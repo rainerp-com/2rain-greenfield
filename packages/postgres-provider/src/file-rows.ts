@@ -44,7 +44,6 @@ import {
 } from '../../runtime/src/import-profile/sheet-table.js';
 import { FileReadRefusal } from '../../runtime/src/file-read.js';
 import { readSpreadsheet } from './file-intake.js';
-import { withoutReasons } from './record-file-read.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
 
@@ -78,13 +77,12 @@ export async function openedFile(
 ): Promise<OpenedFile> {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   if (format === 'csv') {
-    const { headers, rows } = withoutReasons(
-      await readImportCsv([bytes], {
-        bytes: FILE_ROWS_LIMITS.bytes,
-        records: Number.MAX_SAFE_INTEGER,
-        cellBytes: FILE_ROWS_LIMITS.cellBytes,
-      }),
-    );
+    // As it stands: `sheetRows` unquotes a file that was given back.
+    const { headers, rows } = await readImportCsv([bytes], {
+      bytes: FILE_ROWS_LIMITS.bytes,
+      records: Number.MAX_SAFE_INTEGER,
+      cellBytes: FILE_ROWS_LIMITS.cellBytes,
+    });
     return {
       sha256,
       hiddenSheets: 0,

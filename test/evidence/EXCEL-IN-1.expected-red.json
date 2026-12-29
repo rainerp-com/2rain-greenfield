@@ -112,10 +112,10 @@
     },
     {
       "name": "file-archived-by-hand-stays",
-      "claim": "A record with lines that a person archived is named, and its row makes no second one.",
-      "file": "packages/postgres-provider/src/file-import-jobs.ts",
-      "original": "const byHand = archived.find(({ id }) => !went.has(id));",
-      "replacement": "const byHand = archived.find(() => went.size < 0);",
+      "claim": "A record that a person archived is named, and its row makes no second one: in a small CSV and in a file that is a job, with a key, without one, and with lines.",
+      "file": "packages/postgres-provider/src/file-row-records.ts",
+      "original": "const byHand = ids.find((id) => !went.has(id));",
+      "replacement": "const byHand = ids.find(() => went.size < 0);",
       "test": {
         "files": ["test/postgres/file-jobs-again.test.ts"],
         "namePattern": "taken back, corrected"
@@ -124,6 +124,21 @@
         {
           "file": "test/postgres/file-jobs-again.test.ts",
           "name": "a voyage has the fee and the stops of the file as it is now",
+          "expected": "is archived, and not because an import was taken back"
+        },
+        {
+          "file": "test/postgres/file-jobs-again.test.ts",
+          "name": "a lantern has the maker of the file as it is now, and one archived by hand is named and left",
+          "expected": "is archived, and not because an import was taken back"
+        },
+        {
+          "file": "test/postgres/file-jobs-again.test.ts",
+          "name": "a small CSV and a workbook answer the same for a record that a person archived",
+          "expected": "not added again"
+        },
+        {
+          "file": "test/postgres/file-jobs-again.test.ts",
+          "name": "the same where nothing but its content tells a row",
           "expected": "is archived, and not because an import was taken back"
         }
       ]

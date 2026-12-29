@@ -1,6 +1,6 @@
 # EXCEL-IN-1: a file of thousands of rows goes into a record type, and comes out again in one press
 
-Status: CODE FINAL, 29 December 2026, with the cures of the first read (REVISE at d846aa1e43). In the local demo only; behind the real sign-in it is closed.
+Status: BUILDING step 2, 29 December 2026, the four small points after the ACCEPT at 545027d50b. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** The block that is there, "Records from a file" (`declareFileImport`), widened by two choices ("Rows that are the same are one record, and each of them is one …", "A missing record may be made"); the job engine of BULK-1; the writer of LINES-AT-ONCE-1; the one Excel reader (`file-table.mjs`). No new page, block, job engine, reader or package. A company adds, changes and takes off the block in Customize or by the assistant's draft, on any type it made. Base: BATCH-286, with LINES-AT-ONCE-1 (50067b7a0) and BULK-1 (cc67407b22) merged. Design ACCEPT at ef47f07b36, with six rulings.
@@ -13,7 +13,7 @@ CI tier: pull request
 | by the assistant: its draft sets the block up; a file in the chat, a question, the card, the yes, taken back | `file-jobs-assistant.test.ts` |
 | links, changed rows put back, sheets, one question for a column, the design changes on the way | `file-jobs-design.test.ts`, `file-jobs.test.ts` |
 | the three doors of `record_file_import`, a right taken away in the middle, two people with one file, numbers not used up, what a check holds | `file-jobs-people.test.ts` |
-| taken back, corrected and brought again, three times each: customers with their kind, voyages with another fee and another stop, lanterns with another maker, rows without a key; what a person archived or took off stays so | `file-jobs-again.test.ts` |
+| taken back, corrected and brought again, three times each: customers with their kind, voyages with another fee and another stop, lanterns with another maker, rows without a key; what a person archived or took off stays so; a small CSV and a workbook answer the same for it; without a key the page says that both will be there | `file-jobs-again.test.ts` |
 | between the check and the yes a colleague adds the maker, or the record itself; a name that another file made; `to correct.csv` runs nothing and comes in as it was | `file-jobs-names.test.ts` |
 All on types made up in the test (lanterns, makers, voyages with stops). Controls: `test/evidence/EXCEL-IN-1.expected-red.json`, each run red and restored.
 
@@ -33,7 +33,7 @@ All on types made up in the test (lanterns, makers, voyages with stops). Control
 2. **The check is the real create or edit, undone,** 50 rows in a transaction, three beside each other. Rights, own records only, hidden and required fields, rules, uniqueness, totals, followers and approvals are those of a row by hand.
 3. **One yes, then pieces of 50.** Records, their origin and their marks stand in one transaction: all three or none. A row that comes out otherwise than it was shown is not saved, and named. A record with its lines has a transaction of its own.
 4. **Taking back** is a job of 20 a piece (4 with lines): made records are archived, changed ones get their old values; what is used or was changed since stays, by name. **What went that way counts as gone:** the same file, corrected or not, makes new records, with exactly the fields, links, currency, lines and kinds that it has now, and the page says how many came in before. Whatever a file made can be taken back again.
-   **A record that a person archived is not touched:** its row is refused by name. So is one that was restored by hand and archived again.
+   **A record that a person archived is not touched:** its row is refused by name. So is one that was restored by hand and archived again. One place decides it for every way in (`file-row-records.ts`): a small CSV, a workbook, a job, with a key, without one, with lines.
 5. **The assistant.** "Attach a file" below the chat keeps the file and writes its name into the message. The AI says where it goes and what the person said of a column; it sees headings and one sample of each, never the rows. What only a person knows (currency, how a number reads) comes back to it as a question. Its card says all the page says, always waits for a yes, and links to the page. The company's limits are asked for every kind of act and type the file touches.
 
 ## What a piece of fifty holds, and for how long
@@ -58,13 +58,13 @@ Opening 50,000 rows takes 11 s and choosing the columns 15 s, both in the worker
 |---|---|
 | M1 kinds, M2 old values, lines a person took off | rows are made anew, never brought back (above). The second way of the ruling, for a rule that counts archived numbers, was not needed: every unique field of a type leaves archived records out (`storage.ts`, `archived_at IS NULL`) |
 | M3 made at the yes without looking | the piece that writes looks up each missing name and each key again: a name that somebody added is used, a record that somebody added is skipped with that reason |
-| M4 formulas | words are quoted, plain numbers stay numbers; read again (as CSV or saved as a workbook) one apostrophe comes off, exactly |
+| M4 formulas | words are quoted, plain numbers stay numbers; read again (as CSV or saved as a workbook) one apostrophe comes off, exactly, also when somebody deleted the column of reasons first. So in any file words like `'=A1` lose that one apostrophe |
 | M5 the join | merged; `gather`, `undo` and `due` stand on BULK-1's text, with `wave` also in ON CONFLICT. Its own suites and two controls watch it |
-| Small | the pair "missing record" and "rows are lines" is refused in the design; lines and kinds go at revision 1 only; a file takes back only names it made; both empty or wrong reasons have words |
+| Small | the pair "missing record" and "rows are lines" is refused in the design; lines and kinds go at revision 1 only; a file takes back only names it made; both empty or wrong reasons have words; without a key the page and the assistant's card say before the yes that a corrected row comes in beside an earlier record that is still in |
 | Found on the way | rows with lines did not recognise a hand-made record whose key holds a link; now they do |
 
 ## Left out
-Bringing archived records back from a file (the button is gone); the same voyage more than 200 times (LINES-AT-ONCE-1). A small CSV goes the older way, which, where a page has a key, also makes anew a record that a person archived by hand, as it did before. A name that another file made stays when only this one is taken back. Lines added to a record that is there; lines of lines; rows followed by a step above 50; built-in papers; `.xls` and `.xlsm`; the real sign-in.
+Bringing archived records back from a file (the button is gone); the same voyage more than 200 times (LINES-AT-ONCE-1). A name that another file made stays when only this one is taken back. Lines added to a record that is there; lines of lines; rows followed by a step above 50; built-in papers; `.xls` and `.xlsm`; the real sign-in.
 
 ## Checked, and not
 At d846aa1e43: 28 database suites whole, the signed-in chat, grants and migrations, unit, agent, integration and all of architecture. **After the cures:** every `file-jobs` file (8), `bulk-jobs`, `bulk-agent`, `bulk-list`, `file-import` (4), `import-rows` (3), `staff-file-import`, `record-codes-import`, and at the join `bulk-rest` and `bulk-stock-days`: all green; the eight new cases of the two new files were red on the old code (the ninth, the key with a link, was not run there). 13 unit files, all of architecture, types, lint, `regen-shared --check`; five new controls run red and restored. 1,500 rows in, back, in, back, in: the later rounds no slower. **Not checked:** a full CI run; the speed anew; what needs a real Docker or a user that is not root (`repository-hygiene` and `test-lock-observability`, the last not to its end); a workbook saved by Excel itself; a server with several programs beside each other. One type error is older (`scan-lines-kept-clicks.test.ts` 401, BATCH-286).

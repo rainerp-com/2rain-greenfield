@@ -53,7 +53,13 @@ import { detectSpreadsheet } from '@north-star/runtime/file-table';
 import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
 import type { Across } from '../../runtime/src/import-profile/pasted-table.js';
 import type { ColumnProfile } from '../../runtime/src/import-profile/profile.js';
-import type { PlanHead } from './file-rows.js';
+import { fileRowContent, type PlanHead } from './file-rows.js';
+import {
+  archivedByHand,
+  archivedWords,
+  besideEarlier,
+  recordsOfContent,
+} from './file-row-records.js';
 import {
   assertRequestRuntimeView,
   issueLegalEntityReadScope,
@@ -556,95 +562,49 @@ export function recordFileImport(
       ...(file.currencies ? { currencies: file.currencies } : {}),
     });
 
-  /** The record each row stands for. `again`: how often that row's record was
-   * taken back with its import; a row taken back is a new one next time. */
-  function recordIds(
-    view: RequestRuntimeView,
-    t: Target,
-    csv: FileRead,
-    again: ReadonlyMap<number, number> = new Map(),
-  ) {
-    const seen = new Map<string, number>();
-    return csv.rows.map((cells, index) => {
-      const content = canonicalize(
-        csv.headers
-          .map((header, i) => [header, cells[i]!])
-          .sort(([a], [b]) => (a! < b! ? -1 : 1)),
-      );
-      const same = (seen.get(content) ?? 0) + 1;
-      seen.set(content, same);
-      const taken = again.get(index) ?? 0;
-      return derivedUuid([
-        'northstar.file-import.row/v1',
-        view.tenantId,
-        view.environmentId,
-        t.owned ? t.input.company : null,
-        t.input.entityId,
-        content,
-        same,
-        ...(taken ? [taken] : []),
-      ]);
-    });
-  }
-
   /**
-   * The rows that already have their record, archived ones included, and the
-   * record each row stands for. A record that was taken back with its import
-   * and is still archived is no longer its row's: the row may come again. Read
-   * before the timed writer transaction: a record that appears after this is
-   * met there again, by the row's own read and by the primary key, and then
-   * nothing is added.
+   * The rows that already have their record, those whose record a person
+   * archived, and the record each other row stands for. Read before the timed
+   * writer transaction: a record that appears after this is met there again, by
+   * the row's own read and by the primary key, and then nothing is added.
    */
   async function addedBefore(
     view: RequestRuntimeView,
     t: Target,
     csv: FileRead,
+    storage: StorageTargetPayloadV1,
   ) {
-    const reader = importRecordReader(
-      queries,
-      view,
-      t.scope,
-      t.readBackQueryId,
-      t.owned,
-      true,
+    const seen = new Map<string, number>();
+    const rows = csv.rows.map((cells, index) => {
+      const content = fileRowContent(csv.headers, cells);
+      const same = (seen.get(content) ?? 0) + 1;
+      seen.set(content, same);
+      return { row: index + 2, content, same };
+    });
+    const stands = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        recordsOfContent(
+          client,
+          view,
+          t,
+          storage,
+          rows,
+          ({ content, same }, again) => rowId(view, t, content, same, again),
+        ),
     );
-    const again = new Map<number, number>();
-    const already = new Set<number>();
-    let ids = recordIds(view, t, csv);
-    let open = [...ids.keys()];
-    while (open.length) {
-      const asked = ids;
-      const { rows } = await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{ id: string }>(
-            'SELECT id FROM platform.file_rows_returned($1,$2,$3,$4) AS id',
-            [
-              t.part.permissionId,
-              t.input.entityId,
-              t.owned ? t.input.company : null,
-              open.map((index) => asked[index]),
-            ],
-          ),
-      );
-      const returned = new Set(rows.map(({ id }) => id));
-      const next: number[] = [];
-      for (const index of open) {
-        const { outcome, records } = await reader(ids[index]!);
-        if (outcome === 'not-found') continue;
-        // Any other answer is not knowledge that the row was added.
-        if (outcome !== 'exact')
-          throw new RecordImportRefusal('import.targetUnavailable');
-        if (returned.has(ids[index]!) && records[0]?.archived) {
-          again.set(index, (again.get(index) ?? 0) + 1);
-          next.push(index);
-        } else already.add(index + 2);
-      }
-      open = next;
-      ids = recordIds(view, t, csv, again);
+    const already: number[] = [];
+    const byHand = new Map<number, string>();
+    const ids = new Map<number, string>();
+    for (const one of rows) {
+      const is = stands.get(one)!;
+      if ('id' in is) ids.set(one.row, is.id);
+      else if ('byHand' in is)
+        byHand.set(one.row, await archivedWords(queries, view, t, is.byHand));
+      else already.push(one.row);
     }
-    return { already: [...already].sort((a, b) => a - b), ids };
+    return { already, byHand, ids };
   }
 
   /** Each name a link column holds, found once as this person. */
@@ -712,9 +672,9 @@ export function recordFileImport(
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
     file: FileImportFile,
-    { already, ids: all }: Awaited<ReturnType<typeof addedBefore>>,
+    { already, byHand, ids: all }: Awaited<ReturnType<typeof addedBefore>>,
     links: Links,
-    storage: StorageTargetPayloadV1 | null,
+    storage: StorageTargetPayloadV1,
     attemptId: string,
     onEvaluated: (row: number) => void,
     /** IMPORT-BOOKS-1: where a step follows, how each row went when it was
@@ -730,15 +690,18 @@ export function recordFileImport(
     const { headers } = csv;
     const plan = csv.plan!;
     const { repeats } = file;
-    const before = new Set(already);
+    const before = new Set([...already, ...byHand.keys()]);
     const keyed = keyOf(t);
     // Rows with a key are never asked about: two of one key are named.
     const { copies, repeated } = keyed
       ? { copies: new Map<number, number>(), repeated: [] }
       : repeatsOf(plan.repeated, before, repeats);
-    const refused: CellRefusal[] = plan.read.refused.filter(
-      ({ row }) => !before.has(row) && !copies.has(row),
-    );
+    const refused: CellRefusal[] = [
+      ...plan.read.refused.filter(
+        ({ row }) => !before.has(row) && !copies.has(row),
+      ),
+      ...[...byHand].map(([row, reason]) => ({ row, header: null, reason })),
+    ];
     const linked = new Map<number, Record<string, string>>();
     const good = plan.read.rows.filter(({ row }) => {
       if (before.has(row) || copies.has(row)) return false;
@@ -786,7 +749,7 @@ export function recordFileImport(
           ({ row, cells }) => ({
             row,
             cells,
-            recordId: sorted?.ids.get(row) ?? all[row - 2]!,
+            recordId: sorted?.ids.get(row) ?? all.get(row)!,
             links: linked.get(row) ?? {},
           }),
         ),
@@ -795,7 +758,7 @@ export function recordFileImport(
     const there = sorted?.already ?? already;
     const replaces = sorted?.replaces ?? [];
     const rows = sorted?.rows ?? good;
-    const idOf = (row: number) => sorted?.ids.get(row) ?? all[row - 2]!;
+    const idOf = (row: number) => sorted?.ids.get(row) ?? all.get(row)!;
     const ids = rows.map(({ row }) => idOf(row));
     const stored = new Map<number, Readonly<Record<string, unknown>>>();
     let digest: string | null = null;
@@ -1113,9 +1076,8 @@ export function recordFileImport(
       readonly cells: readonly string[];
     }[],
     linked: ReadonlyMap<number, Readonly<Record<string, string>>>,
-    storage: StorageTargetPayloadV1 | null,
+    storage: StorageTargetPayloadV1,
   ) {
-    if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
     const labelOf = (column: string) =>
       t.fields.find((f) => f.fieldId === column)?.label ?? column;
     const names = keyed.map(({ column }) => labelOf(column)).join(' and ');
@@ -1312,8 +1274,8 @@ export function recordFileImport(
         });
     }
     // The record a row stands for goes by its key as the row says it, so the
-    // primary key refuses a second one. One that was archived or undone keeps
-    // its ID, and the row may come again. One that stands was only given other
+    // primary key refuses a second one. One that is archived or undone keeps
+    // its ID, and the row takes the next one. One that stands was only given other
     // words since: the row is in, and never comes a second time.
     const ids = new Map<number, string>();
     const became = new Set<number>();
@@ -1344,7 +1306,7 @@ export function recordFileImport(
       );
       for (const [row, id] of next) {
         const now = taken.get(id);
-        if (now === 'gone')
+        if (now === 'archived')
           archived.set(row, [...(archived.get(row) ?? []), id]);
         if (now === undefined) ids.set(row, id);
         else if (now === 'stands') {
@@ -1360,14 +1322,42 @@ export function recordFileImport(
       }
       open = open.filter((row) => !ids.has(row) && !became.has(row));
     }
+    // Archived ones of the same key count, however they came.
+    const alike = ids.size
+      ? await recordsOfKeys(
+          client,
+          storage,
+          {
+            entityId: t.input.entityId,
+            company: t.owned ? t.input.company : null,
+            columns: keyed,
+            archived: true,
+            ...(t.part.step?.gone && { gone: t.part.step.gone }),
+          },
+          new Set([...ids.keys()].map((row) => keys.get(row)!)),
+        )
+      : new Map<string, never>();
+    const went = new Map(
+      [...ids.keys()].flatMap((row) => {
+        const all = new Set([
+          ...(archived.get(row) ?? []),
+          ...(alike.get(keys.get(row)!) ?? []).map(({ id }) => id),
+        ]);
+        return all.size ? [[row, [...all]] as const] : [];
+      }),
+    );
+    for (const [row, id] of await archivedByHand(client, view, t, went)) {
+      became.add(row);
+      ids.delete(row);
+      refuse(row, await archivedWords(queries, view, t, id));
+    }
     return {
       rows: rows.filter(({ row }) => !became.has(row)),
       ids,
       already,
       replaces,
       refused,
-      archived,
-      keys,
+      again: new Set(went.keys()),
     };
   }
 
@@ -1455,16 +1445,24 @@ export function recordFileImport(
     refused: Extract<FileImportState, { stage: 'check' }>['refused'],
   ) => (refused.length ? { givenBack: givenBack(csv, file, refused) } : {});
 
-  function shownState(
+  async function shownState(
     view: RequestRuntimeView,
     t: Target,
     csv: FileRead,
     file: FileImportFile,
     { terms, state }: Checked,
-  ): Extract<FileImportState, { stage: 'check' }> {
+  ): Promise<Extract<FileImportState, { stage: 'check' }>> {
+    const beside = state.toAdd
+      ? await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) => besideEarlier(client, t),
+        )
+      : null;
     return {
       ...companyOf(t),
       ...seated(csv, state),
+      ...(beside ? { notes: [...(state.notes ?? []), beside] } : {}),
       ...refusedFile(csv, file, state.refused),
       ...(terms ? { token: token(view, t, terms).toString('hex') } : {}),
     };
@@ -1967,14 +1965,14 @@ export function recordFileImport(
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
   ) {
+    const storage = await options.storage(view.release.releaseId);
+    if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
     return {
       before: t.part.same
-        ? { already: [], ids: [] }
-        : await addedBefore(view, t, csv),
+        ? { already: [], byHand: new Map(), ids: new Map() }
+        : await addedBefore(view, t, csv, storage),
       links: await linksOf(view, t, csv, choices),
-      storage: t.part.same
-        ? await options.storage(view.release.releaseId)
-        : null,
+      storage,
     };
   }
 
@@ -2164,17 +2162,7 @@ export function recordFileImport(
     chosen: (t, choices, columns) => chosenFields(t.fields, choices, columns),
     problem: (t, headers, chosen, file) =>
       saidProblem({ headers }, chosen, file, t) ?? kindsProblem(t, file),
-    rowId: (view, t, content, same, again = 0) =>
-      derivedUuid([
-        'northstar.file-import.row/v1',
-        view.tenantId,
-        view.environmentId,
-        t.owned ? t.input.company : null,
-        t.input.entityId,
-        content,
-        same,
-        ...(again ? [again] : []),
-      ]),
+    rowId,
     async againstRecords(
       client,
       view,
@@ -2395,7 +2383,7 @@ export function recordFileImport(
         : 'Choose a different field for each column, or leave the column out. Match at least one.';
       if (!choices || problem) return matching(t, csv, file, problem);
       try {
-        return shownState(
+        return await shownState(
           view,
           t,
           csv,
@@ -2449,7 +2437,10 @@ export function recordFileImport(
             token(view, t, now.terms),
           )
         )
-          return { ...shownState(view, t, csv, file, now), changed: true };
+          return {
+            ...(await shownState(view, t, csv, file, now)),
+            changed: true,
+          };
         return writeRows(view, t, csv, choices, file, now);
       }
       const attempt = randomUUID();
@@ -2551,7 +2542,7 @@ export function recordFileImport(
           if (!(error instanceof ConfirmedCheckChanged))
             return matching(t, csv, file, jobProblem(error));
           return {
-            ...shownState(view, t, csv, file, now),
+            ...(await shownState(view, t, csv, file, now)),
             changed: true as const,
           };
         } catch (again) {
@@ -2708,10 +2699,8 @@ export interface RowsOfFile {
     readonly already: readonly number[];
     readonly replaces: readonly Replacing[];
     readonly refused: readonly CellRefusal[];
-    /** The records a row had before, all of them archived. */
-    readonly archived: ReadonlyMap<number, readonly string[]>;
-    /** The key of a row, as `recordsOfKeys` compares it. */
-    readonly keys: ReadonlyMap<number, string>;
+    /** Rows that an import brought in before, and that went with it. */
+    readonly again: ReadonlySet<number>;
   }>;
   create(
     client: PoolClient,
@@ -3225,6 +3214,20 @@ function repeatsOf(
     }
   return { repeated, copies };
 }
+
+/** The record a row stands for, by its content; the same in every file.
+ * `again`: how often that one went when its import was taken back. */
+const rowId: RowsOfFile['rowId'] = (view, t, content, same, again = 0) =>
+  derivedUuid([
+    'northstar.file-import.row/v1',
+    view.tenantId,
+    view.environmentId,
+    t.owned ? t.input.company : null,
+    t.input.entityId,
+    content,
+    same,
+    ...(again ? [again] : []),
+  ]);
 
 function derivedUuid(parts: readonly unknown[]): string {
   const bytes = createHash('sha256').update(JSON.stringify(parts)).digest();

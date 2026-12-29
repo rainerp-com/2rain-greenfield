@@ -316,22 +316,21 @@ export interface SheetRows {
   readonly notes: string[];
 }
 
-/** The rows that a page gave back to be corrected, saved as a workbook since:
- * without its own column, and each cell as it was before it was quoted. */
+/** The rows as they were before a file of them was given back to be corrected:
+ * without its own column, if it is still there, and each cell unquoted. */
 function asGiven(
   kept: readonly KeptRow[],
   headerRow: number,
 ): readonly KeptRow[] {
   const heading = kept.find(({ row }) => row === headerRow)?.cells ?? [];
   const at = heading.indexOf(REASON_COLUMN);
-  return at < 0 || heading.filter(filled).length < 2
-    ? kept
-    : kept.map((row) => ({
-        ...row,
-        cells: row.cells.map((cell, i) =>
-          i === at ? '' : typeof cell === 'string' ? givenBackCell(cell) : cell,
-        ),
-      }));
+  const own = heading.filter(filled).length < 2 ? -1 : at;
+  return kept.map((row) => ({
+    ...row,
+    cells: row.cells.map((cell, i) =>
+      i === own ? '' : typeof cell === 'string' ? givenBackCell(cell) : cell,
+    ),
+  }));
 }
 
 export function sheetRows(

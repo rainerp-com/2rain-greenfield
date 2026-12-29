@@ -5,6 +5,7 @@
  * removed by hand stays as that person left it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
@@ -28,7 +29,13 @@ import type { Cell } from '../helpers/workbook.js';
 
 const column = (entity: string, name: string) =>
   physicalNameFor('column', of(entity, 'field', name));
+const BUOY = `${NS}:entity.custom_buoy`;
 const ROLE = `${NS}:entity.party_role`;
+
+const ARCHIVED =
+  /Its record “[^”]*” is archived, and not because an import was taken back/u;
+/** Where a page has no key: what a corrected row becomes. */
+const BESIDE = /both will be there/u;
 
 const uses = (w: JobWorld) => {
   const yes = async (list: string, page: Page) =>
@@ -221,6 +228,116 @@ test('taken back, corrected and brought again', async (t) => {
       );
 
       await t.test(
+        'a small CSV and a workbook answer the same for a record that a person archived',
+        async () => {
+          const list = 'custom_buoy';
+          const head = ['Code', 'Name'];
+          const text = (rows: readonly (readonly string[])[]) =>
+            [head, ...rows].map((cells) => `${cells.join(',')}\n`).join('');
+          const first = [
+            ['B-1', 'One'],
+            ['B-2', 'Two'],
+          ];
+          const live = async () =>
+            (await w.live(BUOY))
+              .map((row) => String(row[column(BUOY, 'code')]))
+              .sort();
+          const byCode = async (code: string) =>
+            (await w.live(BUOY)).find(
+              (row) => row[column(BUOY, 'code')] === code,
+            )!;
+          // What went when its import was taken back is made anew.
+          const once = await w.bring(list, text(first));
+          await w.post(list, {
+            importAction: 'takeBack',
+            importId: once.importId!,
+          });
+          assert.deepEqual(await live(), []);
+          const again = await w.bring(list, text(first));
+          assert.match(said(again.html), /Added 2 records/u);
+          // One of a file, and one that was made by hand.
+          await archive(BUOY, await byCode('B-2'));
+          const { outcome } = await w.f.invoke('custom_buoy_create', {
+            recordId: randomUUID(),
+            legalEntityId: w.f.scope,
+            values: {
+              [of(BUOY, 'field', 'code')]: 'B-3',
+              [of(BUOY, 'field', 'name')]: 'Three',
+            },
+          });
+          assert.equal(outcome, 'succeeded');
+          await archive(BUOY, await byCode('B-3'));
+          const all = [...first, ['B-3', 'Three'], ['B-4', 'Four']];
+          const small = await w.press(list, 'check', text(all));
+          const words = said(small.html);
+          const named = (html: string) =>
+            html.match(new RegExp(ARCHIVED, 'gu'))?.length;
+          assert.equal(named(words), 2, words);
+          assert.match(words, /not added again 1 \(rows 2\)/u, words);
+          assert.match(words, /Save the 1 good row/u, words);
+          assert.match(w.givenBack(small.html).text, /"B-3".*is archived/u);
+          const { review } = await bring(list, [head, ...all]);
+          assert.equal(named(review), 2, review);
+          assert.match(review, /New 1 record/u);
+          await w.bring(list, text(all));
+          assert.deepEqual(await live(), ['B-1', 'B-4']);
+        },
+      );
+
+      await t.test(
+        'without a key a corrected row comes in beside the record that stayed, and the page says so before the yes',
+        async () => {
+          const list = 'custom_lantern_maker';
+          const one = await bring(list, [['Name'], ['Loch'], ['Tarn']]);
+          const done = await yes(list, one.page);
+          const loch = (await w.live(MAKER)).find(
+            (row) => row[column(MAKER, 'name')] === 'Loch',
+          )!;
+          const { outcome } = await w.f.invoke('custom_lantern_maker_update', {
+            recordId: String(loch.record_id),
+            expectedRevision: Number(loch.revision),
+            patch: { [of(MAKER, 'field', 'short_code')]: 'L' },
+          });
+          assert.equal(outcome, 'succeeded');
+          assert.match(await back(list, done), /Taken back: 1\. Stay: 1\./u);
+          const corrected = [['Name'], ['Loch Works'], ['Tarn']];
+          const { review, page } = await bring(list, corrected);
+          assert.match(review, BESIDE, review);
+          const small = await w.press(
+            list,
+            'check',
+            corrected.map(([name]) => `${name!}\n`).join(''),
+          );
+          assert.match(said(small.html), BESIDE, said(small.html));
+          await yes(list, page);
+          const names = (await w.live(MAKER)).map((row) =>
+            String(row[column(MAKER, 'name')]),
+          );
+          for (const name of ['Loch', 'Loch Works', 'Tarn'])
+            assert.equal(names.filter((is) => is === name).length, 1, name);
+          // Nothing new, nothing to say.
+          assert.doesNotMatch((await bring(list, corrected)).review, BESIDE);
+          // With a key the page knows the record, and says nothing of this.
+          assert.doesNotMatch(
+            (
+              await bring('custom_lantern', [
+                ['Code', 'Name'],
+                ['K-1', 'Known'],
+              ])
+            ).review,
+            BESIDE,
+          );
+          for (const row of await w.live(MAKER))
+            if (
+              ['Loch', 'Loch Works', 'Tarn'].includes(
+                String(row[column(MAKER, 'name')]),
+              )
+            )
+              await archive(MAKER, row);
+        },
+      );
+
+      await t.test(
         'the same where nothing but its content tells a row',
         async () => {
           const list = 'custom_lantern_maker';
@@ -252,6 +369,13 @@ test('taken back, corrected and brought again', async (t) => {
             (await bring(list, file, each)).review,
             /Its record “Moor” is archived, and not because an import was taken back/u,
           );
+          const small = async (rows: string) =>
+            said((await w.press(list, 'check', `Name\n${rows}`, each)).html);
+          const words = await small('Fen\nMoor\nFen\n');
+          assert.match(words, ARCHIVED, words);
+          assert.match(words, /not added again 2 \(rows 2, 4\)/u, words);
+          assert.match(words, /Nothing to add/u, words);
+          assert.deepEqual(await names(), ['Fen', 'Fen']);
         },
       );
     },
@@ -264,6 +388,21 @@ test('taken back, corrected and brought again', async (t) => {
       voyagePage(),
       { kind: 'declareFileImport', entity: PARTY, take: true },
       { kind: 'declareFileImport', entity: MAKER, take: true },
+      {
+        kind: 'addRecordType',
+        label: 'Buoy',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Code', type: 'text' },
+          { label: 'Name', type: 'text', required: true },
+        ],
+      },
+      {
+        kind: 'declareFileImport',
+        entity: BUOY,
+        take: true,
+        same: [of(BUOY, 'field', 'code')],
+      },
     ]),
   );
 });
