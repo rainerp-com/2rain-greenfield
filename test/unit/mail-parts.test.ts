@@ -283,7 +283,8 @@ test('only the topmost check line counts, and it says whose it is', () => {
     check('spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=x; dkim=none'),
     ['failed', null],
   );
-  assert.deepEqual(check(`${own}; spf=softfail; dkim=pass`), ['passed', own]);
+  // A pass that names no domain vouches for nobody.
+  assert.deepEqual(check(`${own}; spf=softfail; dkim=pass`), ['none', own]);
   assert.deepEqual(check(`${own}; spf=neutral; dkim=none`), ['none', own]);
   // The sender's own line below the true one does not undo it, nor a comment.
   assert.deepEqual(check(`${own}; dmarc=fail`, `${own}; dmarc=pass`), [
@@ -292,6 +293,122 @@ test('only the topmost check line counts, and it says whose it is', () => {
   ]);
   assert.deepEqual(check(`${own}; dmarc=fail (dmarc=pass)`), ['failed', own]);
   assert.deepEqual(check(), ['none', null]);
+});
+
+/** What is said of the sender, by one line of the receiving service. */
+const said = (
+  line: string,
+  head: readonly string[] = ['From: Ada Vale <ada@clinic.example>'],
+) => message(['', 'x'], [`Authentication-Results: ${line}`, ...head]).check;
+const MX = 'mx.own.example';
+
+test('a pass counts only for the very domain that stands in From', () => {
+  // A stranger signs with a domain of their own, and the clinic has no policy.
+  for (const line of [
+    'dkim=pass header.d=evil.example; dmarc=none',
+    'dkim=pass header.i=@evil.example header.s=a',
+    'spf=pass smtp.mailfrom=x@evil.example; dkim=none',
+    'spf=pass smtp.mailfrom=evil.example; dkim=pass header.d=evil.example',
+    // Nor one above it, below it, or that only ends like it.
+    'dkim=pass header.d=example',
+    'dkim=pass header.d=mail.clinic.example',
+    'dkim=pass header.d=badclinic.example',
+    'dkim=pass header.d=evil.example header.i=@clinic.example',
+    'dmarc=pass header.from=evil.example',
+    // The address of the envelope is the stranger's to write.
+    'spf=pass smtp.mailfrom=a=clinic.example@evil.example',
+    'spf=pass smtp.mailfrom=ada@clinic.example@evil.example',
+    'spf=pass smtp.mailfrom="ada@clinic.example"@evil.example',
+    'spf=pass smtp.mailfrom=x smtp.mailfrom=clinic.example @evil.example',
+    'spf=pass smtp.helo=clinic.example',
+  ])
+    assert.equal(said(`${MX}; ${line}`), 'none', line);
+  for (const line of [
+    'dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=clinic.example',
+    'dkim=pass header.d=clinic.example; dmarc=none',
+    'dkim=pass (2048-bit key; unprotected) header.i=@Clinic.Example. header.b="ab/+=;"',
+    'spf=pass (sender is 1.2.3.4) smtp.mailfrom=bounce@clinic.example',
+    'dkim=pass header.d=evil.example; dkim = pass header.d = clinic.example',
+    // Forwarded: the service itself judged both by the rule of DMARC.
+    'spf=fail smtp.mailfrom=clinic.example; dmarc=pass header.from=clinic.example',
+  ])
+    assert.equal(said(`${MX}; ${line}`), 'passed', line);
+  // Who fails as that domain has failed, whoever else passed.
+  for (const line of [
+    'dmarc=fail header.from=clinic.example; dkim=pass header.d=clinic.example',
+    'spf=softfail smtp.mailfrom=clinic.example; dkim=pass header.d=evil.example',
+    'dkim=fail header.d=clinic.example; spf=pass smtp.mailfrom=clinic.example',
+  ])
+    assert.equal(said(`${MX}; ${line}`), 'failed', line);
+});
+
+test('a check line is read as its grammar says, and one that cannot be read is no pass', () => {
+  const pass = 'dkim=pass header.d=clinic.example';
+  // A quote, a bracket and a backslash of the sender's hide nothing behind them.
+  for (const envelope of [
+    '"("@evil.example',
+    '"\\"("@evil.example',
+    '(@evil.example',
+    '"@evil.example',
+    '"a;b"@evil.example',
+  ])
+    assert.equal(
+      said(`${MX}; ${pass}; spf=pass smtp.mailfrom=${envelope}; dmarc=fail`),
+      'failed',
+      envelope,
+    );
+  for (const line of [
+    // What stands inside a quote or a bracket is no result.
+    'spf=pass smtp.mailfrom="x dmarc=pass"@evil.example',
+    'spf=pass smtp.mailfrom="x; dmarc=pass; x"@evil.example',
+    'spf=none (x; dmarc=pass (y); dmarc=pass)',
+    // A method stands at the start of a part alone.
+    'spf=none dmarc=pass',
+    // It does not close, or says two things.
+    `${pass}; spf=none (never closed`,
+    `${pass}; spf=none smtp.mailfrom="never closed`,
+    `${pass}; spf=none \\`,
+    `${pass}; spf=none )`,
+    'dmarc=pass; dmarc=pass',
+    'dmarc=none; dmarc=pass',
+    `${pass}; x=${'y'.repeat(20_000)}`,
+  ])
+    assert.equal(said(`${MX}; ${line}`), 'none', line.slice(0, 80));
+  // Its own line further down that says fail is still its word.
+  const two = [
+    `Authentication-Results: ${MX}; dmarc=fail header.from=clinic.example`,
+    'From: ada@clinic.example',
+  ];
+  assert.equal(said(`${MX}; ${pass}`, two), 'failed');
+  assert.equal(said(`mx.other.example; ${pass}`, two), 'passed');
+});
+
+test('nobody is vouched for who cannot be read, and a name is no address', () => {
+  const clinic = 'dkim=pass header.d=clinic.example; dmarc=pass';
+  for (const head of [
+    ['From: ada@clinic.example', 'From: x@evil.example'],
+    ['From: ada@clinic.example', 'from : ada@clinic.example'],
+    ['From: ada@clinic.example, x@evil.example'],
+    ['From: <ada@clinic.example> x@evil.example'],
+    ['From: Ada <ada@clinic.example> (never closed'],
+    ['From: <ada@clinic.example> <x@evil.example'],
+    ['Subject: nobody'],
+    // An old signed email with new words put above its own.
+    ['From: ada@clinic.example', 'Subject: Pay now', 'Subject: Two crates'],
+    // More head than is read may hide a second sender.
+    ['From: ada@clinic.example', ...Array<string>(1_100).fill('X-A: b')],
+    ['From: ada@clinic.example', `X-A: ${'b'.repeat(300_000)}`],
+  ])
+    assert.equal(said(`${MX}; ${clinic}`, head), 'none', head[0]);
+  for (const from of [
+    'From: "ada@clinic.example" <x@evil.example>',
+    'From: ada@clinic.example <x@evil.example>',
+    'From: =?utf-8?Q?ada=40clinic.example?= <x@evil.example>',
+  ]) {
+    const line = `${MX}; dkim=pass header.d=clinic.example`;
+    assert.equal(said(line, [from]), 'none', from);
+    assert.equal(message(['', 'x'], [from]).from, 'x@evil.example');
+  }
 });
 
 test('mail a machine wrote, or that came back, is marked', () => {
