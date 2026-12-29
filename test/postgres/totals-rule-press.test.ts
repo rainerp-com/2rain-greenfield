@@ -622,6 +622,37 @@ test(
             },
           );
 
+          await t.test(
+            'a busy record is not a refused starting value',
+            async () => {
+              const of = await frame({ room: '500', width: '60' });
+              const pull = await made('pull', { name: 'Pull', quantity: '20' });
+              const table = `north_star_module.${physicalNameFor('table', id('entity.custom_frame'))}`;
+              const other = await pool.connect();
+              try {
+                await other.query('BEGIN');
+                const { rowCount } = await other.query(
+                  `SELECT 1 FROM ${table} AS t WHERE to_jsonb(t)::text LIKE '%' || $1 || '%' FOR UPDATE`,
+                  [of],
+                );
+                assert.equal(rowCount, 1);
+                // Not saved without the width: it is said, and done again.
+                assert.match(
+                  await lay('pull', 'frame', pull, of),
+                  /Somebody else is changing the same record/u,
+                );
+                assert.equal(await shown('pull', pull, 'width'), null);
+              } finally {
+                await other.query('ROLLBACK');
+                other.release();
+              }
+              assert.equal(await shown('frame', of, 'pulled'), '0');
+              await lay('pull', 'frame', pull, of);
+              assert.equal(await shown('pull', pull, 'width'), '60');
+              assert.equal(await shown('frame', of, 'pulled'), '20.00');
+            },
+          );
+
           for (const [name, width] of [
             ['a link set later waits its turn', undefined],
             ['a link that is tried again waits its turn, too', '120'],

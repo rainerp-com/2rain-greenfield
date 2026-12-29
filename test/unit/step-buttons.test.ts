@@ -1596,6 +1596,43 @@ test('a form keeps its key until it has done its work', () => {
   );
 });
 
+test('EXCEL-OUT-1: asked again, a file is of the kind that was asked for', () => {
+  const button = { actionId: 'a', label: 'x', title: 'x', yes: 'x' };
+  const yes = { digest: 'd', proof: 'p', requestKey: 'k', carry: null };
+  const kinds = (answer: StepAnswer, fileFormat: 'xlsx' | null) =>
+    stepPage(
+      answer,
+      { rowId: null, answers: {}, search: {}, yes },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        fileFormat,
+      },
+    )
+      .html.split('<form')
+      .slice(1)
+      .map((one) => one.includes('name="fileFormat" value="xlsx"'));
+  const refused = {
+    kind: 'refused',
+    button,
+    reason: 'changed',
+    sentence: 'x',
+  } as unknown as StepAnswer;
+  // "Look again", and the same yes once more.
+  const unknown = {
+    kind: 'unknown',
+    button,
+    sentence: 'x',
+    yes,
+  } as unknown as StepAnswer;
+  assert.deepEqual(kinds(refused, 'xlsx'), [true]);
+  assert.deepEqual(kinds(unknown, 'xlsx'), [true, true]);
+  assert.deepEqual(kinds(refused, null), [false]);
+  assert.deepEqual(kinds(unknown, null), [false, false]);
+});
+
 test('an act in parts that ends early says what the parts before did, whatever ended it', async () => {
   const entry = buttonEntry('giveNumbers')!;
   const { authored, option } = placeOf(entry);

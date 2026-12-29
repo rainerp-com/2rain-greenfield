@@ -35,6 +35,14 @@ const bulbStep = {
   relationId: relation('invoice_lines_bulb'),
   queryId: id('query', 'custom_bulb_list'),
 };
+const markVia = [
+  bulbStep,
+  {
+    relationId: relation('tag_bulb'),
+    queryId: id('query', 'custom_tag_list'),
+    partner: relation('invoice_grower'),
+  },
+];
 const paper = () => {
   const plain = invoiceTemplate();
   return {
@@ -49,16 +57,16 @@ const paper = () => {
           {
             fieldId: field('tag_mark'),
             label: MARK,
-            via: [
-              bulbStep,
-              {
-                relationId: relation('tag_bulb'),
-                queryId: id('query', 'custom_tag_list'),
-                partner: relation('invoice_grower'),
-              },
-            ],
+            via: markVia,
           },
         ],
+        // PAPERS-GAPS-1 beside it: the lines stand by that code.
+        order: {
+          fieldId: field('tag_mark'),
+          label: MARK,
+          via: markVia,
+          direction: 'descending',
+        },
       })),
     ],
   };
@@ -263,6 +271,8 @@ test(
         assert.match(said, /Hinge\s+4711/u, said);
         assert.match(said, /Bolt\s+B-1/u, said);
         assert.doesNotMatch(said, /4710|GONE|HX-9/u, said);
+        // B-1 before 4711, and the line without a code last.
+        assert.match(said, /Bolt[\s\S]*Hinge[\s\S]*Nut/u, said);
       });
 
       await press('archive', 'tag', newer);

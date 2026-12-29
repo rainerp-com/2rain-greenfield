@@ -179,7 +179,7 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.equal(refused.code, LATER);
         assert.match(
           refused.words,
-          /^This was counted again later, and that count is posted: line 2, Part \d+ \(PART-\d+\), by count \S+ of [^;]+\. Posting this one too would book the same difference twice\. Stock moved at this place after it was counted: lines 3, 4\. Line 3, Part \d+ \(PART-\d+\): taken from stock, 4 EA[^.]*\. Line 4, Part \d+ \(PART-\d+\): taken from stock, 1 EA[^.]*\. This company keeps its stock in the books, .*To post the others, take line 2, [^;]+; line 3, [^;]+; line 4, [^;]+, out of this count\. The other line keeps its figure and the moment it was counted\. .*Then post again\. Or count again: press Return to counting\./u,
+          /^This was counted again later, and that count is posted: line 2, Sample \S+ \(\S+\), by count \S+ of [^;]+\. Posting this one too would book the same difference twice\. Stock moved at this place after it was counted: lines 3, 4\. Line 3, Sample \S+ \(\S+\): taken from stock, 4 EA[^.]*\. Line 4, Sample \S+ \(\S+\): taken from stock, 1 EA[^.]*\. This company keeps its stock in the books, .*To post the others, take line 2, [^;]+; line 3, [^;]+; line 4, [^;]+, out of this count\. The other line keeps its figure and the moment it was counted\. .*Then post again\. Or count again: press Return to counting\./u,
         );
         const shown = await c.preview(monday);
         assert.ok(shown?.kind === 'refused');

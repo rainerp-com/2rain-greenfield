@@ -111,7 +111,7 @@ import {
   type RecordWriterMode,
   rowPastOthers,
 } from './record-writer-transaction.js';
-import { nameQuery, recordNamed } from './record-by-name.js';
+import { recordNamed } from './record-by-name.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import {
   plainSentence,
@@ -319,7 +319,7 @@ export function recordFileImport(
       const { targetEntityId } = relation;
       return targetEntityId &&
         form?.kind === 'link' &&
-        nameQuery(view, targetEntityId)
+        ownLookup(view, targetEntityId)
         ? [
             {
               ...form,

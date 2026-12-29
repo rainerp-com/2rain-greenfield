@@ -231,6 +231,16 @@ test(
           );
           assert.match(theirText, /Elsewhere/u);
           assert.doesNotMatch(theirText, /0007|0012/u);
+          // A company that is none: no file, and no error page.
+          for (const none of ['no-company', randomUUID()]) {
+            const nowhere = await fetched('manager', url(none, '&export=xlsx'));
+            assert.ok(nowhere.status < 500, String(nowhere.status));
+            assert.doesNotMatch(
+              await nowhere.text(),
+              /0007|0012|Elsewhere/u,
+              'a company that is none shows dogs',
+            );
+          }
           // Who may not read dogs gets a refusal and no file.
           const who = await app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=buyer' } } as never,

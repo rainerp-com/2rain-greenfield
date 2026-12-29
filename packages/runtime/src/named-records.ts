@@ -112,6 +112,19 @@ function resolvesOf(view: RequestRuntimeView): RegisteredQueryDefinition[] {
   });
 }
 
+/**
+ * A type's own lookup, by exactly its name or its code: the one that a scan, a
+ * search, a file and a line somebody writes all ask. Two are none: nobody knows
+ * which one its owner means.
+ */
+export function ownLookup(
+  view: RequestRuntimeView,
+  entityId: string,
+): RegisteredQueryDefinition | undefined {
+  const own = resolvesOf(view).filter((one) => one.sourceEntityId === entityId);
+  return own.length === 1 ? own[0] : undefined;
+}
+
 /** What this person is not to know, or what is of no company here. */
 const passedOver = (error: unknown): undefined => {
   if (

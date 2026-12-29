@@ -338,7 +338,7 @@ export function stepPage(
           `${typed}${given(answer.yes)}${file}<button class="secondary-action">Look again</button>`,
         )}${answer.act ? acts(answer.act) : ''}${form(
           'confirm',
-          `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,
+          `${typed}${given(answer.yes)}${file}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-same-yes',
         )}`,
       );
