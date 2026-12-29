@@ -1961,7 +1961,7 @@ test('the worker of the AI on the real gateway', async (t) => {
         const first = await process(adapter(answers));
         const { id, answer } = await first.page().whole('rename Renamed');
         await first.close();
-        assert.equal(await nameOf(), 'Renamed');
+        assert.equal(await nameOf(), 'Renamed', String(answer.text));
         const did = answer.did as Card;
         assert.equal(did.undoable, true);
         const app = await process(adapter(answers));
@@ -2065,6 +2065,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             );
           const old = await releaseNow();
           const customize = await openCustomizeService({
+            compiledApplication: world.compiledApplication,
             databaseUrl: world.databaseUrl,
             tenantSlug: world.tenantSlug,
           });

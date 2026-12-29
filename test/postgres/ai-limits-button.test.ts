@@ -242,7 +242,7 @@ test(
           assert.equal((await kept()).length, 2);
           assert.match(
             visibleText(await owner.page()),
-            /Place order\s*Barrel order\s*Always\s*5,000\.00 CAD in one chat\s*Total\s/u,
+            /Place order\s*Barrel order\s*Always\s*5,000\.00 CAD in one chat\s*Total/u,
           );
           // The other tests go on with the first one alone.
           const which = (await kept())[1]!.limit_id;

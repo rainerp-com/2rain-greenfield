@@ -603,7 +603,7 @@ export async function figureLists(t: TestContext, name: string, old = false) {
     'a list read behind a record looks at no row twice (AI-JOIN-1)',
     async () => {
       // As a change to many records goes through a list (BULK-1).
-      const walked = async (view?: string) => {
+      const walked = async (pageSize: number, view?: string) => {
         const ids: string[] = [];
         const read: ReadonlyMap<string, number>[] = [];
         let last = '00000000-0000-0000-0000-000000000000';
@@ -614,7 +614,7 @@ export async function figureLists(t: TestContext, name: string, old = false) {
               page = await ask(w.ana, {
                 surface: KILNS,
                 ...(view && { view }),
-                pageSize: 20,
+                pageSize,
                 narrow: { afterRecordId: last },
               });
             })),
@@ -630,18 +630,18 @@ export async function figureLists(t: TestContext, name: string, old = false) {
           loads: read.reduce((all, one) => all + (one.get(bare(LOAD)) ?? 0), 0),
         };
       };
-      for (const [view, wanted] of [
-        [undefined, [...truth.keys()]],
-        ['Too much', short],
+      for (const [view, wanted, size] of [
+        [undefined, [...truth.keys()], 20],
+        ['Too much', short, 5],
       ] as const) {
-        const { ids, pages, loads } = await walked(view);
+        const { ids, pages, loads } = await walked(size, view);
         assert.deepEqual(ids, [...wanted].sort(), String(view));
-        assert.ok(pages > 1, 'one page says nothing');
+        assert.ok(pages > 30, 'so few pages say nothing');
         assert.ok(loads > 0, 'nothing of the loads was read');
         // The whole way costs about as much as the whole list once, however
         // many pages it has: not as much for each of them.
         assert.ok(
-          loads <= 12 * LINES,
+          loads <= 10 * LINES,
           `${String(view)}: ${String(loads)} loads were read in ${String(pages)} pages`,
         );
       }
