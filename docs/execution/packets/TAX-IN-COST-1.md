@@ -1,6 +1,6 @@
 # TAX-IN-COST-1 — Tax a company cannot claim back is part of what the goods cost
 
-Status: BUILDING (code and examples done, wide test run and controls running)
+Status: CODE FINAL (gates of what it touches green in the lane; the full run is GitHub's)
 CI tier: pull request
 Branch `packet/TAX-IN-COST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, tax, who sees a cost. The owner said yes, 28 December 2026.
 Rule zero: no page, block or button is made. The bill, "Add cost to stock" and "Put into stock" a company sets up in Customize give another figure; "Zorbel note", a paper no code names, proves it.
@@ -45,11 +45,15 @@ D. A carrier's 50.00: 50.00 into the goods when claimed, 52.50 when 2.50 is not.
 **For whoever joins:** state each again from its last text. BILL-FIRST-1 adds to the same INSERT in `open_item_post_claimed` and to the comparison; MADE-COST-1 rewrites `stock_finish_plan` round the check that goes here. Owed at the join: "bill first, tax not claimed, all in one transaction", and a bill with unclaimed tax among CASH-BASIS-1's drawn cases.
 
 ## Controls (`test/evidence/TAX-IN-COST-1.expected-red.json`, 8)
-CONTROLS
+`tic-` split-hidden, closed-record-unnamed, price-asks-for-the-record, goes-back-with-its-tax, return-on-one-bill, credit-each-line-its-part, issue-locks-the-goods, void-locks-the-goods: all run red and restored.
 Taken off, because the owner's yes makes their claim untrue: `t7a-goods-unclaimed`, `late-cost-tax-refused`, `finish-taxed`, `bill-price-taxed-part`. 65 older ones follow their text to 0402; five of them with adapted text.
 
 ## Gates
-GATES
+Node 22.22.2, PostgreSQL 16, in the sandbox. Types, ESLint, Prettier, `regen-shared --check`, `check-expected-red.sh`, schema snapshot on 402 migrations, grants: clean.
+- **PostgreSQL, 46 files, all green**: the three new ones (36 cases on fresh databases), eight of bill price, supplier tax, credits and returns, later costs, finished goods, sales tax and its credits, tax report, marks, grants, migrations.
+- **Unit, compiler, integration:** the 40 files that name a changed file, green. **Architecture:** nine files, 89 of 93. **The orchestrator must run four** (they need Docker): `matrix pre-lock guard sweeps a planted stale PostgreSQL container`, `matrix pre-lock guard does not touch a concurrent lane container`, `matrix refuses to start when a recent planted container remains after lock acquisition`, `matrix lock and legacy-process waits fail busy at their bounded deadline`.
+- Of the five controls with adapted text four ran red and restored. **Not run: `exact-full-quantity`**: its browser test (`staff-receipt-payable`, "cannot be merged yet") is red on the base 3a11c645a in the same way, here at least. The other 60 are only checked to name live text.
+- Not verified: hosted CI, the whole architecture and unit suites, the new sentences seen in a browser. BATCH-286 is not BUILT yet, so it is not merged again.
 
 ## Filed
 The return page offers the whole arrival though one bill has less left. Weighing by the units that stayed, for goods taken before a return.
@@ -58,3 +62,7 @@ The return page offers the whole arrival though one bill has less left. Weighing
 1. Tax codes: one tax claimed at 100, one at 0. Receive 10 at 12.00, take 4 for a job.
 2. Bill the 10 at 12.00 with both taxes and press Issue. The review says 8.40 is part of what the goods cost, 5.04 in stock, 3.36 on the job.
 3. Inventory value shows 6 at 12.84. Void the bill: 12.00 again.
+
+```record-claim
+{"schemaVersion": "northstar.record-claim/v1", "packet": "TAX-IN-COST-1", "base": "3a11c645adce54caa1fede2e457d840093ecf797", "head": "ee3a4109c1e03cdf58a78a74abfe18edae69cfc4", "changedPaths": [".github/workflows/ci.yml", "apps/web/src/document-tax-refusals.ts", "apps/web/src/refusal-words.ts", "db/migrations/0402_tax_in_cost.sql", "db/schema.snapshot.json", "docs/architecture/posting-kernel-guarantees.md", "docs/decisions/ADR-0093-ledger-and-posting-rules.md", "docs/execution/packets/TAX-IN-COST-1.md", "package.json", "packages/canonical-model/src/stock-cost.ts", "packages/canonical-model/src/stock-finish.ts", "packages/postgres-provider/src/bill-price-words.ts", "packages/postgres-provider/src/inventory-posting-service.ts", "packages/postgres-provider/src/open-item-capability-executor.ts", "packages/postgres-provider/src/supplier-credit-words.ts", "scripts/run-matrix.sh", "test/architecture/expected-red-live-target.test.ts", "test/architecture/repository-hygiene.test.ts", "test/evidence/BILL-CLAIM-ISSUE-EXACT-1.expected-red.json", "test/evidence/BILL-CLAIM-VOID-1.expected-red.json", "test/evidence/BILL-PRICE-1.expected-red.json", "test/evidence/BILL-VOID-ACCOUNT-EVIDENCE-1.expected-red.json", "test/evidence/CREDIT-LINE-ACCOUNT-1.expected-red.json", "test/evidence/CREDIT-PART-1.expected-red.json", "test/evidence/FREIGHT-COST-1.expected-red.json", "test/evidence/G12-DOCUMENT-POST-s1.expected-red.json", "test/evidence/G12-S2-TAXED-POST.expected-red.json", "test/evidence/G12-S3-PAYABLES.expected-red.json", "test/evidence/MAKE-STOCK-1.expected-red.json", "test/evidence/MONEY-TO-BANK-1.expected-red.json", "test/evidence/SALES-TAX-T3A.expected-red.json", "test/evidence/SALES-TAX-T5.expected-red.json", "test/evidence/SALES-TAX-T7A.expected-red.json", "test/evidence/SHOP-RESULT-2.expected-red.json", "test/evidence/SUPPLIER-CREDIT-1.expected-red.json", "test/evidence/TAX-IN-COST-1.expected-red.json", "test/helpers/bill-price-design.ts", "test/helpers/bill-price-world.ts", "test/helpers/reachability-producers.ts", "test/helpers/supplier-tax-world.ts", "test/helpers/tax-in-cost-world.ts", "test/postgres/bill-price-taxed.test.ts", "test/postgres/bill-price.test.ts", "test/postgres/credit-line-accounts-taxed.test.ts", "test/postgres/line-accounts-credited.test.ts", "test/postgres/stock-cost-races.test.ts", "test/postgres/stock-finish-again.test.ts", "test/postgres/supplier-tax-goods.test.ts", "test/postgres/tax-in-cost-carried.test.ts", "test/postgres/tax-in-cost-rights.test.ts", "test/postgres/tax-in-cost.test.ts", "test/unit/declare-stock-costs-customize.test.ts", "test/unit/tax-in-cost.test.ts"], "symbols": [{"path": "packages/postgres-provider/src/bill-price-words.ts", "name": "taxInCostSentence"}]}
+```
