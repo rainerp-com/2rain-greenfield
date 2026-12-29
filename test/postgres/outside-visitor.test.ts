@@ -87,12 +87,7 @@ const visitorTest = (name: string, run: (w: VisitorWorld) => Promise<void>) =>
   });
 const LARGE = 'northstar.app:option.custom_machines_size_large';
 const placeField = (local: string) => field(`${PLACE}_${local}`);
-const job = (
-  w: VisitorWorld,
-  name: string,
-  stage: string,
-  company = w.west,
-) =>
+const job = (w: VisitorWorld, name: string, stage: string, company = w.west) =>
   w.add(JOB, { [field(`${JOB}_name`)]: name, [STAGE]: stage }, company);
 
 visitorTest(
