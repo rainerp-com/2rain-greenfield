@@ -203,8 +203,14 @@ async function lotsNow(ask: EnginePrepareAsk): Promise<EngineRelation> {
       row.undated ? [`${row.item_id} ${row.number!}`] : [],
     ),
   ).size;
+  // A value that is kept from this person is not told as no value.
+  const kept =
+    wants(C.value) &&
+    found.length > 0 &&
+    (worth === null || [...worth.values()].some((one) => one.kept));
   return {
     kind: 'rows',
+    ...(kept && { partly: true as const }),
     rows: found.map((row) => {
       const [currency, value] =
         lotValue(worth?.get(row.item_id), row.quantity)?.split(' ') ?? [];

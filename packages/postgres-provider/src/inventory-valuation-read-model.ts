@@ -75,7 +75,8 @@ const BUILT_IN_COSTS = [
 ];
 const NO_SOURCE = 'Unstated: no record brings goods in at a cost yet';
 /** Said of stock with a stored cost this answer may not tell. */
-const NOT_TOLD = 'Unstated: a stored cost of this stock is not shown here';
+export const NOT_TOLD =
+  'Unstated: a stored cost of this stock is not shown here';
 
 /** Every input is an authorized plain dependency, never a table or a cached answer. */
 function valuationReader({

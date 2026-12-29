@@ -1,5 +1,5 @@
 /**
- * WRITTEN-AT-APPLY-1, test (b): the 63 changes of the combined rental, repair
+ * WRITTEN-AT-APPLY-1, test (b): the changes of the combined rental, repair
  * and distribution design and the seven of a named approver, as in
  * `stored-start-chains.test.ts`; and the compiled release both ways.
  */
@@ -18,6 +18,7 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import {
   assertSameBothWays,
   recordedChanges,
+  takenBy,
 } from '../helpers/stored-start.js';
 
 const authoredPath = 'apps/web/release/app.authored.json';
@@ -36,13 +37,16 @@ const approver = (
   read('stored-reads/recorded-approver.json').changes as { change: unknown }[]
 ).map(({ change }) => change);
 
-for (const [name, chain] of [
-  ['the combined design of the speed tests', combined],
-  ['a named approver', approver],
+// Of its 63 changes, four touch a built-in order or bill.
+for (const [name, chain, count] of [
+  ['the combined design of the speed tests', combined, 59],
+  ['a named approver', approver, approver.length],
 ] as const)
   test(`${name}: every change gives the same design from the stored release as from the replayed chain`, () => {
-    assert.ok(chain.length > 1);
-    assertSameBothWays(name, base, recordedChanges(chain));
+    const taken = takenBy(base, recordedChanges(chain));
+    assert.equal(taken.length, count);
+    assert.ok(count > 1);
+    assertSameBothWays(name, base, taken);
   });
 
 test('the release compiled from the stored one has the root of the replayed chain', () => {
