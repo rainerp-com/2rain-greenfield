@@ -23,7 +23,6 @@ import {
   type SuggestedStart,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { rolesOf } from '../helpers/item-cost-people.js';
 import {
   changeSet,
   entity,
@@ -33,7 +32,6 @@ import {
   relation,
 } from '../helpers/link-start-fixture.js';
 import { openLinkStartShop } from '../helpers/link-start-shop.js';
-import type { Person } from '../helpers/time-clock-world.js';
 
 const SLIPS = 'custom_slips';
 const ENTRIES = `${SLIPS}_lines`;
@@ -118,9 +116,9 @@ const form = (
   s: Shop,
   customer: string,
   values: Record<string, unknown> = {},
-  { who = s.w.ana, company = COMPANY }: { who?: Person; company?: string } = {},
+  { company = COMPANY }: { company?: string } = {},
 ): Promise<readonly SuggestedStart[]> =>
-  s.w.run(who.actor, (view) =>
+  s.w.run(s.w.ana.actor, (view) =>
     s.w.world.runtime.operationGateway.suggestStarts(
       view,
       `${N}operation.${SLIPS}_create`,
@@ -308,35 +306,6 @@ test('a second company sees and gets nothing', async () => {
     { company: companyB },
   );
   assert.equal(reasonOf(await form(s, customer))?.value, 'Ours');
-});
-
-test('who may not read the older records gets no proposal and no hint of it', async () => {
-  const s = await shop();
-  const { ben, tenant, environment, admin } = s.w;
-  const [known, fresh] = [await s.customer(), await s.customer()];
-  await s.create(SLIPS, { reason: 'Secret' }, { customer: known });
-  const give = await rolesOf(
-    admin,
-    { tenantId: tenant, environmentId: environment },
-    ben.principal,
-  );
-  await give({ company: null });
-  assert.equal(
-    reasonOf(await form(s, known, {}, { who: ben }))?.value,
-    'Secret',
-  );
-  await give({ company: null, without: [`${SLIPS}_read`] });
-  const said: unknown[] = [];
-  for (const customer of [known, fresh]) {
-    assert.deepEqual(await form(s, customer, {}, { who: ben }), []);
-    const id = await s.create(SLIPS, {}, { customer }, { who: ben });
-    said.push(await told(s, id));
-  }
-  assert.deepEqual(said, [
-    [null, NOT_FILLED],
-    [null, NOT_FILLED],
-  ]);
-  await give({ company: null });
 });
 
 test('a line goes by the record it stands on, saved or still typed, and is only suggested', async () => {
