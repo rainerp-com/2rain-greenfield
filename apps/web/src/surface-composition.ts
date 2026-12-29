@@ -423,6 +423,7 @@ import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
   approvalFormOffered,
+  type ApprovalStepTold,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
 } from '../../../packages/runtime/src/record-approvals.js';
@@ -436,6 +437,7 @@ import {
   approvalTargetRows,
   groupedAmount,
   linesNotShown,
+  approvalStepsTable,
   linesOverTable,
   nameApprovalSteps,
   recordTypeWords,
@@ -565,6 +567,11 @@ export interface CompositionData {
     readonly action: string;
     readonly count: number;
     readonly rows?: readonly LineOver[];
+  }[];
+  /** APPROVAL-STEPS-1: the steps of each action that waits for them here. */
+  approvalSteps?: readonly {
+    readonly action: string;
+    readonly steps: readonly ApprovalStepTold[];
   }[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
@@ -1816,6 +1823,7 @@ export async function loadSurfaceComposition(
     );
   data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
   data.linesOver = await linesOverNow(view, gateways, record, scope);
+  data.approvalSteps = await approvalStepsNow(view, gateways, record, scope);
   const agreed = await agreedPriceStop(
     view,
     gateways.unbilledLines,
@@ -2390,6 +2398,59 @@ async function linesOverNow(
   );
   return found.flatMap(({ action, over }) =>
     over?.count ? [{ action, ...over }] : [],
+  );
+}
+
+/** APPROVAL-STEPS-1: where every step of this record's actions stands now, for
+ * whoever the approval itself tells. A read that fails says nothing. */
+async function approvalStepsNow(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<NonNullable<CompositionData['approvalSteps']>> {
+  const read = gateways.recordApprovals?.stepsOf;
+  if (!read) return [];
+  const found = [];
+  for (const operation of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const move =
+      operation.lifecycle === 'active' ? approvedMoveOf(operation) : undefined;
+    if (
+      move?.entityId !== record.entityId ||
+      !move.approval.inOrder ||
+      record.values[move.stateFieldId] !== move.fromStateId
+    )
+      continue;
+    const steps = await read(
+      view,
+      operation.operationId,
+      record.recordId,
+      company,
+    ).catch(() => undefined);
+    if (steps?.length)
+      found.push({ action: operation.label ?? 'This action', steps });
+  }
+  return found;
+}
+
+/** The table of all steps, on the record and before the action is asked for. */
+export function approvalStepsHtml(
+  steps: readonly ApprovalStepTold[],
+  lead: string,
+): string {
+  const { columns, rows } = approvalStepsTable(steps);
+  return (
+    `<section data-approval-steps><p role="note">${h(lead)}</p>` +
+    `<div class="data-table-wrap"><table><thead><tr>${columns.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>` +
+    rows
+      .map(
+        (row, at) =>
+          `<tr data-approval-step="${String(steps[at]!.step)}"${steps[at]!.state ? ` data-step-state="${steps[at]!.state!}"` : ''}>${row.map((cell) => `<td>${h(cell)}</td>`).join('')}</tr>`,
+      )
+      .join('') +
+    '</tbody></table></div></section>'
   );
 }
 
@@ -4339,6 +4400,7 @@ export function renderCompositionChildren(
       APPROVED: { label: 'Approved', role: 'success' },
       DECLINED: { label: 'Declined', role: 'blocked' },
       CONSUMED: { label: 'Applied', role: 'success' },
+      WITHDRAWN: { label: 'Ended', role: 'neutral' },
     };
     rail.push(
       data.approvals === 'failed'
@@ -4359,7 +4421,7 @@ export function renderCompositionChildren(
                     ' data-record-approval-decide',
                   )
                 : '';
-              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
+              return `<li><strong>${h(recordApprovalLabel(operations, request))}</strong> <span class="composition-business-status" data-status-role="${decision.role}">${decision.label}</span><dl class="record-fields">${recordApprovalTarget(request)}${recordApprovalFacts(request, fieldLabels)}</dl>${view && request.status !== 'DECLINED' && request.status !== 'CONSUMED' && request.status !== 'WITHDRAWN' ? recordApprovalSteps(operations, request, (id) => recordTypeLabel(view, id), stepFieldLabels(view), reviewPairs) : ''}${request.decisionReason ? `<div>${h(request.decisionReason)}</div>` : ''}${recordApprovalDecider(request)}${decide}</li>`;
             })
             .join('')}</ul></section>`,
     );
@@ -4537,6 +4599,9 @@ export function renderCompositionActions(
           one,
           `“${one.action}” waits until somebody lets these lines through:`,
         ),
+      ),
+      (data.approvalSteps ?? []).map(({ action, steps }) =>
+        approvalStepsHtml(steps, `Who has to say yes before “${action}”:`),
       ),
       (data.billStops ?? []).map(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,

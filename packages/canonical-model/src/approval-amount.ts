@@ -17,6 +17,11 @@
 import type { DerivedTerm } from './line-totals.js';
 import { derivedOperandIds } from './line-totals.js';
 import type { CompiledApprovalLines, LineOver } from './approval-lines.js';
+import type {
+  CompiledInOrder,
+  CompiledStepOrder,
+  StepNow,
+} from './approval-steps.js';
 import { recordReadQuery } from './record-read-query.js';
 
 export type ApprovalStepApprover =
@@ -28,6 +33,8 @@ export interface CompiledApprovalStep {
   readonly above?: string;
   /** BILL-CONTROL-1: asked while a line is over its limit. The first step. */
   readonly lines?: true;
+  /** APPROVAL-STEPS-1: asked by a condition, in rounds. */
+  readonly order?: CompiledStepOrder;
   readonly approver: ApprovalStepApprover;
 }
 
@@ -456,6 +463,8 @@ export interface ApprovalAmountNow {
   readonly currency: string | null;
   /** BILL-CONTROL-1: the lines over their limit now, where one is set. */
   readonly over?: readonly LineOver[];
+  /** APPROVAL-STEPS-1: each step as the record is now. */
+  readonly steps?: readonly StepNow[];
 }
 
 /**
@@ -482,11 +491,16 @@ export function approvalStepsAsked(
     readonly amount?: CompiledApprovalAmount;
     readonly lines?: CompiledApprovalLines;
     readonly steps?: readonly CompiledApprovalStep[];
+    readonly inOrder?: CompiledInOrder;
   },
   now: ApprovalAmountNow | undefined,
 ): readonly number[] | null {
   const { amount, lines, steps } = approval;
   if (!steps?.length) return [1];
+  if (approval.inOrder)
+    return (
+      now?.steps?.flatMap(({ step, asked }) => (asked ? [step] : [])) ?? null
+    );
   if (lines && !now?.over) return null;
   const byAmount = steps.flatMap((step, at) =>
     step.above === undefined

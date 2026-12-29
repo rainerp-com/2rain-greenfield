@@ -139,7 +139,9 @@ test('the approval service fences its writing transactions before any pinned rea
   // APPROVED-AMOUNT-1: and one reads whether an approved amount is another now.
   // SOURCES-MORE-1: the first reads what waits for a person, for the sentence of a list.
   // BILL-CONTROL-1: and one reads which lines are above their limit.
+  // APPROVAL-STEPS-1: and one reads where each step of a record stands.
   assert.deepEqual(flags, [
+    'false',
     'false',
     'false',
     'false',
@@ -158,6 +160,7 @@ test('the approval service fences its writing transactions before any pinned rea
     ['async review(', 'false'],
     ['async worklist(', 'false'],
     ['async stepsNeeded(', 'false'],
+    ['async stepsOf(', 'false'],
     ['async #changedSince(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)

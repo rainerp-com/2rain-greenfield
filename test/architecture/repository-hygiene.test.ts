@@ -60,6 +60,8 @@ const suiteDefinitions = [
       'test/unit/approval-by-lines.test.ts',
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
+      'test/unit/approval-steps-form.test.ts',
+      'test/unit/approval-steps.test.ts',
       'test/unit/approve-by-amount.test.ts',
       'test/unit/approved-amount.test.ts',
       'test/unit/approved-linked-step.test.ts',

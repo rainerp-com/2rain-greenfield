@@ -229,6 +229,7 @@ export const reachabilityProducers = [
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
     'test/unit/enough.test.ts',
+    'test/unit/approval-steps-form.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -414,6 +415,7 @@ export const reachabilityProducers = [
     'test/unit/gathered-cost.test.ts',
     'test/unit/same-record.test.ts',
     'test/unit/declare-expected-need-customize.test.ts',
+    'test/unit/approval-steps.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

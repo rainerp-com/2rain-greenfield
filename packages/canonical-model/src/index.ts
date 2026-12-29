@@ -283,6 +283,7 @@ export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
 export * from './approval-lines.js';
+export * from './approval-steps.js';
 export * from './move-approval.js';
 export * from './record-read-query.js';
 export * from './map-view.js';

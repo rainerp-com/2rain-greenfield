@@ -209,6 +209,7 @@ const APPROVAL_SETTINGS = [
   'role',
   'asker too',
   'another role',
+  'steps in order',
   'taken off',
 ] as const;
 function expectedKeys(): string[] {
@@ -524,7 +525,30 @@ async function approvalPair(
       : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
     ...(setting === 'another role' ? [named('desk')] : []),
   );
+  // APPROVAL-STEPS-1: a step with a condition, then one that is always asked.
+  const inOrder = {
+    steps: [
+      {
+        approver: { kind: 'role', roleKey: 'desk' },
+        when: {
+          kind: 'required',
+          schemaVersion: 'v6',
+          operand: {
+            kind: 'field',
+            schemaVersion: 'v6',
+            fieldId: `${ns}field.custom_offer_name`,
+            select: 'value',
+          },
+        },
+      },
+      { approver: { kind: 'owner' } },
+    ],
+  };
   const [choice, ai] = {
+    'steps in order': [
+      { required: true, inOrder: { of: entity, ...inOrder } },
+      { ...on, inOrder },
+    ],
     anyone: [{ required: true }, on],
     role: [{ required: true, roleKey: 'desk' }, named('desk')],
     'asker too': [

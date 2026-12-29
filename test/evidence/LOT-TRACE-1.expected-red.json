@@ -66,7 +66,7 @@
     {
       "name": "supplier-only-where-allowed",
       "claim": "Held goods go back to the supplier only where that very hold allows it.",
-      "file": "db/migrations/0410_stock_holds.sql",
+      "file": "db/migrations/0408_stock_holds.sql",
       "original": "WHERE NOT (supplier AND h.to_supplier) AND NOT EXISTS",
       "replacement": "WHERE NOT supplier AND NOT EXISTS",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "moving-held-goods-takes-the-tick",
       "claim": "Only somebody who may hold stock moves held goods, and only to where they stay held.",
-      "file": "db/migrations/0410_stock_holds.sql",
+      "file": "db/migrations/0408_stock_holds.sql",
       "original": "(l.stays='moved' AND mover)",
       "replacement": "l.stays='moved'",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "a-posting-shares-the-lock",
       "claim": "A posting keeps the holds of its company as they are until it ends, so no hold is told as done while goods that it names are just leaving.",
-      "file": "db/migrations/0410_stock_holds.sql",
+      "file": "db/migrations/0408_stock_holds.sql",
       "original": "  PERFORM north_star_internal.stock_hold_lock(c,false);\n",
       "replacement": "",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "a-release-stays-in-its-company",
       "claim": "Who may release in one company releases nothing that another company holds.",
-      "file": "db/migrations/0410_stock_holds.sql",
+      "file": "db/migrations/0408_stock_holds.sql",
       "original": "WHERE (h.tenant_id,h.environment_id,h.company_id)=(t,e,c) AND h.hold_id=ANY(holds)",
       "replacement": "WHERE (h.tenant_id,h.environment_id)=(t,e) AND h.hold_id=ANY(holds)",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "no-way-round-a-stricter-hold",
       "claim": "Goods that a held place keeps from the supplier are not moved out of it to where only a hold stands that lets them go back.",
-      "file": "db/migrations/0410_stock_holds.sql",
+      "file": "db/migrations/0408_stock_holds.sql",
       "original": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND n.to_supplier<=h.to_supplier AND NOT",
       "replacement": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND NOT",
       "test": {

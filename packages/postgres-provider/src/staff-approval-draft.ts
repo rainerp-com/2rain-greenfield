@@ -10,6 +10,10 @@ import {
   type MoveApprovalChoice,
   type MoveApprovalTarget,
 } from '@north-star/customization';
+import {
+  approvalStepValues,
+  belongsToCompany,
+} from '../../canonical-model/src/approval-steps.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { approversWithoutRead } from '../../compiler/src/move-approvals.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -51,6 +55,35 @@ import {
  * again under the release lock. APPROVAL-FORM-2: "Send for review" needs the
  * separate review token of that saved change, as a staff role does.
  */
+/**
+ * APPROVAL-STEPS-1: said before the go-live, where nobody could answer a step.
+ * It refuses nothing: the role may be given after. A count that fails is said
+ * to be one, and never taken for people.
+ */
+export async function stepsWithoutHolder(
+  choice: Pick<MoveApprovalChoice, 'inOrder'>,
+  roles: readonly { readonly roleKey: string; readonly label: string }[],
+  holders: (roleKey: string) => Promise<{ readonly people: number } | null>,
+): Promise<readonly string[]> {
+  const said: string[] = [];
+  for (const [at, { approver }] of (choice.inOrder?.steps ?? []).entries()) {
+    if (approver.kind !== 'role') continue;
+    const label =
+      roles.find(({ roleKey }) => roleKey === approver.roleKey)?.label ??
+      approver.roleKey;
+    const found = await holders(approver.roleKey).catch(() => null);
+    if (found === null)
+      said.push(
+        `Who holds “${label}” could not be counted just now. If nobody does, step ${String(at + 1)} waits until somebody is given it.`,
+      );
+    else if (found.people === 0)
+      said.push(
+        `Nobody holds “${label}” now, so nobody can decide step ${String(at + 1)}: every record that needs it waits until somebody is given that role.`,
+      );
+  }
+  return said;
+}
+
 export function staffApprovalDraft(
   pool: Pool,
   queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
@@ -60,6 +93,8 @@ export function staffApprovalDraft(
     readonly submit?: StaffReviewSubmit;
     /** The sentence shown in place of "Send for review". */
     readonly withheld?: StaffReviewWithheld;
+    /** APPROVAL-STEPS-1: how many people hold a role now; null: not counted. */
+    readonly holders?: PostgresCustomizationService['staffRoleHolderLosses'];
     /** What was opened for this customer; absent: nothing. */
     readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
   },
@@ -141,6 +176,7 @@ export function staffApprovalDraft(
     const opened = await drafts.openedKinds?.(context);
     const amountOpen = opened?.has('approvalAmount') === true;
     const linesOpen = opened?.has('approvalLines') === true;
+    const stepsOpen = opened?.has('approvalSteps') === true;
     const types: Omit<MoveApprovalTarget, 'queryId'>[] = [];
     for (const { queryId, amounts, lines, ...plain } of moveApprovalTargets(
       definition,
@@ -172,6 +208,26 @@ export function staffApprovalDraft(
         : []
       ).map(({ roleKey, label }) => ({ roleKey, label })),
       blind,
+      ...(stepsOpen && { stepsOpen: true as const }),
+    };
+    /** What the steps of one record type can be asked by, as the author reads it. */
+    const stepValues = async (choice: MoveApprovalChoice | undefined) => {
+      const of = types.find(({ entity }) => entity === choice?.entity);
+      if (!choice?.inOrder || !of) return undefined;
+      const values = [];
+      const may = new Map<string, boolean>();
+      for (const value of approvalStepValues(definition, of.entity)) {
+        const { readBy } = value;
+        if (readBy && !may.has(readBy))
+          may.set(readBy, await readable([readBy]));
+        if (!readBy || may.get(readBy)) values.push(value);
+      }
+      return {
+        of: of.entity,
+        label: of.label,
+        values,
+        ofCompany: belongsToCompany(definition, of.entity),
+      };
     };
     const offered = (choice: MoveApprovalChoice) =>
       types.some(
@@ -189,20 +245,34 @@ export function staffApprovalDraft(
       const saved =
         (found?.stock && !(await stockOpen())) ||
         (found?.byAmount && !amountOpen) ||
-        (found?.byLines && !linesOpen)
+        (found?.byLines && !linesOpen) ||
+        (found?.inOrder && !stepsOpen)
           ? undefined
           : found;
       // PAIRS-FIX-1: the saved answers stand beside the saved approval.
       const stockQuestion = saved?.stock
         ? moveApprovalStockQuestion(releaseAuthored(definition), saved)
         : undefined;
+      const known = await stepValues(saved);
       return {
         status: 'ready' as const,
         ...offer,
         ...(saved && { saved }),
+        ...(known && { stepValues: known }),
         ...(stockQuestion && { stockQuestion }),
       };
     }
+    const known = stepsOpen ? await stepValues(request) : undefined;
+    const steps = known && { stepValues: known };
+    if (request.inOrder && !stepsOpen)
+      return {
+        status: 'invalid' as const,
+        ...offer,
+        refusal: {
+          field: 'approver' as const,
+          message: `This approval is asked in steps. ${STAFF_PRICE_PART_CLOSED}`,
+        },
+      };
     if ((request.byAmount && !amountOpen) || (request.byLines && !linesOpen))
       return {
         status: 'invalid' as const,
@@ -237,6 +307,7 @@ export function staffApprovalDraft(
       return {
         status: 'invalid' as const,
         ...offer,
+        ...steps,
         ...asked,
         refusal: { field: composed.field, message: composed.message },
       };
@@ -244,6 +315,22 @@ export function staffApprovalDraft(
     const before = await withTrustedRequestRead(pool, context, (client) =>
       issuedBeforeSentence(client, context, definition, composed.change),
     );
+    const nobody = drafts.holders
+      ? await stepsWithoutHolder(composed.stored, offer.roles, (roleKey) =>
+          drafts.holders!(context, roleKey, []),
+        )
+      : [];
+    // What was typed goes back with the condition it stands for.
+    const typed = composed.stored.inOrder && {
+      ...composed.stored,
+      inOrder: {
+        ...composed.stored.inOrder,
+        steps: composed.stored.inOrder.steps.map((step, at) => {
+          const said = request.inOrder?.steps[at]?.said;
+          return { ...step, ...(said && { said }) };
+        }),
+      },
+    };
     const generation = {
       policyEpoch: source.policyEpoch,
       pointerId: view.pointer.pointerId,
@@ -278,9 +365,14 @@ export function staffApprovalDraft(
     return {
       status: 'preview' as const,
       ...offer,
+      ...steps,
       ...asked,
-      stored: composed.stored,
-      sentences: before ? [...composed.sentences, before] : composed.sentences,
+      stored: typed ?? composed.stored,
+      sentences: [
+        ...composed.sentences,
+        ...(before ? [before] : []),
+        ...nobody,
+      ],
       draft: {
         token: token.toString('hex'),
         async save(supplied: string) {

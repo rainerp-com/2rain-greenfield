@@ -258,8 +258,8 @@
       "name": "off-says-who-loses-the-right",
       "claim": "The reviewer of a change that takes an approval off reads that everyone but the owner loses the right to approve and must be given the role again.",
       "file": "packages/customization/src/render.ts",
-      "original": "${lost(approval)}`",
-      "replacement": "`",
+      "original": "${lost(approval)}${approval.inOrder",
+      "replacement": "${approval.inOrder",
       "test": {
         "files": ["test/unit/move-approval-form.test.ts"],
         "namePattern": "taking an approval off, and naming a role, say who must be given the role again"
