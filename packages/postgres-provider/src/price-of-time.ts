@@ -1,5 +1,6 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { Pool } from 'pg';
+import { z } from 'zod';
 
 import {
   billingEvidenceQuery,
@@ -31,7 +32,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { correctedUse, liveBookings } from './billing-corrected.js';
+import { liveBookings } from './billing-corrected.js';
 import {
   bindingRefusal,
   refuseStoppedCharge,
@@ -107,6 +108,21 @@ const HANDED_OVER =
   'It was handed over, so the time it is really out counts now. “Charge so far” tells that.';
 const FOR_ONE =
   'Nothing is booked on it yet: this is for one, in the dates agreed here.';
+
+/** A booking as the history of its record tells it last. */
+const BookedInHistory = z.object({
+  bookings: z.array(
+    z.object({
+      slotId: z.string(),
+      state: z.string(),
+      quantity: z.string().nullish(),
+      agreed: z.object({
+        start: z.string().nullable(),
+        end: z.string().nullable(),
+      }),
+    }),
+  ),
+});
 
 type Bindings = NonNullable<AuthoredBillingPlan['bindings']>;
 interface Rule {
@@ -271,7 +287,6 @@ export function priceOfTime(
         readonly dates: { readonly start: string; readonly end: string } | null;
         /** What was read to know it, for the price of the same record. */
         readonly neverOut: Awaited<ReturnType<typeof readServiceUse>>;
-        readonly live: NonNullable<Awaited<ReturnType<typeof liveBookings>>>;
       }
   > {
     const source = billingEvidenceQuery(rule.bindings.arrearsSource)!;
@@ -299,10 +314,22 @@ export function priceOfTime(
           : [],
       ),
     ]);
-    const live = await liveBookings(
-      { view, queryGateway, company, recordId: record.recordId },
-      source.queryId,
+    // Its history tells what stands booked too. Where that is more than one, a
+    // set may be among it, and the booking engine says which of them count.
+    const field = neverOut.usage.readModel?.resultFields.usage;
+    const history = BookedInHistory.parse(
+      field === undefined ? undefined : neverOut.owner.values[field],
+    ).bookings.filter(
+      ({ slotId, state }) =>
+        roles.has(slotId) && (state === 'hold' || state === 'confirmed'),
     );
+    const live =
+      history.length > 1
+        ? await liveBookings(
+            { view, queryGateway, company, recordId: record.recordId },
+            source.queryId,
+          )
+        : { bookings: history };
     if (!live) throw new Error('Its bookings cannot be read');
     const its = live.bookings.filter(({ slotId }) => roles.has(slotId));
     const many = its.reduce((sum, one) => sum + Number(one.quantity ?? 1), 0);
@@ -319,12 +346,14 @@ export function priceOfTime(
             refused:
               'Nothing is booked on it yet, and its price goes by how many are.',
           }
-        : { dates: null, neverOut, live };
-    const iso = (instant: string) => new Date(instant).toISOString();
+        : { dates: null, neverOut };
+    const iso = (instant: string | null) => {
+      if (instant === null) throw new Error('Its booking has no end');
+      return new Date(instant).toISOString();
+    };
     return {
       dates: { start: iso(booked.agreed.start), end: iso(booked.agreed.end) },
       neverOut,
-      live,
     };
   }
 
@@ -347,13 +376,6 @@ export function priceOfTime(
     const byUse = billingEvidenceQuery(rule.bindings.arrearsSource);
     const booked = byUse && (await bookedFor(view, company, rule, record));
     if (booked && 'refused' in booked) return booked;
-    const told = byUse
-      ? await correctedUse(
-          { view, queryGateway, company, recordId: record.recordId },
-          rule,
-          booked ? booked.live : undefined,
-        )
-      : null;
     const price = await billingPlannedPrice(
       pool,
       {
@@ -367,8 +389,6 @@ export function priceOfTime(
         record: {},
         booked: booked ? (booked.dates ?? 'asAgreed') : null,
         ...(booked && { neverOut: booked.neverOut }),
-        since: told?.since,
-        again: told?.again,
       },
     );
     return {

@@ -111,8 +111,6 @@ export async function liveBookings(
 export async function correctedUse(
   reads: Parameters<typeof liveBookings>[0],
   plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
-  /** What `liveBookings` gave the caller already. */
-  live?: Awaited<ReturnType<typeof liveBookings>>,
 ): Promise<CorrectedUse | null> {
   const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
   if (
@@ -128,7 +126,7 @@ export async function correctedUse(
     )
   )
     return null;
-  const answer = live ?? (await liveBookings(reads, source.queryId));
+  const answer = await liveBookings(reads, source.queryId);
   if (!answer) return null;
   const ofRole = <T extends { readonly slotId: string }>(
     rows: readonly T[] | undefined,

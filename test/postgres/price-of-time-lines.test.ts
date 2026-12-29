@@ -430,6 +430,16 @@ test(
             for (const [k, unit] of units.entries()) {
               await unit.move('agree');
               await unit.hold(s.pumps[k + 1]!);
+              // A booking that was given back counts no more.
+              await unit.cancel();
+              const given = await ask(last.id);
+              assert.match(
+                given.parts
+                  .find((part) => part.name === `Unit ${String(k + 1)}`)!
+                  .said.join(),
+                FOR_ONE,
+              );
+              await unit.hold(s.pumps[k + 1]!);
               await unit.confirm();
             }
             const asked = await ask(last.id);
