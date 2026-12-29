@@ -101,3 +101,9 @@ Then the last gates, Status BUILT, push BUILT BATCH-286. I open the pull request
 | scan-units-clicks:193 | "ABEL-7 is not on any record": the first letter was lost | Playwright sends letter by letter; on a busy machine more than `GAP` (50 ms) passes after the first, so the page takes it for a hand. A real scanner carries the time of each key. Send a scan with its own times (CDP `Input.dispatchKeyEvent` with `timestamp`, 5 to 10 ms apart), one helper for all scan tests. Do not widen `GAP` for a test |
 | scan-kept-clicks:192 | the first part waits 509 s, until the limit | I think the same: `held.asked` never comes when the scan was not read, and has no limit of its own. The helper above, and a limit with words on every such wait |
 Part A keeps: the refund, two compiles in one draft (B's record says how), the page budget, the script only where a form stands (B's record, point 2, says what else hangs on it), the times of the unit files. PUSH each cure as it is ready, A too: nobody sees what is not pushed.
+
+### 08:25Z: THE RUN IS OVER: 875 green, 23 red that count (the two others only follow). One more
+| Test | What the run says | My reading |
+|---|---|---|
+| pick-sheet (**part B, last**) | stopped at its own 900 s in its first part; 486 s in the green run of batch 285 | the machine was slow (about ten shards of this run took 1.5 to 1.9 times as long in EVERY test), and its company is built by drafts that now compile twice. When part A has cured the two compiles, merge that commit into your branch, run it once and write the time. Above 450 s: cut the file in two, each with its own company, nothing dropped, so that a slow machine is no red |
+**Part A, last of all, with the unit times:** two shards ran about 1,500 s (751, 701) and unit part 2 1,420 s: put the measured times of this run into the lists and repack, so that nothing stands near a limit.
