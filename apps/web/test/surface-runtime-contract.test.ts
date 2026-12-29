@@ -1,3 +1,8 @@
+import { projectionPayload } from '../../../test/compiler/helpers.js';
+import { ownCostReads } from '../../../packages/canonical-model/src/item-costs.js';
+import { PROJECTION_FAMILY_IDS } from '../../../packages/compiler/src/index.js';
+import { customPermissionBindings } from '../../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import { governedProjection } from '../../../test/helpers/governed-storage-target.js';
 import { scriptElements } from '../../../test/helpers/visible-text.js';
 import { InventoryPostingError } from '../../../packages/postgres-provider/src/inventory-posting-error.js';
@@ -123,6 +128,20 @@ import { entryCompanyChoice } from '../src/workspace-entry.js';
 import { createValuesFor } from '../src/document-editor.js';
 import { compiledFixturePath, demoEntry, webRoot } from './helpers.js';
 import { readCompiledRelease } from '../scripts/compiled-release-files.js';
+
+/**
+ * BUILT-IN-OUT-1: a company's own records, made in Customize. The designs read
+ * the release from the root of the repository; this suite stands in apps/web.
+ */
+async function fromRoot<T>(make: () => Promise<T>): Promise<T> {
+  const here = process.cwd();
+  process.chdir(join(webRoot, '../..'));
+  try {
+    return await make();
+  } finally {
+    process.chdir(here);
+  }
+}
 
 const APP_SERVER_RUNTIME_VIEW_REFUSAL_IMPORT =
   "import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';\n";
@@ -1372,7 +1391,7 @@ test('a declared List sends before-today as the injected day, keeps each tab ope
  * gateway's own contract parses them and binds them into the cursor, and a
  * band's value is shown and exported as the label the List declares.
  */
-test('a declared List sends its figures with every request, keeps each tab band and shows a band by its label', () => {
+test('a declared List sends its figures with every request, keeps each tab band and shows a band by its label', async () => {
   const ns = 'northstar.app';
   const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
   const surface = (
@@ -1420,6 +1439,31 @@ test('a declared List sends its figures with every request, keeps each tab band 
   const all = sent(state(), { pageOffset: 50 });
   assert.deepEqual(
     all.list.figures?.sums.map((value) => value.sum),
+    ['rows', 'rows', 'related', 'related'],
+  );
+  // What a company's own orders still bring and its own jobs still need is
+  // counted by what remains of their lines, after the four that ship.
+  const { ownStockDesign } = await fromRoot(
+    () => import('../../../test/helpers/own-stock-design.js'),
+  );
+  const own = SurfaceListSchema.parse(
+    (
+      (await fromRoot(() => Promise.resolve(ownStockDesign())))
+        .surfaces as Array<Record<string, unknown>>
+    ).find((value) => value.surfaceId === surface.surfaceId)!.list,
+  );
+  const ownSent = declaredListArguments(
+    own,
+    readDeclaredListState(own, new URL('http://list.local/')),
+    {
+      mode: 'page',
+      now,
+      queryId,
+      scopeArguments: {},
+    },
+  ) as unknown as Sent;
+  assert.deepEqual(
+    ownSent.list.figures?.sums.map((value) => value.sum),
     ['rows', 'rows', 'related', 'related', 'remaining', 'remaining'],
   );
   // LOCATIONS: Usable and what reservations hold at usable locations reach
@@ -1465,6 +1509,10 @@ test('a declared List sends its figures with every request, keeps each tab band 
     figureId: status,
     values: [band('shortage')],
   });
+  assert.deepEqual(
+    parse(ownSent)?.figures?.sums.map((value) => value.sum),
+    ['rows', 'rows', 'related', 'related', 'remaining', 'remaining'],
+  );
   assert.deepEqual(
     parse(all)?.figures?.sums.find(
       (value) => value.figureId === usableSum?.figureId,
@@ -1543,15 +1591,13 @@ test('a declared List sends its figures with every request, keeps each tab band 
       [id('field', 'item_base_unit')]: 'EA',
       [id('field', 'item_reorder_point')]: null,
       ...Object.fromEntries(
-        [
-          'on_hand',
-          'usable',
-          'reserved',
-          'available',
-          'incoming',
-          'open_demand',
-        ].map((local) => [id('list_figure', `item_stock_list_${local}`), '1']),
+        ['on_hand', 'usable', 'reserved', 'available'].map((local) => [
+          id('list_figure', `item_stock_list_${local}`),
+          '1',
+        ]),
       ),
+      [id('list_figure', 'item_stock_list_on_order')]: '2',
+      [id('list_figure', 'item_stock_list_committed')]: '3',
       [id('list_figure', 'item_stock_list_projected')]: '-4',
       [status]: band('shortage'),
     },
@@ -1565,17 +1611,15 @@ test('a declared List sends its figures with every request, keeps each tab band 
   assert.equal(declaredCellText(statusColumn, row, present), 'Shortage');
   assert.equal(
     declaredListCsv(list, [row], present),
-    "\uFEFFSKU,Item,Unit,On hand,Usable,Reserved,Available,Incoming,Open demand,Projected,Reorder point,Status\r\nVALVE-10,Valve,EA,1,1,1,1,1,1,'-4,,Shortage\r\n",
+    "\uFEFFSKU,Item,Unit,On hand,Usable,Reserved,Available,Projected,Reorder point,Status\r\nVALVE-10,Valve,EA,1,1,1,1,'-4,,Shortage\r\n",
+  );
+  // The company's list has its orders and its jobs as two more columns.
+  assert.equal(
+    declaredListCsv(own, [row], present),
+    "\uFEFFSKU,Item,Unit,On hand,Usable,Reserved,Available,On order,Committed,Projected,Reorder point,Status\r\nVALVE-10,Valve,EA,1,1,1,1,2,3,'-4,,Shortage\r\n",
   );
 });
 
-/**
- * PAYABLES: the Bills List the product declares runs on the same List runtime
- * as every other: each state tab is one exact filter, the newest bill comes
- * first, the vendor is named through its label, and the export keeps exact
- * figures while a supplier invoice number a spreadsheet would run as a
- * formula leaves inert.
- */
 test('APPROVAL-PO: acting-as is absent without demo composition and a demo POST validates actor and same origin', async () => {
   const production = createSurfaceRuntimeServer(demoEntry());
   const productionUrl = await listen(production);
@@ -1620,81 +1664,147 @@ test('APPROVAL-PO: acting-as is absent without demo composition and a demo POST 
   }
 });
 
-test('the declared Bills List filters each state tab exactly, orders the newest bill first and exports a supplier invoice number inert', () => {
+/**
+ * PAYABLES: a company's own list of supplier bills runs on the same List
+ * runtime as every other: each saved view of a stage is one exact filter, the
+ * newest bill comes first, the supplier is named through its label, and the
+ * export keeps exact figures while a supplier invoice number a spreadsheet
+ * would run as a formula leaves inert.
+ */
+test('a company’s own list of bills filters each state tab exactly, orders the newest bill first and exports a supplier invoice number inert', async () => {
   const ns = 'northstar.app';
-  const surface = (
-    composedApplicationDefinition().surfaces as Array<Record<string, unknown>>
-  ).find((value) => value.surfaceId === `${ns}:surface.vendor_bill_list`)!;
-  const list = SurfaceListSchema.parse(surface.list);
-  const view = (local: string) => `${ns}:list_view.vendor_bill_list_${local}`;
-  const queryId = `${ns}:query.vendor_bill_list`;
+  const { booksAuthored, supplierTypes } = await fromRoot(
+    () => import('../../../test/helpers/monthly-books-designs.js'),
+  );
+  const field = (local: string) => `${ns}:field.custom_office_bill_${local}`;
+  const stage = `${ns}:derived_state_field.machine.custom_office_bill`;
+  const state = (local: string) => `${ns}:state.custom_office_bill_${local}`;
+  const column = (local: string) =>
+    `${ns}:list_column.custom_office_bill_list_${local}`;
+  const supplier = `${ns}:column.custom_office_bill_link_supplier`;
+  const surfaceId = `${ns}:surface.custom_office_bill_list`;
+  const tab = (label: string, stateId?: string) => ({
+    kind: 'saveListView',
+    surface: surfaceId,
+    label,
+    columns: [
+      column('name'),
+      column('number'),
+      supplier,
+      column('supplier_invoice'),
+      column('document_date'),
+      column('due'),
+      `${ns}:column.custom_office_bill-status`,
+      column('total'),
+      column('balance'),
+      column('currency'),
+    ],
+    sort: [{ column: column('document_date'), direction: 'descending' }],
+    filters: stateId ? [{ field: stage, value: stateId }] : [],
+  });
+  const authored = await fromRoot(() =>
+    Promise.resolve(
+      booksAuthored([
+        supplierTypes(),
+        ...[
+          { label: 'Supplier invoice', type: 'text' },
+          { label: 'Due', type: 'date' },
+        ].map((one) => ({
+          kind: 'addField',
+          entity: `${ns}:entity.custom_office_bill`,
+          field: one,
+        })),
+        tab('Every bill'),
+        tab('Partially paid', state('partially_settled')),
+        tab('Void', state('void')),
+      ]),
+    ),
+  );
+  const list = SurfaceListSchema.parse(
+    (authored.surfaces as Array<Record<string, unknown>>).find(
+      (value) => value.surfaceId === surfaceId,
+    )!.list,
+  );
+  const view = (label: string) =>
+    list.views.find((one) => one.label === label)!.viewId;
+  const queryId = `${ns}:query.custom_office_bill_list`;
   const now = new Date('2026-09-30T12:00:00.000Z');
   type Sent = {
     list: {
       fieldFilters?: unknown;
-      referenceLabels?: { referenceId: string; sourceFieldId: string }[];
+      relationLabels?: unknown;
       sort: unknown;
     };
   };
-  const sent = (local: string, mode: 'page' | 'count' = 'page') =>
-    declaredListArguments(
+  const at = (label: string) =>
+    readDeclaredListState(
       list,
-      readDeclaredListState(
-        list,
-        new URL(`http://list.local/?view=${encodeURIComponent(view(local))}`),
-      ),
-      { mode, now, queryId, scopeArguments: {} },
-    ) as unknown as Sent;
-  const partial = sent('partially_paid');
+      new URL(`http://list.local/?view=${encodeURIComponent(view(label))}`),
+    );
+  const sent = (label: string, mode: 'page' | 'count' = 'page') =>
+    declaredListArguments(list, at(label), {
+      mode,
+      now,
+      queryId,
+      scopeArguments: {},
+    }) as unknown as Sent;
+  const partial = sent('Partially paid');
   assert.deepEqual(partial.list.fieldFilters, [
-    {
-      fieldId: `${ns}:field.vendor_bill_state`,
-      value: `${ns}:option.vendor_bill_state_partially_paid`,
-    },
+    { fieldId: stage, value: state('partially_settled') },
   ]);
   assert.deepEqual(partial.list.sort, [
-    { direction: 'descending', fieldId: `${ns}:field.vendor_bill_bill_date` },
+    { direction: 'descending', fieldId: field('document_date') },
   ]);
-  assert.deepEqual(
-    partial.list.referenceLabels?.map((label) => label.sourceFieldId),
-    [`${ns}:field.vendor_bill_supplier_party_id`],
-  );
-  // All is unfiltered; a tab count sends no order.
-  assert.equal(sent('all').list.fieldFilters, undefined);
-  assert.deepEqual(sent('void', 'count').list.sort, []);
+  assert.deepEqual(partial.list.relationLabels, [
+    {
+      fieldId: `${ns}:field.party_name`,
+      queryId: `${ns}:query.party_list`,
+      relationId: `${ns}:relation.custom_office_bill_supplier`,
+    },
+  ]);
+  // The view of every bill is unfiltered; a tab count sends no order.
+  assert.equal(sent('Every bill').list.fieldFilters, undefined);
+  assert.deepEqual(sent('Void', 'count').list.fieldFilters, [
+    { fieldId: stage, value: state('void') },
+  ]);
+  assert.deepEqual(sent('Void', 'count').list.sort, []);
 
   const bill = {
     archived: false,
-    entityId: `${ns}:entity.vendor_bill`,
+    entityId: `${ns}:entity.custom_office_bill`,
     recordId: '00000000-0000-4000-8000-000000000001',
     revision: 2,
     relationLabels: {
-      [`${ns}:list_column.vendor_bill_list_vendor`]: {
+      [`${ns}:relation.custom_office_bill_supplier`]: {
         label: 'Alpine Office Supply',
         recordId: '00000000-0000-4000-8000-000000000002',
       },
     },
     values: {
-      [`${ns}:field.vendor_bill_number`]: 'BILL-000001',
-      [`${ns}:field.vendor_bill_supplier_invoice_number`]:
-        '=HYPERLINK("http://x")',
-      [`${ns}:field.vendor_bill_bill_date`]: '2026-09-30T10:00:00.000Z',
-      [`${ns}:field.vendor_bill_due_date`]: '2026-10-30T10:00:00.000Z',
-      [`${ns}:field.vendor_bill_state`]: `${ns}:option.vendor_bill_state_partially_paid`,
-      [`${ns}:field.vendor_bill_total`]: '59.880000000000000000',
-      [`${ns}:field.vendor_bill_balance`]: '39.880000000000000000',
-      [`${ns}:field.vendor_bill_currency`]: 'CAD',
+      [field('name')]: 'Paper',
+      [field('number')]: 'OB-000001',
+      [field('supplier_invoice')]: '=HYPERLINK("http://x")',
+      [field('document_date')]: '2026-09-30T10:00:00.000Z',
+      [field('due')]: '2026-10-30',
+      [stage]: state('partially_settled'),
+      [field('total')]: '59.880000000000000000',
+      [field('balance')]: '39.880000000000000000',
+      [field('currency')]: 'CAD',
     },
   };
-  const csv = declaredListCsv(list, [bill], (_record, _fieldId, value) =>
-    String(value).endsWith('_partially_paid')
-      ? 'Partially paid'
-      : String(value),
+  const csv = declaredListCsv(
+    list,
+    [bill],
+    (_record, _fieldId, value) =>
+      String(value) === state('partially_settled')
+        ? 'Partially settled'
+        : String(value),
+    view('Partially paid'),
   );
   assert.equal(
     csv,
-    '\uFEFFNumber,Vendor,Supplier invoice,Bill date,Due,Status,Total,Balance,Currency\r\n' +
-      'BILL-000001,Alpine Office Supply,"\'=HYPERLINK(""http://x"")",2026-09-30T10:00:00.000Z,2026-10-30T10:00:00.000Z,Partially paid,59.880000000000000000,39.880000000000000000,CAD\r\n',
+    '\uFEFFName,Number,Supplier,Supplier invoice,Document date,Due,Status,Total,Balance,Currency\r\n' +
+      'Paper,OB-000001,Alpine Office Supply,"\'=HYPERLINK(""http://x"")",2026-09-30T10:00:00.000Z,2026-10-30,Partially settled,59.880000000000000000,39.880000000000000000,CAD\r\n',
   );
 });
 
@@ -3992,93 +4102,105 @@ test("inventory value is a declared List; an item's cost is read through its val
   ]);
 });
 
-test('inventory shipment cost is declared separately from packed facts and customer invoice print fields', async () => {
-  const app = composedApplicationDefinition();
+test('what a company’s own goods cost is declared separately from what its slip and its job show', async () => {
   const ns = 'northstar.app';
-  const surfaces = app.surfaces as Record<string, unknown>[];
-  const queries = app.queries as Record<string, unknown>[];
-  const shipment = SurfaceCompositionSchema.parse(
-    surfaces.find(
-      (surface) => surface.surfaceId === `${ns}:surface.shipment_detail`,
-    )!.composition,
+  const { ownStockDesign } = await fromRoot(
+    () => import('../../../test/helpers/own-stock-design.js'),
   );
-  const relief = shipment.children.find(
-    (child) => child.datasetId === `${ns}:dataset.shipment_relief`,
-  )!;
-  assert.equal(
-    relief.query.targetId,
-    `${ns}:query.valuation_shipment_line_list`,
+  const { rentalApplication } = await fromRoot(
+    () => import('../../../test/helpers/line-totals-fixture.js'),
   );
-  assert.ok(
-    relief.columns.some(
-      (column) => column.field === `${ns}:metric.cost_of_goods`,
+  const app = await fromRoot(() => Promise.resolve(ownStockDesign()));
+  const release = parseCompiledApplication(
+    await fromRoot(() =>
+      Promise.resolve(
+        rentalApplication(app as never, customPermissionBindings(app)),
+      ),
     ),
   );
-  const invoice = SurfaceCompositionSchema.parse(
-    surfaces.find(
-      (surface) =>
-        surface.surfaceId === `${ns}:surface.customer_invoice_detail`,
-    )!.composition,
-  );
-  const margin = invoice.fields.find(
-    (column) => column.field === `${ns}:metric.product_margin`,
-  )!;
-  const cost = invoice.fields.find(
-    (column) => column.field === `${ns}:metric.cost_of_goods`,
-  )!;
-  const printed = [
-    ...invoice.presentation!.header!.facts,
-    ...invoice.presentation!.print!.totals!,
-  ];
+  const surfaces = app.surfaces as Record<string, unknown>[];
+  const queries = app.queries as Record<string, unknown>[];
+  const page = (local: string) =>
+    SurfaceCompositionSchema.parse(
+      surfaces.find(
+        (surface) => surface.surfaceId === `${ns}:surface.${local}_detail`,
+      )!.composition,
+    );
+  // The arrival states the cost on its lines, and nowhere above them.
+  const cost = `${ns}:field.custom_arrivals_lines_unit_cost`;
+  const arrival = page('custom_arrivals');
   assert.ok(
-    !printed.includes(margin.columnId) && !printed.includes(cost.columnId),
+    arrival.children.some((child) =>
+      child.columns.some((column) => column.field === cost),
+    ),
   );
-  const compiled = await governedProjection<{
+  assert.doesNotMatch(
+    JSON.stringify([arrival.fields, arrival.presentation]),
+    /cost/iu,
+  );
+  // The slip goods leave on, and the job it is for, say no cost at all.
+  for (const local of ['custom_jobs_lines_stock_slip', 'custom_jobs']) {
+    const shown = page(local);
+    assert.ok(shown.children.length > 0);
+    assert.doesNotMatch(JSON.stringify(shown), /cost|margin/iu);
+  }
+  const compiled = projectionPayload<{
     queries: {
       queryId: string;
       sourceEntityId: string;
       queryType: string;
-      readModel?: unknown;
+      readModel?: { queries: Record<string, unknown> };
     }[];
-  }>('northstar.compiler:projection-family.query-catalog');
-  for (const local of ['shipment_get', 'customer_invoice_get']) {
+  }>(release.application.compiled, PROJECTION_FAMILY_IDS.queryCatalog);
+  for (const local of [
+    'custom_arrivals',
+    'custom_jobs',
+    'custom_jobs_lines_stock_slip',
+  ]) {
     assert.ok(
-      compiled.payload.queries.some(
+      compiled.queries.some(
         (query) =>
-          query.sourceEntityId ===
-            `${ns}:entity.${local.replace('_get', '')}` &&
+          query.sourceEntityId === `${ns}:entity.${local}` &&
           query.queryType === 'get' &&
           query.readModel === undefined,
       ),
       'the serving compiled artifact retains a plain get for admission',
     );
     const stored = queries.find(
-      (query) => query.queryId === `${ns}:query.${local}`,
-    )!;
+      (query) => query.queryId === `${ns}:query.${local}_get`,
+    );
     assert.ok(
       stored,
       'release admission retains a plain get for each costed entity',
     );
     assert.equal(stored.readModel, undefined);
     assert.equal(stored.queryType, 'get');
-    const model = queries.find(
-      (query) => query.queryId === `${ns}:query.valuation_${local}`,
-    )!.readModel as {
-      capability: { targetId: string };
-      queries: Record<string, { targetId: string }>;
-    };
-    assert.equal(
-      model.capability.targetId,
-      'northstar.inventory:capability.valuation',
-    );
-    assert.ok(
-      Object.values(model.queries).every(
-        (dependency) =>
-          !queries.find((query) => query.queryId === dependency.targetId)!
-            .readModel,
-      ),
-    );
   }
+  // The cost is the valuation's to tell, and it asks for the own arrivals.
+  const model = queries.find(
+    (query) => query.queryId === `${ns}:query.inventory_value_get`,
+  )!.readModel as {
+    capability: { targetId: string };
+    queries: Record<string, { targetId: string }>;
+  };
+  assert.equal(
+    model.capability.targetId,
+    'northstar.inventory:capability.valuation',
+  );
+  assert.ok(
+    Object.values(model.queries).every(
+      (dependency) =>
+        !queries.find((query) => query.queryId === dependency.targetId)!
+          .readModel,
+    ),
+  );
+  const served = compiled.queries.find(
+    (query) => query.queryId === `${ns}:query.inventory_value_get`,
+  )!;
+  assert.deepEqual(
+    Object.keys(ownCostReads(served.readModel!.queries as never)).sort(),
+    [`${ns}:entity.custom_arrivals`, `${ns}:entity.custom_arrivals_lines`],
+  );
 });
 
 test('archive and restore read-backs keep the saved description in the composed item section', async () => {
@@ -4200,29 +4322,32 @@ test('STOCK-COUNTS: a document editor writes its declared line create values on 
 });
 
 function compiledPreviewSurfaces() {
-  const release = readCompiledRelease(webRoot + '/release/app.compiled') as {
-    applications: {
-      artifacts: {
-        artifactKind: string;
-        domainTag: string;
-        canonicalBytesBase64: string;
-      }[];
+  type Head = {
+    artifacts: {
+      artifactKind: string;
+      domainTag: string;
+      canonicalBytesBase64: string;
     }[];
   };
-  return release.applications
-    .at(-1)!
-    .artifacts.flatMap((artifact) =>
-      artifact.artifactKind === 'projectionChunk' &&
-      artifact.domainTag.endsWith(':projection-family.surface-manifest')
-        ? (
-            JSON.parse(
-              Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(
-                'utf8',
-              ),
-            ) as { surfaces: CompiledSurfaceDefinition[] }
-          ).surfaces
-        : [],
-    );
+  // One release in the file, or the last of a history of them.
+  const release = readCompiledRelease(webRoot + '/release/app.compiled') as {
+    application?: Head;
+    applications?: Head[];
+  };
+  const head = release.applications?.at(-1) ?? release.application;
+  assert.ok(head);
+  return head.artifacts.flatMap((artifact) =>
+    artifact.artifactKind === 'projectionChunk' &&
+    artifact.domainTag.endsWith(':projection-family.surface-manifest')
+      ? (
+          JSON.parse(
+            Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(
+              'utf8',
+            ),
+          ) as { surfaces: CompiledSurfaceDefinition[] }
+        ).surfaces
+      : [],
+  );
 }
 
 test('the compiled preview requires one active record, its exact read and five registered slots', () => {
