@@ -9,6 +9,7 @@
  * number); untracked stock still posts v1; a tracked movement posts only once
  * the owner has turned on "Track lots and serial numbers".
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

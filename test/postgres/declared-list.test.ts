@@ -457,9 +457,12 @@ test(
         'current-policy-bindings.json',
         'unbound-permission-acknowledgement.json',
       ])
-        await cp(resolve(release, file), resolve(directory, file), {
-          recursive: true,
-        });
+        // A copy goes past the reads that the frozen design answers.
+        await cp(
+          resolve('test/fixtures/orders-design', file),
+          resolve(directory, file),
+          { recursive: true },
+        );
       await execFileAsync(
         process.execPath,
         ['--import', 'tsx', resolve('apps/web/scripts/compile-app-release.ts')],

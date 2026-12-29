@@ -5,6 +5,7 @@
  * while its own transaction is open would stand still here; with as many
  * people as the pool has connections it would stand still for all of them.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

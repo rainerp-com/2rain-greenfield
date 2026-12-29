@@ -8,6 +8,7 @@
  *
  * Agreements and fee notes are a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

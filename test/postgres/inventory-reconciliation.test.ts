@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import '../helpers/use-orders-design.js';
 import { liveAdmission } from '../helpers/posting-admission.js';
 import { emptyApplicationDefinition as emptyDefinitionFrom } from '../../apps/web/scripts/empty-application-definition.js';
 import { activateInventoryFixture } from '../helpers/verified-fixture-release.js';
