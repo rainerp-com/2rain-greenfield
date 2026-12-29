@@ -374,6 +374,20 @@ export function parseFormulaTerm<T>(
   }
 }
 
+/** One of the terms FORMULAS-1 added, whatever stands beside it. */
+export function isFormulaTerm<T, K extends { readonly kind: string }>(
+  term: FormulaTerm<T> | K,
+): term is FormulaTerm<T> {
+  return (
+    term.kind === 'call' ||
+    term.kind === 'choose' ||
+    term.kind === 'test' ||
+    term.kind === 'textLiteral' ||
+    term.kind === 'dateLiteral' ||
+    term.kind === 'yesNoLiteral'
+  );
+}
+
 /** The operand terms a function, a choice or a test holds. */
 export function formulaChildren<T>(term: FormulaTerm<T>): readonly T[] {
   switch (term.kind) {

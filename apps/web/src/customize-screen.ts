@@ -11134,7 +11134,7 @@ const FUNCTION_HELP: readonly (readonly [string, string])[] = [
   ],
   [
     'Conditions',
-    'if(condition, then, otherwise), and(...), or(...), not(...), ifs(condition, answer, ..., true, otherwise), switch([Field], "value", answer, ..., otherwise), iferror(formula, instead), isblank([Field]). An empty value answers “no”; a number worked out by if stays empty while a number or date it compares is empty.',
+    'if(condition, then, otherwise), and(...), or(...), not(...), ifs(condition, answer, ..., true, otherwise), switch([Field], "value", answer, ..., otherwise), iferror(formula, instead), isblank([Field]). A comparison with an empty value answers “no”, so ask isblank([Field]) first where a missing amount must not count.',
   ],
   [
     'Dates',
@@ -11142,7 +11142,7 @@ const FUNCTION_HELP: readonly (readonly [string, string])[] = [
   ],
   [
     'Texts',
-    'concat(a, " ", b), left(t, 3), right(t, 3), mid(t, 2, 3), upper(t), lower(t), trim(t), len(t), find("x", t), substitute(t, "old", "new"), text(x, "0.00") or text(d, "dd-mm-yyyy"), value(t). Capitals count when texts are compared.',
+    'concat(a, " ", b), left(t, 3), right(t, 3), mid(t, 2, 3), upper(t), lower(t), trim(t), len(t), find("x", t), substitute(t, "old", "new"), text(x, "0.00") or text(d, "dd-mm-yyyy"), value(t). Texts are compared without regard to capitals; find(...) and the conditions of sumif, countif and the like look at them.',
   ],
   [
     'Records of a collection',
@@ -11178,6 +11178,7 @@ export function formulaForm(
     input.formula ?? '',
     picker,
     fillable.find(({ fieldId }) => fieldId === input.fieldId),
+    true,
   );
   const totalSamples = (
     used.status === 'parsed' ? (used.aggregates ?? []) : []
@@ -11267,7 +11268,7 @@ export function formulaSubmission(
         : 'Choose the field the formula fills.',
     );
   const formula = submission.formula ?? '';
-  const parsed = parseFormula(formula, picker, fill);
+  const parsed = parseFormula(formula, picker, fill, true);
   if (parsed.status === 'refused') return again(parsed.message);
   // FORMULAS-1: a new value takes the kind the formula gives.
   if (fresh && parsed.gives && parsed.gives !== 'choice') {

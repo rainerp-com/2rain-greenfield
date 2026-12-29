@@ -273,6 +273,12 @@ export function parseFormula(
   fields: readonly FormulaField[],
   /** FORMULAS-1: a choice the formula fills, whose options may be written. */
   fills?: Pick<FormulaField, 'holds' | 'options'>,
+  /**
+   * Typed from now on: a comparison with an empty number or date is "no",
+   * also where an if works out a number. Without it such an if stays empty,
+   * as every formula that stands does, and as one is printed.
+   */
+  emptyIsNo = false,
 ): FormulaParse {
   if (!text.trim()) return { status: 'refused', message: 'Type a formula.' };
   if (text.length > MAXIMUM_FORMULA_LENGTH)
@@ -576,7 +582,7 @@ export function parseFormula(
     const from = position - 1;
     expect('(');
     let result: ReturnType<typeof range>;
-    let wanted: ReturnType<typeof criterion>;
+    let wanted: ReturnType<typeof criterion> & { readonly collection: string };
     if (name === 'index') {
       result = range(name);
       expect(',');
@@ -907,11 +913,10 @@ export function parseFormula(
       );
       return other ? beside(term, other) : term;
     });
-  /** What an if, IFS or SWITCH answers about an empty value: a number stays
-   * empty, so that a missing amount never becomes a figure in silence. */
+  /** What an if, IFS or SWITCH answers about an empty value (`emptyIsNo`). */
   const marked = <T extends DerivedValueTerm>(term: T): T => {
     const kind = kindGiven(term);
-    return kind !== null && kind !== 'number'
+    return kind !== null && (kind !== 'number' || emptyIsNo)
       ? { ...term, emptyIs: 'no' }
       : term;
   };
@@ -1377,6 +1382,10 @@ export function parseFormula(
             `[${token.text}]. is followed by a [field name]${where(linked)}.`,
           );
         position += 1;
+        if (peek()?.kind === 'symbol' && peek()!.text === '.')
+          fail(
+            `A formula goes one step along a link. Calculate [${linked!.text}] on the record [${token.text}] points to first, then read that field here.`,
+          );
         return linkedNamed(token.text, linked!.text);
       }
       return fieldNamed(token.text, false);
@@ -1793,12 +1802,14 @@ export function shownFormula(
   fills?: Pick<FormulaField, 'holds' | 'options'>,
 ): string {
   if (typed) {
-    const again = parseFormula(typed, fields, fills);
-    if (
-      again.status === 'parsed' &&
-      JSON.stringify(again.term) === JSON.stringify(term)
-    )
-      return typed;
+    const same = (emptyIsNo: boolean) => {
+      const again = parseFormula(typed, fields, fills, emptyIsNo);
+      return (
+        again.status === 'parsed' &&
+        JSON.stringify(again.term) === JSON.stringify(term)
+      );
+    };
+    if (same(true) || same(false)) return typed;
   }
   return formulaText(term, fields, aggregates);
 }

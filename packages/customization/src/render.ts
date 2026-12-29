@@ -2481,14 +2481,14 @@ export function renderReleaseDiff(input: {
     greaterThanOrEqual: 'is at least',
   } as const;
   // FORMULAS-1: an option stands under its own name.
-  const optionLabels = new Map(
+  const optionNames = new Map(
     to.fields.flatMap((field) =>
-      field.fieldType.kind === 'enumFieldType'
-        ? field.fieldType.options.map(
-            (option) =>
-              [String(option.optionId), String(option.label)] as const,
-          )
-        : [],
+      (
+        ((field.fieldType as Json | undefined)?.options ??
+          []) as readonly Json[]
+      ).map(
+        (option) => [String(option.optionId), String(option.label)] as const,
+      ),
     ),
   );
   const functionWords: Readonly<Record<string, string>> = {
@@ -2501,7 +2501,7 @@ export function renderReleaseDiff(input: {
   const saidTerm = (term: Json): string | null => {
     switch (term.kind) {
       case 'textLiteral':
-        return `“${optionLabels.get(String(term.value)) ?? String(term.value)}”`;
+        return `“${optionNames.get(String(term.value)) ?? String(term.value)}”`;
       case 'yesNoLiteral':
         return term.value === true ? 'yes' : 'no';
       case 'dateLiteral':
@@ -2718,7 +2718,10 @@ export function renderReleaseDiff(input: {
   const givesNumber = (fieldId: unknown): boolean =>
     !['textFieldType', 'booleanFieldType', 'enumFieldType'].includes(
       String(
-        to.fields.find((field) => field.fieldId === fieldId)?.fieldType.kind,
+        (
+          to.fields.find((field) => field.fieldId === fieldId)?.fieldType as
+            Json | undefined
+        )?.kind,
       ),
     );
   // PRICE-LIST-ANY-1: what was typed there until now, said beforehand. The

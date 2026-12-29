@@ -3308,7 +3308,9 @@ function termDepth(term: DerivedTerm): number {
       const sides = (c: typeof term.when): number =>
         c.kind === 'compare'
           ? Math.max(termDepth(c.left), termDepth(c.right))
-          : Math.max(...c.terms.map(sides));
+          : c.kind === 'not' || c.kind === 'yes'
+            ? Number.POSITIVE_INFINITY
+            : Math.max(...c.terms.map(sides));
       return (
         1 +
         Math.max(sides(term.when), termDepth(term.then), termDepth(term.else))

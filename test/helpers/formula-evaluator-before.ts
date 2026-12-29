@@ -112,6 +112,9 @@ function evaluateCondition<T>(
     if (!left || !right) return null;
     return comparisonHolds(condition.operator, compareExact(left, right));
   }
+  // The conditions of before had no other shape.
+  if (condition.kind === 'not' || condition.kind === 'yes')
+    throw new TypeError('no condition of before');
   let unknown = false;
   for (const entry of condition.terms) {
     const result = evaluateCondition(entry, evaluate);
@@ -275,6 +278,8 @@ export function evaluateBefore(
           scale,
         };
       }
+      default:
+        throw new TypeError('no term of before');
     }
   };
   /**

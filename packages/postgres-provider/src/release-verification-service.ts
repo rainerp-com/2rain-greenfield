@@ -16,7 +16,11 @@ import type {
   CompiledDerivedField,
   CompiledResolvedValue,
 } from '../../canonical-model/src/line-totals.js';
-import { calculationChildren } from '../../canonical-model/src/derived-calculation.js';
+import {
+  calculationChildren,
+  formulaChildren,
+  isFormulaTerm,
+} from '../../canonical-model/src/derived-calculation.js';
 import {
   coupledScenarios,
   hasCoupledOperation,
@@ -5513,6 +5517,7 @@ function durationEnds(
       term.kind === 'calendarCount'
     )
       calculationChildren(term).forEach(visit);
+    if (isFormulaTerm(term)) formulaChildren(term).forEach(visit);
   };
   for (const field of derived ?? []) visit(field.expression);
   return ends;
@@ -5558,6 +5563,8 @@ function derivedOperandValues(
     // G16-LINKED-READS-S2: a header operand is the header's own value, not
     // one verification writes on the line, so it bounds nothing.
     if (term.kind === 'path') return Number.POSITIVE_INFINITY;
+    // FORMULAS-1: nor has a function (a power), so its operands take "1".
+    if (isFormulaTerm(term)) return Number.POSITIVE_INFINITY;
     // UNIVERSAL-CALCULATIONS-1: a day count is whole days like a duration;
     // the other calculation terms are bounded by their largest operand
     // (a rounding adds at most one unit).
@@ -5587,13 +5594,19 @@ function derivedOperandValues(
     } else if (term.kind === 'shift') {
       temporalOperandsOf(term.from, into);
       operandsOf(term.amount, into);
-    }
+    } else if (isFormulaTerm(term) || term.kind === 'conditional')
+      operandsOf(term, into);
   };
   const operandsOf = (
     term: CompiledDerivedField['expression'],
     into: Set<string>,
   ): Set<string> => {
-    if (term.kind === 'field') {
+    // FORMULAS-1: a text, a yes/no, a choice or a date keeps its own value.
+    if (isFormulaTerm(term)) {
+      for (const operand of formulaChildren(term)) operandsOf(operand, into);
+    } else if (term.kind === 'field' && term.as) {
+      return into;
+    } else if (term.kind === 'field') {
       const inner = derivedById.get(term.fieldId);
       if (inner) {
         if (inner.valueType) temporalOperandsOf(inner.expression, into);
@@ -5626,7 +5639,9 @@ function derivedOperandValues(
     const operands = field.valueType
       ? (() => {
           const into = new Set<string>();
-          temporalOperandsOf(field.expression, into);
+          if (field.valueType === 'date' || field.valueType === 'dateTime')
+            temporalOperandsOf(field.expression, into);
+          else operandsOf(field.expression, into);
           return into;
         })()
       : operandsOf(field.expression, new Set());

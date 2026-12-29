@@ -14,7 +14,8 @@ import {
   type ChooseTerm,
   type ReadAs,
   type TestTerm,
-  type WrittenTerm,
+  type WrittenDateTerm,
+  type WrittenTextTerm,
   type WrittenYesNoTerm,
 } from '../../canonical-model/src/line-totals-schema.js';
 
@@ -83,7 +84,8 @@ export type DerivedValueTerm =
   | CallTerm<DerivedValueTerm>
   | ChooseTerm<DerivedValueTerm>
   | TestTerm<DerivedValueTerm>
-  | WrittenTerm
+  | WrittenTextTerm
+  | WrittenDateTerm
   | WrittenYesNoTerm
   // UNIVERSAL-CALCULATIONS-1: the calculation terms, placed as the canonical
   // terms (bindLineTotals types, orders and cycle-checks them).

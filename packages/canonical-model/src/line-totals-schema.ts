@@ -122,8 +122,12 @@ export interface TestTerm<T> {
   readonly when: DerivedCondition<T>;
 }
 /** A text, yes/no or date written in the formula; a choice's option by ID. */
-export interface WrittenTerm {
-  readonly kind: 'textLiteral' | 'dateLiteral';
+export interface WrittenTextTerm {
+  readonly kind: 'textLiteral';
+  readonly value: string;
+}
+export interface WrittenDateTerm {
+  readonly kind: 'dateLiteral';
   readonly value: string;
 }
 export interface WrittenYesNoTerm {
@@ -131,7 +135,12 @@ export interface WrittenYesNoTerm {
   readonly value: boolean;
 }
 export type FormulaTerm<T> =
-  CallTerm<T> | ChooseTerm<T> | TestTerm<T> | WrittenTerm | WrittenYesNoTerm;
+  | CallTerm<T>
+  | ChooseTerm<T>
+  | TestTerm<T>
+  | WrittenTextTerm
+  | WrittenDateTerm
+  | WrittenYesNoTerm;
 /**
  * What a field read as a value holds. Absent for a number, and for a date
  * where only a date can stand (a duration, a moved date): those terms keep
@@ -227,7 +236,8 @@ export type DerivedTerm =
   | CallTerm<DerivedTerm>
   | ChooseTerm<DerivedTerm>
   | TestTerm<DerivedTerm>
-  | WrittenTerm
+  | WrittenTextTerm
+  | WrittenDateTerm
   | WrittenYesNoTerm
   | {
       readonly kind: 'least';

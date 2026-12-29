@@ -188,14 +188,29 @@ test('what goes wrong leaves the value empty and says why in one sentence', () =
   assert.equal(why('iferror([Count] / [Nought], [Unknown])'), undefined);
 });
 
-test('an empty number never becomes a figure in silence', () => {
-  assert.equal(answer('if([Unknown] > 0, [Unknown] * 2, 0)').status, 'empty');
-  assert.equal(answer('ifs([Unknown] > 0, 1, true, 0)').status, 'empty');
-  assert.deepEqual(answer('if([Note] = "x", 1, 0)'), {
-    status: 'value',
-    value: '0',
-  });
+test('an empty value answers "no" in a formula typed from now on; what stands stays empty', () => {
+  const both = (formula: string) =>
+    [true, false].map((now) => {
+      const parsed = parseFormula(formula, FIELDS, undefined, now);
+      assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+      const got = previewFormula(parsed.term, { precision: 18, scale: 2 }, {});
+      return got.status === 'value' ? got.value : got.status;
+    });
+  assert.deepEqual(both('if([Unknown] > 0, 1, 0)'), ['0', 'empty']);
+  assert.deepEqual(both('ifs([Unknown] > 0, 1, true, 0)'), ['0', 'empty']);
+  assert.deepEqual(both('if(isblank([Unknown]), "", 5)'), ['empty', 'empty']);
+  // A text was never compared before, so there is one answer.
+  assert.deepEqual(both('if([Note] = "x", 1, 0)'), ['0', '0']);
   assert.deepEqual(answer('[Unknown] < 5'), { status: 'value', value: 'no' });
+});
+
+test('texts are compared without regard to capitals', () => {
+  for (const formula of ['[Code] = "AB-12-CD"', '"STRASSE" = "straße"'])
+    assert.deepEqual(answer(formula), { status: 'value', value: 'yes' });
+  assert.deepEqual(answer('switch([Code], "AB-12-CD", 7, 0)'), {
+    status: 'value',
+    value: '7',
+  });
 });
 
 test('what cannot be is refused with a sentence', () => {
@@ -235,6 +250,10 @@ test('what cannot be is refused with a sentence', () => {
   );
   assert.match(refused('text([Count], "wide")'), /TEXT does not know “wide”/u);
   assert.match(refused('"open'), /has no closing "/u);
+  assert.match(
+    refused('[Shop].[Street].[Name]'),
+    /one step along a link\. Calculate \[Street\] on the record \[Shop\] points to first/u,
+  );
   assert.match(
     refused('sumif([Pebbles].[Weight], "heavy")'),
     /which is a number/u,

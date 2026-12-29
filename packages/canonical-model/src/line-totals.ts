@@ -68,6 +68,7 @@ import {
   comparisonHolds,
   evaluateCondition,
   formulaChildren,
+  isFormulaTerm,
   parseFormulaTerm,
   termUsesFunctions,
   parseCalculationTerm,
@@ -96,6 +97,7 @@ import {
   TODAY_IN_STORED,
 } from './formula-types.js';
 import type { SavedDateTime } from './date-time-field.js';
+import { unicodeCaseFold } from './unicode-case-fold.js';
 import {
   DATE_MATHS_UNITS,
   DURATION_ROUNDINGS,
@@ -1634,7 +1636,11 @@ function orderOf(left: FormulaValue, right: FormulaValue): number {
     return Math.sign(a - b);
   }
   if (left.kind === 'text' && right.kind === 'text')
-    return left.text === right.text ? 0 : 1;
+    // As people know it from Excel: capitals make no difference.
+    return left.text === right.text ||
+      unicodeCaseFold(left.text) === unicodeCaseFold(right.text)
+      ? 0
+      : 1;
   if (left.kind === 'yesNo' && right.kind === 'yesNo')
     return left.yes === right.yes ? 0 : 1;
   throw new TypeError('a condition compares two kinds of value');
@@ -2091,7 +2097,7 @@ export function evaluateDerivedField(
       return { kind: 'absent', why: 'notAnOption' };
     // `precision` is the most letters the field keeps.
     return field.valueType === 'text' && result.text.length > field.precision
-      ? { kind: 'overflow' }
+      ? { kind: 'absent', why: 'tooLong' }
       : { kind: 'value', value: result.text, coefficient: null };
   }
   if (field.valueType) {
@@ -6436,17 +6442,8 @@ export function bindLineTotals(
       if (cached) return cached;
       const walk = (term: DerivedTerm): DisplayDecimalType | string => {
         if (term.kind === 'decimalLiteral') return literalType(term.value);
-        if (
-          termUsesFunctions(term) &&
-          term.kind !== 'arithmetic' &&
-          term.kind !== 'least' &&
-          term.kind !== 'greatest' &&
-          term.kind !== 'round' &&
-          term.kind !== 'conditional' &&
-          term.kind !== 'duration' &&
-          term.kind !== 'dayCount' &&
-          term.kind !== 'calendarCount'
-        ) {
+        // FORMULAS-1: a function, cases or a field that is no number.
+        if (isFormulaTerm(term) || (term.kind === 'field' && term.as)) {
           const type = shownTyper.kindOf(term);
           return typeof type === 'string'
             ? type
