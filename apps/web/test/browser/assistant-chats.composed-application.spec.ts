@@ -591,6 +591,12 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await at.open('Archive the first customer');
       await expect(at.list).toBeHidden();
       await expect(plan.locator('[data-assistant-yes]')).toBeEnabled();
+      // The record by number and name, with its page; never by its id.
+      await expect(plan).toContainText(/On: P-1001 · \S/u);
+      await expect(plan).not.toContainText('71000000-');
+      await expect(
+        plan.getByRole('link', { name: /^P-1001 · /u }),
+      ).toHaveAttribute('href', /[?&]record=71000000-/u);
       await shoot(page, 'needs-you');
 
       // Something else instead of a yes is a no, and is what comes next.

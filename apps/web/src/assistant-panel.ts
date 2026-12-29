@@ -273,7 +273,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
-      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
+      if (step.target) {
+        const on = item.appendChild(element('div', 'On: ', 'assistant-muted'));
+        const name = on.appendChild(element(step.href ? 'a' : 'span', step.target));
+        if (step.href) name.href = step.href;
+      }
       if (step.review && step.review.rows.length) {
         // Label and value pairs, as every page that posts shows on a phone: this
         // panel is as narrow on a desktop, and a figure must not be broken.
@@ -1140,6 +1144,7 @@ const PANEL_STYLES = `
 .assistant-error{color:var(--status-blocked-ink)}
 .assistant-links{display:flex;flex-wrap:wrap;gap:6px 10px}
 .assistant-links a,.assistant-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
+.assistant-plan li a{font-family:inherit}
 .assistant-links a:hover,.assistant-plan a:hover{text-decoration:underline}
 .assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
 .assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
