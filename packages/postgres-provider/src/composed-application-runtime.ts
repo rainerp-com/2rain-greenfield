@@ -407,6 +407,10 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
+  /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
+  partOfTypes(
+    view: RequestRuntimeView,
+  ): Promise<(entityId: string) => readonly string[]>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -854,6 +858,21 @@ export async function createComposedApplicationRuntime(
             company,
           )) === 'eligible',
       ),
+      partOfTypes: async (view: RequestRuntimeView) => {
+        const { relations } = await storageOf(runtimePool!, view);
+        return (entityId: string) => {
+          const types = [entityId];
+          for (const type of types)
+            for (const one of relations)
+              if (
+                one.ownership === 'parentScopedChild' &&
+                one.sourceEntityId === type &&
+                !types.includes(one.targetEntityId)
+              )
+                types.push(one.targetEntityId);
+          return types.slice(1);
+        };
+      },
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),

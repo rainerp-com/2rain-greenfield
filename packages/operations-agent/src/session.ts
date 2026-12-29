@@ -153,7 +153,10 @@ export type AgentRuntime = Pick<
   'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
 > &
   Partial<
-    Pick<ComposedApplicationRuntime, 'recordTemplates' | 'documentSends'>
+    Pick<
+      ComposedApplicationRuntime,
+      'recordTemplates' | 'documentSends' | 'partOfTypes'
+    >
   >;
 
 export interface PlanForApproval {
@@ -192,6 +195,7 @@ export interface PlanForApproval {
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
+  /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount; else `null`. */
   readonly amount: AiDeed['amount'];
@@ -379,6 +383,7 @@ export type UndoOutcome =
   | { readonly outcome: 'refused'; readonly reason: string };
 
 type StepRef = string | { readonly fromStep: number };
+type PartOfTypes = (entityId: string) => readonly string[];
 
 interface PlanStep {
   /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
@@ -1398,28 +1403,39 @@ export class OperationsAgentSession {
     return results;
   }
 
-  #factsOf(step: PlanStep): DeedFacts {
+  #factsOf(step: PlanStep, partOf: PartOfTypes): DeedFacts {
     const money = step.issue?.review.money ?? step.amount;
+    const types = [
+      step.entity,
+      ...(step.opening ? [step.opening.entityId] : []),
+    ];
     return {
       amount: deedAmount(money?.currency, money?.total),
       kind: confirmationClassOf(step.operation, step.risk),
       recordTypeIds: [
-        step.entity,
-        ...(step.opening ? [step.opening.entityId] : []),
+        ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
       ],
     };
+  }
+
+  /** Which types a type of lines is part of, as the release has it. */
+  async #partOf(view: RequestRuntimeView): Promise<PartOfTypes> {
+    const { partOfTypes } = this.#options.runtime;
+    return partOfTypes ? partOfTypes(view) : () => [];
   }
 
   /**
    * The amount that the operation declares for its approval (`amount` of
    * `approval`), read as the person reads it. Nothing where it declares none,
    * or they may not read it, or the record is not there yet: then nobody
-   * knows it, and a limit above an amount asks.
+   * knows it, and a limit above an amount asks. Read when the plan is made and
+   * again right before the deed: what was done in between counts.
    */
   async #declaredAmount(
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
-    { operation, recordId }: PlanStep,
+    { operation }: PlanStep,
+    recordId: StepRef,
   ): Promise<Pick<PlanStep, 'amount'>> {
     const { effect } = operation;
     const declared =
@@ -2506,15 +2522,30 @@ export class OperationsAgentSession {
         steps[index] = { ...step, issue };
       }
       const keeper = this.#options.keeper;
+      const partOf = await this.#partOf(view);
       // AI-BASE-1: a key that lets something be booked is never kept.
       if (keeper)
         for (const [index, step] of steps.entries())
           if (step.issue)
             steps[index] = { ...step, issue: { review: step.issue.review } };
-          else
+          else if (
+            // What an earlier step makes of it is not known yet.
+            !steps
+              .slice(0, index)
+              .some(
+                (earlier) =>
+                  earlier.recordId === step.recordId ||
+                  partOf(earlier.entity).includes(step.entity),
+              )
+          )
             steps[index] = {
               ...step,
-              ...(await this.#declaredAmount(view, catalog, step)),
+              ...(await this.#declaredAmount(
+                view,
+                catalog,
+                step,
+                step.recordId,
+              )),
             };
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
@@ -2543,7 +2574,7 @@ export class OperationsAgentSession {
       // is theirs to press.
       const may =
         keeper && !personsUndo
-          ? await keeper.may(steps.map((step) => this.#factsOf(step)))
+          ? await keeper.may(steps.map((step) => this.#factsOf(step, partOf)))
           : null;
       if (may?.may === 'never')
         return {
@@ -3544,9 +3575,23 @@ export class OperationsAgentSession {
           if (keeper) {
             // AI-BASE-1: written down first, under the key of the run.
             if (step.issue) grant = await this.#freshGrant(view, step);
+            const { amount: _planned, ...rest } = step;
+            void _planned;
+            const facts = this.#factsOf(
+              {
+                ...rest,
+                ...(await this.#declaredAmount(
+                  view,
+                  pinnedCatalog(view),
+                  step,
+                  recordId,
+                )),
+              },
+              await this.#partOf(view),
+            );
             const written = await kept(() =>
               keeper.begin({
-                ...this.#factsOf(step),
+                ...facts,
                 planId,
                 step: step.step,
                 operationId: step.operation.operationId,
