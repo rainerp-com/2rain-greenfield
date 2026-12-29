@@ -363,6 +363,7 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
+import { partnersOf } from '../../../packages/runtime/src/partner-codes.js';
 import { everyPageButtons } from '../../../packages/canonical-model/src/popup-actions.js';
 import {
   ANSWER,
@@ -2296,6 +2297,21 @@ export async function renderSurfaceRuntimeWithData(
     ),
   );
 }
+/** PARTNER-CODES-1: the record a page is about, by the address the script gives:
+ * its own page, or a form that changes it. It is only looked up, and read as the
+ * person who asks. */
+function recordScannedOn(
+  view: RuntimeViewContract.RequestRuntimeView,
+  address: string | null,
+) {
+  if (!address?.startsWith('?')) return null;
+  const recordId = new URLSearchParams(address).get('record');
+  const chosen = selectSurface(view, `/${address}`);
+  if ('statusCode' in chosen || !recordId || !UUID_PATTERN.test(recordId))
+    return null;
+  const entityId = surfaceSourceEntityId(view, chosen.selected);
+  return entityId ? { entityId, recordId } : null;
+}
 /** The record page a scan was made on, by the address the script gives. It is
  * only looked up: whoever may not open that record is given no button of it. */
 function pageScannedOn(
@@ -2547,12 +2563,35 @@ async function answerScan(
   if ('statusCode' in selection) return selection;
   const wanted = asked.get('scannedFor');
   const company = wanted && UUID_PATTERN.test(wanted) ? wanted : null;
+  // PARTNER-CODES-1: what the form names. It only narrows whose codes are asked.
+  const typed = asked
+    .getAll('scannedWith')
+    .slice(0, 20)
+    .flatMap((one) => {
+      const [entityId, recordId] = one.split(' ');
+      return entityId && recordId && UUID_PATTERN.test(recordId)
+        ? [{ entityId, recordId }]
+        : [];
+    });
+  // A link of a saved record is no box any more, and a pop-up shows none of the
+  // page behind it: a partner that is not chosen there is the saved record's.
+  const on = recordScannedOn(view, asked.get('scannedOn'));
+  const saved = on
+    ? await partnersOf({ view, company, queries: gateways.queryGateway }, on)
+    : [];
+  const named = [
+    ...typed,
+    ...saved.filter(
+      ({ entityId }) => !typed.some((one) => one.entityId === entityId),
+    ),
+  ];
   const { records, nameOnly } = await recordsNamed(
     {
       view,
       company,
       queries: gateways.queryGateway,
       codes: gateways.recordCodes,
+      named,
     },
     code,
   );
@@ -8412,6 +8451,12 @@ export async function renderFileImport(
     const currencies = choices.map(
       (_, i) => form?.['currency-' + String(i + 1)] || null,
     );
+    const whose = choices.map(
+      (_, i) =>
+        (['theirs', 'ours'] as const).find(
+          (one) => one === form?.['whose-' + String(i + 1)],
+        ) ?? null,
+    );
     const kinds = Object.keys(form ?? {})
       .filter((key) => key.startsWith('kind:') && form?.[key] === 'yes')
       .map((key) => key.slice('kind:'.length));
@@ -8421,7 +8466,7 @@ export async function renderFileImport(
     const file = {
       bytes,
       name,
-      ...(choices.length ? { choices, currencies } : {}),
+      ...(choices.length ? { choices, currencies, whose } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
       ...(style ? { style } : {}),
@@ -8433,6 +8478,7 @@ export async function renderFileImport(
       name,
       choices,
       currencies,
+      whose,
       kinds,
       typed,
       saidCurrency,

@@ -2637,6 +2637,38 @@ part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
   entity: 'northstar.app:entity.location',
   codes: 'addAndMake',
 });
+// PARTNER-CODES-1: the codes are rows of a type of their own, in the same set.
+part(
+  'record.partnerCodes',
+  'A place is found by what a partner calls it',
+  ['addRecordType', 'addLink', 'declarePartnerCodes'],
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Their code',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Code', type: 'text', required: true }],
+      },
+      ...(['party', 'location'] as const).map((target) => ({
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_their_code',
+        target: `northstar.app:entity.${target}`,
+        label: target === 'party' ? 'Partner' : 'Place',
+        required: true,
+      })),
+      {
+        kind: 'declarePartnerCodes',
+        entity: 'northstar.app:entity.custom_their_code',
+        codes: 'on',
+        partner: 'northstar.app:relation.custom_their_code_partner',
+        thing: 'northstar.app:relation.custom_their_code_place',
+        code: 'northstar.app:field.custom_their_code_code',
+      },
+    ],
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',

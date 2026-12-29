@@ -262,6 +262,7 @@ function linkedNamesRefusal(
           from ?? '',
           company,
           column,
+          header.sourceEntity.targetId,
         );
         if (problem) return `“${column.label}”: ${problem}`;
       }

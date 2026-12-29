@@ -84,5 +84,6 @@
   "saveWorkflow",
   "setTimeClockRules",
   "unNarrowPermission",
-  "declareCostLines"
+  "declareCostLines",
+  "declarePartnerCodes"
 ]

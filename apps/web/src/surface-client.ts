@@ -437,7 +437,8 @@ export const SURFACE_CLIENT_SCRIPT =
   // highlighted option and which request is newest. Anything the server does
   // not answer in place is repeated as the ordinary submit.
   const form = document.getElementById('draft-editor-form');
-  if (!form || !document.querySelector('[data-reference-field]') || typeof fetch !== 'function' || typeof DOMParser !== 'function') return;
+  // A saved record may show no box yet: a scan adds the first line that has one.
+  if (!form || !document.querySelector('[data-reference-field], [data-scan-lines]') || typeof fetch !== 'function' || typeof DOMParser !== 'function') return;
   const endpoint = form.getAttribute('action');
   const valueOf = (name) => form.querySelector('input[name="' + name + '"]')?.value ?? '';
   const states = new Map();

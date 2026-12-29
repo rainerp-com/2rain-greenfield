@@ -86,6 +86,7 @@ import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
+import { partnerCodeSchemas } from './partner-codes.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
 import { companyBudgetSchemas } from './company-budget.js';
@@ -3890,6 +3891,8 @@ const fileImport = fileImportSchemas(CanonicalIdSchema);
 const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 // COPY-RECORD-1: what a record takes along into a new one.
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
+// PARTNER-CODES-1: the record types whose rows are the codes of a partner.
+const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4466,6 +4469,7 @@ const v6NormalizedShape = {
   ...fileImport,
   ...recordCodes,
   ...recordCopies,
+  ...partnerCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,
@@ -4671,6 +4675,7 @@ const v6AuthoredShape = {
   ...fileImport,
   ...recordCodes,
   ...recordCopies,
+  ...partnerCodes,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,

@@ -35,6 +35,7 @@ import {
   FILE_IMPORT_LIMITS,
   FileImportUnavailable,
   type FileImportFile,
+  type FileImportWhose,
   type FileImportFilled,
   type FileImportGivenBack,
   type FileImportReplaced,
@@ -128,6 +129,15 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { servedFileImport, type ServedFileImport } from './file-import-part.js';
 import { fileImportReturns, type StoodBefore } from './file-import-return.js';
+import {
+  partnerCodesNamed,
+  partnersNamed,
+  thingsOf,
+  type LinkedRecord,
+} from '../../runtime/src/partner-codes.js';
+import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
+import { partnerCodeTakenSentence } from './partner-code-guard.js';
+import { partnerCodeStandsFor } from './partner-code-refusal.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -163,6 +173,8 @@ interface Target {
     /** Null: a link, resolved by name and given to the create beside it. */
     readonly scalar: ScalarImportField | null;
   })[];
+  /** PARTNER-CODES-1: the links a row may name by a partner's code. */
+  readonly coded: readonly string[];
   /** A currency field no column names takes what the person said for all. */
   readonly currencies: readonly ImportField[];
   /** The type's own Edit, where a row may replace what stands on a record and
@@ -203,6 +215,8 @@ interface Checked {
 type Links = (
   column: number,
   cell: string,
+  /** The whole row: whose code it is may stand in another column. */
+  cells: readonly string[],
 ) => { readonly id: string } | { readonly reason: string } | undefined;
 
 /**
@@ -424,6 +438,7 @@ export function recordFileImport(
       owned,
       part,
       currencies,
+      coded: codedLinks(view, fields),
       ...(await editing(view, input, part, owner)),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
@@ -600,29 +615,184 @@ export function recordFileImport(
     t: Target,
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
   ): Promise<Links> {
-    const found: Map<string, { readonly id: string } | { reason: string }>[] =
-      [];
-    for (const [column, field] of choices.entries()) {
-      const names = new Map<string, { id: string } | { reason: string }>();
-      found.push(names);
+    const found = choices.map(
+      () => new Map<string, { readonly id: string } | { reason: string }>(),
+    );
+    // PARTNER-CODES-1: a row that names a partner is read with that partner's
+    // codes, so the columns that name one are looked up before the others.
+    const codes = pinnedPartnerCodes(view.projections.surface.payload);
+    const partners = new Set(
+      codes
+        .filter(({ thing }) =>
+          choices.some((field) => field?.linkTo === thing.entityId),
+        )
+        .map(({ partner }) => partner.entityId),
+    );
+    const names = (field: Target['fields'][number] | null) =>
+      field?.linkTo !== undefined && partners.has(field.linkTo);
+    /** The partners a row names in its other columns. */
+    const namedIn = (
+      cells: readonly string[],
+      but: number,
+    ): readonly LinkedRecord[] =>
+      choices.flatMap((field, column) => {
+        const one =
+          column !== but && names(field)
+            ? found[column]!.get(cells[column]!.trim())
+            : undefined;
+        return one && 'id' in one
+          ? [{ entityId: field!.linkTo!, recordId: one.id }]
+          : [];
+      });
+    const keyOf = (column: number, cell: string, cells: readonly string[]) =>
+      names(choices[column]!) || !partners.size
+        ? cell.trim()
+        : [
+            ...namedIn(cells, column).map(({ recordId }) => recordId),
+            cell.trim(),
+          ].join(' ');
+    const order = [...choices.entries()].sort(
+      ([, a], [, b]) => Number(names(b)) - Number(names(a)),
+    );
+    for (const [column, field] of order) {
       if (!field?.linkTo) continue;
       for (const cells of csv.rows) {
         const name = cells[column]!.trim();
-        if (name && !names.has(name))
-          names.set(
-            name,
-            await recordNamed(
-              queries,
+        const key = keyOf(column, name, cells);
+        if (name && !found[column]!.has(key))
+          found[column]!.set(
+            key,
+            await linkNamed(
               view,
-              t.input.company,
-              { entityId: field.linkTo, label: field.label },
+              t,
+              field,
               name,
+              names(field) ? [] : namedIn(cells, column),
+              file.whose?.[column] ?? null,
             ),
           );
       }
     }
-    return (column, cell) => found[column]!.get(cell.trim());
+    return (column, cell, cells) =>
+      found[column]!.get(keyOf(column, cell, cells));
+  }
+
+  /** PARTNER-CODES-1: one of a link column by what the row's partner calls it,
+   * by its own name or code, or by neither. Two answers are never guessed
+   * between: the row says both. */
+  async function linkNamed(
+    view: RequestRuntimeView,
+    t: Target,
+    field: Target['fields'][number],
+    name: string,
+    named: readonly LinkedRecord[],
+    whose: FileImportWhose | null,
+  ): Promise<{ id: string } | { reason: string }> {
+    const types = pinnedPartnerCodes(view.projections.surface.payload).filter(
+      ({ thing }) => thing.entityId === field.linkTo,
+    );
+    const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
+    const theirs = whose === 'theirs' && types.length > 0;
+    if (theirs && !types.some((type) => partnersNamed(type, named).length))
+      return {
+        reason: `"${shown}" is said to be the number of a partner, and the row names none. Fill in whose it is, or say that the column holds our own names and codes.`,
+      };
+    const { none, ...own } = theirs
+      ? {
+          none: true as const,
+          reason: `"${shown}" is no code of the partner in this row that you may see. Add the code first, or write ours and say so of the column.`,
+        }
+      : await recordNamed(
+          queries,
+          view,
+          t.input.company,
+          { entityId: field.linkTo!, label: field.label },
+          name,
+        );
+    if (!types.length || whose === 'ours') return own;
+    let things: ReturnType<typeof thingsOf>;
+    try {
+      const { codes, more } = await partnerCodesNamed(
+        {
+          view,
+          company: t.input.company,
+          queries,
+          thingType: field.linkTo!,
+          named,
+        },
+        name,
+      );
+      if (more) throw new Error('more');
+      things = thingsOf(codes);
+    } catch {
+      return {
+        reason: `The codes of partners could not be read to their end. Write the name or code of the ${field.label} itself.`,
+      };
+    }
+    const [one, ...others] = things;
+    if (!one) return own;
+    if (
+      !others.length &&
+      (none || ('id' in own && own.id === one.thing.recordId))
+    )
+      return { id: one.thing.recordId };
+    return {
+      reason: `"${shown}" is ${things
+        .slice(0, 3)
+        .map(
+          ({ thing, said }) =>
+            `${thing.label ?? 'one without a name'} (${said})`,
+        )
+        .join(
+          ' and ',
+        )}${others.length > 2 ? ' and more' : ''}${none ? '' : `, and another ${field.label} has it as its own name or code`}. Write the name of the one you mean${none ? '' : ', or say of the column whose numbers it holds'}.`,
+    };
+  }
+
+  /** PARTNER-CODES-1: a row that brings a code in use says for what it stands,
+   * to who may open that. */
+  async function tellTaken(
+    view: RequestRuntimeView,
+    t: Target,
+    csv: FileRead,
+    choices: readonly (Target['fields'][number] | null)[],
+    links: Links,
+    refused: readonly CellRefusal[],
+  ): Promise<readonly CellRefusal[]> {
+    const type = pinnedPartnerCodes(view.projections.surface.payload).find(
+      ({ entityId }) => entityId === t.input.entityId,
+    );
+    const at = (id: string) => choices.findIndex((one) => one?.fieldId === id);
+    if (!type) return refused;
+    const told: CellRefusal[] = [];
+    for (const one of refused) {
+      const cells = csv.rows[one.row - 2];
+      const code = cells?.[at(type.codeFieldId)]?.trim();
+      const link = (id: string) => {
+        const cell = cells?.[at(id)];
+        const to = cell === undefined ? undefined : links(at(id), cell, cells!);
+        return to && 'id' in to ? to.id : null;
+      };
+      const partner = link(type.partnerRelationId);
+      const name =
+        code && partner && one.reason === partnerCodeTakenSentence(code)
+          ? await partnerCodeStandsFor(
+              queries,
+              view,
+              t.input.company,
+              type.entityId,
+              partner,
+              code,
+              link(type.thingRelationId),
+            )
+          : null;
+      told.push(
+        name ? { ...one, reason: partnerCodeTakenSentence(code!, name) } : one,
+      );
+    }
+    return told;
   }
 
   /** The whole check, in one writer transaction; the mode decides its end. */
@@ -684,7 +854,7 @@ export function recordFileImport(
       for (const [column, field] of choices.entries()) {
         const cell = csv.rows[row - 2]![column]!;
         if (!field?.linkTo || !cell.trim()) continue;
-        const to = links(column, cell);
+        const to = links(column, cell, csv.rows[row - 2]!);
         if (to && 'id' in to) own[field.fieldId] = to.id;
         else {
           ok = false;
@@ -1004,6 +1174,7 @@ export function recordFileImport(
               file: csv.sha256,
               name: file.name,
               currencies: file.currencies ?? [],
+              ...(file.whose?.some(Boolean) && { whose: file.whose }),
               kinds: file.kinds ?? [],
               links: [...linked],
               choices: choices.map((c) => c?.fieldId ?? null),
@@ -1476,6 +1647,8 @@ export function recordFileImport(
         .map((f) => f.label),
       ...(choices ? { choices } : {}),
       ...(currencies ? { currencies } : {}),
+      ...(t.coded.length && { coded: t.coded }),
+      ...(file.whose ? { whose: file.whose } : {}),
       ...(problem ? { problem } : {}),
     };
   }
@@ -1530,7 +1703,13 @@ export function recordFileImport(
     file: FileImportFile,
   ) {
     const attempt = randomUUID();
-    const { before, links, storage } = await beforehand(view, t, csv, choices);
+    const { before, links, storage } = await beforehand(
+      view,
+      t,
+      csv,
+      choices,
+      file,
+    );
     const context = trustedContextForRequestRuntimeView(view);
     const once = (tried?: ReadonlyMap<number, Tried>) =>
       boundedImportAttempt(
@@ -1560,7 +1739,21 @@ export function recordFileImport(
         limitsOf(csv).totalMs,
       );
     const first = await once();
-    if (!first.planned) return first;
+    if (!first.planned)
+      return {
+        ...first,
+        state: {
+          ...first.state,
+          refused: await tellTaken(
+            view,
+            t,
+            csv,
+            choices,
+            links,
+            first.state.refused,
+          ),
+        },
+      };
     // Every row is tried whole, its record and its step, each in a transaction
     // of its own that is undone: the ledger takes one opening entry in each.
     const tried = new Map<number, Tried>();
@@ -1821,12 +2014,13 @@ export function recordFileImport(
     t: Target,
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
+    file: FileImportFile,
   ) {
     return {
       before: t.part.same
         ? { already: [], ids: [] }
         : await addedBefore(view, t, csv),
-      links: await linksOf(view, t, csv, choices),
+      links: await linksOf(view, t, csv, choices, file),
       storage: t.part.same
         ? await options.storage(view.release.releaseId)
         : null,
@@ -2101,13 +2295,16 @@ export function recordFileImport(
       }
       const attempt = randomUUID();
       let committed: Checked;
+      let looked: Links = () => undefined;
       try {
         const { before, links, storage } = await beforehand(
           view,
           t,
           csv,
           choices,
+          file,
         );
+        looked = links;
         committed = await boundedImportAttempt(
           (onEvaluated) =>
             commitRecordWrites(
@@ -2205,8 +2402,16 @@ export function recordFileImport(
           return matching(t, csv, file, jobProblem(again));
         }
       }
-      const { already, leftOut, totals, filled, refused, typed, replaces } =
+      const { already, leftOut, totals, filled, typed, replaces } =
         committed.state;
+      const refused = await tellTaken(
+        view,
+        t,
+        csv,
+        choices,
+        looked,
+        committed.state.refused,
+      );
       const done = {
         ...companyOf(t),
         stage: 'done' as const,
@@ -2216,7 +2421,7 @@ export function recordFileImport(
         ...(filled ? { filled } : {}),
         ...(typed ? { typed } : {}),
         ...(replaces ? { replaced: replaces.length } : {}),
-        refused: seated(csv, committed.state).refused,
+        refused: seated(csv, { ...committed.state, refused }).refused,
         ...refusedFile(csv, file, refused),
         importId: attempt,
       };
@@ -2584,6 +2789,23 @@ function createOf(view: RequestRuntimeView, entityId: string) {
   );
   return creates.length === 1 ? creates[0] : undefined;
 }
+
+/** Links to what a partner has codes for, where a row can name the partner. */
+const codedLinks = (
+  view: RequestRuntimeView,
+  fields: readonly ImportField[],
+): readonly string[] => {
+  const to = new Set(fields.map(({ linkTo }) => linkTo));
+  const things = new Set(
+    pinnedPartnerCodes(view.projections.surface.payload).flatMap(
+      ({ partner, thing }) =>
+        to.has(partner.entityId) ? [thing.entityId] : [],
+    ),
+  );
+  return fields.flatMap(({ fieldId, linkTo }) =>
+    linkTo && things.has(linkTo) ? [fieldId] : [],
+  );
+};
 
 const kindRecordId = (recordId: string, kind: string) =>
   derivedUuid(['northstar.file-import.kind/v1', recordId, kind]);

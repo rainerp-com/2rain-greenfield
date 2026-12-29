@@ -54,6 +54,7 @@ import {
 } from '../../canonical-model/src/linked-names.js';
 import {
   linkedNamesReader,
+  type AddedOrder,
   type AsIssued,
   type LinkedNames,
   type LinkedNameSource,
@@ -313,6 +314,8 @@ export async function readDocumentTemplateSources(
   asIssued: () => Promise<AsIssued | null> = () => Promise.resolve(null),
   /** SCAN-1: the code of the record, as this person may see it. */
   codeOf: () => Promise<PrintedCode | null> = () => Promise.resolve(null),
+  /** PARTNER-CODES-1: which of several rows was added last. */
+  addedOrder: AddedOrder = () => Promise.resolve(new Map()),
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -481,6 +484,7 @@ export async function readDocumentTemplateSources(
         definition: definition() as PaperDefinition,
         asIssued,
         wordsOf,
+        addedOrder,
       })
     : undefined;
   const linkedNames = names?.sources ?? [];

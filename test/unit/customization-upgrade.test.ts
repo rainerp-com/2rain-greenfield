@@ -1,4 +1,5 @@
 import '../helpers/use-orders-design.js';
+import { gardenTypes, TAGS_ARE_CODES } from '../helpers/partner-codes-types.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,
@@ -811,6 +812,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_unit'),
+).lifecycle = 'retired';
+// PARTNER-CODES-1: the types, before the rows of one are codes.
+const tagTypes = applied(base, gardenTypes()) as Base;
+const retiredTagTypes = structuredClone(tagTypes);
+declaration(
+  retiredTagTypes,
+  'entities',
+  'entityId',
+  TAGS_ARE_CODES.entity,
 ).lifecycle = 'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
@@ -2038,6 +2048,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // PARTNER-CODES-1: a retired type of codes identifies it.
+  declarePartnerCodes: {
+    source: tagTypes,
+    conflict: retiredTagTypes,
+    change: { ...TAGS_ARE_CODES },
+    code: 'RETIRED_TARGET',
+    subject: TAGS_ARE_CODES.entity,
   },
   // BUY-FROM-LIST-1: a retired kind of order identifies it.
   declareBuyingOrders: {

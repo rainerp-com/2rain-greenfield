@@ -68,6 +68,7 @@ import {
 } from '@north-star/canonical-model';
 import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
+import { namingPartnerCode } from './partner-code-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
@@ -1967,7 +1968,11 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
       throw await tellingApprovedAmount(
         queryGateway,
         reader,
-        await namingBookedNumber(queryGateway, reader, error),
+        await namingPartnerCode(
+          queryGateway,
+          reader,
+          await namingBookedNumber(queryGateway, reader, error),
+        ),
       );
     }
   }

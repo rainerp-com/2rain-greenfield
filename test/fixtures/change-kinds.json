@@ -4922,5 +4922,21 @@
       "types": {},
       "versions": []
     }
+  },
+  "declarePartnerCodes": {
+    "change": {
+      "kind": "declarePartnerCodes",
+      "entity": "northstar.app:entity.custom_tag",
+      "codes": "on",
+      "partner": "northstar.app:relation.custom_tag_grower",
+      "thing": "northstar.app:relation.custom_tag_bulb",
+      "code": "northstar.app:field.custom_tag_mark",
+      "words": "northstar.app:field.custom_tag_their_words"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

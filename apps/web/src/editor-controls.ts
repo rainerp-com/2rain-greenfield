@@ -76,6 +76,8 @@ export interface ReferenceLookup {
   readonly nextCursor: string | null;
   /** SMALL-CURES-1: what each is called in this choice, by its ID. */
   readonly names?: ReadonlyMap<string, string>;
+  /** PARTNER-CODES-1: whose code one was found by, "4711 at Acme". */
+  readonly said?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -408,8 +410,9 @@ export function renderReferenceLookup(
   const options = (lookup?.records ?? [])
     .map((record, position) => {
       const shown = referenceText(field, record, lookup?.names);
+      const by = lookup?.said?.get(record.recordId);
       const first = context.focusResults && position === 0 ? ' autofocus' : '';
-      return `<li role="presentation"><button class="reference-option" role="option" id="${h(id)}-option-${position}" aria-selected="false" ${action('select', `:${record.recordId}`)}${first}><strong>${h(shown.label)}</strong>${shown.detail ? `<small>${h(shown.detail)}</small>` : ''}</button></li>`;
+      return `<li role="presentation"><button class="reference-option" role="option" id="${h(id)}-option-${position}" aria-selected="false" ${action('select', `:${record.recordId}`)}${first}><strong>${h(shown.label)}</strong>${by ? `<small data-partner-code>${h(by)}</small>` : ''}${shown.detail ? `<small>${h(shown.detail)}</small>` : ''}</button></li>`;
     })
     .join('');
   const more =

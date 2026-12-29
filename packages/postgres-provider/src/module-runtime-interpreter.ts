@@ -206,6 +206,7 @@ import {
   readLinePutBack,
 } from './line-put-back.js';
 import { structureBindings } from '../../canonical-model/src/structure.js';
+import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import {
   areSetParts,
@@ -18943,6 +18944,8 @@ async function insertRecord(
   );
   await withinTaken();
   await amountKept();
+  if (linksJudged(mode))
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   await requireStays(
     client,
     storage,
@@ -18974,6 +18977,27 @@ async function insertRecord(
  * calculations, its rule is for real records and is not asked of these. */
 const linksJudged = (mode: DocumentNumberMode) =>
   mode !== 'verificationSentinel';
+
+/** PARTNER-CODES-1: whichever writer comes, one code of one partner stands for
+ * one thing; the refusal rolls the write back. */
+async function requireOwnCode(
+  client: PoolClient,
+  { view, storage }: AmountScope,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const taken = await partnerCodeTaken(
+    client,
+    storage,
+    view.projections.surface.payload,
+    entity,
+    recordId,
+  );
+  if (taken)
+    throw failure(PARTNER_CODE_TAKEN, taken.sentence, entity.entityId, {
+      ...taken,
+    });
+}
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
@@ -19391,6 +19415,7 @@ async function updateRecord(
   await withinTaken();
   requireMutation(result.rowCount);
   await amountKept();
+  await requireOwnCode(client, scope, entity, input.recordId);
 }
 
 /**
@@ -20034,6 +20059,7 @@ async function setRecordLink(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
+  await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /**
@@ -20099,6 +20125,9 @@ async function transitionRecordState(
   );
   requireMutation(result.rowCount);
   await withinTaken();
+  // PARTNER-CODES-1: a move may write a value it asks for.
+  if (Object.keys(input.patch).length)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   // X30 (X15): the single state writer's check, in this transaction (a
   // refusal rolls the UPDATE back): an approved edge moves only with a
   // decision this transaction consumed.
@@ -20944,6 +20973,8 @@ async function setArchiveState(
   requireMutation(result.rowCount);
   await withinTaken();
   await amountKept();
+  if (!archive)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

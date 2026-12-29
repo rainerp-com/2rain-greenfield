@@ -85,11 +85,27 @@ export type LinkedPaperBlock = Extract<
 export interface LeftOutPart {
   readonly key: string;
   readonly name: string;
+  /** PARTNER-CODES-1: nobody may see it, because nothing tells it any more. */
+  readonly untold?: true;
 }
 
 /** Said before the paper is made, and on its preview. */
-export const leftOutSentence = (parts: readonly LeftOutPart[]): string =>
-  `This paper leaves out what you may not see: ${parts.map(({ name }) => name).join(', ')}.`;
+export const leftOutSentence = (parts: readonly LeftOutPart[]): string => {
+  const names = (some: readonly LeftOutPart[]) =>
+    some.map(({ name }) => name).join(', ');
+  const unseen = parts.filter(({ untold }) => !untold);
+  const untold = parts.filter((part) => part.untold);
+  return [
+    ...(unseen.length
+      ? [`This paper leaves out what you may not see: ${names(unseen)}.`]
+      : []),
+    ...(untold.length
+      ? [
+          `Nothing says any more which code stood here on the day of the Issue: ${names(untold)}. It stays empty.`,
+        ]
+      : []),
+  ].join(' ');
+};
 
 type PdfBlock = DocumentPdfInput['blocks'][number];
 type Rows = NonNullable<LinkedTableBlock['lines']>;

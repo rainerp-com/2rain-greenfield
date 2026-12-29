@@ -41,6 +41,10 @@ import {
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+} from '../../runtime/src/partner-codes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -1509,6 +1513,55 @@ export class OperationsAgentSession {
             candidate.queryType === 'list' &&
             localName(candidate.queryId) === `${entity}_list`,
         );
+        // PARTNER-CODES-1: what a partner calls it, each with whose code it is.
+        const type = (query ?? list)?.sourceEntityId;
+        const byCode = type
+          ? thingsOf(
+              (
+                await partnerCodesNamed(
+                  {
+                    view,
+                    company: this.#options.companyId,
+                    queries: this.#options.runtime.queryGateway,
+                    thingType: type,
+                  },
+                  text,
+                )
+              ).codes,
+            )
+          : [];
+        if (byCode.length) {
+          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+          const own = query
+            ? (
+                await this.#options.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: query.queryId,
+                  arguments: withScope(
+                    query,
+                    { text },
+                    this.#options.companyId,
+                  ),
+                })
+              ).records.filter(({ recordId }) => !known.has(recordId))
+            : [];
+          for (const { thing } of byCode)
+            this.#noteCandidate(type!, thing.recordId);
+          this.#learn(type!, own.slice(0, limit));
+          return {
+            mode,
+            queryId: (query ?? list)!.queryId,
+            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            candidates: [
+              ...byCode.map(({ thing, said }) => ({
+                recordId: thing.recordId,
+                ...(thing.label ? { name: thing.label } : {}),
+                partnerCode: said,
+              })),
+              ...own.map((record) => compactRecord(record)),
+            ].slice(0, limit),
+          };
+        }
         if (!query && !list)
           return {
             mode,

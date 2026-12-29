@@ -385,6 +385,7 @@
     "declare-numbering.ts": "stood on 27 December 2026",
     "declare-ordered-cost.ts": "stood on 27 December 2026",
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
+    "declare-partner-codes.ts": "the block \"Codes of a partner\", on any record type with two links and a text; it says how its rows are read by every box, search, scan, import and paper (partner-codes, partner-codes-clicks, partner-codes-customize-clicks, on made-up types)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
     "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",

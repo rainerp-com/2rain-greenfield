@@ -52,10 +52,12 @@ export async function recordNamed(
     readonly codes?: readonly string[] | undefined;
   },
   name: string,
-): Promise<{ id: string } | { reason: string }> {
+): Promise<({ id: string } | { reason: string }) & { none?: true }> {
   const { entityId } = field;
   const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
+  // PARTNER-CODES-1: nothing here has the name; somebody else may know it.
   const none = {
+    none: true as const,
     reason: `No ${field.label} called "${shown}" was found that you may open. Write its name or its code as it stands there, or add it first.`,
   };
   const query = nameQuery(view, entityId);

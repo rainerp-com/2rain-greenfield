@@ -68,6 +68,7 @@ import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js'
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { PartnerCodesOffer } from './change-kinds/declare-partner-codes.js';
 import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
@@ -629,6 +630,7 @@ export interface CustomizationTargets {
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly fileImportOffers?: readonly FileImportOffer[];
   readonly recordCodesOffers?: readonly RecordCodesOffer[];
+  readonly partnerCodesOffers?: readonly PartnerCodesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -1158,9 +1160,11 @@ export function documentOffers(
   const names = (
     query: Json,
     company: boolean,
+    /** The type of the paper's own record. */
+    header: string,
   ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
     const entityId = String((query.sourceEntity as Json).targetId);
-    const key = `${entityId} ${String(company)}`;
+    const key = `${entityId} ${String(company)} ${header}`;
     let found = placesOf.get(key);
     if (!found)
       placesOf.set(
@@ -1170,6 +1174,7 @@ export function documentOffers(
           entityId,
           company,
           linkName,
+          header,
         ).map((one) => ({
           fieldId: placeToken(one),
           label: one.label,
@@ -1208,6 +1213,7 @@ export function documentOffers(
   const listsOf = (
     relation: Json,
     company: boolean | null,
+    header: string,
     name: (childId: string) => string,
   ): DocumentTemplateTable[] => {
     const childId = String((relation.sourceEntity as Json).targetId);
@@ -1226,7 +1232,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
-        ...names(query, Boolean(query.legalEntityScope)),
+        ...names(query, Boolean(query.legalEntityScope), header),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1254,6 +1260,7 @@ export function documentOffers(
       listsOf(
         relation,
         company,
+        entityId,
         (childId) =>
           `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
       ).map((table) => ({
@@ -1265,6 +1272,7 @@ export function documentOffers(
           listsOf(
             under,
             company,
+            entityId,
             (childId) => entityLabel.get(childId) ?? childId,
           ),
         ),
@@ -1299,7 +1307,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 ...(worked.length && { worked }),
               };
             })
@@ -1327,7 +1335,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))
