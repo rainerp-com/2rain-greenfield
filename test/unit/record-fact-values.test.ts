@@ -48,7 +48,14 @@ const waits = {
   readQueryId: 'Visit.get',
   otherwise: 'refuse',
 } as unknown as CompiledMoveCondition;
-const ask = (visits: typeof VISITS, reads: boolean, live = visits.length) => {
+const ask = (
+  visits: typeof VISITS,
+  reads: boolean,
+  live = visits.length,
+  /** The visits of somebody who sees only their own. */
+  own?: readonly string[],
+  asked: number[] = [],
+) => {
   const client = {
     query: (sql: string) =>
       Promise.resolve({
@@ -62,7 +69,7 @@ const ask = (visits: typeof VISITS, reads: boolean, live = visits.length) => {
                 elsewhere_unmet: false,
               },
             ]
-          : visits.slice(0, 3),
+          : visits.slice(0, Number(/LIMIT (\d+)/u.exec(sql)![1])),
       }),
   };
   return [
@@ -81,12 +88,16 @@ const ask = (visits: typeof VISITS, reads: boolean, live = visits.length) => {
         Promise.resolve(reads ? `Visit ${id}` : null),
       state: (_of: string, id: string) => id,
       mayRead: () => reads,
-      told: () =>
-        Promise.resolve((_of: string, id: string) =>
-          reads ? { title: `Visit ${id}` } : null,
-        ),
+      told: (ones: readonly unknown[]) => {
+        asked.push(ones.length);
+        return Promise.resolve((_of: string, id: string) =>
+          reads && (own?.includes(id) ?? true)
+            ? { title: `Visit ${id}` }
+            : null,
+        );
+      },
       isTheirs: () => Promise.resolve(reads),
-      onlyTheirs: () => false,
+      onlyTheirs: () => own !== undefined,
     },
   ] as const;
 };
@@ -132,4 +143,25 @@ test('a person who may not read them gets no value at all', async () => {
       ],
       'a value was told to a person who may not read the visits',
     );
+});
+
+test('OWN-NAMES-1: who sees only their own is told of those alone, and all are asked for at once', async () => {
+  const asked: number[] = [];
+  const [some] = await unmetFacts(...ask(VISITS, true, 4, ['v4'], asked));
+  assert.deepEqual(some, {
+    sentence:
+      'Visits Visit v4 is planned, and there is more that you cannot see. Every Visits record that links to Job 1 must be finished.',
+    value: {
+      entityId: 'Visit',
+      count: null,
+      records: [{ recordId: 'v4', title: 'Visit v4', stateId: 'planned' }],
+    },
+  });
+  assert.deepEqual(asked, [4], 'one question for the whole list');
+  const nothing = [
+    { sentence: 'Job 1 waits for something you cannot see.', value: null },
+  ];
+  assert.deepEqual(await unmetFacts(...ask(VISITS, true, 4, [])), nothing);
+  // Too many to look at: how many there are is other people's too.
+  assert.deepEqual(await unmetFacts(...ask([], true, 501, [])), nothing);
 });

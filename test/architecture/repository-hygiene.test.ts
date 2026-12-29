@@ -820,6 +820,7 @@ const suiteDefinitions = [
       'test/architecture/press-undo-tables.test.ts',
       'test/architecture/proven-reuse.test.ts',
       'test/architecture/record-creation-writers.test.ts',
+      'test/architecture/record-names.test.ts',
       'test/architecture/record-state-writers.test.ts',
       'test/architecture/refusal-words.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
