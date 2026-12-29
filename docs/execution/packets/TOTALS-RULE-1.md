@@ -1,67 +1,62 @@
 # TOTALS-RULE-1 — a rule that reads a total, and a limit on what other records may take
 
-Status: DESIGN (for one independent reader; the parts it does not touch are being built)
+Status: BUILDING (all parts built; the last checks run)
 CI tier: pull request
-Branch `packet/TOTALS-RULE-1` from `packet/BATCH-286`, with `packet/PROVE-1` merged. Critical: every write.
+Branch `packet/TOTALS-RULE-1` on `packet/BATCH-286` 5402467863, with `packet/PROVE-1` merged. Critical: every write of a record. Design read: ACCEPT at 9f78ca8ab (`claude/review-TOTALS-RULE-1-design`); its points 1 to 14 are built, 15 is ruled in the brief.
 
-**RULE ZERO. Which blocks make this, and can a company build the same without us?** The total of linked records (exists), the validation block (widened) and the action rule (widened). Yes, on any record type; no type, page or field is named in code.
+**RULE ZERO. Which blocks make this, and can a company build the same without us?** The total of linked records (exists), the rules block (widened by one form) and the action rule (widened). Yes, on any record type. No type, page or field is named in code; every test uses made-up types.
 
-**GRANTS: none. MIGRATION: none** (0476 is not used). The limit reads the record's own tables with the rights the writer has today.
+**GRANTS: none. MIGRATION: none** (0476 is not used). The new kind of change is closed for staff until it has a review of its own (`STAFF_KINDS_AFTER_OWN_REVIEW`).
 
-## What was wrong (from the code)
-1. The local demo server never says that it narrows no query, and a rule's total then fails closed (`#authorizeAggregateRead`). This is fault 4, and also why no new line could be saved (fault 2).
-2. A new record has no children, so its total is known without reading anybody's records; today the right to read them is asked all the same, and a person without it cannot save a new record.
-3. A move hands the rule no reader of totals (`guards`), and neither do a line a button or template makes, a filled line, and a header that is worked out again (`ASK_RULE_READS`).
-4. Nothing asks a rule of the record that is taken from when the records that take are written.
+## What a company gets
+1. **Rules read totals** wherever a rule is asked: create, change, move, a line added, a record a step or button makes, an import, the assistant. Always of the state the act leaves: a rule on an action is asked again after the action's own steps. An action rule may be about a total alone ("Wrong pairs at most 0"). The total of an empty list is 0 for a sum or count, and nothing for the least or the most.
+2. **A limit**: "[total of linked records] may not be more than [a field or another total of this record]" (`declareTakenLimit`; set, changed and taken off in Customize, with the company's own sentence). Asked when each of the records that take is made, changed, moved, archived, brought back or linked elsewhere, and when the record they take from is lowered or its dates move.
+3. **The refusal** says the company's sentence and what is left: "The pool has no more. Pegs: 20 is left: “Quantity” is 500 and “Drawn” is 480 already." Whoever is not shown that total on the record's own page reads the sentence alone.
 
-## A. Rules read totals wherever a rule is asked
-- The demo server states that it narrows nothing, which is true. Any other server that says nothing still fails closed.
-- A create: count and sum are 0, least and most are absent. No right is asked, because nothing is read.
-- One total reader for every writer: create, change, move and its preview, a line of a button, a template or a fill, a link set later, a line that goes to another record. The right is asked as today: the person's own, in the record's company, at the locked policy version.
-- An action rule may be about a total alone ("wrong pairs at most 0"); it is asked on the stored record at each press. A save rule still needs a field of its own, or it would never be asked on a change.
-- Who may not read the total is refused as today, without a figure.
+## How it holds (`packages/postgres-provider/src/taken-limits.ts`)
+- **Where**: around the one statement of each of the five writers. `test/architecture/record-table-writes.test.ts` counts every other statement that writes a record's table and says why no limit can be about it; a new one fails there.
+- **What**: refused when the room after the act is below zero AND smaller than before. So a record that is over already may always come down. An empty amount takes nothing until it is filled in; an empty limit is no limit.
+- **When**: once, at the end of the act. A list of steps is one act; each row of a file is one, so the wrong row is named and the others are kept.
+- **Locks, one order**: the record's own row, then its parents and the records it takes from together: deepest type first, then type, then number, as the lists of steps do. Taken before any value is worked out. What is found out of order is taken at once or not at all. Waiting ends after 4 seconds with "Somebody else is changing the same record". READ COMMITTED is required.
+- **Refused in Customize, in words**: a number or a record type an engine writes; a stage that an engine or a customer's answer moves; totals that lead back to their own type; two numbers that cannot be compared; hiding a counted amount from a role. The compiler asks the same, so an engine that is added later is refused, too.
 
-## B. One new rule form: a limit on what is taken
-**"[Total] may not be more than [a field or another total of this record]."** It is stored as a validation rule of the record that is taken from, marked `taken`: total, at most, field or total, plus the names of both for the sentence. A new kind of change, `limitTaken`, sets it, changes it and takes it off. Why not `addValidation`: that kind only adds, is open to staff, and this must stay closed and must come off again. It stands with the other rules on the same page of Customize.
+## The two rulings
+- **How many records**: a total that a limit reads counts up to 100,000 unless the company stated less; the card says the number. One press took 29 ms at 1,000 counted records, 28 ms at 10,000 and 62 ms at 100,000. The number stays when the limit is taken off.
+- **Records a button makes** may be totalled and limited: the button uses the ordinary create, in one transaction (`totals-rule-made.test.ts`). For every other question they are still records a server makes. **Not possible**: the platform's own bills and credits, which other writers make; Customize says so. No question for the orchestrator was needed.
 
-**When it is asked.** In the five writers of `module-runtime-interpreter.ts` that every stored value passes (`insertRecord`, `updateRecord`, `setArchiveState`, `setRecordLink`, `transitionRecordState`; `keepApprovedAmount` stands in the same places). So: create, change, move, archive, restore, a link set later, a line moved, a step, a template, a fill, an import, a workflow, the assistant.
-- On a record that is counted: for the record it named before and the one it names after.
-- On the record that is taken from: when its field or its other total changes.
+## Done when
+| Asked for | Proof |
+|---|---|
+| 500 with 480 taken lets 20 and not 21, also two at once, ten times | `totals-rule.test.ts` |
+| a wrong combination stops Accept in words | `totals-rule-ways.test.ts` |
+| an empty list is nothing, not an error | same |
+| a second company has none of it, also with the very same record number | `totals-rule.test.ts` |
+| dates, empty amounts, A to B against B to A | `totals-rule-ways.test.ts` |
+| lists of steps, moves at once, links that fill themselves in or are set later | `totals-rule-press.test.ts` |
+| rows of a file; who is told; a button; size; clicked in Customize | `totals-rule-import`, `-told`, `-made`, `-size`, `-clicks` |
+| what Customize refuses; the form and the assistant agree | `test/unit/declare-taken-limit-customize.test.ts` |
 
-**What is compared.** Room = limit minus total. A write is refused when the room after it is below zero AND smaller than before it. So a frame that is over already (the rule came later) can always be brought back towards its limit, never further over it. An empty limit field means no limit. A counted line whose amount is still empty takes nothing until it is filled in; then it is asked.
+PROVE-1's gap tests (`prove-1-frame-order`, `prove-1-made-to-size`) are turned round; none is deleted.
 
-**When in the act.** Once, at the end of the press, on what the whole act leaves: an edit that raises one line and lowers another is judged by its result. A writer outside such a press asks at once, so no writer can go unasked.
+## Controls: the six of the design read, each run red and restored
+CONTROLS_RESULT
 
-**What a person reads.** The company's own sentence, then: "20 is left: “Quantity” is 500 and “Called off” is 480." On the frame itself: "“Called off” is 480 already." The figures are told only to a person who may read the frame, the total's records and every field in the sum, in that company; anybody else reads the company's sentence alone. The limit itself holds for everybody.
+## Older tests and controls that changed
+- `fab-gaps-3-s1.test.ts`: a total over records a button makes compiles now (ruling 2b); the refusal is kept for a credit. `H29c` in the handyman list compiles, too. Ten pairs of `part-pairs.json` go together now; the new part `rule.taken` goes with every other.
+- Controls that quoted changed lines are pointed at the new ones: `hs2-total-asks-elsewhere`, `fab3-f1-docgen-create-inserts`, `g13-direct-writer-refused`.
+- `company-rule-pins.json` is taken again: Customize and the assistant have one more kind.
 
-## Two people at once, and the one order of locks
-- Before the write, the record that is taken from is locked `FOR NO KEY UPDATE`: the lock a totalled line already takes. The total is read in a later statement, so it sees what the first person saved. A transaction that is not READ COMMITTED would not see it: refused.
-- Order: the counted record itself, the record it is a line of, then the records it takes from, sorted by type and record id. Several lines written in one press have theirs locked together, sorted, before the first line.
-- A press that later needs one that sorts before one it holds does not wait: it takes it at once or refuses with "Somebody else is changing the same record at this moment. Nothing was changed; do it again." Among limits there is therefore no circle of waiting.
-- Not covered: other row locks that a list of steps takes first. There PostgreSQL ends one of the two after a second and nothing is saved, as today.
-- A chain of totals that leads back to its own type is refused in Customize.
+## What it does not do
+- The page shown before a list of steps names the stages and asks no rule, as before; the press refuses.
+- Other row locks of a list of steps keep their own order; there PostgreSQL ends one of two after a second and nothing is saved, as today.
+- No warning instead of a refusal, no margin, no column "what is left" on papers.
+- Operation reader 284 and the test shard numbers are to be settled at landing.
 
-## Refusals in Customize, in words
-- The total and the limit differ in currency or unit, or are the same total.
-- The total is of clocked time, bookings, what a button made, or a total of totals: a write there takes no lock on this record.
-- The counted records, or the stage the total counts by, are written by an engine of the platform, not by the actions of the record: the limit would not be asked there.
-- The rule is there already, or taking off one that is not there.
+## Checks on the last tree
+CHECKS_RESULT
 
-## Levels, and links on lines
-One limit is one level: the records that name the one that is taken from, by a link or as its lines. A link on a LINE works the same: "a call-off's line against the line of the frame". For more levels a company adds one limit per level. A total of totals is refused.
-
-## The rest
-- **Once-only**: a press sent again is answered by its receipt, before anything is asked.
-- **Undo**: taking a call-off back gives its room back. Restoring it is asked like a new one.
-- **The design changes**: a limit added where a frame is over already changes no record; see "what is compared". A total or field a limit uses cannot be taken away under it (the compiler refuses, as for every rule).
-- **Companies**: total, lock and figures stay in the record's own company, by the company column the link carries. For a record all companies share, the total counts all of them; the figures are told only to who may read them all.
-- **Release check**: made-up records are not asked (as `linksJudged`); an older runtime cannot open such a release (operation reader 284, provisional).
-- **Cost**: nothing for a type without a limit. Otherwise per record taken from: one lock and two totals over the index on the link. To be measured with 10,000 records.
-- **Closed**: `limitTaken` waits for a review of its own (`STAFF_KINDS_AFTER_OWN_REVIEW`).
-
-## Left out
-A warning instead of a refusal; a margin ("5 % over is fine"), which a company makes as a field of its own; the room as a column on the papers (PROVE-1, another gap); limits over the platform's own bills and stock.
-
-## Questions for the reader
-1. "Never further over, always back": right for lowering a frame that is over already?
-2. An empty amount takes nothing: or should an incomplete call-off stop the next one?
+## Test it yourself
+1. Customize: make "Pool" with a number "Quantity", and "Draw" with a number "Quantity" and a link to Pool.
+2. On Pool add the total "Drawn": the sum of Quantity of its draws. Then "A limit on what is taken": Drawn, at most Quantity, with your own sentence. Save.
+3. Make a pool of 500 and a draw of 480. A draw of 21 is refused and says that 20 is left; one of 20 is saved.
+4. Lower the pool to 490: refused.

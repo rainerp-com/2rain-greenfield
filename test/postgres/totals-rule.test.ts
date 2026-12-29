@@ -270,6 +270,34 @@ test(
           );
 
           await t.test(
+            'behind a slow press it waits a few seconds, and then says so',
+            async () => {
+              const of = await pooled('500');
+              const one = await draw(of, '20');
+              const slow = await pool.connect();
+              try {
+                await slow.query('BEGIN');
+                await slow.query(
+                  `SELECT 1 FROM north_star_module.${await tableOf(POOL)} WHERE record_id = $1 FOR UPDATE`,
+                  [of],
+                );
+                const began = Date.now();
+                const said = await press(DRAW, 'archive', one.recordId);
+                assert.match(
+                  said,
+                  /Somebody else is changing the same record/u,
+                );
+                assert.ok(Date.now() - began < 15_000, 'it waited too long');
+              } finally {
+                await slow.query('ROLLBACK');
+                slow.release();
+              }
+              assert.equal(await drawn(of), '20.00');
+              assert.equal(await press(DRAW, 'archive', one.recordId), 'done');
+            },
+          );
+
+          await t.test(
             'a change, a move, the archive and back ask it too',
             async () => {
               const of = await pooled('500');
