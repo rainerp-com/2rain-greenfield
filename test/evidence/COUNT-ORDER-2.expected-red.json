@@ -56,8 +56,8 @@
       "name": "count-again-number-as-typed",
       "claim": "A lot is the same lot however its number was typed. The mutant compares it as typed, so what moved of it is not seen.",
       "file": "packages/postgres-provider/src/moved-since-count.ts",
-      "original": "    ? canonicalStockTrackingNumber(trackingNumber)\n",
-      "replacement": "    ? trackingNumber\n",
+      "original": "  trackingNumber?.trim() ? canonicalStockTrackingNumber(trackingNumber) : null;\n",
+      "replacement": "  trackingNumber?.trim() ? trackingNumber : null;\n",
       "test": {
         "files": ["test/postgres/count-again.test.ts"]
       },
