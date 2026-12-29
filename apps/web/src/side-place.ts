@@ -29,6 +29,9 @@ export interface LiveDoor {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** It serves the place at the side alone, and no part of a page: behind the
+   * real sign-in, until that has its own review. */
+  readonly sideOnly?: true;
   /** SIGNIN-KEY-1: what the place says before anybody types. */
   readonly notice?: string;
   /** AI-BASE-1: many talks that are kept, with their list and their tasks. */

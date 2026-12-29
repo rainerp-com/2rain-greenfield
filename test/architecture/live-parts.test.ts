@@ -95,6 +95,17 @@ test('words are text and nothing else, and reading again is no activity', () => 
   assert.doesNotMatch(LIVE_PARTS_SCRIPT, /x-rain-fragment|sec-fetch-user/u);
 });
 
+test('behind the real sign-in no page shows such a part: its door serves the panel alone', () => {
+  assert.match(code('apps/api/src/staff-chat.ts'), /sideOnly: true/u);
+  const signedIn = code('apps/api/src/pilot-composition-root.ts');
+  assert.match(signedIn, /live: \[chat\.mount\]/u);
+  assert.doesNotMatch(signedIn, /liveDoorOver|createLiveDoor/u);
+  assert.match(
+    code('apps/web/src/app-server.ts'),
+    /filter\(\(\{ sideOnly \}\) => !sideOnly\)/u,
+  );
+});
+
 test('the hand-drawn panel and its exception are gone', () => {
   assert.deepEqual(globSync('apps/web/src/*assistant-panel*'), []);
   assert.doesNotMatch(

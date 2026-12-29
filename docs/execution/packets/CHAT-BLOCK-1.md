@@ -1,11 +1,11 @@
 # CHAT-BLOCK-1: a talk, a list of what runs and a list of tasks, as general blocks
 
-Status: DESIGN
+Status: BUILT, slices 1 to 4 of 5 (gates in lane; the full CI has not run on it). Slice 5 waits for PAGES-1
 CI tier: pull request
-Branch `packet/CHAT-BLOCK-1` from `packet/AI-BASE-1` d5528a8fe. Migrations 0490 to 0493 are kept free and, by this design, not used. Reader number provisional.
+Branch `packet/CHAT-BLOCK-1` from `packet/AI-BASE-1`, joined with it at eaf4534ef. Migrations 0490 to 0493 are not used. Reader number 287 is provisional. Design accepted at be9f489e1 with six points (section 12).
 
 **GRANTS FOR THE OWNER: none.** No table, function, role or right. The real sign-in stays closed as it is.
-**RULE ZERO. Which blocks make this, and can a company build the same without us?** The part that shows rows of any source (RECORD-PARTS-1, "What the system knows") and the parts of a role's first page, each widened by three ways to show rows: as a talk, by where they stand, and to tick off. Yes: by hand and by talking, on a page of its own, on types it made itself. The panel at the right becomes a place that holds such parts. The exception of 17 November 2026 for `assistant-panel.ts` is struck when that file draws nothing.
+**RULE ZERO. Which blocks make this, and can a company build the same without us?** The part that shows rows of any source (RECORD-PARTS-1, "What the system knows") and the parts of a role's first page, each widened by three ways to show rows: as a talk, by where they stand, and to tick off. Yes: by hand and by talking, on a page of its own, on types it made itself. The panel at the right becomes a place that holds such parts. `assistant-panel.ts` is gone, and its exception of 17 November 2026 is struck from the skill.
 
 ## 1. What is there already (read, 29 December)
 | Wanted | There today | So |
@@ -23,40 +23,38 @@ No second list block, no second page block, no new kind of change.
 
 | Form | The columns it names | What a person may do there, if the source takes it |
 |---|---|---|
-| `talk` | which talk, who, when, the words, what kind of entry | say, answer a question, take back, name, stop |
+| `talk` | which talk, who, when, the words, what kind of entry | say, answer a question, undo the last thing, name |
 | `standing` | the name, the group it stands in, what it does now, since when, which talk opens from it | open, stop, stop all |
-| `ticks` | the title, a note, how it stands, what it waits for, who has it | add, tick, open again, drop, move |
+| `ticks` | the title, a note, how it stands | add, tick, open again, drop, reorder |
 
 - **The kinds of entry are closed**: `mine`, `other`, `between` (from another talk, with its sender), `question` (what would be done, with yes and no), `done` (what was done, with its link and Undo), `trouble`. A source that has another kind says it as `other`.
 - **What can be done** (`form-acts.ts`, beside `step-catalog.ts`): each act once, with what it does, its refusals in words, and what a second press does. An act there is done at the press, without a page to review, because it changes only the talk or the list itself. Whatever changes a record goes through the gateway, as today. **A yes is given to a question whose fingerprint was shown**; another fingerprint is refused.
-- **The reading half** is registered by the provider, as every source's is. It may also say how news reaches a page (`follow`). A source that does not is read again every few seconds.
+- **The door.** Any source with a form is live through one general door (`live-door.ts`), without a line of its own: its rows come from the source's own reader with the rights of who looks, at every request; a row is acted on only by who was given it. It holds nothing open: the page asks again every few seconds. An engine whose news cannot wait brings a door of its own with the same answers, as the AI's chats do.
 - A block takes the source's ID out of the design, asks the catalogue for its form, and draws by the form alone. It names no engine. A test reads the files of the blocks for that.
 
 What fits without more work here: imports, bulk changes (BULK-1) and workflow runs, once their own lanes name the columns of `standing`.
 
 ## 3. What a person reads and presses
 **Talk.** The words in order, live; what was done with its link and Undo; a question as a card with Yes and No; a box that always takes a message, also while work goes on; Stop. What was typed and not sent stays with its own talk. A message of another talk stands with its sender and is never shown as the person's. A talk that cannot be written in has no box and says why.
-**Standing.** Groups in a fixed order: Needs you, Working, Resting, Done. Stop on each that works, Stop all for those alone, a search from nine rows on, a group folded after eight. Up and down go from row to row. A press opens the row's talk in the talk part of the same page; where there is none, on the row's own page; else it is only read.
+**Standing.** Groups in a fixed order: Needs you, Working, Resting, Done. Stop on each that works, Stop all for those alone, a search from nine rows on, a group folded after eight. Up and down go from row to row. A press opens the row's talk in the talk part of the same page; where there is none, in the panel at the right; a row without a talk is only read.
 **Ticks.** Add, tick, move up and down, drop, open again. What is over is folded away.
 **On the same page they belong together by the source, not by the page**: a talk, and the list whose rows open that talk.
-**The panel at the right** holds the three parts. Until a company arranges it, `side-place.ts` says which ones, as data, as `record-part-defaults.ts` does for a record page. What is the place's own: open and close, its width, full width, one thing at a time where it is narrow, the button in the top bar with the number of rows that need an answer.
+**The panel at the right** holds the three parts. Until a company arranges it, `side-place-defaults.ts` says which ones, as data, as `record-part-defaults.ts` does for a record page. What is the place's own: open and close, its width, full width, one thing at a time where it is narrow, the button in the top bar with the number of rows that need an answer.
 **The AI's panel is the same for the person as before**: section "Chats, as in Claude Code" of `AI-BASE-1.md` holds word for word, and its browser specs are the proof.
 
 ## 4. Who sees whose talk, also on a shared page
 **Everybody sees only their own.** The AI's three sources say `rows: 'mine'`: the reader takes the person from the session, never from the page, the address or the design.
 - A chat part on a page of ten people shows ten different things. Nobody sees that others have chats, nor how many. The owner of the business is no exception.
 - An address or a number of somebody else's talk answers as one that is not there.
-- The preview in Customize shows the chats of who is looking.
 - In another company the same person has other chats: the company of the page counts.
-- A page printed or sent as a file has no talk on it.
 - The work log is not `mine`: it is seen by whoever may read that log on that record, as today.
 
 The other answer, a chat shared by a team, needs its own rule for whose rights its deeds have. It is not built.
 
 ## 5. In Customize, by hand and by talking
-- On a record page: "What the system knows" offers a source with a form, and for it the way to show it. On a role's first page: "Talk: ...", "What runs: ...", "Tasks: ...". Both forms, and the assistant's two draft kinds for them, take their choices from the same list, so no new kind is needed and the first call to the assistant hardly grows (measured; the limit is 16,384 bytes).
-- Named by the company, put in its order, changed and taken off like every other part.
-- A source is offered only where the running program has it. If it goes away the part is idle and says nothing.
+- On a record page: "What the system knows" offers a source with a form, and for it the way to show it. On a role's first page: "Talk: ...", "What runs: ...", "Tasks: ...". Both forms, and the assistant's two draft kinds for them, take their choices from the same list, so no new kind is needed and the first call to the assistant hardly grows (its test is green; the limit is 16,384 bytes).
+- On a record page named by the company, put in its order, changed and taken off like every other part. On a role's page a part carries the name of its source, as lists there do.
+- If a source goes away its part is idle and says nothing. **Behind the real sign-in** Customize offers these parts too, and no page shows them there: its one door serves the panel alone (`sideOnly`), as before.
 - The panel itself is arranged as one more page of a role, on PAGES-1's form. That waits for PAGES-1 and is the last slice.
 
 ## 6. Every refusal, in words
@@ -69,6 +67,7 @@ The other answer, a chat shared by a team, needs its own rule for whose rights i
 | The question was answered, or is another by now | "This was answered already, or it changed. Look at it again." |
 | No company on the page | the sentence of today |
 | The talk is gone, or somebody else's | an empty talk, without a reason |
+| The right is missing, or ended while the page was open | "Not shown to you.", never "nothing here" |
 | The list changed in the same moment | the sentence of today |
 | It cannot be read now | "Reconnecting", and it goes on trying |
 | Not opened for this company | the part is not there |
@@ -90,10 +89,31 @@ How the panel stands beside a record on one side; that it sends its page, compan
 ## 10. Left out
 Messages between colleagues (no store), a team's chat, erasing a chat, files in a talk, talks for people outside, imports as a source, the real sign-in: there the single talk of today is drawn by the same block, and nothing is opened.
 
-## 11. Slices, and done when
-1. The forms in the catalogue, and the AI's three sources. 2. The three parts and the place; `assistant-panel.ts` goes. 3. On record pages and first pages, by hand and by talking. 4. The work log as a talk. 5. The panel arranged by a company, after PAGES-1.
-**Done when** `assistant-chats` and `assistant-panel` (browser) pass, changed in selectors only; `test/postgres/live-parts.test.ts` shows on a made-up type and a made-up source: set up, changed and taken off by hand and by the draft kinds, a colleague on the same page sees nothing of the first one's, a second company neither; no file of the blocks names an engine; the exception is struck from the skill.
+## 11. Built, and the proof
+`test/postgres/live-parts.test.ts`, in Chromium, on a made-up type with a made-up engine: the radio of a mooring put on its page as a talk by clicking, and taken off; two people in it, each word with who said it, markup shown as text; a role's page with pumps to stop, errands to tick and the chats of the AI. `work-log-talk.test.ts`: the second engine, a work log. `test/architecture/live-parts.test.ts`: no block names an engine. `test/unit/live-parts.test.ts`: the refusals, both forms and both draft kinds.
+The specs `assistant-chats` and `assistant-panel` pass, changed in selectors only.
 
-## 12. Questions for the reader
-1. Acts that are done at the press stand in `form-acts.ts` and not in `STEP_CATALOG`, where every entry has a review and a yes. Is that one catalogue in two files, or a fifth one?
-2. `standing` as the short form of a List inside a part: right, or should the List itself learn it?
+## 12. The six points of the orchestrator
+| Point | Where it is held |
+|---|---|
+| a. `mine` cannot be loosened | it stands in the source; every design, form and draft that says more is refused (unit) |
+| b. Reading again is no activity | a sign-in lives on by two marks of a request; a talk sends neither (architecture) |
+| c. No database connection while it waits; a limit | 8 live talks for a person, 400 for a server; one more is told how the talk stands and asks again (PostgreSQL) |
+| d. Words are text | no way to markup in the script; every address goes through one look: a page of ours, or no link |
+| e. A waiting question when the talk is off the panel | **OPEN.** It cannot happen yet: no company can arrange the panel. It belongs to slice 5, with the list "Waits for a yes" of batch 286 |
+| f. Second company, right that ends | both shown nothing at the next reading (PostgreSQL) |
+
+## 13. Where the design was wrong
+- **The AI's chats cannot be a List on a page of their own.** A list takes its company from the query of a list, and a person's own chats have none. They stand in parts only.
+- `takeBack` and `move` were acts of `STEP_CATALOG` already; the test for one catalogue found it. They are `undoLast` and `reorder`.
+- A part whose engine is gone stopped every later change of the design. It rests now, as on a record page.
+- Pictures found what tests had passed: the list beside a talk was hidden on a page. The tests read only what is seen now.
+
+## 14. Gates, on the joined tree
+Green: types, eslint and prettier on what changed, `regen-shared --check`, `check-expected-red.sh`; 26 of 27 chosen unit, architecture and agent files; on PostgreSQL the two new files, `staff-chat-browser`, `staff-chat-deployed`, `first-page-clicks`; the browser specs above and `planner-map`. Before the last join only: `staff-chat`, `staff-assistant-spending`, `agent-run-worker`, `ai-limits-button`, `record-parts-rights`, `-clicks`, `-made-up`, the browser spec `meta-sales`.
+**Red, and not of this lane:** `test/unit/merge-points-at.test.ts`, the tables of AI-BASE-1 have no answer there yet; the same on its branch alone.
+**Not run:** the whole unit, architecture and PostgreSQL suites, `look.composed-application`. No scripted model drafted such a part from a sentence: the member it would write is tested. No screen reader. No control was added: nothing here writes money, stock or a right.
+
+## 15. For the join
+PAGES-1: `known` goes into `page-parts.ts`, staff only; the place asks `screenNow()` where the person is, and PAGES-1 fills that. The server's names `chats` and `task` stay beside `list` and `tick` until the tests of AI-BASE-1 use the new ones.
+**Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them.

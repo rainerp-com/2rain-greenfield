@@ -125,6 +125,7 @@ export function staffChat(
   return {
     mount: {
       name: endpoint.name,
+      sideOnly: true as const,
       forms: endpoint.forms,
       handle: endpoint.handle,
       notice: NOTICE,

@@ -525,15 +525,18 @@ async function handleRequest(
 ): Promise<void> {
   // CHAT-BLOCK-1: what is live for this person, asked once and only by a page
   // that shows such a part or has the place at the side.
-  let liveHere: ReturnType<typeof servedNow> | undefined;
-  const servedNow = async () => {
+  let liveHere: Promise<readonly LiveDoor[]> | undefined;
+  const doorsHere = async () => {
     const doors: LiveDoor[] = [];
     for (const one of live ?? [])
       if (!one.offered || (await one.offered(request.headers.cookie)))
         doors.push(one);
-    return servedBy(doors);
+    return doors;
   };
-  const served = () => (liveHere ??= servedNow());
+  const here = () => (liveHere ??= doorsHere());
+  /** For the parts of the page itself. */
+  const served = async () =>
+    servedBy((await here()).filter(({ sideOnly }) => !sideOnly));
   const gateways =
     composed && live?.length ? { ...composed, live: served } : composed;
   response.setHeader('cache-control', 'no-store');
@@ -568,7 +571,7 @@ async function handleRequest(
     if (!live?.length) return page;
     const placed = withSidePlace(page, {
       place: DEFAULT_SIDE_PLACE,
-      served: ask ? await served() : servedBy(live),
+      served: servedBy(ask ? await here() : live),
     });
     return placed.html.includes('data-live-holder=')
       ? { ...placed, html: withLiveParts(placed.html) }
