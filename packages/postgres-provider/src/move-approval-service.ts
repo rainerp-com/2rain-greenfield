@@ -752,6 +752,8 @@ export class PostgresMoveApprovalService {
     } | null = null,
     /** Requests that somebody else tells: nothing of them is read. */
     except: ReadonlySet<string> = new Set(),
+    /** The one request that is asked for: nothing of the others is read. */
+    only?: string,
   ): Promise<readonly RecordApprovalRequest[]> {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -798,13 +800,14 @@ export class PostgresMoveApprovalService {
           decided_at: Date | null;
           withdrawn: boolean;
         }>(
-          'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
+          'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint) WHERE $6::text IS NULL OR approval_id::text = $6::text',
           [
             JSON.stringify(bindings),
             record?.recordId ?? null,
             company,
             view.release.releaseId,
             view.pointer.fence,
+            only ?? null,
           ],
         );
         const asked = result.rows.filter(

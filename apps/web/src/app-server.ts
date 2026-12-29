@@ -1800,10 +1800,11 @@ async function handleRequest(
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
           const asked =
-            submission &&
-            (await approvalGateway.worklist(view)).find(
-              ({ approvalId }) => approvalId === id,
-            );
+            submission && id
+              ? (await approvalGateway.worklist(view, undefined, id)).find(
+                  ({ approvalId }) => approvalId === id,
+                )
+              : undefined;
           const outcome = !submission
             ? null
             : id &&

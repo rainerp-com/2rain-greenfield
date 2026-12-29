@@ -311,9 +311,7 @@ export function approvalAnswerEngines(options: Options): StepEngine[] {
     if (found.status !== 'APPROVED' || found.lapsed) return found;
     // The history of a record says why a yes no longer counts only where an
     // approver is named; what waits holds every one that has to be given again.
-    const again = (await approvals.worklist(view)).find(
-      ({ approvalId }) => approvalId === thing.rowId,
-    );
+    const [again] = await approvals.worklist(view, undefined, thing.rowId);
     return again ? { ...again, again: true } : found;
   };
 

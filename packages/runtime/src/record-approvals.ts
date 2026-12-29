@@ -438,10 +438,12 @@ export interface RecordApprovalGateway {
      * approver of an invoice the list issues; never anything that was sent. */
     describe?: DescribeStepDraft,
   ): Promise<string>;
-  /** `except`: these are told elsewhere, and nothing of them is read. */
+  /** `except`: these are told elsewhere, and nothing of them is read.
+   * `only`: the one request asked for; nothing of the others is read. */
   worklist(
     view: RequestRuntimeView,
     except?: ReadonlySet<string>,
+    only?: string,
   ): Promise<readonly RecordApprovalRequest[]>;
   history(
     view: RequestRuntimeView,

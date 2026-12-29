@@ -762,7 +762,7 @@ export function composeServingGateways(
       }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view, except) {
+    async worklist(view, except, only) {
       return asRead(
         view,
         await approvals.worklist(
@@ -770,6 +770,7 @@ export function composeServingGateways(
           trustedContextForRequestRuntimeView(view),
           null,
           except,
+          only,
         ),
       );
     },
@@ -838,8 +839,13 @@ export function composeServingGateways(
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
-      const item = (await approvals.worklist(view, context)).find(
-        (request) => request.approvalId === approvalId,
+      // However many wait for them, one is read.
+      const [item] = await approvals.worklist(
+        view,
+        context,
+        null,
+        undefined,
+        approvalId,
       );
       if (!item) return 'notDecidable';
       // BATCH-250A (review M2, ruling): approving what you may not read
