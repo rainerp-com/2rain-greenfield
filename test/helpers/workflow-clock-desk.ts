@@ -39,6 +39,7 @@ import {
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { serveWorkflowClocks } from '../../packages/postgres-provider/src/workflow-clock-acts.js';
+import type { ClockFinder } from '../../packages/postgres-provider/src/workflow-clock-found.js';
 import type { WorkflowRunPin } from '../../packages/postgres-provider/src/workflow-execution.js';
 import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
 import { flowDesk, type FlowMade } from './workflow-flow-desk.js';
@@ -295,6 +296,52 @@ export function threeTallies(workflowId = 'three-tallies'): FlowMade {
   };
 }
 
+/** One that asks a person, and only then counts. */
+export function asksFirst(workflowId: string): FlowMade {
+  const eventId = randomUUID();
+  const day = '2027-01-04';
+  const input = inputOf(eventId, 'asked', day);
+  return {
+    workflowId,
+    trigger: { kind: 'clock', triggerVersion: 'v1' },
+    grants: { operations: [TALLY], queries: [] },
+    body: `
+      const input = { recordId: event.eventId, legalEntityId: event.legalEntityId, values: { ${J(field('tally_name'))}: 'asked', ${J(field('tally_counted_for'))}: event.day } };
+      if (sdk.requestApproval('Shall I count?', ${J(TALLY)}, input)) sdk.operation(${J(TALLY)}, input);
+    `,
+    fixtures: [
+      {
+        event: {
+          type: 'clock',
+          eventId,
+          clockId: randomUUID(),
+          day,
+          dueAt: '2027-01-04T12:00:00.000Z',
+          late: 'false',
+          recordTypeId: '',
+          recordId: '',
+          legalEntityId: COMPANY,
+        },
+        effects: [
+          {
+            call: {
+              kind: 'requestApproval',
+              summary: 'Shall I count?',
+              operationId: TALLY,
+              input,
+            },
+            result: true,
+          },
+          {
+            call: { kind: 'operation', id: TALLY, input },
+            result: { outcome: 'succeeded', readBack: null },
+          },
+        ],
+      },
+    ],
+  };
+}
+
 /** The lists that Customize offers for clocks, for what failed, for the runs and
  * for what a person is told, as one change: what a press on each drafts. */
 export function readyClockLists(workflows: readonly FlowMade[]) {
@@ -472,6 +519,12 @@ export async function clockDesk(
         all.slice(from, from + 10).map((one) => reports(one, 'Done')),
       );
   };
+  /** The clocks as a host has them, with its own way to look through a view. */
+  const looks = (
+    waitMs: number,
+    find: ClockFinder = (run, each, start) =>
+      desk.gateway.found(run, each, start),
+  ) => registerWorkflowClocks(find, waitMs)(worker);
   return {
     ...desk,
     errands: { named, errand, reports, settle },
@@ -571,16 +624,21 @@ export async function clockDesk(
           : [],
       };
     },
-    /** One of the two acts on a run, asked of the database itself. */
-    asks: async (person: TrustedRequestContext, act: string, run: string) =>
+    /** One of the acts on a run, asked of the database itself. */
+    asks: async (
+      person: TrustedRequestContext,
+      act: string,
+      run: string,
+      more: readonly unknown[] = [],
+    ) =>
       withTrustedRequestTransaction(
         runtimePool,
         person,
         async (client) =>
           (
             await client.query<{ done: boolean }>(
-              `SELECT platform.${act}($1) AS done`,
-              [run],
+              `SELECT platform.${act}(${[run, ...more].map((_, at) => `$${String(at + 1)}`).join(',')}) AS done`,
+              [run, ...more],
             )
           ).rows[0]!.done,
         'read committed',
@@ -729,20 +787,22 @@ export async function clockDesk(
         rule = EVERY_DAY,
         leavesOut = false,
         says = 'done',
+        company = COMPANY,
       }: {
         overlap?: ClockOverlap;
         key?: string;
         rule?: CalendarRecurrenceRule;
         leavesOut?: boolean;
         says?: ClockAnswer;
+        company?: string;
       } = {},
     ) {
       const view = await desk.gateway.loadView(person);
-      const shown = (await clocks.standing(view, COMPANY)).find(
+      const shown = (await clocks.standing(view, company)).find(
         (one) => one.workflowId === workflowId,
       );
       assert.equal(
-        await clocks.set(view, COMPANY, {
+        await clocks.set(view, company, {
           key,
           workflowId,
           rule,
@@ -770,11 +830,10 @@ export async function clockDesk(
         "UPDATE platform.schedules SET armed_at='2000-01-01', next_due_at=clock_timestamp() - interval '1 second' WHERE (tenant_id,environment_id,schedule_id)=($1,$2,$3)",
         [key],
       ),
-    /** One pass over the clocks, as the host makes it every second. */
-    look: () =>
-      registerWorkflowClocks((run, each, start) =>
-        desk.gateway.found(run, each, start),
-      )(worker).poll(),
+    /** One pass over the clocks, as the host makes it every second; here it is
+     * waited for to its end. */
+    look: () => looks(300_000).poll(),
+    looks,
     /** A worker whose lease ran out goes on with the start it had taken up. */
     startsAnyway: async (
       person: TrustedRequestContext,

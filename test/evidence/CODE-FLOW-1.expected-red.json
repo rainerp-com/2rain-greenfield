@@ -191,8 +191,8 @@
       "name": "code-flow-stop-right",
       "claim": "Only who may retry or cancel a run may stop one (point 5c).",
       "file": "db/migrations/0403_workflow_clock.sql",
-      "original": "  IF NOT north_star_internal.workflow_person_may_stop(t,person) AND NOT (coalesce(failed,false) AND EXISTS (",
-      "replacement": "  IF false AND NOT (coalesce(failed,false) AND EXISTS (",
+      "original": "  IF NOT FOUND OR NOT (north_star_internal.workflow_person_may_stop(t,person) OR (failed AND EXISTS (",
+      "replacement": "  IF NOT FOUND OR NOT (true OR (failed AND EXISTS (",
       "test": {
         "files": ["test/postgres/workflow-proposals.test.ts"]
       },

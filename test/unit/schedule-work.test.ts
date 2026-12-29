@@ -27,6 +27,7 @@ import {
   ScheduleRefusal,
   SCHEDULE_BACKLOG_LISTED,
   scheduleIdempotencyKey,
+  scheduleLanes,
   type ScheduleHandlerDeadline,
   scheduleNextFrom,
   scheduleRecurrenceFrom,
@@ -588,4 +589,52 @@ test('SCHED-3A: scheduled work is switched off: no product code registers it or 
     ),
     ['packages/postgres-provider/src/workflow-worker.ts'],
   );
+});
+
+test('work that takes long: one for each company, each has its turn, and nobody waits for the long one', async () => {
+  // In the order of their times: the first company has the most of it.
+  const due = ['a', 'a', 'a', 'b', 'b', 'c', 'd'];
+  const began: string[] = [];
+  const done: string[] = [];
+  let ends = () => {};
+  const long = new Promise<void>((resolve) => (ends = resolve));
+  const lanes = scheduleLanes(
+    {
+      scopes: async () => [scope],
+      claim: async (_scope, _at, _next, busy = []) => {
+        const at = due.findIndex((company) => !busy.includes(company));
+        const [companyId] = at < 0 ? [] : due.splice(at, 1);
+        return companyId ? [{ ...occurrence(due.length), companyId }] : [];
+      },
+      finish: async ({ companyId }) => {
+        done.push(companyId);
+        return true;
+      },
+    },
+    {
+      recurrence,
+      handlerLimitMs: 60_000,
+      kinds: [
+        kind(async ({ companyId }) => {
+          began.push(companyId);
+          if (companyId === 'a') await long;
+          if (companyId === 'c') throw new Error('c fails');
+          return { state: 'done', outcome: {} };
+        }),
+      ],
+    },
+    { lanes: 2, waitMs: 50 },
+  );
+  await assert.rejects(lanes.poll(), AggregateError);
+  assert.deepEqual(began, ['a', 'b', 'c', 'd', 'b'], 'around, one for each');
+  assert.deepEqual(done, ['b', 'd', 'b']);
+  // It still runs: a look with nothing new to wait for ends at once.
+  const from = performance.now();
+  await lanes.poll();
+  assert.ok(performance.now() - from < 45);
+  assert.equal(due.length, 2, 'and takes up no second one of that company');
+  ends();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await lanes.poll();
+  assert.deepEqual(done, ['b', 'd', 'b', 'a', 'a', 'a']);
 });

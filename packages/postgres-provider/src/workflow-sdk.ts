@@ -795,11 +795,12 @@ export function linksWithoutRecord(
         readonly input?: { readonly relations?: object } | null;
       };
       return (
-        what === 'operation' && Object.keys(input?.relations ?? {}).length > 0
+        (what === 'operation' || what === 'requestApproval') &&
+        Object.keys(input?.relations ?? {}).length > 0
       );
     }),
   );
   return needs || links
-    ? 'This workflow starts by the clock and no record begins it, so what it makes by itself cannot be linked to a record. Let it start once for each record of a view, or let it propose this to a person.'
+    ? 'This workflow starts by the clock and no record begins it, so what it makes by itself, after a yes or without one, cannot be linked to a record. Let it start once for each record of a view, or let it propose this to a person.'
     : null;
 }

@@ -42,6 +42,10 @@ type SourceAsk = Pick<
 const TOO_MANY = { kind: 'tooMany' } as const;
 /** In the place of a record's name. */
 const BY_THE_CLOCK = 'By the clock';
+const typeOf = (record: FlowRecordNamed | null) =>
+  record?.recordTypeId ?? WORKFLOW_CLOCK_PART;
+const namedAs = (record: FlowRecordNamed | null) =>
+  record && `${record.recordTypeId} ${record.recordId}`;
 const recordIdOf = (value: string) => value.split(' ').at(-1)!;
 
 /** What each record is called, asked once for a record. */
@@ -78,7 +82,7 @@ async function openRows(
     if (found.more) return TOO_MANY;
     for (const one of found.rows) {
       if (
-        !partIds.includes(one.record.recordTypeId) ||
+        !partIds.includes(typeOf(one.record)) ||
         (only?.rowIds && !only.rowIds.includes(one.proposalId))
       )
         continue;
@@ -87,8 +91,10 @@ async function openRows(
         // An open proposal never changes: it is answered, and then it is gone.
         version: 'open',
         values: {
-          [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
-          [WORKFLOW_COLUMN.title]: await title(one.record),
+          [WORKFLOW_COLUMN.record]: namedAs(one.record),
+          [WORKFLOW_COLUMN.title]: one.record
+            ? await title(one.record)
+            : BY_THE_CLOCK,
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
@@ -114,10 +120,6 @@ const endedOf = ({ status, reason }: FlowRunTold): string =>
   status === 'SUSPENDED' && reason !== null && runEnd(reason).told
     ? WORKFLOW_STANDS.failed
     : (ENDED[status] ?? WORKFLOW_STANDS.waits);
-const typeOf = (record: FlowRecordNamed | null) =>
-  record?.recordTypeId ?? WORKFLOW_CLOCK_PART;
-const namedAs = (record: FlowRecordNamed | null) =>
-  record && `${record.recordTypeId} ${record.recordId}`;
 /** How one step stands: an answer as it was given, else as its run does. */
 const standsOf = (run: FlowRunTold, step: FlowStep): string => {
   if (step.kind === 'propose' && step.answer)

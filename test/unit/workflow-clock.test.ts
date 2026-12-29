@@ -107,6 +107,10 @@ test('a workflow that no record begins links what it makes to none, and is told 
   assert.match(said(clock)!, /cannot be linked to a record/u);
   assert.match(said(clock, example(), true)!, /cannot be linked/u);
   assert.equal(said(clock, example()), null);
+  assert.match(
+    said(clock, example({ r: 'x' }, 'requestApproval'))!,
+    /after a yes or without one/u,
+  );
   assert.equal(said(clock, example({ r: 'x' }, 'propose')), null);
   assert.equal(said({ ...clock, each: { viewId: 'v' } }), null);
   assert.equal(said({ kind: 'recordCreated' }), null);

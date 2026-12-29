@@ -162,6 +162,14 @@ const lastWords = ({ last }: ClockStanding): string | null => {
   ].filter((one) => one !== null);
   return `${last.day}: ${some.join(', ')}${last.late ? ', late' : ''}.`;
 };
+/** A run that waits is no run that failed: whoever looks after it reads here
+ * that somebody has to answer. */
+const asksWords = ({ asking }: ClockStanding): string =>
+  asking === 0
+    ? ''
+    : asking === 1
+      ? ' One of its runs waits for a yes, which whose clock it is cannot give.'
+      : ` ${String(asking)} of its runs wait for a yes, which whose clock it is cannot give.`;
 const STOPPED: Readonly<Record<string, string>> = {
   holder: `It stopped, because ${WHY.holder!}. Set it again, and it is yours.`,
   calendar: 'It stopped, because the company has no time zone.',
@@ -208,7 +216,8 @@ registerEngineSourceReader({
           [CLOCK_COLUMN.workflow]: one.workflowId,
           [CLOCK_COLUMN.when]: `${whenWords(one)}${movedWords(one, today)}`,
           [CLOCK_COLUMN.next]: one.clock?.nextAt ?? null,
-          [CLOCK_COLUMN.last]: lastWords(one),
+          [CLOCK_COLUMN.last]:
+            `${lastWords(one) ?? ''}${asksWords(one)}`.trim() || null,
           [CLOCK_COLUMN.went]: missed(one)
             ? CLOCK_WENT.missed
             : CLOCK_WENT.well,
@@ -258,7 +267,14 @@ export function workflowClockEngines(
       ...(row.clock
         ? [{ label: 'Whose clock', value: row.clock.ownerName ?? 'a person' }]
         : []),
-      ...(row.last ? [{ label: 'The last time', value: lastWords(row)! }] : []),
+      ...(row.last
+        ? [
+            {
+              label: 'The last time',
+              value: `${lastWords(row)!}${asksWords(row)}`,
+            },
+          ]
+        : []),
     ],
   });
   const answered = (

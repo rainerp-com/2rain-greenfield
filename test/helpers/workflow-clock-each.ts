@@ -150,4 +150,116 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
     assert.equal(Number(told?.[1]) + Number(told?.[2]), 130, last!);
     await settle();
   });
+
+  await t.test(
+    'a start that was dropped gives its record back: it gets its run, once',
+    async () => {
+      const bea = await desk.somebody('Bo', { may: [], opens: true }, {});
+      await desk.give(ada, WORKFLOW, bea);
+      const hers = await desk.set(bea, WORKFLOW, { overlap: 'beside' });
+      const starts = async () =>
+        (
+          await desk.query(
+            `SELECT q.disposition, r.status FROM platform.workflow_instances i
+               LEFT JOIN platform.workflow_deferred_starts q USING (tenant_id,environment_id,instance_id)
+               LEFT JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id)
+              WHERE (i.tenant_id,i.environment_id,i.trigger_record_id)=($1,$2,$3) ORDER BY i.schedule_day, i.planned_at`,
+            [nails],
+          )
+        ).rows.map(({ disposition, status }) => `${disposition} ${status}`);
+      await desk.stopAll();
+      // So many have started in this hour that the next one waits its turn.
+      const nails = await errand('Nails');
+      await next(hers);
+      await next(hers);
+      assert.deepEqual(await starts(), ['deferred null'], 'it waits, once');
+      await desk.standing(bea, false);
+      await desk.query(
+        "UPDATE platform.workflow_deferred_starts SET not_before=clock_timestamp() WHERE (tenant_id,environment_id,disposition)=($1,$2,'deferred')",
+      );
+      await desk.pool.query(
+        'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour=5000, workflow_per_hour=5000, runnable=5000, open_runs=5000',
+      );
+      await desk.claim();
+      assert.deepEqual(await starts(), ['dismissed null']);
+      const again = await desk.set(ada, WORKFLOW);
+      assert.deepEqual(await next(again), ['Nails COMPLETED']);
+      assert.deepEqual(await next(again), []);
+      assert.equal((await starts()).length, 2);
+    },
+  );
+
+  await t.test(
+    'its person leaves: the clock stops as such, whether something was there or not',
+    async () => {
+      for (const name of [null, 'Tape']) {
+        await settle();
+        if (name) await errand(name);
+        for (const leaves of ['account', 'roles']) {
+          const kim = await desk.somebody('Kim', { may: [], opens: true }, {});
+          await desk.give(ada, WORKFLOW, kim);
+          const hers = await desk.set(kim, WORKFLOW);
+          if (leaves === 'account') await desk.standing(kim, false);
+          else
+            await desk.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+              [kim.principalId],
+            );
+          const what = `${name ?? 'nothing'}, ${leaves}`;
+          assert.deepEqual(await next(hers), [], what);
+          assert.deepEqual(
+            await desk.clock(hers),
+            { state: 'suspended', suspended_reason: 'holder' },
+            what,
+          );
+          assert.deepEqual(
+            (await desk.days(hers)).map(({ state, reason }) => [state, reason]),
+            [['withheld', 'holder']],
+            what,
+          );
+        }
+      }
+      await settle();
+    },
+  );
+
+  await t.test(
+    'a long view of one company holds up neither the others nor the worker',
+    async () => {
+      const there = await desk.secondCompany();
+      const [here, far] = [
+        await desk.set(ada, WORKFLOW),
+        await desk.set(ada, WORKFLOW, { company: there }),
+      ];
+      const stands = async (of: string) => (await desk.days(of)).at(-1)?.state;
+      let ends = () => {};
+      const long = new Promise<void>((resolve) => (ends = resolve));
+      let asked = 0;
+      const host = desk.looks(300, async (run) => {
+        if (run.legal_entity_id === desk.company) {
+          asked += 1;
+          await long;
+        }
+        return { found: 0 };
+      });
+      await desk.due(here, '2026-08-01', 5);
+      await desk.due(far, '2026-08-01');
+      await host.poll();
+      assert.deepEqual(
+        [await stands(here), await stands(far)],
+        ['claimed', 'done'],
+      );
+      await desk.due(far, '2026-08-02');
+      await host.poll();
+      assert.deepEqual([await stands(far), asked], ['done', 1]);
+      ends();
+      for (
+        let look = 0;
+        look < 100 && (await stands(here)) !== 'done';
+        look += 1
+      )
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(await stands(here), 'done');
+    },
+  );
 }

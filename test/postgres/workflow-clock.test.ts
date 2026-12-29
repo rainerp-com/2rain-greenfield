@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import { writePicture } from '../../packages/canonical-model/src/picture.js';
 
+import { clockAskScenarios } from '../helpers/workflow-clock-asks.js';
 import { clockDesk, threeTallies } from '../helpers/workflow-clock-desk.js';
 import { clockFailScenarios } from '../helpers/workflow-clock-fails.js';
 import { clockPeopleScenarios } from '../helpers/workflow-clock-people.js';
@@ -53,6 +54,7 @@ test(
           await clockFailScenarios(t, desk);
           await clockRightScenarios(t, desk);
           await clockMoveScenarios(t, desk);
+          await clockAskScenarios(t, desk);
         } finally {
           await desk.close();
         }

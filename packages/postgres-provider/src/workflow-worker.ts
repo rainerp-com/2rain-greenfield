@@ -12,7 +12,7 @@ import {
   PostgresWorkflowExecution,
   type WorkflowBusinessClock,
 } from './workflow-execution.js';
-import { registerWorkflowClocks } from './workflow-clock.js';
+import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
@@ -52,8 +52,8 @@ export class PostgresWorkflowWorker {
   async poll(): Promise<void> {
     const failures: unknown[] = [];
     const scopes = await this.#consumer.scopes();
-    // START-1: what a clock starts, goes on in the same pass. Where no company
-    // has a live version there is no clock either.
+    // START-1: what a clock starts, goes on in the same pass; what takes long
+    // goes on beside it. Where no company has a live version there is no clock.
     if (scopes.length)
       try {
         await this.#clocks.poll();
@@ -132,12 +132,12 @@ export function startWorkflowScheduler(
   const workerPool = new pg.Pool({
     connectionString: config.workerDatabaseUrl,
     connectionTimeoutMillis: 5_000,
-    max: 2,
+    max: 2 + CLOCK_LANES,
   });
   const runtimePool = new pg.Pool({
     connectionString: config.runtimeDatabaseUrl,
     connectionTimeoutMillis: 5_000,
-    max: 4,
+    max: 4 + CLOCK_LANES,
   });
   workerPool.on('error', reportFailure);
   runtimePool.on('error', reportFailure);

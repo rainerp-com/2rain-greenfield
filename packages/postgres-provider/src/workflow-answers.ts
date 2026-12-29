@@ -116,7 +116,8 @@ export interface FlowProposalShown {
   readonly workflowId: string;
   readonly runId: string;
   readonly act: string;
-  readonly record: FlowRecordNamed;
+  /** Null: a clock began the run for no record, and it asks. */
+  readonly record: FlowRecordNamed | null;
   readonly company: string;
   readonly proposedAt: string;
   /** The workflow's own words; null: they rest on something this person may
@@ -134,7 +135,12 @@ export interface FlowDoes {
   /** The record itself: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values. */
-  readonly makes: readonly (FlowRecordNamed & { readonly values: Values })[];
+  readonly makes: readonly {
+    readonly recordTypeId: string;
+    /** Null: it does not stand yet, and nothing began it. */
+    readonly recordId: string | null;
+    readonly values: Values;
+  }[];
 }
 /** A record the proposal rests on that was saved since it was made. */
 export interface FlowMoved {
