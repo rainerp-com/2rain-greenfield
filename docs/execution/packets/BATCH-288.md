@@ -50,4 +50,10 @@ A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed:
 - **Limit, not cured here:** opening a list for a person who sees only their own records and has none reads every record of the company: 60 ms among 10,000 kilns, 204 ms among 200,000 (who has some: 77 ms, who sees all: 25 ms).
 - **Limit of ENTRY-SPEED-1:** a request made in that very moment in another company may be missing on the page of what waits for a yes until the next load.
 
-@@GATES@@
+## Checked in the lane (no GitHub run was started)
+- Green on the joined tree: both type projects, eslint, prettier, boundaries, the shipped release as compiled, `new-document-names` against main with batch 286, `check-expected-red`, regen and shards, the schema picture of 407 migrations.
+- Every PostgreSQL file of the pieces and their neighbours, and the unit, architecture, compiler and integration files the joined code reaches. Files that ran out of time beside others passed when run again alone. `repository-hygiene` is red here for want of Docker only and is left to the required check.
+- The unit files found two more lists without an answer for the new steps, and the gates one rule stated twice: which link of an order or an arrival says who supplies it. It is one function now (`deliveryAccounts`).
+- Controls run red and restored: two of the join (`b288-…`), three of CASH-BASIS-1, two of TAX-IN-COST-1, and one each of LIST-SPEED-1, ENTRY-SPEED-1, BILL-FIRST-1 and MADE-COST-1.
+- No test comes above 85 percent of its own time limit.
+
