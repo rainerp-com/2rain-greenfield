@@ -29,3 +29,10 @@ THE SECOND READ OF THE DESIGN: ACCEPT at d793fd53b (29 December, 02:30Z), with s
 2. The owner's table corrected in the six lines the read names (`mail_rows_read` gives the reading login every paper's email of the company; the list does the narrowing).
 3. An approved email waits without end where a mailbox stands and no mail worker runs. The page and the review say so in words ("No email leaves at the moment: the part that sends is not running"), and the steps for opening say: the worker first, then the first mailbox.
 Then slice 2 to its end: CODE FINAL MAIL-1B; the same reader reads slice 2 and these three.
+
+
+## SLICE 2 IS READ, 29 December: ACCEPT at 29176c7de (claude/review-MAIL-1B-code). One last small round, then the packet rests
+1. The four things of the read, now and not on the day it opens: a sign-in that failed is told (`mail_sign_in_told` is called; the page says what happened and what to do); our own app secret that ran out has a reason of its own, a line in the log and words for the owner, and every mailbox goes on by itself when it is renewed; the first thing after connecting Outlook is a test mail, and a person confirms the sender they see before any paper goes; the way back in the local demo works (its cookie), without making the cookie weaker behind the real sign-in.
+2. The two lines of the record that said a person is told, true.
+3. A short page `docs/guides/connect-email.md`, for a person who is no programmer: what a real try with an ordinary mail server and with Outlook needs, step by step, what costs money and what was not found out. No names, no keys.
+Push BUILT MAIL-1. I read the lines myself. Later slices (rules without a press, mail that arrives) wait for the owner's answers; do not begin them.
