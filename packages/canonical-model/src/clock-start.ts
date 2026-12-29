@@ -99,6 +99,33 @@ export function clockView(
   return null;
 }
 
+/** A saved view a clock may look with, for whoever drafts a workflow. */
+export interface ClockViewTarget {
+  readonly recordTypeId: string;
+  readonly viewId: string;
+  readonly label: string;
+}
+/** Every such view of a design that keeps to something. */
+export const clockViewTargets = (
+  revision: unknown,
+): readonly ClockViewTarget[] =>
+  rows(revision, 'surfaces').flatMap((surface) => {
+    const { views = [] } = (surface.list ?? {}) as Partial<SurfaceList>;
+    const queryId = target(surface.dataSource);
+    const recordTypeId = target(
+      rows(revision, 'queries').find((one) => one.queryId === queryId)
+        ?.sourceEntity,
+    );
+    return views.flatMap((view) =>
+      recordTypeId &&
+      (view.conditions || view.filters.length || view.linked?.length) &&
+      !clockViewProblem(view) &&
+      clockView(revision, recordTypeId, view.viewId)
+        ? [{ recordTypeId, viewId: view.viewId, label: view.label }]
+        : [],
+    );
+  });
+
 /** Why a clock cannot look with this view, or null. */
 export const clockViewProblem = (view: ClockView): string | null =>
   view.filters.some(({ value }) => isViewerOperand(value))

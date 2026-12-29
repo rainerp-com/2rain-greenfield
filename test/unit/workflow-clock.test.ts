@@ -9,6 +9,7 @@ import {
 import {
   clockPayload,
   clockView,
+  clockViewTargets,
   clockViewProblem,
 } from '../../packages/canonical-model/src/clock-start.js';
 import { VIEWER_OPERAND_IDS } from '../../packages/canonical-model/src/surface-presentation-schema.js';
@@ -21,6 +22,14 @@ import {
   passes,
   WorkflowTryLater,
 } from '../../packages/postgres-provider/src/workflow-execution.js';
+import { workflowTriggerDrafterLines } from '../../packages/canonical-model/src/workflow-trigger-events.js';
+import {
+  ERRAND,
+  ERRAND_VIEW,
+  errandDesign,
+  tallyType,
+} from '../helpers/workflow-clock-desk.js';
+import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { linksWithoutRecord } from '../../packages/postgres-provider/src/workflow-sdk.js';
 
 test('the last working day of the month is said in words, and a day of no week is refused', () => {
@@ -57,6 +66,24 @@ test('a view that depends on who looks is no view for a clock', () => {
   assert.equal(clockViewProblem(view('open')), null);
   assert.match(clockViewProblem(view(VIEWER_OPERAND_IDS[0]))!, /nobody looks/u);
   assert.equal(clockView({ surfaces: [], queries: [] }, 'e', 'v'), null);
+});
+
+test('the assistant is told which saved views a clock may look with, and to make one first where there is none', () => {
+  const { authored } = flowRelease([tallyType, ...errandDesign]);
+  const views = clockViewTargets(authored).filter(
+    ({ recordTypeId }) => recordTypeId === ERRAND,
+  );
+  assert.deepEqual(views, [
+    { recordTypeId: ERRAND, viewId: ERRAND_VIEW, label: 'Not reported' },
+  ]);
+  const said = (more: typeof views) =>
+    workflowTriggerDrafterLines([], [], [], [], [], more).join('\n');
+  assert.ok(
+    said(views).includes(
+      `${ERRAND_VIEW} ("Not reported", recordTypeId ${ERRAND})`,
+    ),
+  );
+  assert.match(said([]), /has to be made first/u);
 });
 
 test('a workflow that no record begins links what it makes to none, and is told so when it is drafted', () => {

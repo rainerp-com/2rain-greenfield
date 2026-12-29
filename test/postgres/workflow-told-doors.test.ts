@@ -340,6 +340,12 @@ const DOORS: Readonly<Record<keyof WorkflowAnswers, Door>> = {
       COMPANY,
     ),
   mayStop: (answers, view) => answers.mayStop(view),
+  // START-1: what a version's program calls, by name: no record and no value.
+  drawn: (answers, view) =>
+    answers.drawn(view, {
+      workflowId: 'made-up',
+      releaseId: view.release.releaseId,
+    }),
   stop: (answers, view) => answers.stop(view, runId),
   tryAgain: (answers, view) => answers.tryAgain(view, runId),
 };

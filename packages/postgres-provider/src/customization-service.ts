@@ -196,6 +196,7 @@ import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
+import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import {
   STRUCTURE_SENTENCES,
@@ -2981,6 +2982,7 @@ export class PostgresCustomizationService {
               // The compiler's own conditionOnRecord binder.
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
+              workflowClockViewTargets: clockViewTargets(definition),
             }
           : {}),
       },

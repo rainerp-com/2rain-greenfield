@@ -17,6 +17,7 @@ import {
   SCHEDULED_FIELD_TRIGGER_READER,
   WORKFLOW_PROPOSES_SURFACE_READER,
 } from './workflows.js';
+import type { ClockViewTarget } from './clock-start.js';
 import { TIME_CLOCK_STATE_FACT } from './time-clock.js';
 import type { WorkflowScheduleFieldTarget } from './workflow-schedule.js';
 import type { WorkflowConditionFieldTarget } from './workflow-condition.js';
@@ -340,6 +341,7 @@ export function workflowTriggerDrafterLines(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
+  clockViews: readonly ClockViewTarget[] = [],
 ): readonly string[] {
   const fields = (member: WorkflowTriggerMember) =>
     WORKFLOW_TRIGGER_EVENT_FIELDS[member].join(', ');
@@ -410,5 +412,14 @@ export function workflowTriggerDrafterLines(
           .join('; ')}.`
       : 'No record type in this release has a field a condition can read yet.',
     `trigger {kind:"clock", triggerVersion:"v1", each?:{recordTypeId, viewId, again:"once"|"eachTime"}}: a clock of the company starts it ("every Monday at 7", "the last working day of the month"). Never put the time in the workflow: a person sets it afterwards on the list of clocks, and you say so. Without each it is one run with no record. With each ("tell me at 5 which have no photo yet") it is one run for each record the saved view viewId of recordTypeId finds then; grant that type's list query. Fixture event {type:"clock", ${fields('clock')}}: day YYYY-MM-DD, dueAt a UTC instant, late "true" or "false", recordTypeId and recordId "" without each, UUIDs for the rest.`,
+    clockViews.length
+      ? `each names one of these saved views: ${clockViews
+          .slice(0, 60)
+          .map(
+            ({ recordTypeId, viewId, label }) =>
+              `${viewId} (${JSON.stringify(label)}, recordTypeId ${recordTypeId})`,
+          )
+          .join('; ')}.`
+      : 'No saved view keeps to something yet, so each cannot be used: say that a saved view with the condition has to be made first.',
   ];
 }
