@@ -72,7 +72,8 @@ const offeredButton = <
     createHash('sha256')
       .update(canonicalize([of, content, had]))
       .digest('hex')
-      .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
+      // A number made from content: version 8 of RFC 9562.
+      .replace(/^(.{8})(.{4})(.{3})(.{3})(.{12}).*$/u, '$1-$2-8$3-8$4-$5');
   return {
     ...button,
     actionId: button.actionId.slice(0, -36) + number('button'),
