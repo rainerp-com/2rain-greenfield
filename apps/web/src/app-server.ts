@@ -1793,9 +1793,8 @@ async function handleRequest(
         return;
       }
       const approvalGateway = gateways.recordApprovals;
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
+      const address = () =>
+        entry.run({ headers: request.headers }, async (view) => {
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
@@ -1882,8 +1881,12 @@ async function handleRequest(
               },
             },
           );
-        },
-      );
+        });
+      // What waits and what the lists tell is of one moment, read once.
+      const result =
+        readSnapshot && !submission
+          ? await readSnapshot(address)
+          : await address();
       writeHtml(
         response,
         withLocalDemoIdentity(
@@ -1903,16 +1906,17 @@ async function handleRequest(
       url.searchParams.has('myTime')
     ) {
       const clock = gateways.timeClock;
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
+      const address = () =>
+        entry.run({ headers: request.headers }, async (view) => {
           await loadShellMenu(view, gateways);
           return renderListAddress(view, gateways, TIME_SOURCES.entries, {
             title: 'My time',
             instead: 'The time on a record stands on its own page.',
           });
-        },
-      );
+        });
+      const result = readSnapshot
+        ? await readSnapshot(address)
+        : await address();
       writeHtml(
         response,
         withLocalDemoIdentity(
