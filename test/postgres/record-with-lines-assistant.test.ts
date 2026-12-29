@@ -1,0 +1,195 @@
+// postgres-suite: postgres-704 (estimate 120 s)
+/**
+ * LINES-AT-ONCE-1: "make this with thirty lines" is one act of the assistant.
+ * One card with every line, one yes, and all of it or nothing; the type is one
+ * no line of the program names.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  OperationsAgentSession,
+  type PlanForApproval,
+} from '../../packages/operations-agent/src/index.js';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { withFestival } from '../helpers/given-record-world.js';
+
+type Row = {
+  values: Record<string, ImmutableJsonValue>;
+  relations?: Record<string, string>;
+};
+/** As a model writes it: local names, a maker by its code, numbers as text. */
+const kites = (count = 20): Row[] =>
+  Array.from({ length: count }, (_, i) => ({
+    values: {
+      description: `Kite ${String(i + 1)}`,
+      pieces: String(i + 1),
+      price: '10',
+    },
+  }));
+const stalls = (count = 10): Row[] =>
+  Array.from({ length: count }, (_, i) => ({
+    values: { description: `Stall ${String(i + 1)}`, metres: '2.5' },
+  }));
+const plan = (first = kites(), second = stalls()) => ({
+  intents: [
+    {
+      operationId: 'custom_kite_festival_create',
+      values: { name: 'Harbour kites' },
+      lines: [
+        { operationId: 'custom_kite_festival_lines_create', rows: first },
+        { operationId: 'custom_kite_festival_stalls_create', rows: second },
+      ],
+    },
+  ],
+});
+type Said = Record<string, ImmutableJsonValue> & {
+  readonly planId: string;
+  readonly reason: string;
+  readonly steps: readonly {
+    readonly outcome: string;
+    readonly recordId?: string;
+    readonly error?: string;
+    readonly lines?: ImmutableJsonValue;
+  }[];
+};
+
+test('the assistant makes a record with its lines in one act', async (t) => {
+  await withFestival(async (w) => {
+    await w.add('custom_kite_maker', {
+      name: 'Breeze Works',
+      code: 'BW',
+      usual_price: '11.5',
+    });
+    await w.counts();
+    const cards: PlanForApproval[] = [];
+    let yes = true;
+    let onYes: () => Promise<void> = () => Promise.resolve();
+    const session = new OperationsAgentSession({
+      runtime: w.f.app.runtime,
+      personHeaders: { cookie: 'northstar-demo-actor=manager' },
+      companyId: w.f.scope,
+      approve: async (card) => {
+        cards.push(card);
+        await onYes();
+        return yes;
+      },
+      immediateEdits: [],
+    });
+    const call = async (
+      tool: Parameters<typeof session.call>[0],
+      input: unknown,
+    ) => {
+      const { content, isError } = await session.call(tool, input as never);
+      return { said: content as unknown as Said, isError };
+    };
+
+    await t.test('thirty lines, one card, one yes', async () => {
+      const { said } = await call('erp_plan', plan());
+      assert.equal(
+        said.approval,
+        'approved by the person',
+        JSON.stringify(said),
+      );
+      const [step] = cards.at(-1)!.steps;
+      assert.equal(cards.at(-1)!.steps.length, 1);
+      assert.match(
+        step!.effect,
+        /^new Kite festival with 20 Kites and 10 Stalls, all or nothing\. Name: Harbour kites\. Total: 2100\.00$/u,
+      );
+      assert.equal(step!.review!.rows.length, 30);
+      assert.deepEqual(step!.review!.columns.slice(0, 2), [
+        'Line',
+        'Description',
+      ]);
+      assert.equal(step!.review!.rows[29]![0], 'Stalls 10');
+      assert.deepEqual(await w.counts(), [0, 0, 0], 'a plan wrote something');
+      const run = { planId: said.planId, executionIdempotencyKey: 'once' };
+      const done = (await call('erp_execute', run)).said;
+      assert.equal(done.outcome, 'executed', JSON.stringify(done));
+      assert.deepEqual(done.steps[0]!.lines, [
+        { kind: 'custom_kite_festival_lines', made: 20 },
+        { kind: 'custom_kite_festival_stalls', made: 10 },
+      ]);
+      assert.deepEqual(await w.counts(), [1, 20, 10]);
+      assert.equal((await call('erp_execute', run)).said.outcome, 'executed');
+      assert.deepEqual(await w.counts(), [1, 20, 10], 'made a second time');
+      const { said: read } = await call('erp_verify', {
+        operationSessionId: said.planId,
+      });
+      assert.equal(read.verified, true, JSON.stringify(read));
+    });
+
+    await t.test('line 17 is wrong: no card, and it is named', async () => {
+      const before = cards.length;
+      const rows = kites();
+      rows[16]!.relations = { maker: 'Nobody & Sons' };
+      const { said } = await call('erp_plan', plan(rows));
+      assert.equal(said.outcome, 'refused');
+      assert.match(said.reason, /^Line 17 of Kites, Maker: No Maker called/u);
+      assert.equal(cards.length, before, 'a person was asked for nothing');
+      assert.deepEqual(await w.counts(), [1, 20, 10]);
+    });
+
+    await t.test(
+      'what differs is on the card; a no makes nothing',
+      async () => {
+        const rows = kites(2);
+        rows[1]!.relations = { maker: 'BW' };
+        yes = false;
+        const { said } = await call('erp_plan', plan(rows, []));
+        yes = true;
+        assert.equal(said.approval, 'declined by the person');
+        assert.ok(
+          cards
+            .at(-1)!
+            .reasons!.includes(
+              'Line 2 of Kites, Price: 10.00 as given; your own setup says 11.50.',
+            ),
+          JSON.stringify(cards.at(-1)!.reasons),
+        );
+        const { isError } = await call('erp_execute', {
+          planId: said.planId,
+          executionIdempotencyKey: 'no',
+        });
+        assert.equal(isError, true);
+        assert.deepEqual(await w.counts(), [1, 20, 10]);
+      },
+    );
+
+    await t.test('changed after the yes: nothing is made', async () => {
+      const rows = kites(2);
+      rows[1]!.relations = { maker: 'BW' };
+      const [maker] = await w.live('northstar.app:entity.custom_kite_maker');
+      onYes = async () => {
+        await w.edit(
+          'custom_kite_maker',
+          {
+            recordId: String(maker!.record_id),
+            revision: Number(maker!.revision),
+          },
+          { usual_price: '12' },
+          'manager',
+        );
+      };
+      const { said } = await call('erp_plan', plan(rows, []));
+      onYes = () => Promise.resolve();
+      const { said: done } = await call('erp_execute', {
+        planId: said.planId,
+        executionIdempotencyKey: 'late',
+      });
+      assert.equal(done.outcome, 'stopped', JSON.stringify(done));
+      assert.match(done.steps[0]!.error!, /^Something changed since/u);
+      assert.deepEqual(await w.counts(), [1, 20, 10]);
+    });
+
+    await t.test('it is a plan of its own', async () => {
+      const both = plan(kites(1), []);
+      const { said, isError } = await call('erp_plan', {
+        intents: [...both.intents, ...both.intents],
+      });
+      assert.equal(isError, true);
+      assert.match(JSON.stringify(said), /a plan of its own/u);
+    });
+  });
+});

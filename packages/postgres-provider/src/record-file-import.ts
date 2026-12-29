@@ -59,7 +59,6 @@ import {
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   parsePinnedOperationCatalog,
@@ -69,7 +68,6 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredQueryFromPinnedView,
-  SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -111,6 +109,7 @@ import {
   withRecordWriterChildRequest,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
+import { nameQuery, recordNamed } from './record-by-name.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import {
   plainSentence,
@@ -120,7 +119,6 @@ import {
 import {
   cleanWords,
   comparedAs,
-  foldedKey,
   recordsOfKeys,
   takenIds,
   type KeyColumn,
@@ -611,125 +609,19 @@ export function recordFileImport(
       for (const cells of csv.rows) {
         const name = cells[column]!.trim();
         if (name && !names.has(name))
-          names.set(name, await linkNamed(view, t, field, name));
+          names.set(
+            name,
+            await recordNamed(
+              queries,
+              view,
+              t.input.company,
+              { entityId: field.linkTo, label: field.label },
+              name,
+            ),
+          );
       }
     }
     return (column, cell) => found[column]!.get(cell.trim());
-  }
-
-  async function linkNamed(
-    view: RequestRuntimeView,
-    t: Target,
-    field: Target['fields'][number],
-    name: string,
-  ): Promise<{ id: string } | { reason: string }> {
-    const entityId = field.linkTo!;
-    const query = nameQuery(view, entityId)!;
-    const scope = query.legalEntityScope;
-    const { company } = t.input;
-    const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
-    const none = {
-      reason: `No ${field.label} called "${shown}" was found that you may open. Write its name or its code as it stands there, or add it first.`,
-    };
-    if (name.length > 200) return none;
-    let records: readonly SemanticRecordDto[];
-    try {
-      const result = await queries.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: query.queryId,
-          arguments: {
-            text: name,
-            ...(scope && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }),
-          },
-        },
-        {},
-      );
-      if (result.outcome === 'unsupported') return none;
-      records = result.records.filter((record) => !record.archived);
-      // A code counts whatever its capitals, a name only as it is written. So
-      // the list is asked for the name too: two that differ in capitals or
-      // spaces only are two of one name.
-      const alike = await sameName(view, entityId, company, name);
-      if (alike === 'unread')
-        return {
-          reason: `The list was not read to its end, so there may be more than one ${field.label} called "${shown}". Write its code.`,
-        };
-      records = [
-        ...records,
-        ...alike.filter(
-          (one) => !records.some(({ recordId }) => recordId === one.recordId),
-        ),
-      ];
-    } catch {
-      // A read that is refused tells nothing about what is there.
-      return none;
-    }
-    if (!records.length) return none;
-    if (records.length === 1) return { id: records[0]!.recordId };
-    const fields = recordLabelFields(view, entityId);
-    const names = records.slice(0, 3).map((one) => recordLabel(one, fields));
-    return {
-      reason: `More than one ${field.label} is called "${shown}": ${names.join(', ')}${records.length > 3 ? ' and more' : ''}. Write the code of the one you mean.`,
-    };
-  }
-
-  /** The live records whose name is this one, capitals and spaces aside. */
-  async function sameName(
-    view: RequestRuntimeView,
-    entityId: string,
-    company: string,
-    name: string,
-  ): Promise<readonly SemanticRecordDto[] | 'unread'> {
-    const queryId = `${entityId.replace(':entity.', ':query.')}_list`;
-    const query = registeredQueryFromPinnedView(view, queryId);
-    const fields = recordLabelFields(view, entityId);
-    const title = fields.name ?? fields.title;
-    if (query?.sourceEntityId !== entityId || !title) return [];
-    const scope = query.legalEntityScope;
-    const wanted = foldedKey(name);
-    const found: SemanticRecordDto[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < NAME_PAGES; page++) {
-      const result: Awaited<ReturnType<typeof queries.invoke>> =
-        await queries.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId,
-            arguments: {
-              includeArchived: false,
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor,
-                matchMode: 'substring',
-                pageSize: query.maximumResultCount,
-                relationLabels: [],
-                search: cleanWords(name),
-                sort: [],
-              },
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }),
-            },
-          },
-          { acceptNamesOnly: true },
-        );
-      if (result.outcome !== 'exact') return [];
-      for (const record of result.records) {
-        const value = record.displayValues?.[title] ?? record.values[title];
-        if (typeof value === 'string' && foldedKey(value) === wanted)
-          found.push(record);
-      }
-      cursor = result.listCoverage?.nextCursor ?? null;
-      if (cursor === null) return found;
-    }
-    return 'unread';
   }
 
   /** The whole check, in one writer transaction; the mode decides its end. */
@@ -2343,8 +2235,6 @@ export function recordFileImport(
   };
 }
 
-/** Pages of names one search is read through before it says it cannot tell. */
-const NAME_PAGES = 20;
 class ConfirmedCheckChanged extends Error {}
 /** The step of a row says no, in its engine's words. */
 class RowRefused extends Error {}
@@ -2684,27 +2574,6 @@ function createOf(view: RequestRuntimeView, entityId: string) {
       o.effect.entity.targetId === entityId,
   );
   return creates.length === 1 ? creates[0] : undefined;
-}
-
-/** The type's own lookup: a record by exactly its name or its code. */
-function nameQuery(view: RequestRuntimeView, entityId: string) {
-  const { queries = [] } = view.projections.query.payload as {
-    readonly queries?: readonly {
-      readonly queryId: string;
-      readonly queryType?: string;
-      readonly lifecycle?: string;
-      readonly sourceEntityId?: string;
-    }[];
-  };
-  const own = queries.filter(
-    (query) =>
-      query.queryType === 'resolve' &&
-      query.lifecycle === 'active' &&
-      query.sourceEntityId === entityId,
-  );
-  return own.length === 1
-    ? registeredQueryFromPinnedView(view, own[0]!.queryId)
-    : undefined;
 }
 
 const kindRecordId = (recordId: string, kind: string) =>

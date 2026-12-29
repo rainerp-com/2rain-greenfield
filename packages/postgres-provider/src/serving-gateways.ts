@@ -111,6 +111,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
@@ -177,7 +178,7 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
@@ -1083,6 +1084,14 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+  // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
+  const withLines = recordWithLines(
+    runtimePool,
+    operationGateway,
+    queryGateway,
+    operationMediation,
+    randomBytes(32),
+  );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({
     pool: runtimePool,
@@ -1295,6 +1304,7 @@ export function composeServingGateways(
     recordChanges,
     recordCodes,
     fileImports,
+    recordWithLines: withLines,
     pressTold,
     recordMerges,
     companyMoves,
