@@ -300,6 +300,7 @@ import { readName } from '../../canonical-model/src/company-query.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import {
@@ -1610,6 +1611,8 @@ function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
   if (storageLockBusy(error)) return true;
+  // CODE-ROOM-1: its examples had no room to run in.
+  if (error instanceof CompanyCodeNoRoom) return true;
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -2814,6 +2817,16 @@ export class PostgresCustomizationService {
                 message: error.message,
               },
             };
+          // CODE-ROOM-1: nothing was tried, so there is nothing to repair.
+          if (error instanceof CompanyCodeNoRoom)
+            return {
+              status: 'final',
+              value: {
+                status: 'invalid',
+                message: error.message,
+                issues: [error.message],
+              },
+            };
           const issues = [
             error instanceof Error ? error.message : String(error),
           ];
@@ -3667,7 +3680,7 @@ export class PostgresCustomizationService {
     try {
       return await this.#checkLogicBlockOnce(context, parsed.data);
     } catch (error) {
-      if (error instanceof SandboxFailure)
+      if (error instanceof SandboxFailure || error instanceof CompanyCodeNoRoom)
         return {
           status: 'refused',
           code: 'LOGIC_BLOCK_COMPILE_REFUSED',
@@ -3720,7 +3733,10 @@ export class PostgresCustomizationService {
       throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
     this.#logicChecks.add(key);
     try {
-      return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+      return await verifyLogicBlockInSandbox(block, {
+        ...this.options.sandbox,
+        company: context.tenantId,
+      });
     } finally {
       this.#logicChecks.delete(key);
     }
@@ -4631,6 +4647,13 @@ export class PostgresCustomizationService {
       try {
         check = await this.#checkLogicBlockOnce(context, change.block);
       } catch (error) {
+        // CODE-ROOM-1: not checked, so not recorded, and no fault of the code.
+        if (error instanceof CompanyCodeNoRoom)
+          return {
+            status: 'invalid',
+            message: 'The calculation could not be checked.',
+            issues: [error.message],
+          };
         if (error instanceof SandboxFailure)
           return {
             status: 'invalid',
@@ -6445,8 +6468,16 @@ export class PostgresCustomizationService {
         parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),
-        this.options.sandbox,
-      );
+        { ...this.options.sandbox, company: context.tenantId },
+      ).catch((error: unknown) => {
+        // CODE-ROOM-1: said to the person, not shown as a broken page.
+        if (error instanceof CompanyCodeNoRoom)
+          throw new CustomizationServiceRefusal(
+            'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
+            error.message,
+          );
+        throw error;
+      });
       if (logicIssues.length)
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',

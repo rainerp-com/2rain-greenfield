@@ -390,6 +390,7 @@ function programDigest(compiled: { readonly executable: string }): string {
 
 const FAILURES: Readonly<Record<string, CompanyCodeRefusal>> = {
   LOGIC_BLOCK_BUSY: 'busy',
+  LOGIC_BLOCK_NO_ROOM: 'noRoom',
   LOGIC_BLOCK_NOT_STARTED: 'busy',
   LOGIC_BLOCK_LIMIT_EXCEEDED: 'tooLong',
   LOGIC_BLOCK_OUTPUT_TOO_LARGE: 'tooMuch',
@@ -426,11 +427,10 @@ export async function answerCompanyQuery(
     )
       return companyCodeRefused('tooMuch');
     if (remaining() <= 0) return companyCodeRefused('tooLong');
-    const evaluation = await evaluateApprovedLogicBlock(
-      block,
-      input,
-      options.execute ? { execute: options.execute } : {},
-    );
+    const evaluation = await evaluateApprovedLogicBlock(block, input, {
+      company: door.tenant,
+      ...(options.execute ? { execute: options.execute } : {}),
+    });
     if (evaluation.status !== 'evaluated')
       return companyCodeRefused(FAILURES[evaluation.code] ?? 'failed');
     const rows = checkedRows(

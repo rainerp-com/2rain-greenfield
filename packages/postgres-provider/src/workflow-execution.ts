@@ -1034,13 +1034,16 @@ export class PostgresWorkflowExecution {
             receiptId: run.trigger_record_id,
           };
       const workflow = { executable: run.executable.toString(), sdk };
-      const base = new InMemoryWorkflowRun(workflow, event);
+      const room = { company: run.tenant_id };
+      const base = new InMemoryWorkflowRun(workflow, event, undefined, room);
       const decision = await retryWorkflowStep(
         () =>
-          new InMemoryWorkflowRun(workflow, event, {
-            ...base.snapshot(),
-            prefix: journal.prefix,
-          }).step(),
+          new InMemoryWorkflowRun(
+            workflow,
+            event,
+            { ...base.snapshot(), prefix: journal.prefix },
+            room,
+          ).step(),
         (reason) => attempts.push(reason),
       );
       if (

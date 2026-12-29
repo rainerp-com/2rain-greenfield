@@ -135,6 +135,7 @@ import {
   LogicBlockReleaseRefusal,
   releaseLogicBlockIssues,
 } from './logic-block-runtime.js';
+import { companyCodeRunsHere } from './company-code-place.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -541,6 +542,9 @@ export async function createComposedApplicationRuntime(
       'local demo identity and verified request authentication are mutually exclusive',
     );
   }
+  // CODE-ROOM-1: the local demo holds no customer's login. Anybody else has said
+  // where a company's programs run, or they do not run.
+  if (options.localDemoIdentity) companyCodeRunsHere();
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
