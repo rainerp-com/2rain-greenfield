@@ -15,6 +15,7 @@ import test from 'node:test';
 
 import { chromium, type Locator, type Page } from '@playwright/test';
 
+import { MOST_LOOKS } from '../../apps/api/src/assistant-runs.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   AI_CHATS_SOURCE,
@@ -47,12 +48,17 @@ const NASTY =
 /** The made-up model says back what it heard. */
 const echo: ModelAdapter = {
   modelId: 'made-up',
-  next({ conversation, onText }) {
+  next({ conversation, onText, signal }) {
     const last = conversation.findLast(({ role }) => role === 'user')!;
     const heard = (last.role === 'user' ? last.text : '')
       .split('\n\nContext (JSON)')[0]!
       .split('\n\n')
       .at(-1)!;
+    // One that never comes to its end, until it is stopped.
+    if (heard.startsWith('Never ending'))
+      return new Promise((_, stopped) => {
+        signal?.addEventListener('abort', () => stopped(new Error('stopped')));
+      });
     onText?.(`Heard: ${heard}`);
     return Promise.resolve({
       text: `Heard: ${heard}`,
@@ -370,6 +376,98 @@ test(
               await hers.reload();
               await has(list(hers), /The secret of Ana/u);
               await has(talk(hers), /Heard: The secret of Ana/u);
+            },
+          );
+
+          await t.test(
+            'a live talk that waits holds no connection of the database, and there is a limit for each person',
+            async () => {
+              const ask = (actor: DemoActor, what: string, body: object) => {
+                const leave = new AbortController();
+                return {
+                  leave,
+                  answer: fetch(`${app.baseUrl}/?assistant=${what}`, {
+                    method: 'POST',
+                    signal: leave.signal,
+                    headers: {
+                      cookie: `northstar-demo-actor=${actor}`,
+                      origin: app.baseUrl,
+                      'content-type': 'application/json',
+                      'x-northstar-assistant': '1',
+                    },
+                    body: JSON.stringify({
+                      page: `?company=${COMPANY}`,
+                      screen: null,
+                      ...body,
+                    }),
+                  }),
+                };
+              };
+              const begin = async (actor: DemoActor) =>
+                (
+                  (await (
+                    await ask(actor, 'say', {
+                      startId: randomUUID(),
+                      text: 'Never ending',
+                    }).answer
+                  ).json()) as { id: string }
+                ).id;
+              const id = await begin('manager');
+              const looks = Array.from({ length: MOST_LOOKS.person }, () =>
+                ask('manager', 'watch', { conversation: id, after: 0 }),
+              );
+              const answers = await Promise.all(
+                looks.map(({ answer }) => answer),
+              );
+              /** Reads on, and says whether it came to its end. */
+              const ends = async (answer: Response, within: number) => {
+                const reader = answer.body!.getReader();
+                const over = Date.now() + within;
+                while (Date.now() < over) {
+                  const next = await Promise.race([
+                    reader.read(),
+                    new Promise<null>((done) =>
+                      setTimeout(done, over - Date.now(), null),
+                    ),
+                  ]);
+                  if (next?.done) return true;
+                }
+                return false;
+              };
+              const one = await ask('manager', 'watch', {
+                conversation: id,
+                after: 0,
+              }).answer;
+              const told = await one.text();
+              assert.match(told, /"type":"state"/u);
+              assert.match(told, /Never ending/u);
+              // Somebody else is not held back by it.
+              const other = await begin('buyer');
+              const his = ask('buyer', 'watch', {
+                conversation: other,
+                after: 0,
+              });
+              assert.equal(await ends(await his.answer, 1_500), false);
+              assert.equal(await ends(answers[0]!, 1_500), false);
+              const { rows } = await pool.query<{ held: number }>(
+                `SELECT count(*)::int AS held FROM pg_stat_activity
+                  WHERE datname=current_database() AND usename='north_star_runtime'
+                    AND state LIKE 'idle in transaction%'
+                    AND state_change < clock_timestamp()-interval '1 second'`,
+              );
+              assert.equal(rows[0]!.held, 0);
+              looks.forEach(({ leave }) => leave.abort());
+              his.leave.abort();
+              // Who went away makes room again.
+              await new Promise((done) => setTimeout(done, 300));
+              const again = ask('manager', 'watch', {
+                conversation: id,
+                after: 0,
+              });
+              assert.equal(await ends(await again.answer, 1_000), false);
+              again.leave.abort();
+              await ask('manager', 'stopAll', {}).answer;
+              await ask('buyer', 'stopAll', {}).answer;
             },
           );
 
