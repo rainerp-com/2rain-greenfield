@@ -165,11 +165,18 @@ export const workflowColumns = (
               empty: true as const,
             }))
           : []),
-        text(WORKFLOW_COLUMN.act, 'What it would do', false),
-        text(WORKFLOW_COLUMN.says, 'What the workflow says'),
+        text(
+          WORKFLOW_COLUMN.act,
+          typeIds.length ? 'What it would do' : 'What to do',
+          false,
+        ),
+        text(
+          WORKFLOW_COLUMN.says,
+          typeIds.length ? 'What the workflow says' : 'What is asked',
+        ),
         // Every kind of asker by its name; a question has no workflow.
         text(WORKFLOW_COLUMN.asker, 'Asked by', false),
-        text(WORKFLOW_COLUMN.workflow, 'Workflow'),
+        ...(typeIds.length ? [text(WORKFLOW_COLUMN.workflow, 'Workflow')] : []),
         {
           columnId: WORKFLOW_COLUMN.since,
           label: 'Since',
@@ -259,6 +266,19 @@ registerEngineSourceProvider({
     const started = parts(types.started);
     const typeIds = (of: readonly { readonly partId: string }[]) =>
       of.map(({ partId }) => partId);
+    // The lists by which a page can say in which company it is.
+    const companyBy = rowsOf(revision, 'queries')
+      .filter(
+        (one) =>
+          one.queryType === 'list' &&
+          one.lifecycle !== 'retired' &&
+          (one.legalEntityScope as Row | undefined)?.cardinality ===
+            'exactlyOne',
+      )
+      .map(({ queryId }) => String(queryId))
+      .sort();
+    // A design without any has no page for a question to stand on.
+    if (!acted.length && !companyBy.length) return [];
     // The design's own workflows may propose nothing, and a person still be asked.
     const label = acted.length ? 'Proposed by a workflow' : 'Asked of you';
     const common = {
@@ -288,16 +308,7 @@ registerEngineSourceProvider({
               toViewer: true as const,
             },
           ],
-          companyBy: rowsOf(revision, 'queries')
-            .filter(
-              (one) =>
-                one.queryType === 'list' &&
-                one.lifecycle !== 'retired' &&
-                (one.legalEntityScope as Row | undefined)?.cardinality ===
-                  'exactlyOne',
-            )
-            .map(({ queryId }) => String(queryId))
-            .sort(),
+          companyBy,
           elsewhere: WORKFLOW_ELSEWHERE,
           order: [
             {

@@ -21,10 +21,10 @@ export interface AskFigure {
   readonly places: number;
 }
 
-const UNIT = String.raw`(?:[$€£¥]|[A-Z]{3}\b|dollars?|euros?|cents?|%|percent|per\s?cent)`;
+const UNIT = String.raw`(?:[$€£¥]|[A-Z]{3}\b|[Dd]ollars?|[Ee]uros?|[Cc]ents?|%|[Pp]ercent|per\s?cent)`;
 const FIGURE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_.,:/-])((?:about|around|roughly|nearly|almost|some|over|~)\s*)?(${UNIT}\s?)?(\d{1,3}(?:[\s,.'’]\d{3})+(?:[.,]\d{1,4})?|\d+(?:[.,]\d+)?)(\s?${UNIT}|\s?(?:an?|per)\s\p{L}+|\s?/\s?\p{L}+)?(?![\p{L}\p{N}_]|[-:/]\p{N})`,
-  'giu',
+  String.raw`(?<![\p{L}\p{N}_.,:/-])((?:[Aa]bout|[Aa]round|[Rr]oughly|[Nn]early|[Aa]lmost|[Ss]ome|[Oo]ver|~)\s*)?(${UNIT}\s?)?(\d{1,3}(?:[\s,.'’]\d{3})+(?:[.,]\d{1,4})?|\d+(?:[.,]\d+)?)(\s?${UNIT}|\s?(?:an?|per)\s\p{L}+|\s?/\s?\p{L}+)?(?![\p{L}\p{N}_]|[-:/]\p{N})`,
+  'gu',
 );
 const GROUPED = /^\d{1,3}(?:[\s,.'’]\d{3})+(?:[.,]\d{1,4})?$/u;
 /** Three capitals are a currency only as such: "14 BAG" is none. */

@@ -142,7 +142,13 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
     createHash('sha256').update(text).digest('hex');
   assert.deepEqual(
     {
-      targets: digest(JSON.stringify(targets)),
+      // A list that comes ready brings buttons, whose new IDs are drawn anew.
+      targets: digest(
+        JSON.stringify(targets).replace(
+          /("revisionId":"|:action\.custom_)[0-9a-f]{8}-[0-9a-f-]{27}/gu,
+          '$1new',
+        ),
+      ),
       prompt: digest(draftingSystemPrompt(targets)),
       schema: digest(
         JSON.stringify(

@@ -75,6 +75,11 @@ interface Asked {
  * "ask <json>": asks what stands there. "look, ask <json>": reads the business
  * partners first. When something came of a question it says so. Else "heard".
  */
+const PRICED = [
+  'We pay 41.75 for it. Fine?',
+  'We pay 41,75 for it. Fine?',
+  'We pay 42 CAD for it. Fine?',
+];
 function think(conversation: readonly ConversationEntry[]): Asked[] | string {
   const at = conversation.findLastIndex(({ role }) => role === 'user');
   const { text } = conversation[at] as { text: string };
@@ -86,7 +91,17 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
   const came = [...text.matchAll(/What came of your question[^\n]*\n(.*)/gu)];
   if (came.length > 0)
     return `came: ${came.map(([, one]) => /"answer":(\{.*?\})/u.exec(one!)?.[1] ?? one).join(' ')}`;
-  const [, look, asks] = /^(look, )?ask (\[.*\])$/mu.exec(text) ?? [];
+  // Words of its own, which nobody typed.
+  const own = /^priced (\d)$/mu.exec(text);
+  const [, look, asks] = own
+    ? [
+        '',
+        undefined,
+        JSON.stringify([
+          { who: ANA, question: PRICED[Number(own[1])], answer: 'text' },
+        ]),
+      ]
+    : (/^(look, )?ask (\[.*\])$/mu.exec(text) ?? []);
   if (!asks) return 'heard';
   const calls: Asked[] = [
     ...(look
@@ -1301,8 +1316,6 @@ test(
 
                 // A price was read, the talk was summed up, and another worker
                 // goes on: the price is found all the same.
-                const priced = (words: string) =>
-                  `ask ${JSON.stringify([{ who: ANA, question: words, answer: 'text' }])}`;
                 const summed = async (runId: string) => {
                   await app.close();
                   const store = new AgentRunWorker(
@@ -1375,17 +1388,13 @@ test(
                 try {
                   for (const runId of [read, heard]) {
                     await until('manager', runId, rests);
-                    for (const words of [
-                      'We pay 41.75 for it. Fine?',
-                      'We pay 41,75 for it. Fine?',
-                      'We pay 42 CAD for it. Fine?',
-                    ]) {
+                    for (const [no, words] of PRICED.entries()) {
                       const before = (await answersOf('manager', runId)).length;
                       await runsOf('manager', (runs) =>
                         runs.add(runId, [
                           {
                             event: { kind: 'said' },
-                            words: say(priced(words)),
+                            words: say(`priced ${String(no)}`),
                           },
                         ]),
                       );
@@ -1398,7 +1407,7 @@ test(
                       );
                       assert.match(
                         (await answersOf('manager', runId)).at(-1)!,
-                        /not asked: Ana Birch may not see “[^”]+” \(Unit price\)/iu,
+                        /not asked: Ana Birch may not see “(?:41[.,]75|42 CAD)” \([^)]*unit price\)/iu,
                         words,
                       );
                     }

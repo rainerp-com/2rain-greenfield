@@ -1878,7 +1878,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   // CODE-FLOW-1: the answers to a company's own workflow. None of them is ever
   // a step, a company rule's or a workflow's own: only a person's yes says yes.
   // ASK-PERSON-1: the answer to a question that something that runs asked.
-  answerAsk: engine('answerAsk', ['value'], {
+  answerAsk: engine('answerAsk', ['record', 'value'], {
     notAStep: 'a question waits for one person, who answers it by hand',
     button: {
       version: 1,
