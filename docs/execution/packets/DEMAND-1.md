@@ -37,7 +37,11 @@ The lists of what is likely rest on all of the past and all of the numbers; "Wha
 "What is likely to come" 3.7 s, 8 MB more. All 104,000 rows by week 6.3 s, 279 MB more. "What to order" 3.5 s without and 4.1 s with 2,000 kept numbers. One part in 2,000 things over 52 weeks, arithmetic alone: 0.4 s.
 
 ## Gates
-GATES_HERE
+- PostgreSQL, 17 files each whole and green on the final program: `expected-need` 8 steps, `-real` 6, `-many` 2; and, for the engine that was widened, `buy-enough` 9 (`-again` 9, `-units` 2, `-many` 2), `buying-orders` 6 (`-clicks`, `-counting` 11, `-safety` 10), `line-prices-buying` 4, `made-plan` 5 (`-clicks`, `-edges` 9, `-yard` 4), `cost-plan` 10. In `-real` every list is read without one right, each in turn.
+- Unit and architecture: 72 of the 76 files that name what was touched, green after their cures; `part-pairs` (the new kind with every other part, both ways round: none refuses it); `customization-upgrade` 149, `change-kind-descriptors` 274. Red as before, in tests that ask a real Docker: `repository-hygiene` 10. Not run: `test-lock-observability` (over 500 seconds here), `part-pairs-1` to `-10` (the pairs that worked before).
+- Types, both halves; eslint and prettier on touched files; `regen-shared --check`; `check-expected-red.sh`; no job of `ci.yml` twice: clean.
+- 13 controls (`DEMAND-1.expected-red.json`), all seen red. By the runner, red and restored: the seven in unit tests, `en-text-says-whose`, and of BUY-ENOUGH-1 `be-late-never-comes`, `be-use-and-promises-added`, `be-slowest-day-for-all` (re-pointed). By hand in a copy of the tree, red for the declared reason: `en-person-overwritten`, `en-kept-twice`, `en-old-order-eats-each-week`, `en-another-company`, `en-finished-order-forgotten`. Re-pointed and not run: `be-jobs-not-seen`.
+- Merging the two branches: suites 850 to 853 and reader 291 of BUY-ENOUGH-1 were taken in batch 286; they are 855 to 858 and 292 here.
 
 ## Limits, filed
 - Small point 7 of the read, numbers side by side for each customer, is not built: a calculated number is of the thing as a whole, so adding a customer's to it would count twice. The newest counts and both are named.
