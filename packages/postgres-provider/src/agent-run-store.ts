@@ -570,9 +570,24 @@ export class AgentRunsOfPerson {
     return this.#in((journal) => journal.words(runId, after, most, leaveOut));
   }
 
-  /** Of a run that has ended, with its helpers. The number of parts erased. */
+  /**
+   * Of a run that has ended or rests, with its helpers. The number of parts
+   * erased. One that rests may go on: who still has its words in memory hears
+   * that they are gone.
+   */
   erase(runId: string): Promise<number> {
-    return this.#in((journal) => journal.erase(runId));
+    return this.#in(async (journal) => {
+      const erased = await journal.erase(runId);
+      const { now, ...run } = await journal.open(runId, { locked: true });
+      if (!runEnded(run.run.status))
+        await journal.add(run, [
+          {
+            event: { kind: 'named', at: now },
+            words: [{ what: 'erased', body: true }],
+          },
+        ]);
+      return erased;
+    });
   }
 
   taskLists(): Promise<readonly string[]> {
@@ -767,6 +782,66 @@ export class AgentRunWorker {
         return after;
       },
     );
+  }
+
+  /**
+   * The same, if `takes` says so when it sees the run with its lead and all the
+   * lead's helpers, as they are at that moment. The lead stays locked until it
+   * is written, so of two of them only one at a time can ask: what they may do
+   * together is never counted twice or not at all. `null`: nothing was written.
+   */
+  addTogether(
+    held: HeldRun,
+    entries: readonly RunEntry<WorkerRunEvent>[],
+    takes: (runs: readonly RunState[]) => boolean,
+  ): Promise<HeldRun | null> {
+    const { leadId } = held.run;
+    return this.#held(
+      held,
+      leadId === null ? [] : [leadId],
+      async (journal, mine, now, opened) =>
+        takes(
+          await this.#together(
+            journal,
+            mine.run,
+            leadId === null ? mine.run : opened.get(leadId)!.run,
+          ),
+        )
+          ? journal.add(mine, workerEntries(entries, held.fence, now))
+          : null,
+    );
+  }
+
+  /** The run, its lead and the lead's helpers, to look at. */
+  together(held: HeldRun): Promise<readonly RunState[]> {
+    return this.#in(async (journal) => {
+      const { run } = await journal.open(held.run.runId, {
+        known: held,
+        locked: false,
+      });
+      return this.#together(
+        journal,
+        run,
+        run.leadId === null
+          ? run
+          : (await journal.open(run.leadId, { locked: false })).run,
+      );
+    });
+  }
+
+  async #together(
+    journal: Journal,
+    run: RunState,
+    lead: RunState,
+  ): Promise<readonly RunState[]> {
+    const runs = [lead];
+    for (const { runId } of lead.helpers)
+      runs.push(
+        runId === run.runId
+          ? run
+          : (await journal.open(runId, { locked: false })).run,
+      );
+    return runs;
   }
 
   /** Still there. The answer shows what came in meanwhile, a Stop above all. */

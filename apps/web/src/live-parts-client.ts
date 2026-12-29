@@ -1037,6 +1037,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     });
   };
 
+  /** The talk that somebody looks at here, so that the door knows that they are
+   * there: never one that is shut away, or on a page nobody sees. */
+  const seen = () => (!document.hidden && !root.hidden && kept() && has('talk') && conversation) || undefined;
   let polling = null;
   let polls = 0;
   /** What the list shows; then again after a while. */
@@ -1048,7 +1051,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (document.hidden) return;
     // Only the asking may fail: a fault in the showing is not a lost connection.
     let answer = null;
-    try { answer = await wants('list', { ticks: !root.hidden && has('ticks'), ticksSource: sourceOf('ticks') }); } catch { /* It asks again. */ }
+    try { answer = await wants('list', { ticks: !root.hidden && has('ticks'), ticksSource: sourceOf('ticks'), follows: seen() }); } catch { /* It asks again. */ }
     const went = answer !== null;
     if (went) {
       if (round !== polls) return;

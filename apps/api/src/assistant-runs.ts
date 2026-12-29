@@ -19,6 +19,7 @@ import {
   RunTalk,
   RunWorker,
   runStanding,
+  SomebodyThere,
   SONNET_MODEL,
   SONNET_PRICES,
   takeNewWords,
@@ -74,6 +75,8 @@ export interface AssistantRunsOptions extends Pick<
   readonly pollMilliseconds?: number;
   readonly beatMilliseconds?: number;
   readonly tryCallAgain?: readonly number[];
+  /** For tests: with a clock of their own. */
+  readonly somebodyThere?: SomebodyThere;
   readonly onTrouble?: (error: unknown, runId: string | null) => void;
 }
 
@@ -172,6 +175,7 @@ export function createAssistantRuns(
   // None at the start: a chat goes on for as long as its work needs. What it
   // has cost is always shown.
   const capUsd = options.capUsd ?? null;
+  const there = options.somebodyThere ?? new SomebodyThere();
   const eligibility = new Map<string, Map<string, boolean>>();
   const watching = new Map<string, Set<(event: LiveEvent) => void>>();
   const steps = new Map<string, string>();
@@ -204,6 +208,7 @@ export function createAssistantRuns(
   const host: RunHost = {
     limits: ({ companyId }) =>
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
+    somebodyThere: (runId) => there.in(runId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
     async person({ ownerId, companyId }: HeldRun, keeper) {
       const cookie = await cookieOf(ownerId);
@@ -486,6 +491,7 @@ export function createAssistantRuns(
           said.words,
         ),
       );
+      there.asked(runId);
       return { runId, stored };
     };
     const asked = String(body.conversation ?? '');
@@ -505,6 +511,7 @@ export function createAssistantRuns(
             known?.stored,
           ),
         );
+        there.asked(asked);
         return { runId: asked, stored };
       } catch (error) {
         if (!(error instanceof AgentRunNotThere)) throw error;
@@ -632,6 +639,7 @@ export function createAssistantRuns(
     let sent = whole(body.after);
     const first = await look(request, runId);
     if (!first) return json(response, 204);
+    there.asked(runId);
     response.statusCode = 200;
     response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
     response.setHeader('cache-control', 'no-store');
@@ -731,6 +739,9 @@ export function createAssistantRuns(
           ? await tasksOf(request, runs)
           : undefined,
     }));
+    // The chat that is open on this page. Only one of their own counts.
+    const open = cards.find(({ runId }) => runId === body.follows);
+    if (open) there.asked(open.runId);
     const listing = {
       company: company.label,
       rows: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
@@ -916,6 +927,7 @@ export function createAssistantRuns(
   async function decide(request: RunRequest, runId: string): Promise<void> {
     const { body, response } = request;
     const now = await look(request, runId);
+    if (now) there.asked(runId);
     const open = now && waiting(now);
     if (
       !open ||
@@ -1006,6 +1018,7 @@ export function createAssistantRuns(
         return json(response, 204);
       }
       const now = theirs ? await look(request, runId) : null;
+      if (now) there.asked(runId);
       const running = now !== null && !answered(now.run);
       if (action === 'latest') {
         const last = now?.talk.shown.findLast(

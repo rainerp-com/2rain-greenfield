@@ -1525,7 +1525,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         {
           id: 'above',
-          label: 'Only above this amount (empty: any amount)',
+          label: 'Only above this amount in one chat (empty: any amount)',
           type: 'amount',
           required: false,
           starts: 'empty',
@@ -1750,9 +1750,15 @@ export interface OfferedStep {
 export function buttonOffers(
   definition: unknown,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
+  /** Each part is read from the design once, whichever entries ask for it. */
+  const parts = new Map<string, readonly Row[]>();
   const rows = (key: string): readonly Row[] => {
+    const known = parts.get(key);
+    if (known) return known;
     const found = (definition as Row | null | undefined)?.[key];
-    return Array.isArray(found) ? (found as readonly Row[]) : [];
+    const part = Array.isArray(found) ? (found as readonly Row[]) : [];
+    parts.set(key, part);
+    return part;
   };
   const entries = Object.keys(STEP_CATALOG).flatMap(
     (kind) => buttonEntry(kind) ?? [],

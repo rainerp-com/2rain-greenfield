@@ -13,10 +13,17 @@ import { CONFIRMATION_CLASSES } from '../../packages/operations-agent/src/risk.j
 import {
   aiMay,
   deedAmount,
+  doneIn,
   NO_LIMITS,
   type AiDeed,
   type AiLimit,
+  type DoneDeed,
 } from '../../packages/operations-agent/src/run-rights.js';
+import {
+  foldRun,
+  type RunEvent,
+  type RunMoves,
+} from '../../packages/operations-agent/src/run-state.js';
 
 const deed = (over: Partial<AiDeed> = {}): AiDeed => ({
   kinds: ['moneyMoving'],
@@ -171,4 +178,86 @@ test('neither the AI nor company code can reach the limits', () => {
     for (const file of readdirSync(folder, { encoding: 'utf8' }))
       if (file.endsWith('.ts'))
         assert.doesNotMatch(readFileSync(`${folder}/${file}`, 'utf8'), buttons);
+});
+
+test('a sum: what is not known, or in another currency, asks; each size counts', () => {
+  const above = limit({ above: { currency: 'CAD', amount: 500_000n } });
+  const cad = (amount: bigint | null, currency = 'CAD') =>
+    amount === null ? null : { currency, amount };
+  const done = (
+    amount: ReturnType<typeof cad>,
+    more: Partial<DoneDeed> = {},
+  ): DoneDeed => ({
+    kinds: ['moneyMoving'],
+    recordTypeIds: [],
+    amount,
+    cleared: () => false,
+    ...more,
+  });
+  const says = (before: DoneDeed[], now = cad(100_000n), one = above) =>
+    aiMay([one], deed({ amount: now }), before).may;
+  assert.equal(says([done(cad(400_000n))]), 'do');
+  assert.equal(says([done(cad(400_001n))]), 'ask');
+  assert.equal(says([done(cad(-400_001n))]), 'ask');
+  assert.equal(says([done(null)]), 'ask');
+  assert.equal(says([done(cad(1n, 'USD'))]), 'ask');
+  assert.equal(says([done(cad(400_001n), { cleared: () => true })]), 'do');
+  // Of another kind, it is not in this sum; of an unknown one, it is.
+  assert.equal(says([done(cad(400_001n), { kinds: ['createUpdate'] })]), 'do');
+  assert.equal(says([done(cad(400_001n), { kinds: [] })]), 'ask');
+  const never = { ...above, how: 'never' } as const;
+  assert.equal(
+    says([done(cad(400_001n), { cleared: () => true })], undefined, never),
+    'never',
+  );
+});
+
+test('every deed counts of which nobody knows that it was not done', () => {
+  const runId = 'r';
+  const events: RunEvent[] = [
+    { kind: 'began', runId, leadId: null, limit: null, mayWrite: true, at: 1 },
+    { kind: 'taken', workerId: 'w', at: 1 },
+  ];
+  const step = (no: number, moves?: RunMoves | null) =>
+    ({
+      kind: 'stepBegan',
+      no,
+      tool: 'pay',
+      input: String(no),
+      writes: true,
+      yes: null,
+      fence: 1,
+      at: 1,
+      ...(moves === undefined ? {} : { moves }),
+    }) as const;
+  const moves = (amount: string): RunMoves => ({
+    kinds: ['moneyMoving'],
+    recordTypeIds: [],
+    currency: 'CAD',
+    amount,
+  });
+  const ends = (no: number, how: 'done' | 'refused') =>
+    ({ kind: 'stepEnded', no, how, fence: 1, at: 1 }) as const;
+  const run = foldRun([
+    ...events,
+    step(1, moves('1')),
+    ends(1, 'done'),
+    step(2, moves('20')),
+    ends(2, 'refused'),
+    // The person's own Undo.
+    step(3, null),
+    ends(3, 'done'),
+    // Written down before there were sums.
+    step(4),
+    ends(4, 'done'),
+    step(5, moves('300')),
+    { kind: 'lookedUp', no: 5, found: 'unknown', fence: 1, at: 1 },
+    { kind: 'settled', no: 5, at: 1 },
+    step(6, moves('4000')),
+  ])!;
+  assert.deepEqual(
+    doneIn([run]).map(({ amount }) => amount?.amount ?? null),
+    [1n, null, 300n, 4000n],
+  );
+  assert.equal(doneIn([run], { runId, no: 6 }).length, 3);
 });

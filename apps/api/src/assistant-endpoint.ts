@@ -25,8 +25,10 @@ import {
   runOperationsAgent,
   SpendMeter,
   SONNET_MODEL,
+  SomebodyThere,
   SONNET_PRICES,
   type AgentEvent,
+  type AiLimit,
   type BusinessCalendar,
   type ConversationEntry,
   type ModelAdapter,
@@ -149,6 +151,17 @@ export interface AssistantEndpointOptions {
    * chat with an AI employee, a conversation lives in this process as before.
    */
   readonly runs?: AssistantRuns;
+  /**
+   * AI-BASE-1: the limits that a company set on its AI, read as this person.
+   * They hold for a chat with an AI employee as for every other. Absent where
+   * there are none yet: behind the real sign-in.
+   */
+  readonly aiLimits?: (
+    cookie: string,
+    companyId: string,
+  ) => Promise<readonly AiLimit[]>;
+  /** For tests: with a clock of their own. */
+  readonly somebodyThere?: SomebodyThere;
   /**
    * Where a dropped AI-employee conversation reports an issuance it could not
    * end (the person's session lapsed, the database was away). Default: one
@@ -292,6 +305,7 @@ export function createAssistantEndpoint(
   const prices = options.prices ?? ASSISTANT_DEFAULT_PRICES;
   const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
   const now = options.now ?? Date.now;
+  const there = options.somebodyThere ?? new SomebodyThere();
   const limits = ASSISTANT_CONVERSATION_LIMITS;
   const issuanceEndFailed =
     options.issuanceEndFailed ??
@@ -359,19 +373,22 @@ export function createAssistantEndpoint(
     calendar: BusinessCalendar | null = options.businessCalendar ?? null,
     immediateEdits: readonly ImmediateEditDeclaration[],
   ) => {
+    const { aiLimits } = options;
+    const cookie = String(request.headers.cookie ?? '');
+    const id =
+      typeof startId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+        startId,
+      ) &&
+      !conversations.has(startId)
+        ? startId
+        : randomUUID();
     const conversation: Conversation = {
-      id:
-        typeof startId === 'string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-          startId,
-        ) &&
-        !conversations.has(startId)
-          ? startId
-          : randomUUID(),
+      id,
       principalId,
       company,
       employee,
-      cookie: String(request.headers.cookie ?? ''),
+      cookie,
       signIn: options.signedIn?.signIn(request.headers.cookie) ?? null,
       meter: new SpendMeter(prices, capUsd),
       history: [],
@@ -397,8 +414,16 @@ export function createAssistantEndpoint(
               },
             }
           : {}),
-        personHeaders: { cookie: String(request.headers.cookie ?? '') },
+        personHeaders: { cookie },
         companyId: company.companyId,
+        ...(aiLimits
+          ? {
+              limits: {
+                read: () => aiLimits(cookie, company.companyId),
+                somebodyThere: () => there.in(id),
+              },
+            }
+          : {}),
         ...(calendar ? { businessCalendar: calendar } : {}),
         ...(options.mintId ? { mintId: options.mintId } : {}),
         approve: (plan) => askThePerson(conversation, plan),
@@ -502,7 +527,13 @@ export function createAssistantEndpoint(
         response.end();
         return true;
       }
-      if (mine) mine.lastUsed = now();
+      if (mine) {
+        mine.lastUsed = now();
+        there.asked(mine.id);
+      }
+      // The list of a page names the chat that it shows.
+      const shown = conversations.get(String(body.follows ?? ''));
+      if (shown?.principalId === principalId) there.asked(shown.id);
       const kept =
         options.runs && !named && !body.employee && !options.signedIn
           ? options.runs
@@ -867,6 +898,7 @@ export function createAssistantEndpoint(
             ? await options.immediateEdits(String(request.headers.cookie ?? ''))
             : options.immediateEdits,
         );
+      there.asked(conversation.id);
       if (conversation.running) {
         response.statusCode = 409;
         response.end();
