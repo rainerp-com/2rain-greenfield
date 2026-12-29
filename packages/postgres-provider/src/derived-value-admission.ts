@@ -59,7 +59,8 @@ export function changedStoredComputations(
     for (const fieldId of new Set([...before.keys(), ...after.keys()])) {
       const old = before.get(fieldId);
       const next = after.get(fieldId);
-      if (old && next && worked(key, old) === worked(key, next)) continue;
+      if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;
+      if (key === 'rollups' && old && next && sameTotal(old, next)) continue;
       if (
         (!old && keepsWhatWasTyped(key, next!, parentDefinition)) ||
         (!next && keepsWhatWasTyped(key, old!, candidateDefinition))
@@ -83,16 +84,20 @@ export function changedStoredComputations(
 }
 
 /**
- * What of a rule decides a value. TOTALS-RULE-1: how many records a total may
- * count is not a part of it: no saved record holds the total, and one that has
- * more is refused by name where it is counted. A limit on what is taken raises
- * that number, and taking the change back lowers it, on types with records.
+ * TOTALS-RULE-1: two totals that differ only in how many records they may count.
+ * No saved record holds a total, and one that has more records is refused by
+ * name where they are counted. A limit on what is taken raises that number, and
+ * taking the change back lowers it, on types that have records.
  */
-function worked(key: string, entry: Readonly<Record<string, unknown>>): string {
-  if (key !== 'rollups') return JSON.stringify(entry);
-  return JSON.stringify(
-    Object.entries(entry).filter(([name]) => name !== 'maximumLines'),
-  );
+function sameTotal(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): boolean {
+  const rule = (total: Readonly<Record<string, unknown>>) =>
+    JSON.stringify(
+      Object.entries(total).filter(([name]) => name !== 'maximumLines'),
+    );
+  return rule(before) === rule(after);
 }
 
 /**

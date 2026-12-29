@@ -245,7 +245,7 @@ test(
           await t.test(
             'two at the same moment cannot both take the last 20',
             async () => {
-              for (let round = 0; round < 5; round += 1) {
+              for (let round = 0; round < 10; round += 1) {
                 const of = await pooled('500');
                 assert.equal((await draw(of, '480')).said, 'done');
                 const both = await Promise.all([
@@ -399,10 +399,11 @@ test(
                 values: values(DRAW, { name: 'Twice', quantity: '20' }),
                 relations: { [id(`relation.${DRAW}_pool`)]: of },
               };
-              for (const _ of [1, 2])
+              for (const time of ['first', 'again'])
                 assert.equal(
                   await tried(`${DRAW}_create`, input, { idempotencyKey }),
                   'done',
+                  time,
                 );
               assert.equal(await drawn(of), '500.00');
             },

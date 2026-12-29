@@ -125,7 +125,7 @@ test(
             const of = await add('pool', {
               name: `With ${String(counted)}`,
               // Ten short of the number, so that the wall is not met first.
-            quantity: String(counted - 5),
+              quantity: String(counted - 5),
             });
             const one = await add(
               'draw',

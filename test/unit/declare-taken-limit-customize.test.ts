@@ -12,6 +12,8 @@ import { declaresTakenLimits } from '../../packages/canonical-model/src/formula-
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { takenLimitKind } from '../../packages/customization/src/change-kinds/index.js';
+import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
+import { takenLimitRule } from '../../packages/customization/src/apply/declare-taken-limit.js';
 import { takenFigure } from '../../packages/postgres-provider/src/taken-limits.js';
 
 type Json = Record<string, unknown>;
@@ -105,7 +107,12 @@ test('a limit is set, changed and taken off, and the approver reads each', () =>
     /may not go above “Spare”; before, not above “Agreed”.*“Too much\.”/u,
   );
   const gone = authored([...TYPES, limit, off]);
-  assert.deepEqual(gone, plain);
+  // What the total counts stays: records are stored under it by now.
+  const [drawn] = plain.rollups as Json[];
+  assert.deepEqual(gone, {
+    ...plain,
+    rollups: [{ ...drawn, maximumLines: 100_000 }],
+  });
   assert.match(
     customization.takenLimitSentences(set, gone).join(),
     /may go above “Agreed” again/u,
@@ -142,6 +149,60 @@ test('Customize refuses, in words, what would not hold', () => {
       limit,
     ]),
     /add each other up/u,
+  );
+});
+
+test('a limit nobody could keep is refused, also when an engine comes later', () => {
+  const design = normalizeApplicationPackage(
+    authored([
+      ...TYPES,
+      {
+        kind: 'declareLifecycle',
+        entity: id('entity.custom_draw'),
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Called off' }],
+        transitions: [{ label: 'Call off', from: 'Open', to: 'Called off' }],
+      },
+      total('custom_pool', {
+        label: 'Open draws',
+        relationId: id('relation.custom_draw_pool'),
+        aggregandFieldId: id('field.custom_draw_amount'),
+        stages: ['Open'],
+      }),
+    ]),
+  );
+  const asked = (more: Json, of = id('field.custom_pool_drawn')) => {
+    const revision = { ...design, ...more } as never;
+    return takenLimitRule(
+      revision,
+      id('rule.custom_taken'),
+      { ...limit, total: of },
+      guardableMachineIds(revision),
+    ).problem;
+  };
+  const open = id('field.custom_pool_open_draws');
+  assert.equal(asked({}), null);
+  assert.equal(asked({}, open), null);
+  // The customer calls a draw off by a link, and no limit is asked there.
+  const byLink = {
+    customerLinks: [
+      { entityId: id('entity.custom_draw'), purpose: { kind: 'decide' } },
+    ],
+  };
+  assert.match(asked(byLink, open)!, /the platform or a customer moves/u);
+  assert.equal(asked(byLink), null, 'without a stage the answer takes nothing');
+  // An engine writes one of the two numbers past the actions of people.
+  const written = (fieldId: string) => ({
+    engine: { closed: fieldId, no: 'a', yes: 'b' },
+  });
+  assert.match(asked(written(limit.atMost))!, /writes this number itself/u);
+  assert.match(
+    asked(written(id('field.custom_draw_amount')))!,
+    /writes the number this total adds up itself/u,
+  );
+  assert.match(
+    asked({ engine: { limitFieldId: limit.atMost } })!,
+    /writes this number itself/u,
   );
 });
 
