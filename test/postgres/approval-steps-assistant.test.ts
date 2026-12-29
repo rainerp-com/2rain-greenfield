@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DRAFT_CUSTOMIZATION_TOOL } from '../../packages/customization/src/index.js';
-import { inOrder, THREE } from '../helpers/approval-steps-design.js';
+import { inOrder, KILN, THREE } from '../helpers/approval-steps-design.js';
 import { REQUIRED, withKilns } from '../helpers/approval-steps-world.js';
 import { scriptedDrafter } from '../helpers/drafting-kind-choice.js';
 
@@ -52,6 +52,24 @@ test(
         const [owner] = await w.waiting(order);
         assert.equal(await w.decide(w.people.owner, owner!.id), 'decided');
         assert.equal(await w.press(order), 'succeeded');
+
+        // Taken off while a record waits: the action asks nobody, and what
+        // waited is in nobody's list.
+        const waits = await w.order(abroad, ['20000']);
+        await w.ask(waits);
+        const list = () =>
+          w.people.sam((view) => w.app.runtime.recordApprovals.worklist(view));
+        assert.equal((await list()).length, 1);
+        await w.publish([
+          {
+            kind: 'requireApproval',
+            entity: KILN,
+            action: 'Agree',
+            required: false,
+          },
+        ]);
+        assert.deepEqual(await list(), []);
+        assert.equal(await w.press(waits), 'succeeded');
       },
       [],
       () =>
