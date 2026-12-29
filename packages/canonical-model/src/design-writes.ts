@@ -37,7 +37,8 @@ export interface FieldCopy extends Into {
   readonly from: string;
 }
 export interface FixedWrite extends Into {
-  /** The value in the design, or `{ kind: 'today' }` and the like. */
+  /** The value in the design, or what the engine puts there by its word:
+   * `{ kind: 'today' }`, `{ kind: 'record' }` for a link to what was pressed. */
   readonly value: unknown;
 }
 export type DesignWrite = FieldCopy | FixedWrite;
@@ -118,6 +119,10 @@ const wordsOf = (
     words?.link?.codeFieldId,
   );
 
+/** What the engine puts into a link or a text by itself. */
+const RECORD = { kind: 'record' };
+const WORDS = { kind: 'words' };
+
 /** A button that makes a record, bills, credits or moves lines. */
 function generated(def: unknown, one: Row, found: DesignWrite[]) {
   const made = part(one, 'target');
@@ -137,6 +142,9 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
   to.pairs(rows(made, 'header'));
   for (const stamp of (made.stampFieldIds ?? []) as readonly string[])
     to.value(stamp, { kind: 'now' });
+  to.value(made.backLinkRelationId, RECORD);
+  to.value(made.draftNameFieldId, WORDS);
+  to.value(made.describeFieldId, WORDS);
   const mark = part(made, 'mark');
   to.value(mark.fieldId, mark.optionId);
   // A record split off holds what both have alike, and what goes along.
@@ -167,6 +175,7 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
   for (const line of [lines, ...rows(made, 'sources')]) {
     to.pairs(rows(line, 'map'));
     to.pairs(rows(line, 'copy'));
+    to.value(line.backLinkRelationId, RECORD);
     const short = part(line, 'shortfall');
     to.copy(short.toFieldId, short.neededFieldId, short.haveFieldId);
     wordsOf(to, line.words as DocumentGenerationLineWords | undefined);
@@ -219,6 +228,8 @@ function stepped(
     on: writtenBy(def, operationId),
   });
   if (setField) to.value(setField.fieldId, setField.value);
+  to.value(addLine?.parentRelationId, RECORD);
+  to.value(addLine?.numberFieldId, { kind: 'nextNumber' });
   for (const [id, value] of [
     ...Object.entries(addLine?.values ?? {}),
     ...Object.entries(addLine?.relations ?? {}),
@@ -242,13 +253,19 @@ function operated(def: unknown, one: Row, found: DesignWrite[]) {
     const to = writer(found, named('the step', one.label), {
       on: opens.entityId,
     });
+    for (const link of opens.links ?? [])
+      to.value(link.relationId, { kind: link.to });
     to.pairs(opens.header ?? []);
     to.pairs(opens.lines?.map ?? []);
   }
   const asked = part(part(one, 'booking').asks, 'record');
-  writer(found, named('the exchange', one.label), {
+  const exchange = writer(found, named('the exchange', one.label), {
     on: asked.entityId,
-  }).pairs(rows(asked, 'header'));
+  });
+  exchange.pairs(rows(asked, 'header'));
+  exchange.value(asked.ownerRelationId, RECORD);
+  for (const booked of [asked.outRelationId, asked.backRelationId])
+    exchange.value(booked, { kind: 'booked' });
   // The address a supplier sends the goods to.
   const direct = part(part(part(one, 'lineStock').host, 'orderedOn'), 'direct');
   writer(found, named('the step', one.label)).pairs(

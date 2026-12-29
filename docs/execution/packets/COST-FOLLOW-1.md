@@ -1,6 +1,6 @@
 # COST-FOLLOW-1 — a hidden cost stays hidden wherever the design copies it
 
-Status: BUILDING
+Status: CODE FINAL (for one independent read)
 CI tier: pull request
 Branch `packet/COST-FOLLOW-1` from main `5d5a975ddf`. Critical, small: who sees a cost. No right, role, grant, migration, reader number or kind of change is new. It joins batch 287.
 
@@ -22,8 +22,8 @@ Every step of the catalogue, every kind of change, every section of the language
 ## How `outside-costs.ts` moves onto it (packet/OUTSIDE-1-DOOR, at its join)
 - `writesOf` goes. `copies` of `costPartsOf` is `copiesFromFields(def)` without `charged`, for what a bill charges is what the customer pays; the words of a bill's line are `charged` too, and that lane follows them today: take those whose `to` is a text, or drop the filter for them.
 - `fillsOf` takes `designWrites(def)` for its second half: `{ to, by: 'from' in one ? { copiedFrom: one.from } : { setTo: one.value } }`. The words `by`, `on` and `charged` stay out of the digest, as now.
-- The list has more than that lane's walk: starting defaults, tax code, kind, currency and customer of a bill, stamps, due dates, links of an added line, the ways under 4 above. Its digests change once at the join; nothing is signed in a real company yet.
-- `outside-door` names no further way in its record beyond the five it cured; they are all here.
+- The list has more than that lane's walk: starting defaults, tax code, kind, currency and customer of a bill, stamps, due dates, links and numbers the engine fills in, the ways under 4 above. Its digests change once at the join; nothing is signed in a real company yet.
+- The further ways that lane names in its record (links of an added line and of an opened record, its number, what is missing, the unit, stamps, links back, the words and the name of a draft) are all on the list.
 
 ## Decisions, one line each
 - An added line with a price the person may not read is still written right, and nothing new is refused at the step.
@@ -40,3 +40,20 @@ Every step of the catalogue, every kind of change, every section of the language
 - **A step, button or fill that was taken off** leaves its amounts stored, and only starting values are remembered from older releases (`former-starting-values.ts`): such a copy is then shown. Older than this packet, for buttons and fills too. The list can answer it, for it reads old designs.
 - A notice says a record's title and fixed words, never an amount; so no case for it.
 
+## What ran (sandbox, Node 22.22.2, PostgreSQL 16)
+- **The proof, `test/postgres/added-line-costs.test.ts`:** a person without costs, without price lists, and without both, through the record, its total, a list, search, sorting, the page, a download, a report, a printed paper and the step itself. Without the cure (the line of the control taken out) 9 of its 10 cases are red; with it all 10 are green.
+- **PostgreSQL neighbours, 0 failed:** `starting-values-rights` 2, `starting-values-agreed`, `item-cost-hidden`, `role-shown-prices`, `role-reads`, `lost-unit`, `job-gaps-276` 6, `job-gaps-276-rights`, `customization-validation-record-button`, `opened-fills`.
+- **Unit:** `design-writes` 8, `agreed-prices`, `job-gaps-276`, `starting-values`: 37. The other files that speak of withheld values: 653 green; 5 were red because the run lacked `ICU_TIMEZONE_FILES_DIR`, and with it `staff-services` 12 and `staff-provider-key` 3 are green.
+- **Controls:** the new one and the three repaired, red and restored.
+- **Speed:** `page-budget` once, green. The list takes under 1 ms for a release and is worked out with the guarded fields, once for each release and choice of shown prices.
+- Types in both parts, eslint and prettier of changed files, `regen-shared --check`, `check-expected-red.sh`.
+- Architecture: `repository-hygiene`, `test-reachability`, `type-check-parts`, `ci-tiers`, `general-blocks`, `request-runtime-view-boundary`, `dependency-boundaries`, `merged-steps`, `canonical-contracts-purity`: green but for four that need a real Docker or a user who is not root: the three "matrix pre-lock guard" and "matrix refuses to start" tests, and "matrix lock and legacy-process waits".
+- After these PostgreSQL runs the list got only values the engine fills in (links, numbers, words), which `agreed-prices.ts` does not ask for; unit tests, types and controls' lines were checked again, PostgreSQL was not.
+
+## Not verified
+- The rest of the PostgreSQL set, integration, the browser and the pairs of blocks: GitHub's. The new shard is `postgres-850`, to be numbered again at the join.
+
+## Test it yourself
+1. Customize: give a bookable record type an amount that starts from an item's standard cost, and let an action of the record that books it add a line charged at that amount.
+2. As the owner, book one, hand it over and press the action: the line and the total show the amount.
+3. Sign in as somebody without the right to supplier bills and open the same record: the line is there, and the amount and the total are named as not shown to you.

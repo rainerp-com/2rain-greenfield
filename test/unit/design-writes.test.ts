@@ -222,6 +222,7 @@ test('every part of the language is on the list, or has a reason', () => {
 const NAMED_AS_WRITTEN =
   /(?:^|\.)(?:to|\w*[tT]oFieldId|describeFieldId|sets\[\]\.fieldId)$/u;
 const WRITTEN = [
+  'documentGenerations[].target.describeFieldId',
   'documentGenerations[].target.header[].to',
   'documentGenerations[].target.lines.copy[].to',
   'documentGenerations[].target.lines.describeFieldId',
@@ -245,11 +246,9 @@ const WRITTEN = [
 const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target.periodToFieldId operations[].booking.resourcePlan.timeOff.toFieldId resolvedValues[].bands.upToFieldId resolvedValues[].prices.source.assignment.range.toFieldId resolvedValues[].prices.source.range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by.closed.toFieldId',
-  'on a credit note, at the bill’s own price':
-    'documentGenerations[].target.describeFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'until when a day is worked': 'operations[].booking.resourcePlan.calendar.to',
-  'which record a link of the opened one names':
+  'which record a link names: the link itself is on the list':
     'operations[].opens.links[].to',
   'a company’s own code: the design does not say which value':
     'logicBlocks[].uses[].sets[].fieldId',
@@ -386,6 +385,7 @@ test('each way of writing says the field, what comes into it and what does it', 
         kind: 'create',
         entityId: T('entity.pot'),
         stampFieldIds: [T('at')],
+        backLinkRelationId: T('made_from'),
         mark: { fieldId: T('way'), optionId: T('back') },
         header: [pair('a', 'b')],
         lines: {
@@ -406,6 +406,7 @@ test('each way of writing says the field, what comes into it and what does it', 
         ['b', 'a', 'the button “Make”'],
         ['d', 'c', 'the button “Make”'],
         ['f', 'e', 'the button “Make”'],
+        ['made_from', { kind: 'record' }, 'the button “Make”'],
         ['short', 'have', 'the button “Make”'],
         ['short', 'needed', 'the button “Make”'],
         ['unit', 'base', 'the button “Make”'],
@@ -465,6 +466,7 @@ test('each way of writing says the field, what comes into it and what does it', 
           {
             label: 'Accept',
             opens: {
+              links: [{ relationId: T('about'), to: 'booked' }],
               header: [pair('a', 'b')],
               lines: { map: [pair('c', 'd')] },
             },
@@ -482,6 +484,7 @@ test('each way of writing says the field, what comes into it and what does it', 
         ],
       },
       [
+        ['about', { kind: 'booked' }, 'the step “Accept”'],
         ['b', 'a', 'the step “Accept”'],
         ['d', 'c', 'the step “Accept”'],
         ['f', 'e', 'the exchange “Exchange”'],
@@ -543,6 +546,8 @@ test('each way of writing says the field, what comes into it and what does it', 
                       step: {
                         operationId: edit.operationId,
                         addLine: {
+                          parentRelationId: T('of'),
+                          numberFieldId: T('number'),
                           values: {
                             [T('b')]: { kind: 'bookedField', fieldId: T('c') },
                             [T('n')]: { kind: 'pieceInStock' },
@@ -568,6 +573,8 @@ test('each way of writing says the field, what comes into it and what does it', 
         ['at', 'home', 'the step “Close”'],
         ['b', 'c', 'the step “Close”'],
         ['n', { kind: 'pieceInStock' }, 'the step “Close”'],
+        ['number', { kind: 'nextNumber' }, 'the step “Close”'],
+        ['of', { kind: 'record' }, 'the step “Close”'],
       ],
     ],
     [
