@@ -562,6 +562,63 @@ export function lineListsOf(revision: unknown, entityId: string): LineList[] {
   });
 }
 
+/** BILL-FIRST-1: by what a record can be told to be the same as another: its
+ * texts, dates and links, and the stages another one can be in. */
+export interface SameableParts {
+  readonly parts: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly on: 'text' | 'date' | 'link';
+  }[];
+  readonly stateFieldId: string;
+  readonly states: readonly { readonly id: string; readonly label: string }[];
+  readonly readQueryId: string;
+}
+export function sameableOf(
+  revision: unknown,
+  entityId: string,
+): SameableParts | null {
+  const entity = rows(revision, 'entities').find(
+    (e) => e.entityId === entityId,
+  );
+  const machine = rows(revision, 'stateMachines').find(
+    (m) => active(m) && target(m.entity) === entityId,
+  );
+  const get = getOf(revision, entityId);
+  if (
+    !active(entity) ||
+    entity.companyOwnership !== 'entityOwned' ||
+    !machine ||
+    !get
+  )
+    return null;
+  const kinds: Readonly<Record<string, 'text' | 'date'>> = {
+    textFieldType: 'text',
+    dateFieldType: 'date',
+  };
+  return {
+    parts: [
+      ...rows(revision, 'fields').flatMap((field) => {
+        const on = kinds[String((field.fieldType as Json | undefined)?.kind)];
+        return active(field) && target(field.entity) === entityId && on
+          ? [{ id: String(field.fieldId), label: String(field.label), on }]
+          : [];
+      }),
+      ...oneLinksOf(revision, entityId).map((link) => ({
+        id: link.relationId,
+        label: link.words,
+        on: 'link' as const,
+      })),
+    ],
+    stateFieldId: stateFieldIdOf(machine),
+    states: rows(machine, 'states').map((state) => ({
+      id: String(state.stateId),
+      label: String(state.label),
+    })),
+    readQueryId: String(get.queryId),
+  };
+}
+
 type Kind = MoveConditionDefinition['kind'];
 type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
 type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
@@ -1072,6 +1129,42 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         of: link.entityId,
         queryId: link.readQueryId,
       })),
+  },
+  /** BILL-FIRST-1: no other record of the type says the same. */
+  noOther: {
+    problem: (revision, entityId, c) => {
+      const same = sameableOf(revision, entityId);
+      const wanted = [...c.fieldIds, ...c.relationIds];
+      return same &&
+        wanted.length > 0 &&
+        new Set(wanted).size === wanted.length &&
+        c.fieldIds.every((id) =>
+          same.parts.some((one) => one.id === id && one.on !== 'link'),
+        ) &&
+        c.relationIds.every((id) =>
+          same.parts.some((one) => one.id === id && one.on === 'link'),
+        ) &&
+        c.stateIds.every((id) => same.states.some((one) => one.id === id))
+        ? null
+        : 'a condition on another record that says the same names texts, dates or links of its own record type, and stages of it';
+    },
+    compile: (revision, entityId, c) => {
+      const same = sameableOf(revision, entityId);
+      return same
+        ? {
+            kind: c.kind,
+            entityId,
+            parts: [...c.fieldIds, ...c.relationIds].flatMap(
+              (id) => same.parts.find((one) => one.id === id) ?? [],
+            ),
+            stateFieldId: same.stateFieldId,
+            stateIds: [...c.stateIds],
+            readQueryId: same.readQueryId,
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
   /** A named list of the record has at least one line. */
   hasLine: {

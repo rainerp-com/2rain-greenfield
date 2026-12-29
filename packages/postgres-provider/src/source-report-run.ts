@@ -155,9 +155,28 @@ const none = (
       ? { kind: 'hidden' }
       : { kind: 'refused', why: relation.why };
 
+/** The furthest day a source of now goes back, when its rows grow for good; a
+ * list over it goes back no further either. */
+const reachedDay = (
+  { reaches }: ProvidedSource,
+  today: string,
+): string | undefined => reaches && addSourceDays(today, 1 - reaches.most);
+
 type Time = Pick<EngineReadAt, 'day' | 'period'>;
 const timeOf = (
-  { speaksOf }: ProvidedSource,
+  source: ProvidedSource,
+  time: SourcePeriod | undefined,
+  today: string,
+): Time => {
+  const since = reachedDay(source, today);
+  const { speaksOf } = source;
+  // Its reader needs a first day; which rows count in a period the block asks.
+  return since === undefined
+    ? atTime(speaksOf, time)
+    : { period: { from: since, to: today } };
+};
+const atTime = (
+  speaksOf: ProvidedSource['speaksOf'],
   time: SourcePeriod | undefined,
 ): Time => ({
   ...(time &&
@@ -283,6 +302,11 @@ export async function runSource(
     (stood && times.some(({ from }) => from === '0001-01-01'))
   )
     return { kind: 'days' };
+  const since = reachedDay(source, now.day);
+  if (since !== undefined)
+    moved.push(
+      `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
+    );
   // A part is never shown as the whole.
   let partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
@@ -315,7 +339,7 @@ export async function runSource(
       prepare
         ? await withoutReadSnapshot(async () =>
             prepare({
-              ...told(source, mine, timeOf(source, time)),
+              ...told(source, mine, timeOf(source, time, now.day)),
               company,
               pool,
               queryGateway: queries,
@@ -366,7 +390,8 @@ export async function runSource(
         read: (input: SqlInput) => Promise<T | null>,
       ): Promise<T | None> => {
         const relation =
-          before ?? (await relationOf(source, mine, timeOf(source, time)));
+          before ??
+          (await relationOf(source, mine, timeOf(source, time, now.day)));
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));

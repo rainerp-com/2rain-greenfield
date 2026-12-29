@@ -3,6 +3,7 @@
  * LOST-UNIT-2: “Report lost” and its undo where invoices carry sales tax: each
  * line takes the tax code of the company's own setting.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { TAX_CASES } from '../helpers/lost-unit-told-cases.js';

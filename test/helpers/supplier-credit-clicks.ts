@@ -44,13 +44,14 @@ export async function withCreditShop(
    * hosts the one save here, a recorded debt.
    */
   upTo?: 'starter' | 'goodsBack',
+  /** BILL-FIRST-1: the same company on another finished design. */
+  initial = supplierCreditApplication(upTo),
 ) {
   const clock = phaseClock();
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
   let recording = false;
   let owner: OwnerClicks | undefined;
-  const initial = supplierCreditApplication(upTo);
   clock.mark('design compiled');
   try {
     await withStaffBrowser(
@@ -98,19 +99,22 @@ export async function withCreditShop(
   });
 }
 
-/** The warehouse, the books and the stock accounts of the three actions. */
-export async function setUpBooks(o: OwnerClicks) {
+/** The warehouse, the books and the stock accounts of these actions. */
+export async function setUpBooks(
+  o: OwnerClicks,
+  actions: readonly string[] = [
+    'Receive stock (Goods receipts)',
+    `Send goods back (${NAMES.sent})`,
+    `Take goods in again (${NAMES.again})`,
+  ],
+) {
   await clickFirstLocation(o);
   await o.sidebar('Companies');
   await o.open('DEFAULT');
   const start = { 'Books start (YYYY-MM-DD)': '2020-01-01' };
   await companyTask(o, 'Set books start', start, start);
   await companyTask(o, 'Set up chart', STARTER_CHART, STARTER_CHART);
-  for (const [values, chosen] of [
-    stockAccounting('Receive stock (Goods receipts)'),
-    stockAccounting(`Send goods back (${NAMES.sent})`),
-    stockAccounting(`Take goods in again (${NAMES.again})`),
-  ])
+  for (const [values, chosen] of actions.map((one) => stockAccounting(one)))
     await companyTask(o, 'Set up stock accounting', values, chosen);
 }
 

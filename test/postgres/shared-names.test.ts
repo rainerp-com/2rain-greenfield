@@ -5,6 +5,7 @@
  * other field, on every read path; without the mark nothing changes. Real
  * grants and real pages; the mark is given and taken as its live grant.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';

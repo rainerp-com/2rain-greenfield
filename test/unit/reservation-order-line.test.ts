@@ -4,6 +4,7 @@
  * reserve reader needs. A dispatch order is a test case only. Each negative
  * breaks one released or compiled fact of that same order.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

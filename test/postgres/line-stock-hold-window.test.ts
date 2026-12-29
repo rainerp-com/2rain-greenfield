@@ -19,6 +19,7 @@
  * Claims with an expected-red control: test/evidence/CUSTOM-RESERVATION-
  * SOURCE-1.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -4,6 +4,7 @@
  * built-in order keeps to the same rule, and the figures are told only to who
  * may read them. Orders and kits are a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -38,12 +38,13 @@ import {
 } from '../helpers/added-line-costs-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
+import { ARRIVAL } from '../helpers/part-for-record-designs.js';
 import { words } from '../helpers/proof-world.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { SCOPE, type Person } from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
-const NO_COSTS = ['vendor_bill_read'];
+const NO_COSTS = [`${ARRIVAL}_read`];
 const NO_PRICES = ['price_list_read'];
 /** The cost 41.37 and the agreed 88.25, and each with a line of 10.00. */
 const WORTH_SAID = /41\.37|51\.37/u;

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-65 (estimate 626 s)
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openReviewKinds } from '../../apps/api/src/staff-customize.js';

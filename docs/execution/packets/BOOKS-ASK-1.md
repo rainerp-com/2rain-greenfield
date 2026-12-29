@@ -12,7 +12,7 @@ Base: packet/AI-JOIN-1 at 24ca2bebca. The design read is on `claude/review-BOOKS
 ## For the owner: everything new, before anything lands
 | What | In plain words |
 |---|---|
-| `ledger_source_lines` (changed function, 0409) | It lists the posted lines of the books. It now also says which shop, place or other mark a line has. It is taken off and made anew, because a function cannot get a column otherwise; the one login that could call it can again, and nobody else. It asks the same rights as before. |
+| `ledger_source_lines` (changed function, 0412) | It lists the posted lines of the books. It now also says which shop, place or other mark a line has. It is taken off and made anew, because a function cannot get a column otherwise; the one login that could call it can again, and nobody else. It asks the same rights as before. |
 
 No new table, login, right or kind of change. What the assistant may read is what its person may read in reports today; nothing new opens in the real sign-in but this reading.
 
@@ -48,7 +48,7 @@ No new table, login, right or kind of change. What the assistant may read is wha
 RUNS
 
 ## Decisions, one line each
-- Migration 0409, not 0425: the loader refuses a gap, so the number of the brief cannot run here; provisional.
+- Migration 0412, not 0425: the loader refuses a gap, so the number of the brief cannot run here; provisional, it follows the four of AI-JOIN-1.
 - "What the assistant may read" is what the company's design holds; a second switch beside it would be an on and off setting.
 - A source stays readable while any list, report, part or workflow of the company goes by it.
 

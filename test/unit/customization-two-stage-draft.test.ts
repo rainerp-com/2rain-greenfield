@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import { compileDocuments } from '../../packages/compiler/src/documents.js';
 import { contactTaskHeading } from '../../apps/api/src/contact-http.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';

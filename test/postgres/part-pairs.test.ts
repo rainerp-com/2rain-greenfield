@@ -5,6 +5,7 @@
  * pressed one after the other; the figures are exactly what the two add, to
  * the cent and the piece, and both are taken back until nothing is left.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

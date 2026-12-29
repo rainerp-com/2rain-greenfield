@@ -11,6 +11,7 @@
  * requested (`relationLabels`), a list's reference scope applied and echoed,
  * paging by cursor.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

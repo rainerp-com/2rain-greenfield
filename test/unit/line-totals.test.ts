@@ -4,6 +4,7 @@
  * refusal names the one check whose removal reds it (rule 8;
  * test/evidence/LINE-TOTALS-s1.expected-red.json lists them).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

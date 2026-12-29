@@ -25,12 +25,14 @@ type Check = (
   onHand: number,
 ) => Promise<void>;
 
-// Publish after the sale and collection designs. No stock is carried over
+// Published after the sale and collection designs, or first of all where the
+// application brings in no goods at a cost of its own. No stock is carried over
 // from another tenant, release, or supplied purchase operation.
 export async function publishSupplyForSale(
   f: BrowserStaffFixture,
   session: Awaited<ReturnType<typeof planningSession>>,
-  takeOperationId: string,
+  /** Null: published first, before anything takes goods at a cost. */
+  takeOperationId: string | null,
   probes = true,
 ) {
   const { pool, tenantId, environmentId, handle, active } = session;
@@ -44,7 +46,10 @@ export async function publishSupplyForSale(
   const released = await active();
   assert.deepEqual(
     released.flows.map((flow) => flow.settledStockOperationId).sort(),
-    [ns + 'operation.' + receive, takeOperationId].sort(),
+    [
+      ns + 'operation.' + receive,
+      ...(takeOperationId ? [takeOperationId] : []),
+    ].sort(),
     'the final release lost one side of stock',
   );
   for (const id of [

@@ -22,6 +22,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { HIRE, JOB, paperTargets } from '../helpers/linked-paper-design.js';
+import { supplyChanges } from '../helpers/part-for-record-designs.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const parsed = (patch: unknown): CustomizationPatch => {
@@ -127,9 +128,14 @@ const FITTERS = [
     ownBy: 'northstar.app:relation.custom_visit_fitter',
   },
 ].map(parsed);
+const shipped: unknown = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+);
+/** An item's cost is told where goods come in at one (COST-HOME-1). */
+const SUPPLY = supplyChanges(shipped).map(parsed);
 const applied = applyCustomizationPatches(
-  JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
-  [TYPES],
+  shipped as Record<string, unknown>,
+  [...SUPPLY, TYPES],
   undefined,
   true,
 );
@@ -215,6 +221,7 @@ test(
       );
       const app = await startComposedApplication({
         compiledApplication: installableRelease([
+          ...SUPPLY,
           TYPES,
           ...FITTERS,
           parsed(papers.job),

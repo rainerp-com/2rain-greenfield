@@ -574,6 +574,7 @@
     "test/unit/stock-tracking-screen.test.ts": 7,
     "test/unit/stored-parents.test.ts": 9,
     "test/unit/stored-release-proof.test.ts": 7,
+    "test/unit/stored-release-reads-shipped.test.ts": 82,
     "test/unit/stored-release-reads.test.ts": 82,
     "test/unit/stored-set-replay.test.ts": 7,
     "test/unit/stored-start-chains.test.ts": 166,

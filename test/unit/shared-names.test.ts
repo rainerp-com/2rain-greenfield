@@ -3,6 +3,7 @@
  * it: the change, its words for the author and the reviewer, the version it
  * makes, and the drafter's schema. The definition is the released application.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

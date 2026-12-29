@@ -88,7 +88,7 @@ export class StepOutcomeChanged extends Error {
   ) {
     super(
       figures
-        ? `What “${label}” would post changed since you read it, so nothing was done. ${moved.length ? `${movedParts(moved)} ` : ''}Now: ${[figures.summary, issuedWords(figures)].filter(Boolean).join(' ')} Read it again below and confirm again.`
+        ? `What “${label}” would post changed since you read it, so nothing was done. ${moved.length ? `${movedParts(moved, figures.issued?.supplier)} ` : ''}Now: ${[figures.summary, issuedWords(figures)].filter(Boolean).join(' ')} Read it again below and confirm again.`
         : `What “${label}” would draft changed since you read it, so nothing was done. Read it again below and confirm again.`,
     );
   }
@@ -181,6 +181,7 @@ export function actionInput(
         : null;
     case 'takeStock':
     case 'issueBill':
+    case 'moveGoods':
       // Its input is its button's own review, of the record a step made.
       return null;
     case 'endLost':
@@ -188,11 +189,13 @@ export function actionInput(
     case 'moveBooked':
     case 'addLine':
     case 'takeBack':
+    case 'copyDay':
       // LOST-UNIT-1B: worked out in the list's own transaction (`pressStep`).
       return null;
     case 'makeRecord':
     case 'billLines':
     case 'billTime':
+    case 'moveMade':
       return revision === null
         ? null
         : { recordId, expectedRevision: revision };
@@ -210,9 +213,12 @@ export const reviewedValueStands = (
       step.acts === 'endLost'
       ? typeof value === 'string' && value.length > 0
       : value === undefined
-    : step.setField.value.kind === 'today'
-      ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
-      : value === step.setField.value.value;
+    : // BILL-FIRST-1: worked out again at the yes, and bound by its digest.
+      step.setField.value.kind === 'field'
+      ? value === undefined || typeof value === 'string'
+      : step.setField.value.kind === 'today'
+        ? typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+        : value === step.setField.value.value;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -296,6 +302,8 @@ export interface IssuedInvoice {
   };
   readonly documentDate?: string | null;
   readonly dueDate?: string | null;
+  /** BILL-FIRST-1: a supplier's bill: the money goes the other way. */
+  readonly supplier?: true;
 }
 
 /** The lines of a draft as the asker's own page drew them, for the approver. */
@@ -354,10 +362,10 @@ export function issuedWords({
   day,
 }: Pick<StepFigures, 'issued' | 'day'>): string {
   if (!issued) return '';
-  const { customer, documentDate, dueDate } = issued;
+  const { customer, documentDate, dueDate, supplier } = issued;
   const iso = (value: string | null | undefined): value is string =>
     typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
-  const said = [`Customer: ${customer}.`];
+  const said = [`${supplier ? 'Supplier' : 'Customer'}: ${customer}.`];
   if (documentDate !== undefined)
     said.push(
       documentDate === null
@@ -385,8 +393,8 @@ const PART_WORDS: Readonly<Record<IssuedPart, string>> = {
   accounts: 'the accounts or their amounts',
   day: 'the day in the company',
 };
-const movedParts = (moved: readonly IssuedPart[]) =>
-  `What changed: ${moved.map((part) => PART_WORDS[part]).join(', ')}.`;
+const movedParts = (moved: readonly IssuedPart[], supplier?: true) =>
+  `What changed: ${moved.map((part) => (part === 'customer' && supplier ? 'the supplier' : PART_WORDS[part])).join(', ')}.`;
 
 /** STEPS-2 (c): one short digest for each thing told of an issued invoice. */
 export function issuedParts(
@@ -465,17 +473,21 @@ export class StepNothingToPost extends Error {
 
 export function nothingToPost(kind: StepActionKind, made: number): Error {
   return new StepNothingToPost(
-    kind === 'setField'
+    kind === 'setField' || kind === 'copyDay'
       ? made
         ? 'More than one record was made, and a step sets a field of only one. Set it by hand on each.'
         : 'There is no record to set a field of: nothing was made.'
-      : kind === 'takeStock'
+      : kind === 'moveGoods' || kind === 'moveMade' || kind === 'makeRecord'
         ? made
-          ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
-          : 'There is no slip to take: nothing is left to be taken.'
-        : made
-          ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
-          : 'There is no invoice to issue: nothing was billed.',
+          ? 'More than one was made, and a step takes only one. Do them one by one instead.'
+          : 'There is nothing to go on with: no record was made.'
+        : kind === 'takeStock'
+          ? made
+            ? 'More than one slip was made, and a step takes only one. Take them one by one instead.'
+            : 'There is no slip to take: nothing is left to be taken.'
+          : made
+            ? 'More than one invoice was drafted, and a step issues only one. Issue them one by one instead.'
+            : 'There is no invoice to issue: nothing was billed.',
   );
 }
 

@@ -21,6 +21,8 @@ import {
 } from '../../packages/customization/src/index.js';
 import { reportTargets } from '../../packages/customization/src/report-revision.js';
 import { documentOffers } from '../../packages/customization/src/targets.js';
+import { composedApplicationDefinition } from './design-in-use.js';
+import { supplyFirst } from './part-for-record-designs.js';
 import { shopOf } from './role-reads-fixture.js';
 import { releaseOf } from './time-billing-fixture.js';
 
@@ -332,6 +334,8 @@ const paper = (authored: Row) =>
 export const kilnDesign = () => {
   const { authored, said } = shopOf(
     [...TYPES, ...DUES],
+    // Goods come in at a cost, so who may read that is who may read a cost.
+    ...supplyFirst(composedApplicationDefinition()).map(({ draft }) => draft),
     booksKiln,
     asksKiln,
     addsLine,

@@ -4,6 +4,7 @@
  * Each assertion message names the check whose removal reds it (rule 8;
  * test/evidence/OPEN-ITEM-1-s3.expected-red.json).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

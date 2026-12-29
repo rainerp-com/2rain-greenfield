@@ -5,6 +5,7 @@
  * that was live before them: the lines that are gone are exactly the ones
  * named here, and each of them stands again with the merge beside it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';

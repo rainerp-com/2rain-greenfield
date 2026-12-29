@@ -20,7 +20,7 @@ import {
 import { scoped } from '../../apps/api/src/staff-identity.js';
 import { digest, secret } from '../../apps/api/src/staff-protocol.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
-import { worldOver, seededId } from '../agent/agent-world.js';
+import { worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -223,8 +223,8 @@ async function prepare(
     fiveBusinesses
       ? [
           {
-            type: 'shipment',
-            label: 'Shipment',
+            type: 'custom_dispatch_note',
+            label: 'Dispatch note',
             relation: 'consignee',
             recipient: 'Consignee',
             heading: 'Packing bulletin',
@@ -253,9 +253,7 @@ async function prepare(
         ]
       : []
   ).map((c) => {
-    const field = id(
-      'field.' + c.type + (c.type === 'shipment' ? '_number' : '_name'),
-    );
+    const field = id('field.' + c.type + '_name');
     return {
       ...c,
       publication: {
@@ -292,24 +290,20 @@ async function prepare(
       },
       template,
       ...cases.flatMap((c) => [
-        ...(c.type === 'shipment'
-          ? []
-          : [
-              {
-                kind: 'addRecordType',
-                label: c.label,
-                companyOwnership: 'entityOwned',
-                fields: [{ label: 'Name', type: 'text', required: true }],
-              },
-              {
-                kind: 'addLink',
-                entity: c.publication.entityId,
-                target: id('entity.party'),
-                label: c.recipient,
-                recipientScope: 'tenantShared',
-                required: false,
-              },
-            ]),
+        {
+          kind: 'addRecordType',
+          label: c.label,
+          companyOwnership: 'entityOwned',
+          fields: [{ label: 'Name', type: 'text', required: true }],
+        },
+        {
+          kind: 'addLink',
+          entity: c.publication.entityId,
+          target: id('entity.party'),
+          label: c.recipient,
+          recipientScope: 'tenantShared',
+          required: false,
+        },
         c.publication,
       ]),
     ],
@@ -382,45 +376,11 @@ async function prepare(
     );
   const publications = [];
   for (const [index, c] of cases.entries()) {
-    let record;
-    if (c.type === 'shipment') {
-      const shipTo = {
-        ship_to_name: 'Receiving dock',
-        ship_to_street: '100 Industrial Way',
-        ship_to_city: 'Calgary',
-        ship_to_region: 'AB',
-        ship_to_postal_code: 'T2P 0A1',
-        ship_to_country: 'Canada',
-      };
-      const date = '2026-11-30T12:00:00.000Z';
-      const order = await world.create('sales_order', {
-        currency: 'CAD',
-        customer_party_id: seededId('Okanagan Welding Supply'),
-        notes: 'Named drop',
-        order_date: date,
-        requested_date: date,
-        ...shipTo,
-      });
-      record = await world.create(
-        'shipment',
-        {
-          effective_at: date,
-          external_reference: 'Bench shipment',
-          kind: id('option.shipment_kind_initial'),
-          state: id('option.shipment_state_draft'),
-          location_id: seededId('Calgary warehouse'),
-          reason_code: 'SHIP',
-          reason_narrative: 'Warehouse handoff',
-          ...shipTo,
-        },
-        { order: order.recordId, consignee: morgan },
-      );
-    } else
-      record = await world.create(
-        c.type,
-        { name: c.heading },
-        { [c.relation]: morgan },
-      );
+    const record = await world.create(
+      c.type,
+      { name: c.heading },
+      { [c.relation]: morgan },
+    );
     const published = await publish(
       record.recordId,
       c.type,

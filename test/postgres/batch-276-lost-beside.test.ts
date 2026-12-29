@@ -5,6 +5,7 @@
  * the loss itself is taken back. And a lost one stands at no yard: what is left
  * there can still be handed over. Each stock is [kept, out, second yard].
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -21,7 +21,7 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 - **Once for each record and step**, the larger one if it changed in between. A yes covers what its card showed, no more.
 - **A limit that stands reads as before.** Limits without steps and amount are unchanged, in the database and in words. One thing they do differently: a limit on money above an amount asked at every step that a posting rule books, because the amount was not known. It is known now, so a step of 3,000.00 under a limit of 5,000.00 runs.
 - **An AI employee's own settings** now see a step that posts, or that names an amount for its approval, as a change AND as money: either set to "ask" asks. So with "money: ask, changes: run" such a step asks now, where it ran before. It only asks more. Behind the real sign-in nothing changes today: the chat there has no AI employees.
-- **Database:** three columns of `agent_limits` (`step_ids`, `goes_by`, `step_ids_then`) and three more answers in the form of `agent_limit_add`, inside `0406` (the limits stand there, not in 0405; neither is on main). No new function, right or role.
+- **Database:** three columns of `agent_limits` (`step_ids`, `goes_by`, `step_ids_then`) and three more answers in the form of `agent_limit_add`, inside `0409` (the limits stand there, not in 0408; neither is on main). No new function, right or role.
 
 **QUESTION FOR THE ORCHESTRATOR: setting a limit by talking.** By hand it is built. By talking it is not: the AI has no tool that reaches the limits, and that is the only wall against an AI that lifts its own limit, as the database cannot tell it from the person it talks for. Three ways: (a) the AI answers with a link to the form, filled in, and the owner reads it and presses yes with their own hand; (b) a tool that writes after a yes on a card; (c) by hand only. **I advise (a)**: the wall stays whole and the owner still only has to talk and press. It needs a form that can be opened filled in, for every button: a small general block of its own.
 
@@ -101,7 +101,7 @@ Read at `8415f85a69`: REVISE (`reviews/AI-BASE-1-code.md` on `claude/review-AI-B
 
 **Logins: none is new**, and no role, permission or right on a table. "The pages" are the login `north_star_runtime`; "the worker" is `north_star_workflow_worker`, which exists already. **Neither can read or write one of the nine tables directly**, only through the functions below.
 
-**Migrations** `0405_agent_runs.sql` and `0406_agent_limits.sql`. The loader refuses a gap, so here they follow main (batch 285) and are numbered again when they land. The reserved 0480 to 0483 are not used (orchestrator, 28 December). No reader number is taken: no release changes its shape.
+**Migrations** `0408_agent_runs.sql` and `0409_agent_limits.sql`. The loader refuses a gap, so here they follow main (batch 285) and are numbered again when they land. The reserved 0480 to 0483 are not used (orchestrator, 28 December). No reader number is taken: no release changes its shape.
 
 Nine tables:
 - `agent_runs`: one row for each chat, job or helper: whose, which company, how far, when to look again.
@@ -271,7 +271,7 @@ Owner, 28 December 2026: "the way the chat panel should work is same as claude c
 
 ## The store
 
-Migration `0405_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
+Migration `0408_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
 
 **Two doors, one for each login that exists already.** `AgentRunsOfPerson`: a signed-in person, in one company: begin, speak, answer, pause, stop, read, erase. `AgentRunWorker`: the process that does the work: take what is due, write what the AI did, tell another chat, begin and stop helpers, take tasks.
 

@@ -4,6 +4,7 @@
  * chooser. Install their output as a test release with explicit permissions
  * and empty books. This exercises the operation gateway, not staff publishing.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -33,9 +33,9 @@ import { pageText } from '../helpers/visible-text.js';
 
 const RIGHTS = [
   'legal_entity_read',
-  'sales_order_create',
-  'sales_order_read',
-  'sales_order_update',
+  'custom_order_create',
+  'custom_order_read',
+  'custom_order_update',
 ];
 const TICKS = ['addParties', 'customers'] as const;
 const SAVE = 'id="surface-record-form"';
@@ -102,15 +102,11 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
         return { opened: opened.html, done: done.html };
       };
       const order = (company: string, customer: string) =>
-        w.ok('sales_order_create', {
+        w.ok('custom_order_create', {
           recordId: randomUUID(),
           legalEntityId: company,
-          values: {
-            [field('sales_order_customer_party_id')]: customer,
-            [field('sales_order_currency')]: 'CAD',
-            [field('sales_order_order_date')]: '2026-01-15T12:00:00.000Z',
-          },
-          relations: {},
+          values: { [field('custom_order_name')]: 'Order 1' },
+          relations: { [`${NS}relation.custom_order_customer`]: customer },
         });
       let role = await w.giveRole(north, RIGHTS, TICKS);
 
@@ -305,8 +301,8 @@ test('a tick presses the ordinary form of a shared record', async (t) => {
         assert.match(pageText(edit.html), /For South Yard/u);
         // Who does not see what the companies are called cannot say for which:
         // the form says so, and no Task is there.
-        await w.giveRole(north, ['sales_order_read'], TICKS);
-        await w.giveRole(south, ['sales_order_read'], TICKS, true);
+        await w.giveRole(north, ['custom_order_read'], TICKS);
+        await w.giveRole(south, ['custom_order_read'], TICKS, true);
         const blind = await w.page(PRIYA, at('party_form'));
         assert.match(
           pageText(blind.html),

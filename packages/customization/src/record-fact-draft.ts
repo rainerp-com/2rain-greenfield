@@ -21,11 +21,13 @@ import {
   lineCountsOf,
   linkedHereBy,
   lineListsOf,
+  sameableOf,
   linkedHereOf,
   MAX_LINKED_HERE,
   type LineCount,
   type LineList,
   type LinkedHere,
+  type SameableParts,
 } from '../../canonical-model/src/record-fact.js';
 
 const id = z.string().min(1).max(180);
@@ -96,7 +98,16 @@ export const HasLineRequirement = z.strictObject({
   /** A line table of the type (the line's link to the record). */
   lines: id,
 });
+/** BILL-FIRST-1: no other record of the type says the same. */
+export const NoOtherRequirement = z.strictObject({
+  kind: z.literal('noOther'),
+  /** Texts, dates and links (field and relation IDs) that together say it. */
+  same: z.array(id).min(1).max(8),
+  /** Stage labels of the type in which another one counts. */
+  states: z.array(label).min(1).max(12),
+});
 export type RecordFactRequirement =
+  | z.infer<typeof NoOtherRequirement>
   | z.infer<typeof LinkedActiveRequirement>
   | z.infer<typeof LinksAgreeRequirement>
   | z.infer<typeof NumberGivenRequirement>
@@ -113,7 +124,8 @@ type RecordFactDefinition = Extract<
       | 'textGiven'
       | 'linkedActive'
       | 'linksAgree'
-      | 'hasLine';
+      | 'hasLine'
+      | 'noOther';
   }
 >;
 
@@ -139,6 +151,8 @@ export interface RecordFactOffers {
   }[];
   /** Its lists, one of which an action can need a line in. */
   readonly lists?: readonly LineList[];
+  /** BILL-FIRST-1: by what another record can be told to say the same. */
+  readonly sameable?: SameableParts;
 }
 export function recordFactOffers(
   source: unknown,
@@ -156,7 +170,9 @@ export function recordFactOffers(
   const agreeing = agreeingLinksOf(source, entityId);
   const numbers = givenNumbersOf(source, entityId);
   const lists = lineListsOf(source, entityId);
+  const sameable = sameableOf(source, entityId);
   return {
+    ...(sameable?.parts.length ? { sameable } : {}),
     ...(activeLinks.length ? { activeLinks } : {}),
     ...(agreeing.length ? { agreeing } : {}),
     ...(linkedHere.length ? { linkedHere } : {}),
@@ -188,6 +204,32 @@ export function recordFactCondition(
     readonly stage: string;
   },
 ): RecordFactDefinition | string {
+  if (requires.kind === 'noOther') {
+    const known = sameableOf(source, entityId);
+    if (!known)
+      return `${type} records are not told apart by company and stage.`;
+    if (otherwise === 'warn')
+      return `Another ${type} that says the same is refused, never only warned about.`;
+    const parts = requires.same.map((wanted) =>
+      known.parts.find((one) => one.id === wanted),
+    );
+    const states = requires.states.map((wanted) =>
+      known.states.find((one) => same(one.label, wanted)),
+    );
+    if (parts.some((one) => !one))
+      return `${type} has no such text, date or link. It has: ${known.parts.map((one) => one.label).join(', ')}.`;
+    if (states.some((one) => !one))
+      return `${type} has no such stage. Its stages are: ${known.states.map((one) => one.label).join(', ')}.`;
+    return {
+      kind: 'noOther',
+      fieldIds: parts.flatMap((one) => (one!.on === 'link' ? [] : [one!.id])),
+      relationIds: parts.flatMap((one) =>
+        one!.on === 'link' ? [one!.id] : [],
+      ),
+      stateIds: [...new Set(states.map((one) => one!.id))],
+      otherwise,
+    };
+  }
   if (requires.kind === 'hasLine')
     return lineListsOf(source, entityId).some(
       (one) => one.relationId === requires.lines,
@@ -320,6 +362,14 @@ export function recordFactSentence(
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
       : 'is refused';
+  if (condition.kind === 'noOther') {
+    const known = sameableOf(source, entityId);
+    const said = [...condition.fieldIds, ...condition.relationIds].map(
+      (one) =>
+        `“${known?.parts.find(({ id: part }) => part === one)?.label ?? one}”`,
+    );
+    return `${moves} on ${type} is refused while another ${type} of the same company says the same in ${said.length <= 1 ? said[0]! : `${said.slice(0, -1).join(', ')} and ${said.at(-1)!}`} and is ${either(condition.stateIds.map((state) => known?.states.find((one) => one.id === state)?.label ?? state))}. An archived one counts too. Capitals and spaces make no difference. While one of these is empty it is refused as well, because nobody can tell then. Which other one it is, is told only to a person who may read it. It is asked wherever the action is made, also when two people do it at the same moment.`;
+  }
   if (condition.kind === 'hasLine')
     return `${moves} on ${type} ${ends} while it has no line under “${lineListsOf(source, entityId).find((one) => one.relationId === condition.relationId)?.label ?? 'its lines'}”. An archived line does not count. This is looked at when the action is made: the last line can still be archived afterwards where the ${type} can be edited.`;
   if (condition.kind === 'textGiven') {
@@ -401,17 +451,24 @@ export const DRAFTER_RECORD_FACTS = {
   numberGiven: id.optional(),
   /** Or: a listed list of the record has at least one line. */
   hasLine: id.optional(),
+  /** Or: no other record of the type says the same in these listed parts. */
+  noOther: z
+    .strictObject({
+      same: z.array(id).min(1).max(8),
+      states: z.array(id).min(1).max(12),
+    })
+    .optional(),
 } as const;
 
 export const RECORD_FACT_GUIDANCE =
   'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
   TEXT_GIVEN_WORDS +
   ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.' +
-  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent").';
+  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.';
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
+  `${target.activeLinks?.length ? `. linkedActive for ${target.activeLinks.map((one) => `${one.relationId} "${one.label}"${one.lines.map((t) => ` (line ${t.relationId}: ${t.choices.map((c) => `${c.fieldId} ${c.options.map((o) => o.label).join('/')}`).join(', ')})`).join('')}`).join(', ')}` : ''}${target.agreeing?.length ? `. linksAgree compare ${target.agreeing.map((one) => `${agreeKey(one)} "${agreeWords('', one)}"`).join('; ')}` : ''}${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}${target.texts?.length ? `. Texts an action can ask for (textGiven is possible) ${target.texts.map((text) => `${text.fieldId} "${text.label}"`).join(', ')}` : ''}${target.numbers?.length ? `. Numbers an action can ask for (numberGiven is possible) ${target.numbers.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}` : ''}${target.sameable ? `. Another one that says the same (noOther is possible) by ${target.sameable.parts.map((one) => `${one.id} "${one.label}"`).join(', ')}, in stages ${target.sameable.states.map((one) => `${one.id} "${one.label}"`).join(', ')}` : ''}${target.lists?.length ? `. Lists that can need a line (hasLine is possible) ${target.lists.map((one) => `${one.relationId} "${one.label}"`).join(', ')}` : ''}`;
 
 const OTHER_CHOICES = [
   'link',
@@ -443,6 +500,7 @@ export function draftedRecordFact(
     hasLine,
     linkedActive,
     linksAgree,
+    noOther,
   } = req;
   const alone = (own: string) =>
     [
@@ -454,6 +512,7 @@ export function draftedRecordFact(
       'hasLine',
       'linkedActive',
       'linksAgree',
+      'noOther',
     ].every((key) => key === own || req[key] === undefined);
   if (linkedActive !== undefined || linksAgree !== undefined) {
     const there = linkedActive as
@@ -481,6 +540,23 @@ export function draftedRecordFact(
           ...(wanted?.saves ? { saves: wanted.saves } : {}),
         }
       : { kind: 'linkedActive', ...there! };
+  }
+  if (noOther !== undefined) {
+    const wanted = noOther as { same: string[]; states: string[] };
+    const known = target?.sameable;
+    const states = wanted.states.map(
+      (state) => known?.states.find((one) => one.id === state)?.label,
+    );
+    if (
+      !known ||
+      !alone('noOther') ||
+      states.includes(undefined) ||
+      wanted.same.some((part) => !known.parts.some((one) => one.id === part))
+    )
+      throw new Error(
+        'Choose listed texts, dates or links of the record type and its listed stages, and nothing else to wait for.',
+      );
+    return { kind: 'noOther', same: wanted.same, states: states as string[] };
   }
   if (textGiven !== undefined) {
     if (
@@ -565,6 +641,7 @@ const FACT_KINDS = new Set([
   'billsPaid',
   'linkedActive',
   'linksAgree',
+  'noOther',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

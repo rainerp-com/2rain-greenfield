@@ -15,7 +15,9 @@ import {
   customPermissionBindings,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { takesAtCost } from '../../packages/customization/src/line-stock.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
+import { withDeliveries, withPurchases } from './cost-home-designs.js';
 import {
   DOCGEN_BILL,
   billWorkOrder,
@@ -57,7 +59,12 @@ export function postingBefore(
     late = false,
   } = {},
 ): Row {
-  const base = linkedStepBase();
+  const start = linkedStepBase();
+  // Slips at their cost need a record that brings goods in at one.
+  const base =
+    costed && !takesAtCost(start)
+      ? withDeliveries(withPurchases(start))
+      : start;
   const types = docgenBillTypes().patches.map((patch) => {
     const row = patch as Row;
     if (due && row.kind === 'addRecordType' && row.label === 'Invoice')

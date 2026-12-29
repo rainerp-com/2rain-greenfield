@@ -1,4 +1,5 @@
 // postgres-suite: postgres-422 (estimate 179 s)
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';

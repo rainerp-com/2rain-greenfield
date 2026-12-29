@@ -9,6 +9,7 @@
  * update with every trigger on. The same behaviour through a real design, the
  * signed-in setup and a real posting is `stock-account-setup.test.ts`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';

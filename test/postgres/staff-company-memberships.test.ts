@@ -1,4 +1,5 @@
 // postgres-suite: postgres-382 (estimate 163 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
@@ -40,6 +41,7 @@ import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provi
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import { withDecisionAccount } from '../helpers/staff-decision-checks.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
+import { requireOrderApproval } from '../helpers/require-order-approval.js';
 import { relationInstallBase } from '../helpers/composed-application-suite.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -76,14 +78,19 @@ test(
       async ({ connection, pool }) => {
         const url = `postgresql://postgres@${connection.host}:${connection.port}/postgres`;
         const tenantSlug = 'staff-company-roles';
+        const compiledApplication = relationInstallBase(
+          await readCompiledApplication(),
+        );
         const seeded = await startComposedApplication({
-          compiledApplication: relationInstallBase(
-            await readCompiledApplication(),
-          ),
+          compiledApplication,
           databaseUrl: url,
           tenantSlug,
           port: 0,
-          purchaseOrdersRequireApproval: true,
+        });
+        await requireOrderApproval({
+          compiledApplication,
+          databaseUrl: url,
+          tenantSlug,
         });
         const { runtime } = seeded;
         const runtimePool = new pg.Pool({

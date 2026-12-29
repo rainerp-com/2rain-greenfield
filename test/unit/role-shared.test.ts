@@ -3,6 +3,7 @@
  * of what each may write, their words, the rights that do nothing for a role of
  * one company, and the wait where people sign in.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

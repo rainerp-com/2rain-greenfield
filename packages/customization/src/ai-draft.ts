@@ -1714,6 +1714,7 @@ export function workflowPromptSection(
   engineFacts: readonly WorkflowEngineFactTarget[] = [],
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
+  oldStart = false,
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
@@ -1723,6 +1724,7 @@ export function workflowPromptSection(
       engineFacts,
       scheduleFields,
       conditionFields,
+      oldStart,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -2414,6 +2416,7 @@ async function draftWithKinds<T>(
                   (targets.workflowRecordTypeIds ?? []).includes(entityId),
               ),
           ),
+          targets.workflowOldStart,
         )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {

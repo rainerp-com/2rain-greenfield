@@ -12,8 +12,10 @@ import {
   creditLimitOffer,
   creditLimitProblem,
   creditLimitsIn,
+  creditPageWords,
   isBuiltInLimit,
   sameAmount,
+  typesAtCustomerLimit,
   type CreditLimitDeclaration,
   type CreditLimitOffer,
 } from '../../canonical-model/src/credit-limit.js';
@@ -186,26 +188,43 @@ export function applyCreditLimit(
 /** The words of the built-in form, once zero means nothing on credit. */
 export const SET_LIMIT_WORDS = {
   label: 'Credit limit (0 for nothing on credit, empty for no limit)',
-  description:
-    'A record is not agreed when this customer’s open invoices, agreed work not yet invoiced and that record would exceed the limit. 0 is nothing on credit; leave it empty for no limit. The currency is also its new orders’ default.',
 } as const;
-function sayZeroIsNothing(source: unknown): void {
+/** Every form of the customer's page that sets its limit or its hold. */
+function eachCreditForm(
+  source: unknown,
+  work: (form: Json, name: string) => void,
+): void {
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(visit);
     if (typeof node !== 'object' || node === null) return;
     const at = node as Json;
-    if (String(at.actionId).endsWith(':action.party_set_credit_limit')) {
-      at.description = SET_LIMIT_WORDS.description;
-      for (const input of rows(at, 'inputs'))
-        if (String(input.inputId).endsWith(':input.party_credit_limit')) {
-          input.label = SET_LIMIT_WORDS.label;
-          input.required = false;
-        }
-      return;
-    }
-    Object.values(at).forEach(visit);
+    // Those the application ships; an action a company made keeps its words.
+    const name = /:action\.(?!custom_)[a-z]+_([a-z_]+)$/u.exec(
+      String(at.actionId),
+    )?.[1];
+    if (name && Object.hasOwn(creditPageWords([]), name)) work(at, name);
+    else Object.values(at).forEach(visit);
   };
   visit(rows(source, 'surfaces'));
+}
+function sayZeroIsNothing(source: unknown): void {
+  eachCreditForm(source, (form) => {
+    for (const input of rows(form, 'inputs'))
+      if (String(input.inputId).endsWith(':input.party_credit_limit')) {
+        input.label = SET_LIMIT_WORDS.label;
+        input.required = false;
+      }
+  });
+}
+/** After every change: the customer's page names the types whose rule reads its
+ * limit and its hold, by the names they have now. */
+export function settleCreditWords(source: unknown): void {
+  const types = typesAtCustomerLimit(source);
+  if (!types.length) return;
+  const words = creditPageWords(types);
+  eachCreditForm(source, (form, name) => {
+    form.description = words[name as keyof typeof words];
+  });
 }
 
 /** The staff roles that hold an action's right as the design stands. */
@@ -292,10 +311,18 @@ export function creditLimitSentence(
     `Three figures count together: what is open on invoices less payments and credits; what is agreed and not billed; and this ${type} record (${worth}).`,
     `A ${type} record counts as agreed while it is ${stages}, less what issued invoices took from it, before tax.${others.length ? ` ${joined(others, 'and')} records count in the same way, and ${type} records count for them.` : ''} The records of all your legal companies count.`,
     `Without a limit filled in there is no limit; 0.00 is nothing on credit.`,
+    ...(isBuiltInLimit(condition.limitFieldId)
+      ? [
+          `A customer on credit hold is stopped too, whether or not a limit is filled in, and nobody can let a ${type} record through until the hold is released.`,
+        ]
+      : []),
     `Nothing is converted: a ${type} record in another currency than the limit is refused, and invoices in another currency are named beside the figures.`,
     `The figures are shown only to a person who may read everything that counts; anybody else reads that the limit is reached.`,
     `It is asked again while the record counts as agreed: a change that makes it worth more, or gives it to another customer, is refused in the same way, whoever or whatever makes it. One that makes it worth less is never asked.`,
-    ...(isBuiltInLimit(condition.limitFieldId)
+    ...(isBuiltInLimit(condition.limitFieldId) &&
+    rows(source, 'entities').some(
+      (e) => active(e) && String(e.entityId).endsWith(':entity.sales_order'),
+    )
       ? [
           `The built-in sales orders keep to the same rule when they are confirmed: they count here, ${type} records count for them, and a 0.00 entered from then on is nothing on credit for them too. A closed built-in order that is opened again counts, and is not asked.`,
         ]

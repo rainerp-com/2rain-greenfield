@@ -5,6 +5,7 @@
  * a tick brings is in the version and nowhere else; a box taken off is lost by
  * its holders at the go-live, one line for a box, and the others stay.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';

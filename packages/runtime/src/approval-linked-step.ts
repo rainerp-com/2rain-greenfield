@@ -110,13 +110,15 @@ export function approvalStepSentence(
     ? `“Set ${called(set.fieldId)} to ${
         set.value.kind === 'today'
           ? 'the day the person confirms'
-          : typeof set.value.value === 'boolean'
-            ? set.value.value
-              ? 'yes'
-              : 'no'
-            : set.value.value.includes(':option.')
-              ? called(set.value.value)
-              : set.value.value
+          : set.value.kind === 'field'
+            ? `the day in ${called(set.value.fieldId)}`
+            : typeof set.value.value === 'boolean'
+              ? set.value.value
+                ? 'yes'
+                : 'no'
+              : set.value.value.includes(':option.')
+                ? called(set.value.value)
+                : set.value.value
       }”`
     : `“${operation?.label ?? 'A step'}”`;
   const target = words.target;

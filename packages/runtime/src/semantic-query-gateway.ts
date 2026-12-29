@@ -298,6 +298,12 @@ export interface SemanticRecordDto {
         readonly missing: number;
         /** Clocks still running on the record, not in any figure. */
         readonly running: number;
+        /** MADE-COST-1: in seconds, hours that are in the books already: they
+         * wait on an account, or finished goods took them. In no total here. */
+        readonly booked?: {
+          readonly waiting: number;
+          readonly goods: number;
+        };
         readonly totals: readonly {
           readonly currency: string;
           readonly amount: string;
@@ -577,6 +583,20 @@ export interface SemanticQueryExecutionContext {
   readonly onlyTotals?: ReadonlySet<string>;
   /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
   readonly wholePlanDiary?: true;
+  /**
+   * LIST-SPEED-1: the server's own reader takes a whole list in portions of up
+   * to `LIST_PORTION` rows, or that many named records, where a page has as
+   * many as its query declares. Whatever a page asks of rights, filters and
+   * figures is asked of a portion too. Server code only: it is no part of a
+   * request, whose pages stay as they are.
+   */
+  readonly listPortions?: true;
+  /**
+   * ENTRY-SPEED-1: the asker wants to know which rows a list tells that an
+   * engine gives, and shows no list: how many the list leaves out is not
+   * counted, and the answer does not say it.
+   */
+  readonly rowsAlone?: true;
 }
 
 export interface DiaryAsk {
@@ -840,6 +860,8 @@ export interface SourceListReader {
       readonly queryId: string;
       readonly company: string;
       readonly query: SharedListQueryRequest;
+      /** What the list leaves out is not counted, nor said. */
+      readonly rowsAlone?: true;
     },
   ): Promise<SemanticQueryResultEnvelope | null>;
   /** The columns that are kept from the person, null when all of it is. */
@@ -2341,6 +2363,7 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     definition: RegisteredQueryDefinition,
     argumentsValue: ImmutableJsonValue,
+    rowsAlone?: true,
   ): Promise<SemanticQueryResultEnvelope> {
     const query = parseSharedListArguments(argumentsValue, {
       declaredParameterIds:
@@ -2367,6 +2390,7 @@ export class SemanticQueryGateway {
       queryId: definition.queryId,
       company: companies[0]!,
       query,
+      ...(rowsAlone && { rowsAlone }),
     });
     if (!result) {
       await this.#recordDenied(
@@ -2423,7 +2447,12 @@ export class SemanticQueryGateway {
       isRecord(request.arguments) &&
       asksAnEngine(request.arguments.list)
     )
-      return this.#listSource(view, registered, request.arguments);
+      return this.#listSource(
+        view,
+        registered,
+        request.arguments,
+        executionContext.rowsAlone,
+      );
     if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
@@ -2664,6 +2693,7 @@ export class SemanticQueryGateway {
         ? { exportMaximumResultCount: definition.exportMaximumResultCount }
         : {}),
       maximumResultCount: definition.maximumResultCount,
+      ...(executionContext.listPortions && { portions: true }),
       queryId: definition.queryId,
     });
     if (listQuery && definition.queryType !== 'list') {

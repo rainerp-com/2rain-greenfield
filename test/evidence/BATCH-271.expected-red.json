@@ -22,7 +22,7 @@
     {
       "name": "b271-plan-forgets-the-payment",
       "claim": "The one function that plans an entry keeps both rules: after goods that go straight to the customer, a supplier can still be paid in a run.",
-      "file": "db/migrations/0311_direct_delivery.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "          OR (jsonb_array_length(lines) = 2\n",
       "replacement": "          OR (jsonb_array_length(lines) = 0\n",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "b271-waiting-lines-open-for-staff",
       "claim": "A signed-in owner cannot say from which step lines get free stock by themselves before that has had its own review; the database closes it as the worker does.",
-      "file": "db/migrations/0403_record_codes.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "      ('extendLifecycle','$.**.waitsFrom'),\n",
       "replacement": "",
       "test": {

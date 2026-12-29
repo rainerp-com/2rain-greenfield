@@ -4,6 +4,7 @@
  * through the Customize form, brings a file in, saves the good row, gets the
  * wrong one back as a file, and takes the import back.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';

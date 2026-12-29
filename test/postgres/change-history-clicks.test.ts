@@ -5,6 +5,7 @@
  * from what to what; a person without the cost reads opens an item and is told
  * that something is left out, never the figure.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

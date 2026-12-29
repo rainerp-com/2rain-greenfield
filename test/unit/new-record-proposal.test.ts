@@ -4,7 +4,6 @@
  * accepts, and never through the drafter that saves. Scripted models only.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -24,11 +23,11 @@ import {
 } from '../helpers/new-record-proposal.js';
 
 type Row = Record<string, unknown>;
+import { baseWithArrivals } from '../helpers/line-stock-fixture.js';
+
 type Turn = Parameters<DraftingModel['next']>[0];
 const ns = 'northstar.app:';
-const authored = JSON.parse(
-  readFileSync('apps/web/release/app.authored.json', 'utf8'),
-) as Row;
+const authored = baseWithArrivals() as Row;
 const definition = normalizeApplicationPackage(authored) as unknown as Row;
 const PARTY = { target: ns + 'entity.party', label: 'Customer' };
 const ITEM = { target: ns + 'entity.item', label: 'Product' };

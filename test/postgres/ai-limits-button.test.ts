@@ -12,6 +12,12 @@ import test from 'node:test';
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { aiLimitButtons } from '../helpers/ai-limit-buttons.js';
+import {
+  barrelOrders,
+  ORDER,
+  ORDER_TOTAL,
+  PLACE_ORDER,
+} from '../helpers/barrel-orders.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
@@ -61,7 +67,7 @@ test(
         ],
       },
     ];
-    const design = [...chain, ...own];
+    const design = [...chain, ...own, ...(barrelOrders as unknown as Json[])];
     await withMonthlyBooks('ai-limits-button', design, async (books) => {
       const w = await ledgerFileWorld(books);
       const [mill, other] = [
@@ -107,7 +113,7 @@ test(
       const ORDERS = {
         how: 'ask',
         deeds: 'moneyMoving',
-        records: `${NS}:entity.purchase_order`,
+        records: ORDER,
         when: 'always',
         above: '5000',
         currency: 'CAD',
@@ -129,11 +135,7 @@ test(
         async () => {
           const form = await owner.open(add);
           assert.equal(form.status, 200, visibleText(form.html).slice(0, 600));
-          for (const word of [
-            'Asks first',
-            'Never does it',
-            '>Purchase order<',
-          ])
+          for (const word of ['Asks first', 'Never does it', '>Barrel order<'])
             assert.ok(form.html.includes(word), word);
           assert.match(
             visibleText(form.html),
@@ -145,7 +147,7 @@ test(
           );
           assert.match(
             visibleText(form.html),
-            /Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing a purchase order, can be “Adding and changing records”\. “Everything it does” covers every step\./u,
+            /Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing the order, can be “Adding and changing records”\. “Everything it does” covers every step\./u,
           );
           for (const [wrong, says] of [
             [{ above: '10', currency: '' }, /with its currency/u],
@@ -171,7 +173,7 @@ test(
           const page = visibleText(await owner.page());
           assert.match(
             page,
-            /Asks first\s*Money, stock and postings\s*Purchase order\s*Always\s*5,000\.00 CAD/u,
+            /Asks first\s*Money, stock and postings\s*Barrel order\s*Always\s*5,000\.00 CAD/u,
           );
           // Another company of the same owner has limits of its own.
           assert.ok(
@@ -183,28 +185,30 @@ test(
       await t.test(
         'an owner names the step, and the amount it goes by',
         async () => {
-          const RELEASE = `${NS}:operation.purchase_order_release`;
-          const TOTAL = `${NS}:metric.order_total`;
           const about = { ...ORDERS, deeds: 'all' };
           // Nothing to choose from before there is one kind of record.
           const first = await owner.open(add);
           assert.ok(first.html.includes('Update the choices below'));
-          assert.ok(!first.html.includes(RELEASE));
+          assert.ok(!first.html.includes(PLACE_ORDER));
           const choices = await owner.edit({ ...about });
           assert.match(
             choices.html,
-            new RegExp(`<option value="${RELEASE}">Place order</option>`, 'u'),
-          );
-          assert.match(
-            choices.html,
             new RegExp(
-              `<option value="${TOTAL}">Total with taxes and charges</option>`,
+              `<option value="${PLACE_ORDER}">Place order</option>`,
               'u',
             ),
           );
+          assert.match(
+            choices.html,
+            new RegExp(`<option value="${ORDER_TOTAL}">Total</option>`, 'u'),
+          );
           // What was filled in is still there.
           assert.match(choices.html, /value="5000"/u);
-          const named = { ...about, 'steps.0.step': RELEASE, goesBy: TOTAL };
+          const named = {
+            ...about,
+            'steps.0.step': PLACE_ORDER,
+            goesBy: ORDER_TOTAL,
+          };
           for (const [wrong, says] of [
             [{ deeds: 'moneyMoving' }, /choose “Everything it does” under/u],
             [{ records: `${NS}:entity.item` }, /Choose steps of the kind/u],
@@ -217,7 +221,7 @@ test(
           const review = await owner.review(named);
           assert.match(
             visibleText(review.html),
-            /What\s*Place order\s*On\s*Purchase order.*By\s*Total with taxes and charges/su,
+            /What\s*Place order\s*On\s*Barrel order.*By\s*Total\s*What happens/su,
           );
           assert.match(
             visibleText(review.html),
@@ -230,7 +234,7 @@ test(
           const done = await owner.yes(review.html);
           assert.ok(
             visibleText(done.html).includes(
-              'Asks first before Place order on purchase orders, above 5,000.00 CAD by Total with taxes and charges. This holds now.',
+              'Asks first before Place order on barrel orders, above 5,000.00 CAD by Total. This holds now.',
             ),
             visibleText(done.html),
           );
@@ -238,7 +242,7 @@ test(
           assert.equal((await kept()).length, 2);
           assert.match(
             visibleText(await owner.page()),
-            /Place order\s*Purchase order\s*Always\s*5,000\.00 CAD in one chat\s*Total with taxes and charges/u,
+            /Place order\s*Barrel order\s*Always\s*5,000\.00 CAD in one chat\s*Total\s/u,
           );
           // The other tests go on with the first one alone.
           const which = (await kept())[1]!.limit_id;

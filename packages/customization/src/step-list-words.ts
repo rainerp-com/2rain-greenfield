@@ -10,9 +10,11 @@ import {
 import {
   issuedFacts,
   linkableAction,
+  dateFields,
   settableFields,
   stepTargetOf,
   actionWritesEntry,
+  billsItsArrival,
   stepEntryPlanned,
   stepWritesEntry,
   type SettableField,
@@ -74,8 +76,12 @@ export function stepPlace(
 export function fieldValueWords(
   field: SettableField | undefined,
   value: StepFieldValue['value'],
+  /** BILL-FIRST-1: what the date it is copied from is called. */
+  named: (fieldId: string) => string = () => 'another date',
 ): string {
   if (value.kind === 'today') return 'the day the person confirms';
+  if (value.kind === 'field')
+    return `the day in “${named(value.fieldId)}” of the record`;
   if (typeof value.value === 'boolean') return value.value ? 'yes' : 'no';
   return `“${field?.options?.find(({ optionId }) => optionId === value.value)?.label ?? value.value}”`;
 }
@@ -84,9 +90,10 @@ export function fieldValueWords(
 export function setFieldWords(
   fields: readonly SettableField[],
   set: StepFieldValue,
+  named?: (fieldId: string) => string,
 ): string {
   const field = fields.find(({ fieldId }) => fieldId === set.fieldId);
-  return `Set ${field?.label ?? 'a field'} to ${fieldValueWords(field, set.value)}`;
+  return `Set ${field?.label ?? 'a field'} to ${fieldValueWords(field, set.value, named)}`;
 }
 
 const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
@@ -96,6 +103,12 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
     'It takes the parts of that slip from stock, as Confirm on the slip does, with the same checks, right and postings.',
   issueBill: () =>
     'It issues that invoice, as Issue on the invoice does: with its number, tax and accounts, and with the separate right to issue. Before they confirm, the person reads the customer, the document date and the due date as they stand on the invoice; a due date nobody gave stays blank, and the page says so. An issued invoice can only be voided or credited. Nothing is sent to the customer.',
+  moveGoods: () =>
+    'It moves the goods of that document in stock, as its own button does, with the same checks, right and postings: what comes in stands in stock and in the books, on the day the document says. If its entry could not stand in the books, nothing of the action happens.',
+  moveMade: () =>
+    'It moves the new record on, as that button does on its own page, with the same rules and right, and counts what that button counts.',
+  copyDay: () =>
+    'It copies the day onto the new record, before anything of it is posted. Goods whose item moved since come in right after that movement; the person reads the day before they confirm.',
   makeSlip: (who) =>
     `It prepares a slip for everything still to be taken; nothing leaves stock until a person confirms the slip. When nothing is left to take, nothing of the action happens: a ${who} without parts, or whose parts were all taken by hand, cannot be moved by it, and needs another action without this step.`,
   makeRecord: () => 'It makes the new record as that button does.',
@@ -152,6 +165,7 @@ function undatedIssues(
   steps: readonly Json[],
 ): string[] {
   return steps.flatMap((step) => {
+    // BILL-FIRST-1: one that is there was dated by whoever entered it.
     if (step.madeBy === undefined || step.setField) return [];
     const facts = issuedFacts(design, String(step.operationId));
     const field = facts?.documentDateFieldId;
@@ -242,7 +256,7 @@ export function actionStepSentence(
   const draft =
     kind === 'clockIn' || kind === 'clockOut'
       ? ''
-      : kind === 'setField'
+      : kind === 'setField' || kind === 'copyDay'
         ? ' The person reads the value before they confirm.'
         : stepPosts(kind)
           ? ' The person reads the same figures as before that button, and exactly those are posted: if one changed since, nothing happens and they read them again. An automation never does it.'
@@ -263,14 +277,36 @@ export function stepListSentence(
 export function stepLabel(design: Design, step: Json, target: string): string {
   return step.setField
     ? setFieldWords(
-        settableFields(design, target),
+        (step.setField as StepFieldValue).value.kind === 'field'
+          ? dateFields(design, target, true)
+          : settableFields(design, target),
         step.setField as StepFieldValue,
+        (id) =>
+          String(
+            (design as { fields?: readonly Json[] }).fields?.find(
+              ({ fieldId }) => fieldId === id,
+            )?.label ?? id,
+          ),
       )
     : String(
         design.operations?.find((row) => row.operationId === step.operationId)
           ?.label ?? step.operationId,
       );
 }
+
+/** What a stored step does, or null for no engine action. */
+const storedKind = (
+  design: Design,
+  own: string,
+  step: Json,
+  steps: readonly Json[],
+) =>
+  linkableAction(
+    design as unknown as Parameters<typeof linkableAction>[0],
+    String(step.operationId),
+    String(stepTargetOf(design, own, step as never, steps as never)),
+    step as never,
+  )?.kind ?? null;
 
 /** The sentence for one stored action step, or null for another kind. */
 export function storedActionSentence(
@@ -285,12 +321,8 @@ export function storedActionSentence(
     mergedSteps(design),
     transition,
   ) as unknown as Json[];
-  const act = linkableAction(
-    design as unknown as Parameters<typeof linkableAction>[0],
-    String(step.operationId),
-    String(stepTargetOf(design, own, step as never, steps as never)),
-  );
-  if (!act?.kind) return null;
+  const act = { kind: storedKind(design, own, step, steps) };
+  if (!act.kind) return null;
   return actionStepSentence(
     String(design.entities.find((row) => row.entityId === own)?.label ?? own),
     String(transition.label),
@@ -304,17 +336,32 @@ export function storedActionSentence(
 /** Two journal entries, and one of them never stands beside another. */
 function entryWarnings(
   design: Design,
+  own: string,
   transition: Json,
   steps: readonly Json[],
 ): readonly string[] {
   const action = String(transition.label);
-  const entries = steps
-    .filter((step) => step.madeBy !== undefined && !step.setField)
-    .map((step) => String(step.operationId))
-    .filter((operationId) => stepWritesEntry(design, operationId));
+  const entries = steps.filter(
+    (step) =>
+      step.operationKind === 'action' &&
+      !step.setField &&
+      stepWritesEntry(design, String(step.operationId)),
+  );
+  const named = steps.map((step) => ({
+    stepId: String(step.stepId),
+    madeBy: step.madeBy as string | undefined,
+    acts: storedKind(design, own, step, steps),
+  }));
   return [
     ...(entries.length > 1 &&
-    entries.some((operationId) => !stepEntryPlanned(design, operationId))
+    entries.some(
+      (step) =>
+        !stepEntryPlanned(
+          design,
+          String(step.operationId),
+          billsItsArrival(named, { madeBy: step.madeBy as string | undefined }),
+        ),
+    )
       ? [twoEntriesWarning(action)]
       : []),
     ...(entries.length &&
@@ -378,7 +425,12 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     }),
                   ),
                   ...undatedIssues(design, String(transition.label), steps),
-                  ...entryWarnings(design, transition, steps),
+                  ...entryWarnings(
+                    design,
+                    String(refOf(machine.entity)),
+                    transition,
+                    steps,
+                  ),
                 ].join(' '),
               ] as const,
             ];

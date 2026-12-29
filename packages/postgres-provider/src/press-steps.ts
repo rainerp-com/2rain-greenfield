@@ -57,6 +57,7 @@ import { storedSteps } from './step-notes.js';
 import { slipStands } from './step-postings.js';
 import { documentStockCompanionId } from './inventory-posting-service.js';
 import { lockStepRecords, type Scope } from './step-locks.js';
+import { copyDay } from './copy-day.js';
 import { holdsStockIdentities } from './stock-serializer.js';
 
 type Under = <T>(run: () => Promise<T>) => Promise<T>;
@@ -105,12 +106,12 @@ export interface LossFacts {
   } | null;
 }
 
-const digestOf = (value: unknown) =>
+export const digestOf = (value: unknown) =>
   createHash('sha256')
     .update(canonicalize(value as never))
     .digest('hex');
 /** A refusal in the page's words; nothing of the list stays. */
-const stop = (sentence: string): never => {
+export const stop = (sentence: string): never => {
   throw new StepNothingToPost(sentence);
 };
 /** Where the page puts a record's name, for who may read it. */
@@ -125,7 +126,7 @@ const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
   return found;
 };
 /** The label of a field, or of a stage by its own ID. */
-const labelOf = (
+export const labelOf = (
   view: Pick<RequestRuntimeView, 'projections'>,
   kind: 'fields' | 'states',
   id: string,
@@ -153,7 +154,7 @@ export const stageLabel = (
   view: Pick<RequestRuntimeView, 'projections'>,
   id: string,
 ): string => labelOf(view, 'states', id);
-const civil = (instant: string, zone: string) =>
+export const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
     year: 'numeric',
@@ -168,7 +169,7 @@ const hour = (instant: string, zone: string) =>
     hourCycle: 'h23',
   }).format(new Date(instant));
 
-const catalogOf = (view: RequestRuntimeView) =>
+export const catalogOf = (view: RequestRuntimeView) =>
   parsePinnedOperationCatalog(view.projections.operation.payload);
 const bookingOf = (operation: RegisteredOperationDefinition | undefined) =>
   operation && 'booking' in operation
@@ -604,7 +605,7 @@ async function bookedNow(
   );
 }
 
-const revisionOf = async (
+export const revisionOf = async (
   { client, storage, scope, under }: PressStepRead,
   of: { readonly entityId: string; readonly recordId: string },
   /** Read first and locked with the rest, in the one order of locks. */
@@ -622,7 +623,7 @@ const revisionOf = async (
   return rows[0] ? Number(rows[0].revision) : null;
 };
 /** Some cells of one record, by field or link ID, as text. */
-async function cellsOf(
+export async function cellsOf(
   { client, storage, scope, under }: PressStepRead,
   of: { readonly entityId: string; readonly recordId: string },
   ids: readonly string[],
@@ -693,12 +694,12 @@ async function moveBooked(
 }
 
 /** The stock movements, as the blocks that move stock read them. */
-function movementsOf(storage: StorageTargetPayloadV1) {
+export function movementsOf(storage: StorageTargetPayloadV1) {
   const found = storage.entities.filter(({ factStorage }) => factStorage);
   const movement = found[0];
   if (found.length !== 1 || !movement?.factStorage)
     throw new Error('Stock has no movements to read');
-  const { fieldColumns } = movement.factStorage;
+  const { fieldColumns, businessPeriod } = movement.factStorage;
   const number = movement.columns.find(({ canonicalFieldId }) =>
     canonicalFieldId?.endsWith(':field.inventory_movement_tracking_number'),
   );
@@ -711,6 +712,7 @@ function movementsOf(storage: StorageTargetPayloadV1) {
       if (!name) throw new Error('A stock movement lacks a column');
       return `m.${identifier(name)}`;
     },
+    effectiveAt: `m.${identifier(businessPeriod.effectiveAtColumn)}`,
   };
 }
 
@@ -1103,9 +1105,13 @@ export function pressStep(
     /** What the action asked, as the person typed it. */
     readonly given: Readonly<Record<string, ImmutableJsonValue>>;
     readonly moment?: string;
+    /** BILL-FIRST-1: the record the action is on. */
+    readonly pressed: { readonly entityId: string; readonly recordId: string };
   },
 ): Promise<PressStepAnswer> {
   switch (step.acts) {
+    case 'copyDay':
+      return copyDay(read, step, at);
     case 'endLost':
       return endLost(read, step, at.recordId, at.given, at.moment);
     case 'collect':

@@ -7,6 +7,7 @@
  * asserts what the program does now, and turns red with the cure.
  * The record is `docs/execution/packets/TASKS-MAKING.md`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

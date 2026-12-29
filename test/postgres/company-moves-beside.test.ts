@@ -4,6 +4,7 @@
  * that come after it, and who sees amounts. 12 filters at 4.90 are 58.80; the
  * five that went are 24.50. The amounts are this file's own arithmetic.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

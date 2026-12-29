@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GatheredLines } from './gathered-cost.js';
 
 /**
  * The document-posting block's wire schema (DOCUMENT-POSTING slice 1), apart
@@ -234,6 +235,8 @@ export const DocumentPostingBinding = z.union([
       usedFor: id,
       /** "Add cost to stock" of a bill type: a finish asks for its right too. */
       addCost: id,
+      /** MADE-COST-1: other costs that go into what it makes. */
+      lines: GatheredLines.optional(),
     }),
   }),
 ]);
