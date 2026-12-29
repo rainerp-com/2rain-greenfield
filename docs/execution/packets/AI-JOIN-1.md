@@ -1,6 +1,6 @@
 # AI-JOIN-1: the five AI packets, and the forms of buttons, as one branch
 
-Status: BUILDING (the last runs are under way)
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286). Merged, each in a commit of its own and in this order: BUTTON-FORMS-1 274ca0cd1a, AI-BASE-1 62ef5e1a36, PAGES-1 c563d73d57, CHAT-BLOCK-1 aa75ca19f8, ASK-PERSON-1 b4af75048e, BULK-1 cc67407b22.
 
@@ -32,6 +32,9 @@ Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286
 - **The number of a job stood where a sum looks for a record**, so two could have counted as one. A job is about no one record.
 - **"Name of this chat"**, a hidden box on every page, answered to a search for "Name" in a form (seen in `scan-starts-clicks`). It is called "What this chat is called".
 - **The words of the review of a limit** say of jobs what holds now; the test of AI-BASE-1 asked for the older ones.
+- **A job for "all that match"** on a list that a pressed bar narrowed takes the same narrowing, and works beside a page of the company: looked for, and right. In the test of all five.
+- **BULK-1's own small fault:** two files of the pages named the database package, which their contract forbids. They take the types from the file of the job's pages.
+- **Lists of batch 287 that ask for every new thing:** the new steps, the section of own pages, the records of a job and the questions of an AI have their answer there now (`design-writes`, `role-shared-tables`, `source-rights-everywhere`).
 - Looked at and right: `givenAt` beside `cleared`; `agent_limit_add` with eleven answers in all callers; ASK-PERSON-1 changes two functions of AI-BASE-1 by replacing one line in each, and refuses to run where that line is not there exactly once.
 
 ## The numbers
@@ -43,6 +46,10 @@ Both pictures of the database were made anew: that of the kernel is what the mer
 - **BULK-1:** its Limits name two counts of one shelf, and by which day a count in the books is posted.
 - **The other last reads** leave nothing at the join that is not done above.
 - **SCAN-TURN**, a commit of its own (0ed3237330): an address that a scan goes to gets the mark of a turn, by the two functions of BUTTON-FORMS-1, for every button on a scan. Back after the yes, a page loaded again and a second tab say "done already" and offer to open it anew; the same code scanned again is another turn. `scan-turn-clicks`, with and without scripts; without the cure Back offers a second yes.
+
+## For what lands before us (asked on 29 December, c2a19f70a4: finish on 1144b05546)
+- **Built-in orders, invoices, receipts and shipments** are named or pressed by these files of the five; nothing was changed for it. Program: only one sentence, "such as placing a purchase order", on the form of a limit (`packages/postgres-provider/src/ai-limits-action.ts`), and a comment in `packages/operations-agent/src/limit-words.ts`. Tests: `agent-run-worker` (an order with two lines, all through), `agent-limits-amount` (the order of 20,000), `ai-limits-button` ("Place order" on purchase orders), `bulk-agent` (orders released, invoices issued, a shipment), `person-ask` (reads the lists of partners and orders), `side-page-clicks` (words alone), and the browser specs `assistant-chats` (a limit on orders), `assistant-panel` and `look` (an order). Beside them `bulk-stock-days` and `document-stock-valued` post the shipped stock documents, which stay.
+- **The migrations** 0405 to 0408 then run on after the last one of main, by the same script; mind the order of the four (it goes by name, see The numbers), and that 0407 looks for one line in each of four functions.
 
 ## FOR THE OWNER: everything new, in one place (it takes the place of the tables of the five)
 Nothing lands before your yes. "The pages" is the program that answers a person's browser; "the worker" is the program that goes on in the background. Both have a login since long.
@@ -168,3 +175,44 @@ The list of questions of workflows (`workflow_proposals`) is there already; it n
 - **Open there from the first day**, as they are only another form of what is there: the new form of buttons, links that fill it in, and the one turn of a link or a scan.
 
 This list was held against the picture of the database: between 1144b05546 and this head there are 11 new tables, 36 new functions that a login can call, 19 that none can, 2 changed ones, 29 guards on tables, no new login, and no right on a table for either login. Each stands above; nothing else is new there.
+
+## What ran, on the joined program (Node 22.22.2, PostgreSQL 16, the machine's Chromium)
+| What | Result |
+|---|---|
+| All five at once: `ai-five-together` (new), six parts by clicks, on a type called Barrels and a scripted model | 6 of 6 |
+| One scan, one turn: `scan-turn-clicks` (new) | 1 of 1; red without the cure |
+| PostgreSQL: every file the five add or change, their neighbours, and all 42 that BUTTON-FORMS-1 could not run | 117 files, 0 red at the end |
+| Unit, agent, compiler, integration and page files that touch what was joined | 166 files, 2,414 tests, 0 red at the end |
+| `part-pairs`, for the first time to its end | 11 files, 1,926 tests, 0 red |
+| `compile-perf`, alone on the machine | 9 of 9 |
+| The whole `test/architecture` | 56 files; red are five tests that this machine cannot run, below |
+| Browser specs `assistant-chats`, `assistant-panel`, `look`, `planner-map`, `meta-sales` | 10 of 10 |
+| Controls that quote a joined line or a renamed file, by the official runner: `ask-answer-in-time-counts`, `ask-hidden-amount`, `ask-note-never-a-yes`, `link-hidden-choice`, `bulk-limit-after-the-start`, `ba2-right-of-the-answer`, `be-assistant-setting-skips-the-warning`, `ai-settings-decide-asking`, `learn-tour-banner-on-refused-screen`, `pages1-second-press-unasked` | 10 red as declared, restored |
+| Drafting of `combined-business-publish-set-2`, side by side with batch 287 | 61.6 s, there 61.0 s |
+| Types (both projects), eslint and prettier on all that differs from batch 287, `regen-shared --check`, `check-expected-red`, `check:schema`, `check:boundaries` | clean |
+
+**What a customer without rules is offered** (`company-rule`) was pinned again. Compared kind by kind with batch 287, only these moved: the two kinds of change for pages, three buttons for an owner on the page of the company, the list "Asked of you", and the parts offered on record pages.
+
+**Every red seen, and its cause**
+- `scan-starts-clicks`: the hidden box "Name of this chat"; cured. My own part in it scanned again on the page "done", which finds nothing there on batch 287 either (Limits); the part has a file of its own now.
+- `person-ask`: my new parts looked for a column of another name, for a list that a person without a sign-in cannot have, and for an amount where none had been read. The tests were wrong.
+- `design-writes`, `role-shared-tables`, `source-rights-everywhere`: see above. The last one reads with a pool of its own, where the answers of a server were not set up; set up in the test's helper.
+- `surface-runtime-contract`: BULK-1's fault above. `surface-data-binding`: seven recorded pages, written again; they differ in the address of the style sheet and one line of the page's script.
+- `clock-corrections`, `document-sends-carried` (two of the 42): they read the box of a button in its old spelling; they read the new one, with its explanation.
+- `own-pages-talk`: a click waited over 15 seconds while six other runs shared the machine; alone green, 3 of 3.
+- `ai-five-together`: while it was made my script and my locators, never the program. When all was over it was red once more: on a quiet machine 400 records were done before the Stop came. The test holds half of them back now until the Stop was pressed; green quiet and beside other runs.
+- Types were killed twice for lack of memory beside other runs, and four workers of my queue by a time limit; what they were at ran again.
+- **For a machine with a real Docker, or a user who is not root:** `dependency-boundaries` "matrix pre-lock guard sweeps a planted stale PostgreSQL container", "... does not touch a concurrent lane container", "matrix refuses to start when a recent planted container remains after lock acquisition"; `repository-hygiene` "matrix lock and legacy-process waits fail busy at their bounded deadline"; `test-lock-observability` "the matrix refuses to run when it cannot record its lease" (the file then ran out of its time here, so its later tests did not end).
+
+## Limits, and what is not proven
+- **On the page "done" of any button a scan does not know the company**, so a code of one company is "not on any record" there; people go back to the list first. The same on batch 287, not of the five; small: `submitStepButton` gives its page no company.
+- **A scan that answers a question of a button** starts today only "Count one on the lines", which writes nothing by itself; it has the turn as well, but a button that writes and is filled by a scan does not exist to be tested. A Task that a scan starts keeps its own state, as before.
+- **A job over many records by the AI** asks a limit above an amount more often than needed: what a posting rule books is known for one record, not for a job, so it asks. The same where a limit goes by an amount that the step does not name itself.
+- What another chat read and told this one is searched for amounts, but its kinds are not named to the AI. The same said in words is not stopped.
+- Not run: the full CI, the other PostgreSQL and unit files, the other controls (their lines did not change), other browsers, a phone, a screen reader, a real AI service, the real sign-in.
+- One version of the program at a time was tried.
+
+## Test it yourself (local demo, ten minutes)
+1. The page of your company, "More", "Hold the AI back": "Asks first", "Many changes at once", above 500 CAD.
+2. In the panel: "raise the price of all parts with BOLT in their name by five percent". Read the card. Write "ask Ben first" instead of yes.
+3. As the other person open "Asked of you", answer. Then say yes as the first, press Stop, and write "undo that".

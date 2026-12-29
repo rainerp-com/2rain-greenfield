@@ -571,26 +571,52 @@ test(
                 await press.waitFor();
                 await press.click();
               };
-              await yes();
-              for (let tries = 0; ; tries += 1) {
-                const now = (await jobs()).at(-1)!;
-                if (now.state === 'running' && now.done > 0) break;
-                assert.ok(tries < 2_000, JSON.stringify(await jobs()));
-                await new Promise((done) => setTimeout(done, 5));
-              }
+              // Half of its records are in other hands, so it is in the middle for
+              // as long as that is wanted, on a machine of any speed.
               await panel
-                .locator('[data-live-part=talk]')
-                .getByRole('button', { name: 'Stop', exact: true })
-                .click();
-              for (let tries = 0; ; tries += 1) {
-                if ((await jobs()).at(-1)!.state === 'stopped') break;
-                assert.ok(tries < 2_000, JSON.stringify(await jobs()));
-                await new Promise((done) => setTimeout(done, 5));
+                .getByRole('button', { name: 'Yes, do it' })
+                .last()
+                .waitFor();
+              const hands = await w.pool.connect();
+              try {
+                await hands.query('BEGIN');
+                const { rowCount: kept } = await hands.query(
+                  `SELECT FROM platform.bulk_job_records WHERE ordinal>=$1 AND job_id=
+                     (SELECT job_id FROM platform.bulk_jobs ORDER BY made_at DESC LIMIT 1) FOR UPDATE`,
+                  [
+                    (
+                      await hands.query<{ at: number }>(
+                        `SELECT min(ordinal)::int+$1::int AS at FROM platform.bulk_job_records WHERE job_id=
+                           (SELECT job_id FROM platform.bulk_jobs ORDER BY made_at DESC LIMIT 1)`,
+                        [MANY / 2],
+                      )
+                    ).rows[0]!.at,
+                  ],
+                );
+                assert.equal(kept, MANY / 2);
+                await yes();
+                const stands = async (state: string, done: number) => {
+                  for (let tries = 0; ; tries += 1) {
+                    const now = (await jobs()).at(-1)!;
+                    if (now.state === state && now.done === done) break;
+                    assert.ok(tries < 2_000, JSON.stringify(await jobs()));
+                    await new Promise((wait) => setTimeout(wait, 10));
+                  }
+                };
+                await stands('running', MANY / 2);
+                await panel
+                  .locator('[data-live-part=talk]')
+                  .getByRole('button', { name: 'Stop', exact: true })
+                  .click();
+                await stands('stopped', MANY / 2);
+              } finally {
+                await hands.query('ROLLBACK');
+                hands.release();
               }
-              const stopped = await prices();
-              const raised = stopped[110] ?? 0;
-              assert.ok(raised > 0 && raised < MANY, JSON.stringify(stopped));
-              assert.equal(stopped[100], MANY - raised);
+              assert.deepEqual(await prices(), {
+                100: MANY / 2,
+                110: MANY / 2,
+              });
 
               const before = await cards.count();
               await say(panel, 'undo that');
@@ -599,11 +625,15 @@ test(
               await yes();
               await has(panel, /Undone:/u);
               assert.deepEqual(await prices(), { 100: MANY });
-              // What was under way at the Stop was ended first, and is put back
-              // too.
-              const [was, back] = (await jobs()).slice(-2);
-              assert.equal(back!.done, was!.done);
-              assert.ok(was!.done >= raised && was!.done < MANY);
+              assert.deepEqual(
+                (await jobs())
+                  .slice(-2)
+                  .map(({ state, done }) => [state, done]),
+                [
+                  ['stopped', MANY / 2],
+                  ['done', MANY / 2],
+                ],
+              );
 
               // The same talk on a page of the company, with the same cards.
               await go(ana, cellarPage(COMPANY));
