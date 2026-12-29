@@ -76,12 +76,17 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-first-arrival.test.ts",
-          "name": "a new shop: nobody is told a cost",
+          "name": "a new shop: the owner reads what was typed",
           "expected": "counts: true"
         },
         {
           "file": "test/postgres/cost-home-first-arrival.test.ts",
-          "name": "taken out again, its cost is told to nobody",
+          "name": "rolled back before anything came in: who could not see, cannot",
+          "expected": "every right of today is taken for the right of yesterday"
+        },
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "taken out again: only the owner who could read it, and no value",
           "expected": "counts: true"
         }
       ]
@@ -99,8 +104,8 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "a type taken out later: its cost counts, and is told to nobody",
-          "expected": "the cost of a type nobody can be asked for is told"
+          "name": "a type taken out later: its cost counts, and is told to who could read it",
+          "expected": "a part is told as all"
         },
         {
           "file": "test/postgres/cost-home-rights.test.ts",
@@ -122,7 +127,7 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "a type taken out later: its cost counts, and is told to nobody",
+          "name": "a type taken out later: its cost counts, and is told to who could read it",
           "expected": "freight or a count tells a cost a missing type is part of"
         },
         {
