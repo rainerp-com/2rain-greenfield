@@ -2278,7 +2278,12 @@ function sourceReportLines(
                   : ''
               }`,
           )
-          .join(', ')}`,
+          .join(', ')}${(source.chooses ?? [])
+          .map(
+            ({ choiceId, label, words, options }) =>
+              `; every report must say in chosen ${choiceId} "${label}": ${options.map((o) => `${o.optionId} "${o.label}"`).join(' or ')} (${words})`,
+          )
+          .join('')}`,
       ];
     }),
   ];

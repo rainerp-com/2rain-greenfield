@@ -140,7 +140,7 @@
       "name": "start-tells-the-cost-in-a-total",
       "claim": "Nor is a total of such prices.",
       "file": "packages/runtime/src/agreed-prices.ts",
-      "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
+      "original": "    ...(started.length || copies.length ? totalsOnRead(view) : []),\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/starting-values.test.ts"]

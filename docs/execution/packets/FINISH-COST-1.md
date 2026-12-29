@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; one independent read, the full run and the owner's yes are still owed)
 CI tier: pull request
-Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215. Critical: who sees costs. One migration, **0404** (provisional). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
+Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215. Critical: who sees costs. One migration, **0405** (provisional). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
 
 ## For the owner's yes, in one sentence
 **While no record type of the company brings goods in at a cost, the owner (who sits in the owner's seat of that company, or holds every right to read there) may type and read the amounts of a stock count and of opening stock; today nobody may, and nobody else may after it.**
@@ -29,11 +29,11 @@ No page, block, button or record type. The rule about who sees a cost, one engin
 - `cost-home-rights`, `-first-arrival`, `-books-rollback`: their claims "told to nobody" are "told to who could read it, and to nobody else" now.
 
 ## Controls
-`test/evidence/FINISH-COST-1.expected-red.json`: owner-only, seat-of-this-company, day-before, gone-action, gone-average, finish-told. Three of COST-HOME-1 name their cases as they are now. Thirteen older ones follow the text of the restated functions to 0404. All 22 ran red and restored on PostgreSQL.
+`test/evidence/FINISH-COST-1.expected-red.json`: owner-only, seat-of-this-company, day-before, gone-action, gone-average, finish-told. Three of COST-HOME-1 name their cases as they are now. Thirteen older ones follow the text of the restated functions to 0405. All 22 ran red and restored on PostgreSQL.
 
 ## Gates
 Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16 through `fake-docker`.
-- Types (both halves), ESLint and Prettier on touched files, boundaries, new document names, shipped release, `check:schema` (404 migrations), `regen-shared --check`, expected-red manifests: clean. The shipped release did not move.
+- Types (both halves), ESLint and Prettier on touched files, boundaries, new document names, shipped release, `check:schema` (405 migrations), `regen-shared --check`, expected-red manifests: clean. The shipped release did not move.
 - **PostgreSQL, 42 files green**: the five of this packet; finishing (`stock-finish`, `-people`, `-refused`, `-rollback`, `made-unit-rights`, `-gone`, `numbers-many-finish`); counts and opening (`count-books`, `-costs`, `-units`, `-together`, `opening-stock`, `transfer-in-books`, `batch-271-waiting`); costs (`stock-cost-back`, `-additions`, `-for-record`, `cost-plan`, `cost-reason-own`, `cost-home-freight`, `item-cost-hidden`, `direct-delivery-freight`, `unit-stock-costs`); the guard of a movement (`stock-accounting-rails`, `document-stock-issue`, `-valued`, `stock-books-receive`, `booked-stock`, `merge-stock`, `supplier-credit`); rights and companies (`role-choices-stock`, `source-rights-everywhere`, `company-moves-step`, `-beside`, `staff-owner-seat-journey`); `migrations`, `composed-application-verification`.
 - Unit, compiler and integration: the 129 files that name a changed subject, green; seven first needed two old commits that the shallow clone lacked. `finish-cost-live-bodies` holds that the restated functions lose only the lines it names.
 - Architecture, all but the `matrix` and `lock` files: green, but for these, which the orchestrator runs: in `ci-checkout`, `a job whose tests name an older commit fetches it before they run` and `no test names an older commit in short form` (shallow clone); in `dependency-boundaries`, the four `ephemeral PostgreSQL is removed after ...` (real Docker; the rest of that file did not finish here); in `repository-hygiene`, `matrix lock and legacy-process waits fail busy at their bounded deadline` (real Docker).
