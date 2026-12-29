@@ -294,6 +294,32 @@ visitorTest(
 );
 
 visitorTest(
+  'a door that is not open gives nothing, also while its plan still stands',
+  async (w) => {
+    const door = await w.open();
+    const id = await w.machine();
+    assert.ok(await w.record(door, id));
+    // As if whatever empties the plan had not run.
+    const guard = (does: string) =>
+      w.admin.query(
+        `ALTER TABLE platform.outside_doors ${does} TRIGGER outside_door_only_ends`,
+      );
+    await guard('DISABLE');
+    try {
+      await w.admin.query(
+        "UPDATE platform.outside_doors SET state='suspended', stopped_at=now(), stop_reason='seat' WHERE door_id=$1",
+        [door],
+      );
+    } finally {
+      await guard('ENABLE');
+    }
+    assert.notEqual((await w.door(door)).shown, null);
+    assert.equal(await w.record(door, id), null);
+    assert.equal(await w.records(door), null);
+  },
+);
+
+visitorTest(
   'at most 24 records at once, and the next from where it ended',
   async (w) => {
     const door = await w.open();
