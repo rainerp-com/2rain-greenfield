@@ -67,6 +67,7 @@ import {
   withoutReadSnapshot,
   withTrustedRequestRead,
 } from './request-context.js';
+import { runBeside } from './source-beside-run.js';
 import {
   sortLevelStatement,
   sortSourceStatement,
@@ -87,7 +88,7 @@ export interface SourceRun {
 }
 
 /** What this person may see of a source: the parts, and the columns kept. */
-async function seen({ ask }: SourceRun, source: ProvidedSource) {
+export async function seen({ ask }: SourceRun, source: ProvidedSource) {
   const partIds: string[] = [];
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   const names = new Set<string>();
@@ -109,14 +110,18 @@ async function seen({ ask }: SourceRun, source: ProvidedSource) {
     partly: partIds.length < source.parts.length,
   };
 }
-type Seen = Awaited<ReturnType<typeof seen>>;
+export type Seen = Awaited<ReturnType<typeof seen>>;
 
 /** Whether there is anything of the source for this person here. */
 export async function sourceReadable(
   run: SourceRun,
-  { source, stood }: SourceReport,
+  { source, stood, theirs }: SourceReport,
 ): Promise<boolean> {
-  for (const one of [source, ...(stood ? [stood] : [])])
+  for (const one of [
+    source,
+    ...(stood ? [stood] : []),
+    ...(theirs ? [theirs] : []),
+  ])
     if (!(await seen(run, one)).partIds.length) return false;
   return true;
 }
@@ -124,7 +129,7 @@ export async function sourceReadable(
 const figureIds = (choices: SourceReportChoices) =>
   new Set(choices.figures.map((f) => f.columnId));
 /** Columns a kept answer would tell by which rows stand, or where. */
-const sortedBy = ({ keep, rows, day }: SourceReportChoices) => [
+export const sortedBy = ({ keep, rows, day }: SourceReportChoices) => [
   ...conditionColumns(keep),
   ...(day === undefined ? [] : [day]),
   ...(rows.kind === 'lines'
@@ -135,11 +140,11 @@ const sortedBy = ({ keep, rows, day }: SourceReportChoices) => [
 ];
 
 /** Nothing is told: why, in the block's word or in the engine's own. */
-type None =
+export type None =
   | { readonly kind: 'narrow' | 'hidden' }
   | { readonly kind: 'refused'; readonly why: string };
-const NARROW: None = { kind: 'narrow' };
-const none = (
+export const NARROW: None = { kind: 'narrow' };
+export const none = (
   relation: Exclude<EngineRelation, { kind: 'statement' | 'rows' }>,
 ): None =>
   relation.kind === 'tooMany'
@@ -148,8 +153,8 @@ const none = (
       ? { kind: 'hidden' }
       : { kind: 'refused', why: relation.why };
 
-type Time = Pick<EngineReadAt, 'day' | 'period'>;
-const timeOf = (
+export type Time = Pick<EngineReadAt, 'day' | 'period'>;
+export const timeOf = (
   { speaksOf }: ProvidedSource,
   time: SourcePeriod | undefined,
 ): Time => ({
@@ -160,6 +165,61 @@ const timeOf = (
   ...(time && speaksOf === 'day' && { day: time.through }),
 });
 
+/** The storage of the release, the company's own day, and where its fiscal year
+ * begins; no day where the company is closed. */
+export async function openCompany(
+  run: Pick<SourceRun, 'pool' | 'view' | 'company' | 'storage'>,
+  from: string | undefined,
+) {
+  const { pool, view, company } = run;
+  return withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => {
+      const target = await run.storage(client);
+      // A company that was closed has no reports, as it has no lists.
+      const open = await withModuleRuntimeRole(client, () =>
+        activeReportCompany(
+          client,
+          target.entities,
+          view.tenantId,
+          view.environmentId,
+          company,
+        ),
+      );
+      return {
+        storage: target,
+        now: open ? (await companyDays(client, [company]))[0] : undefined,
+        // Only a first day somebody gave can lie after the last one.
+        yearFrom:
+          open && from !== undefined
+            ? await companyBookYear(client, company)
+            : 1,
+      };
+    },
+  );
+}
+/** The days a report shows first, and what is said where the first was moved. */
+export function firstPeriod(
+  { opens }: SourceReportChoices,
+  asked: { readonly from?: string; readonly through?: string },
+  today: string,
+  yearFrom: number,
+): { readonly period: SourcePeriod; readonly moved: readonly string[] } {
+  const through = asked.through ?? today;
+  const given =
+    asked.from ??
+    (opens === 'today'
+      ? through
+      : `${opens === 'thisYear' ? `${through.slice(0, 4)}-01` : through.slice(0, 7)}-01`);
+  const from = given > through ? bookYearStart(through, yearFrom) : given;
+  const period = { from, through };
+  return {
+    period,
+    moved: from === given ? [] : [firstDayMoved('From', given, period)],
+  };
+}
+
 export async function runSourceReport(
   run: SourceRun,
   report: SourceReport,
@@ -168,6 +228,7 @@ export async function runSourceReport(
   Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' }
 > {
   const { source, stood } = report;
+  if (report.choices.beside) return runBeside(run, report, parameters);
   const asked = sourceReportAsk(report, parameters);
   if (!asked) return { kind: 'days' };
   // The reader may look within other days than the company wrote down.
@@ -197,52 +258,21 @@ export async function runSourceReport(
       [String(Math.max(1, Math.floor(remaining())))],
     );
   };
-  const { storage, now, yearFrom } = await withTrustedRequestRead(
-    pool,
-    context,
-    async (client) => {
-      const target = await run.storage(client);
-      // A company that was closed has no reports, as it has no lists.
-      const open = await withModuleRuntimeRole(client, () =>
-        activeReportCompany(
-          client,
-          target.entities,
-          view.tenantId,
-          view.environmentId,
-          company,
-        ),
-      );
-      return {
-        storage: target,
-        now: open ? (await companyDays(client, [company]))[0] : undefined,
-        // Only a first day somebody gave can lie after the last one.
-        yearFrom:
-          open && asked.from !== undefined
-            ? await companyBookYear(client, company)
-            : 1,
-      };
-    },
-  );
+  const { storage, now, yearFrom } = await openCompany(run, asked.from);
   if (!now) return { kind: 'hidden' };
   const times: SourcePeriod[] = [];
   const moved: string[] = [];
   if (hasPeriod(source, choices)) {
-    const through = asked.through ?? now.day;
-    const given =
-      asked.from ??
-      (choices.opens === 'today'
-        ? through
-        : `${choices.opens === 'thisYear' ? `${through.slice(0, 4)}-01` : through.slice(0, 7)}-01`);
-    const from = given > through ? bookYearStart(through, yearFrom) : given;
-    const first = { from, through };
-    if (from !== given) moved.push(firstDayMoved('From', given, first));
-    times.push(first);
+    const first = firstPeriod(choices, asked, now.day, yearFrom);
+    const { from, through } = first.period;
+    moved.push(...first.moved);
+    times.push(first.period);
     if (choices.compare)
       times.push(
         // What stands at a day is set beside the day before the period.
         source.speaksOf === 'day' && choices.compare === 'before'
           ? { from, through: addSourceDays(from, -1) }
-          : comparedPeriod(first, choices.compare),
+          : comparedPeriod(first.period, choices.compare),
       );
   }
   // Nothing stands before the year 1: no day to compare with or to start from.

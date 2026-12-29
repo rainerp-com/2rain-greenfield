@@ -6,6 +6,7 @@
 import { canonicalize } from './canonicalize.js';
 import {
   engineSourceIndex,
+  type EngineSourceDeclaration,
   type EngineSourceIndex,
   type ProvidedSource,
 } from './engine-sources.js';
@@ -126,7 +127,9 @@ export function usedSourceColumns(
   return used;
 }
 /** The column that names the record a row opens, and what it is called. */
-export const opensBy = (source: ProvidedSource): ReadonlySet<string> => {
+export const opensBy = (
+  source: EngineSourceDeclaration,
+): ReadonlySet<string> => {
   const id = source.standsFor?.columnId;
   const value = source.columns.find((c) => c.columnId === id)?.value;
   return new Set([

@@ -717,6 +717,12 @@ function scanForBypass(
     // page of SurfaceRuntime (and its address, by grouped-report.ts); no
     // surface authority of its own.
     'apps/web/src/source-report.ts',
+    // REPORT-TWO-1: the same page where the report has two sides, how a figure
+    // is written, and the part of the form for the second side; the same.
+    'apps/web/src/source-beside.ts',
+    'apps/web/src/figure-text.ts',
+    'apps/web/src/customize-source-beside.ts',
+    'apps/web/src/customize-source-inputs.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

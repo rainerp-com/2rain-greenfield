@@ -25,11 +25,7 @@ import {
 } from '../../canonical-model/src/source-report-read.js';
 import { isFigureColumn } from '../../canonical-model/src/source-report-columns.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
-import {
-  NOT_SHOWN_TO_YOU,
-  parts,
-  type SqlInput,
-} from './source-report-sql.js';
+import { NOT_SHOWN_TO_YOU, parts, type SqlInput } from './source-report-sql.js';
 
 /** One side: the choices of a report on it alone, and what was read for it. */
 export interface BesideSql {
@@ -148,7 +144,10 @@ function figureSql(
     sourceColumn(side.source, columnId).value.kind === 'money' || !turns;
   if (!money && turns.length) {
     const unit = `lower(btrim(${per}) COLLATE "default")`;
-    const pick = (into: (one: (typeof turns)[number]) => string, no: string) =>
+    const pick = (
+      into: (one: NonNullable<typeof turns>[number]) => string,
+      no: string,
+    ) =>
       `CASE ${unit} ${turns
         .map(
           (one) =>
@@ -259,16 +258,14 @@ export async function besideStatement(
     return null;
   return {
     count: { all: every, onlyOurs, onlyTheirs },
-    sums: found.map(
-      ({ what, ks, ls, pair, per, ...one }): BesideSum => ({
-        keys: what === 'row' ? ks : null,
-        labels: ls,
-        pair,
-        per,
-        ours: { value: one.a, rows: one.an, unknown: one.au },
-        theirs: { value: one.b, rows: one.bn, unknown: one.bu },
-      }),
-    ),
+    sums: found.map(({ what, ks, ls, pair, per, ...one }): BesideSum => ({
+      keys: what === 'row' ? ks : null,
+      labels: ls,
+      pair,
+      per,
+      ours: { value: one.a, rows: one.an, unknown: one.au },
+      theirs: { value: one.b, rows: one.bn, unknown: one.bu },
+    })),
   };
 }
 

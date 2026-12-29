@@ -8069,14 +8069,31 @@ function sourceReportPage(
       one.id === asked.get('start') &&
       one.choices.sourceId === reads,
   );
-  const editor = sourceReportEditor(host, source, {
-    label: previous?.label ?? start?.label ?? '',
-    choices: engine ?? start?.choices,
-    ...(previous && {
-      reportId: previous.revision.reportId,
-      revisionId: previous.revision.revisionId,
-    }),
-  });
+  // REPORT-TWO-1: what stands beside it, as saved or as just chosen; an empty
+  // choice takes a saved second side off.
+  const chosen = asked.get('beside') ?? engine?.beside?.sourceId;
+  const beside = chosen ? sources.of(chosen) : undefined;
+  if (chosen && !beside && previous && !asked.has('beside'))
+    return {
+      form: `${pageHeading('Edit report')}${goneSourceReportForm(host, previous)}`,
+      links: '',
+    };
+  if (chosen && !beside)
+    throw new Error('What should stand beside it is not offered here.');
+  const editor = sourceReportEditor(
+    host,
+    source,
+    {
+      label: previous?.label ?? start?.label ?? '',
+      choices: engine ?? start?.choices,
+      ...(beside && { beside }),
+      ...(previous && {
+        reportId: previous.revision.reportId,
+        revisionId: previous.revision.revisionId,
+      }),
+    },
+    sources.names,
+  );
   return {
     form: `${pageHeading(previous ? 'Edit report' : 'Add report')}${editor}`,
     links: '',

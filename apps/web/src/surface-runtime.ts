@@ -683,6 +683,7 @@ import {
   listRecordTitle,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  reportChartHtml,
   reportRecordsHtml,
   mergedNoticeHtml,
   myResultBody,
@@ -3292,7 +3293,8 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       paperOf(view, registered)?.stateFieldId,
     );
-    if (url.searchParams.has('open')) {
+    // REPORT-TWO-1: a report over sources opens a figure in its own reader.
+    if (!overSource && url.searchParams.has('open')) {
       const asked = openedFigure(url);
       const opened = asked
         ? await gateways.queryGateway.invokeReportRecords(view, {
@@ -3379,6 +3381,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 { entityId: typeId, recordId },
                 reportCompany,
               ),
+            reportChartHtml,
           ),
         },
         feedback,

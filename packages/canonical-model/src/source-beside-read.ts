@@ -317,3 +317,29 @@ export function composeBeside({
     }),
   };
 }
+
+export interface BesideColumn {
+  readonly label: string;
+  readonly of: keyof BesidePair;
+  readonly pair: number;
+}
+/** The columns of figures, for the page and for the file: both sides of each
+ * pair, then what the company wants worked out. */
+export const besideColumns = ({
+  figures,
+  beside,
+}: SourceReportChoices): readonly BesideColumn[] =>
+  figures.flatMap(({ label }, pair): BesideColumn[] => {
+    const one = beside!.pairs[pair]!;
+    const worked = (['difference', 'ofOurs', 'ofTheirs'] as const).flatMap(
+      (of) => {
+        const name = one[of];
+        return name === undefined ? [] : [{ label: name, of, pair }];
+      },
+    );
+    return [
+      { label, of: 'ours', pair },
+      { label: one.label, of: 'theirs', pair },
+      ...worked,
+    ];
+  });

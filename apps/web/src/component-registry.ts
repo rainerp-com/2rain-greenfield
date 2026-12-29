@@ -11913,11 +11913,11 @@ export function linePutBackForm(
 
 /** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
  * One ink, and every bar has its name and figure as text. */
-function reportChartHtml(
+export function reportChartHtml(
   chart: ReportChart,
   table: string,
   /** The groups whose rows are on this page of the table. */
-  rows: ReadonlyMap<string, string>,
+  rows: ReadonlyMap<string, string> = new Map(),
 ): string {
   const figures = reportFigures(chart, rows);
   return figures
