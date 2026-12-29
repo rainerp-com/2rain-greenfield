@@ -45,6 +45,7 @@ import {
   type LineStockBinding,
   type SetsProblem,
   SET_PLACES,
+  soldAmounts,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
 import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
@@ -99,7 +100,13 @@ export interface LineStockEdit {
     | undefined;
   readonly itemLater?: true | undefined;
   readonly sets?:
-    { readonly thing: string; readonly quantity: string } | null | undefined;
+    | {
+        readonly thing: string;
+        readonly quantity: string;
+        readonly amount?: string | undefined;
+      }
+    | null
+    | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -187,6 +194,8 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
       `The quantity of the parts of ${record} is worked out or entered in another unit. It must be a plain number.`,
     twice: (record: string) =>
       `Another lines table of ${record} is made of the parts of these lines already, so goods would leave twice.`,
+    amount: () =>
+      'Choose an amount in a currency on the lines that are sold, or none.',
     counted: (record: string) =>
       `The lines of ${record} that would name a set count as needed in Buying already, and so do their parts: everything would be bought twice. Take that off first, or let these lines take their own goods from stock.`,
     holds: (record: string) =>
@@ -426,7 +435,11 @@ function chooseSets(
     delete host.sets;
     return null;
   }
-  if (now?.thing === sets.thing && now.quantity === sets.quantity)
+  if (
+    now?.thing === sets.thing &&
+    now.quantity === sets.quantity &&
+    now.amount === sets.amount
+  )
     return said.already(recordLabel);
   const relations = list(authored, 'relations');
   const from = targetOf(
@@ -440,7 +453,19 @@ function chooseSets(
       targetOf(r.sourceEntity) === from,
   );
   if (!from || !parent) return said.lines(recordLabel);
-  const chosen = { ...sets, lines: String(parent.relationId) };
+  const sold =
+    sets.amount === undefined
+      ? undefined
+      : soldAmounts(authored, from, String(parent.relationId)).find(
+          ({ amount }) => amount === sets.amount,
+        );
+  if (sets.amount !== undefined && !sold) return said.amount();
+  const chosen = {
+    thing: sets.thing,
+    quantity: sets.quantity,
+    ...sold,
+    lines: String(parent.relationId),
+  };
   const asked = host as unknown as LineStockBinding['host'];
   // Goods of their own leave from those lines; without that, both would count.
   const takesItself = list(authored, 'operations').some(
@@ -531,6 +556,8 @@ const DROPPABLE = new Set([
   'sets.quantity',
   'sets.of',
   'sets.each',
+  'sets.amount',
+  'sets.currency',
   'beforeApproval',
   ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
 ]);

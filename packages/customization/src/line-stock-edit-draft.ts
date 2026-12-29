@@ -12,6 +12,7 @@ import {
   lineStockCancellingMoves,
   lineStockEndingMoves,
   lineStockSetsProblem,
+  soldAmounts,
   lineStockWaits,
   returnsByLine,
   type LineStockBinding,
@@ -108,6 +109,10 @@ export interface LineStockEditTarget {
   };
 }
 
+/** SETS-1: one way as the form sends it. */
+const setsWay = ({ thing, quantity, amount }: Row): string =>
+  [thing, quantity, amount].filter((one) => one !== undefined).join(' ');
+
 /** SETS-1: every link of another lines table of the record, with a number of
  * the same lines, that could stand for the parts these lines take. */
 function waysToStand(source: unknown, host: Row): LineStockEditTarget['sets'] {
@@ -154,15 +159,24 @@ function waysToStand(source: unknown, host: Row): LineStockEditTarget['sets'] {
                   true,
                 ) === null,
             )
-            .map((f) => ({
-              value: `${String(link.relationId)} ${String(f.fieldId)}`,
-              label: `${label(from)}: what “${words(String(link.relationId))}” names, as many as “${String(f.label)}” says`,
-            })),
+            .flatMap((f) => {
+              const value = `${String(link.relationId)} ${String(f.fieldId)}`;
+              const says = `${label(from)}: what “${words(String(link.relationId))}” names, as many as “${String(f.label)}” says`;
+              return [
+                { value, label: says },
+                ...soldAmounts(source, from!, String(parent.relationId)).map(
+                  ({ amount }) => ({
+                    value: `${value} ${amount}`,
+                    label: `${says}, sold for “${String(rows(source, 'fields').find(({ fieldId }) => fieldId === amount)?.label ?? amount)}”`,
+                  }),
+                ),
+              ];
+            }),
         );
     });
   return {
     ways,
-    chosen: now ? `${String(now.thing)} ${String(now.quantity)}` : null,
+    chosen: now ? setsWay(now) : null,
   };
 }
 
@@ -472,7 +486,8 @@ export function draftLineStockEdit(
     linesFollow = choice.linesFollow;
   }
   const itemLater = choice.itemLater === true && target.itemLater === null;
-  let sets: { thing: string; quantity: string } | null | undefined;
+  let sets:
+    { thing: string; quantity: string; amount?: string } | null | undefined;
   if (
     choice.sets !== undefined &&
     choice.sets !==
@@ -488,8 +503,11 @@ export function draftLineStockEdit(
       !target.sets.ways.some(({ value }) => value === choice.sets)
     )
       throw new Error(HOLD_EDIT_SENTENCES.sets.lines(target.label));
-    const [thing = '', quantity = ''] = choice.sets?.split(' ') ?? [];
-    sets = choice.sets === null ? null : { thing, quantity };
+    const [thing = '', quantity = '', amount] = choice.sets?.split(' ') ?? [];
+    sets =
+      choice.sets === null
+        ? null
+        : { thing, quantity, ...(amount && { amount }) };
   }
   if (
     !moves.length &&
@@ -661,7 +679,7 @@ export function lineStockEditSentences(
     lines.push(
       ...setsSentences(target.label, target.linesLabel, {
         ...target.sets,
-        chosen: stock.sets && `${stock.sets.thing} ${stock.sets.quantity}`,
+        chosen: stock.sets && setsWay(stock.sets),
       }),
     );
   const holdsNow = target.moves.filter((m) => m.does === 'holds');

@@ -13,6 +13,7 @@ import {
   STOCK_LOTS_SOURCE,
   STOCK_MOVEMENTS_SOURCE,
   STOCK_PROVIDER,
+  STOCK_SET_COSTS_SOURCE,
   STOCK_SETS_SOURCE,
   STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
@@ -36,7 +37,12 @@ import {
   structureBindings,
 } from '../../canonical-model/src/structure.js';
 import { LineStockStorage } from './line-stock-guard.js';
-import { partsOfThing, readOpened, SetPartsRefusal } from './set-parts.js';
+import {
+  partsOfThing,
+  readOpened,
+  SetPartsRefusal,
+  setsRules,
+} from './set-parts.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
 import { toTake } from './to-take-source.js';
@@ -448,6 +454,117 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
   };
 }
 
+/** SETS-1: more records with sets than this are not read for one list. */
+const MOST_SOLD = 2_000;
+
+/**
+ * SETS-1: what the parts of each line that stands for a set cost. The books'
+ * own answer for each record (`line_cost_read`, as its page shows it), by the
+ * line that was sold; nothing is worked out a second way.
+ */
+async function setCosts(at: EngineReadAt): Promise<EngineRelation> {
+  const { client, storage, view } = at;
+  const company = at.companies[0]!.company;
+  const s = new LineStockStorage(storage);
+  const told: Record<string, string | null>[] = [];
+  let left = MOST_SOLD;
+  for (const { host, from } of setsRules(
+    storage,
+    view.projections.operation.payload,
+  )) {
+    if (host.costFor?.relation !== host.sets.of) continue;
+    const [record, line] = [s.entity(host.entity), s.entity(from)];
+    const name = recordNameSql(view, storage, host.entity, 'h')!;
+    const parent = s.relation(line, host.sets.lines);
+    const number = s.column(
+      line,
+      `${from.replace(':entity.', ':field.')}_line_number`,
+    );
+    const { amount, currency } = host.sets;
+    const sold = amount ? `l.${s.column(line, amount)}::numeric::text` : 'NULL';
+    const own = line.columns.some((c) => c.canonicalFieldId === currency);
+    const stands = !currency?.includes(':')
+      ? `'${currency ?? ''}'::text`
+      : own
+        ? `l.${s.column(line, currency)}::text`
+        : `r.${s.column(record, currency)}::text`;
+    const { rows } = await client.query<{
+      id: string;
+      name: string;
+      lines: Readonly<
+        Record<
+          string,
+          {
+            readonly n: string;
+            readonly for: string | null;
+            readonly in: string | null;
+          }
+        >
+      >;
+      told: {
+        readonly status: string;
+        readonly partsWaiting?: number;
+        readonly taken?: readonly {
+          readonly record: string | null;
+          readonly currency: string;
+          readonly amount: string;
+        }[];
+      } | null;
+    }>(
+      `SELECT h.${s.id(record)}::text AS id, ${name.sql} AS name, sold.lines,
+              north_star_internal.line_cost_read($2::uuid,$3::text,h.${s.id(record)},$1::uuid) AS told
+         FROM ${s.table(record)} h
+         JOIN (SELECT l.${parent} AS id, jsonb_object_agg(l.${s.id(line)}::text, jsonb_build_object('n', l.${number}::text, 'for', ${sold}, 'in', ${sold === 'NULL' ? 'NULL' : stands})) AS lines
+                 FROM ${s.table(line)} l JOIN ${s.table(record)} r ON r.tenant_id=l.tenant_id AND r.environment_id=l.environment_id AND r.${s.id(record)}=l.${parent}
+                WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+                  AND l.environment_id=north_star_internal.trusted_environment_id()
+                  AND l.${s.company(line)}=$1::uuid AND l.${s.relation(line, host.sets.thing)} IS NOT NULL
+                GROUP BY 1) sold ON sold.id=h.${s.id(record)}
+        WHERE h.tenant_id=north_star_internal.trusted_tenant_id()
+          AND h.environment_id=north_star_internal.trusted_environment_id()
+          AND h.${s.company(record)}=$1::uuid
+        ORDER BY 1 LIMIT ${String(left + 1)}`,
+      [company, view.release.releaseId, host.entity],
+    );
+    left -= rows.length;
+    if (left < 0) return { kind: 'tooMany' };
+    for (const one of rows) {
+      if (one.told?.status === 'withheld') return { kind: 'refused' };
+      for (const { record: of, currency, amount } of one.told?.taken ?? [])
+        if (of !== null && one.lines[of] !== undefined)
+          told.push({
+            row_id: `${of}/${currency}`,
+            line: `${from} ${of}`,
+            line_name: `${one.name}, line ${one.lines[of].n}`,
+            for_record: `${host.entity} ${one.id}`,
+            for_name: one.name,
+            currency,
+            parts_cost: amount,
+            sold_for: one.lines[of].for,
+            sold_in: one.lines[of].for && one.lines[of].in,
+            waits: one.told!.partsWaiting ? 'yes' : 'no',
+          });
+    }
+  }
+  return {
+    kind: 'statement',
+    text: `SELECT f.*,CASE WHEN f.sold_in=f.currency THEN f.sold_for-f.parts_cost END AS sold_margin FROM jsonb_to_recordset($1::jsonb) AS f(sold_for numeric,sold_in text,row_id text,line text,line_name text,for_record text,for_name text,currency text,parts_cost numeric,waits text)`,
+    values: [JSON.stringify(told)],
+    columns: {
+      line: C.line,
+      line_name: C.lineName,
+      for_record: C.forRecord,
+      for_name: C.forName,
+      currency: C.currency,
+      parts_cost: C.partsCost,
+      sold_for: C.soldFor,
+      sold_in: C.soldIn,
+      sold_margin: C.margin,
+      waits: C.waits,
+    },
+  };
+}
+
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
   prepare: (ask) =>
@@ -468,6 +585,8 @@ registerEngineSourceReader({
         return freeNow(at);
       case STOCK_SETS_SOURCE:
         return wholeSets(at);
+      case STOCK_SET_COSTS_SOURCE:
+        return setCosts(at);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

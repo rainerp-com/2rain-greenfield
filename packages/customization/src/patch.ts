@@ -435,7 +435,12 @@ const extendLifecycle = z
          * added with it. null takes the choice off.
          */
         sets: z
-          .strictObject({ thing: canonicalId, quantity: canonicalId })
+          .strictObject({
+            thing: canonicalId,
+            quantity: canonicalId,
+            // What the line is sold for, for a report of its margin.
+            amount: canonicalId.optional(),
+          })
           .nullable()
           .optional(),
       })

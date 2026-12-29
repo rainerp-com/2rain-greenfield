@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { prepareLineStockWorld } from './line-stock-world.js';
@@ -41,6 +42,51 @@ export const following = (by: 'quib' | 'thing') => ({
   ...editableChange,
   stock: { ...held, sets: setsChange(by).stock.sets },
 });
+
+type Runtime = Awaited<
+  ReturnType<typeof prepareLineStockWorld>
+>['app']['runtime'];
+/** The rows of a list over what an engine says, as the manager reads it. */
+export const rowsOfSource = async (runtime: Runtime, source: string) => {
+  const read = await runtime.entry.run(MANAGER_COOKIE, (view) => {
+    const { surfaces } = view.projections.surface.payload as unknown as {
+      surfaces: {
+        dataSourceQueryId: string;
+        list?: { source?: { sourceId: string } };
+      }[];
+    };
+    const { queries } = view.projections.query.payload as unknown as {
+      queries: {
+        queryId: string;
+        legalEntityScope?: { operand: { parameterId: string } };
+      }[];
+    };
+    const { dataSourceQueryId: queryId } = surfaces.find(
+      ({ list }) => list?.source?.sourceId === source,
+    )!;
+    const scope = queries.find((q) => q.queryId === queryId)?.legalEntityScope
+      ?.operand.parameterId;
+    return runtime.queryGateway.invoke(view, {
+      schemaVersion: 'northstar.semantic-query-request/v1',
+      queryId,
+      arguments: {
+        ...(scope && { [scope]: COMPANY }),
+        includeArchived: false,
+        list: {
+          cursor: null,
+          matchMode: 'substring',
+          pageSize: 100,
+          relationLabels: [],
+          schemaVersion: SHARED_LIST_QUERY_VERSION,
+          search: '',
+          sort: [],
+          source,
+        },
+      },
+    } as never);
+  });
+  return read.records.map(({ values }) => values);
+};
 
 export type SetsWorld = Awaited<ReturnType<typeof setsWorld>>;
 export async function setsWorld(

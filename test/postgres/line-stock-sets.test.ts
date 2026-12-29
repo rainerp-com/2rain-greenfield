@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
+import type { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -21,9 +21,14 @@ import {
   PIECES,
   QUIB,
   rel,
+  STOCK,
 } from '../helpers/sets-design.js';
-import { ISSUE, RETURN, setsWorld } from '../helpers/sets-world.js';
-import { STOCK } from '../helpers/sets-design.js';
+import { ISSUE, setsWorld } from '../helpers/sets-world.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
+import { comesIn, itemsOf } from '../helpers/tracked-documents.js';
 
 test(
   'SETS-1: one priced line, and its parts leave the stock',
@@ -144,6 +149,20 @@ test(
               [wheel, '1', one],
             ]);
           });
+
+          await t.test(
+            'a set in a set, by a list on the list: 15 for 5',
+            async () => {
+              const pair = await w.quib('Pair', [{ qty: '2', item: wheel }]);
+              const trike = await w.quib('Trike', [
+                { qty: '1', list: pair },
+                { qty: '1', item: wheel },
+              ]);
+              const other = await w.wimble('W-1e');
+              const one = await w.offer(other, 1, '5', { quib: trike });
+              assert.deepEqual(await w.pieces(other), [[wheel, '15', one]]);
+            },
+          );
 
           await t.test('3 made from 1 sheet: 30 sets take 10', async () => {
             const thirds = await w.quib('Thirds', [{ qty: '1', item: frame }], {
@@ -323,6 +342,56 @@ test(
               assert.equal((await w.pieces(old)).length, 2);
               w.succeeded(await w.act(ORDER, 'action_agree', old));
               w.succeeded(await w.takeSlip(old));
+            },
+          );
+
+          await t.test(
+            'a part followed by serial number is asked for it',
+            async () => {
+              const scope = {
+                tenantId: w.app.runtime.identity.tenantId,
+                environmentId: w.app.runtime.identity.environmentId,
+              };
+              await switchStockTracking(
+                pool,
+                scope,
+                await seatStaffAccount(pool, scope, 'staff-owner'),
+                w.company,
+              );
+              const bell = await itemsOf(w)('unit', 'BELL');
+              await comesIn(w.world, bell, w.van, [
+                ['B-1', '1'],
+                ['B-2', '1'],
+              ]);
+              const ringing = await w.quib('Ringing', [
+                { qty: '1', item: wheel },
+                { qty: '1', item: bell },
+              ]);
+              const order = await w.wimble('W-S');
+              const line = await w.offer(order, 1, '1', { quib: ringing });
+              assert.match(
+                await w.refused(w.takeSlip(order)),
+                /BELL[^"]*serial number/u,
+              );
+              const before = await w.onHand(wheel);
+              const { recordId } = w.succeeded(
+                await w.invoke(`custom_${STOCK}_draft_take`, {
+                  recordId: order,
+                  quantities: [
+                    { lineId: await w.partId(line, wheel), quantity: '1' },
+                    {
+                      lineId: await w.partId(line, bell),
+                      quantity: '1',
+                      trackingNumber: 'B-2',
+                    },
+                  ],
+                }),
+              );
+              w.succeeded(await w.post(await w.review(recordId, ISSUE), ISSUE));
+              assert.deepEqual(
+                [await w.onHand(wheel), await w.onHand(bell)],
+                [before - 1, 1],
+              );
             },
           );
 

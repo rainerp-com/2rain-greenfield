@@ -292,10 +292,20 @@ export const LineStockBinding = z.strictObject({
      * record (`lines`, its parent relation). A line there names a `thing`: a
      * parts list, or an item; as many as its `quantity` says are taken apart
      * into lines here, each naming that line (`of`) and how many one of the
-     * thing needs (`each`), as it was when the line was saved.
+     * thing needs (`each`), as it was when the line was saved. `amount` is what
+     * the line is sold for, for a report of what is left of it, in `currency`:
+     * its code, or the field of the line or of its record that says it.
      */
     sets: z
-      .strictObject({ lines: id, thing: id, quantity: id, of: id, each: id })
+      .strictObject({
+        lines: id,
+        thing: id,
+        quantity: id,
+        of: id,
+        each: id,
+        amount: id.optional(),
+        currency: z.union([id, z.string().regex(/^[A-Z]{3}$/u)]).optional(),
+      })
       .optional(),
   }),
   slip: z.strictObject({
@@ -1155,7 +1165,32 @@ export type SetsProblem =
   | 'place'
   | 'required'
   | 'measured'
+  | 'amount'
   | 'twice';
+/** SETS-1: the amounts lines of a type carry, each with the currency it stands
+ * in, where the line or its record says it. */
+export function soldAmounts(
+  revision: unknown,
+  lineEntity: string,
+  parent: string,
+): readonly { readonly amount: string; readonly currency: string }[] {
+  const source = rows(revision, 'entities').find(
+    (e) => e.entityId === lineEntity,
+  )?.reportSource;
+  return rows(source, 'amounts').flatMap(({ fieldId, currency }) => {
+    const said = record(currency) ? currency : {};
+    const via = Array.isArray(said.via) ? said.via : [];
+    const stands =
+      said.kind === 'fixed'
+        ? said.currencyCode
+        : via.length === 0 || (via.length === 1 && via[0] === parent)
+          ? said.fieldId
+          : undefined;
+    return typeof stands === 'string'
+      ? [{ amount: String(fieldId), currency: stands }]
+      : [];
+  });
+}
 export function lineStockSetsProblem(
   revision: unknown,
   host: Pick<
@@ -1279,6 +1314,14 @@ export function lineStockSetsProblem(
     )
   )
     return 'measured';
+  if (
+    (sets.amount !== undefined || sets.currency !== undefined) &&
+    !soldAmounts(revision, from, sets.lines).some(
+      ({ amount, currency }) =>
+        amount === sets.amount && currency === sets.currency,
+    )
+  )
+    return 'amount';
   // One table of parts for the lines that name a set.
   return rows(revision, 'operations').some(
     ({ lifecycle, lineStock }) =>
@@ -1596,7 +1639,7 @@ export function hasLineStockLimit(value: unknown): boolean {
  */
 export const LINE_STOCK_SECOND_HOLD = 'lineStock.secondHold';
 export const LINE_STOCK_SECOND_HOLD_ALTERNATIVE =
-  'hold stock for one lines table of a record type only, or for both by exactly the same moves; leave out the hold on its other lines tables';
+  'hold stock for one lines table of a record type only; leave out the hold on its other lines tables';
 
 /**
  * MOVE-KIND-1: a hold whose release moves leave out a move declared as
@@ -1720,7 +1763,20 @@ export function lineStockDeclarationProblem(
   const namespace = (entityId: string) => entityId.split(':')[0] ?? '';
   const seenLines = new Set<string>();
   /** The moves by which a record holds, for the first of its lines tables. */
-  const holdingRecords = new Map<string, string | null>();
+  const holdingRecords = new Map<
+    string,
+    { readonly moves: string; readonly lines: string } | null
+  >();
+  /** SETS-1: the lines of one table are, or were, the parts of the other's. */
+  const partsOf = (one: string, other: string) =>
+    relations.some(
+      (r) =>
+        active(r) &&
+        r.ownership === 'reference' &&
+        r.relationId === `${one.replace(':entity.', ':relation.')}_part_of` &&
+        target(r.sourceEntity) === one &&
+        target(r.targetEntity) === other,
+    );
   for (const operation of operations) {
     if (!Object.hasOwn(operation, 'lineStock')) continue;
     const operationId = String(operation.operationId);
@@ -2014,10 +2070,15 @@ export function lineStockDeclarationProblem(
         [...placeMoves].sort(),
         [...releaseMoves].sort(),
       ]);
-      const others = holdingRecords.get(b.host.entity);
-      if (others !== undefined && others !== moves)
+      const lines = b.host.lineEntity;
+      const other = holdingRecords.get(b.host.entity);
+      if (
+        other !== undefined &&
+        (other?.moves !== moves ||
+          !(partsOf(lines, other.lines) || partsOf(other.lines, lines)))
+      )
         return fail(LINE_STOCK_SECOND_HOLD);
-      holdingRecords.set(b.host.entity, moves);
+      holdingRecords.set(b.host.entity, { moves, lines });
       const moveOf = (operationId: string) => {
         const o = operations.find((x) => x.operationId === operationId);
         const e = o && record(o.effect) ? o.effect : {};

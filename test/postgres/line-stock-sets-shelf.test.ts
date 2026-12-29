@@ -9,8 +9,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
-import { COMPANY } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -29,7 +27,7 @@ import {
   stockChange,
   wholeSetsList,
 } from '../helpers/sets-design.js';
-import { setsWorld } from '../helpers/sets-world.js';
+import { rowsOfSource, setsWorld } from '../helpers/sets-world.js';
 
 test(
   'SETS-1: plain goods and sets on one order, turned on while orders stand',
@@ -202,57 +200,14 @@ test(
                 { qty: '1', item: f },
                 { qty: '2', item: wh },
               ]);
-              const whole = async () => {
-                const read = await w.app.runtime.entry.run(
-                  { headers: { cookie: 'northstar-demo-actor=manager' } },
-                  (view) => {
-                    const { surfaces } = view.projections.surface
-                      .payload as unknown as {
-                      surfaces: {
-                        dataSourceQueryId: string;
-                        list?: { source?: { sourceId: string } };
-                      }[];
-                    };
-                    const { queries } = view.projections.query
-                      .payload as unknown as {
-                      queries: {
-                        queryId: string;
-                        legalEntityScope?: { operand: { parameterId: string } };
-                      }[];
-                    };
-                    const { dataSourceQueryId: queryId } = surfaces.find(
-                      ({ list }) =>
-                        list?.source?.sourceId === wholeSetsList.surface,
-                    )!;
-                    const scope = queries.find((q) => q.queryId === queryId)
-                      ?.legalEntityScope?.operand.parameterId;
-                    return w.app.runtime.queryGateway.invoke(view, {
-                      schemaVersion: 'northstar.semantic-query-request/v1',
-                      queryId,
-                      arguments: {
-                        ...(scope && { [scope]: COMPANY }),
-                        includeArchived: false,
-                        list: {
-                          cursor: null,
-                          matchMode: 'substring',
-                          pageSize: 100,
-                          relationLabels: [],
-                          schemaVersion: SHARED_LIST_QUERY_VERSION,
-                          search: '',
-                          sort: [],
-                          source: wholeSetsList.surface,
-                        },
-                      },
-                    } as never);
-                  },
+              const whole = async () =>
+                (await rowsOfSource(w.app.runtime, wholeSetsList.surface)).map(
+                  (values) =>
+                    ['parts_list_name', 'whole_sets', 'stops'].map((name) => {
+                      const value = values[`northstar.stock:column.${name}`];
+                      return value === null ? null : String(value);
+                    }),
                 );
-                const at = (name: string) => `northstar.stock:column.${name}`;
-                return read.records.map(({ values }) =>
-                  ['parts_list_name', 'whole_sets', 'stops'].map((name) =>
-                    values[at(name)] === null ? null : String(values[at(name)]),
-                  ),
-                );
-              };
               const kitRows = async () =>
                 (await whole()).filter(([name]) => name === 'Kit');
               assert.deepEqual(await kitRows(), [['Kit', '3', 'W-7']]);
