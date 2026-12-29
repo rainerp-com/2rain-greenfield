@@ -38,6 +38,7 @@ const fits = (left: bigint, right: bigint): boolean =>
   (isShort(left) && isShort(right)) ||
   bitsOf(left) + bitsOf(right) <= MAXIMUM_BITS;
 
+const WORD = 1n << 64n;
 /** The bits that a cofactor below may have: half of the leading ones read. */
 const COFACTOR = 2 ** 25;
 /**
@@ -49,7 +50,7 @@ const COFACTOR = 2 ** 25;
 export function shared(left: bigint, right: bigint): bigint {
   let [a, b] = [magnitude(left), magnitude(right)];
   if (a < b) [a, b] = [b, a];
-  for (let bits = b >> 64n ? bitsOf(a) : 0; b >> 64n;) {
+  for (let bits = b < WORD ? 0 : bitsOf(a); b >= WORD;) {
     // The top of `a`, as a number that no longer needs its full length.
     const cut = Math.max(0, bits - 900);
     const top = Number(a >> BigInt(cut));
@@ -87,7 +88,8 @@ export function shared(left: bigint, right: bigint): bigint {
 function without(value: bigint, prime: bigint): [bigint, number] {
   let count = 0;
   if (value % prime) return [value, count];
-  for (const step of [1024, 128, 16, 1])
+  // By many at once, where there can be many.
+  for (const step of value < WORD ? [1] : [1024, 128, 16, 1])
     for (const many = prime ** BigInt(step); value % many === 0n; count += step)
       value /= many;
   return [value, count];
@@ -134,7 +136,9 @@ export function plus(
   right: ExactNumber,
 ): ExactNumber | null {
   if (left.over === undefined && right.over === undefined) {
-    const scale = Math.max(left.scale, right.scale);
+    const { scale } = left.scale > right.scale ? left : right;
+    if (left.scale === right.scale)
+      return { coefficient: left.coefficient + right.coefficient, scale };
     const [a, b] = [ten(scale - left.scale), ten(scale - right.scale)];
     return fits(left.coefficient, a) && fits(right.coefficient, b)
       ? { coefficient: left.coefficient * a + right.coefficient * b, scale }

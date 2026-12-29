@@ -551,10 +551,10 @@ index 000000000..c53b8cdc1
 +});
 diff --git a/test/unit/bulk-formulas.test.ts b/test/unit/bulk-formulas.test.ts
 new file mode 100644
-index 000000000..074f5faf4
+index 000000000..05914a3d1
 --- /dev/null
 +++ b/test/unit/bulk-formulas.test.ts
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,143 @@
 +/**
 + * FORMULAS-1 with BULK-1: the formula table as what each record of a job gets,
 + * on a type a company made up. A list has the record's own values, so what
@@ -613,10 +613,10 @@ index 000000000..074f5faf4
 +    formula,
 +    picker,
 +    gives === 'choice'
-+      ? { holds: 'choice', options, precision: 1, scale: 0 }
++      ? { holds: 'choice', options }
 +      : gives === 'number'
-+        ? { precision: 18, scale: 2 }
-+        : { holds: gives, precision: 400, scale: 0 },
++        ? {}
++        : { holds: gives },
 +    true,
 +  );
 +  assert.ok(
@@ -628,10 +628,11 @@ index 000000000..074f5faf4
 +
 +test('the table in a bulk change: each record gets the answer', () => {
 +  let tried = 0;
-+  for (const { name, formula, answer, gives, looked } of CASES) {
++  for (const { name, formula, answer, gives: kind, looked } of CASES) {
++    const gives = kind as keyof typeof KINDS;
 +    if (looked && name !== 'TODAY') continue;
-+    const value = { work: termOf(formula, gives as keyof typeof KINDS) };
-+    const target = fieldOf(gives as keyof typeof KINDS);
++    const value = { work: termOf(formula, gives) };
++    const target = fieldOf(gives);
 +    assert.equal(bulkValueRefusal(target, value), null, formula);
 +    const got = bulkValueOf(target, value, record, TABLE_DAY);
 +    if (answer === null) assert.ok('cannot' in got, formula);
