@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 200 s)
+// postgres-suite: postgres-708 (estimate 200 s)
 /**
  * TOTALS-ROOM-1: a total that counts never closes a record's page, on the
  * made-up types Quarry, Blast and District. A quarry with 10,001 blasts opens
