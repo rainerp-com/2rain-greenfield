@@ -755,6 +755,12 @@ import {
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
+import {
+  CHOICE_IN_TEXT,
+  TODAY_IN_STORED,
+} from '../../../packages/canonical-model/src/formula-types.js';
+import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
+import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
 import {
   buttonConditionSentence,
@@ -769,8 +775,11 @@ import {
   formulaSampleId,
   formulaSampleKey,
   formulaText,
+  numbersRead,
   parseFormula,
   previewFormula,
+  readsToday,
+  sampleOf,
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import {
@@ -11115,7 +11124,31 @@ export function formulaSelector(
 }
 
 const HELP =
-  'Use [Field name], header[Field name] for a number of the record this line belongs to, [Link].[Field name] for a number of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places, sum([Lines].[Amount]), count([Lines]), lowest(...) and highest(...) for a total of the records a collection holds (a formula over totals is a new value of the record, computed when it is read). A leading minus negates a value (-[Margin]).';
+  'Use [Field name], header[Field name] for a field of the record this line belongs to, [Link].[Field name] for a field of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * / ^, & to join texts, "text" in quotes, yes and no, =, <>, <, <=, >, >=. Write the names you know from Excel, in any case, with a comma or a semicolon between.';
+/** FORMULAS-1: every name, by what it is for, with one line where ours has a
+ * rule of its own. */
+const FUNCTION_HELP: readonly (readonly [string, string])[] = [
+  [
+    'Numbers',
+    'sum(a, b) and average(a, b) leave empty values out; min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), roundup(x, 2), rounddown(x, 2), abs(x), int(x), mod(x, 7), power(x, 2) or x ^ 2, sqrt(x), divide(a, b, 4). A root, an average, and a power that is not a whole one are rounded to the places of the field.',
+  ],
+  [
+    'Conditions',
+    'if(condition, then, otherwise), and(...), or(...), not(...), ifs(condition, answer, ..., true, otherwise), switch([Field], "value", answer, ..., otherwise), iferror(formula, instead), isblank([Field]). An empty value answers “no”; a number worked out by if stays empty while a number or date it compares is empty.',
+  ],
+  [
+    'Dates',
+    'date + 30, date − date, today(), year(d), month(d), day(d), edate(d, 1), eomonth(d, 0), date(2026, 12, 31), days(start, end), weekdays(start, end), weekend_days(start, end), networkdays(start, end) with the last day, datedif(start, end, "m"), months(start, end), then_weeks(start, end), then_days(start, end), duration(start, end, hours, 2, up), shift(d, 365, days). today() works only in a new value that is worked out when somebody looks, not in a saved field.',
+  ],
+  [
+    'Texts',
+    'concat(a, " ", b), left(t, 3), right(t, 3), mid(t, 2, 3), upper(t), lower(t), trim(t), len(t), find("x", t), substitute(t, "old", "new"), text(x, "0.00") or text(d, "dd-mm-yyyy"), value(t). Capitals count when texts are compared.',
+  ],
+  [
+    'Records of a collection',
+    'sum([Lines].[Amount]), average([Lines].[Amount]), count([Lines]), lowest(...), highest(...), sumif([Lines].[Kind], "x", [Lines].[Amount]), sumifs, countif([Lines].[Kind], "x"), countifs, averageif, xlookup("x", [Lines].[Kind], [Lines].[Price]), vlookup and index([Lines].[Price], match("x", [Lines].[Kind], 0)) for the number of the record that fits: empty when none does, or when several do with different numbers. A formula over totals is a new value of the record, worked out when it is read.',
+  ],
+];
 
 /** The editor, with the owner's last input, a message and a sample result. */
 export function formulaForm(
@@ -11133,15 +11166,19 @@ export function formulaForm(
           `<option value="${escapeHtml(fieldId)}"${input.fieldId === fieldId ? ' selected' : ''}>${escapeHtml(label)}</option>`,
       )
       .join('') +
-    `<option value="${NEW_VALUE}"${input.fieldId === NEW_VALUE ? ' selected' : ''}>A new value (a formula over totals)</option>`;
+    `<option value="${NEW_VALUE}"${input.fieldId === NEW_VALUE ? ' selected' : ''}>A new value (worked out when somebody looks)</option>`;
   const names = picker
     .map(
-      ({ label, relationId, link, collection }) =>
-        `<li><code>${escapeHtml(collection !== undefined ? `sum([${collection}].[${label}])` : link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
+      ({ label, relationId, link, collection, holds, date }) =>
+        `<li><code>${escapeHtml(collection !== undefined ? (holds || date ? `countif([${collection}].[${label}], …)` : `sum([${collection}].[${label}])`) : link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
     )
     .join('');
   // A collection's numbers are sampled as the totals the formula uses.
-  const used = parseFormula(input.formula ?? '', picker);
+  const used = parseFormula(
+    input.formula ?? '',
+    picker,
+    fillable.find(({ fieldId }) => fieldId === input.fieldId),
+  );
   const totalSamples = (
     used.status === 'parsed' ? (used.aggregates ?? []) : []
   ).map(({ label }) => {
@@ -11152,12 +11189,34 @@ export function formulaForm(
     .filter(({ collection }) => collection === undefined)
     .map((entry) => ({ ...entry, fieldId: formulaSampleKey(entry) }))
     .map(
-      ({ fieldId, label, relationId, link, date }) =>
-        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
+      ({ fieldId, label, relationId, link, date, holds, options }) =>
+        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="${holds === 'text' ? '400' : '40'}" inputmode="${date || holds ? 'text' : 'decimal'}" placeholder="${escapeHtml(date ? 'YYYY-MM-DD' : holds === 'text' ? 'text' : holds === 'yesNo' ? 'yes or no' : holds === 'choice' ? (options ?? []).map((one) => one.label).join(' | ') : 'number')}"></label>`,
     )
     .concat(totalSamples)
     .join('');
-  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><label class="checkbox"><input type="checkbox" name="saved" value="keep"${input.saved === 'keep' ? ' checked' : ''}> Records that are saved already keep what was typed, until something in the formula is changed on them. Without this the formula cannot go live while there are records.</label><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details><summary>Functions</summary><dl class="formula-functions">${FUNCTION_HELP.map(([title, words]) => `<dt>${escapeHtml(title)}</dt><dd>${escapeHtml(words)}</dd>`).join('')}</dl></details><label class="checkbox"><input type="checkbox" name="emptyZero" value="yes"${input.emptyZero === 'yes' ? ' checked' : ''}> Empty numbers count as 0.</label><label class="checkbox"><input type="checkbox" name="saved" value="keep"${input.saved === 'keep' ? ' checked' : ''}> Records that are saved already keep what was typed, until something in the formula is changed on them. Without this the formula cannot go live while there are records.</label><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+}
+
+/** FORMULAS-1: why what the formula gives cannot fill this field. */
+function unfitting(
+  fill: { readonly holds?: ReadAs | undefined },
+  gives: ReadAs | undefined,
+): string | null {
+  if (fill.holds === gives) return null;
+  switch (fill.holds) {
+    case 'text':
+      return 'This field is a text: make a text of the answer with TEXT or CONCAT.';
+    case 'yesNo':
+      return 'This field is a yes/no: fill it with a condition, such as [Amount] > 0.';
+    case 'date':
+      return 'This field is a date; the formula gives something else.';
+    case 'choice':
+      return 'A choice is filled with one of its options.';
+    default:
+      return gives === 'choice'
+        ? CHOICE_IN_TEXT
+        : NOT_A_NUMBER[gives ?? 'text'];
+  }
 }
 
 export type FormulaSubmission =
@@ -11190,19 +11249,39 @@ export function formulaSubmission(
   const fresh = submission.fieldId === NEW_VALUE;
   const newLabel = (submission.newLabel ?? '').trim();
   const newScale = Number((submission.newScale ?? '2').trim());
-  const fill = fresh
-    ? newLabel && Number.isInteger(newScale) && newScale >= 0 && newScale <= 6
-      ? { fieldId: NEW_VALUE, label: newLabel, precision: 18, scale: newScale }
-      : undefined
-    : fillable.find(({ fieldId }) => fieldId === submission.fieldId);
+  let fill: ReturnType<typeof formulaFields>['fillable'][number] | undefined =
+    fresh
+      ? newLabel && Number.isInteger(newScale) && newScale >= 0 && newScale <= 6
+        ? {
+            fieldId: NEW_VALUE,
+            label: newLabel,
+            precision: 18,
+            scale: newScale,
+          }
+        : undefined
+      : fillable.find(({ fieldId }) => fieldId === submission.fieldId);
   if (!fill)
     return again(
       fresh
         ? 'Name the new value and give it 0 to 6 decimal places.'
-        : 'Choose the number field the formula fills.',
+        : 'Choose the field the formula fills.',
     );
-  const parsed = parseFormula(submission.formula ?? '', picker);
+  const formula = submission.formula ?? '';
+  const parsed = parseFormula(formula, picker, fill);
   if (parsed.status === 'refused') return again(parsed.message);
+  // FORMULAS-1: a new value takes the kind the formula gives.
+  if (fresh && parsed.gives && parsed.gives !== 'choice') {
+    fill = {
+      fieldId: NEW_VALUE,
+      label: newLabel,
+      precision: parsed.gives === 'text' ? 400 : 1,
+      scale: 0,
+      holds: parsed.gives,
+    };
+  }
+  const unfit = unfitting(fill, fresh ? undefined : parsed.gives);
+  if (unfit && !(fresh && parsed.gives !== 'choice')) return again(unfit);
+  if (!fresh && readsToday(parsed.term)) return again(TODAY_IN_STORED);
   const aggregates = parsed.aggregates ?? [];
   // UNIVERSAL-CALCULATIONS-2 ruling 3: a formula over a total of the
   // record's lines may also fill one of its number fields: stored,
@@ -11210,19 +11289,35 @@ export function formulaSubmission(
   // posted or issued. (The compile refuses a total it cannot keep current.)
   const samples = Object.fromEntries(
     [
-      ...picker.map(formulaSampleKey),
-      ...aggregates.map(({ label }) => formulaSampleId(label)),
-    ].flatMap((fieldId) => {
-      const value = (submission[`sample:${fieldId}`] ?? '').trim();
-      return value ? [[fieldId, value]] : [];
+      ...picker.map((entry) => ({ ...entry, key: formulaSampleKey(entry) })),
+      ...aggregates.map(({ label }) => ({ key: formulaSampleId(label) })),
+    ].flatMap(({ key, ...entry }) => {
+      const value = (submission[`sample:${key}`] ?? '').trim();
+      return value ? [[key, sampleOf(value, entry)]] : [];
     }),
   );
-  const result = previewFormula(parsed.term, fill, samples);
+  // "Empty numbers count as 0": the numbers of the record this formula reads.
+  const zeros = submission.emptyZero === 'yes' ? numbersRead(parsed.term) : [];
+  const result = previewFormula(
+    parsed.term,
+    fill,
+    { ...Object.fromEntries(zeros.map((id) => [id, '0'])), ...samples },
+    new Date().toISOString().slice(0, 10),
+  );
+  const more = {
+    // Kept only where it is not what the names of today would print.
+    ...(formula.trim() === formulaText(parsed.term, picker, aggregates)
+      ? {}
+      : { typed: formula.trim() }),
+    ...(zeros.length
+      ? { absentAs: zeros.map((fieldId) => ({ fieldId, value: '0' })) }
+      : {}),
+  };
   const sample =
     result.status === 'value'
       ? `<p role="status" data-formula-sample="${escapeHtml(result.value)}">With these samples, ${escapeHtml(fill.label)} is ${escapeHtml(result.value)}.</p>`
       : result.status === 'empty'
-        ? `<p role="status" data-formula-sample="">With these samples, ${escapeHtml(fill.label)} stays empty: give every value the formula reads.</p>`
+        ? `<p role="status" data-formula-sample="">With these samples, ${escapeHtml(fill.label)} stays empty${result.why ? `. ${escapeHtml(result.why)}` : ': give every value the formula reads.'}</p>`
         : message(result.message);
   if (submission.step !== 'draft')
     return { status: 'form', html: formulaForm(target, submission, sample) };
@@ -11238,6 +11333,7 @@ export function formulaSubmission(
       ...(entry.aggregandFieldId
         ? { aggregandFieldId: entry.aggregandFieldId }
         : {}),
+      ...(entry.where ? { where: [...entry.where] } : {}),
     },
   }));
   const members = fresh
@@ -11254,6 +11350,7 @@ export function formulaSubmission(
             ...(entry.aggregandFieldId
               ? { aggregandFieldId: entry.aggregandFieldId }
               : {}),
+            ...(entry.where ? { where: [...entry.where] } : {}),
             // It only feeds the new value, which is the one shown.
             ...(submission.showAsked === undefined ? {} : { showOn: [] }),
           },
@@ -11267,6 +11364,10 @@ export function formulaSubmission(
             label: fill.label,
             scale: fill.scale,
             expression: parsed.term,
+            ...(fill.holds && fill.holds !== 'choice'
+              ? { gives: fill.holds }
+              : {}),
+            ...more,
             ...shownOn(submission),
           },
         },
@@ -11281,6 +11382,7 @@ export function formulaSubmission(
             kind: 'derived' as const,
             fieldId: fill.fieldId,
             expression: parsed.term,
+            ...more,
             ...(submission.saved === 'keep'
               ? { savedRecords: 'keep' as const }
               : {}),
@@ -11292,7 +11394,7 @@ export function formulaSubmission(
     member: (members.length === 1
       ? members[0]!
       : { kind: 'changeSet', patches: members }) as FormulaPatch,
-    preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
+    preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${more.typed ?? formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
   };
 }
 

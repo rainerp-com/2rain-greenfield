@@ -1,3 +1,5 @@
+import type { ReadAs } from '../../canonical-model/src/line-totals-schema.js';
+import type { FormulaField } from './formula-text.js';
 import { createHash } from 'node:crypto';
 
 import {
@@ -98,6 +100,15 @@ export interface LiteralValidationTarget {
     readonly valueType: FormulaValidationFieldType;
     readonly total: boolean;
   }[];
+  /**
+   * FORMULAS-1: what a formula reads beside numbers: a text, a yes/no, a
+   * choice or (of a collection) a date, of the record, its header, a linked
+   * record or the records of a collection. `most`: the letters a text keeps.
+   */
+  readonly otherKinds?: readonly (FormulaField & {
+    readonly holds: ReadAs;
+    readonly most?: number;
+  })[];
   /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
   readonly facts?: FactOffers;
   /** G13: the record's totals, compared with a field (never anchored). */

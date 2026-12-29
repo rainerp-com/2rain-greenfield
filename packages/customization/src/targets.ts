@@ -1891,6 +1891,49 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // FORMULAS-1: the texts, yes/no and choices a formula reads and fills.
+          const otherKinds = (definition.relations ?? []).reduce<
+            NonNullable<LiteralValidationTarget['otherKinds']>
+          >(
+            (found, relation) => {
+              const from = (relation.sourceEntity as Json | undefined)
+                ?.targetId;
+              const to = (relation.targetEntity as Json | undefined)?.targetId;
+              if (
+                relation.lifecycle !== 'active' ||
+                relation.cardinality !== 'manyToOne' ||
+                from === to ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return found;
+              const relationId = String(relation.relationId);
+              return [
+                ...found,
+                ...(from === entityId
+                  ? kindsOf(definition, to)
+                      .filter(({ holds }) => holds !== 'date')
+                      .map((field) => ({
+                        ...field,
+                        relationId,
+                        ...(relation.ownership === 'reference'
+                          ? { link: linkLabel(relationId) }
+                          : {}),
+                      }))
+                  : []),
+                ...(to === entityId
+                  ? kindsOf(definition, from).map((field) => ({
+                      ...field,
+                      relationId,
+                      collection: entityLabel.get(String(from)) ?? String(from),
+                    }))
+                  : []),
+              ];
+            },
+            kindsOf(definition, entityId).filter(
+              ({ holds }) => holds !== 'date',
+            ),
+          );
           const facts = factOffers(definition, entityId, linkLabel);
           return fields.length || asksMore(facts)
             ? [
@@ -1905,6 +1948,7 @@ export function customizationTargets(definition: {
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(otherKinds.length ? { otherKinds } : {}),
                   ...(asksMore(facts) ? { facts } : {}),
                 },
               ]
@@ -3412,4 +3456,62 @@ function drawingsOf(definition: object): {
     return typeof list === 'string' ? { ...block, idle: list } : block;
   });
   return drawings.length ? { drawings } : {};
+}
+
+/** FORMULAS-1: the fields of a record type that hold no number. A stage is no
+ * choice here: actions move it. */
+function kindsOf(
+  definition: {
+    readonly fields: readonly Json[];
+    readonly stateMachines?: readonly Json[];
+  },
+  entityId: unknown,
+): readonly {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly holds: 'text' | 'yesNo' | 'choice' | 'date';
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  readonly most?: number;
+}[] {
+  const stages = new Set(
+    (definition.stateMachines ?? []).map(
+      (machine) => (machine.stateField as Json | undefined)?.fieldId,
+    ),
+  );
+  const kinds = {
+    textFieldType: 'text',
+    booleanFieldType: 'yesNo',
+    enumFieldType: 'choice',
+    dateFieldType: 'date',
+  } as const;
+  return definition.fields.flatMap((field) => {
+    const type = field.fieldType as Json | undefined;
+    const kind = String(type?.kind);
+    if (
+      (field.entity as Json | undefined)?.targetId !== entityId ||
+      field.lifecycle !== 'active' ||
+      (field.classification !== 'public' &&
+        field.classification !== 'internal') ||
+      !Object.hasOwn(kinds, kind) ||
+      stages.has(field.fieldId)
+    )
+      return [];
+    const holds = kinds[kind as keyof typeof kinds];
+    return [
+      {
+        fieldId: String(field.fieldId),
+        label: String(field.label),
+        holds,
+        ...(holds === 'choice'
+          ? {
+              options: (type!.options as readonly Json[]).map((option) => ({
+                id: String(option.optionId),
+                label: String(option.label),
+              })),
+            }
+          : {}),
+        ...(holds === 'text' ? { most: Number(type!.maximumLength) } : {}),
+      },
+    ];
+  });
 }

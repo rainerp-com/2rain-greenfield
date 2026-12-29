@@ -17,6 +17,13 @@
  */
 import type { DisplayDecimalType } from './calculated-display.js';
 import {
+  functionShape,
+  isFormulaFunction,
+  MAXIMUM_CASES,
+  MAXIMUM_FUNCTION_SCALE,
+  writtenDay,
+} from './formula-functions.js';
+import {
   CALCULATION_ROUNDINGS,
   CALENDAR_COUNTS,
   CONDITION_COMPARISONS,
@@ -29,6 +36,7 @@ import {
   type ConditionComparison,
   type DayCountKind,
   type DerivedCondition,
+  type FormulaTerm,
 } from './line-totals-schema.js';
 
 export const CALCULATION_OPERATION_READER = 134;
@@ -68,6 +76,11 @@ const SUBTERM_KEYS = [
   'then',
   'else',
   'terms',
+  // FORMULAS-1: a function's values, the cases of a choice, "not" and "yes".
+  'args',
+  'cases',
+  'term',
+  'of',
 ] as const;
 export function pinnedSubterms(term: Record<string, unknown>): unknown[] {
   return SUBTERM_KEYS.flatMap((key) => {
@@ -138,7 +151,7 @@ function parseCondition<T>(
   parse: Parse<T>,
   maximumDepth: number,
 ): DerivedCondition<T> | null {
-  if (!isRecord(value) || depth > maximumDepth) return null;
+  if (!isRecord(value) || depth >= maximumDepth + 1) return null;
   if (value.kind === 'compare') {
     if (
       !exactly(value, ['kind', 'operator', 'left', 'right']) ||
@@ -155,6 +168,18 @@ function parseCondition<T>(
           right,
         })
       : null;
+  }
+  if (value.kind === 'not') {
+    const term = exactly(value, ['kind', 'term'])
+      ? parseCondition(value.term, depth + 0.25, parse, maximumDepth)
+      : null;
+    return term ? Object.freeze({ kind: 'not', term }) : null;
+  }
+  if (value.kind === 'yes') {
+    const of = exactly(value, ['kind', 'of'])
+      ? parse(value.of, depth + 0.25)
+      : null;
+    return of ? Object.freeze({ kind: 'yes', of }) : null;
   }
   if (
     (value.kind !== 'all' && value.kind !== 'any') ||
@@ -212,15 +237,201 @@ export function parseCalculationTerm<T>(
       : null;
   }
   if (value.kind === 'conditional') {
-    if (!exactly(value, ['kind', 'when', 'then', 'else'])) return null;
+    const marked = value.emptyIs === 'no';
+    if (
+      !exactly(value, [
+        'kind',
+        'when',
+        'then',
+        'else',
+        ...(marked ? ['emptyIs'] : []),
+      ])
+    )
+      return null;
     const when = parseCondition(value.when, depth + 1, parse, maximumDepth);
     const then = parse(value.then, depth + 1);
     const otherwise = parse(value.else, depth + 1);
     return when && then && otherwise
-      ? Object.freeze({ kind: 'conditional', when, then, else: otherwise })
+      ? Object.freeze({
+          kind: 'conditional',
+          when,
+          then,
+          else: otherwise,
+          ...(marked ? { emptyIs: 'no' as const } : {}),
+        })
       : null;
   }
   return undefined;
+}
+
+/**
+ * FORMULAS-1: the pinned shape of a function, a choice of cases, a condition
+ * as a value or a written value; `undefined` when it is none of them, `null`
+ * when malformed. A function and a condition as a value count a quarter of a
+ * level: people put one inside another as they do in Excel.
+ */
+export function parseFormulaTerm<T>(
+  value: Record<string, unknown>,
+  depth: number,
+  parse: Parse<T>,
+  maximumDepth: number,
+): FormulaTerm<T> | null | undefined {
+  switch (value.kind) {
+    case 'textLiteral':
+      return exactly(value, ['kind', 'value']) &&
+        typeof value.value === 'string' &&
+        value.value.length <= 400
+        ? Object.freeze({ kind: 'textLiteral', value: value.value })
+        : null;
+    case 'dateLiteral':
+      return exactly(value, ['kind', 'value']) &&
+        typeof value.value === 'string' &&
+        writtenDay(value.value) !== null
+        ? Object.freeze({ kind: 'dateLiteral', value: value.value })
+        : null;
+    case 'yesNoLiteral':
+      return exactly(value, ['kind', 'value']) &&
+        typeof value.value === 'boolean'
+        ? Object.freeze({ kind: 'yesNoLiteral', value: value.value })
+        : null;
+    case 'test': {
+      const when = exactly(value, ['kind', 'when'])
+        ? parseCondition(value.when, depth + 0.25, parse, maximumDepth)
+        : null;
+      return when ? Object.freeze({ kind: 'test', when }) : null;
+    }
+    case 'call': {
+      const scaled = Object.hasOwn(value, 'scale');
+      if (
+        !exactly(value, [
+          'kind',
+          'name',
+          'args',
+          ...(scaled ? ['scale'] : []),
+        ]) ||
+        !isFormulaFunction(value.name) ||
+        !Array.isArray(value.args)
+      )
+        return null;
+      const shape = functionShape(value.name);
+      if (
+        value.args.length < shape.least ||
+        value.args.length > shape.most ||
+        scaled !== (shape.scaled === true) ||
+        (scaled &&
+          (!Number.isSafeInteger(value.scale) ||
+            Number(value.scale) < 0 ||
+            Number(value.scale) > MAXIMUM_FUNCTION_SCALE))
+      )
+        return null;
+      const args: T[] = [];
+      for (const entry of value.args as unknown[]) {
+        const parsed = parse(entry, depth + 0.25);
+        if (!parsed) return null;
+        args.push(parsed);
+      }
+      return Object.freeze({
+        kind: 'call',
+        name: value.name,
+        args: Object.freeze(args),
+        ...(scaled ? { scale: Number(value.scale) } : {}),
+      });
+    }
+    case 'choose': {
+      const marked = value.emptyIs === 'no';
+      const other = Object.hasOwn(value, 'else');
+      if (
+        !exactly(value, [
+          'kind',
+          'cases',
+          ...(other ? ['else'] : []),
+          ...(marked ? ['emptyIs'] : []),
+        ]) ||
+        !Array.isArray(value.cases) ||
+        !value.cases.length ||
+        value.cases.length > MAXIMUM_CASES
+      )
+        return null;
+      const cases: { when: DerivedCondition<T>; then: T }[] = [];
+      for (const entry of value.cases as unknown[]) {
+        if (!isRecord(entry) || !exactly(entry, ['when', 'then'])) return null;
+        const when = parseCondition(entry.when, depth + 1, parse, maximumDepth);
+        const then = parse(entry.then, depth + 1);
+        if (!when || !then) return null;
+        cases.push(Object.freeze({ when, then }));
+      }
+      const otherwise = other ? parse(value.else, depth + 1) : undefined;
+      if (otherwise === null) return null;
+      return Object.freeze({
+        kind: 'choose',
+        cases: Object.freeze(cases),
+        ...(otherwise ? { else: otherwise } : {}),
+        ...(marked ? { emptyIs: 'no' as const } : {}),
+      });
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** The operand terms a function, a choice or a test holds. */
+export function formulaChildren<T>(term: FormulaTerm<T>): readonly T[] {
+  switch (term.kind) {
+    case 'call':
+      return term.args;
+    case 'test':
+      return conditionOperands(term.when);
+    case 'choose':
+      return [
+        ...term.cases.flatMap(({ when, then }) => [
+          ...conditionOperands(when),
+          then,
+        ]),
+        ...(term.else ? [term.else] : []),
+      ];
+    default:
+      return [];
+  }
+}
+
+const FORMULA_KINDS = new Set<unknown>([
+  'call',
+  'choose',
+  'test',
+  'textLiteral',
+  'dateLiteral',
+  'yesNoLiteral',
+  'not',
+  'yes',
+]);
+/** The term says something the language could not say before FORMULAS-1. */
+export function termUsesFunctions(term: unknown, depth = 0): boolean {
+  if (!isRecord(term) || depth > 24) return false;
+  return (
+    FORMULA_KINDS.has(term.kind) ||
+    term.as !== undefined ||
+    term.emptyIs !== undefined ||
+    term.rounding === 'awayFromZero' ||
+    term.rounding === 'towardZero' ||
+    pinnedSubterms(term).some((sub) => termUsesFunctions(sub, depth + 1))
+  );
+}
+
+/** The package declares such a value: `stored`, or worked out at the look. */
+export function declaresFunctions(
+  revision: unknown,
+  where: 'derivedDecimals' | 'derivedTotals',
+): boolean {
+  return (
+    isRecord(revision) &&
+    Array.isArray(revision[where]) &&
+    (revision[where] as unknown[]).some(
+      (declaration) =>
+        isRecord(declaration) &&
+        (declaration.gives !== undefined ||
+          termUsesFunctions(declaration.expression)),
+    )
+  );
 }
 
 /** The pinned shape of a day count; `null` when malformed. */
@@ -303,9 +514,16 @@ export function calculationChildren<T>(
 export function conditionOperands<T>(
   condition: DerivedCondition<T>,
 ): readonly T[] {
-  return condition.kind === 'compare'
-    ? [condition.left, condition.right]
-    : condition.terms.flatMap((entry) => conditionOperands(entry));
+  switch (condition.kind) {
+    case 'compare':
+      return [condition.left, condition.right];
+    case 'not':
+      return conditionOperands(condition.term);
+    case 'yes':
+      return [condition.of];
+    default:
+      return condition.terms.flatMap((entry) => conditionOperands(entry));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -344,9 +562,14 @@ export function roundExact(
         ? !negative
         : mode === 'floor'
           ? negative
-          : mode === 'halfAwayFromZero'
-            ? twice >= divisor
-            : twice > divisor || (twice === divisor && quotient % 2n === 1n);
+          : mode === 'awayFromZero'
+            ? true
+            : mode === 'towardZero'
+              ? false
+              : mode === 'halfAwayFromZero'
+                ? twice >= divisor
+                : twice > divisor ||
+                  (twice === divisor && quotient % 2n === 1n);
     if (up) quotient += 1n;
   }
   return negative ? -quotient : quotient;
@@ -383,21 +606,24 @@ export function comparisonHolds(
 /**
  * Three-valued: `true`, `false`, or `null` when an operand it needs is
  * absent. `all` is false when any term is false, `any` true when any term is
- * true, otherwise absent wins over the remaining answer.
+ * true, otherwise absent wins over the remaining answer. `ask` answers a
+ * comparison and whether a yes/no is yes.
  */
 export function evaluateCondition<T>(
   condition: DerivedCondition<T>,
-  evaluate: (term: T) => ExactValue | null,
+  ask: (
+    leaf: Extract<DerivedCondition<T>, { kind: 'compare' | 'yes' }>,
+  ) => boolean | null,
 ): boolean | null {
-  if (condition.kind === 'compare') {
-    const left = evaluate(condition.left);
-    const right = evaluate(condition.right);
-    if (!left || !right) return null;
-    return comparisonHolds(condition.operator, compareExact(left, right));
+  if (condition.kind === 'compare' || condition.kind === 'yes')
+    return ask(condition);
+  if (condition.kind === 'not') {
+    const result = evaluateCondition(condition.term, ask);
+    return result === null ? null : !result;
   }
   let unknown = false;
   for (const entry of condition.terms) {
-    const result = evaluateCondition(entry, evaluate);
+    const result = evaluateCondition(entry, ask);
     if (result === null) unknown = true;
     else if (condition.kind === 'all' && !result) return false;
     else if (condition.kind === 'any' && result) return true;

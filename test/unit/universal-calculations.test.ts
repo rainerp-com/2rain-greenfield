@@ -157,7 +157,7 @@ test('the formula editor refuses with sentences an owner can act on', () => {
     /There is no field named “Hourz”\. You can use \[Customer discount\], \[Revenue\]/u,
   );
   assert.equal(refused('min([Hours], 8'), 'Expected “)” at the end.');
-  assert.equal(refused('min([Hours])'), 'min() takes 2 values.');
+  assert.equal(refused('min([Hours])'), 'min() takes 2 values or more.');
   assert.equal(
     refused('round([Hours], 2, nearest)'),
     'round() rounds half_even, half_up, up or down at character 19.',
@@ -166,7 +166,7 @@ test('the formula editor refuses with sentences an owner can act on', () => {
     refused('if([Hours], 1, 2)'),
     /A condition compares two values with =, <>, <, <=, > or >=/u,
   );
-  assert.match(refused('sqrt([Hours])'), /“sqrt” is not a function/u);
+  assert.match(refused('cbrt([Hours])'), /“cbrt” is not a function/u);
   assert.equal(
     refused('[Hours] $ 2'),
     '“$” at character 9 is not part of a formula.',

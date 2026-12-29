@@ -868,7 +868,9 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       queryCatalogPayload(packageRevision, currentStorageTarget),
       undefined,
-      calculatedFields.length > 0 || lineTotals.rollups.size > 0
+      calculatedFields.length > 0 ||
+        lineTotals.rollups.size > 0 ||
+        lineTotals.derivedTotals.size > 0
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.queryCatalog],
             minimumVersion: Math.max(

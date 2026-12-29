@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 import type { DisplayArithmetic } from './calculated-display.js';
+import {
+  FORMULA_FUNCTION_NAMES,
+  MAXIMUM_CASES,
+  MAXIMUM_FUNCTION_SCALE,
+  MAXIMUM_FUNCTION_VALUES,
+  type FormulaFunction,
+} from './formula-functions.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { startingValueSchemas } from './starting-value-schema.js';
 
@@ -35,12 +42,20 @@ export const QUOTIENT_ROUNDINGS = ['halfAwayFromZero'] as const;
  *   value absent (three-valued, never a silent false).
  */
 export type CalculationRounding =
-  'halfEven' | 'halfAwayFromZero' | 'ceiling' | 'floor';
+  | 'halfEven'
+  | 'halfAwayFromZero'
+  | 'ceiling'
+  | 'floor'
+  /** FORMULAS-1: ROUNDUP and ROUNDDOWN, by size whatever the sign. */
+  | 'awayFromZero'
+  | 'towardZero';
 export const CALCULATION_ROUNDINGS = [
   'halfEven',
   'halfAwayFromZero',
   'ceiling',
   'floor',
+  'awayFromZero',
+  'towardZero',
 ] as const satisfies readonly CalculationRounding[];
 /** The finest places an explicit rounding may declare. */
 export const MAXIMUM_ROUND_SCALE = 18;
@@ -65,7 +80,66 @@ export type DerivedCondition<T> =
   | {
       readonly kind: 'all' | 'any';
       readonly terms: readonly DerivedCondition<T>[];
-    };
+    }
+  | NotCondition<T>
+  | YesCondition<T>;
+/** FORMULAS-1: the condition does not hold. */
+export interface NotCondition<T> {
+  readonly kind: 'not';
+  readonly term: DerivedCondition<T>;
+}
+/** FORMULAS-1: this yes/no is yes; an empty one is not. */
+export interface YesCondition<T> {
+  readonly kind: 'yes';
+  readonly of: T;
+}
+
+/**
+ * FORMULAS-1: what a formula says beyond numbers and dates, over its own
+ * operand term `T`. A number still goes through the terms above.
+ */
+/** One function by its name (`formula-functions.ts`), with its values. */
+export interface CallTerm<T> {
+  readonly kind: 'call';
+  readonly name: FormulaFunction;
+  readonly args: readonly T[];
+  /** The places a root, a power or an average is rounded to. */
+  readonly scale?: number | undefined;
+}
+/** The first case that holds (IFS, SWITCH); `else` where none does. */
+export interface ChooseTerm<T> {
+  readonly kind: 'choose';
+  readonly cases: readonly {
+    readonly when: DerivedCondition<T>;
+    readonly then: T;
+  }[];
+  readonly else?: T | undefined;
+  readonly emptyIs?: 'no' | undefined;
+}
+/** Whether a condition holds, as a yes/no value; about nothing it is "no". */
+export interface TestTerm<T> {
+  readonly kind: 'test';
+  readonly when: DerivedCondition<T>;
+}
+/** A text, yes/no or date written in the formula; a choice's option by ID. */
+export interface WrittenTerm {
+  readonly kind: 'textLiteral' | 'dateLiteral';
+  readonly value: string;
+}
+export interface WrittenYesNoTerm {
+  readonly kind: 'yesNoLiteral';
+  readonly value: boolean;
+}
+export type FormulaTerm<T> =
+  CallTerm<T> | ChooseTerm<T> | TestTerm<T> | WrittenTerm | WrittenYesNoTerm;
+/**
+ * What a field read as a value holds. Absent for a number, and for a date
+ * where only a date can stand (a duration, a moved date): those terms keep
+ * the bytes they always had.
+ */
+export const READ_AS = ['text', 'yesNo', 'choice', 'date'] as const;
+export type ReadAs = (typeof READ_AS)[number];
+
 export type CalculationTerm<T> =
   | {
       readonly kind: 'least';
@@ -88,6 +162,8 @@ export type CalculationTerm<T> =
       readonly when: DerivedCondition<T>;
       readonly then: T;
       readonly else: T;
+      /** FORMULAS-1: a comparison with an empty value is "no". */
+      readonly emptyIs?: 'no' | undefined;
     };
 /**
  * UNIVERSAL-CALCULATIONS-1: the days from one date up to (not including)
@@ -131,6 +207,8 @@ export type NumberTerm =
       readonly when: DerivedCondition<NumberTerm>;
       readonly then: NumberTerm;
       readonly else: NumberTerm;
+      /** FORMULAS-1: a comparison with an empty value is "no". */
+      readonly emptyIs?: 'no' | undefined;
     }
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
@@ -146,6 +224,11 @@ export type NumberTerm =
 
 /** ADR-0094 declarations (see line-totals.ts). */
 export type DerivedTerm =
+  | CallTerm<DerivedTerm>
+  | ChooseTerm<DerivedTerm>
+  | TestTerm<DerivedTerm>
+  | WrittenTerm
+  | WrittenYesNoTerm
   | {
       readonly kind: 'least';
       readonly left: DerivedTerm;
@@ -167,6 +250,8 @@ export type DerivedTerm =
       readonly when: DerivedCondition<DerivedTerm>;
       readonly then: DerivedTerm;
       readonly else: DerivedTerm;
+      /** FORMULAS-1: a comparison with an empty value is "no". */
+      readonly emptyIs?: 'no' | undefined;
     }
   | {
       readonly kind: 'dayCount';
@@ -180,7 +265,11 @@ export type DerivedTerm =
       readonly from: DerivedTerm;
       readonly to: DerivedTerm;
     }
-  | { readonly kind: 'field'; readonly fieldId: string }
+  | {
+      readonly kind: 'field';
+      readonly fieldId: string;
+      readonly as?: ReadAs | undefined;
+    }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
       readonly kind: 'arithmetic';
@@ -215,6 +304,7 @@ export type DerivedTerm =
       readonly kind: 'path';
       readonly relationIds: readonly [string];
       readonly fieldId: string;
+      readonly as?: ReadAs | undefined;
     };
 export type DateMathsUnit = 'days' | 'hours' | 'minutes';
 export type DurationRounding = 'halfAwayFromZero' | 'ceiling' | 'floor';
@@ -232,6 +322,8 @@ export interface DerivedDecimalDeclaration {
   readonly fieldId: string;
   readonly entityId: string;
   readonly expression: DerivedTerm;
+  /** FORMULAS-1: the formula as the person typed it. */
+  readonly typed?: string | undefined;
   /**
    * BILLING-RULES-REDO-1: `halfEven` only with `pricing` (line-pricing.ts),
    * and `pricing` only with `halfEven`.
@@ -331,8 +423,13 @@ export interface DerivedTotalDeclaration {
   readonly fieldId: string;
   readonly entityId: string;
   readonly label: string;
-  readonly expression: NumberTerm;
+  readonly expression: DerivedTerm;
   readonly rounding: 'halfAwayFromZero';
+  /** FORMULAS-1: what it gives, where that is no number; its precision and
+   * scale are then the fixed 1 and 0. */
+  readonly gives?: 'text' | 'yesNo' | 'date' | undefined;
+  /** FORMULAS-1: the formula as the person typed it. */
+  readonly typed?: string | undefined;
   readonly precision: number;
   readonly scale: number;
   readonly absentAs?:
@@ -557,7 +654,9 @@ const arithmetic = <T>(operand: z.ZodType<T>) =>
       'A division declares its scale and rounding; no other operator does.',
     );
 // UNIVERSAL-CALCULATIONS-1: the shared calculation terms over `operand`.
-const calculation = <T>(operand: z.ZodType<T>) => {
+// FORMULAS-1: `whole` for the language of stored and shown values; a price
+// that is collected keeps to numbers.
+const calculation = <T>(operand: z.ZodType<T>, whole = false) => {
   const condition: z.ZodType<DerivedCondition<T>> = z.lazy(() =>
     z.discriminatedUnion('kind', [
       z.strictObject({
@@ -570,8 +669,15 @@ const calculation = <T>(operand: z.ZodType<T>) => {
         kind: z.enum(['all', 'any']),
         terms: z.array(condition).min(2).max(MAXIMUM_CONDITION_TERMS),
       }),
+      ...(whole
+        ? [
+            z.strictObject({ kind: z.literal('not'), term: condition }),
+            z.strictObject({ kind: z.literal('yes'), of: operand }),
+          ]
+        : []),
     ]),
   ) as z.ZodType<DerivedCondition<T>>;
+  const emptyIs = z.literal('no').optional();
   return [
     z.strictObject({
       kind: z.enum(['least', 'greatest']),
@@ -582,15 +688,50 @@ const calculation = <T>(operand: z.ZodType<T>) => {
       kind: z.literal('round'),
       operand,
       scale: z.int().min(0).max(MAXIMUM_ROUND_SCALE),
-      rounding: z.enum(CALCULATION_ROUNDINGS),
+      rounding: z.enum(
+        whole ? CALCULATION_ROUNDINGS : CALCULATION_ROUNDINGS.slice(0, 4),
+      ),
     }),
     z.strictObject({
       kind: z.literal('conditional'),
       when: condition,
       then: operand,
       else: operand,
+      ...(whole ? { emptyIs } : {}),
     }),
-  ] as const;
+    ...(whole
+      ? [
+          z.strictObject({
+            kind: z.literal('call'),
+            name: z.enum(FORMULA_FUNCTION_NAMES),
+            args: z.array(operand).max(MAXIMUM_FUNCTION_VALUES),
+            scale: z.int().min(0).max(MAXIMUM_FUNCTION_SCALE).optional(),
+          }),
+          z.strictObject({
+            kind: z.literal('choose'),
+            cases: z
+              .array(z.strictObject({ when: condition, then: operand }))
+              .min(1)
+              .max(MAXIMUM_CASES),
+            else: operand.optional(),
+            emptyIs,
+          }),
+          z.strictObject({ kind: z.literal('test'), when: condition }),
+          z.strictObject({
+            kind: z.literal('textLiteral'),
+            value: z.string().max(400),
+          }),
+          z.strictObject({
+            kind: z.literal('dateLiteral'),
+            value: z.iso.date(),
+          }),
+          z.strictObject({
+            kind: z.literal('yesNoLiteral'),
+            value: z.boolean(),
+          }),
+        ]
+      : []),
+  ];
 };
 // X12's number-only term: what a derived total reads, and (RATED-SOURCES-1)
 // what a collected record's calculated price reads. One schema for both.
@@ -633,6 +774,8 @@ export type CollectPriceTerm =
       readonly when: DerivedCondition<CollectPriceTerm>;
       readonly then: CollectPriceTerm;
       readonly else: CollectPriceTerm;
+      /** FORMULAS-1: a comparison with an empty value is "no". */
+      readonly emptyIs?: 'no' | undefined;
     }
   | { readonly kind: 'field'; readonly fieldId: string }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
@@ -696,12 +839,13 @@ export function lineTotalsSchemas(
       to: windowBound.optional(),
     })
     .refine((value) => value.from !== undefined || value.to !== undefined);
-  // X12's number-only term: a derived total reads numbers only.
-  const numberTerm = numberTermSchema(canonicalId, decimal);
   // X7: a stored derived value's term also reads and moves dates.
+  // FORMULAS-1: and text, yes/no and choices.
+  const as = z.enum(READ_AS).optional();
+  const typed = z.string().min(1).max(2_000).optional();
   const term: z.ZodType<DerivedTerm> = z.lazy(() =>
     z.union([
-      ...calculation(term),
+      ...calculation(term, true),
       z.strictObject({
         kind: z.literal('dayCount'),
         days: z.enum(DAY_COUNT_KINDS),
@@ -715,7 +859,7 @@ export function lineTotalsSchemas(
         to: term,
       }),
       z.discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
+        z.strictObject({ kind: z.literal('field'), fieldId: canonicalId, as }),
         z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
         arithmetic(term),
         z.strictObject({
@@ -736,6 +880,7 @@ export function lineTotalsSchemas(
           kind: z.literal('path'),
           relationIds: z.tuple([canonicalId]),
           fieldId: canonicalId,
+          as,
         }),
       ]),
     ]),
@@ -745,6 +890,7 @@ export function lineTotalsSchemas(
     fieldId: canonicalId,
     entityId: canonicalId,
     expression: term,
+    typed,
     rounding: z.enum(['halfAwayFromZero', 'halfEven']),
     keepsSaved,
     absentAs: z
@@ -790,7 +936,9 @@ export function lineTotalsSchemas(
     fieldId: canonicalId,
     entityId: canonicalId,
     label,
-    expression: numberTerm,
+    expression: term,
+    gives: z.enum(['text', 'yesNo', 'date']).optional(),
+    typed,
     rounding: z.literal('halfAwayFromZero'),
     precision: z.int().min(1).max(38),
     scale: z.int().min(0).max(36),

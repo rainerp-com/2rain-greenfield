@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  FORMULA_FAULT_SENTENCES,
+  workOut,
+  type FormulaValue,
+} from '../../packages/canonical-model/src/formula-functions.js';
+import {
+  formulaSampleId,
+  formulaText,
+  parseFormula,
+  previewFormula,
+  sampleOf,
+  shownFormula,
+  type FormulaAggregate,
+  type FormulaField,
+} from '../../packages/customization/src/formula-text.js';
+import {
+  FORMULA_TABLE,
+  PEBBLES,
+  RECORD,
+  TABLE_DAY,
+  tableFields,
+} from '../helpers/formula-table.js';
+
+const id = (label: string) => `demo.stones:field.${label.toLowerCase()}`;
+const FIELDS = tableFields(
+  id,
+  'demo.stones:relation.pebble_stone',
+  (label) => `demo.stones:field.pebble_${label.toLowerCase()}`,
+  (label) => `demo.stones:option.${label.toLowerCase()}`,
+);
+
+/** What the total is over the invented records, as the server adds it up. */
+function totalOf(entry: FormulaAggregate): string | null {
+  const read = (pebble: (typeof PEBBLES)[number], fieldId: string) =>
+    fieldId.endsWith('colour') ? pebble.Colour : pebble.Weight;
+  const met = PEBBLES.filter((pebble) =>
+    (entry.where ?? []).every(({ fieldId, operator, value }) => {
+      const held = read(pebble, fieldId);
+      const order = fieldId.endsWith('colour')
+        ? held === value
+          ? 0
+          : 1
+        : Math.sign(Number(held) - Number(value));
+      return {
+        equal: order === 0,
+        notEqual: order !== 0,
+        lessThan: order < 0,
+        lessThanOrEqual: order <= 0,
+        greaterThan: order > 0,
+        greaterThanOrEqual: order >= 0,
+      }[operator];
+    }),
+  );
+  if (entry.operator === 'count') return String(met.length);
+  const weights = met.map((pebble) => Number(pebble.Weight));
+  if (entry.operator === 'sum')
+    return String(weights.reduce((sum, one) => sum + one, 0));
+  if (!weights.length) return null;
+  return String(
+    entry.operator === 'min' ? Math.min(...weights) : Math.max(...weights),
+  );
+}
+
+function answer(formula: string, scale = 2) {
+  const parsed = parseFormula(formula, FIELDS);
+  assert.equal(
+    parsed.status,
+    'parsed',
+    `${formula}: ${JSON.stringify(parsed)}`,
+  );
+  if (parsed.status !== 'parsed') throw new Error('unreachable');
+  const samples: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    const held = field.collection === undefined ? RECORD[field.label] : null;
+    if (held !== null && held !== undefined)
+      samples[field.fieldId] =
+        typeof held === 'string' ? sampleOf(held, field) : held;
+  }
+  for (const entry of parsed.aggregates ?? []) {
+    const total = totalOf(entry);
+    if (total !== null) samples[formulaSampleId(entry.label)] = total;
+  }
+  const text = parsed.gives === 'text';
+  return previewFormula(
+    parsed.term,
+    {
+      precision: parsed.gives ? (text ? 200 : 1) : 18,
+      scale: parsed.gives ? 0 : scale,
+      ...(parsed.gives ? { holds: parsed.gives } : {}),
+    },
+    samples,
+    TABLE_DAY,
+  );
+}
+
+test('the fifty everyday functions, three cases each', () => {
+  assert.equal(FORMULA_TABLE.length, 50);
+  for (const { name, gives, cases } of FORMULA_TABLE)
+    for (const { formula, answer: expected } of cases) {
+      const parsed = parseFormula(formula, FIELDS);
+      assert.equal(
+        parsed.status === 'parsed' && (parsed.gives ?? 'number'),
+        gives,
+        `${name}: ${formula}: ${JSON.stringify(parsed)}`,
+      );
+      const got = answer(formula);
+      assert.deepEqual(
+        got.status === 'value' ? got.value : got.status,
+        expected === null
+          ? 'empty'
+          : typeof expected === 'boolean'
+            ? expected
+              ? 'yes'
+              : 'no'
+            : expected,
+        `${name}: ${formula}: ${JSON.stringify(got)}`,
+      );
+    }
+});
+
+test('a formula is printed so that it reads to the same term again', () => {
+  for (const { cases } of FORMULA_TABLE)
+    for (const { formula } of cases) {
+      const parsed = parseFormula(formula, FIELDS);
+      assert.ok(parsed.status === 'parsed');
+      const printed = formulaText(parsed.term, FIELDS, parsed.aggregates);
+      const again = parseFormula(printed, FIELDS);
+      assert.ok(again.status === 'parsed', `${formula} -> ${printed}`);
+      assert.equal(
+        formulaText(again.term, FIELDS, again.aggregates),
+        printed,
+        formula,
+      );
+      assert.deepEqual(again.term, parsed.term, `${formula} -> ${printed}`);
+      // And what was typed is what is shown.
+      assert.equal(
+        shownFormula(parsed.term, formula, FIELDS, parsed.aggregates),
+        formula,
+      );
+    }
+});
+
+test('after a rename the names of today are shown, not what was typed', () => {
+  const typed = '=UPPER([Code])';
+  const parsed = parseFormula(typed, FIELDS);
+  assert.ok(parsed.status === 'parsed');
+  const renamed = FIELDS.map((field) =>
+    field.label === 'Code' ? { ...field, label: 'Mark' } : field,
+  );
+  assert.equal(shownFormula(parsed.term, typed, renamed), 'upper([Mark])');
+});
+
+test('what goes wrong leaves the value empty and says why in one sentence', () => {
+  const why = (formula: string) => {
+    const got = answer(formula);
+    assert.equal(got.status, 'empty', formula);
+    return got.status === 'empty' ? got.why : undefined;
+  };
+  assert.equal(
+    why('[Count] / [Nought]'),
+    FORMULA_FAULT_SENTENCES.dividedByNothing,
+  );
+  assert.equal(why('value([Code])'), FORMULA_FAULT_SENTENCES.noNumber);
+  assert.equal(why('sqrt([Rest])'), FORMULA_FAULT_SENTENCES.rootOfMinus);
+  assert.equal(why('find("z", [Code])'), FORMULA_FAULT_SENTENCES.notFound);
+  assert.equal(why('ifs([Count] > 9, "a")'), FORMULA_FAULT_SENTENCES.noCase);
+  assert.equal(why('power(10, 60)'), FORMULA_FAULT_SENTENCES.tooLarge);
+  assert.equal(
+    why('xlookup("red", [Pebbles].[Colour], [Pebbles].[Weight])'),
+    FORMULA_FAULT_SENTENCES.severalFit,
+  );
+  // Only empty is no error: nothing went wrong, and IFERROR leaves it so.
+  assert.equal(why('[Unknown] + 5'), undefined);
+  assert.equal(why('iferror([Unknown], 7)'), undefined);
+  // An error in a condition is an error, not a "no".
+  assert.equal(
+    why('if([Count] / [Nought] > 1, "a", "b")'),
+    FORMULA_FAULT_SENTENCES.dividedByNothing,
+  );
+  assert.equal(
+    why('[Count] / [Nought] > 1'),
+    FORMULA_FAULT_SENTENCES.dividedByNothing,
+  );
+  // One that was put right leaves no trace on what is only empty.
+  assert.equal(why('iferror([Count] / [Nought], [Unknown])'), undefined);
+});
+
+test('an empty number never becomes a figure in silence', () => {
+  assert.equal(answer('if([Unknown] > 0, [Unknown] * 2, 0)').status, 'empty');
+  assert.equal(answer('ifs([Unknown] > 0, 1, true, 0)').status, 'empty');
+  assert.deepEqual(answer('if([Note] = "x", 1, 0)'), {
+    status: 'value',
+    value: '0',
+  });
+  assert.deepEqual(answer('[Unknown] < 5'), { status: 'value', value: 'no' });
+});
+
+test('what cannot be is refused with a sentence', () => {
+  const refused = (formula: string, fills?: Partial<FormulaField>) => {
+    const parsed = parseFormula(formula, FIELDS, fills);
+    assert.equal(
+      parsed.status,
+      'refused',
+      `${formula}: ${JSON.stringify(parsed)}`,
+    );
+    return parsed.status === 'refused' ? parsed.message : '';
+  };
+  assert.equal(refused('left([Count], 2)'), 'LEFT takes a text and a number.');
+  assert.match(
+    refused('[Code] + 1'),
+    /A text is not a number: make one of it with VALUE/u,
+  );
+  assert.match(
+    refused('[Grade] = "Grand"'),
+    /none of the options: “Rough”, “Fine”/u,
+  );
+  assert.match(
+    refused('upper([Grade])'),
+    /say what to write for each, with SWITCH/u,
+  );
+  assert.match(
+    refused('[Code] > "a"'),
+    /Only numbers and dates are more or less/u,
+  );
+  assert.match(
+    refused('[Start] > "next week"'),
+    /Write a date as "2026-12-31"/u,
+  );
+  assert.match(
+    refused('if([Ready], "a", 5)'),
+    /Every answer of an if has one kind/u,
+  );
+  assert.match(refused('text([Count], "wide")'), /TEXT does not know “wide”/u);
+  assert.match(refused('"open'), /has no closing "/u);
+  assert.match(
+    refused('sumif([Pebbles].[Weight], "heavy")'),
+    /which is a number/u,
+  );
+  assert.match(
+    refused(
+      'if([Ready], "Fine", "Grand")',
+      FIELDS.find(({ label }) => label === 'Grade'),
+    ),
+    /none of the options/u,
+  );
+});
+
+test('roots and powers are exact to the last place they keep', () => {
+  const number = (coefficient: bigint, scale = 0): FormulaValue => ({
+    kind: 'number',
+    exact: { coefficient, scale },
+  });
+  const digits = (value: FormulaValue) => {
+    assert.ok(value.kind === 'number', value.kind);
+    return value.exact.coefficient;
+  };
+  assert.equal(
+    digits(workOut('sqrt', [number(2n)], 30)),
+    1_414213562373095048801688724210n,
+  );
+  assert.equal(
+    digits(workOut('power', [number(2n), number(5n, 1)], 30)),
+    1_414213562373095048801688724210n,
+  );
+  assert.equal(digits(workOut('power', [number(4n), number(5n, 1)], 0)), 2n);
+  assert.equal(
+    digits(workOut('power', [number(25n, 2), number(5n, 1)], 1)),
+    5n,
+  );
+  assert.equal(
+    digits(workOut('power', [number(27n), number(3333n, 4)], 6)),
+    2999670n,
+  );
+  // e to many places: (1 + 1/10^6)^(10^6)
+  assert.equal(
+    digits(workOut('power', [number(1_000_001n, 6), number(1_000_000n)], 12)),
+    2_718280469319n,
+  );
+  assert.equal(
+    digits(workOut('power', [number(105n, 2), number(-2n)], 10)),
+    9070294785n,
+  );
+  assert.equal(
+    digits(workOut('average', [number(1n), number(1n), number(2n)], 20)),
+    133333333333333333333n,
+  );
+});

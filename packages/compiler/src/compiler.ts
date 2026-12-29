@@ -4,6 +4,8 @@ import {
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { declaresFunctions } from '../../canonical-model/src/derived-calculation.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
@@ -2652,15 +2654,14 @@ function decorateV3ProjectionPlans(
           ? rollups.get(query.sourceEntity.targetId)
           : undefined;
         // X12: a get's derived totals ride beside its totals, in order.
-        const totals = declared?.length
+        // FORMULAS-1: or alone, where they are about the day somebody looks.
+        const totals = readsRollups(query)
           ? derivedTotals.get(query.sourceEntity.targetId)
           : undefined;
-        return declared?.length
-          ? {
-              rollups: declared,
-              ...(totals?.length ? { derivedTotals: totals } : {}),
-            }
-          : {};
+        return {
+          ...(declared?.length ? { rollups: declared } : {}),
+          ...(totals?.length ? { derivedTotals: totals } : {}),
+        };
       };
       return {
         ...plan,
@@ -2670,7 +2671,8 @@ function decorateV3ProjectionPlans(
         roleReads ||
         hasReadModels ||
         hasListSums ||
-        rollups.size > 0
+        rollups.size > 0 ||
+        derivedTotals.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2701,6 +2703,9 @@ function decorateV3ProjectionPlans(
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  declaresFunctions(packageRevision, 'derivedTotals')
+                    ? FORMULA_FUNCTION_QUERY_READER
+                    : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
@@ -3443,6 +3448,9 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
+    declaresFunctions(packageRevision, 'derivedTotals')
+      ? FORMULA_FUNCTION_QUERY_READER
+      : 0,
     hasBookingWindow(packageRevision) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
@@ -3525,7 +3533,8 @@ function verifyCompleteness(
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
-      : lineTotalsOf(packageRevision).rollups.size > 0
+      : lineTotalsOf(packageRevision).rollups.size > 0 ||
+          lineTotalsOf(packageRevision).derivedTotals.size > 0
         ? queryFloor !== ROLLUP_QUERY_READER
         : hasBookingUsage(packageRevision) ||
             declaresOptionalReadModelDependency(packageRevision.queries)

@@ -2467,6 +2467,8 @@ export function renderReleaseDiff(input: {
         floor: 'rounded down',
         halfAwayFromZero: 'rounded half away from zero',
         halfEven: 'rounded half to even',
+        awayFromZero: 'rounded up by size',
+        towardZero: 'cut off',
       }[String(term.rounding) as 'ceiling']
     } to ${String(term.scale)} decimal places`;
   // UNIVERSAL-CALCULATIONS-1: an if/else names its condition in words.
@@ -2478,21 +2480,73 @@ export function renderReleaseDiff(input: {
     greaterThan: 'is more than',
     greaterThanOrEqual: 'is at least',
   } as const;
+  // FORMULAS-1: an option stands under its own name.
+  const optionLabels = new Map(
+    to.fields.flatMap((field) =>
+      field.fieldType.kind === 'enumFieldType'
+        ? field.fieldType.options.map(
+            (option) =>
+              [String(option.optionId), String(option.label)] as const,
+          )
+        : [],
+    ),
+  );
+  const functionWords: Readonly<Record<string, string>> = {
+    total: 'SUM',
+    smallest: 'MIN',
+    largest: 'MAX',
+    only: 'the one value of',
+  };
+  /** A function, cases, a condition as a value, or something written. */
+  const saidTerm = (term: Json): string | null => {
+    switch (term.kind) {
+      case 'textLiteral':
+        return `“${optionLabels.get(String(term.value)) ?? String(term.value)}”`;
+      case 'yesNoLiteral':
+        return term.value === true ? 'yes' : 'no';
+      case 'dateLiteral':
+        return String(term.value);
+      case 'test':
+        return `(whether ${when(term.when as Json)})`;
+      case 'call':
+        return `${functionWords[String(term.name)] ?? String(term.name).toUpperCase()}(${(term.args as Json[]).map((arg) => formula(arg)).join(', ')})${
+          term.scale === undefined
+            ? ''
+            : ` rounded half up to ${String(term.scale)} decimal places`
+        }`;
+      case 'choose':
+        return `(${(term.cases as Json[])
+          .map(
+            (one) =>
+              `if ${when(one.when as Json)} then ${formula(one.then as Json)}`,
+          )
+          .join(
+            '; ',
+          )}; otherwise ${term.else ? formula(term.else as Json) : 'empty'}${term.emptyIs === 'no' ? '; an empty value answers no' : ''})`;
+      default:
+        return null;
+    }
+  };
   const when = (condition: Json): string =>
-    condition.kind === 'compare'
-      ? `${formula(condition.left as Json)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json)}`
-      : `(${((condition.terms ?? []) as Json[])
-          .map(when)
-          .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
+    condition.kind === 'not'
+      ? `not (${when(condition.term as Json)})`
+      : condition.kind === 'yes'
+        ? `${formula(condition.of as Json)} is yes`
+        : condition.kind === 'compare'
+          ? `${formula(condition.left as Json)} ${comparisonWords[String(condition.operator) as 'equal']} ${formula(condition.right as Json)}`
+          : `(${((condition.terms ?? []) as Json[])
+              .map(when)
+              .join(condition.kind === 'all' ? ' and ' : ' or ')})`;
   // Fix lane: a priced gross keeps its quotient exact (rounded once, with
   // the line), so the priced preview says so instead of a quotient rounding.
   const formula = (term: Json, exact = false): string =>
-    term.kind === 'least' || term.kind === 'greatest'
+    saidTerm(term) ??
+    (term.kind === 'least' || term.kind === 'greatest'
       ? `(the ${term.kind === 'least' ? 'smaller' : 'larger'} of ${formula(term.left as Json, exact)} and ${formula(term.right as Json, exact)})`
       : term.kind === 'round'
         ? `(${formula(term.operand as Json, exact)}, ${rounded(term)})`
         : term.kind === 'conditional'
-          ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; empty while a compared value is empty)`
+          ? `(if ${when(term.when as Json)} then ${formula(term.then as Json, exact)} otherwise ${formula(term.else as Json, exact)}; ${term.emptyIs === 'no' ? 'an empty value answers no' : 'empty while a compared value is empty'})`
           : term.kind === 'dayCount'
             ? `(the ${term.days === 'weekdays' ? 'weekdays (Monday to Friday)' : 'weekend days (Saturday and Sunday)'} from ${formula(term.from as Json)} up to ${formula(term.to as Json)})`
             : term.kind === 'calendarCount'
@@ -2503,7 +2557,7 @@ export function renderReleaseDiff(input: {
                     days: 'the days left after its whole months and weeks',
                   }[String(term.count) as 'months']
                 } from ${formula(term.from as Json)} to ${formula(term.to as Json)}, a started day counting as a day (the same date twice is 0 days); empty when the second is before the first)`
-              : formulaBase(term, exact);
+              : formulaBase(term, exact));
   const formulaBase = (term: Json, exact = false): string =>
     term.kind === 'field'
       ? `“${valueLabel(String(term.fieldId))}”`
@@ -2660,6 +2714,13 @@ export function renderReleaseDiff(input: {
     ].filter((rule): rule is string => rule !== null);
     return `Prices “${valueLabel(String(entry.fieldId))}” on ${entityLabel(to, String(entry.entityId))} on every save: ${formula(entry.expression as Json, true)}, ${rules.join(', then ')}, rounded once half to even to the currency's minor unit; nobody types it in. A blank rule field applies no discount; a credit line (a negative amount) keeps its sign. A percent outside 0 to 100, a negative amount off or a discount larger than the line is refused when the line is saved. Rules apply to lines saved after they go live: they cannot be added or changed while lines of this type exist, so every document already saved, issued or posted keeps its amounts.${defaults(entry)}`;
   };
+  // FORMULAS-1: a text, a yes/no or a choice is not rounded.
+  const givesNumber = (fieldId: unknown): boolean =>
+    !['textFieldType', 'booleanFieldType', 'enumFieldType'].includes(
+      String(
+        to.fields.find((field) => field.fieldId === fieldId)?.fieldType.kind,
+      ),
+    );
   // PRICE-LIST-ANY-1: what was typed there until now, said beforehand. The
   // engine works a value out again only when something it is made of changes.
   const savedAmounts = (entry: Json): string => {
@@ -2689,7 +2750,9 @@ export function renderReleaseDiff(input: {
               // X7: a moved date or date-time is not rounded.
               (entry.expression as Json).kind === 'shift'
                 ? 'a missing date or time leaves it blank'
-                : 'rounded half away from zero to its decimal places'
+                : givesNumber(entry.fieldId)
+                  ? 'rounded half away from zero to its decimal places'
+                  : 'and leaves it blank where the answer is empty'
             }; nobody types it in.${savedAmounts(entry)}${defaults(entry)}`,
     ],
     [
@@ -2700,7 +2763,7 @@ export function renderReleaseDiff(input: {
     [
       'derivedTotals',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, computed when it is read and rounded to ${String(entry.scale)} decimal places.${defaults(entry)}`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${formula(entry.expression as Json)}, ${entry.gives === undefined ? `computed when it is read and rounded to ${String(entry.scale)} decimal places` : 'worked out when somebody looks'}.${defaults(entry)}`,
     ],
     [
       'createOnlyFields',

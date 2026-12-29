@@ -45,7 +45,7 @@ Two steps along links: a stored value locks the linked record and is worked out 
 
 ## Questions for the reader (I go on with the default)
 1. The order says "nothing plus five is five as today". **It is not so today:** `[A] + 5` with A empty is empty, unless the draft says "empty counts as 0" (`absentAs`), which only the assistant can. Default: `+` stays; SUM([A], 5) is five; and the form gets the tick "Empty numbers count as 0".
-2. A standing `if([A] > 5, 1, 2)` with A empty is empty, not 2. Default: stored formulas keep that to the last digit; an `if` typed from now on carries a mark and answers "no".
+2. A standing test says "an empty margin is never a silent 0": `if([Margin] > 0, [Margin] * [Rate], 0)` with no margin is empty, not 0. So "a condition on an empty value is no" cannot hold there. Default: where the answer is a **number**, a comparison of an empty number or date leaves it empty, as today; where the answer is a text, yes/no, choice or date, and for every comparison of a text, choice or yes/no, empty is "no". So a missing price never becomes nought in silence, and "overdue" with no date is "no".
 3. A rule is tried out before it goes live with an example it accepts and one it refuses. For a formula the examples come from the values written in it. Default: where none is found, Customize refuses the rule and says so.
 
 ## Done when

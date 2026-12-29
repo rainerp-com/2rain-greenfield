@@ -1,6 +1,6 @@
 /**
  * UNIVERSAL-CALCULATIONS-1: the Customize formula editor. An owner picks a
- * number field of a record type, types a formula over its fields (a field
+ * field (FORMULAS-1: a number, text, yes/no, choice or date) of a record type, types a formula over its fields (a field
  * picker lists every name it may use), checks it against sample values (the
  * live sample result is the server's own evaluator over the placed
  * declaration) and drafts it as one `addDerivedValue` member, the change
@@ -8,6 +8,7 @@
  * The forms themselves are rendered by `customize-screen.ts`, the one admitted
  * Customize renderer (SURF001); this file names the fields they offer.
  */
+import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import type { FormulaField } from '../../../packages/customization/src/index.js';
 import type { LiteralValidationTarget } from '../../../packages/customization/src/validation-draft.js';
 
@@ -20,8 +21,11 @@ export function formulaFields(target: LiteralValidationTarget): {
   readonly fillable: readonly {
     fieldId: string;
     label: string;
+    /** Of a text: the most letters it keeps. */
     precision: number;
     scale: number;
+    holds?: ReadAs | undefined;
+    options?: FormulaField['options'];
   }[];
 } {
   // PRICE-LIST-ANY-1: an amount in the currency its own record names is a number
@@ -77,6 +81,11 @@ export function formulaFields(target: LiteralValidationTarget): {
         date: date === true,
       }),
     ),
+    // FORMULAS-1: texts, yes/no and choices, and what a total counts by.
+    ...(target.otherKinds ?? []).map((field) => ({
+      ...field,
+      date: field.holds === 'date',
+    })),
   ];
   const fillable = own.flatMap(({ fieldId, label, valueType }) =>
     valueType.kind === 'decimal'
@@ -88,7 +97,15 @@ export function formulaFields(target: LiteralValidationTarget): {
             scale: valueType.scale,
           },
         ]
-      : [],
+      : valueType.kind === 'date'
+        ? [{ fieldId, label, precision: 1, scale: 0, holds: 'date' as const }]
+        : [],
   );
-  return { picker, fillable };
+  const others = (target.otherKinds ?? []).flatMap(
+    ({ fieldId, label, holds, options, most, relationId }) =>
+      relationId === undefined
+        ? [{ fieldId, label, precision: most ?? 1, scale: 0, holds, options }]
+        : [],
+  );
+  return { picker, fillable: [...fillable, ...others] };
 }

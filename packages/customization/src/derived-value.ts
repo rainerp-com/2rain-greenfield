@@ -1,5 +1,23 @@
 import { z } from 'zod';
 
+import {
+  FORMULA_FUNCTION_NAMES,
+  MAXIMUM_CASES,
+  MAXIMUM_FUNCTION_SCALE,
+  MAXIMUM_FUNCTION_VALUES,
+} from '../../canonical-model/src/formula-functions.js';
+import {
+  CALCULATION_ROUNDINGS,
+  READ_AS,
+  type CalculationRounding,
+  type CallTerm,
+  type ChooseTerm,
+  type ReadAs,
+  type TestTerm,
+  type WrittenTerm,
+  type WrittenYesNoTerm,
+} from '../../canonical-model/src/line-totals-schema.js';
+
 /**
  * X12 (ADR-0094 s2 member): one computed value of a record type, declared
  * through Customize. One member, four general forms:
@@ -55,9 +73,18 @@ export type DerivedValueCondition =
   | {
       readonly kind: 'all' | 'any';
       readonly terms: readonly DerivedValueCondition[];
-    };
+    }
+  // FORMULAS-1: it does not hold; this yes/no is yes.
+  | { readonly kind: 'not'; readonly term: DerivedValueCondition }
+  | { readonly kind: 'yes'; readonly of: DerivedValueTerm };
 
 export type DerivedValueTerm =
+  // FORMULAS-1: functions, cases, text, yes/no and written dates.
+  | CallTerm<DerivedValueTerm>
+  | ChooseTerm<DerivedValueTerm>
+  | TestTerm<DerivedValueTerm>
+  | WrittenTerm
+  | WrittenYesNoTerm
   // UNIVERSAL-CALCULATIONS-1: the calculation terms, placed as the canonical
   // terms (bindLineTotals types, orders and cycle-checks them).
   | {
@@ -69,13 +96,14 @@ export type DerivedValueTerm =
       readonly kind: 'round';
       readonly operand: DerivedValueTerm;
       readonly scale: number;
-      readonly rounding: 'halfEven' | 'halfAwayFromZero' | 'ceiling' | 'floor';
+      readonly rounding: CalculationRounding;
     }
   | {
       readonly kind: 'conditional';
       readonly when: DerivedValueCondition;
       readonly then: DerivedValueTerm;
       readonly else: DerivedValueTerm;
+      readonly emptyIs?: 'no' | undefined;
     }
   | {
       readonly kind: 'dayCount';
@@ -89,8 +117,16 @@ export type DerivedValueTerm =
       readonly from: DerivedValueTerm;
       readonly to: DerivedValueTerm;
     }
-  | { readonly kind: 'field'; readonly fieldId: string }
-  | { readonly kind: 'value'; readonly label: string }
+  | {
+      readonly kind: 'field';
+      readonly fieldId: string;
+      readonly as?: ReadAs | undefined;
+    }
+  | {
+      readonly kind: 'value';
+      readonly label: string;
+      readonly as?: ReadAs | undefined;
+    }
   | { readonly kind: 'decimalLiteral'; readonly value: string }
   | {
       readonly kind: 'arithmetic';
@@ -125,10 +161,16 @@ export type DerivedValueTerm =
       readonly kind: 'path';
       readonly relationIds: readonly [string];
       readonly fieldId: string;
+      readonly as?: ReadAs | undefined;
     };
 const unit = z.enum(['days', 'hours', 'minutes']);
 /** FAB-GAPS-2: a division inside a larger expression keeps six places. */
 export const DEFAULT_NESTED_QUOTIENT_SCALE = 6;
+
+const emptyIs = z.literal('no').optional();
+const as = z.enum(READ_AS).optional();
+/** FORMULAS-1: the formula as a person typed it, kept to be shown again. */
+const typed = z.string().min(1).max(2_000).optional();
 
 export const DerivedValueConditionSchema: z.ZodType<DerivedValueCondition> =
   z.lazy(() =>
@@ -150,6 +192,11 @@ export const DerivedValueConditionSchema: z.ZodType<DerivedValueCondition> =
         kind: z.enum(['all', 'any']),
         terms: z.array(DerivedValueConditionSchema).min(2).max(8),
       }),
+      z.strictObject({
+        kind: z.literal('not'),
+        term: DerivedValueConditionSchema,
+      }),
+      z.strictObject({ kind: z.literal('yes'), of: DerivedValueTermSchema }),
     ]),
   );
 
@@ -164,14 +211,45 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       kind: z.literal('round'),
       operand: DerivedValueTermSchema,
       scale: z.int().min(0).max(18),
-      rounding: z.enum(['halfEven', 'halfAwayFromZero', 'ceiling', 'floor']),
+      rounding: z.enum(CALCULATION_ROUNDINGS),
     }),
     z.strictObject({
       kind: z.literal('conditional'),
       when: DerivedValueConditionSchema,
       then: DerivedValueTermSchema,
       else: DerivedValueTermSchema,
+      emptyIs,
     }),
+    z.strictObject({
+      kind: z.literal('call'),
+      name: z.enum(FORMULA_FUNCTION_NAMES),
+      args: z.array(DerivedValueTermSchema).max(MAXIMUM_FUNCTION_VALUES),
+      scale: z.int().min(0).max(MAXIMUM_FUNCTION_SCALE).optional(),
+    }),
+    z.strictObject({
+      kind: z.literal('choose'),
+      cases: z
+        .array(
+          z.strictObject({
+            when: DerivedValueConditionSchema,
+            then: DerivedValueTermSchema,
+          }),
+        )
+        .min(1)
+        .max(MAXIMUM_CASES),
+      else: DerivedValueTermSchema.optional(),
+      emptyIs,
+    }),
+    z.strictObject({
+      kind: z.literal('test'),
+      when: DerivedValueConditionSchema,
+    }),
+    z.strictObject({
+      kind: z.literal('textLiteral'),
+      value: z.string().max(400),
+    }),
+    z.strictObject({ kind: z.literal('dateLiteral'), value: z.iso.date() }),
+    z.strictObject({ kind: z.literal('yesNoLiteral'), value: z.boolean() }),
     z.strictObject({
       kind: z.literal('dayCount'),
       days: z.enum(['weekdays', 'weekendDays']),
@@ -184,8 +262,8 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       from: DerivedValueTermSchema,
       to: DerivedValueTermSchema,
     }),
-    z.strictObject({ kind: z.literal('field'), fieldId: canonicalId }),
-    z.strictObject({ kind: z.literal('value'), label }),
+    z.strictObject({ kind: z.literal('field'), fieldId: canonicalId, as }),
+    z.strictObject({ kind: z.literal('value'), label, as }),
     z.strictObject({ kind: z.literal('decimalLiteral'), value: decimal }),
     z
       .strictObject({
@@ -217,6 +295,7 @@ export const DerivedValueTermSchema: z.ZodType<DerivedValueTerm> = z.lazy(() =>
       kind: z.literal('path'),
       relationIds: z.tuple([canonicalId]),
       fieldId: canonicalId,
+      as,
     }),
   ]),
 );
@@ -293,6 +372,7 @@ export const AddDerivedValueSchema = z.strictObject({
       kind: z.literal('derived'),
       fieldId: canonicalId,
       expression: DerivedValueTermSchema,
+      typed,
       absentAs,
       // PRICE-LIST-ANY-1: records saved already keep what was typed.
       savedRecords: z.literal('keep').optional(),
@@ -345,6 +425,9 @@ export const AddDerivedValueSchema = z.strictObject({
       kind: z.literal('derivedTotal'),
       label,
       expression: DerivedValueTermSchema,
+      typed,
+      // FORMULAS-1: what it gives, where that is no number.
+      gives: z.enum(['text', 'yesNo', 'date']).optional(),
       scale: z.int().min(0).max(36),
       precision: z.int().min(1).max(38).optional(),
       absentAs,

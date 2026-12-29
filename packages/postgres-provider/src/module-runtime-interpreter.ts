@@ -336,6 +336,8 @@ import {
   derivedOperandIds,
   derivedOperandsChanged,
   evaluateDerivedField,
+  termReadsToday,
+  TODAY_KEY,
   sameDecimal,
   sameDerivedValue,
   sameStoredOperand,
@@ -19942,6 +19944,7 @@ async function executeQueryOnClient(
           record,
           'rollups' in request ? request.rollups : undefined,
           definition.derivedTotals,
+          await todayFor(client, request, definition.derivedTotals),
         );
       const company = request.legalEntityReadScope?.legalEntityIds;
       const visible =
@@ -28105,14 +28108,35 @@ function runningOf(
   return { runningTime: Object.freeze(running) };
 }
 
+/**
+ * FORMULAS-1: the day it is for the company, asked only where a value that is
+ * worked out at the look reads it; the same day its rules compare with.
+ */
+async function todayFor(
+  client: PoolClient,
+  request: { readonly context: { readonly tenantId: string } },
+  derivedTotals: readonly CompiledDerivedTotal[] | undefined,
+): Promise<string | undefined> {
+  if (!derivedTotals?.some(({ expression }) => termReadsToday(expression)))
+    return undefined;
+  const { rows } = await client.query<{ day: string }>(
+    `SELECT to_char(north_star_internal.inventory_business_period($1, transaction_timestamp()), 'YYYY-MM-DD') AS day`,
+    [request.context.tenantId],
+  );
+  return rows[0]?.day;
+}
+
 /** The get's totals: a value, absent (`null`), or withheld (named). */
 function withRollups(
   dto: SemanticRecordDto,
   record: RawRecord,
-  rollups: SemanticQueryExecutionRequest['rollups'],
+  asked: SemanticQueryExecutionRequest['rollups'],
   derivedTotals: readonly CompiledDerivedTotal[] = [],
+  /** FORMULAS-1: the company's day, where a value asks for it. */
+  today?: string,
 ): SemanticRecordDto {
-  if (!rollups) return dto;
+  if (!asked && !derivedTotals.length) return dto;
+  const rollups = asked ?? { authorized: [], withheld: [] };
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
@@ -28136,7 +28160,10 @@ function withRollups(
     }
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
-      outcome = evaluateDerivedField(total, values);
+      outcome = evaluateDerivedField(
+        total,
+        today === undefined ? values : { ...values, [TODAY_KEY]: today },
+      );
     } catch {
       throw failure(
         'MODULE_FIELD_VALUE_INVALID',

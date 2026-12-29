@@ -5222,13 +5222,17 @@ function parseQueryDefinition(
   // X12: derived totals ride beside the get's totals, in evaluation order.
   if (
     hasDerivedTotals &&
-    (!hasRollups ||
+    // FORMULAS-1: alone where none reads a total (the binder says when).
+    ((!hasRollups &&
+      (value.queryType !== 'get' ||
+        value.tier !== 'q0' ||
+        value.readModel !== undefined)) ||
       parseCompiledDerivedTotals(
         value.derivedTotals,
         new Set(
-          (value.rollups as readonly { readonly fieldId: string }[]).map(
-            (rollup) => rollup.fieldId,
-          ),
+          (
+            (value.rollups ?? []) as readonly { readonly fieldId: string }[]
+          ).map((rollup) => rollup.fieldId),
         ),
       ) === null)
   )
