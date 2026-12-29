@@ -210,7 +210,7 @@ import {
   journalReversalsRead,
   type JournalReversals,
 } from './journal-reversals.js';
-import { booksCurrencies, moneyAccounts } from './books-told.js';
+import { booksMoney, moneyAccounts } from './books-told.js';
 import { documentSendReader } from './document-send.js';
 import { openItemVoids } from './open-item-voids.js';
 import {
@@ -427,8 +427,8 @@ export interface ComposedApplicationRuntime {
   partOfTypes(
     view: RequestRuntimeView,
   ): Promise<(entityId: string) => readonly string[]>;
-  /** BOOKS-HANDS-1: the currencies a company's books hold, as this person may know. */
-  readonly booksCurrencies: ReturnType<typeof booksCurrencies>;
+  /** BOOKS-HANDS-1: what a company's books and bank accounts are kept in, as this person may know. */
+  readonly booksMoney: ReturnType<typeof booksMoney>;
   /** And the bank accounts an Issue of money may name. */
   readonly moneyAccounts: ReturnType<typeof moneyAccounts>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
@@ -900,7 +900,7 @@ export async function createComposedApplicationRuntime(
           return types.slice(1);
         };
       },
-      booksCurrencies: booksCurrencies(runtimePool),
+      booksMoney: booksMoney(runtimePool),
       moneyAccounts: moneyAccounts(runtimePool),
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),

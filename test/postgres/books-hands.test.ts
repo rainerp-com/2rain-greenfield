@@ -9,11 +9,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { COMPANY } from '../agent/agent-world.js';
 import {
   assistantOf,
+  byHand,
   DOCKET,
   handsChanges,
+  legs,
   offersNoCurrency,
   PAID,
   PUT,
@@ -23,89 +24,11 @@ import {
   today,
   withMonthlyBooks,
   type Json,
-  type MonthlyBooksWorld,
 } from '../helpers/monthly-books-world.js';
 
 const op = (local: string) => `${NS}:operation.${local}`;
 const DRAFT = 'bookkeeping_draft';
 const noon = () => `${today()}T00:00:00.000Z`;
-
-/** What a record booked: account, side and cents, in one order. */
-const legs = async (w: MonthlyBooksWorld, recordId: string) =>
-  (
-    await w.pool.query<{ leg: string }>(
-      `SELECT a.account_code || ' ' || l.side || ' ' || l.amount || ' ' || l.currency_code AS leg
-         FROM platform.ledger_entries e
-         JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
-         JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
-        WHERE e.record_id = $1 ORDER BY 1`,
-      [recordId],
-    )
-  ).rows.map(({ leg }) => leg);
-
-/** The same papers by a person's own clicks. */
-function person(w: MonthlyBooksWorld) {
-  const made = async (local: string, input: Json) => {
-    const done = await w.world.invoke(local, input as never);
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-  };
-  const own = (type: string, all: Json) =>
-    Object.fromEntries(
-      Object.entries(all).map(([k, v]) => [`${NS}:field.${type}_${k}`, v]),
-    );
-  return {
-    async docket(supplier: string, name: string, ...amounts: string[]) {
-      const recordId = randomUUID();
-      await made(`${DOCKET}_create`, {
-        recordId,
-        legalEntityId: COMPANY,
-        values: own(DOCKET, { name, currency: 'CAD', document_date: today() }),
-        relations: { [`${NS}:relation.${DOCKET}_supplier`]: supplier },
-      });
-      for (const [at, amount] of amounts.entries())
-        await made(`${DOCKET}_lines_create`, {
-          recordId: randomUUID(),
-          legalEntityId: COMPANY,
-          values: own(`${DOCKET}_lines`, {
-            line_number: String(at + 1),
-            item: `Stone ${String(at + 1)}`,
-            amount,
-          }),
-          relations: { [`${NS}:relation.${DOCKET}_lines_parent`]: recordId },
-        });
-      await w.issue(DOCKET, recordId);
-      return recordId;
-    },
-    async payment(supplier: string, amount: string, account: string) {
-      const recordId = randomUUID();
-      await made(`${PAID}_create`, {
-        recordId,
-        legalEntityId: COMPANY,
-        values: own(PAID, {
-          name: 'By hand',
-          currency: 'CAD',
-          document_date: today(),
-          amount,
-        }),
-        relations: { [`${NS}:relation.${PAID}_supplier`]: supplier },
-      });
-      await w.issue(PAID, recordId, w.accounts.get(`${COMPANY} ${account}`));
-      return recordId;
-    },
-    use: (recordId: string, on: readonly (readonly [string, string])[]) =>
-      made(`${PUT}_create`, {
-        recordId,
-        expectedRevision: 2,
-        arguments: {
-          lines: on.map(([target, amount]) => ({
-            applicationId: randomUUID(),
-            target,
-            amount,
-          })),
-        },
-      }),
-  };
-}
 
 test('the assistant books on made-up papers what a person books, to the cent', async (t) => {
   await withMonthlyBooks(
@@ -113,7 +36,7 @@ test('the assistant books on made-up papers what a person books, to the cent', a
     handsChanges(),
     async (w) => {
       const supplier = await w.supplier('Slate Hollow');
-      const hand = person(w);
+      const hand = byHand(w);
       const a = assistantOf(w);
       await a.look('party', supplier);
       const docket = (currency: string, name = 'Asked'): Json => ({
@@ -138,14 +61,14 @@ test('the assistant books on made-up papers what a person books, to the cent', a
 
       // A person's own papers. From now on the books hold a currency.
       const theirs = [
-        await hand.docket(supplier, 'Hand 1', '500', '300'),
-        await hand.docket(supplier, 'Hand 2', '243'),
+        await hand.docket(supplier, 'Hand 1', ['500', '300']),
+        await hand.docket(supplier, 'Hand 2', ['243']),
       ];
       const b = assistantOf(w);
       const told = await context(b);
       assert.deepEqual([told.default, told.offered], ['CAD', ['CAD']]);
       await b.look('party', supplier);
-      assert.match(await b.refused(docket('GBP')), /GBP is not/u);
+      assert.match(await b.refused(docket('USD')), /USD is not/u);
 
       // 1. A bill, with its lines in the same plan.
       const bill = async (name: string, ...amounts: string[]) => {
@@ -197,7 +120,7 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         await b.does({ operationId: op(`${DRAFT}_ready`), target: id });
         return { operationId: op(`${DRAFT}_post`), target: id! };
       };
-      const byHand = await w.journal(today(), 'Rent by hand', [
+      const theirJournal = await w.journal(today(), 'Rent by hand', [
         ['6000', 'D', '850'],
         ['1010', 'C', '850'],
       ]);
@@ -206,7 +129,7 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         ['post', 2],
       ] as const)
         await w.world.invoke(`${DRAFT}_${step}`, {
-          recordId: byHand,
+          recordId: theirJournal,
           expectedRevision,
         });
       const said = await journal([
@@ -214,8 +137,8 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         ['1010', 'credit', '850'],
       ]);
       await b.does(said);
-      assert.deepEqual(await legs(w, said.target), await legs(w, byHand));
-      assert.deepEqual(await legs(w, byHand), [
+      assert.deepEqual(await legs(w, said.target), await legs(w, theirJournal));
+      assert.deepEqual(await legs(w, theirJournal), [
         '1010 C 85000 CAD',
         '6000 D 85000 CAD',
       ]);
@@ -365,30 +288,25 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       })) as { records: { recordId: string }[] };
       assert.equal(lines.records?.length, 4, JSON.stringify(lines));
       const off = (...applicationIds: string[]): Json => ({
-        operationId: op(`${PUT}_unapply`),
+        operationId: op(`${PUT}_archive`),
         target: paid,
         arguments: { applicationIds },
       });
-      const { rows: put } = await w.pool.query<{ id: string }>(
-        `SELECT record_id AS id FROM ${w.table(`${NS}:entity.${PUT}`).name}
-        WHERE ${w.table(`${NS}:entity.${PUT}`).column(`${NS}:relation.${PUT}_target`)} = ANY($1) ORDER BY 1`,
-        [[two, theirs[1]!]],
-      );
-      const mine: string[] = [];
-      for (const { id } of put) {
-        const said = await b.plan(off(id));
-        if (said.planId) mine.push(id);
-        else assert.match(JSON.stringify(said), /no line of this money/u);
-      }
-      assert.equal(mine.length, 1);
+      const lineOf = (
+        names.inputs.arguments as { lines: { applicationId: string }[] }
+      ).lines[1]!.applicationId;
+      const strange = lines.records.find(
+        ({ recordId }) => !JSON.stringify(names.inputs).includes(recordId),
+      )!.recordId;
+      assert.match(await b.refused(off(strange)), /no line of this money/u);
+      await b.does(off(lineOf));
       assert.match(
         b.cards.at(-1)!.steps[0]!.effect,
         /Takes CAD 243\.00 of QP-/u,
       );
-      await b.does(off(mine[0]!));
       assert.equal((await stand(DOCKET)).get(two)![1], '243');
       assert.equal((await stand(PAID)).get(paid!)![1], '300');
-      assert.match(await b.refused(off(mine[0]!)), /taken back before/u);
+      assert.match(await b.refused(off(lineOf)), /taken back before/u);
     },
     { design: offersNoCurrency },
   );

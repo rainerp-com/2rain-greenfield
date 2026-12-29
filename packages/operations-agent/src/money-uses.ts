@@ -15,6 +15,8 @@ import type { SemanticRecordDto } from '../../runtime/src/semantic-query-gateway
 
 export interface MoneyUse {
   readonly arguments: ImmutableJsonValue;
+  /** The first line it writes or takes back: what its read-back reads. */
+  readonly reads: string;
   readonly sentence: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
@@ -148,14 +150,14 @@ async function putOn(
     return refuse(
       `Only ${money(from.currency, from.open, scale)} is left of ${from.name}, and the lines come to ${money(from.currency, sum, scale)}.`,
     );
+  const written = lines.map(({ id, amount }) => ({
+    applicationId: randomUUID(),
+    target: id,
+    amount,
+  }));
   return {
-    arguments: {
-      lines: lines.map(({ id, amount }) => ({
-        applicationId: randomUUID(),
-        target: id,
-        amount,
-      })),
-    },
+    arguments: { lines: written },
+    reads: written[0]!.applicationId,
     sentence: `Puts ${money(from.currency, sum, scale)} of ${from.name} on ${rows.length === 1 ? rows[0]![0]! : `${String(rows.length)} documents`}. ${money(from.currency, from.open - sum, scale)} is left of it then`,
     columns: ['Document', 'Open now', 'Put on it'],
     rows,
@@ -219,6 +221,7 @@ async function takeOff(
   }
   return {
     arguments: { applicationIds: ids },
+    reads: ids[0]!,
     sentence: `Takes ${money(currency, sum, scale)} of ${reads.named(paid) ?? 'this money'} off ${rows.length === 1 ? rows[0]![0]! : `${String(rows.length)} documents`} again; they are open for it then`,
     columns: ['Document', 'Taken off it'],
     rows,

@@ -9,10 +9,10 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 
 /** The answers as the gateway takes them. */
-export interface ReviewChosen {
+export type ReviewChosen = {
   readonly cashAccount?: string;
   readonly endsRecord?: string;
-}
+};
 export type ReviewAsk = 'account' | 'ends';
 export const REVIEW_ASKS: readonly ReviewAsk[] = ['account', 'ends'];
 

@@ -4,6 +4,7 @@
  * and amounts are invented, and no screen of it offers a currency.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import { draftSettlement } from '../../packages/customization/src/index.js';
 import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
@@ -11,16 +12,38 @@ import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediat
 import {
   OperationsAgentSession,
   type PlanForApproval,
+  type PlannedDeed,
 } from '../../packages/operations-agent/src/session.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
 import { booksAuthored, NS, type Json } from './monthly-books-designs.js';
-import type { MonthlyBooksWorld } from './monthly-books-world.js';
+import { today, type MonthlyBooksWorld } from './monthly-books-world.js';
 
 export const DOCKET = 'custom_quarry_docket';
 export const PAID = 'custom_quarry_payment';
 export const PUT = 'custom_quarry_payment_use';
 export const entity = (local: string) => `${NS}:entity.${local}`;
+
+export const ORDER = 'custom_quarry_order';
+/** An order in a currency of its own, and which order a docket comes from. */
+export const orderChanges = (): readonly Json[] => [
+  {
+    kind: 'addRecordType',
+    label: 'Quarry order',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Currency', type: 'currency', required: true },
+    ],
+  },
+  ...handsChanges(),
+  {
+    kind: 'addLink',
+    entity: entity(DOCKET),
+    label: 'Order',
+    target: entity(ORDER),
+  },
+];
 
 export function handsChanges(): readonly Json[] {
   const paper = {
@@ -70,10 +93,13 @@ export function assistantOf(
     actor = 'manager',
     company = COMPANY,
     yes = () => true,
+    kept = false,
   }: {
     readonly actor?: string;
     readonly company?: string;
     readonly yes?: (card: PlanForApproval) => boolean | Promise<boolean>;
+    /** Its plans are kept, as in a chat that goes on by itself: no limits. */
+    readonly kept?: boolean;
   } = {},
 ) {
   const cards: PlanForApproval[] = [];
@@ -84,6 +110,15 @@ export function assistantOf(
     businessCalendar: BUSINESS_CALENDAR,
     immediateEdits: firstPartyImmediateEdits(),
     refusalWords,
+    ...(kept && {
+      keeper: {
+        limits: () => Promise.resolve([]),
+        may: () => Promise.resolve({ may: 'do' as const }),
+        begin: ({ input }: PlannedDeed) =>
+          Promise.resolve({ key: randomUUID(), input, showed: [] }),
+        ended: <T>(_plan: string, result: T) => Promise.resolve(result),
+      },
+    }),
     approve: async (card) => {
       cards.push(card);
       return yes(card);
@@ -100,6 +135,10 @@ export function assistantOf(
     cards,
     call,
     plan,
+    async planned(...intents: Json[]) {
+      const said = await plan(...intents);
+      assert.equal(typeof said.planId, 'string', JSON.stringify(said));
+    },
     /** Why a plan was refused, in the words the assistant gets. */
     async refused(...intents: Json[]) {
       const said = await plan(...intents);
@@ -129,3 +168,100 @@ export function assistantOf(
   };
 }
 export type Assistant = ReturnType<typeof assistantOf>;
+
+/** A person's own papers of these types, by the way of their forms. */
+export function byHand(w: MonthlyBooksWorld) {
+  const made = async (local: string, input: Json) => {
+    const done = await w.world.invoke(local, input as never);
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  const own = (type: string, all: Json) =>
+    Object.fromEntries(
+      Object.entries(all).map(([k, v]) => [`${NS}:field.${type}_${k}`, v]),
+    );
+  const link = (type: string, name: string) => `${NS}:relation.${type}_${name}`;
+  return {
+    made,
+    own,
+    link,
+    async docket(
+      supplier: string,
+      name: string,
+      amounts: readonly string[],
+      { currency = 'CAD', company = COMPANY, issued = true } = {},
+    ) {
+      const recordId = randomUUID();
+      await made(`${DOCKET}_create`, {
+        recordId,
+        legalEntityId: company,
+        values: own(DOCKET, { name, currency, document_date: today() }),
+        relations: { [link(DOCKET, 'supplier')]: supplier },
+      });
+      for (const [at, amount] of amounts.entries())
+        await made(`${DOCKET}_lines_create`, {
+          recordId: randomUUID(),
+          legalEntityId: company,
+          values: own(`${DOCKET}_lines`, {
+            line_number: String(at + 1),
+            item: `Stone ${String(at + 1)}`,
+            amount,
+          }),
+          relations: { [link(`${DOCKET}_lines`, 'parent')]: recordId },
+        });
+      if (issued) await w.issue(DOCKET, recordId, undefined, company);
+      return recordId;
+    },
+    async payment(
+      supplier: string,
+      amount: string,
+      account: string | null,
+      { currency = 'CAD', company = COMPANY } = {},
+    ) {
+      const recordId = randomUUID();
+      await made(`${PAID}_create`, {
+        recordId,
+        legalEntityId: company,
+        values: own(PAID, {
+          name: 'By hand',
+          currency,
+          document_date: today(),
+          amount,
+        }),
+        relations: { [link(PAID, 'supplier')]: supplier },
+      });
+      if (account !== null)
+        await w.issue(
+          PAID,
+          recordId,
+          w.accounts.get(`${company} ${account}`),
+          company,
+        );
+      return recordId;
+    },
+    use: (recordId: string, on: readonly (readonly [string, string])[]) =>
+      made(`${PUT}_create`, {
+        recordId,
+        expectedRevision: 2,
+        arguments: {
+          lines: on.map(([target, amount]) => ({
+            applicationId: randomUUID(),
+            target,
+            amount,
+          })),
+        },
+      }),
+  };
+}
+
+/** What a record booked: account, side and cents, in one order. */
+export const legs = async (w: MonthlyBooksWorld, recordId: string) =>
+  (
+    await w.pool.query<{ leg: string }>(
+      `SELECT a.account_code || ' ' || l.side || ' ' || l.amount || ' ' || l.currency_code AS leg
+         FROM platform.ledger_entries e
+         JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
+         JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+        WHERE e.record_id = $1 ORDER BY 1`,
+      [recordId],
+    )
+  ).rows.map(({ leg }) => leg);

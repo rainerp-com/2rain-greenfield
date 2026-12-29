@@ -96,9 +96,11 @@ import {
   warnsBeforeMove,
 } from './catalog.js';
 import {
+  accountsNamed,
   currencyUse,
   isCurrencyCode,
   priceListCurrencies,
+  type CompanyCurrencies,
 } from './known-currencies.js';
 import { moneyUse, MoneyUseRefused, type MoneyUse } from './money-uses.js';
 import {
@@ -203,7 +205,7 @@ export type AgentRuntime = Pick<
       ComposedApplicationRuntime,
       | 'recordTemplates'
       | 'documentSends'
-      | 'booksCurrencies'
+      | 'booksMoney'
       | 'moneyAccounts'
       | 'partOfTypes'
       | 'ownMoney'
@@ -240,6 +242,8 @@ export interface PlanForApproval {
     /** The type of an existing target, for the link to its page. */
     readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
+    /** What was chosen by name, by its ID: a new name is still the same one. */
+    readonly chosen?: ReviewChosen;
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
 }
@@ -547,6 +551,8 @@ interface PlanStep {
   readonly uses?: Omit<MoneyUse, 'arguments'> & {
     /** The type of the lines it writes, which its read-back reads. */
     readonly line: string;
+    /** The first of those lines; one that was taken back is put away. */
+    readonly reads: string;
   };
   readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
@@ -731,7 +737,11 @@ export class OperationsAgentSession {
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
   /** BOOKS-HANDS-1: what the company uses, by release and policy version. */
-  readonly #currencies = new Map<string, readonly string[]>();
+  readonly #currencies = new Map<string, CompanyCurrencies>();
+  /** The currencies of the last request that named any. */
+  #lastCurrencies: ReadonlySet<string> = new Set();
+  /** The words of this request alone, to find a bank account they name. */
+  #requestWords = '';
   /** The runtime without the note of what was read: of the price lists read for
    * their currency nothing but the code reaches the assistant. */
   readonly #bare: AgentRuntime;
@@ -962,8 +972,10 @@ export class OperationsAgentSession {
     const today = calendar ? businessDayAt(now, calendar) : null;
     const currency = declaredCurrencyDefault(view);
     // Where a screen says what it starts with, nothing more is read for it.
-    const known =
-      currency.code === null ? await this.#knownCurrencies(view) : [];
+    const own: CompanyCurrencies =
+      currency.code === null
+        ? await this.#companyCurrencies(view)
+        : { home: currency.code, known: [], accounts: [] };
     return {
       today:
         today && calendar
@@ -980,9 +992,17 @@ export class OperationsAgentSession {
               use: "The company's business date is not available to you. Do not guess today's date: use a date the person gives, and otherwise leave an optional date out or ask.",
             },
       currency: {
-        default: currency.code ?? (known.length === 1 ? known[0]! : null),
-        offered: [...new Set([...currency.offered, ...known])].sort(),
-        use: currencyUse(currency.code, known),
+        default: own.home,
+        offered: [...new Set([...currency.offered, ...own.known])].sort(),
+        ...(own.known.length > 1 && own.accounts.length
+          ? {
+              accounts: own.accounts.map(
+                ({ code, label, holds }) =>
+                  `${code} ${label}: ${holds.join(', ') || 'nothing booked yet'}`,
+              ),
+            }
+          : {}),
+        use: currencyUse(currency.code, own),
       },
       formDefaults: {
         values: { ...declaredChoiceDefaults(view) },
@@ -1160,8 +1180,9 @@ export class OperationsAgentSession {
   }
 
   /**
-   * The person's words for this turn. Only the currency codes named in them
-   * are kept: a plan may use a currency the person named.
+   * The person's words for this turn, until the next ones. After that only the
+   * currency codes named in them are kept: a plan may use a currency the person
+   * named.
    */
   noteRequest(text: string): void {
     // A currency named in an earlier request does not carry over.
@@ -1182,6 +1203,9 @@ export class OperationsAgentSession {
     }
     for (const [words, code] of CURRENCY_WORDS)
       if (words.test(text)) this.#requestCurrencies.add(code);
+    if (this.#requestCurrencies.size)
+      this.#lastCurrencies = this.#requestCurrencies;
+    this.#requestWords = text;
   }
 
   #noteCandidate(entity: string, id: string): void {
@@ -1256,17 +1280,18 @@ export class OperationsAgentSession {
    * person. Kept for one release; nothing found is looked for again, because
    * the first entry of a company makes one.
    */
-  async #knownCurrencies(view: RequestRuntimeView): Promise<readonly string[]> {
+  async #companyCurrencies(
+    view: RequestRuntimeView,
+  ): Promise<CompanyCurrencies> {
     const key = `${view.release.releaseId}|${view.entryPolicyVersion}`;
     const kept = this.#currencies.get(key);
     if (kept) return kept;
-    const { booksCurrencies, queryGateway } = this.#bare;
-    const company = this.#options.companyId;
+    const { booksMoney, queryGateway } = this.#bare;
     // Who may not read one of them is told nothing by it, and is not refused.
-    const none = (): readonly string[] => [];
-    const found = new Set(
-      (await booksCurrencies?.(view, company).catch(none)) ?? [],
+    const books = await booksMoney?.(view, this.#options.companyId).catch(
+      () => null,
     );
+    const found = new Set(books?.currencies);
     const catalog = pinnedCatalog(view);
     for (const fieldId of priceListCurrencies(catalog)) {
       const list = catalog.queries.find(
@@ -1287,12 +1312,102 @@ export class OperationsAgentSession {
       for (const { values } of listed.records) {
         const said = values[fieldId];
         const code = typeof said === 'string' ? currencyCode(said) : null;
-        if (code) found.add(code);
+        if (code && isCurrencyCode(code)) found.add(code);
       }
     }
-    const known = [...found].filter(isCurrencyCode).sort();
-    if (known.length) this.#currencies.set(key, known);
-    return known;
+    const known = [...found].sort();
+    const own = {
+      home: known.length === 1 ? known[0]! : null,
+      known,
+      accounts: books?.accounts ?? [],
+    };
+    if (known.length) this.#currencies.set(key, own);
+    return own;
+  }
+
+  /**
+   * What a paper rests on, for its currency: the records it is linked to, as
+   * they stand now, those that earlier steps of the plan make, and the bank
+   * account the person named.
+   */
+  async #restsOn(
+    view: RequestRuntimeView,
+    step: PlanStep,
+    steps: readonly PlanStep[],
+    { accounts }: CompanyCurrencies,
+  ): Promise<ReadonlySet<string>> {
+    const found = new Set(accountsNamed(this.#requestWords, accounts));
+    const add = (values: Readonly<Record<string, unknown>> = {}) => {
+      for (const [fieldId, value] of Object.entries(values)) {
+        if (!localName(fieldId).endsWith('_currency')) continue;
+        const code = typeof value === 'string' ? currencyCode(value) : null;
+        if (code) found.add(code);
+      }
+    };
+    const catalog = pinnedCatalog(view);
+    const links: [ImmutableJsonValue | undefined, string | undefined][] = [
+      ...(step.operation.inputContract?.relationInputs ?? []).map(
+        ({ relationId, targetEntityId }) =>
+          [step.relations?.[relationId], targetEntityId] as [
+            ImmutableJsonValue | undefined,
+            string | undefined,
+          ],
+      ),
+      ...Object.entries({ ...step.values, ...step.patch }).flatMap(
+        ([fieldId, value]) => {
+          const type = pinnedReferences(view).get(fieldId);
+          return type ? [[value, type] as [ImmutableJsonValue, string]] : [];
+        },
+      ),
+    ];
+    for (const [value, type] of links) {
+      if (isRecord(value) && typeof value.fromStep === 'number')
+        add(steps[value.fromStep - 1]?.values);
+      const get =
+        typeof value === 'string' && type
+          ? pinnedRecordReadQuery(view, type)
+          : undefined;
+      if (typeof value !== 'string' || !get) continue;
+      add(
+        (
+          await readRecord(
+            this.#options.runtime,
+            view,
+            catalog,
+            get.queryId,
+            value,
+            this.#options.companyId,
+          ).catch(() => null)
+        )?.values,
+      );
+    }
+    return found;
+  }
+
+  /** Why a currency is not taken for a paper, in words; null: it is. */
+  async #currencyRefused(
+    view: RequestRuntimeView,
+    step: PlanStep,
+    steps: readonly PlanStep[],
+    code: string,
+    screens: string | null,
+  ): Promise<string | null> {
+    if (code === screens || this.#requestCurrencies.has(code)) return null;
+    const own = await this.#companyCurrencies(view);
+    if (code === own.home) return null;
+    if (screens === null && own.home === null && own.known.includes(code)) {
+      const rests = await this.#restsOn(view, step, steps, own);
+      if (rests.size === 1)
+        return rests.has(code)
+          ? null
+          : `what it rests on is in ${[...rests][0]!}, not in ${code}. Use that, or ask the person.`;
+      // Asked once in a chat: the last answer goes on for what says nothing.
+      if (this.#lastCurrencies.size === 1 && this.#lastCurrencies.has(code))
+        return null;
+      return `this company uses ${own.known.join(' and ')}, and ${rests.size ? `what this rests on is in ${[...rests].sort().join(' and in ')}` : 'nothing this rests on says which'}. Ask the person which currency it is, then plan again.`;
+    }
+    if (this.#recordCurrencies.has(code)) return null;
+    return `currency ${code} is not the company default${(screens ?? own.home) ? ` (${(screens ?? own.home)!})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
   }
 
   /**
@@ -1305,7 +1420,7 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     steps: readonly PlanStep[],
   ): Promise<string | null> {
-    const { code: defaultCurrency } = declaredCurrencyDefault(view);
+    const { code: defaultCurrency, offered } = declaredCurrencyDefault(view);
     for (const step of steps) {
       const where = `step ${step.step} (${localName(step.operation.operationId)})`;
       const refs: [
@@ -1357,17 +1472,26 @@ export class OperationsAgentSession {
               : ISO_CURRENCY.test(value)
                 ? value
                 : null;
-        if (!code || !(field?.enumOptionIds.length || isCurrencyCode(code)))
-          return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
+        // AI-JOIN-1: a type that a company made has no list of its own; which
+        // currencies there are the platform says, not the form of some order.
         if (
-          code === defaultCurrency ||
-          this.#recordCurrencies.has(code) ||
-          this.#requestCurrencies.has(code)
+          !code ||
+          !(
+            field?.enumOptionIds.length ||
+            offered.includes(code) ||
+            isCurrencyCode(code) ||
+            (await this.#companyCurrencies(view)).known.includes(code)
+          )
         )
-          continue;
-        const known = await this.#knownCurrencies(view);
-        if (!known.includes(code))
-          return `${where}: currency ${code} is not the company default${defaultCurrency ? ` (${defaultCurrency})` : ''}, one its books or price lists use${known.length ? ` (${known.join(', ')})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
+          return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
+        const refused = await this.#currencyRefused(
+          view,
+          step,
+          steps,
+          code,
+          defaultCurrency,
+        );
+        if (refused) return `${where}: ${refused}`;
       }
     }
     return null;
@@ -1991,7 +2115,19 @@ export class OperationsAgentSession {
         true,
         step.chosen?.endsRecord,
       );
-    if (JSON.stringify(fresh.review) !== JSON.stringify(review))
+    // A chosen account is held by its ID. Where the digest of the posting stands
+    // in what was agreed to, that is what must be the same: a new name of an
+    // account, or a line that says it, is no other posting.
+    const { postingDigest } = isRecord(review.input.arguments)
+      ? review.input.arguments
+      : {};
+    const bound = (one: OperationReview) =>
+      JSON.stringify(
+        step.chosen?.cashAccount && typeof postingDigest === 'string'
+          ? one.input
+          : one,
+      );
+    if (bound(fresh.review) !== bound(review))
       throw new ToolInputError(
         'What this books changed after the plan was made, so it did not run. Read it and plan again.',
       );
@@ -3290,6 +3426,7 @@ export class OperationsAgentSession {
           targetLabel: step.targetLabel ?? null,
           ...targetWords(step),
           confirmation: step.operation.confirmation,
+          ...(step.chosen ? { chosen: step.chosen } : {}),
           inputs: {
             ...(step.values ? { values: step.values } : {}),
             ...(step.relations ? { relations: step.relations } : {}),
@@ -4132,7 +4269,10 @@ export class OperationsAgentSession {
       return {
         ...step,
         arguments: given,
-        uses: { ...uses, line: list.binding.application.entityId },
+        uses: {
+          ...uses,
+          line: list.binding.application.entityId,
+        },
       };
     } catch (error) {
       if (error instanceof MoneyUseRefused)
@@ -4570,7 +4710,7 @@ export class OperationsAgentSession {
           step: step.step,
           operationId: step.operation.operationId,
           outcome: 'succeeded',
-          recordId: result.readBack?.recordId ?? recordId,
+          recordId: result.readBack?.recordId ?? step.uses?.reads ?? recordId,
           revision: result.readBack?.revision ?? null,
           ...(result.readBack
             ? { values: compactValues(result.readBack.values) }
@@ -5059,7 +5199,7 @@ export class OperationsAgentSession {
           step.operation.readBackQueryId,
           result.recordId,
           this.#options.companyId,
-          effectKind(step.operation) === 'archiveRecordEffect',
+          putsAway(step.operation),
         );
         const mismatches: string[] = [];
         if (!record) mismatches.push('the declared read-back finds no record');
@@ -5071,7 +5211,7 @@ export class OperationsAgentSession {
               effect: Record<string, unknown>;
             }
           ).effect;
-          if (effect.kind === 'archiveRecordEffect' && !record.archived)
+          if (putsAway(step.operation) && !record.archived)
             mismatches.push('the record is not archived');
           if (
             effect.kind === 'transitionStateEffect' &&
@@ -5370,6 +5510,13 @@ function actionLabel(operation: RegisteredOperationDefinition): string {
   const verb = words.pop()!;
   return [verb.charAt(0).toUpperCase() + verb.slice(1), ...words].join(' ');
 }
+
+/** Whether what it reads back is put away by it: an archived record, or a line
+ * that put money on a document and was taken back. */
+const putsAway = (operation: RegisteredOperationDefinition) =>
+  effectKind(operation) === 'archiveRecordEffect' ||
+  openItemListOf('openItem' in operation ? operation.openItem : undefined)
+    ?.kind === 'takeBack';
 
 /** Its number and name, as far as this person may see them. */
 const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
@@ -5886,6 +6033,8 @@ function planDigest(
                   : { grant: step.issue.grant }),
               }
             : {}),
+          ...(step.chosen ? { chosen: step.chosen } : {}),
+          ...(step.uses ? { uses: step.uses } : {}),
           ...(step.warnings ? { warnings: step.warnings } : {}),
           ...(step.opening ? { opening: step.opening } : {}),
           ...(step.returns ? { returns: step.returns } : {}),

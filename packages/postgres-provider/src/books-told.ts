@@ -18,19 +18,26 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
 
+/** A cash or bank account of the company, and what was ever booked on it. */
+export interface MoneyAccount {
+  readonly code: string;
+  readonly label: string;
+  readonly holds: readonly string[];
+}
+export interface BooksMoney {
+  readonly currencies: readonly string[];
+  readonly accounts: readonly MoneyAccount[];
+}
 interface Told {
-  readonly accounts?: readonly { readonly holds?: readonly string[] }[];
+  readonly accounts?: readonly MoneyAccount[];
 }
 interface Statement {
   readonly rows?: readonly { readonly currency_code?: string }[];
 }
 
-export const booksCurrencies =
+export const booksMoney =
   (pool: Pool) =>
-  async (
-    view: RequestRuntimeView,
-    company: string,
-  ): Promise<readonly string[]> => {
+  async (view: RequestRuntimeView, company: string): Promise<BooksMoney> => {
     const posts = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).filter(
@@ -44,13 +51,16 @@ export const booksCurrencies =
       trustedContextForRequestRuntimeView(view),
       async (client) => {
         const found = new Set<string>();
+        const accounts = new Map<string, MoneyAccount>();
         for (const { operationId } of posts) {
           const { rows } = await client.query<{ told: Told | null }>(
             "SELECT platform.ledger_own_money($1,$2,$3,'') AS told",
             [view.release.releaseId, operationId, company],
           );
-          for (const { holds } of rows[0]?.told?.accounts ?? [])
-            for (const code of holds ?? []) found.add(code);
+          for (const account of rows[0]?.told?.accounts ?? []) {
+            accounts.set(account.code, account);
+            for (const code of account.holds) found.add(code);
+          }
         }
         if (!found.size) {
           const { rows } = await client.query<{ told: Statement | null }>(
@@ -65,7 +75,10 @@ export const booksCurrencies =
           for (const { currency_code: code } of rows[0]?.told?.rows ?? [])
             if (code) found.add(code);
         }
-        return [...found].sort();
+        return {
+          currencies: [...found].sort(),
+          accounts: [...accounts.values()],
+        };
       },
     );
   };
