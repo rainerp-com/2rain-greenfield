@@ -74,6 +74,7 @@ import {
   DISTRIBUTOR_COMPANY_NAME,
   type ComposedApplicationSeedProfile,
 } from '../../../packages/domain/src/app/seed.js';
+import { limitNames } from '../../../packages/postgres-provider/src/ai-limit-names.js';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -439,6 +440,7 @@ export async function startComposedApplication(
           ...(agentRuns && {
             aiLimits: (view, companyId) =>
               agentRuns.limitsOf(view, companyId).list(),
+            aiLimitNames: (view) => limitNames(view, runtime.ownMoney),
           }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,

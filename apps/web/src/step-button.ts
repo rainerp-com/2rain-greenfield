@@ -252,7 +252,7 @@ export function stepPage(
             .map((ask) =>
               ask.type === 'lines'
                 ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
-                : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+                : `<label class="field">${h(ask.label)}${field(ask)}</label>${ask.decides ? '<button class="secondary-action" name="stepStage" value="edit" formnovalidate data-step-offers>Update the choices below</button>' : ''}`,
             )
             .join(
               '',

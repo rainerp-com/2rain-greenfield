@@ -73,6 +73,16 @@ export interface RunMoves {
   readonly recordTypeIds: readonly string[];
   readonly currency: string | null;
   readonly amount: string | null;
+  /** The operations it was, its record, and the amounts of that record that a
+   * limit went by (`AiDeed`). Absent in what was written before there were any. */
+  readonly steps?: readonly string[] | null;
+  readonly recordId?: string | null;
+  readonly by?: Readonly<
+    Record<
+      string,
+      { readonly currency: string; readonly amount: string } | null
+    >
+  > | null;
 }
 
 /** For each limit, up to which step of each run a yes has answered it. */

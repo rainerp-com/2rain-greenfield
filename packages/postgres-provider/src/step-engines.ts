@@ -25,6 +25,7 @@ import {
   buttonContract,
   buttonPlace,
   buttonStands,
+  flatAsks,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -353,6 +354,8 @@ export interface StepAskShown {
   readonly maximumLength?: number;
   readonly value: string;
   readonly choices?: readonly StepChoice[];
+  /** What others offer depends on it, so it can be brought up to date. */
+  readonly decides?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -996,6 +999,7 @@ export function createStepButtonGateway(options: {
     for (const { ask, label, open } of worded.top) {
       if (ask.type === 'lines') {
         const lines = linesIn(ask, answers);
+        if (!lines.length && ask.optional) continue;
         if (!lines.length) return `Fill in at least one line of “${label}”.`;
         if (lines.length > ask.most)
           return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
@@ -1025,6 +1029,11 @@ export function createStepButtonGateway(options: {
     problem = asking.problem,
   ): StepAnswer => {
     const worded = wordedAsks(button);
+    const deciding = new Set(
+      flatAsks(button.entry.button.asks).map(({ ask }) =>
+        ask.type === 'lines' ? undefined : ask.after,
+      ),
+    );
     const one = (
       ask: StepAsk,
       label: string,
@@ -1036,6 +1045,7 @@ export function createStepButtonGateway(options: {
       type: ask.type,
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      ...(key === ask.id && deciding.has(key) && { decides: true as const }),
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),

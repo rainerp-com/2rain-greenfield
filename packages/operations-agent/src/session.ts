@@ -120,11 +120,15 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
+import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
+import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
+import type { PostingRuleCatalogEntry } from '../../canonical-model/src/posting-rule.js';
 import { sumSentence } from './limit-words.js';
 import {
   deedAmount,
   deedMay,
   kindsOf,
+  moneyText,
   planMay,
   whyNot,
   type AiDeed,
@@ -167,7 +171,7 @@ export type AgentRuntime = Pick<
   Partial<
     Pick<
       ComposedApplicationRuntime,
-      'recordTemplates' | 'documentSends' | 'partOfTypes'
+      'recordTemplates' | 'documentSends' | 'partOfTypes' | 'ownMoney'
     >
   >;
 
@@ -211,8 +215,15 @@ export interface DeedFacts {
   readonly also: readonly ConfirmationClass[];
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
-  /** What it moves, where the operation declares an amount; else `null`. */
+  /** What it moves, where the operation declares an amount or a posting rule
+   * books one; else `null`. */
   readonly amount: AiDeed['amount'];
+  /** Its operation, and those of a record that it opens. */
+  readonly steps: readonly string[];
+  /** Its record, where there is one already. */
+  readonly recordId: string | null;
+  /** The amounts of that record that a limit goes by (`run-rights.ts`). */
+  readonly by: NonNullable<AiDeed['by']> | null;
 }
 
 /** One step of a plan, as it is written down before the gateway is called. */
@@ -223,8 +234,8 @@ export interface PlannedDeed extends DeedFacts {
   readonly input: Readonly<Record<string, ImmutableJsonValue>>;
   /** A person said yes to exactly this plan, or pressed Undo. */
   readonly byPerson: boolean;
-  /** Its amount as it was on the card; `null`: it was not known then. */
-  readonly shown: AiDeed['amount'];
+  /** Its amounts as they were on the card; `null`: not known then. */
+  readonly shown: Pick<DeedFacts, 'amount' | 'by'>;
 }
 
 /**
@@ -234,6 +245,8 @@ export interface PlannedDeed extends DeedFacts {
  * the host carries it out (`carryOut`). Every deed is written down first.
  */
 export interface DeedKeeper {
+  /** The limits that hold now: which amounts of a record have to be read. */
+  limits(): Promise<readonly AiLimit[]>;
   /** What the company's limits say to a plan with these steps, read now. */
   may(steps: readonly DeedFacts[]): Promise<AiMay>;
   /** The key to do it under and the input it had the first time, or why not. */
@@ -410,6 +423,11 @@ export type UndoOutcome =
 type StepRef = string | { readonly fromStep: number };
 type PartOfTypes = (entityId: string) => readonly string[];
 
+interface StepMoney {
+  readonly currency: string;
+  readonly total: string;
+}
+
 interface PlanStep {
   /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
   readonly issue?: { grant?: string; review: OperationReview };
@@ -450,7 +468,9 @@ interface PlanStep {
    */
   readonly noun?: string | null;
   /** AI-BASE-1: the amount that the operation goes by, as the record has it. */
-  readonly amount?: { readonly currency: string; readonly total: string };
+  readonly amount?: StepMoney;
+  /** The amounts of the record that limits of the company go by. */
+  readonly by?: Readonly<Record<string, StepMoney | null>>;
   /** A role this plan adds to a record it also makes: its step. */
   readonly partOf?: number;
 }
@@ -1447,7 +1467,9 @@ export class OperationsAgentSession {
       ...(step.opening ? [step.opening.entityId] : []),
     ];
     return {
-      amount: amountOf(step),
+      ...amountsOf(step),
+      steps: [step.operation.operationId, ...(step.opening?.moves ?? [])],
+      recordId: typeof step.recordId === 'string' ? step.recordId : null,
       also: [step.operation.operationId, ...(step.opening?.moves ?? [])].some(
         (id) => {
           const operation = pinnedCatalog(view).operation(id);
@@ -1466,17 +1488,22 @@ export class OperationsAgentSession {
   /** The same right before the deed: with the amount that it has now. */
   async #factsNow(
     view: RequestRuntimeView,
-    { amount: _planned, ...step }: PlanStep,
+    { amount: _planned, by: _then, ...step }: PlanStep,
     recordId: string,
+    limits: readonly AiLimit[],
   ): Promise<DeedFacts> {
-    void _planned;
-    const now = await this.#declaredAmount(
+    void [_planned, _then];
+    const now = await this.#amounts(
       view,
       pinnedCatalog(view),
-      step,
-      recordId,
+      { ...step, recordId },
+      limits,
     );
-    return this.#factsOf(view, { ...step, ...now }, await this.#partOf(view));
+    return this.#factsOf(
+      view,
+      { ...step, recordId, ...now },
+      await this.#partOf(view),
+    );
   }
 
   /** Which types a type of lines is part of, as the release has it. */
@@ -1486,35 +1513,227 @@ export class OperationsAgentSession {
   }
 
   /**
-   * The amount that the operation declares for its approval (`amount` of
-   * `approval`), read as the person reads it. Nothing where it declares none,
-   * or they may not read it, or the record is not there yet: then nobody
-   * knows it, and a limit above an amount asks. Read when the plan is made and
-   * again right before the deed: what was done in between counts.
+   * What a step moves, read as the person reads it, when the plan is made and
+   * again right before the deed: what was done in between counts. First the
+   * amount that the operation declares for its approval (`amount` of
+   * `approval`). Where it declares none: what a posting rule books on it, and
+   * the amounts of its record that the limits go by. Nothing where they may not
+   * read it, or the record is not there yet: then nobody knows it, and a limit
+   * above an amount asks.
    */
-  async #declaredAmount(
+  async #amounts(
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
-    { operation }: PlanStep,
-    recordId: StepRef,
-  ): Promise<Pick<PlanStep, 'amount'>> {
+    step: PlanStep,
+    limits: readonly AiLimit[],
+  ): Promise<Pick<PlanStep, 'amount' | 'by'>> {
+    const { operation, recordId, entity } = step;
+    if (step.issue?.review.money) return {};
     const declared = declaredAmountOf(operation);
-    if (!declared || typeof recordId !== 'string') return {};
-    const record = await readRecord(
-      this.#options.runtime,
-      view,
-      catalog,
-      declared.queryId,
-      recordId,
-      this.#options.companyId,
-    ).catch(() => null);
-    const total = record?.values[declared.fieldId];
-    const currency = declared.currencyFieldId
-      ? record?.values[declared.currencyFieldId]
-      : declared.currencyCode;
+    if (declared) {
+      const amount =
+        typeof recordId === 'string'
+          ? await this.#ownAmount(view, catalog, declared, recordId)
+          : null;
+      return amount ? { amount } : {};
+    }
+    const named = limits.flatMap(({ goesBy, recordTypeIds }) =>
+      goesBy && recordTypeIds.includes(entity) ? [goesBy] : [],
+    );
+    const money = named.length
+      ? ((await this.#options.runtime.ownMoney?.(view))?.(entity) ?? [])
+      : [];
+    const by: Record<string, StepMoney | null> = {};
+    for (const id of named) {
+      const one = money.find((own) => own.id === id);
+      by[id] = one ? await this.#goesBy(view, catalog, step, one.amount) : null;
+    }
+    const booked = await this.#booked(view, catalog, step);
+    return { by, ...(booked ? { amount: booked } : {}) };
+  }
+
+  /** An amount or total of a record as it stands, in its currency. */
+  async #ownAmount(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    amount: CompiledApprovalAmount,
+    recordId: string,
+    {
+      written = {},
+      fresh = false,
+      putAway = false,
+    }: {
+      /** What the step writes itself stands before what is there. */
+      readonly written?: Readonly<Record<string, ImmutableJsonValue>>;
+      /** There is no record yet. */
+      readonly fresh?: boolean;
+      /** The step is about one that was put away. */
+      readonly putAway?: boolean;
+    } = {},
+  ): Promise<StepMoney | null> {
+    // What the lines add up to is written only when the document is issued.
+    if (amount.kind === 'lines') return null;
+    const record = fresh
+      ? null
+      : await readRecord(
+          this.#options.runtime,
+          view,
+          catalog,
+          amount.queryId,
+          recordId,
+          this.#options.companyId,
+          putAway,
+        ).catch(() => null);
+    const values = { ...record?.values, ...written };
+    const total = values[amount.fieldId];
+    const currency = amount.currencyFieldId
+      ? values[amount.currencyFieldId]
+      : amount.currencyCode;
     return typeof total === 'string' && typeof currency === 'string'
-      ? { amount: { currency, total } }
-      : {};
+      ? { currency, total }
+      : null;
+  }
+
+  /**
+   * An amount of the record that a limit goes by, as it is after the step. Not
+   * known where the step may change it in a way that nobody can tell before:
+   * it writes something that a total may rest on, or the program fills it in.
+   */
+  async #goesBy(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation, recordId, values, patch, relations, ...step }: PlanStep,
+    amount: CompiledApprovalAmount,
+  ): Promise<StepMoney | null> {
+    if (
+      typeof recordId !== 'string' ||
+      step.arguments !== undefined ||
+      ('lineFill' in operation && operation.lineFill)
+    )
+      return null;
+    const written = { ...values, ...patch };
+    const fresh = effectKind(operation) === 'createRecordEffect';
+    if (
+      fresh ||
+      Object.keys(written).length > 0 ||
+      Object.keys(relations ?? {}).length > 0
+    ) {
+      const { resolvedValues = [], derivedFields = [] } =
+        operation.inputContract ?? {};
+      if (
+        amount.kind !== 'field' ||
+        JSON.stringify([resolvedValues, derivedFields]).includes(
+          JSON.stringify(amount.fieldId),
+        )
+      )
+        return null;
+    }
+    return this.#ownAmount(view, catalog, amount, recordId, {
+      written,
+      fresh,
+      putAway: effectKind(operation) === 'restoreRecordEffect',
+    });
+  }
+
+  /**
+   * What a posting rule books on this step: the larger of its two sides, as a
+   * leg may be "what is left". The same when it is taken back, for a posted
+   * record keeps its amounts.
+   */
+  async #booked(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation, recordId }: PlanStep,
+  ): Promise<StepMoney | null> {
+    const { effect } = operation;
+    if (
+      effect.kind !== 'transitionStateEffect' ||
+      typeof recordId !== 'string' ||
+      !booksByRule(view, effect.entity.targetId, effect.transition.targetId)
+    )
+      return null;
+    const rule = catalogPostingRules(view.projections.query.payload).find(
+      ({ sourceTypeId }) => sourceTypeId === effect.entity.targetId,
+    ) as unknown as PostingRuleCatalogEntry;
+    const read = async () => {
+      const record = await readRecord(
+        this.#options.runtime,
+        view,
+        catalog,
+        operation.readBackQueryId,
+        recordId,
+        this.#options.companyId,
+      );
+      const currency = record?.values[rule.currencyFieldId];
+      const ofLines = rule.legs.flatMap(({ scope, amount }) =>
+        amount.kind === 'lineSum' ||
+        (amount.kind === 'field' && scope === 'line')
+          ? [amount.fieldId]
+          : [],
+      );
+      const lines =
+        ofLines.length > 0 && rule.lines
+          ? await this.#linesOf(view, catalog, rule.lines, ofLines, recordId)
+          : [];
+      const sides = { D: 0n, C: 0n };
+      for (const { side, scope, amount } of rule.legs) {
+        if (amount.kind === 'balance') continue;
+        const rows =
+          amount.kind === 'lineSum' || scope === 'line' ? lines : [record];
+        for (const row of rows) {
+          const one = deedAmount(currency, row?.values[amount.fieldId]);
+          if (!one) return null;
+          sides[side] += one.amount;
+        }
+      }
+      return moneyText({
+        currency: currency as string,
+        amount: sides.D > sides.C ? sides.D : sides.C,
+      });
+    };
+    return read().catch(() => null);
+  }
+
+  /** Every line of a record; it throws where one could be missing. */
+  async #linesOf(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { entityId, relationId }: NonNullable<PostingRuleCatalogEntry['lines']>,
+    fieldIds: readonly string[],
+    recordId: string,
+  ): Promise<readonly SemanticRecordDto[]> {
+    const query = catalog.queries.find(
+      ({ queryType, sourceEntityId, selections }) =>
+        queryType === 'list' &&
+        sourceEntityId === entityId &&
+        fieldIds.every((id) => selections.some((one) => one.fieldId === id)),
+    );
+    if (!query) throw new ToolInputError('no list shows these lines');
+    const lines = new Map<string, SemanticRecordDto>();
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const page: {
+        records: readonly SemanticRecordDto[];
+        nextCursor: string | null;
+      } = await this.#list(
+        view,
+        query,
+        {
+          parent: { relationId, recordId },
+          scope: 'parentScope',
+          ...(cursor ? { cursor } : {}),
+        },
+        100,
+        catalog,
+      );
+      for (const line of page.records) lines.set(line.recordId, line);
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor))
+        throw new ToolInputError('the pages of these lines do not advance');
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return [...lines.values()];
   }
 
   /**
@@ -2582,12 +2801,12 @@ export class OperationsAgentSession {
       const { limits } = this.#options;
       const partOf = await this.#partOf(view);
       // AI-BASE-1: a key that lets something be booked is never kept.
-      if (keeper || limits)
-        for (const [index, step] of steps.entries())
-          if (step.issue) {
-            if (keeper)
-              steps[index] = { ...step, issue: { review: step.issue.review } };
-          } else if (
+      if (keeper || limits) {
+        const holding = await (keeper ? keeper.limits() : limits!.read());
+        for (const [index, step] of steps.entries()) {
+          if (step.issue && keeper)
+            steps[index] = { ...step, issue: { review: step.issue.review } };
+          if (
             // What an earlier step makes of it is not known yet.
             !steps
               .slice(0, index)
@@ -2598,14 +2817,11 @@ export class OperationsAgentSession {
               )
           )
             steps[index] = {
-              ...step,
-              ...(await this.#declaredAmount(
-                view,
-                catalog,
-                step,
-                step.recordId,
-              )),
+              ...steps[index]!,
+              ...(await this.#amounts(view, catalog, step, holding)),
             };
+        }
+      }
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
@@ -2738,10 +2954,10 @@ export class OperationsAgentSession {
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
       const stepClasses = ai
-        ? steps.map((step) => confirmationClassOf(step.operation, step.risk))
+        ? facts.flatMap(({ kind, also }) => [kind, ...also])
         : [];
       const confirmationClass = ai
-        ? planConfirmationClass(stepClasses)
+        ? planConfirmationClass(stepClasses, steps.length)
         : undefined;
       const automatic =
         riskClass === 'reversible' &&
@@ -2764,7 +2980,7 @@ export class OperationsAgentSession {
         // Nor past a record the step opens beside itself.
         !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
-        settingsRunPlan(await ai.confirmation(), stepClasses);
+        settingsRunPlan(await ai.confirmation(), stepClasses, steps.length);
       if (keeper) {
         // Two things still wait for a person where no limit asks: a warning
         // that the company wrote for a person to read, and a record that a
@@ -3663,9 +3879,14 @@ export class OperationsAgentSession {
           const { limits } = this.#options;
           const facts =
             keeper || limits
-              ? await this.#factsNow(view, step, recordId)
+              ? await this.#factsNow(
+                  view,
+                  step,
+                  recordId,
+                  await (keeper ? keeper.limits() : limits!.read()),
+                )
               : null;
-          const shown = amountOf(step);
+          const shown = amountsOf(step);
           if (limits && !keeper && !this.#undoPlans.has(planId)) {
             // A limit that came since the plan was made counts too. A yes of
             // the person answers one that asks, never one that forbids.
@@ -3679,7 +3900,7 @@ export class OperationsAgentSession {
                 plan.approvedByPerson
                   ? {
                       showed: (limitId) => plan.showed?.has(limitId) === true,
-                      amount: shown,
+                      ...shown,
                     }
                   : null,
               ),
@@ -3690,9 +3911,8 @@ export class OperationsAgentSession {
               plan.approvedByPerson ? plan.showed : undefined,
             );
             counted = {
+              ...facts!,
               kinds: kindsOf(facts!, plan.steps.length),
-              recordTypeIds: facts!.recordTypeIds,
-              amount: facts!.amount,
               answered,
               cleared: (limitId) => answered.has(limitId),
             };
@@ -4329,9 +4549,24 @@ function executionReport(
 const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
   'approval' in effect ? effect.approval?.amount : undefined;
 
-const amountOf = ({ issue, amount }: PlanStep): AiDeed['amount'] => {
-  const money = issue?.review.money ?? amount;
-  return deedAmount(money?.currency, money?.total);
+/** Its own amount, and those of its record where the step names none itself. */
+const amountsOf = ({
+  operation,
+  issue,
+  amount,
+  by = {},
+}: PlanStep): Pick<DeedFacts, 'amount' | 'by'> => {
+  const read = (money: StepMoney | null | undefined) =>
+    deedAmount(money?.currency, money?.total);
+  return {
+    amount: read(issue?.review.money ?? amount),
+    by:
+      issue?.review.money || declaredAmountOf(operation)
+        ? null
+        : Object.fromEntries(
+            Object.entries(by).map(([id, money]) => [id, read(money)]),
+          ),
+  };
 };
 
 /**
@@ -4353,14 +4588,23 @@ function movesMoney(
             ({ entityId, transitionId }) => [entityId, transitionId] as const,
           )
         : [];
-  return moves.some(([entityId, transitionId]) => {
-    const write = postingRuleWriteOf(
-      view.projections.query.payload,
-      entityId,
-      transitionId,
-    );
-    return write === 'post' || write === 'reverse';
-  });
+  return moves.some(([entityId, transitionId]) =>
+    booksByRule(view, entityId, transitionId),
+  );
+}
+
+/** Whether a posting rule books, or takes back, on this move. */
+function booksByRule(
+  view: RequestRuntimeView,
+  entityId: string,
+  transitionId: string,
+): boolean {
+  const write = postingRuleWriteOf(
+    view.projections.query.payload,
+    entityId,
+    transitionId,
+  );
+  return write === 'post' || write === 'reverse';
 }
 
 async function readRecord(

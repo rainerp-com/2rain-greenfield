@@ -27,6 +27,8 @@ interface LimitRow {
   readonly onlyAlone: boolean;
   readonly currency: string | null;
   readonly amount: string | null;
+  readonly steps: readonly string[] | null;
+  readonly goesBy: string | null;
 }
 
 async function limitsOf(client: PoolClient, companyId: string) {
@@ -44,6 +46,8 @@ async function limitsOf(client: PoolClient, companyId: string) {
       row.currency === null || row.amount === null
         ? null
         : { currency: row.currency, amount: BigInt(row.amount) },
+    ...(row.steps && { steps: row.steps }),
+    ...(row.goesBy !== null && { goesBy: row.goesBy }),
   }));
 }
 
@@ -92,6 +96,8 @@ export class AgentLimitsOfPerson {
     how,
     when,
     above,
+    steps,
+    goesBy,
   }: AiLimit): Promise<string> {
     // A kind that does not exist would be a limit that never holds.
     if (
@@ -104,7 +110,7 @@ export class AgentLimitsOfPerson {
       this.person,
       async (client) => {
         const { rows } = await client.query<{ id: string }>(
-          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7,$8) AS id',
+          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS id',
           [
             this.companyId,
             limitId,
@@ -114,6 +120,8 @@ export class AgentLimitsOfPerson {
             when === 'nobodyThere',
             above?.currency ?? null,
             above?.amount.toString() ?? null,
+            steps ?? null,
+            goesBy ?? null,
           ],
         );
         return rows[0]!.id;

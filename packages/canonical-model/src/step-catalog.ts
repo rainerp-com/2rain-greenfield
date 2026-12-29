@@ -265,7 +265,8 @@ export interface StepAsk {
   /** `now`: it starts with what the thing has. */
   readonly starts: 'now' | 'empty';
   readonly maximumLength?: number;
-  /** What it offers depends on the answer to this one, asked before it. */
+  /** What it offers depends on the answer to this one, asked before it: beside
+   * that one stands a button that brings what is offered up to date. */
   readonly after?: string;
 }
 /** A group of asks that repeats: the lines of a transfer. */
@@ -275,6 +276,8 @@ export interface StepAskLines {
   readonly type: 'lines';
   /** More is a refusal in words, never a cut. */
   readonly most: number;
+  /** It may be left empty; without this one line at least is filled in. */
+  readonly optional?: true;
   readonly asks: readonly StepAsk[];
 }
 
@@ -1517,6 +1520,23 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
         {
+          id: 'steps',
+          label: 'Only these steps (empty: every step)',
+          type: 'lines',
+          most: 1000,
+          optional: true,
+          asks: [
+            {
+              id: 'step',
+              label: 'Step',
+              type: 'choice',
+              required: true,
+              starts: 'empty',
+              after: 'records',
+            },
+          ],
+        },
+        {
           id: 'when',
           label: 'When',
           type: 'choice',
@@ -1536,6 +1556,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'choice',
           required: false,
           starts: 'now',
+        },
+        {
+          id: 'goesBy',
+          label:
+            'That amount goes by (empty: only by an amount that the step itself names)',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'records',
         },
       ],
       ownerOnly: true,
