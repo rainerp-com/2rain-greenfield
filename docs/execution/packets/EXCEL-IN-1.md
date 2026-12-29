@@ -57,6 +57,9 @@ Opening 50,000 rows takes 11 s and choosing the columns 15 s, both in the worker
 ## Left out
 Lines added to a record that is there; lines of lines; rows followed by a step above 50; built-in papers; `.xls` and `.xlsm`; the real sign-in.
 
+## Checked
+28 database suites whole (files, imports, jobs, records with lines, the signed-in import), the three of the signed-in chat, grants and migrations; 33 unit, agent and integration files of what was touched; all of architecture; types, lint, format, `regen-shared --check`, `check-expected-red`. The six controls of this packet and the five that moved were run red and restored. Red and named below: what needs a real Docker, one shard budget, one older type error.
+
 ## Not checked
 A full CI run; four tests of `repository-hygiene` that need a real Docker (the three "matrix pre-lock guard" and "matrix lock and legacy-process waits"); one type error that BATCH-286 brought (`scan-lines-kept-clicks.test.ts` 401); a workbook saved by Excel itself (the tests write their own; the reader's older tests hold real ones); a server with several programs beside each other (two programs are played by two jobs' workers in one).
 
