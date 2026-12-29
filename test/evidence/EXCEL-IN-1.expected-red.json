@@ -171,10 +171,10 @@
     },
     {
       "name": "file-jobs-keep-the-order-of-posting",
-      "claim": "The functions said anew for files still store by which moment a record is posted.",
+      "claim": "Undo, said anew for files, still puts back the last posted first.",
       "file": "db/migrations/0407_file_jobs.sql",
-      "original": "first+o::integer-1,(r->>'wave')::integer,",
-      "replacement": "first+o::integer-1,NULL::integer,",
+      "original": "CASE WHEN NOT at_once THEN d.total+1-r.wave END",
+      "replacement": "NULL::integer",
       "test": {
         "files": ["test/postgres/bulk-rest.test.ts"],
         "namePattern": "what a yes was given to"
@@ -182,12 +182,7 @@
       "kills": [
         {
           "file": "test/postgres/bulk-rest.test.ts",
-          "name": "one by one: in the order of the day that it is booked by",
-          "expected": "Expected values to be strictly deep-equal"
-        },
-        {
-          "file": "test/postgres/bulk-rest.test.ts",
-          "name": "a job of somebody who left the company waits, and its days run",
+          "name": "what was done in an order is put back the other way round",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
