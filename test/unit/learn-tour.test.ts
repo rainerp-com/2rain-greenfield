@@ -285,6 +285,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="dismissConfirm">': 1,
     // COUNT-BOOKS-1: + Retry, where a later step was refused.
     '<button name="taskStage" value="retry">': 3,
+    // COUNT-ORDER-2: a way out that a refused review offers.
+    '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
