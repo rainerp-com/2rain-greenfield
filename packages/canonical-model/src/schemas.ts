@@ -113,6 +113,7 @@ import { postingRuleSchemas } from './posting-rule-schema.js';
 import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { ROLE_CHOICES } from './role-choices.js';
+import { MOST_USED_DAYS } from './enough.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -2311,6 +2312,32 @@ const listOrdersInto = z.strictObject({
   unit: CanonicalIdSchema.optional(),
   price: CanonicalIdSchema.optional(),
   amount: CanonicalIdSchema.optional(),
+  /** BUY-ENOUGH-1 (`enough.ts`): where the smallest order, the pack size and
+   * the spare amount stand, and over how many days use is counted. */
+  enough: z
+    .strictObject({
+      sizes: z
+        .array(
+          z.strictObject({
+            smallest: CanonicalIdSchema.optional(),
+            pack: CanonicalIdSchema.optional(),
+            item: CanonicalIdSchema.optional(),
+            supplier: CanonicalIdSchema.optional(),
+          }),
+        )
+        .min(1)
+        .max(4)
+        .optional(),
+      spare: z
+        .strictObject({
+          field: CanonicalIdSchema,
+          item: CanonicalIdSchema.optional(),
+        })
+        .optional(),
+      usedDays: z.int().min(1).max(MOST_USED_DAYS).optional(),
+      neededOn: CanonicalIdSchema.optional(),
+    })
+    .optional(),
 });
 /**
  * MADE-PLAN-1: the plan for made parts beside those orders (`made-plan.ts`).

@@ -2,7 +2,18 @@ import {
   BUYING_ORDER_LIST,
   exactDecimal,
   exactUnits,
+  proposedQuantity,
 } from './buying-orders.js';
+import {
+  enoughNeed,
+  inSizes,
+  NO_SIZES,
+  type BeingMade,
+  type Coming,
+  type EnoughSum,
+  type ItemEnough,
+  type Sizes,
+} from './enough.js';
 import { compareCodeUnits } from './diagnostics.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
 import { STRUCTURE_MAXIMUM_DEPTH, structureBindings } from './structure.js';
@@ -90,6 +101,38 @@ export interface PlanItem {
   readonly uncounted: string | null;
   /** Kept in stock; work and services are not, and are not planned. */
   readonly stocked?: boolean;
+  /** BUY-ENOUGH-1: what of `onOrder` comes on a day that is known. */
+  readonly comes?: readonly Coming[];
+  /** Use and a spare amount count for it; what comes too late then does not. */
+  readonly enough?: ItemEnough;
+  /** What it is bought or made in. */
+  readonly sizes?: Sizes;
+  /** Its minimum and level count as well, by what will really be there. */
+  readonly level?: ItemLevel;
+}
+/** The Buying worklist's own rule, over figures that count every unit right. */
+export interface ItemLevel {
+  readonly minimum: string | null;
+  readonly upTo: string | null;
+  /** What will be there, but for what is being made. */
+  readonly projected: string;
+}
+/** What brings an item up to its level, once it is at its minimum or orders ask
+ * for more than there will be; the worklist lists it at the same point. */
+function toLevel(
+  { level, stocked, drafted }: PlanItem,
+  making: bigint,
+): bigint {
+  if (!level || stocked === false) return 0n;
+  const there = exactUnits(level.projected) + making;
+  const due =
+    there < 0n ||
+    (level.minimum !== null && there <= exactUnits(level.minimum));
+  return due
+    ? exactUnits(
+        proposedQuantity({ ...level, projected: exactDecimal(there), drafted }),
+      )
+    : 0n;
 }
 /** What of `promised` is needed on which day; the rest has no day. */
 export interface PlanNeed {
@@ -106,6 +149,8 @@ export interface PlanMake {
   /** How many of it are still to come. */
   readonly left: string;
   readonly draft?: boolean;
+  /** What it is called. */
+  readonly name?: string;
   readonly day: string | null;
   /** Its own lines count as promised already; or they are these; or it has
    * none yet, and the item's parts list stands for them. */
@@ -146,9 +191,18 @@ export interface PlanRow {
   readonly onTheWay: string;
   readonly drafted: string;
   readonly missing: string;
+  /** What is missing, up to the smallest order and whole packs. */
+  readonly proposed: string;
+  /** How it came about, where a company says what is enough. */
+  readonly sum: EnoughSum | null;
   readonly act: 'make' | 'buy';
+  /** What its minimum or level asks for, where that is more than the rest. */
+  readonly level: string | null;
   /** The first day something that is missing is needed. */
   readonly neededBy: string | null;
+  /** The day a record that makes all of it is due: that one, or the first day
+   * it can be ready, where some of it is wanted without a day. */
+  readonly due: string | null;
   /** The latest day to order or start it. */
   readonly latest: string | null;
   /** Why no latest day is known. */
@@ -364,12 +418,16 @@ export function planMade(input: PlanInput): PlanRow[] {
     order.unshift(itemId);
   };
   const makes = Map.groupBy(input.makes, (m) => m.itemId);
+  const needOf = (item: PlanItem) =>
+    item.enough ? enoughNeed(item.enough, item.leadDays) : null;
   const dated = Map.groupBy(input.needs, (n) => n.itemId);
   for (const one of input.items)
     if (
       exactUnits(one.promised) !== 0n ||
       exactUnits(one.usable) < 0n ||
-      makes.has(one.itemId)
+      makes.has(one.itemId) ||
+      toLevel(one, 0n) > 0n ||
+      (one.enough && (needOf(one)!.used > 0n || needOf(one)!.spare > 0n))
     )
       visit(one.itemId, []);
   for (const make of input.makes)
@@ -425,7 +483,7 @@ export function planMade(input: PlanInput): PlanRow[] {
     const promised = exactUnits(item.promised);
     // The days of what is promised; what no line dated has none.
     let open = promised > 0n ? promised : 0n;
-    const wanted = [...inside];
+    const wanted = inside.map((one) => ({ ...one }));
     for (const one of [...(dated.get(itemId) ?? [])].sort((a, b) =>
       byDay({ day: dayOf(a) }, { day: dayOf(b) }),
     )) {
@@ -437,10 +495,71 @@ export function planMade(input: PlanInput): PlanRow[] {
     if (open > 0n) wanted.push({ quantity: open, day: null });
     const onTheWay = exactUnits(item.onOrder) + making;
     const drafted = exactUnits(item.drafted);
+    // Goods ordered today are here on this day at the earliest: what comes or
+    // is wanted before it is looked at then, and what has no day too.
+    const enough = needOf(item);
+    const from = enough?.by ?? null;
+    const tooLate = (one: Coming): one is Coming & { readonly day: string } =>
+      from !== null &&
+      one.day !== null &&
+      compareCodeUnits(one.day, from) > 0 &&
+      exactUnits(one.quantity) > 0n;
+    // A draft counts whatever its day: nobody promised one yet.
+    const ready = (makes.get(itemId) ?? []).map((m) => ({
+      quantity: m.left,
+      day: m.draft ? null : m.day,
+      draft: m.draft === true,
+      made: m.name,
+    }));
+    const late = [
+      ...(item.comes ?? []),
+      ...ready.map(({ quantity, day, made }) => ({
+        quantity,
+        day,
+        ...(made !== undefined && { made }),
+      })),
+    ]
+      .filter(tooLate)
+      .sort(byDay);
+    const inTime = ready.flatMap((one): BeingMade[] =>
+      tooLate(one) || one.made === undefined
+        ? []
+        : [{ quantity: one.quantity, made: one.made, draft: one.draft }],
+    );
+    const lateTotal = late.reduce(
+      (sum, one) => sum + exactUnits(one.quantity),
+      0n,
+    );
+    const at = (day: string | null) =>
+      from === null || (day !== null && compareCodeUnits(day, from) > 0)
+        ? day
+        : from;
+    /** So much of these is wanted on the first day goods can be here. */
+    const now = (list: readonly { quantity: bigint; day: string | null }[]) =>
+      list
+        .filter(({ day }) => from === null || at(day) === from)
+        .reduce((sum, one) => sum + one.quantity, 0n);
+    const [insideNow, wantedNow] = [now(inside), now(wanted)];
+    if (enough) {
+      // What was used went out for orders like those that are promised now, so
+      // the larger of the two counts, never both: use fills up what is promised
+      // by that day, and covers what is promised after it as far as it goes.
+      let beyond = enough.used > wantedNow ? enough.used - wantedNow : 0n;
+      const fill = beyond;
+      for (const one of wanted.sort(byDay)) {
+        if (from === null || at(one.day) === from) continue;
+        const covered = min(beyond, one.quantity);
+        one.quantity -= covered;
+        beyond -= covered;
+      }
+      for (const quantity of [fill, enough.spare])
+        if (quantity > 0n) wanted.push({ quantity, day: from });
+    }
     let there =
       exactUnits(item.usable) +
       onTheWay +
       drafted -
+      lateTotal -
       (promised < 0n ? promised : 0n);
     // Less than nothing on the shelf is missing itself.
     if (there < 0n) {
@@ -448,7 +567,12 @@ export function planMade(input: PlanInput): PlanRow[] {
       there = 0n;
     }
     const missing: { quantity: bigint; day: string | null }[] = [];
-    for (const one of wanted.sort(byDay)) {
+    const coming = [...late];
+    for (const one of wanted.sort(
+      (a, b) => byDay({ day: at(a.day) }, { day: at(b.day) }) || byDay(a, b),
+    )) {
+      while (coming[0] && byDay(coming[0], { day: at(one.day) }) <= 0)
+        there += exactUnits(coming.shift()!.quantity);
       const covered = min(there, one.quantity);
       there -= covered;
       if (one.quantity > covered)
@@ -462,17 +586,31 @@ export function planMade(input: PlanInput): PlanRow[] {
           : list && 'names' in list
             ? { kind: 'lists', names: list.names }
             : null;
-    const total = up(
+    const short = up(
       settled(missing.reduce((sum, m) => sum + m.quantity, 0n)),
       1n,
+    );
+    const missingNow = up(settled(now(missing)), 1n);
+    // Its minimum is wanted now, and what is missing already counts for it.
+    const level = toLevel(item, making);
+    const total = level > short ? level : short;
+    if (total > short) {
+      missing.push({ quantity: total - short, day: from });
+      missing.sort(byDay);
+    }
+    const proposed = exactUnits(
+      inSizes(exactDecimal(total), item.sizes ?? NO_SIZES),
     );
     if (!unclear) {
       let rounded = 0n;
       let sum = 0n;
-      for (const one of missing) {
-        // Round what is to be made once, over all its days.
+      for (const [index, one] of missing.entries()) {
+        // Round what is to be made once, over all its days; what is made beyond
+        // it, to make whole packs, needs its parts as well.
         sum += one.quantity;
-        const quantity = up(settled(sum), 1n) - rounded;
+        const quantity =
+          (index === missing.length - 1 ? proposed : up(settled(sum), 1n)) -
+          rounded;
         rounded += quantity;
         for (const part of own)
           need(
@@ -488,6 +626,14 @@ export function planMade(input: PlanInput): PlanRow[] {
       .filter((m) => m.day === null)
       .reduce((sum, m) => sum + m.quantity, 0n);
     const latest = first ? start(item, first.day) : null;
+    // What has no day is wanted now. Made later than it can be, all of it would
+    // be too late for that, and the same would be made again.
+    const due =
+      from !== null &&
+      settled(undated) > 0n &&
+      (!first || compareCodeUnits(from, first.day!) < 0)
+        ? from
+        : (first?.day ?? null);
     rows.push({
       itemId,
       needed: exactDecimal(up(neededTotal, 1n)),
@@ -496,8 +642,25 @@ export function planMade(input: PlanInput): PlanRow[] {
       onTheWay: exactDecimal(onTheWay),
       drafted: exactDecimal(drafted),
       missing: exactDecimal(total),
+      proposed: exactDecimal(proposed),
+      sum: enough && {
+        by: from,
+        inStock: exactDecimal(exactUnits(item.usable)),
+        inTime: exactDecimal(onTheWay - lateTotal),
+        making: inTime,
+        late,
+        promised: exactDecimal(wantedNow - insideNow),
+        parts: exactDecimal(up(settled(insideNow), 1n)),
+        used: exactDecimal(enough.used),
+        spare: exactDecimal(enough.spare),
+        drafted: exactDecimal(drafted),
+        missing: exactDecimal(missingNow),
+        later: exactDecimal(short - missingNow),
+      },
       act: list ? 'make' : 'buy',
+      level: total > short ? exactDecimal(level) : null,
       neededBy: first?.day ?? null,
+      due,
       latest,
       noDay: total === 0n || latest ? null : first ? 'noLead' : 'noNeed',
       undated: exactDecimal(up(settled(undated), 1n)),

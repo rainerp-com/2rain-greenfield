@@ -260,6 +260,8 @@ const suiteDefinitions = [
       'test/unit/engine-one-list-away.test.ts',
       'test/unit/engine-sources.test.ts',
       'test/unit/engine-written.test.ts',
+      'test/unit/enough-customize.test.ts',
+      'test/unit/enough.test.ts',
       'test/unit/entered-units.test.ts',
       'test/unit/exchange-asks-customize.test.ts',
       'test/unit/exchange-asks-words.test.ts',

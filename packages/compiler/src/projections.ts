@@ -194,6 +194,10 @@ import {
   madePlanDeclared,
 } from '../../canonical-model/src/made-plan.js';
 import {
+  ENOUGH_SURFACE_READER,
+  enoughDeclared,
+} from '../../canonical-model/src/enough.js';
+import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
   SETTLED_STOCK_SURFACE_READER,
@@ -2883,6 +2887,8 @@ function surfaceManifestPayload(
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
     madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
+    // BUY-ENOUGH-1: it would order in no packs and count no use.
+    enoughDeclared(original) ? ENOUGH_SURFACE_READER : 0,
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
