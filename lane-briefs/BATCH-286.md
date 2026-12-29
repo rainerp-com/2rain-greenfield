@@ -107,3 +107,7 @@ Part A keeps: the refund, two compiles in one draft (B's record says how), the p
 |---|---|---|
 | pick-sheet (**part B, last**) | stopped at its own 900 s in its first part; 486 s in the green run of batch 285 | the machine was slow (about ten shards of this run took 1.5 to 1.9 times as long in EVERY test), and its company is built by drafts that now compile twice. When part A has cured the two compiles, merge that commit into your branch, run it once and write the time. Above 450 s: cut the file in two, each with its own company, nothing dropped, so that a slow machine is no red |
 **Part A, last of all, with the unit times:** two shards ran about 1,500 s (751, 701) and unit part 2 1,420 s: put the measured times of this run into the lists and repack, so that nothing stands near a limit.
+
+### 08:32Z: PART A IS PUSHED (5078d8312d on packet/BATCH-286), and most of part C with it
+Part C (packet/BATCH-286-MERGE) now has ONE thing: `merge-running-time` (:494, :634), from packet/BATCH-286 at its newest commit, not from 5402467863. `staff-receipt-payable`, `staff-held-money`, the scanner's helper and `customer-link-browser` are cured there: do not touch them. Then BUILT BATCH-286-MERGE.
+Part A next: merge B when it says BUILT, then C; `pick-sheet`'s time after the one compile; the unit times and the repack (unit part 2 stood at 1,420 of 1,500 s); then the quick checks and BUILT BATCH-286.
