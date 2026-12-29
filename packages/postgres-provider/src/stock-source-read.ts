@@ -4,6 +4,8 @@
  * engine's own two places for them (`lotValue`, `freeAtIdentities`); nothing is
  * worked out a second way. It writes nothing, and it knows no report.
  */
+import { usableStatus } from './held-stock.js';
+import { ownColumn, recordTable } from './record-table.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import {
   MOVED_BY_ROLE,

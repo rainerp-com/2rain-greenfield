@@ -207,8 +207,8 @@
       "name": "be-put-back-is-used",
       "claim": "What was put back is no use (silent harm: too much is ordered).",
       "file": "packages/postgres-provider/src/enough-read.ts",
-      "original": "const USED = ['shipment', 'issue', 'return'] as const;",
-      "replacement": "const USED = ['shipment', 'issue'] as const;",
+      "original": "const USED = [outbound, 'issue', 'return'] as const;",
+      "replacement": "const USED = [outbound, 'issue'] as const;",
       "test": {
         "files": ["test/postgres/buy-enough-again.test.ts"]
       },
@@ -224,8 +224,8 @@
       "name": "be-counted-is-used",
       "claim": "What a count corrects is no use (silent harm: too much is ordered).",
       "file": "packages/postgres-provider/src/enough-read.ts",
-      "original": "const USED = ['shipment', 'issue', 'return'] as const;",
-      "replacement": "const USED = ['shipment', 'issue', 'return', 'count'] as const;",
+      "original": "const USED = [outbound, 'issue', 'return'] as const;",
+      "replacement": "const USED = [outbound, 'issue', 'return', 'count'] as const;",
       "test": {
         "files": ["test/postgres/buy-enough-again.test.ts"]
       },

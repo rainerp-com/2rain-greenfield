@@ -6,7 +6,7 @@ import {
 import type { Pool } from 'pg';
 
 import { storageOf } from './charge-so-far.js';
-import { MARKED_PLACE_NOTE } from './held-stock.js';
+import { MARKED_PLACE_NOTE, usableStatus } from './held-stock.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
   withTrustedRequestRead,

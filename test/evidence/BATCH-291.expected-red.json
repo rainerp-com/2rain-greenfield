@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-291",
+  "entries": [
+    {
+      "name": "b291-list-in-one-snapshot",
+      "claim": "All portions of a whole list are of one moment, so a list that changes meanwhile loses no row and tells none twice, and nothing is forgotten or ordered twice. The mutant reads each portion by itself.",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "  return joinOrOpenReadSnapshot(pool, async () => {",
+      "replacement": "  return ((_: unknown, read: () => unknown) => read() as never)(pool, async () => {",
+      "test": {
+        "files": ["test/postgres/figure-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/figure-lists.test.ts",
+          "name": "a list that changes between two portions is still the list of one moment",
+          "expected": "a row was lost in silence"
+        }
+      ]
+    }
+  ]
+}

@@ -239,7 +239,7 @@ export const toldOf = (sheet: PickSheet): string =>
   [
     ...toTakeSaid(sheet),
     ...toTakeRows(sheet).flatMap(({ values }) =>
-      [K.place, K.itemName, K.forName, K.which].map((id) => values[id] ?? ''),
+      [K.place, K.title, K.forName, K.which].map((id) => values[id] ?? ''),
     ),
   ].join(' ');
 

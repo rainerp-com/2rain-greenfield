@@ -265,7 +265,7 @@ export const READY_SOURCE_REPORTS: readonly ReadySourceReport[] = [
         kind: 'by',
         columns: [
           { columnId: K.place },
-          { columnId: K.itemName },
+          { columnId: K.title },
           { columnId: K.there, label: 'There' },
           { columnId: K.forRecord },
           { columnId: K.day },

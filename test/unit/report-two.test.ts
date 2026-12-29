@@ -12,7 +12,13 @@ import {
   sourceReportEditor,
   sourceReportSubmission,
 } from '../../apps/web/src/customize-source-report.js';
-import { ACCOUNT_KINDS } from '../../packages/canonical-model/src/books-sources.js';
+import {
+  ACCOUNT_KINDS,
+  BOOKS_COLUMNS,
+  BOOKS_LINES_SOURCE,
+  BOOKS_WHEN_PAID_SOURCE,
+  GOODS_CHOICE,
+} from '../../packages/canonical-model/src/books-sources.js';
 import { reportDigest } from '../../packages/canonical-model/src/declared-report.js';
 import {
   BESIDE_SURFACE_READER,
@@ -42,7 +48,11 @@ import { historyRelease } from '../helpers/change-history-fixture.js';
 import { groupOf } from '../../packages/postgres-provider/src/ledger-groups.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
-import { booksChain, type Json } from '../helpers/monthly-books-designs.js';
+import {
+  baseAuthored,
+  booksChain,
+  type Json,
+} from '../helpers/monthly-books-designs.js';
 import {
   sentForm,
   sourceReportPatch,
@@ -62,6 +72,9 @@ import {
 /** The ready reports as they were stored before a second side was known. */
 const BEFORE: readonly string[] = [
   'b1a1d4b179c07b171a6fc6a3e7fc54391a23379003aaf228bb721162f06d5c39',
+  // CASH-BASIS-1's two, as batch 288 has them.
+  '786b9ea2577b21eb88c75dfeafdc1e1363f712e8090ef4a9d701053f5cac1f1b',
+  '913305b6eeaecab2ef5a730e2dbce936e6628c43bf4a6a4df5451cfcc009e0fb',
   'a0d4bd616f5eb8258e66bf360613cad2e9f06ac26fde593e61ead6a1a30f28b8',
   '40413a12e38eeb095f025864edb76262b509bf1d32f25cdf8d21fbbb3541155d',
 ];
@@ -225,6 +238,74 @@ void test('what does not go together is refused in words', () => {
   assert.match(
     problem({ ...one, figures: [{ ...one.figures[0]!, turned: true }] })!,
     /only beside another list/u,
+  );
+});
+
+// BATCH-291: CASH-BASIS-1 asks every report over money how goods count. With two
+// sides one answer is for both, wherever the source stands that asks.
+void test('what a source asks of every report is said once for both sides', () => {
+  const books = baseAuthored();
+  const own = sourceReportTargets(books as never);
+  const inBooks = {
+    reads: BOOKS_LINES_SOURCE,
+    beside: BOOKS_WHEN_PAID_SOURCE,
+  };
+  const typed = {
+    label: 'Booked and paid',
+    'by0.column': BOOKS_COLUMNS.day,
+    'figure0.column': BOOKS_COLUMNS.net,
+    ours: 'Booked',
+    theirs: 'Paid',
+    'on0.column': BOOKS_COLUMNS.day,
+    'on0.by': 'month',
+    'pair0.column': BOOKS_COLUMNS.paidAmount,
+    'pair0.label': 'Paid',
+  };
+  const saved = (of: typeof inBooks, more: Record<string, string>) =>
+    bodyOf(
+      sourceReportPatch(
+        books as never,
+        'northstar.app:surface.bookkeeping_draft_list',
+        of,
+        { ...typed, ...more },
+      ),
+    ).engine;
+  assert.throws(() => saved(inBooks, {}), /Say first: “Goods count”/u);
+  const engine = saved(inBooks, { chosen0: 'sold' });
+  assert.deepEqual(engine.chosen, [
+    { choiceId: GOODS_CHOICE, optionId: 'sold' },
+  ]);
+  const of = (id: string) => own.sources.of(id);
+  assert.equal(sourceReportProblem(engine, of), null);
+  assert.match(
+    sourceReportProblem({ ...engine, chosen: undefined }, of)!,
+    /Say first: “Goods count”/u,
+  );
+  // Both sides ask, and one answer is enough.
+  assert.equal(
+    sourceReportProblem(
+      {
+        ...engine,
+        sourceId: BOOKS_WHEN_PAID_SOURCE,
+        figures: [
+          { ...engine.figures[0]!, columnId: BOOKS_COLUMNS.paidAmount },
+        ],
+      },
+      of,
+    ),
+    null,
+  );
+  // Neither asks: then nobody answers.
+  const alone = { ...engine };
+  delete alone.beside;
+  assert.match(sourceReportProblem(alone, of)!, /does not ask for a choice/u);
+  assert.match(
+    sourceReportWords(
+      of(engine.sourceId),
+      engine,
+      of(engine.beside!.sourceId),
+    ).join(' '),
+    /Goods count when sold or used\./u,
   );
 });
 
