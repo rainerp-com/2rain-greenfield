@@ -153,7 +153,7 @@ export const sessionNow = (): string => menuSession.getStore() ?? '';
  * The real sign-in serves everybody over six connections: a save finds one,
  * and the numbers wait.
  */
-const AT_ONCE = 2;
+const AT_ONCE = Number(process.env.AT_ONCE ?? 2);
 /** The longest one of them may take; without it the entry stands alone. */
 export const MENU_COUNT_MS = 2_000;
 /** The longest a menu waits for its turn; then it stays without a number. */

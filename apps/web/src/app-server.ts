@@ -500,7 +500,7 @@ export function createSurfaceRuntimeServer(
       // are asked anew: those from before it, and those counted beside it.
       const session = signInOf(request, response);
       menuSession.enterWith(session);
-      if (request.method !== 'GET') {
+      if (request.method !== 'GET' && !asksByItself(request.url)) {
         menuCountMemory.pressed(session);
         for (const done of ['finish', 'close'])
           response.once(done, () => menuCountMemory.pressed(session));
@@ -3172,6 +3172,13 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** What the assistant's panel reads when a page opens: nobody pressed it. */
+const asksByItself = (address: string | undefined): boolean =>
+  ['employees', 'history', 'latest'].includes(
+    new URL(address ?? '/', 'http://surface-runtime.local').searchParams.get(
+      'assistant',
+    ) ?? '',
+  );
 /** One sign-in from another, for what is remembered of it alone. */
 const signInOf = (request: IncomingMessage, response: ServerResponse): string =>
   staffResponses.get(response)?.csrf ??

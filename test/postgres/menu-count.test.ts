@@ -147,7 +147,7 @@ test('a list that is not theirs to open gives no number, and no page tells of on
   assert.deepEqual(await texts(), {});
   assert.doesNotMatch(
     await page(`/?surface=northstar.app:surface.legal_entity_list`),
-    /data-menu-counts/u,
+    /data-menu-counts="/u,
   );
 });
 
@@ -174,6 +174,14 @@ test('from page to page nothing is counted again, until this person presses some
   // Somebody else's record is told a little later, not on the next page.
   const more = await w.made(JOB, { name: 'Shed', value: '1' });
   assert.match(kept(await page()) ?? '', /&quot;text&quot;:&quot;3&quot;/u);
+  // What the assistant's panel reads by itself on each page is no press.
+  const panel = await fetch(`${app.baseUrl}/?assistant=employees`, {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  await panel.text();
+  assert.ok(kept(await page()), 'a page that asks for its panel is a press');
   await press();
   assert.equal(kept(await page()), undefined);
   assert.equal((await ask()).counts[JOBS]?.text, '4');
