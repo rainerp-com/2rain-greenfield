@@ -1,4 +1,4 @@
-// postgres-suite: postgres-603 (estimate 120 s)
+// postgres-suite: postgres-855 (estimate 180 s)
 /**
  * FIRST-STOCK-1 on PostgreSQL: parts came in by the only record type that brings
  * goods in from outside, and that type is rolled back. Goods that are made are

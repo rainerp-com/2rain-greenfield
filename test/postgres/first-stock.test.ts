@@ -1,4 +1,4 @@
-// postgres-suite: postgres-600 (estimate 150 s)
+// postgres-suite: postgres-855 (estimate 90 s)
 /**
  * FIRST-STOCK-1 on PostgreSQL: a company made from nothing chooses its stock
  * accounts before any record type brings goods in at a cost, and gives what lies

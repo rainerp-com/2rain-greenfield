@@ -1,4 +1,4 @@
-// postgres-suite: postgres-602 (estimate 120 s)
+// postgres-suite: postgres-855 (estimate 110 s)
 /**
  * FIRST-STOCK-1 on PostgreSQL: a second record type that brings goods in at a cost
  * goes live and is rolled back before anything came in by it. Who could not read

@@ -1,6 +1,6 @@
 # FIRST-STOCK-1 — A new company gives its opening stock a cost on the first day
 
-Status: BUILDING
+Status: BUILT (gates green in lane; one independent read, the full run and the owner's yes are still owed)
 CI tier: pull request
 Branch `packet/FIRST-STOCK-1` from `packet/FINISH-COST-1` 725747fea4. Critical: stock, books, who sees costs. One migration, **0406** (the next free number here; provisional, 0408 or later at the join). **Grants: none.** No role, login, table grant or EXECUTE grant; two new inner functions, taken from PUBLIC; five functions stated again with the same callers. Nothing opens in the real sign-in. Not pushed to main, no pull request.
 
@@ -39,10 +39,15 @@ No page, block, button, permission or record type. The existing task "Set up sto
 - The records of FINISH-COST-1 and BUILT-IN-OUT-1 are corrected.
 
 ## Controls
-`test/evidence/FIRST-STOCK-1.expected-red.json`: `first-stock-already-moved`, `first-stock-day-before`. RESULTS
+`test/evidence/FIRST-STOCK-1.expected-red.json`: `first-stock-already-moved`, `first-stock-day-before`. Both red and restored here. 22 older entries follow the text of the restated functions to 0406, their words unchanged; eight of them ran red and restored: `cost-home-gone-type-told`, `-freight`, `finish-cost-finish-told`, `late-cost-one-rule-of-costs`, `stock-setup-cost-not-used`, `-person-only`, `-permanence`, `x22-empty-company`. Not run, for the orchestrator: `owner-receipt-plan`, `owner-receipt-published`, `stock-setup-own-permission`, `-read-gate`, `-account-kind`, `-recode`, `-already-chosen`, `-grant-consumption`, `x22-stock-cutover`, `-live-entries`, `-company-snapshot`, `-retained-coverage`, `-enabled-coverage`, `-designated-balances`.
 
 ## Gates
-GATES
+Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16 through `fake-docker`.
+- Types (both halves), ESLint and Prettier on touched files, boundaries, new document names, schema (406 migrations), shared files, shipped and demo release, lineage, expected-red manifests: clean.
+- **PostgreSQL, 47 files green**: the four of this packet and 43 around them (setup, rails, opening, counts, costs, finishing, freight, rights, companies, clicks, `migrations`). `stock-account-setup` was red once: stock that moved is refused at the review now; its test asks both places.
+- Unit, compiler and integration, the 202 files that name a changed subject: 2,618 green. Two compile time budgets were red while the machine was full and green alone (7 of 7).
+- Architecture without the `matrix`, `lock` and `dependency-boundaries` files: green, but for `matrix lock and legacy-process waits fail busy at their bounded deadline` (needs real Docker, as before).
+- **Not verified:** a full run; `scripts/check-records.sh`; the new words seen in a browser; 10,000 arrivals.
 
 ## Limits
 - The standard cost typed on an item is decided by the page, not the database. Example: Arrivals and Deliveries are both live, Kim reads Arrivals only and sees no standard cost; Deliveries is rolled back; Kim now sees the 7.31 typed on an item, but no average. Closing it needs an EXECUTE grant.
