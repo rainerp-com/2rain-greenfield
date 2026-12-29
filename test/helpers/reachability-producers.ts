@@ -663,6 +663,7 @@ export const reachabilityProducers = [
     'test/unit/unit-parts.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/paper-gaps.test.ts',
+    'test/unit/finish-cost-live-bodies.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -724,6 +725,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/excel-file.test.ts',
+    'test/unit/first-stock-live-bodies.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -94,8 +94,9 @@ export async function countBooks(
       kind?: string;
       supersedes?: string;
       location?: string;
-      /** A count of opening stock, where a company has that open. */
-      type?: 'opening' | 'cycle';
+      /** `opening`: opening stock, where a company has that open. Neither it nor
+       * a `cycle` or `correction` lists anything by itself. */
+      type?: string;
     } = {},
   ) => {
     const id = randomUUID();

@@ -46,8 +46,8 @@ const listed = (words: readonly string[]) =>
 
 /**
  * What a rollback that takes out a record type that brought goods in at a cost
- * hides, said before it is pressed. Null: it takes out none, or the built-in
- * records say what goods cost.
+ * changes about who sees costs, said before it is pressed. Null: it takes out
+ * none, or the built-in records say what goods cost.
  */
 export function costSourceRollbackSentence(
   live: Definition,
@@ -63,14 +63,20 @@ export function costSourceRollbackSentence(
       ({ entityId }) =>
         `“${String(live.entities.find((e) => e.entityId === entityId)?.label ?? entityId)}”`,
     );
-  const finishes = live.operations?.some(
+  // The design that comes back must finish goods itself.
+  const finishes = target.operations?.some(
     ({ documentPosting }) =>
       (documentPosting as { gathers?: unknown } | undefined)?.gathers !==
       undefined,
   );
-  return labels.length
-    ? `This takes out ${listed(labels)}. If goods came in by ${labels.length > 1 ? 'them' : 'it'} at a cost, average costs and stock values are then shown to nobody, you included, until the change is activated again.${finishes ? ' Until then finished goods cannot be put into stock, and a finish cannot be undone.' : ''} ${finishes ? 'Other goods' : 'Goods'} still move, and stock and books stay right to the cent.`
-    : null;
+  if (!labels.length) return null;
+  const [them, was] = labels.length > 1 ? ['them', 'they'] : ['it', 'it'];
+  // FINISH-COST-1: the right to read a type stays on the roles people hold, and
+  // is asked for as it was the day before.
+  const costs = then.size
+    ? `If goods came in by ${them}, average costs and stock values are then shown only to who may read ${them} today: a role given while ${was} ${labels.length > 1 ? 'are' : 'is'} out does not bring that right.${finishes ? ' Who sees them can still put finished goods into stock and undo a finish; nobody else can.' : ''} If nothing came in by ${them}, nothing changes in who sees costs${finishes ? ' or finishes goods' : ''}.`
+    : 'No record type then brings goods in at a cost: average costs and stock values are shown to nobody until the change is activated again. Only the owner can still type and read the amounts of a stock count and of opening stock.';
+  return `This takes out ${listed(labels)}. ${costs} Goods still move, and stock and books stay right to the cent.`;
 }
 
 export function costSourceSentences(from: Definition, to: Definition) {
