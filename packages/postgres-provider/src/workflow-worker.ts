@@ -51,13 +51,16 @@ export class PostgresWorkflowWorker {
 
   async poll(): Promise<void> {
     const failures: unknown[] = [];
-    // START-1: what a clock starts, goes on in the same pass.
-    try {
-      await this.#clocks.poll();
-    } catch (error) {
-      failures.push(error);
-    }
-    for (const scope of await this.#consumer.scopes()) {
+    const scopes = await this.#consumer.scopes();
+    // START-1: what a clock starts, goes on in the same pass. Where no company
+    // has a live version there is no clock either.
+    if (scopes.length)
+      try {
+        await this.#clocks.poll();
+      } catch (error) {
+        failures.push(error);
+      }
+    for (const scope of scopes) {
       try {
         await this.#consumer.claim(scope);
       } catch (error) {

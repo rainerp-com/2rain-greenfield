@@ -1,3 +1,7 @@
+import {
+  workflowTrace,
+  type WorkflowTrace,
+} from '../../canonical-model/src/workflow-picture.js';
 import { canonicalize } from '@north-star/canonical-model';
 import type { CompileSuccess } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
@@ -140,6 +144,7 @@ export async function verifyWorkflowDefinitions(
       author: bundle.authoredBy,
       executable: Buffer.from(compiled.executable),
       sdkDeclarationDigest: sha256(compiled.sdk.declarations),
+      drawn: workflowTrace(compiled),
     });
   }
   return verified;
@@ -175,6 +180,8 @@ type VerifiedDefinition =
       readonly author: string;
       readonly executable: Buffer;
       readonly sdkDeclarationDigest: string;
+      /** For its picture; null: too large for one. */
+      readonly drawn: WorkflowTrace | null;
     };
 
 export async function persistWorkflowDefinitions(
@@ -238,11 +245,11 @@ export async function persistWorkflowDefinitions(
         tenant_id, environment_id, release_id, workflow_id, event_type,
         body_digest, executable, executable_digest, sdk_digest, engine_build,
         host_version, sdk_version, automation_principal_id, authored_by, grants,
-        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock
+        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn
       ) SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
                $7::bytea, $8::text, $9::text, $10::text, $11::text, $12::text,
                $13::uuid, $14::uuid, $15::jsonb, $16::text, $17::text, $18::text, $19::text,
-               $20::text, $21::jsonb, $22::jsonb, $23::jsonb
+               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb
         WHERE NOT EXISTS (
           SELECT 1 FROM platform.workflow_definitions
            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)
@@ -269,6 +276,7 @@ export async function persistWorkflowDefinitions(
         source.schedule && JSON.stringify(source.schedule),
         source.condition ? JSON.stringify(source.condition) : null,
         source.clock ? JSON.stringify(source.clock) : null,
+        one.drawn && JSON.stringify(one.drawn),
       ],
     );
     // Only the verifier's connection can read the authoritative digest.

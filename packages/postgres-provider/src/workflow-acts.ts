@@ -6,6 +6,11 @@
  * does is the act's own run, read through the person's own reads.
  */
 import {
+  readWorkflowTrace,
+  runMarks,
+  workflowPicture,
+} from '../../canonical-model/src/workflow-picture.js';
+import {
   flowBranchWords,
   type FlowBranch,
 } from '../../canonical-model/src/workflow-flow.js';
@@ -36,7 +41,7 @@ import type {
 } from './workflow-answers.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
-const wordsOf = (id: string) => {
+export const wordsOf = (id: string) => {
   const local = id
     .replace(/^.*:[a-z_]+\./u, '')
     .replace(/^custom_/u, '')
@@ -420,9 +425,38 @@ export function workflowEngines(
     },
     {
       kind: 'follows',
+      title: 'What it did',
       sentences: run.steps.map((step) => stepWords(view, run, step)),
     },
+    ...(await pictureOf(view, run)),
   ];
+  /** The picture of the version it runs in, with its own steps marked on it,
+   * where each of them fits one place of the program. */
+  const pictureOf = async (
+    view: RequestRuntimeView,
+    run: FlowRunTold,
+  ): Promise<StepPart[]> => {
+    const trace = readWorkflowTrace(await answers.drawn(view, run));
+    if (!trace) return [];
+    const marks = runMarks(trace, run.steps);
+    return [
+      {
+        kind: 'picture',
+        title: 'The whole workflow',
+        says: marks
+          ? null
+          : 'This run is not marked on it: the program does the same thing in more than one place, so nobody can say which of them it was. What it did stands above, in order.',
+        picture: workflowPicture(
+          trace,
+          {
+            label: (id) => actLabel(view, id),
+            starts: run.clock ? 'The clock starts it.' : 'A record starts it.',
+          },
+          marks,
+        ),
+      },
+    ];
+  };
   const onRun = (
     kind: 'stopRun' | 'tryAgain',
     there: (run: FlowRunTold) => boolean,

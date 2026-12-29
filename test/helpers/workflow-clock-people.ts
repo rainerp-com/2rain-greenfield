@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 
 import { CLOCK_STARTS_WORKFLOW } from '../../packages/canonical-model/src/clock-start.js';
+import { writePicture } from '../../packages/canonical-model/src/picture.js';
 import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
 import { EVERY_DAY, type ClockDesk } from './workflow-clock-desk.js';
 
@@ -68,6 +69,19 @@ export async function clockPeopleScenarios(t: Steps, desk: ClockDesk) {
       { starts: { kind: 'workflow', id: WORKFLOW }, overlap: 'twice' },
     ])
       assert.equal(await written(ada, { payload }), 'schedule.startRefused');
+  });
+
+  await t.test('whoever customizes reads it as a picture', async () => {
+    const live = (await desk.service.workflows()).find(
+      ({ workflowId }) => workflowId === WORKFLOW,
+    );
+    assert.ok(live && 'picture' in live && live.picture);
+    const { texts } = writePicture(live.picture, new Map(), () => '#');
+    assert.ok(
+      texts.includes('1. Reads Errand (list). Then 2.'),
+      texts.join(' | '),
+    );
+    assert.ok(texts.includes('3. Looks at the time. Then it ends.'));
   });
 
   await t.test('set on its row, in words, and it is hers', async () => {

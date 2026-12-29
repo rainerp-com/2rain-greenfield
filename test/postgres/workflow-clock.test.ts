@@ -4,7 +4,10 @@
  * whoever looks, whatever stops and however late; with the rights of whose clock
  * it is; and a run that is killed or fails does nothing twice. On a made-up type.
  */
+import assert from 'node:assert/strict';
 import test from 'node:test';
+
+import { writePicture } from '../../packages/canonical-model/src/picture.js';
 
 import { clockDesk, threeTallies } from '../helpers/workflow-clock-desk.js';
 import { clockFailScenarios } from '../helpers/workflow-clock-fails.js';
@@ -31,7 +34,19 @@ test(
       async ({ connection, pool }) => {
         const desk = await clockDesk(connection, pool, 'clocks');
         try {
-          await desk.automate(threeTallies());
+          const draft = await desk.automate(threeTallies());
+          await t.test('whoever approves it reads it as a picture', () => {
+            assert.ok(draft.workflowPicture);
+            const { texts } = writePicture(
+              draft.workflowPicture,
+              new Map(),
+              () => '#',
+            );
+            assert.ok(
+              texts.includes('A clock starts it. Then 1.'),
+              texts.join(' | '),
+            );
+          });
           await clockPeopleScenarios(t, desk);
           await clockScenarios(t, desk);
           await clockReadScenarios(t, desk);

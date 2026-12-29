@@ -10,7 +10,7 @@ import {
   MOST_TRIES,
   PostgresWorkflowExecution,
 } from '../../packages/postgres-provider/src/workflow-execution.js';
-import type { ClockDesk } from './workflow-clock-desk.js';
+import { J, type ClockDesk } from './workflow-clock-desk.js';
 
 type Steps = Pick<TestContext, 'test'>;
 const WORKFLOW = 'three-tallies';
@@ -116,6 +116,14 @@ export async function clockFailScenarios(t: Steps, desk: ClockDesk) {
         what: 'goOn',
       });
       assert.match(pressed.said, /goes on where it stood/u);
+      // The whole workflow as a picture, and how far this run has come.
+      for (const said of [
+        'The clock starts it. Then 1.',
+        '1. Reads Errand list. Then 2. Done.',
+        '2. Does by itself: Tally create, again and again. Then 2 again, or 3. It is here.',
+        '3. Looks at the time. Then it ends. Not reached.',
+      ])
+        assert.ok(pressed.picture.includes(said), J(pressed.picture));
       desk.later(60_000);
       await desk.work();
       assert.deepEqual(await run.now(), ['COMPLETED', null]);

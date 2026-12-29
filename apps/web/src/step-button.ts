@@ -4,6 +4,7 @@
  * Heading, button and yes are the company's words. What stands here is drawn by
  * the kind of part alone; this file knows no engine and no entry by name.
  */
+import { workflowPictureHtml } from './workflow-picture.js';
 import type {
   StepActShown,
   StepAnswer,
@@ -136,6 +137,8 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
       const rows = words({ changes: part.fields, zone: part.zone });
       return `<div class="data-table-wrap"><table class="review-pairs" data-step-sides><thead><tr><th scope="col"></th>${part.heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody><tr><th scope="row"></th><td data-column-label="${h(part.heads[0])}">${said(first)}</td><td data-column-label="${h(part.heads[1])}">${said(second)}</td></tr>${rows.map(([what, one, other]) => `<tr><th scope="row">${h(what)}</th><td data-column-label="${h(part.heads[0])}">${h(one)}</td><td data-column-label="${h(part.heads[1])}">${h(other)}</td></tr>`).join('')}</tbody></table></div>`;
     }
+    case 'picture':
+      return `<h2>${h(part.title)}</h2>${part.says ? `<p>${h(part.says)}</p>` : ''}${workflowPictureHtml(part.picture)}`;
     case 'withheld':
       return `<p data-step-withheld>${h(part.says)}</p>`;
   }

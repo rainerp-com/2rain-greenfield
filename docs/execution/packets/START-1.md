@@ -41,60 +41,48 @@ Changed as well, and called by no login: `workflow_definition_digest` and `workf
 
 **Rights that become wider:** the workflow's owner may set, pause and end its clock, press "Start now", let its failed runs go on and put them away; who may stop a run may pause and end anybody's clock that starts something, and press "Start now". **Narrower:** nobody else can make such a clock. Nobody gets a right to do what the workflow does.
 
-## What is there already (read, 29 December)
-- The rule (`calendar-recurrence.ts`), the store and its lease (0143, 0162): once per schedule and civil day; late, skipped, paused, ended, all recorded. A person of the company makes, changes, pauses and ends a schedule by ordinary calls. It names a `kind` and a payload. No kind starts a workflow.
-- **"The last working day" is not there**: the rule knows a day of the month and the last day.
-- **Endless trying is real.** `workflow-execution.ts` `tick` puts an unexpected error in one failure for the pass; the run stays RUNNABLE, is tried every pass for ever, and nobody is told.
-- A failed run (`QUARANTINED`) can not go on: `workflow_try_again` takes only `SUSPENDED` after a changed design.
-- A run needs a record (`workflow_instances_trigger_source`).
+## What a company does with it
+1. *Writes a workflow* that starts "by the clock", itself or with the assistant (`saveWorkflow`), either once for each time or once for each record of a saved view ("It did not happen"): once for a record as long as this start stands, also when it leaves the view and comes back, or each time it is found. Whoever approves it reads it, with its picture.
+2. *Presses "Clocks"* in Customize, under the ready lists. It brings the list with a row for each workflow, in words: when, the next time, what became of the last time (started, waiting, dropped, late), whose it is; and four buttons: Set the clock, Start now, Pause go on or end, Give it to somebody. The form asks days, time, first day, "if the server was down" and "if the last one still runs". The review shows the next times in the company's time zone.
+3. *Presses "Runs that failed"*: a row for each run that failed, why, how far it came, and one button: go on from the step that failed, or put it away.
+4. *Is told* on the list of notices, by the ready views "It did not start" and "Yours" of these two lists. Any view over an engine's list may tell a person now, when it keeps to rows of the person looking; the notices name no workflow.
+All of it is taken off again as any list, button or workflow is.
 
-## A. By the clock
-**The clock is a ROW; the workflow stays in the release.** ADR-0073 pins a published schedule and says a person's schedule is no part of a release. Weighed:
-| | In the release | A row that names a released workflow (recommended, for both users) |
-|---|---|---|
-| Made, paused, changed, ended | a change, an approval and a new release each; every open run stops | an ordinary act, at once |
-| What may run | approved | approved as well: the row can only name a workflow whose released start is "a clock" |
-| "Every Monday" over a change of design | counts anew | the row stays; the next Monday starts the version that is live then |
+## The blocks
+| Block | What |
+|---|---|
+| Workflow (`saveWorkflow`) | WIDENED: one more way to start, `clock` |
+| Schedule store 0143, 0162 | WIDENED: a kind that starts something, `start.<kind>`; the last of chosen weekdays in a month |
+| `engine-sources.ts` | two more sources, `northstar.clocks` and `northstar.workflow:source.failed` |
+| `STEP_CATALOG` | five more entries behind buttons |
+| `notice-source.ts`, `notice-read.ts` | WIDENED: a view over a source may tell; one view that is too long, or too slow, is named and never keeps the others from being told |
+| `picture.ts` | used: `workflow-picture.ts` draws with it |
+No page, no change kind, no second scheduler, no package.
 
-ADR-0073 is amended openly: what may run by the clock is approved with the release; WHEN is data.
-- **Trigger** `{kind:'clock', triggerVersion:'v1', each?}`. It holds no time and no company.
-- **Schedule** kind `start.workflow`, payload `{starts:{kind:'workflow', id}, overlap}`. The assistant's routines register `start.<their kind>` with the same payload; the store, the form and the once-only key do not change.
-- **What is handed over** (`ClockSignal`, one type for all kinds): the fixed id of the occurrence, planned time, real time, late or not, company, whose clock, and the records found. The id is made from schedule and day, so every try gives the same.
-- **Waking what already waits:** the same signal can carry `wakes:{kind,id}` instead of `starts`. Place left in the payload; not built.
-- **Start, once:** instance, run and the end of the occurrence are one transaction, under the lease. The instance names the occurrence by foreign key; a unique key allows one per occurrence, workflow and record. A trigger reads whose clock it is and which workflow it names from the row, and refuses anything else the worker says.
-- **The rule is widened** by the last of chosen weekdays in a month. The company says which days it works; closed days are not known to the rule, and the form says so.
-
-**What a person reads and presses.** A list "Clocks": each workflow a clock can start, its clock in words, the next time, what became of the last one, whose it is. One button on the row, `setClock`: set, change, pause, go on, end. It asks days, time, first day, "If the server was down: start it late, or leave it out", "If the last one still runs: leave it out, wait, or side by side". The review shows the next three times in the company's time zone.
-**Refusals, in words:** no time zone set; a day or time missing; not a workflow a clock can start; somebody else's clock; changed since you looked; ended.
-**Late:** once, the last one only, marked "late". Left out: when more than an hour late. Either way it is told on the row, and never twice.
-**The person leaves** (no active member any more): the clock stops as `holder`, says so, and starts nothing. Somebody else sets a new one.
-**The design changes:** the workflow is gone or rests: that time is recorded as not started, with the reason, and the clock goes on. A run that is open stops as today.
-**A run without a record** stands in "What your workflows did" with "By the clock" in place of a record, told to whose clock it is and to who may stop runs, by what the run had read as before.
-**No limit** on how long it runs is added.
-
-## B. It did not happen
-A record with a moment of its own is proved with `scheduledOnField` and a body that looks. "Every day at 17:00, each open one without a photo" is not there. `each:{recordTypeId, view}`: the clock asks that saved view with the workflow's own rights (robot and approver both), and starts one run for each record, once for each record or once each time, as the company chose. More than 500 found: nothing starts and it says so. A view that depends on who looks is refused when drafted.
-
-## C. A failed run
-- **An end to trying.** Each unexpected error is noted in the run's journal; the next try waits longer (1 s up to 15 min); after 10 tries it is Failed, "It kept failing".
-- **It keeps its place.** "Let it go on" also takes a run that failed because something refused it or it kept failing, while the same design is live: same journal, same keys; a step under way is found by its receipt first. What it still asked can be answered again.
-- **The program itself is wrong** (its own error, too long, another answer than before): the button says that going on would end the same way, and that a corrected program is a new run.
-- **Told once.** The source of runs gets a column "Is it yours", an answer of the person looking (`ofViewer`). `tells` is allowed on a view over a source when the view keeps to such an answer: any engine's list may tell. One failed run is one notice, for as long as it stands. The ready list of runs offers that view.
-- **Owner:** the person set by `workflow_own`; until then whoever approved the release; for a run by the clock also whose clock it is.
-
-## D. The picture
-Drawn from the checked examples (`workflow_verification_evidence`): each call in the program is a box, in the program's order; an arrow stands where an example went from one to the next, with a branch where examples part. A call no example reached stands apart: "in the program, not shown by any example". It says above it that it shows the examples and not every case. On a run: the same picture with done, here and not reached. Written by `picture.ts`, beside the same in words.
-
-## Two at once, undo, storage, cost
-- Two workers: the lease and the unique key. Two people: the schedule's revision. Start against pause: a claimed one finishes, as the store has it.
-- Undo: end the clock; stop the run.
-- Stored: four columns on `workflow_instances` (schedule, day, planned time, late), a table of owners. No column on runs.
-- 10,000 clocks: the claim goes by the index `schedules_due`. A view over 10,000 records is one list read, at most 500 found.
-
-## Closed, and left out
-- Closed in a signed-in store: `saveWorkflow`, `setClock`, going on. The scheduler stays off.
-- Starting by an email or by another system (DOOR-1): one more kind of signal with the same handing over.
-- Left out: several times a day; closed days in the rule; waking a waiting run; a limit a company sets on length.
+## How it holds
+- **Once.** The occurrence of a schedule is one for a civil day; a unique key allows one run for it and a record. Its clock and a press take turns under one lock. A lease lost, a worker killed after the start, two workers: one run.
+- **Late.** Made up for once, the last time only, marked late; or left out when more than an hour late. "The last one still runs": leave out, wait, or beside it. The limits of 0067 stay: 120 starts of one workflow in an hour; the rest wait their turn and the row says how many.
+- **A new version.** What waits its turn is carried over, if a clock may still start it for the same type; else it is dropped and told. A run that is open stops, as today.
+- **Failure.** Ten tries at one step, the first at once and then up to 15 minutes apart. A lost connection, a deadlock, a lock that is taken: not counted (`operation-fault.ts`); a statement that takes too long is. Going on: the same journal and keys, a step under way is found by its receipt.
+- **Whose.** The person named; else who approved it; when both are gone, everybody who may stop a run in that company, and the row says "Nobody looks after this workflow; name somebody". Whoever looks after it learns of a failure also where they may not read its record: then without its name.
+- **The picture** shows the examples the program was checked with and says so. A place no example reached stands apart. A run is marked on it only where each of its steps fits one place; else that is said.
+- **A workflow without a record** may link nothing to a record by itself, and that is said when it is drafted.
 
 ## Done when
-`test/postgres/workflow-clock.test.ts` and `workflow-goes-on.test.ts`, on made-up types: two workers and a restart, one run; killed in the middle and failed at step 3 of 5, nothing twice; the owner told once; the picture read; a second company sees nothing.
+`test/postgres/workflow-clock.test.ts`: two workers and a restart, one run; whose rights, five ways of losing them; who may set, pause and end; killed after a write, and failed at step 3 of 5, nothing twice; an end to trying; put away; the picture for who approves, in Customize and on a run; a new version. `test/postgres/workflow-clock-each.test.ts`: once for each record, 130 records, "Start now" beside the clock; told once, to whom, and with more than 500 rows; a second company sees and gets nothing. Types Tally, Errand and Round, made up. Without a database: `workflow-clock`, `workflow-picture`, `calendar-recurrence` under `test/unit`.
+Controls: `test/evidence/START-1.expected-red.json`, nine; 27 of older packets now name 0403, which holds the text they guard.
+
+## Limits, said where a person meets them or here
+- Several chosen weekdays (Mon, Wed, Fri) are known to the rule and not offered by the form. Not several times a day. Closed days are not known; the form says so.
+- After a change of the company's time zone the next time still comes by the old one, once. The row says so.
+- A clock needs a person with an account of their own; the names of the local demo have none.
+- "What your workflows did" still says "too many" above 500 steps. The list of failed runs says the same above 500 runs.
+- A workflow of an earlier version has no picture until its next release.
+- Of a workflow by the clock there is no case yet in the assistant's paid evaluation (dated exception in `workflow-triggers.test.ts`): its scorer runs on the event of a record.
+- Left out: waking a run that waits; starts by email or another system (DOOR-1); the assistant's routines. The payload and the signal have their place.
+
+## Rights and closed parts
+The scheduler stays off, and `saveWorkflow` closed, in a signed-in store; there the database refuses such a clock as well.
+
+## Not checked
+The live model's drafts; a browser (the parts are those every list and button uses); 10,000 clocks (the claim goes by the index `schedules_due`).

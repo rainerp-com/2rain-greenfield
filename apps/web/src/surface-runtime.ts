@@ -1,3 +1,4 @@
+import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -20671,7 +20672,7 @@ function sharesSurfaceEntity(
   );
 }
 
-const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}`;
+const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}${WORKFLOW_PICTURE_STYLES}`;
 const timelineStylesheetHref = registerStaticAsset(
   'resource-timeline',
   'css',

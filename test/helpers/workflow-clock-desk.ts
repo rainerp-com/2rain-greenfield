@@ -17,6 +17,7 @@ import {
 import { NOTICE_SOURCE } from '../../packages/canonical-model/src/notice-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
+import { writePicture } from '../../packages/canonical-model/src/picture.js';
 import { readyList } from './source-lists.js';
 import type { CalendarRecurrenceRule } from '../../packages/canonical-model/src/calendar-recurrence.js';
 import {
@@ -531,9 +532,14 @@ export async function clockDesk(
       const engine = desk.engines.of(kind)!;
       const thing = { entityId: null, recordId: null, company, rowId };
       if (!(await engine.may(view, thing, answers)))
-        return { said: 'no button', parts: '' };
+        return { said: 'no button', parts: '', picture: [] };
       const did = await engine.did?.(view, thing, requestKey);
-      if (did) return { said: did.says.join(' '), parts: 'done already' };
+      if (did)
+        return {
+          said: did.says.join(' '),
+          parts: 'done already',
+          picture: [],
+        };
       const read = await engine.read(view, thing, answers, {
         filled: true,
         search: {},
@@ -547,6 +553,7 @@ export async function clockDesk(
                 ? (read.problem ?? 'asked')
                 : read.says,
           parts: '',
+          picture: [],
         };
       const done = await read.run({
         requestKey,
@@ -554,9 +561,14 @@ export async function clockDesk(
         stillAgreed: () => true,
         carry: null,
       });
+      const picture = read.parts.find((part) => part.kind === 'picture');
       return {
         said: done.kind === 'done' ? done.says.join(' ') : done.reason,
         parts: J(read.parts),
+        /** What its picture says, a text each. */
+        picture: picture
+          ? writePicture(picture.picture, new Map(), () => '#').texts
+          : [],
       };
     },
     /** One of the two acts on a run, asked of the database itself. */

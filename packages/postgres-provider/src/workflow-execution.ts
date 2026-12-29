@@ -287,13 +287,14 @@ export class PostgresWorkflowExecution {
       async (client) =>
         (
           await client.query<{ run_id: string }>(
-            // START-1: one that failed for no known reason waits longer after
-            // each try; a step that was made begins the count anew.
+            // START-1: one that failed for no known reason is tried again at
+            // once, and then waits longer after each try; a step that was made
+            // begins the count anew.
             `WITH batch AS MATERIALIZED (
                SELECT run_id, poll_order, created_at FROM platform.workflow_runs AS r
                 WHERE tenant_id = $1 AND environment_id = $2 AND status = 'RUNNABLE'
                   AND NOT EXISTS (SELECT FROM (${TRIES}) AS t
-                    WHERE t.tries > 0 AND t.last + least(power(2, t.tries - 1), $3) * interval '1 second' > $4)
+                    WHERE t.tries > 0 AND t.last + least(power(2, t.tries - 1) - 1, $3) * interval '1 second' > $4)
                 ORDER BY poll_order, created_at, run_id LIMIT 16 FOR UPDATE SKIP LOCKED
              ), rotated AS (
                UPDATE platform.workflow_runs AS r

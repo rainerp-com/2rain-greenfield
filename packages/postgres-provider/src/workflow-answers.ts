@@ -253,6 +253,8 @@ export interface FlowStep {
 export interface FlowRunTold {
   readonly runId: string;
   readonly workflowId: string;
+  /** The version it runs in. */
+  readonly releaseId: string;
   readonly company: string;
   /** Null: a clock began it, and no record. */
   readonly record: FlowRecordNamed | null;
@@ -1219,6 +1221,7 @@ export function createWorkflowAnswers(options: {
       const headOf = (row: RunRow): FlowRunTold => ({
         runId: row.run_id,
         workflowId: row.workflow_id,
+        releaseId: row.release_id,
         company: row.company_id,
         record: namedOf(row),
         kept: false,
@@ -1363,6 +1366,21 @@ export function createWorkflowAnswers(options: {
           ).rows[0]!.again,
         'read committed',
       ),
+
+    /** What was kept of the check of the version a run runs in: names of acts and
+     * lists, and no value of anybody's. For who is told of the run. */
+    drawn: async (
+      view: RequestRuntimeView,
+      { workflowId, releaseId }: Pick<FlowRunTold, 'workflowId' | 'releaseId'>,
+    ): Promise<unknown> =>
+      (
+        await call<{ drawn: unknown }>(
+          view,
+          `SELECT drawn FROM platform.workflow_definitions
+            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)`,
+          [view.tenantId, view.environmentId, releaseId, workflowId],
+        )
+      )[0]?.drawn ?? null,
 
     /** What a record is called, as this person reads it; null: not there. */
     title: async (

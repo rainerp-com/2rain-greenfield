@@ -114,6 +114,7 @@
         "packages/canonical-model/src/clock-start.ts",
         "packages/canonical-model/src/run-ends.ts",
         "packages/canonical-model/src/workflow-flow.ts",
+        "packages/canonical-model/src/workflow-picture.ts",
         "packages/canonical-model/src/workflow-sources.ts",
         "packages/canonical-model/src/workflows.ts",
         "packages/compiler/src/workflow-dependencies.ts",

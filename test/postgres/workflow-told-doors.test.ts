@@ -281,7 +281,10 @@ async function shop() {
     const body = columns
       ? name === 'workflow_take_proposal'
         ? `INSERT INTO public.done VALUES ('${name}'); ${tells}`
-        : tells
+        : // The run that is held stopped for a changed design: none has failed.
+          name === 'workflow_run_rows'
+          ? `${tells} WHERE NOT only_failed`
+          : tells
       : name === 'workflow_may_stop'
         ? 'SELECT true'
         : `INSERT INTO public.done VALUES ('${name}'); SELECT ${gives === 'text' ? "'declined'" : 'true'}`;

@@ -10,6 +10,9 @@ ALTER TABLE platform.workflow_definitions
   ADD COLUMN clock jsonb CHECK (clock IS NULL OR (jsonb_typeof(clock) = 'object'
     AND (NOT clock ? 'each' OR (clock #>> '{each,recordTypeId}' IS NOT NULL AND clock #>> '{each,viewId}' IS NOT NULL
       AND clock #>> '{each,again}' IN ('once','eachTime'))))),
+  -- What the check of this version found, for the picture: the places where the program calls out, and the way of each
+  -- example. It is shown and decides nothing, so it is no part of what is approved.
+  ADD COLUMN drawn jsonb CHECK (drawn IS NULL OR (jsonb_typeof(drawn->'sites') = 'array' AND jsonb_typeof(drawn->'paths') = 'array')),
   DROP CONSTRAINT workflow_definitions_record_trigger_shape,
   ADD CONSTRAINT workflow_definitions_record_trigger_shape CHECK (
     CASE event_type

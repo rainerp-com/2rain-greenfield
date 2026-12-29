@@ -270,7 +270,7 @@ export async function keptScenarios(t: TestContext, desk: FlowDesk) {
           await client.query('SET LOCAL ROLE north_star_runtime');
           const { rows } = await client.query<Record<string, unknown>>(
             `SELECT (SELECT count(*)::int FROM platform.workflow_proposal_rows(NULL,NULL,$1,500)) AS proposals,
-                    (SELECT count(*)::int FROM platform.workflow_run_rows(NULL,$1,NULL,500)) AS runs,
+                    (SELECT count(*)::int FROM platform.workflow_run_rows(NULL,$1,NULL,500,false)) AS runs,
                     platform.workflow_may_stop() AS may,
                     (SELECT count(*)::int FROM platform.workflow_held_by_nobody(ARRAY[$2])) AS nobody`,
             [outing, SPARE],
