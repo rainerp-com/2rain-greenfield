@@ -4,6 +4,7 @@ Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0409_outside_visitor.sql`
+**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, with the final numbers `0408` to `0412`.** This one says what stood here when this piece was read.
 - New login `north_star_visitor`: it has no password, no table, no group and no special power, at most 6 connections, and no process uses it.
 - It may run `outside_records` (at most 24 shown records of one view of an open door for everyone) and `outside_record` (one such record).
 - New role `north_star_outside_reader`: it cannot sign in, owns the one function that reads (`outside_read`), and reads record tables but writes nothing.

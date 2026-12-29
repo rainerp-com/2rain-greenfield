@@ -4,6 +4,7 @@ Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0412_outside_customer.sql`
+**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, with the final numbers `0408` to `0412`.** This one says what stood here when this piece was read.
 - New login `north_star_customer`: no password, no table, no group, no special power, at most 6 connections and 64 MB of temporary files, and no process uses it.
 - It may run `customer_records` (at most 24 records of one view) and `customer_record` (one record with its lines and linked fields), and nothing else.
 - New table `outside_accesses`: which contact's account was let in for which customer of which company, by whom, and when and why that ended. No login may read or write it.

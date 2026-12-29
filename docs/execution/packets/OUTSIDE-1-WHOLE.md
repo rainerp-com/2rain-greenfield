@@ -6,6 +6,7 @@ Heads in it, by one merge (`3eb8dcd9d7`): `packet/OUTSIDE-1-PARTS` `86d973a5f1` 
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? "Outside page" and "Show outside", as Customize has them; no new block, page or catalogue. Proved on made-up types.
 
 ## FOR THE OWNER, one list, checked against migrations `0395` to `0399`
+**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, with the final numbers `0408` to `0412`.** This one says what stood here when this piece was read.
 No right of a person or of a role in a company grows.
 **Logins and roles.**
 - `north_star_visitor`, for everyone: no password, no table, at most 6 connections, and no process uses it.
