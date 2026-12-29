@@ -62,3 +62,25 @@ THE CONTROLS you add or re-point: write their names in one list in the record, r
 3. A day with two overlapping job clocks and a break in the overlap (`time-read.ts:55`): "On jobs" is 5 hours in the reader's example, not 4; one test.
 4. A unit taken off a line by lowering the quantity by hand is no longer refused as "on this list already" (`document-editor.ts:268`). What stays, said in the record: on a line with no box for the number, a unit scanned again after a restart counts again in the draft that a person still saves.
 Then the last gates, Status BUILT, push BUILT BATCH-286. I open the pull request; its full run starts after 06:00Z.
+
+## THE FULL RUN IS RED, 29 December 07:35Z (run 52470684944 on 5402467863). This list grows while the run goes on; read it again before each new cure
+**What I see:** none is chance. Most are tests that still press the hand-made button or open the old address, which this batch moved onto a general block on purpose. For each one: find the piece and say what changed. Was the change meant: the test goes to the new place **and still proves the same thing** (nothing it guarded is dropped). Was it not meant: cure the program, not the test. Write both in the record, one line each.
+**Two writers, so nobody waits.** The lane of BATCH-286 takes part A on its own branch. A second lane takes part B on `packet/BATCH-286-TESTS` (from 5402467863), tests and test helpers only; where B needs a change of the program it says so in its record for A. B pushes a commit for each cure; A merges B's branch when B says `BUILT BATCH-286-TESTS`. One push of `packet/BATCH-286` at the end, with everything, because each push starts a full run.
+
+**Part A (the lane of BATCH-286)**
+| Test | What the run says | My guess, to be checked |
+|---|---|---|
+| staff-refund-draft (2) | "the saved refund would not pass staff review", lines 244 and 787: `matchesCustomerCreditRefund(parent, saved)` is false | **may be a real fault**: a refund an owner draws in the Builder is refused at review. First the program |
+| performance/page-budget | home: surfaceBindingParses 58 exceeds 52; stock by item: 79 exceeds 76 | six more parses on every opening of Home. First look whether one is done twice or for a block that is not on the page. Only what is truly needed raises a number, named with its block |
+| staff-receipt-payable | the page of `/?merge=…` holds no "cannot be merged yet" (empty) | the merge of two records is an act of a block now; the test has to ask there, and still prove that an unbilled receipt, and an order only it names, are said |
+| staff-held-money | `/?merge=…` answers 303 instead of 200 | the same; still prove that a customer or an order with held money is not merged away |
+| unit/unit-parts | 12 unit files without a time | last of all, after B is merged: times of this full run into `unit-part-seconds.json`, then `--repack` |
+
+**Part B (the second lane, `packet/BATCH-286-TESTS`)**
+| Test | What the run says | My guess, to be checked |
+|---|---|---|
+| starter-complete | rounds [2, 12, 5] instead of [2, 11, 4]; later lines count 21 and 17 steps | new cards "of the last days" in the starter; count what is there and name them |
+| starter-complete-last | 23 instead of 20 changes, later 21 steps | the same |
+| owner-clicks-contract-money:171 | no button "Issued, not sent (1)" on Rental invoice | which papers were not sent is told by a list of the company's own now; the invoice of a closed record must still be found and marked as sent |
+| forty-again-ten:85 (task 9) | no label "Reason" on "Record approvals" (helper `approved`) | approving is an act of a block with a page of its own; four eyes still proven |
+| money-asks-void:426 | the inner "Custom actions" is not visible | it stands inside the menu "More" now: open the outer one first. Say whether a person sees it in one press, as before |
