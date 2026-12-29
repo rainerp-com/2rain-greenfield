@@ -767,7 +767,6 @@ export async function tickPages(
                       label: one.label,
                       required: one.own?.required !== false,
                       width: widthOf(one.fieldKind, one.own?.maximumLength),
-                      wraps: true,
                       box: control(
                         name,
                         one.label,
@@ -792,7 +791,6 @@ export async function tickPages(
                           label: one.label,
                           required: true,
                           width: 'short',
-                          wraps: true,
                           box: control(
                             name,
                             one.label,

@@ -21,7 +21,6 @@ export function askField({
   label,
   required,
   width,
-  wraps,
   box,
   under,
 }: {
@@ -30,14 +29,12 @@ export function askField({
   readonly label: string;
   readonly required: boolean;
   readonly width: AskWidth;
-  /** The label holds its box; else it names the box by its ID. */
-  readonly wraps: boolean;
   readonly box: string;
   /** What stands under the box, as HTML. */
   readonly under: string;
 }): string {
   const words = `<span>${h(label)}${required ? '<span class="form-field__required" aria-hidden="true"></span>' : ''}</span>`;
-  return `<div class="form-field" data-ask-width="${width}">${wraps ? `<label>${words}${box}</label>` : `<label for="${h(id)}">${words}</label>${box}`}${under}</div>`;
+  return `<div class="form-field" data-ask-width="${width}"><label for="${h(id)}">${words}</label>${box}${under}</div>`;
 }
 /** The asks of one form, each on lines of its own. */
 export const askFields = (html: string, anyRequired = false): string =>

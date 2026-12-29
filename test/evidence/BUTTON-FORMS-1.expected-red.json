@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BUTTON-FORMS-1",
+  "entries": [
+    {
+      "name": "link-hidden-choice",
+      "claim": "A link puts nothing in a form that this person could not have chosen there, and says it as of a record that does not exist.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "!shown.choices?.some((one) => one.id === shown.value))",
+      "replacement": "shown.choices === undefined)",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a value that is none, or that this person may not choose, is left empty in one same sentence",
+          "expected": "deepStrictEqual|deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "link-secret",
+      "claim": "No link is made with the answer to an ask that is secret or hidden.",
+      "file": "packages/canonical-model/src/button-link.ts",
+      "original": "return !mayStandInLink(found.ask as never) ||",
+      "replacement": "return found === undefined ||",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "no link is made with what is secret, hidden, not asked, too long or no page of ours",
+          "expected": "href"
+        }
+      ]
+    },
+    {
+      "name": "link-only-fills",
+      "claim": "A link gives the form and never a review, however much it fills in.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "        { answers: answersOf(kept), search: {} },\n        true,",
+      "replacement": "        { answers: answersOf(kept), search: {} },\n        false,",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a link fills every kind of ask and gives the form, never the review, whatever is filled in",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}

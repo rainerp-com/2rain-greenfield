@@ -370,8 +370,6 @@ export function stepPage(
           label: ask.label,
           required: ask.required,
           width: widthOf(ask),
-          // A record has a search of its own beside its box.
-          wraps: ask.type !== 'record',
           ...field(ask),
         });
       const drawnLines = (
