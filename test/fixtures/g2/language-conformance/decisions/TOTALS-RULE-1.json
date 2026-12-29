@@ -1,0 +1,10 @@
+{
+  "packet": "TOTALS-RULE-1",
+  "rationale": {
+    "unobserved": "A limit on what other records take is set in Customize by a company; no first-party design declares one. Its form and refusals are proved in test/unit/declare-taken-limit-customize.test.ts and its behaviour in test/postgres/totals-rule*.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.formulaRules[].taken",
+    "authoredLanguage:$.formulaRules[].taken.$presence"
+  ]
+}

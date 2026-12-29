@@ -100,6 +100,12 @@ export interface LiteralValidationTarget {
   }[];
   /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
   readonly facts?: FactOffers;
+  /** TOTALS-RULE-1: its actions a rule can stop, each with every move into the
+   * same stage, since a rule covers the stage and not one button. */
+  readonly actions?: readonly {
+    readonly label: string;
+    readonly operationIds: readonly string[];
+  }[];
   /** G13: the record's totals, compared with a field (never anchored). */
   readonly totals?: readonly {
     readonly fieldId: string;
@@ -108,6 +114,19 @@ export interface LiteralValidationTarget {
   }[];
 }
 
+/** TOTALS-RULE-1: when a rule is asked: at a save, or before one action. */
+function askedAt(target: LiteralValidationTarget, action: string | undefined) {
+  if (!action) return undefined;
+  const found = target.actions?.find(({ operationIds }) =>
+    operationIds.includes(action),
+  );
+  if (!found) throw new Error('Choose an action of this record type.');
+  return found.operationIds;
+}
+/** A total is asked at an action, where it needs no field that changes. */
+const askable = (target: LiteralValidationTarget, action?: string) =>
+  action ? [...target.fields, ...(target.totals ?? [])] : target.fields;
+
 export function literalValidationDraft(
   target: LiteralValidationTarget,
   input: {
@@ -115,9 +134,13 @@ export function literalValidationDraft(
     readonly check: string;
     readonly limit: string;
     readonly message: string;
+    /** An action of the record (operation ID); none: when it is saved. */
+    readonly action?: string | undefined;
   },
 ) {
-  const field = target.fields.find(({ fieldId }) => fieldId === input.fieldId);
+  const field = askable(target, input.action).find(
+    ({ fieldId }) => fieldId === input.fieldId,
+  );
   if (!field) throw new Error('Choose a field on this record type.');
   const left: ValidationOperand = {
     schemaVersion,
@@ -190,6 +213,7 @@ export function literalValidationDraft(
     input.check.toLowerCase(),
     input.message,
     predicate,
+    askedAt(target, input.action),
   );
 }
 
@@ -259,13 +283,19 @@ export function fieldComparisonValidationDraft(
     readonly otherFieldId: string;
     readonly relationId?: string;
     readonly message: string;
+    /** An action of the record (operation ID); none: when it is saved. */
+    readonly action?: string | undefined;
   },
 ): ValidationPatch {
   const operator = VALIDATION_COMPARISONS.find(
     ([choice]) => choice === input.operator,
   )?.[0];
   if (!operator) throw new Error('Choose how to compare the fields.');
-  if (!target.fields.some(({ fieldId }) => fieldId === input.fieldId))
+  if (
+    !askable(target, input.action).some(
+      ({ fieldId }) => fieldId === input.fieldId,
+    )
+  )
     throw new Error('Choose a field on this record type.');
   const right: ValidationOperand = input.relationId
     ? {
@@ -311,6 +341,7 @@ export function fieldComparisonValidationDraft(
       right,
       operator,
     },
+    askedAt(target, input.action),
   );
 }
 
@@ -320,6 +351,8 @@ function validationPatch(
   idSuffix: string,
   message: string,
   predicate: ValidationPredicate,
+  /** The moves it is asked at; none: the saves of the record. */
+  moves?: readonly string[],
 ): ValidationPatch {
   const [namespace = '', localField = ''] = fieldId.split(
     /:(?:field|relation)\./u,
@@ -329,9 +362,9 @@ function validationPatch(
     rule: {
       kind: 'validationRule' as const,
       schemaVersion,
-      ruleId: `${namespace}:rule.custom_${localField}_${idSuffix}`,
+      ruleId: `${namespace}:rule.custom_${localField}_${idSuffix}${moves ? `_${moves[0]!.split(':operation.')[1] ?? 'action'}` : ''}`,
       targetId: target.entityId,
-      boundOperationIds: [...target.operationIds],
+      boundOperationIds: [...(moves ?? target.operationIds)],
       trigger: { kind: 'afterDefaultsOrChangedFields' as const, schemaVersion },
       absence: { kind: 'validationThreeValued' as const, schemaVersion },
       effect: 'refuse' as const,

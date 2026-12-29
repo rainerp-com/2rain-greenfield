@@ -4909,5 +4909,18 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareTakenLimit": {
+    "change": {
+      "kind": "declareTakenLimit",
+      "entity": "northstar.app:entity.custom_pool",
+      "total": "northstar.app:field.custom_pool_drawn",
+      "atMost": "northstar.app:field.custom_pool_agreed"
+    },
+    "writes": {
+      "ids": ["northstar.app:rule.custom_taken_pool_drawn"],
+      "types": {},
+      "versions": []
+    }
   }
 }

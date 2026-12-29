@@ -571,6 +571,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
 | declareRecordCopy | yes (schema) | yes | - |
+| declareTakenLimit | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |

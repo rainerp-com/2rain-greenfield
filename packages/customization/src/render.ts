@@ -95,6 +95,7 @@ import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
+  ruledActions,
   moveConditionLines,
   signedGuardRemovedSentence,
 } from './guard-move.js';
@@ -271,6 +272,7 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
+import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
@@ -500,6 +502,7 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly ruleId: string;
     readonly targetId: string;
     readonly message: string;
+    readonly taken?: true | undefined;
   }[];
   readonly operationRoleNarrowings?: readonly {
     readonly operationId: string;
@@ -685,6 +688,61 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     } as unknown as PaperDefinition,
     entityId,
   );
+
+/** TOTALS-RULE-1: the totals a rule reads, and those it wants so much of. */
+function totalsOfRule(definition: Json, rule: Json) {
+  const labels = new Map(
+    ((definition.rollups ?? []) as readonly Json[]).map((one) => [
+      String(one.fieldId),
+      String(one.label),
+    ]),
+  );
+  const [read, atLeast] = [new Set<string>(), new Set<string>()];
+  const visit = (part: Json): void => {
+    for (const one of (part.terms ?? []) as readonly Json[]) visit(one);
+    if (part.term) visit(part.term as Json);
+    const operator = String(part.operator);
+    for (const [side, more] of [
+      ['operand', ''],
+      ['left', 'greaterThan'],
+      ['right', 'lessThan'],
+    ] as const) {
+      const label = labels.get(
+        String((part[side] as Json | undefined)?.fieldId ?? ''),
+      );
+      if (label === undefined) continue;
+      read.add(label);
+      if (more && operator.startsWith(more)) atLeast.add(label);
+    }
+  };
+  visit(rule.predicate as Json);
+  return { read, atLeast };
+}
+
+/** TOTALS-RULE-1: a rule of the company's own that is asked at an action. */
+export function actionRuleSentence(
+  definition: Json,
+  rule: Json,
+): string | null {
+  const bound = rule.boundOperationIds as readonly string[] | undefined;
+  const action = ruledActions(definition, String(rule.targetId)).find(
+    ({ operationIds }) => bound?.some((id) => operationIds.includes(id)),
+  );
+  const type = (definition.entities as readonly Json[]).find(
+    ({ entityId }) => entityId === rule.targetId,
+  );
+  if (!action) return null;
+  const { atLeast, read } = totalsOfRule(definition, rule);
+  // Only a total can change by the steps, so only such a rule is asked again.
+  const again = read.size
+    ? `, and again, as everything then stands, when the action's own steps are done`
+    : '';
+  const usedUp = [...atLeast].map(
+    (total) =>
+      ` This rule wants at least so much of “${total}” after those steps, too: if they use it up themselves, “${action.label}” can never be done.`,
+  );
+  return `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved${again}.${usedUp.join('')} Saving the record is not stopped.`;
+}
 
 /** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the
  * release says of one whose start or grant is gone. */
@@ -1178,6 +1236,10 @@ export function renderReleaseDiff(input: {
   // GOING-OUT-1: how far ahead a date may lie without a word.
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // TOTALS-RULE-1: what other records may take from a record.
+  lines.push(
+    ...takenLimitSentences(from as unknown as Json, to as unknown as Json),
   );
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
@@ -2778,7 +2840,10 @@ export function renderReleaseDiff(input: {
     );
   }
   for (const rule of to.formulaRules ?? []) {
-    if (from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+    if (
+      rule.taken ||
+      from.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId)
+    )
       continue;
     // CROSS-RECORD-RULES S1: a guard guardMove wrote reads as its preview.
     const guard = guardMoveRuleSentence(
@@ -2798,6 +2863,7 @@ export function renderReleaseDiff(input: {
         : null;
     lines.push(
       (guard ??
+        actionRuleSentence(to as unknown as Json, rule as unknown as Json) ??
         `Checks ${entityLabel(to, rule.targetId)} on save${facts ? `, in the form, an import and the assistant alike: ${facts}` : '.'} The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
@@ -2810,7 +2876,10 @@ export function renderReleaseDiff(input: {
     );
   }
   for (const rule of from.formulaRules ?? []) {
-    if (!to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId))
+    if (
+      !rule.taken &&
+      !to.formulaRules?.some(({ ruleId }) => ruleId === rule.ruleId)
+    )
       lines.push(
         // SIGNED-MOVE-1: the approver reads that the action is open again.
         signedGuardRemovedSentence(

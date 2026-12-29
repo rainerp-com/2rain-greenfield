@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 120 s)
+// postgres-suite: postgres-767 (estimate 120 s)
 /**
  * COPY-RECORD-1 on a type that came with the application, whose prices a person
  * may only set with a right of its own: a copy never carries a price past that

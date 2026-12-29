@@ -95,6 +95,7 @@ const validationBinding = z.object({
   contextDependencies: z.array(z.string()),
   // X3: a transition guard's TRUE-only policy and its file or signature evidence.
   resultPolicy: z.literal('trueOnly').optional(),
+  taken: z.strictObject({ total: z.string(), limit: z.string() }).optional(),
   evidence: z
     .array(
       z.union([
@@ -140,6 +141,7 @@ export function parseFormulaValidationBindings(
       aggregates,
       resultPolicy,
       evidence,
+      taken,
       ...binding
     }) => ({
       ...binding,
@@ -170,6 +172,7 @@ export function parseFormulaValidationBindings(
         : {}),
       ...(resultPolicy ? { resultPolicy } : {}),
       ...(evidence ? { evidence } : {}),
+      ...(taken ? { taken } : {}),
     }),
   );
 }

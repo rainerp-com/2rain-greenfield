@@ -50,6 +50,7 @@ import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
+import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -139,7 +140,11 @@ import {
   type OpenedRecordRemoval,
   type OpenedRecordTarget,
 } from './opened-record.js';
-import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
+import {
+  guardMoveTargets,
+  ruledActions,
+  type GuardMoveTarget,
+} from './guard-move.js';
 import {
   activeSignatureSlots,
   relationLinkLabel,
@@ -605,6 +610,7 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly recordCopyOffers?: readonly RecordCopyOffer[];
+  readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -1569,6 +1575,9 @@ export function customizationTargets(definition: {
       fieldId: String(field.fieldId),
       label: String(field.label),
     }));
+  // TOTALS-RULE-1: the actions a rule can stop, by the stage they lead to.
+  const actionsOf = (entityId: string) =>
+    ruledActions(definition as unknown as Json, entityId);
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -1898,6 +1907,7 @@ export function customizationTargets(definition: {
             },
           );
           const facts = factOffers(definition, entityId, linkLabel);
+          const actions = actionsOf(entityId);
           return fields.length || asksMore(facts)
             ? [
                 {
@@ -1911,6 +1921,7 @@ export function customizationTargets(definition: {
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(actions.length ? { actions } : {}),
                   ...(asksMore(facts) ? { facts } : {}),
                 },
               ]

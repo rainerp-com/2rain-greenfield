@@ -1700,6 +1700,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // GOING-OUT-1: the same; parity is asserted in
   // declare-far-dates-customize.test.ts.
   'declareFarDates',
+  // TOTALS-RULE-1: the same; parity is asserted in
+  // declare-taken-limit-customize.test.ts.
+  'declareTakenLimit',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',

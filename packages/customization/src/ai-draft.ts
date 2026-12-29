@@ -572,9 +572,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               headerFields,
               linkFields,
               totals,
+              actions,
               facts,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${offeredFacts(facts)}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${actions?.length ? `. Actions ${actions.map((one) => `${one.operationIds[0]!} "${one.label}"`).join(', ')}` : ''}${offeredFacts(facts)}`,
           ),
         ]
       : []),
@@ -3327,6 +3328,11 @@ function validationMember(
   const choice = selection as Record<string, unknown>;
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
+  const action = typeof choice.action === 'string' ? choice.action : undefined;
+  if (action && ['whenThen', 'atLeastOne'].includes(String(choice.check)))
+    throw new Error(
+      'Only a number check or a comparison is asked at an action here; guardMove has the others.',
+    );
   if (choice.check === 'whenThen') {
     const rule = WhenThen.safeParse({
       ...(choice.when === undefined ? {} : { when: choice.when }),
@@ -3352,9 +3358,11 @@ function validationMember(
         ...(typeof choice.relationId === 'string'
           ? { relationId: choice.relationId }
           : {}),
+        action,
       })
     : literalValidationDraft(target, {
         fieldId,
+        action,
         check: String(choice.check ?? ''),
         limit: String(choice.limit ?? ''),
         message,

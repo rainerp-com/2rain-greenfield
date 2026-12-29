@@ -134,6 +134,10 @@ export function formulaValidationRuleSchema(
     message: z.string().min(1).max(240),
     fieldAnchors: z.array(canonicalId).min(1).max(24),
     predicate: predicateAtDepth(1),
+    /** TOTALS-RULE-1: a limit on what other records take from this one: "this
+     * total is at most this field or other total". It is asked when either
+     * side changes, so also when one of the records it adds up is written. */
+    taken: z.literal(true).optional(),
   });
 }
 

@@ -58,6 +58,7 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
+import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -1114,6 +1115,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ResultMarkPatch,
   FarDatesPatch,
   RecordCopyPatch,
+  TakenLimitPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1329,7 +1331,8 @@ const validationPatch: z.ZodObject<
   z.core.$strict
 > = z.strictObject({
   kind: z.literal('addValidation'),
-  rule: FormulaValidationRuleDefinitionSchema,
+  // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
+  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),

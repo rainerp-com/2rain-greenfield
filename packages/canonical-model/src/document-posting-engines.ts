@@ -144,6 +144,8 @@ import {
 } from './quantity-entry-schema.js';
 import {
   declaresLinkConditions,
+  declaresTakenLimits,
+  TAKEN_LIMIT_OPERATION_READER,
   LINK_CONDITION_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
   declaresSignedMove,
@@ -696,6 +698,9 @@ export function postingOperationReaderFloors(
   // FACTS-OF-DATES-1: a lower runtime would refuse every save as unreadable.
   if (declaresLinkConditions(revision))
     declared.push(LINK_CONDITION_OPERATION_READER);
+  // TOTALS-RULE-1: a lower runtime would not ask the records that take.
+  if (declaresTakenLimits(revision))
+    declared.push(TAKEN_LIMIT_OPERATION_READER);
   // FACTS-OF-DATES-1: a lower runtime cannot count months, weeks and days.
   if (declaresCalendarCount(revision))
     declared.push(CALENDAR_COUNT_OPERATION_READER);

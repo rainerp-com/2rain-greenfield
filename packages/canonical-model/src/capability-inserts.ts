@@ -529,6 +529,21 @@ function withLines(revision: Revision, entityId: string): string[] {
 }
 
 /**
+ * TOTALS-RULE-1: the button "Make …" inserts its record and its lines through
+ * the ordinary create, each under the lock of every record that totals it, and
+ * counted and asked its limits like a typed one
+ * (test/postgres/totals-rule-made.test.ts). So a total may count them. For any
+ * other question they are records a server makes.
+ */
+export const madeByOrdinaryCreate = (
+  operation: Operation,
+  revision: Revision,
+): boolean =>
+  operation.effect.kind === 'registeredCapabilityEffect' &&
+  operation.effect.capability.targetId === DOCGEN &&
+  capabilityVariant(operation, revision) === 'create';
+
+/**
  * What this registered capability operation inserts into module records
  * (amendment 2: by capability and variant; the default is `unknown`).
  */

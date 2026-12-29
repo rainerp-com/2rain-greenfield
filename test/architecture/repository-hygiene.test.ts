@@ -229,6 +229,7 @@ const suiteDefinitions = [
       'test/unit/declare-record-copy-customize.test.ts',
       'test/unit/declare-result-mark-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
+      'test/unit/declare-taken-limit-customize.test.ts',
       'test/unit/delivered-unit-customize.test.ts',
       'test/unit/delivered-unit-words.test.ts',
       'test/unit/derived-chains.test.ts',
@@ -814,6 +815,7 @@ const suiteDefinitions = [
       'test/architecture/test-lock-observability.test.ts',
     ],
     expectedFiles: [
+      'test/architecture/act-savepoints.test.ts',
       'test/architecture/block-pairs.test.ts',
       'test/architecture/broken-build-stop.test.ts',
       'test/architecture/build-mode.test.ts',
@@ -848,6 +850,7 @@ const suiteDefinitions = [
       'test/architecture/record-creation-writers.test.ts',
       'test/architecture/record-names.test.ts',
       'test/architecture/record-state-writers.test.ts',
+      'test/architecture/record-table-writes.test.ts',
       'test/architecture/refusal-words.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',

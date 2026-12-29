@@ -108,6 +108,7 @@ import {
   withRecordWrite,
   withRecordWriterChildRequest,
   type RecordWriterMode,
+  rowPastOthers,
 } from './record-writer-transaction.js';
 import { nameQuery, recordNamed } from './record-by-name.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
@@ -1299,34 +1300,36 @@ export function recordFileImport(
     };
     const { operationId, confirmation } = t.edit!;
     try {
-      const done = await withRecordWriterChildRequest(view, (child) =>
-        operations.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId,
-            input,
-            confirmationGrant:
-              confirmation === 'humanRequired'
-                ? mediation.issueOrdinaryGrant(child, operationId, input)
-                : null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              derivedUuid([
-                'northstar.file-import.replace/v1',
-                one.id,
-                one.revision,
-                canonicalize(one.patch),
-              ]),
-              1,
-              one.row,
-              1,
-            ),
-          },
-          mediation.issueInvocation(
+      const done = await rowPastOthers(() =>
+        withRecordWriterChildRequest(view, (child) =>
+          operations.invoke(
             child,
-            'IMPORT',
-            t.owned ? t.input.company : null,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              confirmationGrant:
+                confirmation === 'humanRequired'
+                  ? mediation.issueOrdinaryGrant(child, operationId, input)
+                  : null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                derivedUuid([
+                  'northstar.file-import.replace/v1',
+                  one.id,
+                  one.revision,
+                  canonicalize(one.patch),
+                ]),
+                1,
+                one.row,
+                1,
+              ),
+            },
+            mediation.issueInvocation(
+              child,
+              'IMPORT',
+              t.owned ? t.input.company : null,
+            ),
           ),
         ),
       );
@@ -1390,30 +1393,32 @@ export function recordFileImport(
     const companion = t.part.companion!;
     const create = createOf(view, companion.entityId)!;
     for (const [index, kind] of (file.kinds ?? []).entries()) {
-      const done = await withRecordWriterChildRequest(view, (child) =>
-        operations.invoke(
-          child,
-          {
-            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            operationId: create.operationId,
-            input: {
-              recordId: kindRecordId(recordId, kind),
-              values: {
-                [companion.kindFieldId]: kind,
-                [companion.statusFieldId]: companion.activeOptionId,
+      const done = await rowPastOthers(() =>
+        withRecordWriterChildRequest(view, (child) =>
+          operations.invoke(
+            child,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId: create.operationId,
+              input: {
+                recordId: kindRecordId(recordId, kind),
+                values: {
+                  [companion.kindFieldId]: kind,
+                  [companion.statusFieldId]: companion.activeOptionId,
+                },
+                relations: { [companion.relationId]: recordId },
               },
-              relations: { [companion.relationId]: recordId },
+              confirmationGrant: null,
+              idempotencyKey: recordWriterRequestKey(
+                mode,
+                jobId,
+                1,
+                row,
+                index + 2,
+              ),
             },
-            confirmationGrant: null,
-            idempotencyKey: recordWriterRequestKey(
-              mode,
-              jobId,
-              1,
-              row,
-              index + 2,
-            ),
-          },
-          mediation.issueInvocation(child, 'IMPORT'),
+            mediation.issueInvocation(child, 'IMPORT'),
+          ),
         ),
       );
       if (done.outcome !== 'succeeded')
@@ -1587,8 +1592,10 @@ export function recordFileImport(
       seats.set(said, one.row);
       tried.set(
         one.row,
-        await rehearseConfirmedSteps(pool, context, randomUUID(), () =>
-          stepRow(view, t, file, choices, one, null),
+        await rowPastOthers(() =>
+          rehearseConfirmedSteps(pool, context, randomUUID(), () =>
+            stepRow(view, t, file, choices, one, null),
+          ),
         ).catch(refusalOf),
       );
     }
@@ -1656,34 +1663,36 @@ export function recordFileImport(
     for (const one of checked.planned!) {
       try {
         const { agreed } = checked.tried!.get(one.row) as { agreed: string };
-        await commitConfirmedSteps(pool, context, randomUUID(), async () => {
-          await withRecordWrite(pool, context, (client) =>
-            lockType(client, view, t),
-          );
-          await stepRow(view, t, file, choices, one, agreed);
-          await withRecordWrite(pool, context, (client) =>
-            client.query(
-              'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-              [
-                importId,
-                t.input.entityId,
-                t.owned ? t.input.company : null,
-                file.name,
-                csv.sha256,
-                JSON.stringify([
-                  {
-                    e: t.input.entityId,
-                    r: one.recordId,
-                    n: seatOf(csv, one.row),
-                  },
-                ]),
-                importIdOf(t.part),
-                step.operationId,
-                step.undo,
-              ],
-            ),
-          );
-        });
+        await rowPastOthers(() =>
+          commitConfirmedSteps(pool, context, randomUUID(), async () => {
+            await withRecordWrite(pool, context, (client) =>
+              lockType(client, view, t),
+            );
+            await stepRow(view, t, file, choices, one, agreed);
+            await withRecordWrite(pool, context, (client) =>
+              client.query(
+                'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+                [
+                  importId,
+                  t.input.entityId,
+                  t.owned ? t.input.company : null,
+                  file.name,
+                  csv.sha256,
+                  JSON.stringify([
+                    {
+                      e: t.input.entityId,
+                      r: one.recordId,
+                      n: seatOf(csv, one.row),
+                    },
+                  ]),
+                  importIdOf(t.part),
+                  step.operationId,
+                  step.undo,
+                ],
+              ),
+            );
+          }),
+        );
         wrote.push(one);
       } catch (error) {
         const answer = refusalOf(error) as { reason: string; cause?: unknown };

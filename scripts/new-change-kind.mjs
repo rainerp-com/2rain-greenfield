@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  recordCopyKind,\n] as const);',
+      anchor: '  takenLimitKind,\n] as const);',
       text: null,
-      replace: `  recordCopyKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  takenLimitKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  RecordCopyPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  TakenLimitPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  RecordCopyPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  TakenLimitPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

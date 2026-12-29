@@ -16,6 +16,7 @@ import {
   aggregateDeclaration,
   aggregateReadQuery,
   aggregateShape,
+  aggregateStageField,
   aggregateValueOverNoChildren,
   bindAggregateFilter,
   bindAggregateWindow,
@@ -135,6 +136,30 @@ export interface BoundFormulaValidation {
   readonly resultPolicy?: 'trueOnly';
   /** X3 A9: governed file or signature evidence the guard reads, by field. */
   readonly evidence?: readonly BoundGuardEvidence[];
+  /**
+   * TOTALS-RULE-1: a limit on what other records take from this one, with the
+   * company's names of the total and of what it may not go above. No writer
+   * asks it as a rule of the record; `taken-limits.ts` asks it of both sides.
+   */
+  readonly taken?: { readonly total: string; readonly limit: string };
+}
+
+/** TOTALS-RULE-1: the two sides of a limit: this total, at most that. */
+export function takenLimitSides(
+  rule: Pick<FormulaValidationRule, 'taken' | 'predicate'>,
+): { readonly total: string; readonly limit: string } | null {
+  const { predicate, taken } = rule;
+  return taken &&
+    predicate.kind === 'comparison' &&
+    predicate.operator === 'lessThanOrEqual' &&
+    predicate.left.kind === 'field' &&
+    predicate.left.select === 'value' &&
+    predicate.right.kind === 'field' &&
+    predicate.right.select === 'value' &&
+    predicate.left.fieldId !== predicate.right.fieldId &&
+    predicate.right.fieldId !== BUSINESS_DATE_FIELD_ID
+    ? { total: predicate.left.fieldId, limit: predicate.right.fieldId }
+    : null;
 }
 
 export type FormulaValidationBinding =
@@ -469,6 +494,18 @@ export const isDerivedStateField = (fieldId: string): boolean =>
  * or a stage in a save check, so a release that asks one takes this rung.
  * Provisional: renumbered at merge. */
 export const LINK_CONDITION_OPERATION_READER = 264;
+
+/** TOTALS-RULE-1: a lower runtime would ask a limit on what is taken of its own
+ * record alone, never of the records that take. Provisional. */
+export const TAKEN_LIMIT_OPERATION_READER = 284;
+export const declaresTakenLimits = (revision: unknown): boolean => {
+  const rules = (revision as { formulaRules?: unknown } | null)?.formulaRules;
+  return (
+    Array.isArray(rules) &&
+    rules.some((rule: { taken?: unknown }) => rule.taken === true)
+  );
+};
+
 export function declaresLinkConditions(revision: unknown): boolean {
   const { formulaRules, documentGenerations, logicBlocks } = (revision ??
     {}) as Readonly<Record<string, unknown>>;
@@ -632,6 +669,15 @@ export function bindValidationAggregate(
       childFields,
       dateTimeIds,
       (field) => formulaFieldType(field, revision as Revision),
+      // TOTALS-RULE-1: a total that counts by stage is read by a rule too; a
+      // move of a counted record holds this record as its save does.
+      'stateMachines' in revision
+        ? aggregateStageField(
+            revision as Revision,
+            shape.childEntityId,
+            declaration.label,
+          )
+        : undefined,
     );
     if (bound.status === 'refused') return bound.message;
     filter = bound.filter;
@@ -978,8 +1024,24 @@ export function bindLiteralValidation(
     asksLinked,
   } = bound;
   // G13: a rule over totals alone would run on create only (a total is never
-  // in a patch), so it also checks a field of the record it can watch.
-  if (aggregates.size && dependencies.size === 0)
+  // in a patch), so it also checks a field of the record it can watch. A guard
+  // is decided at every press, so it may be about totals alone.
+  const sides = takenLimitSides(rule);
+  if (
+    rule.taken &&
+    (guard ||
+      !sides ||
+      !aggregates.has(sides.total) ||
+      [...aggregates.values()].some(
+        ({ operator }) => operator !== 'sum' && operator !== 'count',
+      ))
+  )
+    return {
+      status: 'refused',
+      message:
+        'A limit on what is taken names a total that adds up or counts, and one number or other such total of the same record that it may not go above.',
+    };
+  if (!guard && !sides && aggregates.size && dependencies.size === 0)
     return {
       status: 'refused',
       message:
@@ -991,6 +1053,7 @@ export function bindLiteralValidation(
   if (guard) {
     for (const path of paths.values()) anchors.add(path.relationId);
     for (const fieldId of evidence.keys()) anchors.add(fieldId);
+    for (const fieldId of aggregates.keys()) anchors.add(fieldId);
   }
   // FACTS-OF-DATES-1: an edit changes no link, so a rule about links alone runs
   // where a record is made. Bound to edits only, it would never run.
@@ -1009,6 +1072,7 @@ export function bindLiteralValidation(
       message:
         'A rule about a link alone is asked when a record is made; an edit changes no link, so it would never be asked.',
     };
+  if (sides) anchors.add(sides.limit);
   // FACTS-OF-DATES-1: a rule about a link speaks beside that link.
   for (const relationId of links) anchors.add(relationId);
   if (asksLinked)
@@ -1070,6 +1134,14 @@ export function bindLiteralValidation(
           }
         : {}),
       ...(guard ? { resultPolicy: 'trueOnly' as const } : {}),
+      ...(sides
+        ? {
+            taken: {
+              total: labelOf(revision, sides.total),
+              limit: labelOf(revision, sides.limit),
+            },
+          }
+        : {}),
       ...(evidence.size
         ? {
             evidence: [...evidence.values()].sort((left, right) =>
@@ -1103,6 +1175,18 @@ export function bindLiteralValidation(
     },
   };
 }
+
+/** The company's own name of a field or of a total. */
+const labelOf = (revision: unknown, id: string): string => {
+  const { fields, rollups } = revision as {
+    readonly fields: readonly { fieldId: string; label: string }[];
+    readonly rollups?: readonly { fieldId: string; label: string }[];
+  };
+  return (
+    [...fields, ...(rollups ?? [])].find(({ fieldId }) => fieldId === id)
+      ?.label ?? id
+  );
+};
 
 type PredicateRevision = Pick<
   Revision,

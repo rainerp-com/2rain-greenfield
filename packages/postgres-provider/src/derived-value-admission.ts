@@ -60,6 +60,7 @@ export function changedStoredComputations(
       const old = before.get(fieldId);
       const next = after.get(fieldId);
       if (old && next && JSON.stringify(old) === JSON.stringify(next)) continue;
+      if (key === 'rollups' && old && next && sameTotal(old, next)) continue;
       if (
         (!old && keepsWhatWasTyped(key, next!, parentDefinition)) ||
         (!next && keepsWhatWasTyped(key, old!, candidateDefinition))
@@ -80,6 +81,23 @@ export function changedStoredComputations(
     }
   }
   return [...entities].sort();
+}
+
+/**
+ * TOTALS-RULE-1: two totals that differ only in how many records they may count.
+ * No saved record holds a total, and one that has more records is refused by
+ * name where they are counted. A limit on what is taken raises that number, and
+ * taking the change back lowers it, on types that have records.
+ */
+function sameTotal(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): boolean {
+  const rule = (total: Readonly<Record<string, unknown>>) =>
+    JSON.stringify(
+      Object.entries(total).filter(([name]) => name !== 'maximumLines'),
+    );
+  return rule(before) === rule(after);
 }
 
 /**

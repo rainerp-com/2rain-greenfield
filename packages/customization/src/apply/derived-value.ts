@@ -349,7 +349,13 @@ export function addDerivedValue(
           ...(value.aggregandFieldId !== undefined
             ? { aggregandFieldId: value.aggregandFieldId }
             : {}),
-          maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          // Every total over one link counts the same number of records.
+          maximumLines:
+            value.maximumLines ??
+            ((authored.rollups ?? []) as readonly Json[]).find(
+              (one) => one.relationId === value.relationId,
+            )?.maximumLines ??
+            DEFAULT_MAXIMUM_LINES,
           materialize: 'onRead',
           ...(filter ? { filter } : {}),
           ...(value.window

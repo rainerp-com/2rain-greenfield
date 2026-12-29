@@ -1923,7 +1923,11 @@ function assertFormulaScenarioCoverage(
   const scenarios = plan.scenarios.filter(
     (scenario) => scenario.kind === 'formulaValidation',
   );
-  const bindings = payload ? parseFormulaValidationBindings(payload) : [];
+  // TOTALS-RULE-1: a limit on what is taken is asked of real records, by both
+  // sides, and owes no example.
+  const bindings = (
+    payload ? parseFormulaValidationBindings(payload) : []
+  ).filter(({ taken }) => !taken);
   const proofs = payload?.witnesses ?? [];
   if (!scenarios.length && !bindings.length && !proofs.length) return;
   const operations = compiledProjectionPayload<{

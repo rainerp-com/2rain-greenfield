@@ -95,6 +95,7 @@ import {
 } from './record-labels.js';
 import {
   askPutOffTotals,
+  askWholeAct,
   commitGivenRecord,
   holdRights,
   letRecordComeWithLines,
@@ -1129,13 +1130,14 @@ export function recordWithLines(
         } catch (error) {
           throw new RefusedAt(record, error);
         }
-      // A rule over the whole: it is asked when all of it stands.
-      if (records.length > 1)
-        try {
-          await askPutOffTotals(header!.recordId);
-        } catch (error) {
-          throw new RefusedAt(header!, error);
-        }
+      // A rule over the whole, and what all of it takes from other records:
+      // both are asked when all of it stands.
+      try {
+        if (records.length > 1) await askPutOffTotals(header!.recordId);
+        await askWholeAct();
+      } catch (error) {
+        throw new RefusedAt(header!, error);
+      }
       return rows;
     });
     // As everything leaves them: the links the design filled in, and the totals
