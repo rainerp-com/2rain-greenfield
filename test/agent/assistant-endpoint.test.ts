@@ -886,7 +886,12 @@ test('X15: the suggested customize command quotes the request as one shell word;
         targets: () =>
           Promise.resolve({ choiceFields: [], lists: [], recordTypes: [] }),
       } as never),
-    { assistant: { handle: () => Promise.resolve(false) } },
+    {
+      assistant: {
+        handle: () => Promise.resolve(false),
+        presses: () => 'none',
+      },
+    },
   );
   await new Promise<void>((done) => page.listen(0, '127.0.0.1', done));
   try {

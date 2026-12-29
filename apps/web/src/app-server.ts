@@ -501,11 +501,18 @@ export function createSurfaceRuntimeServer(
       // are asked anew: those from before it, and those counted beside it.
       const session = signInOf(request, response);
       menuSession.enterWith(session);
-      if (request.method !== 'GET' && !asksByItself(request.url)) {
-        const ended = pressBegins(session);
+      const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const pressed =
+        request.method === 'GET'
+          ? 'none'
+          : gateways && asksAssistant(url)
+            ? (options.assistant?.presses(url.searchParams.get('assistant')) ??
+              'press')
+            : 'press';
+      if (pressed !== 'none') {
+        const ended = pressBegins(session, pressed);
         for (const done of ['finish', 'close']) response.once(done, ended);
       }
-      const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
       const reading = fills(url);
       if (reading)
         return reading.handle(
@@ -1520,8 +1527,7 @@ async function handleRequest(
   }
   if (
     assistant &&
-    url.pathname === '/' &&
-    url.searchParams.has('assistant') &&
+    asksAssistant(url) &&
     (await assistant.handle(request, response, url).catch(() => {
       if (!response.headersSent) response.statusCode = 500;
       response.end();
@@ -3170,13 +3176,8 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
-/** What the assistant's panel reads when a page opens: nobody pressed it. */
-const asksByItself = (address: string | undefined): boolean =>
-  ['employees', 'history', 'latest'].includes(
-    new URL(address ?? '/', 'http://surface-runtime.local').searchParams.get(
-      'assistant',
-    ) ?? '',
-  );
+const asksAssistant = (url: URL): boolean =>
+  url.pathname === '/' && url.searchParams.has('assistant');
 /** One sign-in from another, for what is remembered of it alone. */
 const signInOf = (request: IncomingMessage, response: ServerResponse): string =>
   staffResponses.get(response)?.csrf ??

@@ -2,7 +2,10 @@
  * MENU-COUNT-1: the shop of the first page with numbers in its menu. Test
  * words only: no runtime code knows them.
  */
-import { countChoices } from '../../packages/canonical-model/src/menu-count.js';
+import {
+  countChoices,
+  menuEntries,
+} from '../../packages/canonical-model/src/menu-count.js';
 import {
   callsHelper,
   helperKeeps,
@@ -50,4 +53,32 @@ export const menuCountRelease = () =>
     (authored: Row) => showCount(MACHINES, urgent(authored)),
     showCount(ROUNDS, PART.machines),
     showCount(READY, `card ${ROUNDS}`),
+  ));
+
+/** A menu that is full: twelve entries, each with a count of its own. */
+const FULL = [
+  ...['Calls', 'Closed days', 'Crates', 'Items', 'Jobs', 'Locations'],
+  ...['Machines', 'Rounds', 'Visits'],
+];
+let full: unknown;
+export const fullMenuRelease = () =>
+  (full ??= roleReadsRelease(
+    ...TRADES,
+    ...MORE,
+    officeRole,
+    ...[...FULL, 'Price lists', 'Tax codes', 'Stock counts'].map(
+      (label, at) => (authored: Row) =>
+        showCount(
+          menuEntries(authored).find((one) => one.label === label)!.entry,
+          countChoices(authored).find(
+            (one) =>
+              one.label ===
+              (FULL[at] ??
+                ['Jobs, Urgent', 'Items, Stocked', 'Stock counts'][
+                  at - FULL.length
+                ]),
+          )!.value,
+          { zero: 'yes' },
+        ),
+    ),
   ));

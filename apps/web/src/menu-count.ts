@@ -160,7 +160,7 @@ const MENU_COUNT_MS = 2_000;
 const MENU_MS = 6_000;
 /** The longest a menu waits for its turn; then it stays without numbers. */
 const TURN_MS = 60_000;
-/** The longest a number stands back for a press that is being answered. */
+/** The longest one menu stands back for presses, for all its numbers together. */
 const STAND_BACK_MS = 300;
 
 /** So many pieces of work at a time, in the order they came. */
@@ -188,24 +188,38 @@ export class Turns {
 }
 const menus = new Turns(MENUS_AT_ONCE);
 
-/** How many presses are being answered now. */
+/**
+ * What a request is to the menu, said by the route that answers it. `press`:
+ * the person did something. `streamed`: they did, and the answer stays open
+ * while it is worked out. `none`: the page asked by itself.
+ */
+export type PressKind = 'press' | 'streamed' | 'none';
+
+/** How many presses are being answered now, without those that stream. */
 let pressing = 0;
 /** A press of this sign-in, until `end` is called: the numbers of its menu are
- * asked anew, and whatever is still to be counted lets it go first. */
-export function pressBegins(session: string): () => void {
-  pressing += 1;
+ * asked anew, and whatever is still to be counted lets it go first. One that
+ * streams can stay open as long as a page does, so nothing waits for it. */
+export function pressBegins(
+  session: string,
+  kind: Exclude<PressKind, 'none'>,
+): () => void {
+  const runs = kind === 'press' ? 1 : 0;
+  pressing += runs;
   menuCountMemory.pressed(session);
   let ended = false;
   return () => {
     menuCountMemory.pressed(session);
-    if (!ended) pressing -= 1;
+    if (!ended) pressing -= runs;
     ended = true;
   };
 }
-async function standBack(): Promise<void> {
-  const until = performance.now() + STAND_BACK_MS;
-  while (pressing > 0 && performance.now() < until)
+/** Lets running presses go first, for so long; how long it did. */
+async function standBack(longest: number): Promise<number> {
+  const from = performance.now();
+  while (pressing > 0 && performance.now() - from < longest)
     await new Promise((next) => setTimeout(next, 10));
+  return performance.now() - from;
 }
 
 /** One counting: with its bound, and null instead of a fault. */
@@ -222,8 +236,9 @@ export function menuInTurn<T>(
     () => !gone() && performance.now() < until,
     () => {
       const end = performance.now() + MENU_MS;
+      let stoodBack = 0;
       return menu(async (work) => {
-        await standBack();
+        stoodBack += await standBack(STAND_BACK_MS - stoodBack);
         const left = Math.min(MENU_COUNT_MS, end - performance.now());
         return gone() || left <= 0
           ? null

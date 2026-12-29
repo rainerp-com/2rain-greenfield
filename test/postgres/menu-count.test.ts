@@ -4,6 +4,8 @@
  * menu tells, when it is asked, and what happens when one cannot be counted.
  */
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { request } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import test, { after, before } from 'node:test';
 
@@ -20,6 +22,7 @@ import {
   type FirstPageWorld,
 } from '../helpers/first-page-world.js';
 import {
+  fullMenuRelease,
   JOBS,
   MACHINES,
   menuCountRelease,
@@ -64,9 +67,9 @@ after(() => app?.close());
 /** What Ben's browser gets. Each session is a sign-in of its own. */
 const headers = { cookie: 'northstar-demo-actor=buyer' };
 type Counts = Record<string, { text: string; full: string }>;
-const ask = async (company: string | null = COMPANY) => {
+const ask = async (company: string | null = COMPANY, baseUrl = app.baseUrl) => {
   const response = await fetch(
-    `${app.baseUrl}/?${new URLSearchParams({ menuCounts: '', ...(company && { company }) }).toString()}`,
+    `${baseUrl}/?${new URLSearchParams({ menuCounts: '', ...(company && { company }) }).toString()}`,
     { headers },
   );
   assert.equal(response.status, 200);
@@ -74,8 +77,8 @@ const ask = async (company: string | null = COMPANY) => {
   return (await response.json()) as { age: number; counts: Counts };
 };
 /** The person presses something: here a form nobody sent them. */
-const press = async () => {
-  const response = await fetch(`${app.baseUrl}/`, {
+const press = async (baseUrl = app.baseUrl) => {
+  const response = await fetch(`${baseUrl}/`, {
     method: 'POST',
     headers: {
       ...headers,
@@ -237,4 +240,65 @@ test('the numbers of a menu need one connection at a time', async () => {
   const { counts } = await onPoolOfOne('the numbers of the menu', () => ask());
   assert.equal(counts[JOBS]?.text, '1');
   assert.equal(counts[ROUNDS]?.full, '1');
+});
+
+test('a press that is held open costs a menu of twelve none of its numbers, nor does a talk with the assistant', async () => {
+  const world = await firstPageWorld('menu-count-full', fullMenuRelease());
+  await world.holdsOnly(world.ben, { key: OFFICE, may });
+  const full = await startComposedApplication({
+    databaseUrl: world.world.databaseUrl,
+    port: 0,
+    tenantSlug: world.world.tenantSlug,
+    compiledApplication: fullMenuRelease(),
+    // It thinks for as long as the test runs.
+    assistantModel: () => new Promise(() => undefined),
+  });
+  const talk = new AbortController();
+  /** All numbers of the menu, asked anew, and how long they took. */
+  const menu = async () => {
+    await press(full.baseUrl);
+    const from = performance.now();
+    const { counts } = await ask(COMPANY, full.baseUrl);
+    assert.equal(Object.keys(counts).length, 12, JSON.stringify(counts));
+    return performance.now() - from;
+  };
+  try {
+    await menu();
+    const alone = await menu();
+    const held = request(full.baseUrl, {
+      method: 'POST',
+      headers: { ...headers, 'content-length': '5' },
+    });
+    held.on('error', () => undefined);
+    held.flushHeaders();
+    await once(held, 'socket');
+    await new Promise((sent) => setTimeout(sent, 200));
+    const beside = await menu();
+    // Thirteen questions that each stood back would take 3.9 seconds more.
+    assert.ok(
+      beside >= 300 && beside < alone + 2_000,
+      `${String(beside)} ms, ${String(alone)} alone`,
+    );
+    held.destroy();
+    const answer = await fetch(`${full.baseUrl}/?assistant=ask`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        origin: full.baseUrl,
+        'x-northstar-assistant': '1',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'How many jobs?', page: HERE.slice(1) }),
+      signal: talk.signal,
+    });
+    assert.equal(answer.status, 200);
+    const stream = answer.body!.getReader();
+    const first = new TextDecoder().decode((await stream.read()).value);
+    assert.match(first, /"type":"conversation"/u);
+    const during = await menu();
+    assert.ok(during < alone + 2_000, `${String(during)} ms beside a talk`);
+  } finally {
+    talk.abort();
+    await full.close();
+  }
 });
