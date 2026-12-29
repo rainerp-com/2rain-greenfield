@@ -3,6 +3,7 @@
  * preview says. The record types are made up in the test.
  */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -11,6 +12,8 @@ import {
 } from '../../apps/web/src/outside-door.js';
 import { outsideDocument } from '../../apps/web/src/outside-page.js';
 import { outsideNoteOf } from '../../packages/canonical-model/src/outside-door.js';
+import { outsidePageSchemas } from '../../packages/canonical-model/src/outside-page-schema.js';
+import { CanonicalIdSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
   OUTSIDE_DOOR_REFUSALS,
   type OutsideDoorShown,
@@ -126,6 +129,50 @@ test('only what a page shows is an item, with each right it rests on', () => {
       shows?.includes(field(`${MACHINE}_purchase_price`)),
     ),
     false,
+  );
+});
+
+test('the stored form of a part of a page is what owners have signed', () => {
+  const why =
+    'The stored form of a part of an outside page is another now. Owners signed a digest of the whole part, so on every site that is open this part would go dark until an owner signs again. Leave a new key out of the stored part while it says nothing, and never give it a default; if it must change, say so to the owners first.';
+  // One of each kind, and the exact text its digest is made of.
+  const fixed = [
+    [{ kind: 'words', text: '# Hello' }, '{"kind":"words","text":"# Hello"}'],
+    [
+      { kind: 'records', viewId: 'test.shop:view.one', as: 'cards' },
+      '{"as":"cards","kind":"records","viewId":"test.shop:view.one"}',
+    ],
+    [
+      { kind: 'page', pageId: 'test.shop:page.two' },
+      '{"kind":"page","pageId":"test.shop:page.two"}',
+    ],
+  ] as const;
+  const { outsidePages } = outsidePageSchemas(CanonicalIdSchema);
+  // As the worker reads a design: with whatever the schema adds.
+  const stored = outsidePages.parse([
+    {
+      schemaVersion: 'v6',
+      pageId: 'test.shop:page.one',
+      address: 'one',
+      title: 'One',
+      audience: 'everyone',
+      parts: fixed.map(([part]) => part),
+    },
+  ]);
+  const signed = Object.values(
+    outsideNoteOf({ outsidePages: stored }, new Map()).everyone,
+  ).filter(({ kind }) => kind !== 'page');
+  assert.deepEqual(
+    signed.map(({ digest }) => digest),
+    fixed.map(([, text]) => createHash('sha256').update(text).digest('hex')),
+    why,
+  );
+  // A key that may be left out changes nothing yet, and is asked about here.
+  const kinds = outsidePages.unwrap().element.shape.parts.element.options;
+  assert.deepEqual(
+    kinds.map(({ shape }) => Object.keys(shape).sort()),
+    fixed.map(([part]) => Object.keys(part).sort()),
+    why,
   );
 });
 
