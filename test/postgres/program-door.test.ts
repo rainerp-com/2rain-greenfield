@@ -398,14 +398,16 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           }
         };
         assert.equal(await page(() => Promise.resolve()), 1, 'left on');
-        await assert.rejects(
-          page(() => world.setStatus(planner, 'paused')),
-          {
-            name: 'AuthenticationRequiredError',
-            message: 'program call ended',
-          },
-        );
-        await world.setStatus(planner, 'active');
+        // On again whatever is found, for the tests that follow.
+        await assert
+          .rejects(
+            page(() => world.setStatus(planner, 'paused')),
+            {
+              name: 'AuthenticationRequiredError',
+              message: 'program call ended',
+            },
+          )
+          .finally(() => world.setStatus(planner, 'active'));
         // Its key ended is the same.
         const replaced = await world.connect(companyA, reader);
         const held = await world.taken(replaced);
@@ -446,8 +448,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           },
         );
         await off;
-        assert.deepEqual(order, ['written', 'off'], 'it did not wait');
         await world.setStatus(planner, 'active');
+        assert.deepEqual(order, ['written', 'off'], 'it did not wait');
       },
     );
 
