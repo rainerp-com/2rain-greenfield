@@ -1,4 +1,4 @@
-// postgres-suite: postgres-801 (estimate 90 s)
+// postgres-suite: postgres-859 (estimate 60 s)
 /**
  * WEAR-1 as a person meets it: a button on "Harbour logs", a record type no line
  * of the program knows, chooses how equipment wears: for one asset, and for

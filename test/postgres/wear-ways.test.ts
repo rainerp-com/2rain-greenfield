@@ -1,4 +1,4 @@
-// postgres-suite: postgres-156 (estimate 14 s)
+// postgres-suite: postgres-859 (estimate 14 s)
 /**
  * WEAR-1 on PostgreSQL: what an asset wears in each month, by every way, on
  * both sides to the cent; a way that changes in the middle; and the books when
@@ -641,7 +641,11 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
             `DELETE FROM platform.${table}`,
             `TRUNCATE platform.${table}`,
           ])
-            await assert.rejects(w.admin.query(sql), undefined, sql);
+            await assert.rejects(
+              w.admin.query(sql),
+              /fixedAsset\.immutable|ledger\.appendOnly/u,
+              sql,
+            );
         for (const table of [
           'wear_ways',
           'fixed_asset_wear_changes',
