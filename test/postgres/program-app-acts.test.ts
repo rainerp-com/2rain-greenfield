@@ -85,17 +85,18 @@ test('an app does alone what the design says and the owner signed', async (t) =>
         transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
       });
       assert.deepEqual(await holds(), [...does, ...asks]);
+      // Of a type with stages by now: a draft may hold amounts.
+      assert.equal(await choose(), 'needsPasskey');
+      assert.match(
+        await sign(),
+        /\(Name, Rate, Telephone, Weight\), in the first stage only/u,
+      );
       await goLive(approval(true));
       assert.deepEqual(await holds(), [right('create'), ...asks]);
       await goLive(approval(false));
       assert.deepEqual(await holds(), [right('create'), ...asks]);
       assert.equal(await choose(), 'needsPasskey', 'it came back by itself');
-      // Of a type with stages by now: a draft may hold amounts.
-      const said = await sign();
-      assert.match(
-        said,
-        /\(Name, Rate, Telephone, Weight\), in the first stage only/u,
-      );
+      await sign();
       assert.deepEqual(await holds(), [...does, ...asks]);
     });
   });
