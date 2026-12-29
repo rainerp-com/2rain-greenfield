@@ -20,9 +20,7 @@ import type {
   FileMade,
   MadeFile,
 } from '../../../packages/postgres-provider/src/list-files.js';
-import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { logicalSuffix, presentedField } from './field-value-format.js';
 import { escapeHtml as h } from './html.js';
 import {
   columnNameWithheld,
@@ -31,6 +29,7 @@ import {
   moneyText,
   orderedColumns,
 } from './list-declaration.js';
+import { heading, panel } from './tick-actions.js';
 
 export const FILE_STEP = 'fileStep';
 export const FILE_KEY = 'fileKey';
@@ -55,9 +54,20 @@ const decimalsOf = (unit: string | null): number =>
       }).resolvedOptions().maximumFractionDigits ?? 2)
     : 2;
 
+/** What a field of a record is: its kind, and the currency or unit it stands
+ * in. The page hands it in; null for what is no field of a record. */
+export type FigureOfField = (
+  fieldId: string,
+  record: SemanticRecordDto,
+) => {
+  readonly kind: string;
+  readonly unit: string | null;
+  readonly money: boolean;
+} | null;
+
 /** One cell as the file needs it: exact, with the currency it stands in. */
 function valueOf(
-  view: RequestRuntimeView,
+  figure: FigureOfField,
   column: SurfaceList['columns'][number],
   record: SemanticRecordDto,
   engine: ReadonlyMap<string, EngineColumnDeclaration>,
@@ -81,19 +91,17 @@ function valueOf(
       ? exact({ unit, decimals: decimalsOf(unit) })
       : exact({ unknownUnit: true });
   }
-  const field = presentedField(view, column.field);
+  const field = figure(column.field, record);
   if (!field || !NUMBERS.has(field.kind)) return { value: text };
   if (field.kind === 'integerFieldType') return exact({ decimals: 0 });
-  const { logical } = field;
-  if (!logical) return exact({});
-  const unit = logicalSuffix(logical, record);
-  return logical.logicalType === 'money' && (unit === null || !CODE.test(unit))
+  const { unit, money } = field;
+  return money && (unit === null || !CODE.test(unit))
     ? exact({ unknownUnit: true })
     : exact({ unit, decimals: decimalsOf(unit) });
 }
 
 export interface FileRows {
-  readonly view: RequestRuntimeView;
+  readonly figure: FigureOfField;
   readonly list: SurfaceList;
   readonly viewId: string;
   readonly records: readonly SemanticRecordDto[];
@@ -136,7 +144,7 @@ export function writtenFile(
                 [
                   column.columnId,
                   valueOf(
-                    rows.view,
+                    rows.figure,
                     column,
                     record,
                     engine,
@@ -217,8 +225,6 @@ export const filesMade = (
     ? `<details class="panel" data-files-made><summary>Files made (${String(files.length)}${files.length >= 10 ? ' newest' : ''})</summary><ul>${files.map((file) => fileItem(place, file)).join('')}</ul></details>`
     : '';
 
-const panel = (title: string, body: string, role: 'alert' | 'status') =>
-  `<section class="panel" aria-label="${h(title)}" role="${role}"><h1>${h(title)}</h1>${body}</section>`;
 const backTo = ({ here }: FilePlace, label: string) =>
   `<p><a href="${h(here)}">Back to ${h(label)}</a></p>`;
 
@@ -227,7 +233,7 @@ export const refusedPage = (
   label: string,
   sentence: string,
 ): string =>
-  `${panel('No file was made', `<p data-file-refused>${h(sentence)}</p>`, 'alert')}${backTo(place, label)}`;
+  `${heading(label)}${panel('No file was made', `<p data-file-refused>${h(sentence)}</p>`, 'alert')}${backTo(place, label)}`;
 
 export function madePage(
   place: FilePlace,
@@ -238,7 +244,7 @@ export function madePage(
 ): string {
   if (made.outcome === 'made') {
     const { file } = made;
-    return `${panel(`File ${file.number} is made`, `<p data-file-made>${h(`${inFile(file)}.`)} None of them can stand in another file while this one counts.</p><p><a class="primary-action" href="${h(downloadHref(place, file))}" download data-made-file-download>Download the file</a></p>`, 'status')}${backTo(place, label)}`;
+    return `${heading(label)}${panel(`File ${file.number} is made`, `<p data-file-made>${h(`${inFile(file)}.`)} None of them can stand in another file while this one counts.</p><p><a class="primary-action" href="${h(downloadHref(place, file))}" download data-made-file-download>Download the file</a></p>`, 'status')}${backTo(place, label)}`;
   }
   const MOST_NAMED = 5;
   const lines = made.files.map((file) => {
@@ -248,7 +254,7 @@ export function madePage(
     const more = file.held.length - names.length;
     return `<li>${h(`${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''} ${file.held.length === 1 ? 'stands' : 'stand'} in ${fileWords(file).replace(/^File/u, 'file')}.`)} ${place.may ? `<a href="${h(downloadHref(place, file))}" download>Download that one again</a> ${takeBackForm(place, file)}` : ''}</li>`;
   });
-  return `${panel('No file was made', `<p data-file-refused>A record stands in one file at a time.</p><ul>${lines.join('')}</ul>`, 'alert')}${backTo(place, label)}`;
+  return `${heading(label)}${panel('No file was made', `<p data-file-refused>A record stands in one file at a time.</p><ul>${lines.join('')}</ul>`, 'alert')}${backTo(place, label)}`;
 }
 
 export const takenBackPage = (
@@ -257,7 +263,7 @@ export const takenBackPage = (
   file: MadeFile | undefined,
   now: boolean,
 ): string =>
-  `${panel(
+  `${heading(label)}${panel(
     now ? 'Taken back' : 'Nothing was changed',
     `<p data-file-taken-back>${h(
       !file

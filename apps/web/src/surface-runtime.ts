@@ -518,6 +518,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  figureOfField,
   tickDraw,
   readShownRecord,
   stepDraftPages,
@@ -9058,7 +9059,7 @@ const fileRows = (
     SurfaceRuntimeResponse
   >,
 ): FileRows => ({
-  view,
+  figure: figureOfField(view),
   list,
   viewId: state.viewId!,
   records: read.records,

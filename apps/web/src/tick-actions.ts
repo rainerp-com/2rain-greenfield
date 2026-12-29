@@ -153,12 +153,12 @@ interface ShownRow {
 
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
-const heading = (title: string) =>
+export const heading = (title: string) =>
   `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
 /** What the button really does, in the platform's words beside the company's. */
 const really = ({ does, says, effects }: CompiledTickAction) =>
   `<p data-tick-does><strong>${h(does)}.</strong> ${h([...effects, says].join(' '))}</p>`;
-const panel = (title: string, body: string, role?: 'alert' | 'status') =>
+export const panel = (title: string, body: string, role?: 'alert' | 'status') =>
   `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;
 const listed = (lines: readonly string[]) =>
   `<ul>${lines.map((line) => `<li>${line}</li>`).join('')}</ul>`;

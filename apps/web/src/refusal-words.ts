@@ -464,6 +464,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
 
   // ---- Invoices, bills, payments and credits --------------------------------
+  'listFile.again':
+    'Other files of this view are being made at this moment. Nothing was made. Try again.',
+  'listFile.kept':
+    'A file that was made stays on the list as it is. It can only be taken back, once.',
+  'listFile.reason': 'Say in a few words why the file is taken back.',
+  'listFile.records': 'A file holds between 1 and 5,000 records.',
+  'listFile.right':
+    'Only somebody who may post or change these records can make a file of them, or take one back.',
   'openItem.approvalRequired':
     'This needs your confirmation. Open the review again and confirm it.',
   'openItem.approvalExpired':
