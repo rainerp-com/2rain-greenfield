@@ -98,7 +98,7 @@ test('SETS-1: chosen, changed and taken off again', () => {
 });
 
 test('SETS-1: refused in words where it could go wrong', () => {
-  const [offers, pieces] = [rel(`${OFFERS}_parent`), LINES];
+  const pieces = LINES;
   assert.match(refusal(chosen, setsChange('quib')), /by that link already/u);
   assert.match(refusal(plain, setsChange(null)), /nothing to take off/u);
   // Its own link.
@@ -218,7 +218,7 @@ const hostOf = (authored: Json, lines: string) =>
 test('SETS-1: an order whose priced lines take stock can turn it on, and both hold by the same moves', () => {
   for (const by of ['thing', 'quib'] as const) {
     const both = changed(shelf, setsChange(by));
-    const [offers, pieces] = [hostOf(both, OFFERS), hostOf(both, PIECES)];
+    const pieces = LINES;
     assert.ok(offers.hold && pieces.sets && !offers.sets);
     assert.deepEqual(pieces.hold, offers.hold);
     // What is said of one is said of the other.

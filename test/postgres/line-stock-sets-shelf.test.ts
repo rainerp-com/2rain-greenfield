@@ -226,6 +226,27 @@ test(
           );
 
           await t.test(
+            'a second company that sells the same item knows nothing of its list',
+            async () => {
+              const { company } = await w.elsewhere();
+              const theirs = await w.makes(
+                ORDER,
+                { name: 'Theirs' },
+                { take_from: w.van },
+                company,
+              );
+              const sale = await w.makes(
+                OFFERS,
+                { line_number: '1', words: 'Cart', how_many: '5' },
+                { parent: theirs, thing: cart },
+                company,
+              );
+              assert.ok(sale);
+              assert.deepEqual(await w.pieces(theirs), []);
+            },
+          );
+
+          await t.test(
             'taken off again, the parts stay plain lines',
             async () => {
               const order = await w.wimble('Off');

@@ -7,10 +7,14 @@
  * from the order.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { draftDocumentTemplate } from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { declareCostPlanChoice } from '../helpers/parts-by-section-choice.js';
+import { documentPdfText } from '../helpers/document-pdf-text.js';
+import { paperTargets } from '../helpers/paper-names-design.js';
 import { BUILD_STEPS, JOB, PART, TYPES } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { refused, workshop } from '../helpers/proof2-make-world.js';
@@ -103,6 +107,27 @@ const STEPS: readonly Step[] = [
   {
     name: 'The parts of a line count for the price they are a part of',
     draft: (authored) => declareCostPlanChoice(authored, entity(JOB)),
+  },
+  // The bill keeps the one line; the paper that goes with the goods is the
+  // company's own, and lists the parts.
+  {
+    name: 'A packing paper that shows the parts',
+    draft: (authored) =>
+      draftDocumentTemplate(paperTargets(authored), {
+        kind: 'addDocumentTemplateRevision',
+        entity: entity(JOB),
+        templateEdit: {
+          label: 'Packing paper',
+          documentKind: 'workOrder',
+          identityField: field(`${JOB}_name`),
+          heading: 'What is in the box',
+          fields: [field(`${JOB}_name`)],
+          table: {
+            relation: relation(`${PART}_parent`),
+            columns: [field(`${PART}_description`), field(`${PART}_needed`)],
+          },
+        },
+      }),
   },
   {
     name: 'A list of the margin',
@@ -265,6 +290,37 @@ test('SETS-1: what a set cost stands on its line, and the books agree', (t) =>
         [500],
       );
     });
+
+    await t.test(
+      'the packing paper lists the parts, and says no price',
+      async () => {
+        const url = new URL('/documents', company.app.baseUrl);
+        url.search = new URLSearchParams({
+          surface: `northstar.app:surface.${JOB}_detail`,
+          record: job.id,
+          company: COMPANY,
+          template: 'northstar.app:template.custom_packing_paper',
+          mode: 'generate',
+          retryKey: randomUUID(),
+        }).toString();
+        const made = await fetch(url, {
+          method: 'POST',
+          headers: { ...MANAGER.headers, origin: company.app.baseUrl },
+        });
+        assert.ok(made.status < 400, await made.text());
+        const {
+          rows: [paper],
+        } = await company.pool.query<{ bytes: Buffer }>(
+          `SELECT b.bytes FROM platform.document_versions v JOIN platform.document_blobs b
+             USING (tenant_id,environment_id,owner_scope,digest) WHERE v.record_id=$1`,
+          [job.id],
+        );
+        const words = documentPdfText(paper!.bytes);
+        assert.match(words, /Sample FRAME\s+5/u);
+        assert.match(words, /Sample WHEEL\s+10/u);
+        assert.doesNotMatch(words, /500/u);
+      },
+    );
 
     await t.test(
       'a move that holds names a part followed by its lot, as for any goods',
