@@ -23,6 +23,7 @@ None new: no function, login, role, permission or table. Migration 0404 (provisi
 - **Must 1:** the list of the lines stands in what a plan rests on, with every total of lines. Who may not read them gets no list, no figure, and no reason in a refusal.
 - **Must 2:** where minutes, leaving, a pin or the order is not known, no arrival, beginning, leaving, wait, late, way back or latest is told; nor, without an order, a drive or a sum on board. Every column is tested for it.
 - **Shoulds:** no latest leaving while something of the load is not known; tests over midnight and over both changes of clocks; the limit of 5,000 is said below; a control takes the lines' list away.
+- Found on the way, and cured: links that a plan names could not get “set later” (`link-set-dependents.ts` did not know them), so a stop could never be put into a trip after it was made.
 
 ## Done when
 | | |
