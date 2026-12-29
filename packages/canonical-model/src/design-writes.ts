@@ -567,6 +567,21 @@ export function designWrites(def: unknown): readonly DesignWrite[] {
     ])
       to.value(id, PLANNED);
     to.value(plan.lineNumber, NEXT_NUMBER);
+    // Numbers kept by a button are worked out from the past, and the amount to
+    // keep spare from how far they missed it (DEMAND-1).
+    const kept = part(part(surface, 'list'), 'expected');
+    const past = part(kept, 'past').amount;
+    const keeps = writer(found, 'what is likely to come');
+    for (const id of [kept.likely, kept.low, kept.high]) keeps.copy(id, past);
+    for (const id of [kept.day, kept.until]) keeps.value(id, PLANNED);
+    keeps.value(kept.madeBy, WORDS);
+    for (const list of rows(def, 'surfaces').filter(active))
+      keeps.copy(
+        part(part(part(part(list, 'list'), 'ordersInto'), 'enough'), 'spare')
+          .field,
+        kept.likely,
+        past,
+      );
   }
   return [...new Map(found.map((one) => [JSON.stringify(keyOf(one)), one]))]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

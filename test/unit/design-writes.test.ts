@@ -90,6 +90,10 @@ const STEP_WRITES = [
   // It presses a fill, and names the work a clock starts on.
   'fillLines',
   'clockInNamed',
+  // What was worked out from the past becomes a number of the company.
+  'keepExpected',
+  'takeSpare',
+  'takeOver',
 ];
 const STEP_EXEMPT: Exempt = {
   'it moves a record, a booking or goods, and fills in no field':
@@ -117,6 +121,8 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'the clock says it': 'clockIn clockOut',
+  'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
+    'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
@@ -375,6 +381,13 @@ const WRITTEN_UNNAMED = [
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].fixed[].fieldId',
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].relations[].relationId',
   'surfaces[].documentEditor.lineFields[].fieldId',
+  'surfaces[].list.expected.day',
+  'surfaces[].list.expected.high',
+  'surfaces[].list.expected.likely',
+  'surfaces[].list.expected.low',
+  'surfaces[].list.expected.madeBy',
+  'surfaces[].list.expected.until',
+  'surfaces[].list.ordersInto.enough.spare.field',
   'surfaces[].popupActions[].inputs[].binding',
 ];
 const WRITTEN = [
@@ -442,6 +455,8 @@ const NOT_WRITTEN: Exempt = {
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'until when a day is worked':
     'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',
+  'the unit a report counts another one as':
+    'surfaces[].report.body.engine.beside.turns[].to',
   'which record a link names: the link itself is on the list':
     'operations[].opens.links[].to',
   'a company’s own code: the design does not say which value':
@@ -858,6 +873,15 @@ const EXAMPLE = {
             .split(' ')
             .map((key) => [key, into(`plan_${key.toLowerCase()}`)]),
         ),
+        expected: {
+          ...Object.fromEntries(
+            'day until likely low high madeBy'
+              .split(' ')
+              .map((key) => [key, into(`expected_${key.toLowerCase()}`)]),
+          ),
+          past: { amount: from('past') },
+        },
+        ordersInto: { enough: { spare: { field: into('spare') } } },
       },
     },
   ],
@@ -1024,7 +1048,7 @@ test('a form and a task say each field a value comes from', () => {
 
 /** Their recorded example writes into a field, and the list says so. */
 const EXAMPLE_WRITES =
-  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareLineFill declareMadePlan declareOwnCompanyBills'.split(
+  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareExpectedNeed declareLineFill declareMadePlan declareOwnCompanyBills'.split(
     ' ',
   );
 /** They may; their example does not, and a test here or beside does. */
@@ -1611,14 +1635,16 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',
   );
   assert.deepEqual(
     more(invoice),
-    'address follows'.split(' '),
+    'address expected_high expected_likely expected_low follows spare'.split(
+      ' ',
+    ),
     'a way is withheld that was not, or no longer',
   );
 });
