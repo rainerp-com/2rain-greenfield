@@ -20,6 +20,7 @@
     "test/unit/approve-by-amount.test.ts": 10,
     "test/unit/approved-amount.test.ts": 11,
     "test/unit/approved-linked-step.test.ts": 12,
+    "test/unit/ask-figures.test.ts": 7,
     "test/unit/bank-completion-review.test.ts": 7,
     "test/unit/bank-deposit-review.test.ts": 7,
     "test/unit/bank-receipt-selection.test.ts": 19,
