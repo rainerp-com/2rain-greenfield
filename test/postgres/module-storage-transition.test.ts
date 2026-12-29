@@ -6340,6 +6340,9 @@ function composedApplicationWithoutInventoryForTransition(): Record<
   withoutInventory.queries = (
     withoutInventory.queries as Array<Record<string, unknown>>
   ).filter((query) => !itemLists.has(named(query.queryId)));
+  // BUILT-IN-OUT-1: the catalog's prices name the company, which is Inventory's.
+  assert.ok(withoutInventory.catalogPricing);
+  delete withoutInventory.catalogPricing;
   return withoutInventory;
 }
 

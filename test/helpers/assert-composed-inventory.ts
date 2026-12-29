@@ -30,6 +30,7 @@ const COMPANY_SCOPED = new Set([
 const LINE_OWNERS: Readonly<Record<string, string>> = {
   inventory_transaction_line: 'inventory_transaction',
   reservation: 'inventory_transaction',
+  reservation_balance: 'inventory_transaction',
   stock_count_line: 'stock_count',
 };
 /**
