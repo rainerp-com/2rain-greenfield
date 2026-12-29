@@ -1,4 +1,4 @@
-// postgres-suite: postgres-892 (estimate 120 s)
+// postgres-suite: postgres-864 (estimate 120 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL: who is told what is left. The limit holds for
  * everybody. The figures are told as the page of the record tells them: not to

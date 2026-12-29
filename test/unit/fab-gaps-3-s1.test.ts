@@ -19,6 +19,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  aggregateShape,
   aggregateStageField,
   bindAggregateFilter,
   directlyWrittenEntityIds,
@@ -149,6 +150,9 @@ const refusalOf = (authored: Authored) => {
     ? (result as { message: string }).message
     : 'bound';
 };
+const SERVER_WRITTEN =
+  'A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Raise task” makes Task itself. Total records that people add themselves, or take that action off first.';
+
 // ---------------------------------------------------------------- F1 ----
 
 function sources(dir: string, out: string[] = []): string[] {
@@ -196,7 +200,7 @@ test('FAB-GAPS-3-S1 F1: every capability the code base registers has a row (amen
   assert.ok(found.size >= 40, `only ${String(found.size)} capabilities found`);
 });
 
-test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; a credit inserts its record type; the default is module-wide', () => {
+test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module-wide', () => {
   const authored = shop();
   const revision = v6(authored);
   const ops = revision.operations.filter(
@@ -214,23 +218,11 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; a cred
     assert.deepEqual(capabilityInserts(op, revision), { kind: 'none' });
   const [raise] = byCapability('northstar.docgen:capability.generate');
   assert.ok(raise, 'Raise task declares no operation');
-  // TOTALS-RULE-1 (ruling of 29 December): docgen create goes by the ordinary
-  // create, which holds and counts for every total, so it passes nothing by.
-  assert.deepEqual(capabilityInserts(raise, revision), { kind: 'none' });
-  // C-F1a: a credit inserts the generated record type (and its lines).
-  const credit = {
-    ...revision,
-    documentGenerations: (
-      revision as unknown as { documentGenerations: { target: object }[] }
-    ).documentGenerations.map((g) => ({
-      ...g,
-      target: { ...g.target, kind: 'credit' },
-    })),
-  } as unknown as typeof revision;
+  // C-F1a: docgen create inserts the generated record type (and its lines).
   assert.deepEqual(
-    capabilityInserts(raise, credit),
+    capabilityInserts(raise, revision),
     { kind: 'entities', ids: [TASK] },
-    'a credit does not insert the record type it creates',
+    'Raise does not insert the record type it creates',
   );
   // Amendment 2: by (capability, variant); an unlisted variant is unknown.
   const billVariant = {
@@ -291,14 +283,10 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; a cred
   // Its target's module (Visit) and every type relating into it stay written.
   for (const id of [VISIT, MATERIALS, TASK])
     assert.ok(written.has(id), `an unclassified writer narrowed ${id}`);
-  // A record type a credit makes is server-written, the rest of the module not.
-  const byCredit = directlyWrittenEntityIds(credit);
-  assert.ok(byCredit.has(TASK));
-  for (const id of [ORDER, VISIT, MATERIALS])
-    assert.ok(!byCredit.has(id), `${id} is marked server-written by a credit`);
-  // The real revision: none is, since Raise uses the ordinary create.
+  // The real revision: Task is server-written, the rest of the module is not.
   const real = directlyWrittenEntityIds(revision);
-  for (const id of [ORDER, VISIT, MATERIALS, TASK])
+  assert.ok(real.has(TASK));
+  for (const id of [ORDER, VISIT, MATERIALS])
     assert.ok(!real.has(id), `${id} is marked server-written`);
 });
 
@@ -333,6 +321,31 @@ test('FAB-GAPS-3-S1 F1: totals beside a clock compile; a total over raised recor
     // the ordinary create that Raise uses (totals-rule-made.test.ts).
     'bound',
     'a total over records Raise makes was refused',
+  );
+  // A credit inserts them past that create, so there the refusal stands.
+  const revision = v6(shop());
+  const byCredit = {
+    ...revision,
+    documentGenerations: (
+      revision as unknown as { documentGenerations: { target: object }[] }
+    ).documentGenerations.map((g) => ({
+      ...g,
+      target: { ...g.target, kind: 'credit' },
+    })),
+  } as unknown as typeof revision;
+  const link = revision.relations.find(
+    ({ sourceEntity }) => sourceEntity.targetId === TASK,
+  );
+  assert.ok(link);
+  assert.deepEqual(
+    aggregateShape(byCredit, {
+      entityId: link.targetEntity.targetId,
+      relationId: link.relationId,
+      operator: 'count',
+      maximumLines: 1000,
+    } as never),
+    { status: 'refused', message: SERVER_WRITTEN },
+    'a total over records a credit inserts was admitted',
   );
 });
 

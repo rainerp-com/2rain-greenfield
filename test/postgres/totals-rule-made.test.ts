@@ -1,4 +1,4 @@
-// postgres-suite: postgres-889 (estimate 170 s)
+// postgres-suite: postgres-861 (estimate 170 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL: records that a button makes from a record, and
  * lines that a fill copies, take from it like typed ones, on made-up types. The

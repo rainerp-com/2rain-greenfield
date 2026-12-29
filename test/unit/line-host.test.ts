@@ -116,6 +116,7 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
@@ -532,6 +533,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
+    // TOTALS-RULE-1, in the family of operations.
+    TAKEN_LIMIT_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

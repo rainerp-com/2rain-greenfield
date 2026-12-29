@@ -160,12 +160,12 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     // ---- inserts named record types ----
     'northstar.docgen:capability.generate': {
       variants: {
-        create: 'none',
+        create: 'generatedTarget',
         bill: 'generatedTarget',
         credit: 'generatedTarget',
         moveLines: 'none',
       },
-      why: 'moveLines (LINES-MOVE-1): makes no line; a new record is made by its own create and each line goes by its own edit, whose writer holds the record it goes to to the most lines a total of it reads; create (TOTALS-RULE-1): the record and its lines are inserted by the ordinary create of the interpreter (raisedCreate), each under the lock of every record that totals it, counted and asked its limits like a typed one, and all in one transaction (proven: test/postgres/totals-rule-made.test.ts); bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; credit (RETURN-CREDIT-1): the draft credit note and its lines, through their own create; any other variant is unknown',
+      why: 'moveLines (LINES-MOVE-1): makes no line; a new record is made by its own create and each line goes by its own edit, whose writer holds the record it goes to to the most lines a total of it reads; create: the generated record type and its lines; bill (X5-DOCGEN-2): the invoice document and its lines, drafted through the open-item supply API; the source is only read; credit (RETURN-CREDIT-1): the draft credit note and its lines, through their own create; any other variant is unknown',
       moves: 'none',
     },
     [LINE_STOCK_DRAFT_CAPABILITY]: one(
@@ -517,6 +517,21 @@ function withLines(revision: Revision, entityId: string): string[] {
       .map((relation) => relation.sourceEntity.targetId),
   ];
 }
+
+/**
+ * TOTALS-RULE-1: the button "Make …" inserts its record and its lines through
+ * the ordinary create, each under the lock of every record that totals it, and
+ * counted and asked its limits like a typed one
+ * (test/postgres/totals-rule-made.test.ts). So a total may count them. For any
+ * other question they are records a server makes.
+ */
+export const madeByOrdinaryCreate = (
+  operation: Operation,
+  revision: Revision,
+): boolean =>
+  operation.effect.kind === 'registeredCapabilityEffect' &&
+  operation.effect.capability.targetId === DOCGEN &&
+  capabilityVariant(operation, revision) === 'create';
 
 /**
  * What this registered capability operation inserts into module records

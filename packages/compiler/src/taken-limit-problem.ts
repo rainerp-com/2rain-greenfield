@@ -1,4 +1,4 @@
-import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
+import { uncountableEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import {
   takenLimitSides,
   type BoundFormulaValidation,
@@ -55,7 +55,7 @@ export function takenLimitProblem(
   guardable: ReadonlySet<string>,
 ): string | null {
   const { targetId } = binding.rule;
-  const written = directlyWrittenEntityIds(revision);
+  const written = uncountableEntityIds(revision);
   if (written.has(targetId))
     return 'The platform writes these records itself, so it could change what may be taken without asking the limit.';
   const engineWritten = engineWrittenFields(revision);
