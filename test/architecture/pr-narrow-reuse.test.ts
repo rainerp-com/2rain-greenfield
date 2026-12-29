@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
@@ -12,6 +12,9 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
 
+import { quickSelection } from '../helpers/quick-ci.js';
+import { reachabilityProducers } from '../helpers/reachability-producers.js';
+
 // CI-SMALL-CHANGES-1: after a full run, a cure in tests only repeats what it
 // can change and what was not green, not everything. Each case uses a scratch
 // git repository and recorded GitHub answers; nothing touches the network.
@@ -21,6 +24,8 @@ type Decision = {
   narrow: boolean;
   reason?: string;
   files?: string[];
+  repeat?: string[];
+  seconds?: number;
   notGreen?: string[];
   since?: string;
   runId?: number;
@@ -38,6 +43,8 @@ const narrow = () =>
 
 const full =
   "if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'";
+const whole = (id: string) =>
+  `if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), '${id}'))`;
 const WORKFLOW = `name: CI
 jobs:
   select:
@@ -68,8 +75,40 @@ jobs:
     ${full}
     name: Browser
   browser-customization:
-    ${full}
+    ${whole('browser-customization')}
     name: Customization browser runner
+    steps:
+      - name: Run customization browser tests
+        run: corepack pnpm test:browser:customization
+  postgres-install:
+    ${whole('postgres-install')}
+    name: Suite install
+    steps:
+      - name: Download the commit under test
+        env:
+          GH_TOKEN: x
+        run: bash -c "$DOWNLOAD" download one
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Run install tests
+        id: replay
+        run: corepack pnpm test:postgres:install
+      - name: Retain evidence
+        uses: actions/upload-artifact@${'a'.repeat(40)} # v4
+  postgres-odd:
+    ${whole('postgres-odd')}
+    name: Suite odd
+    steps:
+      - name: Run odd tests
+        run: corepack pnpm test:postgres:odd
+      - name: Compare the books
+        run: node scripts/books.mjs
+  language-coverage:
+    ${whole('language-coverage')}
+    name: Language coverage obligations
+    steps:
+      - name: Check language coverage obligations
+        run: corepack pnpm check:language-coverage
   reachability:
     name: Executed-file reachability (\${{ needs.select.outputs.tier }} \${{ inputs.merge_sha || github.sha }})
     if: \${{ !cancelled() && needs.select.outputs.promote != 'true' }}
@@ -111,8 +150,21 @@ function world(t: TestContext) {
   raw('checkout', '-q', '-b', 'packet/LANE');
   const tagged = (n: number, seconds: number, body = '') =>
     `// postgres-suite: postgres-${n} (estimate ${seconds} s)\n${body}`;
-  const base = commit({
+  let base = commit({
     '.github/workflows/ci.yml': WORKFLOW,
+    'package.json': JSON.stringify({
+      scripts: Object.fromEntries(
+        ['install', 'odd'].map((id) => [
+          `test:postgres:${id}`,
+          `bash scripts/run-suite.sh postgres-${id} -- node --import tsx test/helpers/run-postgres-suite.ts postgres-${id}`,
+        ]),
+      ),
+    }),
+    'test/helpers/deep.ts': 'export const deep = 1;\n',
+    [pg('install')]:
+      "// postgres-suite: postgres-install\nimport '../helpers/deep.js';\n",
+    [pg('install-too')]: '// postgres-suite: postgres-install\n',
+    [pg('odd')]: '// postgres-suite: postgres-odd\n',
     'src/a.ts': 'export const a = 1;\n',
     'scripts/tool.sh': 'echo reach-tool\n',
     'test/helpers/near.ts': 'export const near = 1;\n',
@@ -162,6 +214,9 @@ function world(t: TestContext) {
       ...[1, 2, 3, 4].map(shard),
       'Browser',
       'Customization browser runner',
+      'Suite install',
+      'Suite odd',
+      'Language coverage obligations',
     ];
     jobs[id] = names.map((name) => ({
       name,
@@ -240,6 +295,11 @@ function world(t: TestContext) {
     });
   };
   return {
+    get,
+    setBase: (sha: string) => {
+      base = sha;
+      raw('branch', '-qf', 'main', sha);
+    },
     raw,
     commit,
     merge,
@@ -272,7 +332,7 @@ test('a cure in a test repeats that test and the whole red shard, not all of ful
   const { narrowOutputs } = await narrow();
   assert.equal(
     narrowOutputs(decision),
-    `tier=quick\nfiles=${JSON.stringify(decision.files)}\nbrowser=false\npromote=false\nreused_run=${run}\n`,
+    `tier=quick\nfiles=${JSON.stringify(decision.files)}\nbrowser=false\npromote=false\nrepeat=[]\nreused_run=${run}\n`,
   );
   assert.match(
     narrowOutputs({ files: ['apps/web/test/browser/a.spec.ts'], runId: 1 }),
@@ -378,7 +438,6 @@ test('a red or unfinished job that is not a plain shard runs full', async (t) =>
   for (const [name, conclusion] of [
     ['Browser', 'failure'],
     ['Browser', null],
-    ['Browser', 'skipped'],
     ['Compiler, integration, agent and selected tests', 'failure'],
     // Shard 1 also checks the schema: running its files is not the same.
     [shard(1), 'failure'],
@@ -393,23 +452,30 @@ test('a red or unfinished job that is not a plain shard runs full', async (t) =>
   }
 });
 
-test('a red Customize browser job is repeated by its own files', async (t) => {
+test('a red Customize browser job is repeated by itself', async (t) => {
   const { BROWSER_JOBS } = await narrow();
   const w = world(t);
   w.ran(w.previous, { 'Customization browser runner': 'failure' });
   const decision = await w.decide(w.commit({}));
   assert.equal(decision.narrow, true, decision.reason);
-  assert.deepEqual(
-    decision.files,
-    BROWSER_JOBS.get('Customization browser runner'),
-  );
-  // With a shard of 1,450 seconds beside it, it is too long.
+  assert.deepEqual(decision.files, []);
+  assert.deepEqual(decision.repeat, ['browser-customization']);
+  // It has a machine of its own, so a long shard beside it still fits.
   const both = world(t);
   both.ran(both.previous, {
     'Customization browser runner': 'failure',
     [shard(4)]: 'failure',
   });
-  assert.match((await both.decide(both.commit({}))).reason!, /more than/u);
+  const beside = await both.decide(both.commit({}));
+  assert.deepEqual(beside.files, [pg('long')]);
+  assert.deepEqual(beside.repeat, ['browser-customization']);
+  // A changed journey takes 13 minutes or more: its job runs it, not the other.
+  const edited = world(t);
+  edited.ran(edited.previous);
+  const spec = BROWSER_JOBS.get('Customization browser runner')![0]!;
+  const changed = await edited.decide(edited.commit({ [spec]: '\n' }));
+  assert.deepEqual(changed.files, []);
+  assert.deepEqual(changed.repeat, ['browser-customization']);
   // The list is what each job really runs, no file more or less.
   const read = (path: string) => readFileSync(resolve(path), 'utf8');
   const workflow = read('.github/workflows/ci.yml');
@@ -435,6 +501,316 @@ test('a red Customize browser job is repeated by its own files', async (t) => {
       name,
     );
   }
+});
+
+const INSTALL = 'Suite install';
+const cureOfInstall = {
+  [pg('install')]:
+    "// postgres-suite: postgres-install\nimport '../helpers/deep.js';\n// cured\n",
+};
+
+test('a red suite job is repeated by itself, alone or beside a red shard', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [INSTALL]: 'failure' });
+  const cure = w.commit(cureOfInstall);
+  const alone = await w.decide(cure);
+  assert.equal(alone.narrow, true, alone.reason);
+  // The job runs all files of the suite, so none is run a second time.
+  assert.deepEqual(alone.repeat, ['postgres-install']);
+  assert.deepEqual(alone.files, []);
+  assert.equal(alone.seconds, 0);
+  const { narrowOutputs } = await narrow();
+  assert.match(
+    narrowOutputs(alone),
+    /^promote=false\nrepeat=\["postgres-install"\]\nreused_run=\d+$/mu,
+  );
+  // The longest shard and a whole suite together: the suite is not counted.
+  w.ran(w.previous, { [INSTALL]: 'failure', [shard(4)]: 'failure' });
+  const both = await w.decide(cure);
+  assert.equal(both.narrow, true, both.reason);
+  assert.deepEqual(both.repeat, ['postgres-install']);
+  assert.deepEqual(both.files, [pg('long')]);
+  assert.equal(both.seconds, 1450);
+});
+
+test('a red suite job beside a change of the product runs full', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [INSTALL]: 'failure' });
+  const head = w.commit({
+    ...cureOfInstall,
+    'src/a.ts': 'export const a = 3;\n',
+  });
+  assert.equal((await w.decide(head)).narrow, false);
+});
+
+test('a file of a suite whose time nobody stated runs with its whole suite', async (t) => {
+  const w = world(t);
+  w.ran(w.previous);
+  const helper = w.commit({
+    'test/helpers/deep.ts': 'export const deep = 2;\n',
+  });
+  for (const head of [helper, w.commit(cureOfInstall)]) {
+    const decision = await w.decide(head);
+    assert.equal(decision.narrow, true, decision.reason);
+    assert.deepEqual(decision.repeat, ['postgres-install']);
+    assert.deepEqual(decision.files, []);
+  }
+});
+
+test('a suite job with a step of its own is not repeated alone, and the step is named', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { 'Suite odd': 'failure' });
+  const { narrow: small, reason } = await w.decide(w.commit({}));
+  assert.equal(small, false);
+  assert.match(
+    reason!,
+    /"Suite odd" was not green and cannot be repeated alone: its step "Compare the books"/u,
+  );
+  const first = world(t);
+  first.ran(first.previous, { [shard(1)]: 'failure' });
+  assert.match(
+    (await first.decide(first.commit({}))).reason!,
+    /its step "Check schema drift"/u,
+  );
+});
+
+test('a suite job that was stopped is repeated, and a second attempt is full', async (t) => {
+  const w = world(t);
+  w.ran(w.previous, { [INSTALL]: 'cancelled' }, { conclusion: 'cancelled' });
+  const head = w.commit({});
+  const decision = await w.decide(head);
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(decision.notGreen, [INSTALL]);
+  assert.deepEqual(decision.repeat, ['postgres-install']);
+  w.ran(w.previous, {}, { run_attempt: 2 });
+  assert.match((await w.decide(head)).reason!, /was run again/u);
+});
+
+test('a job that ran nothing, at the download or because it was skipped, is repeated by itself', async (t) => {
+  const odd = 'Suite odd';
+  const steps = (download: string, tests: string) => [
+    { name: 'Set up job', conclusion: 'success' },
+    { name: 'Download the commit under test', conclusion: download },
+    { name: 'Run odd tests', conclusion: tests },
+    { name: 'Complete job', conclusion: 'success' },
+  ];
+  const decided = async (given: object[] | undefined, name = odd) => {
+    const w = world(t);
+    const id = w.ran(w.previous, { [name]: 'failure' });
+    const job = w.jobs[id]!.find(
+      (one) => (one as { name: string }).name === name,
+    );
+    Object.assign(job!, { steps: given });
+    return w.decide(w.commit({}));
+  };
+  const lost = await decided(steps('failure', 'skipped'));
+  assert.equal(lost.narrow, true, lost.reason);
+  assert.deepEqual(lost.repeat, ['postgres-odd']);
+  assert.equal((await decided(steps('success', 'failure'))).narrow, false);
+  assert.equal((await decided(steps('success', 'skipped'))).narrow, false);
+  assert.equal((await decided(steps('failure', 'failure'))).narrow, false);
+  assert.equal((await decided(undefined)).narrow, false, 'no steps shown');
+  const suites = 'Compiler, integration, agent and selected tests';
+  assert.deepEqual(
+    (await decided(steps('failure', 'skipped'), suites)).repeat,
+    ['node-suites'],
+  );
+  // One download that failed does not hide a run in which the tests were red.
+  const twice = world(t);
+  const id = twice.ran(twice.previous, { [odd]: 'failure' });
+  const job = twice.jobs[id]!.find(
+    (one) => (one as { name: string }).name === odd,
+  )!;
+  Object.assign(job, { steps: steps('failure', 'skipped') });
+  twice.ran(twice.previous, { [odd]: 'failure' });
+  assert.equal((await twice.decide(twice.commit({}))).narrow, false);
+});
+
+test('language coverage skipped by a red unit test runs again with the suites it reads', async (t) => {
+  const coverage = 'Language coverage obligations';
+  const w = world(t);
+  w.ran(w.previous, { [coverage]: 'skipped', [shard(2)]: 'failure' });
+  const decision = await w.decide(w.commit({}));
+  assert.equal(decision.narrow, true, decision.reason);
+  assert.deepEqual(decision.repeat, ['language-coverage', 'node-suites']);
+  assert.equal(decision.seconds, 700);
+  const red = world(t);
+  red.ran(red.previous, { [coverage]: 'failure' });
+  assert.match(
+    (await red.decide(red.commit({}))).reason!,
+    /its step "Check language coverage obligations"/u,
+  );
+});
+
+test("ci.yml's own jobs: which are repeated whole, by which suite, on both tiers", async () => {
+  const { readCiJobs, repeatsWhole, onlySuite } = await load<{
+    readCiJobs: (text: string) => { id: string; condition: string }[];
+    repeatsWhole: (job: object) => boolean;
+    onlySuite: (job: object) => { script?: string; ownStep?: string };
+  }>('ci-job-names.mjs');
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const repeated = readCiJobs(ci).filter(repeatsWhole);
+  // Every named suite of the producers stands here, by the script of its job.
+  for (const { id, ciJob, runner } of reachabilityProducers) {
+    if (!/^(?:postgres-[a-z]|browser|performance)/u.test(id)) continue;
+    const job = repeated.find((one) => one.id === ciJob);
+    assert.ok(job, `${id}: its job is not repeated whole`);
+    assert.match(onlySuite(job).script ?? '', /^test:/u, `${id} ${runner}`);
+  }
+  assert.deepEqual(
+    repeated
+      .filter((job) => onlySuite(job).ownStep)
+      .map((job) => [job.id, onlySuite(job).ownStep]),
+    [
+      ['language-coverage', 'Download unit executed-file evidence'],
+      ['observability', 'Capture observability evidence'],
+    ],
+  );
+  // A condition that names another job is unknown, so everything runs full.
+  const { fullRunJobs } = await load<{
+    fullRunJobs: (text: string, sha: string) => Map<string, string>;
+  }>('ci-job-names.mjs');
+  assert.throws(
+    () =>
+      fullRunJobs(
+        WORKFLOW.replace("repeat), 'postgres-odd'", "repeat), 'postgres-od'"),
+        'a'.repeat(40),
+      ),
+    /unknown job condition/u,
+  );
+  assert.match(
+    ci,
+    /^ {6}repeat: \$\{\{ steps\.narrow_reuse\.outputs\.repeat \|\| '\[\]' \}\}$/mu,
+  );
+  assert.match(
+    ci.slice(ci.indexOf('\n  reachability:')),
+    /^ {6}CI_REPEAT: \$\{\{ needs\.select\.outputs\.repeat \}\}$/mu,
+  );
+  for (const script of ['integration', 'agent', 'contracts'])
+    assert.match(
+      ci,
+      new RegExp(
+        `if: needs\\.select\\.outputs\\.tier == 'full' \\|\\| contains\\(fromJSON\\(needs\\.select\\.outputs\\.repeat\\), 'node-suites'\\)[^\\n]*\\n {8}run: corepack pnpm test:${script}\\n`,
+        'u',
+      ),
+    );
+});
+
+test('the roll-up asks for each repeated job and its evidence', () => {
+  const quick = new Set([
+    ...['quality', 'unit', 'unit-walkthroughs', 'unit-upgrade'],
+    ...['node-suites', 'architecture', 'architecture-long', 'security'],
+  ]);
+  const accepted = (repeat: string, changes: Record<string, object> = {}) => {
+    const jobs: Record<string, object> = {
+      ...Object.fromEntries(
+        [
+          ...reachabilityProducers.map(({ ciJob }) => ciJob),
+          ...['language-coverage', 'quality', 'security', 'promote'],
+        ].map((id) => [
+          id,
+          { result: quick.has(id) ? 'success' : 'skipped', outputs: {} },
+        ]),
+      ),
+      select: {
+        result: 'success',
+        outputs: { tier: 'quick', promote: 'false', repeat },
+      },
+      ...changes,
+    };
+    return (
+      spawnSync(
+        process.execPath,
+        ['--import', 'tsx', '.github/scripts/check-ci-results.mjs'],
+        { env: { ...process.env, CI_JOB_RESULTS: JSON.stringify(jobs) } },
+      ).status === 0
+    );
+  };
+  const id = 'postgres-composed-relation-install';
+  const done = (result: string, replay = 'success') => ({
+    [id]: { result, outputs: { replay } },
+  });
+  assert.equal(accepted('[]'), true);
+  assert.equal(accepted(`["${id}"]`, done('success')), true);
+  assert.equal(accepted(`["${id}"]`), false, 'skipped');
+  assert.equal(accepted(`["${id}"]`, done('failure')), false);
+  assert.equal(accepted(`["${id}"]`, done('success', 'skipped')), false);
+  assert.equal(accepted('["no-such-job"]'), false);
+  const before = [process.env.CI_FILES, process.env.CI_REPEAT];
+  try {
+    process.env.CI_FILES = '[]';
+    const ids = (repeat: string) => {
+      process.env.CI_REPEAT = repeat;
+      return quickSelection().producers.map((producer) => producer.id);
+    };
+    assert.ok(!ids('[]').includes(id));
+    assert.ok(ids(`["${id}"]`).includes(id));
+    const suites = ids('["node-suites","language-coverage"]');
+    for (const one of ['compiler', 'integration', 'agent', 'contracts'])
+      assert.equal(suites.filter((other) => other === one).length, 1, one);
+  } finally {
+    for (const [at, name] of ['CI_FILES', 'CI_REPEAT'].entries())
+      if (before[at] === undefined) delete process.env[name];
+      else process.env[name] = before[at];
+  }
+});
+
+test('a push can be asked beforehand: full, small, draft; nothing stays behind', async (t) => {
+  const w = world(t);
+  const dir = w.raw('rev-parse', '--show-toplevel');
+  // The scripts of the merge under test answer, so the world needs them.
+  const scripts = execFileSync('git', ['ls-files', '.github/scripts/*.mjs'], {
+    encoding: 'utf8',
+  })
+    .trim()
+    .split('\n');
+  const { ask } = await load<{ ask: (how: object) => Promise<string> }>(
+    'pr-ask.mjs',
+  );
+  w.raw('remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+  w.raw('checkout', '-q', 'packet/LANE');
+  w.raw('reset', '-q', '--hard', w.base);
+  const base = w.commit({
+    ...Object.fromEntries(
+      scripts.map((path) => [path, readFileSync(path, 'utf8')]),
+    ),
+    'AGENTS.md': readFileSync('AGENTS.md', 'utf8'),
+  });
+  w.setBase(base);
+  const previous = w.commit({
+    'src/a.ts': 'export const a = 2;\n',
+    'docs/execution/packets/LANE.md': 'Status: BUILT\n',
+  });
+  let draft = false;
+  const asked = async (head: string) => {
+    w.raw('checkout', '-q', '--detach', head);
+    const answer = await ask({
+      number: PR,
+      cwd: dir,
+      fetchBase: () => {},
+      get: (path: string) => {
+        if (path === `pulls/${PR}`)
+          return Promise.resolve({
+            state: 'open',
+            draft,
+            head: { ref: 'packet/LANE', repo: { full_name: 'owner/repo' } },
+            base: { ref: 'main' },
+          });
+        if (path === 'git/ref/heads/main')
+          return Promise.resolve({ object: { sha: base } });
+        return w.get(path);
+      },
+    });
+    assert.equal(w.raw('worktree', 'list').split('\n').length, 1);
+    assert.equal(w.raw('rev-parse', 'HEAD'), head);
+    return answer;
+  };
+  assert.match(await asked(previous), /^FULL: [^]*no full run/u);
+  w.ran(previous, { [INSTALL]: 'failure' });
+  const cure = w.commit(cureOfInstall);
+  assert.match(await asked(cure), /^SMALL: [^]*- job postgres-install$/u);
+  draft = true;
+  assert.match(await asked(cure), /^QUICK: [^]*gate stays red/u);
 });
 
 test('a red queue run of an older head is history once a full run began after it', async (t) => {

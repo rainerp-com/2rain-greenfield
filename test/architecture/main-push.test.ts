@@ -262,8 +262,12 @@ test('a download that crawls is given up and fetched again, in every workflow th
       /^ {2}GIT_HTTP_LOW_SPEED_TIME: '60'$/mu,
       `${name}: no longest crawl`,
     );
+    // CI-ONCE-4: only the last of four tries goes without it, for 140 seconds.
+    const last =
+      /GIT_HTTP_LOW_SPEED_LIMIT=0 GIT_HTTP_LOW_SPEED_TIME=0 \\\n +timeout 140 git fetch /gu;
+    assert.equal(text.match(last)?.length ?? 0, name === 'ci' ? 1 : 0, name);
     assert.equal(
-      text.match(/GIT_HTTP_LOW_SPEED/gu)?.length,
+      text.replace(last, '').match(/GIT_HTTP_LOW_SPEED/gu)?.length,
       2,
       `${name}: a job overrides the limit`,
     );
