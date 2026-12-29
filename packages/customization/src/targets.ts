@@ -796,6 +796,7 @@ export interface CustomizationTargets {
     readonly roleKey?: string;
     readonly byAmount?: true;
     readonly byLines?: true;
+    readonly inOrder?: true;
     readonly requesterMayDecide: boolean;
   }[];
   /**
@@ -2379,6 +2380,7 @@ export function customizationTargets(definition: {
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
           ...(approval.lines !== undefined && { byLines: true as const }),
+          ...(approval.inOrder !== undefined && { inOrder: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
