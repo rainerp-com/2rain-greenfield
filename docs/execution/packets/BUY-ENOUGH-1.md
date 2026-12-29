@@ -1,6 +1,6 @@
 # BUY-ENOUGH-1 — Buy or make enough and not too little: smallest order, pack size, use until delivery, spare
 
-Status: BUILT (gates green in lane but for what is named below; one independent reader follows)
+Status: CODE FINAL (round 2: the read of 29 December, two blocking and four small points cured; gates below)
 CI tier: pull request
 Branch `packet/BUY-ENOUGH-1` from `packet/BATCH-286` d138775116. Critical by content: quantities on orders.
 **GRANTS: none. No migration (0465 stays free), no new right or role, no new kind of change.** Page reader 291, provisional.
@@ -12,9 +12,11 @@ Branch `packet/BUY-ENOUGH-1` from `packet/BATCH-286` d138775116. Critical by con
 In "Orders from the buying list", all optional, by hand or through the assistant: the number with the smallest order, with the pack size, with the spare amount (on the item, or on a record type of its own that links to one item); the first two also on a record type that links to a supplier and an item; over how many past days use is counted (1 to 730); the day an order needs its goods. One key, `ordersInto.enough` (`canonical-model/src/enough.ts`). Taken off, the design is as it was.
 
 ## How it counts (one engine, `made-plan.ts`, for bought and made)
+- **Its own day (B1)**: an order the list makes gives each item its own expected day: on its line, or, where the day stands on the order, one draft for each supplier, currency and day, said in the review before the yes. A day a person types counts for all.
+- **What is made (B2)**: where the design plans what is made and says what is enough, "What to order" is read off that same plan: open and draft jobs are on the way (named in the sum, taken off a minimum too), and parts count as needed. One sum, so the two lists say one number of one item.
 - **The day**: today plus the item's delivery days. Missing = the larger of what is used until then and what is promised and needed for made parts by then, plus the spare, less in stock, less on the way by then, less on drafts. Use and promises are never added (the orchestrator's correction of 28 December): with 12 promised it stays 20, with 30 promised it is 30. The sum says which one counted.
 - **After that day** it looks at each day something is promised, with what has come by then: a late delivery still covers a later promise.
-- **Used**: taken or shipped, less put back, in the last N whole days of the company. Counts, corrections, moves between places and returns to a supplier are not use. Nothing moved before the period: "too little history", and use counts nothing. No delivery days: said, and use counts nothing.
+- **Used**: taken or shipped, less put back, in the last N whole days of the company. Counts, corrections, moves between places and returns to a supplier are not use. Nothing moved before the period: "too little history", with what did leave since, and use counts nothing. No delivery days: said, and use counts nothing.
 - **Rounded** up to the smallest order, then to whole packs; asked for the supplier and item first, else for the item. Rows that say different numbers are named and round nothing. Parts are taken for the rounded number.
 - **Less by hand** is said by the button and shown by the list "Order lines below what is sold" (also on the page of an order), never refused. A company that wants a refusal makes a rule over the number on the item: proven.
 - Without the key every figure is as before.
@@ -26,24 +28,30 @@ In "Orders from the buying list", all optional, by hand or through the assistant
 - Use of an item is of the whole company. Places are kept apart as today: only stock at usable places counts, and a move between places is no use. A spare for each place is not built.
 
 ## Rights
-Use rests on the list of stock movements, sizes on their lists and fields. Kept from a person, or only their own of it: the list says it is withheld, never a smaller number.
+Use rests on the list of stock movements, sizes on their lists and fields, "What to order" now also on the jobs and parts lists where they are planned. Any of it kept from a person, a hidden field too, or only their own: the list says it is withheld, never a smaller number, and the button tells no size either. Whoever had the list and may not read all of these loses it: the approver reads that before the yes.
 
 ## Place for expected need (DEMAND)
 `needs` of `planMade` takes any quantity with a day: one more source is one more entry there. A second set of numbers is a second call with other needs. Neither is built.
 
-## Cost on 10,000 items, 1,500 used, 15,000 movements
-This part adds about 2 seconds: 45 ms for use and sizes, 16 reads of about 115 ms for the figures. **Found, older:** the two stock lists under "What to order" take 18 to 20 seconds EACH there, 38 of the 40 seconds of the page, with or without this packet. More than 2,000 items used or short is refused in words, as before; the plan for made parts refuses over 2,000 items of any kind.
+## 10,000 items, 5,000 of them used (`buy-enough-many`)
+No wall at 2,000 any more. Items are read a hundred at a time, four portions at once; both lists come whole: 5,000 rows, sorted, 100 pages. Such a read may now take longer than the five seconds of a list (`ownTime`, for any engine that reads in portions): without that every large company was refused.
+**The time: 40 to 50 seconds a page here.** This packet's own reads and arithmetic are under half a second of it. The rest is "Stock by item", about 1.2 s for each hundred items with four at once: that is LIST-SPEED-1. **For that lane:** PostgreSQL compiling these statements (`jit`) is about half: the plan took 30 s with it and 17 s without.
 
 ## Gates (sandbox, on d138775116; BATCH-286 moved on since and says STOP, so it is not merged again)
-- PostgreSQL, each file whole and green: `buy-enough` (new, 9 steps), `buying-orders`, `-clicks`, `-counting`, `-safety`, `line-prices-buying`, `made-plan`, `-clicks`, `-edges`, `-yard`, `cost-plan`, `batch-273-direct`, `direct-delivery-freight`.
-- Unit: `enough` 10, `enough-customize` 7 (new). 312 unit, compiler and architecture files were run one by one. `line-host` was red (the list of readers wanted 291), cured and green alone.
+@@PG@@
 - Still red, not from here: `link-set-later` 7 is red on the base too (two file names in the wrong order). `dependency-boundaries` 17 to 19, `repository-hygiene` 10, `test-lock-observability` 8 and 20 are in files that ask a real Docker or a user who is not root: the orchestrator runs these.
 - Types: the first half clean; the second has 2 errors in `workflow-record-created-approval.test.ts` (665, 666), a file this packet does not touch; not run on the base by itself.
 - eslint, prettier, `regen-shared --check`, language coverage, list of controls: clean.
-- Controls run red and restored: `be-late-counts`, `be-late-never-comes`, `be-use-and-promises-added`, `be-parts-of-the-missing`, `be-use-of-another-company` (new); `mp-drafts-forgotten`, `mp-shelf-forgotten`, `mp-on-the-way-forgotten`, `bfl-old-quantity-kept` (text changed, re-pointed).
+@@CTL@@
 - `company-rule-pins.json`: the four digests of the assistant's words and offers taken again, for this change says more; the approver's text of an unchanged design is the same.
 
 ## Limits, filed
+- A company that turns this on keeps the days on orders it sent before: an old order with its slowest item's day can still count as late once.
+- An item that is made here can still be bought from "What to order". Its row and the review say that its parts count there too: order it or make it, not both. Bought, it is rounded to the supplier's pack; made, to its own.
+- A parts list that names itself, or an archived item, now stops "What to order" too, with the sentence that says what to correct: its numbers would be wrong.
+- A move, a count and a voided shipment stand in the test as rows like those the posting service writes: a company with stock in its books cannot do the first two by hand yet. The take and the put back are real.
+- A press reads everything again, so on 10,000 items each step takes as long as the list until LIST-SPEED-1 is there.
+- More than 20,000 open lines are still refused in words, as before.
 - "Movements of stock" names no "What for" for goods taken by a company's own records (`MOVED_FOR` has no such words). Older, not touched.
 - A smallest order for a supplier cannot be made a refusal, only the one on the item: a rule follows one link.
 - In "What to order" the parts of open work have no day and count as wanted now; the plan for made parts knows their day.

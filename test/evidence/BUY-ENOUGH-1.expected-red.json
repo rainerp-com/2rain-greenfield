@@ -144,6 +144,11 @@
         },
         {
           "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "a day a person types is the day of all: one draft",
+          "expected": "2 !== 3"
+        },
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
           "name": "where the day stands on the lines, one draft holds a day for each",
           "expected": "Expected on"
         }
