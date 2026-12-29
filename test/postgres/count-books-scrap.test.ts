@@ -313,7 +313,7 @@ test(
             assert.equal(refused.code, 'INVENTORY_COUNT_EXPECTED_STALE');
             assert.match(
               refused.words,
-              /^Stock was written off, added, or moved to or from another of your companies here after it was counted: line 1\. Line 1, .*taken out by an adjustment, 1 EA \(.+\)\. .*press Return to counting\./u,
+              /^Stock was written off, added, moved to or from another of your companies, or became your own equipment here after it was counted: line 1\. Line 1, .*taken out by an adjustment, 1 EA \(.+\)\. .*press Return to counting\./u,
             );
             await leftOnce();
             // Read again without counting: refused, and what moved is named.

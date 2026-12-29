@@ -125,7 +125,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.equal(refused.code, STALE);
       assert.match(
         refused.words,
-        /^Stock was written off, added, or moved to or from another of your companies here after it was counted: line 1\. Line 1, Part \d+ \(PART-\d+\): taken out by an adjustment, 1 EA \(.+\)\. Posting this count too could book the same difference twice\. Nothing was posted and stock did not change\. Count again: press Return to counting\. Then press Edit, /u,
+        /^Stock was written off, added, moved to or from another of your companies, or became your own equipment here after it was counted: line 1\. Line 1, Part \d+ \(PART-\d+\): taken out by an adjustment, 1 EA \(.+\)\. Posting this count too could book the same difference twice\. Nothing was posted and stock did not change\. Count again: press Return to counting\. Then press Edit, /u,
       );
       // The same before the yes.
       assert.ok(shown?.kind === 'refused');
