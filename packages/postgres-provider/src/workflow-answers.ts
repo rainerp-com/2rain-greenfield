@@ -1240,7 +1240,6 @@ export function createWorkflowAnswers(options: {
         nobody: false,
       });
       for (const row of rows.slice(0, FLOW_ROWS)) {
-        const record = namedOf(row);
         const own = mayStop || row.mine === true;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */

@@ -312,6 +312,7 @@ export async function flowDesk(
         'read committed',
       );
     },
+    now: () => now.getTime(),
     /** The worker's own clock, moved on. */
     later(milliseconds: number) {
       now = new Date(now.getTime() + milliseconds);

@@ -615,6 +615,10 @@ export async function clockDesk(
           [run],
         )
       ).rows[0]!.tries as number,
+    /** The worker's own clock, moved on from the real time: how long a step that
+     * failed waits is counted from when that was written down. */
+    later: (milliseconds: number) =>
+      desk.later(Math.max(0, Date.now() - desk.now()) + milliseconds),
     /** A right of somebody is taken from them, or given back. */
     right: (
       person: TrustedRequestContext,

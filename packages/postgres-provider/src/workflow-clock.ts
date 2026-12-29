@@ -81,12 +81,12 @@ async function standing(
     ],
   );
   if (!rows[0]) return null;
+  const { clock, once, ...definition } = rows[0];
   const { each } = ClockTriggerSchema.parse({
     kind: 'clock',
     triggerVersion: 'v1',
-    ...rows[0].clock,
+    ...clock,
   });
-  const { clock: _, once, ...definition } = rows[0];
   return {
     pointer,
     watermark,

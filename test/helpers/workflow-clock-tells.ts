@@ -94,6 +94,12 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
     assert.deepEqual(await told(bea), [FAILED]);
     assert.deepEqual(await told(bea), [FAILED]);
     assert.deepEqual(await told(ada), []);
+    // Also when they may not read what it is about: that may be why it failed.
+    await desk.right(bea, ['errand', 'read'], false);
+    assert.deepEqual(await told(bea), [FAILED]);
+    const [kept] = (await read(bea, 'runs_that_failed', 'All')).rows;
+    assert.match(kept!.text[WORKFLOW_COLUMN.title]!, /not shown to you/u);
+    await desk.right(bea, ['errand', 'read'], true);
     const { rows } = await read(ada, 'runs_that_failed', 'All');
     assert.equal(rows.length, 1);
     assert.match(rows[0]!.text[WORKFLOW_COLUMN.what]!, /tried ten times/u);
@@ -154,6 +160,10 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
       for (let more = 1; more > 0;) more = await desk.fail();
       await desk.right(bea, ['errand', 'read'], false);
       await next();
+      const { rows: failed } = await desk.query(
+        "SELECT count(*)::int AS n FROM platform.workflow_runs WHERE (tenant_id,environment_id,status)=($1,$2,'QUARANTINED')",
+      );
+      assert.ok(failed[0]!.n > 500, J(failed));
       const { rows, unread } = await read(bea, 'notices', 'For you');
       assert.deepEqual(
         rows.map(({ text }) => text[NOTICE.words]),

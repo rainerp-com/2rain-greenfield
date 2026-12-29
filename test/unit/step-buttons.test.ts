@@ -216,7 +216,7 @@ const byClock = () => {
         ...lists
           .find(({ surfaceId }) => surfaceId === source)!
           .ofSource!.ready![0]!.patches.filter(
-            ({ kind }) => kind === 'saveListView',
+            (one) => (one as Row).kind === 'saveListView',
           ),
       ),
     authored,

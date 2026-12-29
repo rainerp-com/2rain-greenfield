@@ -310,6 +310,18 @@ registerEngineSourceProvider({
           ]
         : []),
     ];
+    // Whoever looks after a workflow learns that a run failed also where they
+    // may not read the type it is about: that may be the very reason.
+    const failed = started.some(({ partId }) => partId === WORKFLOW_CLOCK_PART)
+      ? started
+      : [
+          ...started,
+          {
+            partId: WORKFLOW_CLOCK_PART,
+            label: 'Without a record that is shown to you',
+            rests: { queryIds: [], fieldIds: [] },
+          },
+        ];
     const typeIds = (of: readonly { readonly partId: string }[]) =>
       of.flatMap(({ partId }) =>
         partId === WORKFLOW_CLOCK_PART ? [] : [partId],
@@ -403,7 +415,7 @@ registerEngineSourceProvider({
                 WORKFLOW_FAILED_SOURCE,
                 typeIds(started),
               ),
-              parts: started,
+              parts: failed,
               order: [
                 {
                   columnId: WORKFLOW_COLUMN.since,
