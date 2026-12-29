@@ -121,8 +121,11 @@ export interface TalkWords {
   };
   /** Not asked, because the company wants a person to do it. */
   readonly askHeld: AskBody & { readonly name: string };
-  /** The AI was told what this person may not see. */
-  readonly askTold: { readonly personId: string };
+  /** The AI was told that this person may not see these kinds of thing. */
+  readonly askTold: {
+    readonly personId: string;
+    readonly kinds: readonly string[];
+  };
   /** Amounts of which it was asked once where they may be seen. */
   readonly askDoubt: { readonly figures: readonly string[] };
   /**
@@ -288,7 +291,7 @@ type Kept = Pick<
   readonly undone: readonly string[];
   readonly waiting: readonly TalkWords['waiting'][];
   readonly asks: readonly TalkAsk[];
-  readonly askTold: readonly string[];
+  readonly askTold: readonly (readonly [string, readonly string[]])[];
   readonly askDoubts: readonly string[];
 };
 
@@ -348,7 +351,8 @@ export class RunTalk {
   readonly waiting = new Map<string, TalkWords['waiting']>();
   /** Asked of other people, by the id of the question. */
   readonly asks = new Map<string, TalkAsk>();
-  readonly askTold = new Set<string>();
+  /** What the AI was told is kept from whom: kinds of thing, by person. */
+  readonly askTold = new Map<string, readonly string[]>();
   readonly askDoubts = new Set<string>();
   /** What the chat that opened this one was called. */
   openedBy = '';
@@ -515,7 +519,10 @@ export class RunTalk {
         });
         break;
       case 'askTold':
-        this.askTold.add(word.body.personId);
+        this.askTold.set(word.body.personId, [
+          ...(this.askTold.get(word.body.personId) ?? []),
+          ...word.body.kinds,
+        ]);
         break;
       case 'askDoubt':
         for (const one of word.body.figures) this.askDoubts.add(one);
@@ -718,9 +725,10 @@ export class RunTalk {
     for (const planId of kept.since) talk.since.add(planId);
     talk.undone.push(...kept.undone);
     for (const one of kept.waiting) talk.waiting.set(one.callId, one);
-    for (const one of kept.asks) talk.asks.set(one.askId, one);
-    for (const one of kept.askTold) talk.askTold.add(one);
-    for (const one of kept.askDoubts) talk.askDoubts.add(one);
+    // A talk that was saved before there were questions has none of these.
+    for (const one of kept.asks ?? []) talk.asks.set(one.askId, one);
+    for (const [who, kinds] of kept.askTold ?? []) talk.askTold.set(who, kinds);
+    for (const one of kept.askDoubts ?? []) talk.askDoubts.add(one);
     const { seq, request, company, spentBefore, calls } = kept;
     const { title, openedBy, reported, answered } = kept;
     return Object.assign(talk, {

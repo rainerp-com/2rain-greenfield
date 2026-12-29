@@ -65,6 +65,7 @@ const cookie = (actor: Actor) => `northstar-demo-actor=${actor}`;
 const LONG_AGO: RunClock = (database) =>
   database - 2 * RUN_LIMITS.silentMilliseconds;
 const PARTIES = 'northstar.app:query.party_list';
+const ORDERS = 'northstar.app:query.purchase_order_list';
 
 // ------------------------------------------------------------ the made-up model
 interface Asked {
@@ -73,7 +74,7 @@ interface Asked {
 }
 /**
  * "ask <json>": asks what stands there. "look, ask <json>": reads the business
- * partners first. When something came of a question it says so. Else "heard".
+ * partners first; "orders, ask <json>" the purchase orders. When something came of a question it says so. Else "heard".
  */
 /** Reads the business partners, and gives the first another name. */
 function renames(results: readonly string[]): Asked[] | string {
@@ -133,7 +134,7 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
           { who: ANA, question: PRICED[Number(own[1])], answer: 'text' },
         ]),
       ]
-    : (/^(look, )?ask (\[.*\])$/mu.exec(text) ?? []);
+    : (/^(look, |orders, )?ask (\[.*\])$/mu.exec(text) ?? []);
   if (/^rename a partner$/mu.test(text)) return renames(results);
   if (!asks) return 'heard';
   const calls: Asked[] = [
@@ -141,7 +142,10 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
       ? [
           {
             name: 'erp_query',
-            input: { queryId: PARTIES, companyIds: [COMPANY] },
+            input: {
+              queryId: look === 'look, ' ? PARTIES : ORDERS,
+              companyIds: [COMPANY],
+            },
           },
         ]
       : []),
@@ -1507,6 +1511,35 @@ test(
                   /not asked yet\. Ana Birch may not see these things, which you have looked at: Customers and suppliers\./u,
                 );
                 assert.equal((await rows(looked)).length, 1);
+                // It reads something else, and asks her again: of that it is
+                // told as well, and of what it knows already not twice.
+                const asksAgain = async (text: string) => {
+                  const before = (await answersOf('manager', looked)).length;
+                  await runsOf('manager', (runs) =>
+                    runs.add(looked, [
+                      { event: { kind: 'said' }, words: say(text) },
+                    ]),
+                  );
+                  await until(
+                    'manager',
+                    looked,
+                    async (run) =>
+                      waits(run) &&
+                      (await answersOf('manager', looked)).length > before,
+                  );
+                  return (await answersOf('manager', looked)).at(-1)!;
+                };
+                const once = JSON.stringify([{ ...COUNT, who: ANA }]);
+                assert.match(
+                  await asksAgain(`orders, ask ${once}`),
+                  /not asked yet\. Ana Birch may not see these things, which you have looked at: Purchase order\./u,
+                );
+                assert.equal((await rows(looked)).length, 2);
+                assert.doesNotMatch(
+                  await asksAgain(`ask ${once}`),
+                  /not asked/u,
+                );
+                assert.equal((await rows(looked)).length, 3);
 
                 // A price was read, the talk was summed up, and another worker
                 // goes on: the price is found all the same.

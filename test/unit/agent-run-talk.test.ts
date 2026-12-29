@@ -387,6 +387,8 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
         at: 5,
       },
     },
+    { seq: 4, what: 'askTold', body: { personId: 'p', kinds: ['Suppliers'] } },
+    { seq: 5, what: 'askTold', body: { personId: 'p', kinds: ['Pay rates'] } },
   ]);
   const waits = [
     {
@@ -408,5 +410,22 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     assert.doesNotMatch(own!, /Pay them/u);
     assert.match(others!, /Ben Cole.*Pay them today/u);
     assert.doesNotMatch(one.request, /Pay them/u);
+    assert.deepEqual([...one.askTold], [['p', ['Suppliers', 'Pay rates']]]);
   }
+  // Saved before anybody could be asked: it is taken up all the same.
+  const { asks, askTold, askDoubts, ...before } = JSON.parse(
+    talk
+      .saved()
+      .map(({ text }) => text)
+      .join(''),
+  ) as Record<string, unknown>;
+  assert.ok(asks && askTold && askDoubts);
+  const old = RunTalk.of([
+    {
+      seq: 6,
+      what: 'talk',
+      body: { no: 0, of: 1, text: JSON.stringify(before) },
+    },
+  ])!;
+  assert.deepEqual([old.asks.size, old.askTold.size], [0, 0]);
 });

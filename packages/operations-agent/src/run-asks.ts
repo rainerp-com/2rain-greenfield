@@ -363,14 +363,17 @@ export class RunAsks {
           [{ what: 'askDoubt', body: { figures: again } }],
         );
     }
-    // Once for each person, before anything goes to them.
-    if (talk.askTold.has(personId)) return;
-    const kept = await sees.kept(await this.used());
+    // Before each question, of all that was read by then: each kind once for
+    // each person.
+    const told = talk.askTold.get(personId) ?? [];
+    const kept = (await sees.kept(await this.used())).filter(
+      (kind) => !told.includes(kind),
+    );
     if (kept.length > 0)
       throw new Not(
         `not asked yet. ${name} may not see these things, which you have looked at: ${kept.join(', ')}. Your question must tell nothing of them, not in other words either. Look at it again, then ask`,
         {},
-        [{ what: 'askTold', body: { personId } }],
+        [{ what: 'askTold', body: { personId, kinds: kept } }],
       );
   }
 
