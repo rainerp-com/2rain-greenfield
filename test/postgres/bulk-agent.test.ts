@@ -1,4 +1,4 @@
-// postgres-suite: postgres-853 (estimate 240 s)
+// postgres-suite: postgres-853 (estimate 300 s)
 // BULK-1: the AI changes many records with one plan: the kept runs of the AI,
 // the real gateway and the real database. The model is scripted.
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ import {
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { bulkRelease, CLAIM } from '../helpers/bulk-fixture.js';
 import {
   BUSINESS_CALENDAR,
   COMPANY,
@@ -44,7 +45,7 @@ type Result = Record<string, unknown>;
 
 test('the AI changes many records at once', async (t) => {
   await withAgentWorlds('bulk-agent', async (worlds) => {
-    const world = await worlds.fresh('bulk');
+    const world = await worlds.fresh('bulk', bulkRelease());
     const { runtime } = world;
     const bulkJobs = runtime.bulkJobs!;
     const working = rolePool(
@@ -418,6 +419,69 @@ test('the AI changes many records at once', async (t) => {
           );
         },
       );
+
+      await t.test('an amount is that of all records together', async () => {
+        const them = await limits;
+        /** Claims of 900 each: none of them is above the limit. */
+        const claims = async (name: string) => {
+          for (const at of ['1', '2', '3']) {
+            const { recordId } = await world.create(CLAIM, {
+              name: `${name} ${at}`,
+            });
+            await world.create(
+              `${CLAIM}_lines`,
+              { line_number: '1', amount: '900' },
+              { parent: recordId },
+            );
+          }
+        };
+        const agree = (name: string) => ({
+          operationId: op(`${CLAIM}_action_agree`),
+          selection: { queryId: q(`${CLAIM}_list`), search: `${name} ` },
+        });
+        const limited = async (
+          more: Record<string, unknown>,
+          work: () => Promise<void>,
+        ) => {
+          const limitId = await them.add({
+            limitId: randomUUID(),
+            kinds: 'all',
+            recordTypeIds: [`${NS}:entity.${CLAIM}`],
+            how: 'ask',
+            when: 'always',
+            above: null,
+            ...more,
+          } as never);
+          await work().finally(() => them.lift(limitId));
+        };
+        await claims('Above');
+        await limited(
+          { above: { currency: 'CAD', amount: 200_000n } },
+          async () => {
+            const no = await say(once(agree('Above')), false);
+            assert.equal(no.cards.length, 1, no.answer);
+            assert.match(JSON.stringify(no.cards[0]), /CAD 2700/u);
+          },
+        );
+        await limited(
+          { above: { currency: 'CAD', amount: 300_000n } },
+          async () => {
+            const done = await say(once(agree('Above')));
+            assert.equal(bulkOf(done.answer).done, 3, done.answer);
+          },
+        );
+        // A limit on a type holds for its lines too.
+        await limited({ how: 'never' }, async () => {
+          const no = await say(
+            once({
+              operationId: op(`${CLAIM}_lines_update`),
+              selection: { queryId: q(`${CLAIM}_lines_list`) },
+              change: { amount: { set: '1' } },
+            }),
+          );
+          assert.match(no.answer, /does not let the AI do this/u);
+        });
+      });
 
       await t.test('more than twelve steps in one plan', async () => {
         const many = await say(

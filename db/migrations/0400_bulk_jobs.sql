@@ -187,7 +187,7 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); foun
   PERFORM north_star_internal.agent_may_lock();
   IF j.state<>'running' OR (NOT alone AND NOT j.together) THEN RETURN '[]'; END IF;
   IF NOT alone THEN
-    SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',x.ordinal,'recordId',x.record_id,'revision',x.revision,'after',x.after,'again',false) ORDER BY x.ordinal),'[]') INTO found
+    SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',x.ordinal,'recordId',x.record_id,'revision',x.revision,'before',x.before,'after',x.after,'again',false) ORDER BY x.ordinal),'[]') INTO found
       FROM (SELECT r.* FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,job)
         AND r.state='open' ORDER BY r.ordinal LIMIT most FOR UPDATE SKIP LOCKED) x;
     RETURN found; END IF;
@@ -196,7 +196,7 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); foun
       AND r.state IN ('open','alone','begun') ORDER BY r.ordinal LIMIT most FOR UPDATE SKIP LOCKED),
     y AS (UPDATE platform.bulk_job_records r SET state='begun',held_until=clock_timestamp()+make_interval(secs=>hold) FROM x
       WHERE (r.tenant_id,r.environment_id,r.job_id,r.ordinal)=(j.tenant_id,j.environment_id,job,x.ordinal) RETURNING r.*,x.again)
-    SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',y.ordinal,'recordId',y.record_id,'revision',y.revision,'after',y.after,'again',y.again) ORDER BY y.ordinal),'[]') INTO found FROM y;
+    SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',y.ordinal,'recordId',y.record_id,'revision',y.revision,'before',y.before,'after',y.after,'again',y.again) ORDER BY y.ordinal),'[]') INTO found FROM y;
   RETURN found; END $$;
 
 -- What became of records that were taken. `marks`: [{ordinal, state, why, revision}]. One that has an answer keeps

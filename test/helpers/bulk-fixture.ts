@@ -59,14 +59,33 @@ export const bulkRelease = () =>
       kind: 'addRecordType',
       label: 'Claim',
       companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    } as never),
+    patch({
+      kind: 'addLineTable',
+      entity: entityOf(CLAIM),
+      label: 'Parts',
       fields: [
-        { label: 'Name', type: 'text', required: true },
+        { label: 'What', type: 'text' },
         {
-          label: 'Total',
+          label: 'Amount',
           type: 'money',
           currency: { kind: 'fixed', code: 'CAD' },
+          required: true,
         },
       ],
+    } as never),
+    patch({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entityOf(CLAIM),
+      value: {
+        kind: 'total',
+        label: 'Total',
+        relationId: at(`relation.${CLAIM}_lines_parent`),
+        operator: 'sum',
+        aggregandFieldId: fieldOf(`${CLAIM}_lines`, 'amount'),
+      },
     } as never),
     patch({
       kind: 'declareLifecycle',

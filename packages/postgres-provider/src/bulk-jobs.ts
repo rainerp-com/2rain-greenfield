@@ -136,6 +136,7 @@ interface Taken {
   readonly ordinal: number;
   readonly recordId: string;
   readonly revision: number;
+  readonly before: Readonly<Record<string, ImmutableJsonValue>>;
   readonly after: Readonly<Record<string, ImmutableJsonValue>>;
   readonly again: boolean;
 }
@@ -213,6 +214,35 @@ const mayGoTogether = (operation: RegisteredOperationDefinition): boolean => {
     keys.has('expectedRevision')
   );
 };
+
+/** Where the operation says what amount it is about (its approval). */
+const amountOf = ({ effect }: RegisteredOperationDefinition) =>
+  effect.kind === 'transitionStateEffect' ? effect.approval?.amount : undefined;
+
+interface Moves {
+  readonly currency: string;
+  readonly total: string;
+}
+/** That amount, where these values of a record have it. */
+function movesOf(
+  {
+    fieldId,
+    currencyFieldId,
+    currencyCode,
+  }: NonNullable<ReturnType<typeof amountOf>>,
+  values: SemanticRecordDto['values'],
+): Moves | null {
+  const total = values[fieldId];
+  const currency = currencyFieldId ? values[currencyFieldId] : currencyCode;
+  return typeof total === 'string' && typeof currency === 'string'
+    ? {
+        currency,
+        total: String(
+          writableBulkValue({ fieldKind: 'moneyFieldType' }, total),
+        ),
+      }
+    : null;
+}
 
 const FITS: readonly string[] = [
   'updateRecordEffect',
@@ -399,10 +429,7 @@ export class BulkJobs {
           );
       }
     }
-    const amount =
-      operation.effect.kind === 'transitionStateEffect'
-        ? operation.effect.approval?.amount
-        : undefined;
+    const amount = amountOf(operation);
     // Old values, what the new ones are worked out from, and what it moves.
     const needed = [
       ...new Set([
@@ -462,17 +489,22 @@ export class BulkJobs {
                   ).outcome === 'refused'
                 ? BULK_SAYS.notInState
                 : null;
+          const moves =
+            !why && amount
+              ? // A list has no total that is worked out from lines.
+                (movesOf(amount, values) ??
+                (await this.#movesNow(
+                  view,
+                  catalog,
+                  amount,
+                  companyId,
+                  record.recordId,
+                )))
+              : null;
           if (!why && amounts && amount) {
-            const total = values[amount.fieldId];
-            const currency = amount.currencyFieldId
-              ? values[amount.currencyFieldId]
-              : amount.currencyCode;
-            const sum =
-              typeof total === 'string' && typeof currency === 'string'
-                ? added(amounts[currency], total)
-                : null;
-            if (sum === null) amounts = null;
-            else amounts[String(currency)] = sum;
+            const sum = moves && added(amounts[moves.currency], moves.total);
+            if (!moves || sum === null) amounts = null;
+            else amounts[moves.currency] = sum;
           }
           found.set(record.recordId, {
             record,
@@ -480,21 +512,27 @@ export class BulkJobs {
               id: record.recordId,
               revision: record.revision,
               label: labelOf(record),
-              before: Object.fromEntries(
-                Object.keys(after).flatMap((fieldId) =>
-                  Object.hasOwn(values, fieldId)
-                    ? [
-                        [
-                          fieldId,
-                          writableBulkValue(
-                            fields.get(fieldId)!,
-                            values[fieldId],
-                          ),
-                        ],
-                      ]
-                    : [],
+              before: {
+                ...Object.fromEntries(
+                  Object.keys(after).flatMap((fieldId) =>
+                    Object.hasOwn(values, fieldId)
+                      ? [
+                          [
+                            fieldId,
+                            writableBulkValue(
+                              fields.get(fieldId)!,
+                              values[fieldId],
+                            ),
+                          ],
+                        ]
+                      : [],
+                  ),
                 ),
-              ),
+                // What it is about, which is looked at again at its turn.
+                ...(amount && moves
+                  ? { [amount.fieldId]: `${moves.currency} ${moves.total}` }
+                  : {}),
+              },
               after: why ? {} : after,
               state: why ? 'skipped' : 'open',
               why,
@@ -967,6 +1005,49 @@ export class BulkJobs {
     return { taken: count, denied };
   }
 
+  /** What amount a record is about now, by the read that its operation names. */
+  async #movesNow(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    amount: NonNullable<ReturnType<typeof amountOf>>,
+    companyId: string,
+    recordId: string,
+  ): Promise<Moves | null> {
+    const query = catalog.query(amount.queryId);
+    if (query?.queryType !== 'get') return null;
+    const scope = query.legalEntityScope?.operand.parameterId;
+    const { records } = await this.queries.invoke(view as never, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: { recordId, ...(scope ? { [scope]: companyId } : {}) },
+    });
+    return records[0]?.recordId === recordId
+      ? movesOf(amount, records[0].values)
+      : null;
+  }
+
+  /** Whether a record still is about the amount that the preview added up. Its
+   * lines may change it while its own revision stays. */
+  async #sameAmount(
+    view: RequestRuntimeView,
+    { companyId }: BulkJob,
+    amount: NonNullable<ReturnType<typeof amountOf>>,
+    { recordId, before }: Taken,
+  ): Promise<boolean> {
+    const catalog = pinnedCatalog(view);
+    const now = await this.#movesNow(
+      view,
+      catalog,
+      amount,
+      companyId,
+      recordId,
+    );
+    return (
+      (now ? `${now.currency} ${now.total}` : null) ===
+      (before[amount.fieldId] ?? null)
+    );
+  }
+
   /** One record through its ordinary door; `null`: how it ended is not known,
    * and the receipt is asked when its time is over. */
   async #one(
@@ -983,6 +1064,9 @@ export class BulkJobs {
       if (before) return { ordinal, state: 'done', revision: before.revision };
     }
     try {
+      const amount = amountOf(operation);
+      if (amount && !(await this.#sameAmount(view, job, amount, one)))
+        return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
       let input = this.#inputOf(operation, job, one);
       let grant: string | null = null;
       if (warnsBeforeMove(pinnedCatalog(view).operations, operation)) {

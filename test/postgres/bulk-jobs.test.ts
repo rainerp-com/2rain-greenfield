@@ -979,27 +979,49 @@ test('one change to many records', async (t) => {
       }
     });
 
-    await t.test(
-      'what it moves is added up, and each needs its yes',
-      async () => {
-        await many(CLAIM, 3, (index) => ({
-          name: `Claim ${String(index)}`,
-          total: ['1200.5', '900', '2000'][index]!,
-        }));
-        const { job, amounts } = await prepare(ana, {
-          ...describe(CLAIM, 'Claim ', {}),
-          operationId: of('operation', `${CLAIM}_action_agree`),
-        });
-        assert.deepEqual(amounts, { CAD: '4100.50' });
-        assert.equal(job.together, false);
-        await begin(ana, job.jobId);
-        const end = await advance(job.jobId);
-        // Nobody approved those above 1,000: they stay, and say why.
-        assert.deepEqual([end.done, end.failed], [1, 2]);
-        const [why] = await records(job.jobId, ['failed']);
-        assert.match(why!.why!, /approv/iu);
-      },
-    );
+    await t.test('what it moves is added up, and looked at again', async () => {
+      const ids = await many(CLAIM, 4, (index) => ({
+        name: `Claim ${String(index)}`,
+      }));
+      const part = async (index: number, amount: string, at = '1') =>
+        assert.equal(
+          (
+            await w.invokeAs(ana, `${CLAIM}_lines_create`, {
+              recordId: randomUUID(),
+              legalEntityId: COMPANY,
+              values: {
+                [of('field', `${CLAIM}_lines_line_number`)]: at,
+                [of('field', `${CLAIM}_lines_amount`)]: amount,
+              },
+              relations: {
+                [of('relation', `${CLAIM}_lines_parent`)]: ids[index],
+              },
+            })
+          ).outcome,
+          'succeeded',
+        );
+      for (const [index, amount] of ['1200.5', '900', '2000', '100'].entries())
+        await part(index, amount);
+      const { job, amounts } = await prepare(ana, {
+        ...describe(CLAIM, 'Claim ', {}),
+        operationId: of('operation', `${CLAIM}_action_agree`),
+      });
+      assert.deepEqual(amounts, { CAD: '4200.5' });
+      assert.equal(job.together, false);
+      // A line of the last one comes between the preview and its turn.
+      await part(3, '800', '2');
+      await begin(ana, job.jobId);
+      const end = await advance(job.jobId);
+      // Nobody approved those above 1,000: they stay, and say why.
+      assert.deepEqual([end.done, end.failed, end.skipped], [1, 2, 1]);
+      const [why] = await records(job.jobId, ['failed']);
+      assert.match(why!.why!, /approv/iu);
+      const [left] = await records(job.jobId, ['skipped']);
+      assert.deepEqual(
+        [left!.recordId, left!.why],
+        [ids[3], BULK_SAYS.changed],
+      );
+    });
 
     await t.test('every kind of field: set, taken over, put back', async () => {
       const moment = (civil: string, zone?: string) => ({
