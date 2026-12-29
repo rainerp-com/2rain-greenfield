@@ -1,8 +1,8 @@
 # MAIL-1 — email that really leaves and arrives, and one message for any channel
 
-Status: DESIGN
+Status: BUILDING (slice 1 stands and is tested; its gates are filled in below)
 CI tier: pull request
-Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migrations 0475 (slice 1) and 0476 (slice 2), provisional. Read once: REVISE at 42bee077b (`origin/claude/review-MAIL-1-design`); this is the changed design, whole for slices 1 and 2.
+Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migrations 0403 (slice 1) and 0404 (slice 2), provisional: the stream has to be without a gap, so they take the next numbers here and are renumbered by whoever joins. Design read twice: REVISE at 42bee077b, ACCEPT at d793fd53b with six changes (`origin/claude/review-MAIL-1-design-2`); all six and the short list are in this text and in the code.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** "Send by email" (`declareDocumentEmail`) as it is; four lists in `engine-sources.ts` (mailboxes, mail sent, mail that did not arrive, stopped addresses); acts in `step-catalog.ts` that a company puts on those lists. Yes, on types it made itself. No page, no new change kind, no second outbox.
 
@@ -12,7 +12,7 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 1. **May a message ever go without a person's press?** Built: no. Advised: later to colleagues, once each has a work address they proved, by a rule tied to its exact words, signed with the passkey, with a limit for each day. To customers: not in the first year.
 2. **Pay every year to read Gmail?** Built: nothing. Advised: no. An app password, or a company's own internal Google project, needs no assessment.
 3. **Who reads a mailbox?** Nothing is read in slices 1 and 2. Advised: who connected it and whom they name; the owner of the company may take over a mailbox whose person has left.
-4. **Open real sending?** Built: closed. Advised: after slice 1 is reviewed, for one company and one mailbox, beginning with "Send a test".
+4. **Open real sending?** Built: closed, and more than by a switch: no code of the product can dial a mail server at all. Advised: after slice 1 is reviewed, for one company and one mailbox, beginning with "Send a test".
 5. **Who may connect a mailbox?** Built: the owner's seat alone, each time with the passkey. Naming others is a later question, the same for programs (DOOR-1).
 6. **Several emails on one yes?** Built: no, one yes for each email (ADR-0088, R4).
 
@@ -21,22 +21,21 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 | Slice | Function | Login | Does | Asks inside | In plain words |
 |---|---|---|---|---|---|
 | 1 | `connection_secret_read` (exists, narrower) | connector worker, **new:** mail worker | reads a sealed key | the kind of connection belongs to this login | Each process opens only its own kind of keys. The old one can no longer open a mailbox's key. |
-| 1 | `connection_secret_put` (exists, narrower) | connector worker, runtime, **new in slice 2:** mail worker | writes a sealed key | the same; for a mailbox a person must hold the owner's seat | Only the right process, or the owner, can put a new key in place. |
-| 1 | `mail_environments` | mail worker | reads | nothing but IDs come out | It learns which customers have a live mailbox. |
-| 1 | `mail_next` | mail worker | writes | live mailbox, not paused, its person still there, the day's limit, stopped addresses, everything 0284 compares | It takes the next approved email of one mailbox, after everything was compared again. |
-| 1 | `mail_answer` | mail worker | writes | the ticket of that one attempt | It writes down what the mail service said. |
-| 1 | `mail_box_pause` | mail worker | writes | a mailbox that is live | A mailbox whose sign-in is refused is paused, with the reason. |
-| 1 | `mail_box_put` | runtime | writes | owner's seat in that company | The owner fills in a mailbox. It sends nothing until the passkey. |
-| 1 | `mail_box_words`, `mail_box_end`, `mail_box_take_over`, `mail_box_test` | runtime | writes | owner's seat | Name, signature, answers address and limit; end it; take it over; send a test to the mailbox itself. |
+| 1 | `mail_due` | mail worker | reads | nothing but IDs come out | It learns which mailboxes have something waiting, also paused and ended ones, so that nothing there stays open for ever. |
+| 1 | `mail_next` | mail worker | writes | closes what is overdue; for a new attempt: mailbox live and not paused, its person still there, the day's limit, stopped addresses, everything 0284 compares | It takes the next approved email of one mailbox, after everything was compared again. |
+| 1 | `mail_answer` | mail worker | writes | the ticket of that one attempt, used once | It writes down what the mail server said; stops an address that is not there; pauses a mailbox whose password is refused. |
+| 1 | `mail_box_put` | runtime | writes | owner's seat, a live company, a connection that is not there yet | The owner fills in a mailbox. It sends nothing until the passkey. |
+| 1 | `mail_box_password` | runtime | writes | owner's seat; same address, host and user name | The owner gives a new password, and what waits goes on. |
+| 1 | `mail_box_words`, `mail_box_end`, `mail_box_take_over`, `mail_box_test` | runtime | writes | owner's seat; taking over: its person is no longer here | Name, signature, answers address and limit; end it; take it over, with a passkey of one's own; send a test to the mailbox itself. |
 | 1 | `mail_box_of` | runtime | reads | an active member of that company | From which mailbox an email would go, and what is left of today. |
-| 1 | `mail_boxes`, `mail_rows`, `mail_stops` | runtime | reads | owner's seat for mailboxes; for the rest an active member, and each document's own read right | The lists. Nobody learns of an email whose document they may not open. |
-| 1 | `mail_settle` | runtime | writes | who may send that document now | A person says what became of one that is unknown. |
-| 1 | `mail_stop_put`, `mail_stop_lift` | runtime | writes | a person who may send papers in that company | An address gets no more mail, or gets it again, with a reason. |
+| 1 | `mail_settle`, `mail_withdraw` | runtime | writes | who may send that paper now; for a test, or a paper that is gone, the owner's seat | A person says what became of one nobody knows of, or takes back one that waits. |
+| 1 | `mail_stop_put`, `mail_stop_lift` | runtime | writes | who may send papers in that company | An address gets no more mail, or gets it again, with a reason. |
+| 1 | `mail_rights`, `mail_boxes_read`, `mail_rows_read`, `mail_stops_read` | module runtime (the reading half of the same process) | reads | mailboxes and tests: owner's seat; stopped addresses: who may send papers; emails: joined to the papers this person may open | The four lists. An address is shown only to who may see the customers' address field. |
 | 2 | `mail_sign_in_begin`, `mail_sign_in_use` | runtime | writes | owner's seat; the same person and session, once, ten minutes | The way to Microsoft and back belongs to one person and works once. |
-| 2 | `mail_sign_in_take`, `mail_sign_in_done` | mail worker | reads, writes | a sign-in that came back and was not used | The mail process, not the pages, turns the code into a key and stores the account that was named. |
+| 2 | `mail_sign_in_take`, `mail_sign_in_done`, `connection_secret_put` | mail worker | reads, writes | a sign-in that came back and was not used; for a key: a kind of its own | The mail process, not the pages, turns the code into a key, renews it, and stores the account that was named. |
 
-**Changed bodies, no new right:** `connection_guard` (below), `connection_staff_authority`, `connection_staff_terms`, `connection_consume` (they learn mailboxes), `document_email_apply`, `_terms`, `_hand_over`, `_next`, `_state`, `document_reminded`, `document_emails_of`.
-**Two key files on the host,** never in the repository: mail gets a sealing key of its own (`NORTH_STAR_MAIL_KEK_FILE`), so whoever holds the bank's key file opens no mailbox; in slice 2 the secret of the one app you register at Microsoft (`NORTH_STAR_MAIL_APP_FILE`).
+**Changed bodies, no new right:** `connection_staff_authority`, `_terms`, `connection_consume` ask a mailbox apart and leave everything else to 0150's own; `document_email_apply` and `_terms` add the mailbox to 0379's own; `document_email_next`, `_answer`, `_hand_over`, `_state`, `_signable`, `document_reminded`, `document_emails_of`. **A guard on two tables** (`kind_guard`): whatever function of 0150 writes a mailbox connection or its key, a person needs the owner's seat and a worker must be its own; `connection_add`, `connection_set_status`, `connection_secret_put` and `_retire` keep their text and are narrower by it.
+**Two key files on the host,** never in the repository: mail gets a sealing key of its own (`NORTH_STAR_MAIL_KEK_FILE`), so whoever holds the bank's key file opens no mailbox. The serving process reads it too, because it seals the password that is typed; no function gives it a sealed one back. In slice 2 the secret of the one app you register at Microsoft (`NORTH_STAR_MAIL_APP_FILE`).
 
 ## The 12 cures, in short
 
@@ -57,34 +56,37 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 
 ## 1. A mailbox and its key (slice 1)
 - **A mailbox is a connection** (0150) of kind `mail-server` or `mail-outlook`, plus one row `platform.mailboxes`: address, name shown, signature, address for answers, limit of the day (200 at the start, 1,500 at most), host, port and user name, who connected it, why it is paused. One mailbox that sends for each company; the row says so with an index, not the form.
-- **Whose keys.** A small table `platform.connection_key_logins` says which login opens the keys of a kind of connection; a kind that is not there belongs to `north_star_connector_worker`, as today. `connection_guard(…, 'worker'|'work')` for a key asks it with the connection's kind. No function names mail; DOOR-1 adds its own rows and changes nothing.
-- **The generic ways do not reach it:** `connection_add`, `connection_set_status`, `connection_secret_put` and `_retire` by a person ask, for a kind in that table, the owner's seat (`standing_is_owner`, 0245), not the right `connector_configure`.
+- **Whose keys.** A small list, `connection_key_logins()`, says which login opens the keys of a kind of connection; a kind that is not there belongs to `north_star_connector_worker`, as today. `connection_secret_read` and the guard on the two tables ask it. DOOR-1 adds its own lines and changes nothing else.
+- **The generic ways do not reach it:** what they write to a kind in that list asks the owner's seat (`standing_is_owner`, 0245), not the right `connector_configure`.
 - **Connecting.** An act on the list "Mailboxes" asks address, host, port, user name and password. The password is an answer of a new kind, `secret`: it is sealed when it arrives, for exactly this connection, and from then on the page carries only the sealed text; it is never drawn, never in the confirmation, never in a log. Then the passkey decision `connectionActivate` shows address, host, port, user name and company. As today it is offered only in a store claimed for the demo.
-- **The same address twice** (as Outlook and as mail server, or for two companies) is refused while one is live.
+- **The same address twice** inside one customer (as Outlook and as mail server, or for two companies) is refused until one is ended. It is not compared with another customer's: nothing proves whose a typed address is, so that would lock its owner out and tell who uses it. For Outlook the account Microsoft names stays unique everywhere (0150).
+- **A new password** for the same address, host and user name is given by the owner's press; anything else is another mailbox with a passkey of its own.
 - **Its person leaves** (account ended, or the seat lost): the next pass pauses it, "The person who connected it is no longer here." The owner takes it over: it becomes theirs, waits for THEIR passkey, and the history shows it. What waits goes on after that, or ends after 24 hours as "Not sent".
 - **End:** the key is retired, the mailbox stays in the list as ended, what waits is stopped by name.
 
 ## 2. The outbox carries several senders and "later" (slice 1; cure 1)
 `document_emails` stays the only outbox. New columns: the connection, the address, name, signature and answers address as they stood at the yes, and `purpose` (`paper`, or `test`: then record, paper and customer are empty, by a check).
+- **Closing is apart from handing over.** What is overdue is closed first ("unknown", 24 hours, mailbox ended), whatever state its mailbox is in; only a new attempt asks for a live one.
 - **Each worker takes only its own.** `document_email_next` (old login, stand-in) takes only messages without a mailbox; `mail_next` only messages of the mailboxes that are live. A message is never ended because another sender asked. The event `senderChanged` goes.
 - **Attempts are numbered,** each with a ticket of its own. A new attempt starts only when the last word on the message is "later"; the primary key and a unique number for each attempt say it, under the lock that is there.
 
 | Word | Written when | Afterwards |
 |---|---|---|
-| handing over n | everything was compared again | an answer is due in 120 seconds |
+| handing over n | everything was compared again | an answer is due in 6 minutes |
 | later | by the ticket, **only while attempt n is being handed over**; after "unknown" it is refused and nothing changes | again after 1, 5, 30 minutes, then every 2 hours |
 | sent, not sent | by the ticket, also late, also after a person's word | the end |
 | unknown | nobody answered in time | never again by itself |
 | "It went", "It did not go" | a person, on an unknown one | the end, unless the service still answers: then **its** answer counts, and the page shows both |
 
-- **24 hours** after the first attempt, or after the yes where none was made: "Not sent: the mail service could not be reached for a day."
-- **"It did not go" waits** until 15 minutes after the attempt began. The worker itself gives up after 60 seconds and does not hand over the last dot when more than that has passed on either clock (one that stands still while a machine sleeps, one that does not). So the attempt can no longer send when the person may speak.
-- **The day's limit** counts at the handing over, first attempts only, in the company's own day, under a lock for the mailbox. At the yes it is asked too, with what waits. Over it: "This mailbox has sent its 200 emails of today. Nothing was sent."
-- **What a person reads before the yes** (the page and the passkey): from which mailbox and name, to whom, subject, words with the signature under them, where answers go, the file, how many went today and what is left. SQL compares the mailbox's revision: a changed signature asks for a new yes.
+- **24 hours** after the first attempt, or after the yes where none was made: "Not sent: it could not be handed over for a whole day", with the last reason. "Do not send it" takes back one that waits.
+- **"It did not go" waits** until 15 minutes after the attempt began. The worker does not hand over the last dot when more than 60 seconds have passed on either clock (one that stands still while a machine sleeps, one that does not), and waits five minutes for the answer to it. So the attempt can no longer send when the person may speak. Left over, and accepted by the read: a machine that falls asleep in the instant between that check and the dot, for more than 15 minutes, against a server that still keeps the line open.
+- **The day's limit** counts at the handing over, first attempts only, in the company's own day, under a lock for the mailbox. At the yes it is asked too, with what waits. Over it at the yes: refused in words. Over it at the handing over: it waits for the next day inside its 24 hours.
+- **What a person reads before the yes** (the page and the passkey): from which mailbox and name, to whom, subject, words with the signature under them, where answers go, the file, how many went today and what is left. SQL compares the mailbox's revision at the yes: a changed signature asks for a new one. At the handing over it is not compared again, or a take-over would stop what waits.
+- **"It went" is a send:** it writes the same "marked as sent" row (0243) as the service's own yes, once, unless one stands.
 - **Messages count as gone** while they are being handed over, sent or unknown; "later" counts as "still can go" for a reminder's day.
 
 ## 3. The ordinary mail server (slice 1)
-- **One guarded way out to a typed host,** `guarded-connection.ts`, which HTTPS can use later (DOOR-1): it looks the name up once, refuses the whole name if ANY address is private, local, our own, multicast, reserved or an IPv6 address that carries such an IPv4 (`::ffff:`, `64:ff9b::`, 6to4, Teredo), connects to exactly the address it checked, follows no redirect, and gives back a bounded connection with a deadline. The host must be a name with a dot, never a number. Outside the demo it refuses before it looks anything up. It is one line in `connector-egress-sites.test.ts`.
+- **One guarded way out to a typed host,** `guarded-connection.ts`, which HTTPS can use later (DOOR-1): it looks the name up once, refuses the whole name if ANY address is private, local, our own, multicast, reserved or an IPv6 address that carries such an IPv4 (`::ffff:`, `64:ff9b::`, 6to4, Teredo), connects to exactly the address it checked and follows no redirect. The host must be a name with a dot, never a number. Our own public addresses that no interface shows come from a setting of the host (`NORTH_STAR_OWN_ADDRESSES`), which can only refuse more. **Closed:** the product binds no look-up and no dialling to it, whatever a switch says; only the tests hand one in, and `connector-egress-sites.test.ts` holds that. Closed is a reason of its own ("sending real email is not open yet"), and the page says "Nothing will leave" before the yes.
 - **`mail-server-transport.ts`** speaks 465 (TLS from the start) or 587 (STARTTLS; what came in clear before TLS stands is thrown away, and it goes on only with nothing left over), TLS 1.2 or newer, certificate checked against the name. Nothing about us, no address and no password is said before TLS. AUTH PLAIN or LOGIN. Line 2,000 bytes, answer 32 KB, all bounded.
 - **One writer** (`mail-message.ts`) makes the email: plain words, one file, Message-ID of ours with 128 random bits, encoded words for names and subject. No line of a header can hold a line break. No package is added.
 
@@ -93,6 +95,7 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 | no address, no connection, no TLS, wrong certificate | later |
 | 4xx at any step, also after the last dot; 421 | later |
 | the line breaks before the last dot was handed to it (RFC 5321, 4.1.1.10: it must drop the message) | later |
+| any other 5xx or nonsense before the message (greeting, EHLO) | later, with its reason |
 | the password is refused (535, 534, 530) | later, and the mailbox is paused: "The mail server no longer accepts the password." |
 | 5xx to sender, receiver, DATA or after the last dot; too large by its own SIZE | not sent, with the reason |
 | 250 after the last dot | sent: "Taken by the mail server", never "arrived" |
@@ -102,10 +105,10 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 - **Stopped** also by a person ("wants no mail"). Asked at the yes and at the handing over; lifted by a person, with a reason; both stay in the history. Stops are for each company, whatever the letter case.
 
 ## 4. Outlook (slice 2), against recorded answers only
-- **Rights asked:** `openid`, `email`, `offline_access` and `Mail.Send`. Microsoft's page therefore shows three or four lines, and the form says so. No `User.Read`: account (tenant and user ID) and address come from the signed ID token; signature, issuer, audience, time and our nonce are checked. `account_ref` holds `tenant:user`, both IDs.
+- **Rights asked:** `openid`, `email`, `offline_access` and `Mail.Send`. Microsoft's page therefore shows three or four lines, and the form says so. No `User.Read`: account (tenant and user ID) and address come from the signed ID token; signature, issuer, audience, time and our nonce are checked. An account whose token names no address is refused in words; a typed one never takes its place. `account_ref` holds `tenant:user`, both IDs.
 - **The way there and back:** state (256 bits, stored as a hash), PKCE and nonce, tied to person, session and company, once, ten minutes. The page that takes the way back only stores the code, sealed; the mail process turns it into a key. Then the passkey, which shows the address Microsoft named.
 - **The transport learns two things:** a text body (`text/plain`, the whole email in base64), and a call whose answer is a key: `connector-transport.ts` seals the named members itself and hands back only the rest, so no caller ever holds one.
-- **Renewing:** the version number of `connection_secret_put` settles two workers; no lock is held during the call. The old key at Microsoft is not taken away when a new one comes, so a crash is harmless. `invalid_grant` pauses the mailbox: "Outlook no longer accepts the sign-in. Connect it again."
+- **Renewing:** the version number of `connection_secret_put` settles two workers; no lock is held during the call. The old key at Microsoft is not taken away when a new one comes, so a crash is harmless. `invalid_grant` pauses the mailbox: "Outlook no longer accepts the sign-in." The act for a new password is "Sign in again" here, and must come back with the same account. No send call begins later than 60 seconds after its attempt. The person who settles an "unknown" looks in Sent and in Drafts.
 
 | What Microsoft answers | Answer |
 |---|---|
@@ -122,12 +125,12 @@ Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the c
 ## 5. Lists and acts
 | List | A row | Acts on it |
 |---|---|---|
-| Mailboxes | one mailbox: address, kind, how it stands and why, sent today, left today | connect, words and limit, send a test, take over, end |
+| Mailboxes | one mailbox: address, kind, how it stands and why, sent today, left today | connect, new password, words and limit, send a test, take over, end |
 | Mail sent | one email that was handed over: record, day, by whom, from, what became of it | none |
-| Mail that did not arrive | one that is unknown, not sent, stopped or waiting to be tried again, with the reason in words | it went, it did not go |
+| Mail that did not arrive | one that is unknown, not sent, stopped or waiting, with the reason in words | it went, it did not go, do not send it |
 | Stopped addresses | one address, since when and why | stop one, let it get mail again |
 
-All four grow for good, so they say how far back they go and are read by index and page. An address is shown only to who may see the customer's address field. "Send a test" goes to the mailbox's own address with fixed words, so it reaches nobody else and needs no second passkey; it counts for the day and stands in "Mail sent".
+The two of emails grow for good, so they say how far back they go (92 days, up to ten years). An address is shown only to who may see the customer's address field. "Send a test" goes to the mailbox's own address with fixed words, so it reaches nobody else and needs no second passkey; it counts for the day and stands in "Mail sent".
 **Refusals, each ending with "Nothing was sent.":** no mailbox; paused, and why; address stopped, since when; the day's limit; file too large; mailbox changed since you read it; and all of 0284.
 
 ## 6. Threats
