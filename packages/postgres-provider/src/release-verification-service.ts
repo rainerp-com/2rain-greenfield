@@ -3,6 +3,10 @@ import {
   startingValues,
   startingValueFields,
 } from '../../canonical-model/src/starting-value-schema.js';
+import {
+  enginesInUse,
+  type EnginesInUse,
+} from '../../canonical-model/src/engines-in-use.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
@@ -51,7 +55,10 @@ import {
   type WorkflowDefinition,
 } from '../../canonical-model/src/schemas.js';
 import { WORKFLOW_SURFACE_FLOOR } from '../../canonical-model/src/workflows.js';
-import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  workflowGrantReaderFloor,
+  workflowTriggerReaderFloor,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import { workflowSdkBindingDigest } from '@north-star/compiler';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -204,6 +211,8 @@ const uuidPattern =
 
 export interface ReleaseVerificationBinding {
   readonly workflows?: readonly WorkflowBinding[];
+  /** CODE-FLOW-1: declared, and at rest in this release. */
+  readonly restingWorkflows?: readonly string[];
   readonly artifactClosureDigest: string;
   readonly findings: readonly VerificationConstructibilityFinding[];
   readonly plan: VerificationPlanPayloadV1;
@@ -956,9 +965,18 @@ export class PostgresReleaseVerificationService {
           void _sdkDigest;
           return workflow;
         }) ?? null;
+      // CODE-FLOW-1: one that rests is declared, and named by the projection.
+      const resting = new Set(binding.restingWorkflows);
+      const declared = (desired.rows[0]?.workflows ?? null) as
+        readonly { readonly workflowId?: string }[] | null;
+      const live = resting.size
+        ? (declared ?? []).filter(
+            ({ workflowId }) => !resting.has(String(workflowId)),
+          )
+        : declared;
       if (
-        canonicalize(desired.rows[0]?.workflows ?? null) !==
-        canonicalize(expected)
+        canonicalize(live) !== canonicalize(expected) ||
+        (declared?.length ?? 0) !== (expected?.length ?? 0) + resting.size
       )
         throw failure(
           'WORKFLOW_PROJECTION_MISMATCH',
@@ -1200,14 +1218,15 @@ export function releaseVerificationBinding(
   const workflowReference = projections.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.workflow,
   );
-  const workflows = workflowReference
+  const flows = workflowReference
     ? WorkflowProjectionSchema.parse(
         compiledProjectionPayload(
           compiledRelease,
           PROJECTION_FAMILY_IDS.workflow,
         ),
-      ).workflows
+      )
     : undefined;
+  const workflows = flows?.workflows;
   if (workflows) {
     const surfaceFloor =
       projections.find(
@@ -1228,6 +1247,7 @@ export function releaseVerificationBinding(
           workflows.map(({ trigger }) => trigger),
           engineTransitionMoves(operations),
         ) ||
+      surfaceFloor < workflowGrantReaderFloor(workflows) ||
       workflows.some(
         ({ grants, sdkDigest }) =>
           workflowSdkBindingDigest(grants, operations, queries) !== sdkDigest,
@@ -1240,6 +1260,7 @@ export function releaseVerificationBinding(
   }
   return Object.freeze({
     ...(workflows ? { workflows } : {}),
+    ...(flows?.resting && { restingWorkflows: flows.resting }),
     artifactClosureDigest: digestCanonical(
       'northstar.release-artifact-closure/v1',
       [...compiledRelease.bundle.releaseManifest.artifactClosure].toSorted(),
@@ -1795,7 +1816,9 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
     )
       ? runtimeProjection(this.compiled, REQUEST_RUNTIME_FORMULA_RULE_FAMILY)
       : null;
+    const engines = await this.#engines(context);
     return Object.freeze({
+      ...(engines && { engines }),
       environmentId: context.environmentId,
       pointer,
       projections: {
@@ -1827,6 +1850,39 @@ class CandidateDefinitionLoader implements RequestRuntimeDefinitionLoader {
       },
       tenantId: context.tenantId,
     });
+  }
+
+  /** BATCH-284: a workflow's examples are tried with the calls the live design
+   * gives it. What engines declare stands in no release, so it is worked out
+   * from the design of the very release that is verified, as when it is served;
+   * only where a workflow reads an engine. */
+  async #engines(context: TrustedRequestContext): Promise<EnginesInUse | null> {
+    if (
+      !releaseVerificationBinding(this.compiled).workflows?.some(
+        ({ grants }) => grants.reads?.length,
+      )
+    )
+      return null;
+    const { rows } = await withTrustedRequestTransaction(
+      this.pool,
+      context,
+      (client) =>
+        client.query<{ design: Buffer }>(
+          `SELECT revision.desired_state AS design
+             FROM platform.tenant_releases AS release
+             JOIN platform.app_package_revisions AS revision
+               ON (revision.tenant_id, revision.revision_id) =
+                  (release.tenant_id, release.app_package_revision_id)
+            WHERE (release.tenant_id, release.environment_id, release.release_id) = ($1, $2, $3)`,
+          [context.tenantId, context.environmentId, this.releaseId],
+        ),
+    );
+    if (!rows[0])
+      throw failure(
+        'VERIFICATION_CANDIDATE_NOT_STAGED',
+        'the design of the candidate release is not stored',
+      );
+    return enginesInUse(JSON.parse(rows[0].design.toString('utf8')));
   }
 }
 

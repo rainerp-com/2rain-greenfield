@@ -17,8 +17,11 @@ import {
  * when the rule, button, step, fill, exchange or bill that wrote it is taken
  * off, so what once held a cost is known by walking those releases in order.
  *
- * What nobody can know this way: a cost that a person typed, that a company's
- * own code wrote, or that stands in a text.
+ * What nobody can know this way: a cost that a person typed, that stands in a
+ * text, or that a company's own code wrote: a calculation or a rule beside a
+ * form, a workflow that makes a record or proposes a change to a person. The
+ * design names what such code reads and what it may do, never which value goes
+ * where; a query and a drawing of it only show.
  */
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {

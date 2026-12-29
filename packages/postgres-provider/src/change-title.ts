@@ -50,7 +50,7 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
   // COMPANY-RULES-1: the payload names the rule by its ID only.
   if (kind === 'removeCompanyRule') {
     const rule = text(change.logicBlockId);
-    return rule ? 'Company rule ' + rule + ': taken off' : undefined;
+    return rule ? 'Company rule or query ' + rule + ': taken off' : undefined;
   }
   // OWNER-APPROVER-1: a change of who approves is never "A change to the
   // application". The payload names the action but not the role's label.

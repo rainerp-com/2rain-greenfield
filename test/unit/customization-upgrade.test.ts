@@ -325,6 +325,13 @@ function collision(
   return { conflict, change, subject, code };
 }
 const changeSet = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
+const blueLook = {
+  accent: 'blue',
+  ground: 'grey',
+  corners: 'round',
+  rows: 'compact',
+  mode: 'dark',
+};
 const logicBlock = {
   kind: 'saveLogicBlock',
   block: {
@@ -339,6 +346,19 @@ const logicBlock = {
     ],
   },
 } as const;
+/** A design that has this workflow already. */
+const afterReceiving = (design: Base): Base => ({
+  ...structuredClone(design),
+  workflows: [
+    {
+      workflowId: 'after-receiving',
+      schemaVersion: 'v6',
+      trigger: 'goodsReceiptPosted',
+      bodyDigest: 'a'.repeat(64),
+      grants: { queries: [id('query.item_list')], operations: [] },
+    },
+  ],
+});
 const ruleHosts = hireAuthored() as Base;
 const withoutReturned = structuredClone(ruleHosts);
 for (const machine of withoutReturned.stateMachines as Base[])
@@ -1448,16 +1468,18 @@ const cases = {
       },
     },
   ),
-  saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
-    kind: 'saveWorkflow',
-    workflow: {
-      workflowId: 'after-receiving',
-      schemaVersion: 'v6',
-      trigger: 'goodsReceiptPosted',
-      bodyDigest: 'a'.repeat(64),
-      grants: { queries: [id('query.item_list')], operations: [] },
+  // CODE-FLOW-1 (ruling 1 of batch 284): what a workflow names stops no upgrade,
+  // see the test of its own below. One that is taken off has to be there.
+  saveWorkflow: {
+    source: afterReceiving(base),
+    conflict: base,
+    change: {
+      kind: 'saveWorkflow',
+      workflow: { workflowId: 'after-receiving', takenOff: true },
     },
-  }),
+    code: 'RETIRED_TARGET',
+    subject: 'after-receiving',
+  },
   // SANDBOXED-LOGIC-1: a destination that already holds a block of that ID.
   saveLogicBlock: collision(
     logicBlock,
@@ -2108,6 +2130,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('surface.custom_repair_order_list'),
+  },
+  // SCREENS-UPGRADE-1: it names no part; a destination that already looks
+  // like this is told so.
+  declareCompanyLook: {
+    conflict: { ...base, companyLook: { schemaVersion: 'v6', ...blueLook } },
+    change: { kind: 'declareCompanyLook', ...blueLook },
+    code: 'RETIRED_TARGET',
+    subject: 'declareCompanyLook',
   },
   declareStepDeadline: {
     source: clockedRepairOrders,

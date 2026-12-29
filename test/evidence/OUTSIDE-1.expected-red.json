@@ -5,7 +5,7 @@
     {
       "name": "outside-door-state",
       "claim": "A door that is closed or suspended is closed by its state, whatever else stands.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    WHEN d.state IS DISTINCT FROM 'live' THEN 'closed'\n",
       "replacement": "",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "outside-door-suspended-in-that-commit",
       "claim": "A door is suspended with the commit that takes the seat, the account, the company or a right from its holder.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    IF reason IS NOT NULL THEN\n",
       "replacement": "    IF false THEN\n",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-door-holder-asked-again",
       "claim": "The holder is asked again before anything goes out, also where no loss was written down.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    WHEN north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN north_star_internal.outside_holder_lapse(d)\n",
       "replacement": "",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-door-right-in-this-company",
       "claim": "A right that is held in another company does not carry a door.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "          d.holder_principal_id, d.company_id, x->>0, x->>1))) END\n",
       "replacement": "          d.holder_principal_id, NULL, x->>0, x->>1))) END\n",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-door-company-exists",
       "claim": "A door is written down only for a company of this tenant.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "\n    OR NOT north_star_internal.connection_company_live(c) THEN",
       "replacement": " THEN",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-door-signed-for-its-company",
       "claim": "A door is signed only for the company it was written down for.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "(x.tenant_id, x.environment_id, x.company_id, x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
       "replacement": "(x.tenant_id, x.environment_id, x.door_id, x.holder_principal_id, x.state) = (t, e, target, p, 'prepared')",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-door-closes-its-company",
       "claim": "Closing means the door of the named company alone.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "(x.tenant_id, x.environment_id, x.company_id, x.audience) = (t, e, c, for_audience) AND x.state",
       "replacement": "(x.tenant_id, x.environment_id, x.audience) = (t, e, for_audience) AND x.state",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "outside-door-closes-its-tenant",
       "claim": "An owner of one tenant never closes a door of another.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "(x.tenant_id, x.environment_id, x.company_id, x.audience) = (t, e, c, for_audience) AND x.state",
       "replacement": "(x.company_id, x.audience) = (c, for_audience) AND x.state",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "outside-door-shown-of-its-tenant",
       "claim": "An owner of one tenant never reads of a door of another.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "FROM who JOIN platform.outside_doors x ON (x.tenant_id, x.environment_id) = (t, e)\n",
       "replacement": "FROM who CROSS JOIN platform.outside_doors x\n",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "outside-door-worker-of-its-tenant",
       "claim": "The worker of one tenant learns nothing about another.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "     AND (t, e) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())\n     AND north_star_internal.outside_word(t, e)\n",
       "replacement": "     AND north_star_internal.outside_word(t, e)\n",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-door-digest",
       "claim": "An item that is not the same as signed waits for a new yes.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "OR p.now->>'digest' IS DISTINCT FROM wanted #>> ARRAY[p.key, 'digest']",
       "replacement": "OR NOT wanted ? p.key",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "outside-door-added-choice",
       "claim": "A choice that was not signed makes its field wait.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits'",
       "replacement": "AND c.now->>'kind' = 'stage' AND c.why = 'waits'",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "outside-door-struck",
       "claim": "What a design dropped does not come back without a new yes.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "p.key = ANY(struck) OR ",
       "replacement": "",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "outside-door-every-release",
       "claim": "Every release since the last plan is looked at, not only the newest.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "d.fence - 1)\n      ORDER BY x.fence LOOP",
       "replacement": "d.fence - 1)\n      ORDER BY x.fence DESC LIMIT 1 LOOP",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "outside-door-plan-asks-the-right",
       "claim": "A design that needs a right the opener does not have closes the door.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "  lapse := north_star_internal.outside_holder_lapse(d);\n",
       "replacement": "  lapse := NULL;\n",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "outside-door-terms-of-the-live-design",
       "claim": "A yes that was given for one design opens nothing under another.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "\n    OR NOT EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)\n      = (t, e, d.release_id, d.fence)) THEN RETURN NULL",
       "replacement": " THEN RETURN NULL",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "outside-door-former-cost",
       "claim": "What ever held a cost never goes out, whatever was signed.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "        WHEN costs ?| ARRAY(SELECT jsonb_array_elements_text(coalesce(p.now->'shows', '[]'))) THEN 'cost'\n",
       "replacement": "",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "outside-door-restore-number",
       "claim": "A door is closed when the restore number is another.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    WHEN NOT EXISTS (SELECT FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id, r.restore_generation)\n        = (d.tenant_id, d.environment_id, d.restore_generation)) THEN 'restored'\n",
       "replacement": "",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "outside-door-restore-number-of-the-yes",
       "claim": "A yes from before a restored backup opens nothing.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    OR generation IS DISTINCT FROM d.restore_generation OR NOT",
       "replacement": "    OR NOT",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "outside-door-word",
       "claim": "Without the installer’s word an open door shows nothing.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "    WHEN NOT north_star_internal.outside_word(d.tenant_id, d.environment_id) THEN 'word'\n",
       "replacement": "",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "outside-door-word-of-the-yes",
       "claim": "Without the installer’s word a yes opens nothing.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR",
       "replacement": "d.door_id IS NULL OR",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "outside-door-word-to-write-down",
       "claim": "Without the installer’s word nothing is written down.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "  IF NOT north_star_internal.outside_word(t, e) THEN RAISE EXCEPTION 'outside.notOpenedHere'; END IF;\n",
       "replacement": "",
       "test": {
@@ -401,7 +401,7 @@
     {
       "name": "outside-door-live-needs-a-yes",
       "claim": "A door opens only with its holder’s own consumed yes.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "  IF OLD.state = 'prepared' AND NEW.state = 'live' AND NOT EXISTS",
       "replacement": "  IF false AND NOT EXISTS",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "outside-door-note-in-its-turn",
       "claim": "The worker writes only the note whose turn it is.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "  IF due.fence IS DISTINCT FROM of_fence OR of_fence IS NULL THEN RAISE EXCEPTION 'outside.noteNotDue'; END IF;\n",
       "replacement": "",
       "test": {
@@ -437,7 +437,7 @@
     {
       "name": "outside-door-view-by-its-page",
       "claim": "A view goes out only while a page that shows it goes out.",
-      "file": "db/migrations/0394_outside_door.sql",
+      "file": "db/migrations/0395_outside_door.sql",
       "original": "          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)) THEN",
       "replacement": "          WHERE r.now->>'opens' = o.key)) THEN",
       "test": {

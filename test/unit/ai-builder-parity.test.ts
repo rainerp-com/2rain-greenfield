@@ -120,6 +120,7 @@ const ns = 'northstar.app:';
 const read = (path: string) => readFileSync(path, 'utf8');
 const SCREEN = read('apps/web/src/customize-screen.ts');
 const STAFF = read('packages/postgres-provider/src/staff-field-preview.ts');
+const LOOKS = read('apps/web/src/customize-page-look.ts');
 const REPORT = read('apps/web/src/customize-report.ts');
 const APPROVAL = read('packages/postgres-provider/src/staff-approval-draft.ts');
 const DRAFTER = read('packages/customization/src/ai-draft.ts');
@@ -821,6 +822,11 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         'The screen writes the member inline; the drafter builds it with addressFieldMember.',
     },
   },
+  // CODE-SCREEN-1: the form takes a drawing off; the assistant not yet.
+  'screen removeCompanyRule': {
+    kind: 'removeCompanyRule',
+    status: { exception: true },
+  },
   'screen addBoardViewRevision': {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
@@ -890,6 +896,11 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addLayoutRevision': {
     kind: 'addLayoutRevision',
     status: { via: 'layoutCommand' },
+  },
+  // SCREENS-UPGRADE-1: “Looks and rules”; page-look.test.ts holds the parity.
+  'screen addPresentationRevision': {
+    kind: 'addPresentationRevision',
+    status: { via: 'presentationMember' },
   },
   'screen addLink': {
     kind: 'addLink',
@@ -1361,6 +1372,31 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       }),
     },
   },
+  // CODE-FLOW-1: the screen takes one off; only the assistant writes a body.
+  'screen saveWorkflow': {
+    kind: 'saveWorkflow',
+    status: {
+      measured: async () => ({
+        builder: patchFromForm({
+          kind: 'saveWorkflow',
+          action: 'draft',
+          takeOff: 'asks-first',
+        }),
+        ai: await aiPatch(
+          {
+            ...targetsOf(appBase),
+            workflowSdk: '/** none */',
+            workflowIds: ['asks-first'],
+          },
+          'saveWorkflow',
+          {
+            kind: 'saveWorkflow',
+            workflow: { workflowId: 'asks-first', takenOff: true },
+          },
+        ),
+      }),
+    },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -1580,7 +1616,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'addRatePlanVersion',
   'declareItemFlow',
   'addUploadCategory',
-  'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
   // MOVE-IN-1: the declarative descriptor form; parity is asserted in
@@ -1588,7 +1623,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOpenItemCarryIn',
   // CUSTOMER-TERMS-1: the same form; parity in declare-due-terms-customize.
   'declareDueTerms',
-  'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
   'saveStaffRole',
@@ -1666,6 +1700,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOutsideView',
   // and in outside-page.test.ts.
   'declareOutsidePage',
+  // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.
+  'declareCompanyLook',
   'declareStepDeadline',
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
@@ -1680,8 +1716,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',
-  // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
-  'removeCompanyRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [
@@ -1754,7 +1788,7 @@ test('a "via" row: the drafter path calls the builder\'s own function', () => {
     const call = new RegExp(`(?<!function )\\b${fn}\\(`, 'u');
     assert.ok(call.test(sources), `${key}: the drafter never calls ${fn}`);
     assert.ok(
-      call.test(SCREEN + STAFF + REPORT) ||
+      call.test(SCREEN + STAFF + REPORT + LOOKS) ||
         // The drafter's own entry for the screen's two link builders.
         fn === 'draftCustomerLinkFromInput' ||
         // The timeline drafter fills defaults, then calls the screen's builder.

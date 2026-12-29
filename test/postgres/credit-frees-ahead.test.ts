@@ -1,4 +1,4 @@
-// postgres-suite: postgres-626 (estimate 160 s)
+// postgres-suite: postgres-656 (estimate 160 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL: rent of 1,000.00 and its waiver of 12 %,
  * 120.00, stand on two lines of one invoice. A credit of one line frees only

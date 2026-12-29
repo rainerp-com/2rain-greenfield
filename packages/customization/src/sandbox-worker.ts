@@ -6,7 +6,11 @@ import {
 } from '@north-star/compiler';
 
 import { compileChain } from './sandbox-chain.js';
-import { SANDBOX_PROTOCOL_VERSION, type SandboxRequest } from './sandbox.js';
+import {
+  SANDBOX_PROTOCOL_VERSION,
+  sayStarted,
+  type SandboxRequest,
+} from './sandbox.js';
 
 /**
  * The isolated compile worker. It is the ONLY code that declares the
@@ -44,6 +48,7 @@ process.once('message', (message: unknown) => {
   }
   reply({ response: compileChain(envelope.request, observed) });
 });
+sayStarted();
 
 function observeSandbox(): UntrustedDefinitionSandboxAttestation | string {
   if (typeof process.send !== 'function') {

@@ -1,9 +1,15 @@
+import {
+  LayoutConditionSchema,
+  showWhenAnswers,
+  type LayoutShowWhen,
+} from '../../canonical-model/src/layout.js';
 import type { EditLocation, ReplayConflict } from './upgrade-diagnostics.js';
 import { randomUUID } from 'node:crypto';
 import {
   pageLayout,
   canonicalize,
   LayoutModeSchema,
+  SHOW_WHEN_KINDS,
   LayoutTextSchema,
   layoutDigest,
   defaultPartId,
@@ -85,6 +91,27 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     shown: z.boolean(),
     expected: expect,
   }),
+  // SCREENS-UPGRADE-1: a field that shows only while a condition holds;
+  // null: it always shows again. `on` and `values` are how it was first
+  // written: a saved change that holds them is still read.
+  z
+    .strictObject({
+      kind: z.literal('showWhen'),
+      schemaVersion: version,
+      id,
+      parent: id,
+      when: LayoutConditionSchema.nullable().optional(),
+      on: id.nullable().optional(),
+      values: z.array(z.string().min(1).max(512)).max(64).optional(),
+      expected: expect,
+    })
+    .refine(
+      (e) =>
+        e.when === undefined
+          ? e.on !== undefined && e.values !== undefined
+          : e.on === undefined && e.values === undefined,
+      'Say the condition once.',
+    ),
   // RECORD-PARTS-1: from here on this record page shows the parts its company
   // placed and no default; id and parent are the slot's.
   z.strictObject({
@@ -134,12 +161,72 @@ export interface LayoutTarget {
   label: string;
   predecessor: string | null;
   body: LayoutBody;
+  /** The fields of the form another one may wait on, with their answers. */
+  answers?: readonly LayoutAnswers[];
   /** RECORD-PARTS-1: what may stand on this page, for whoever authors it. */
   known?: KnownForPage;
   /** The fields are not the company's to arrange: only parts and their place. */
   closed?: true;
   /** The page has lists or actions, not fields alone. */
   composed?: boolean;
+}
+export interface LayoutAnswers {
+  readonly field: string;
+  readonly values: readonly {
+    readonly value: string;
+    readonly label: string;
+  }[];
+}
+type Named = { readonly text?: string } | string | undefined;
+const named = (value: Named) =>
+  typeof value === 'string' ? value : value?.text;
+function layoutAnswers(def: LayoutDefinition, body: LayoutBody) {
+  const fields = body.sections.flatMap((s) => s.fields);
+  if (body.mode === 'detail' || fields.some((f) => f.editorInput)) return [];
+  return fields
+    .filter((f) => SHOW_WHEN_KINDS.includes(f.bindingType))
+    .map((f): LayoutAnswers => {
+      const type = def.fields.find((field) => field.fieldId === f.id)
+        ?.fieldType as
+        | {
+            readonly options?: readonly {
+              readonly optionId: string;
+              readonly label?: Named;
+            }[];
+          }
+        | undefined;
+      return {
+        field: f.id,
+        values: type?.options
+          ? type.options.map((o) => ({
+              value: o.optionId,
+              label: named(o.label) ?? o.optionId,
+            }))
+          : [
+              { value: 'true', label: 'Yes' },
+              { value: 'false', label: 'No' },
+            ],
+      };
+    });
+}
+/** What an edit asks to wait for, as it is written; null: it always shows. */
+function waitRule(
+  e: Extract<LayoutIntent, { kind: 'showWhen' }>,
+): LayoutShowWhen | null {
+  if (e.when !== undefined) return e.when && { field: e.id, when: e.when };
+  return e.on ? { field: e.id, on: e.on, values: e.values ?? [] } : null;
+}
+/** A field that left the form takes with it what waited on it. */
+function dropMissingShowWhen(body: LayoutBody) {
+  const placed = new Set(
+    body.sections.flatMap((s) => s.fields.map((f) => f.id)),
+  );
+  const kept = body.showWhen?.filter(
+    (rule) =>
+      placed.has(rule.field) && placed.has(showWhenAnswers(rule)?.on ?? ''),
+  );
+  if (kept?.length) body.showWhen = kept;
+  else delete body.showWhen;
 }
 export interface KnownForPage {
   readonly sources: readonly {
@@ -170,11 +257,14 @@ export function currentLayout(
   const current = (surface.layouts as SurfaceLayout[] | undefined)?.find(
     (l) => l.body.mode === mode,
   );
+  const body = current?.body ?? page.body;
+  const answers = layoutAnswers(def, body);
   return {
     label: String(surface.label),
     predecessor: current?.revisionId ?? null,
-    body: current?.body ?? page.body,
+    body,
     ...(page.closed && { closed: true as const }),
+    ...(answers.length && { answers }),
   };
 }
 /** The document editor declares at least one header input. Ordinary forms bind their own fields. */
@@ -258,6 +348,7 @@ export function reseatAdoptedLayouts(
         else placeAfterBasePredecessor(body, section.fields, index);
       }
     }
+    dropMissingShowWhen(body);
     body.blocks = base.blocks;
     for (const block of base.blocks)
       if (!body.order.includes(block.id)) body.order.push(block.id);
@@ -326,6 +417,9 @@ function expectation(b: LayoutBody, e: LayoutIntent) {
     destination: dest === b.slotId ? b.order : source(b, dest),
     anchor: anchor ? source(b, anchor) : null,
     ...(e.kind === 'fillFromFile' && { shown: b.fillFromFile !== false }),
+    ...(e.kind === 'showWhen' && {
+      showWhen: b.showWhen?.find((rule) => rule.field === e.id) ?? null,
+    }),
     ...(e.kind === 'arrangeParts' && { arranged: b.parts !== undefined }),
   });
 }
@@ -362,6 +456,22 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
     return;
   }
   const at = locate(b, e.id);
+  if (e.kind === 'showWhen') {
+    if (!at || at.parent !== e.parent || !('binding' in at.item))
+      throw new Error('Choose a field of this form.');
+    const others = (b.showWhen ?? []).filter((rule) => rule.field !== e.id);
+    const rule = waitRule(e);
+    if (!rule && others.length === (b.showWhen?.length ?? 0))
+      throw new Error(`${at.item.label.text} always shows already.`);
+    if (rule && 'values' in rule && !rule.values.length)
+      throw new Error('Choose at least one answer.');
+    const next = [...others, ...(rule ? [rule] : [])].sort((x, y) =>
+      x.field.localeCompare(y.field, 'en'),
+    );
+    if (next.length) b.showWhen = next;
+    else delete b.showWhen;
+    return;
+  }
   if (e.kind === 'placePart' || e.kind === 'removePart') {
     const { parts } = b;
     if (!parts) throw new Error('No part of this page is arranged yet.');
@@ -695,11 +805,23 @@ export function applyLayoutRevision(
           contracts,
         );
         applyEdit(original, edit, false);
+        const waits = edit.kind === 'showWhen' ? waitRule(edit) : null;
+        const asked = waits && showWhenAnswers(waits);
+        if (asked && !conflict && !locate(body, asked.on)) {
+          replay.findings.push({
+            code: 'RETIRED_TARGET',
+            subject: asked.on,
+            expected: asked.values,
+            observed: null,
+            editIndex,
+          });
+          continue;
+        }
         if (blockedBy !== undefined || conflict) {
           if (blockedBy !== undefined)
             replay.blocked.push({ editIndex, blockedBy });
           else replay.findings.push({ ...conflict!, editIndex });
-          if (edit.kind !== 'rename')
+          if (edit.kind !== 'rename' && edit.kind !== 'showWhen')
             failed.set(edit.id, blockedBy ?? editIndex);
           continue;
         }
@@ -748,6 +870,18 @@ export function applyLayoutRevision(
     for (const [index, field] of section.fields.entries())
       if (setAside.has(field.id))
         placeAfterBasePredecessor(body, section.fields, index);
+  }
+  const answers = layoutAnswers(def, body);
+  for (const edit of patch.edits) {
+    const rule =
+      edit.kind === 'showWhen'
+        ? body.showWhen?.find((one) => one.field === edit.id)
+        : undefined;
+    const asked = rule && showWhenAnswers(rule);
+    if (!asked) continue;
+    const known = answers.find((one) => one.field === asked.on)?.values;
+    if (known && asked.values.some((v) => !known.some((k) => k.value === v)))
+      return 'Choose a listed answer of that field.';
   }
   const layout = {
     body,
@@ -969,6 +1103,8 @@ export function layoutCommand(
     member?: string | undefined;
     destination?: string | undefined;
     label?: string | undefined;
+    /** showWhen: the condition it waits for; null: it always shows. */
+    when?: Condition | null | undefined;
     part?: PartAsked | undefined;
   },
 ) {
@@ -1049,6 +1185,14 @@ export function layoutCommand(
       id: member,
       parent: at.parent,
       label: label(),
+    });
+  if (command.action === 'showWhen')
+    return draft({
+      kind: 'showWhen',
+      schemaVersion: 'v6',
+      id: member,
+      parent: at.parent,
+      when: command.when ?? null,
     });
   let destination = at.parent;
   let position: z.infer<typeof positionSchema>;

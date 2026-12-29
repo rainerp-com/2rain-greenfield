@@ -1112,6 +1112,7 @@ test('the Playwright producers run every browser spec in exactly one job and rep
     'order-entry',
     'planner-map',
     'dispatch-day',
+    'stage-total',
   ]) {
     assert.deepEqual(
       selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),

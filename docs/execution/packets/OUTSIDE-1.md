@@ -2,9 +2,9 @@
 
 Status: BUILT, slices 1 to 3 of 9 (light gates in lane; the full CI has not run on it)
 CI tier: pull request
-Branch `packet/OUTSIDE-1`, joined with main 9e079f1bca (batch 283); in no batch and no queue. Design: `docs/design-notes/OUTSIDE-1.md`.
-No migration, permission, grant, role, account, dependency or outside service. Surface reader 277 is provisional:
-main has up to 276 and open branches more, so it is renumbered at each join (it was 273).
+Branch `packet/OUTSIDE-1`, joined with main 002999c562 (batch 284, screens); in no batch and no queue. Design: `docs/design-notes/OUTSIDE-1.md`.
+No migration, permission, grant, role, account, dependency or outside service. Surface reader 300 is provisional:
+main has up to 283 and open branches up to 290. It stands in one place, `outside-view.ts`, for the last join to change.
 
 ## What a company gets
 - **Show outside** (`declareOutsideView`): on any record type, to everyone or to the customer it belongs to: which
@@ -52,12 +52,12 @@ Former costs, without it: carried on, buttons, fill, step, exchange, bill, mark-
 kept over a rollback, the preview's word, the refusal. Another customer: by a record's link, a line's, itself, none, several.
 
 ## Gates (laptop)
-- After the join with batch 283: typecheck in its two parts, eslint, prettier, `regen-shared --check`: clean. The whole
-  architecture suite, language coverage (needs 4 GB for Node), and 46 unit files of the joined code pass.
-- PostgreSQL after the join: `outside-preview` 30 (over HTTP), `outside-former-costs`, `paper-names` 18, `role-reads` 12,
-  `record-parts-rows` 4, `charge-so-far` 9. Only before it: `starting-values-withheld`, `paper-names-issued`,
-  `linked-paper-signed`, 1,834 pairs of blocks, Chromium.
-- **Not run:** the full CI, the pairs and Chromium after the join, the signed-in browser suite, the demo.
+- After the join with main 002999c562, passed: 30 unit files of the joined code (customer B, the first-call limit, reader
+  numbers, both outside files, the colour rule), the first half of the typecheck, `regen-shared --check`; the page measured
+  at 390 and 768 wide, no finding. After its colours became the shared ones only the colour rule and that measure ran.
+- **Still to run on this join:** the second half of the typecheck, eslint, prettier on all, the architecture suite,
+  language coverage (4 GB for Node), the full CI, and on PostgreSQL `outside-preview`, `outside-former-costs`, `role-reads`.
+- Only before it: `paper-names`, `record-parts-rows`, `charge-so-far`, 1,834 pairs of blocks, Chromium. Never: the demo.
 
 ## Review
 Each part was read once (revise) and fixed, but for design section 10 and the Limits. Former costs, other customers: unread.
@@ -65,8 +65,8 @@ Each part was read once (revise) and fixed, but for design section 10 and the Li
 ## Limits
 - **Offered, and guarded only by the sentence about amounts:** "Actual received unit cost" of receipt lines,
   "Unit cost" of bill lines; "Unit price" of a purchase line, which its form fills with the standard
-  cost (it is agreed with that supplier); a cost somebody typed or a company's own code wrote. One in a text or a
-  whole number is not named. Going live and rolling back do not ask about former costs, nor does the compiler: it sees
+  cost (it is agreed with that supplier); a cost somebody typed or a company's own code wrote (a calculation, a
+  rule, a workflow). One in a text or a whole number is not named. Going live and rolling back do not ask about former costs, nor does the compiler: it sees
   one design. The first walk after a start took 10 s for 300 made-up releases of 2 MB, 0.01 s after that.
 - "Held for record" and "Held for line" of a reservation are offered, though they hold record numbers. Totals added up
   when read are not, nor a type with two sets of stages. A linked field is one link away; an item held as a number has none.

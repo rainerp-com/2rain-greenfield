@@ -1,3 +1,4 @@
+import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
@@ -159,7 +160,11 @@ import {
   whenThenValidationDraft,
 } from './validation-draft.js';
 import { offeredFacts, WhenThen } from './when-then.js';
-import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
+import {
+  WorkflowDraftSchema,
+  workflowOffInput,
+  type WorkflowDraft,
+} from './workflow-draft.js';
 
 /**
  * AI drafting (CUSTOMIZE slice 4, plan §5.6's conversational channel): a
@@ -513,6 +518,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 ),
               ]
             : []),
+          '',
+        ]
+      : []),
+    // CODE-SCREEN-1: the program and what it draws, never a row or a picture.
+    ...(targets.drawings?.length
+      ? [
+          'Drawings of views (saveLogicBlock with draws), as they are now:',
+          ...targets.drawings.map((block) =>
+            JSON.stringify({ ...block, compiled: undefined, idle: undefined }),
+          ),
           '',
         ]
       : []),
@@ -995,6 +1010,30 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ),
         ]
       : []),
+    ...(targets.queryLists?.length
+      ? [
+          'Lists a query can read (saveLogicBlock with looksUp): the list, its record type, its fields (of; fills is the type of the input column) and links:',
+          ...targets.queryLists.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.querySources?.length
+      ? [
+          "Rows of the platform's own a query can read (from {kind: 'source', sourceId: source}; never narrowed by only):",
+          ...targets.querySources.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.programs?.length
+      ? [
+          'Calculations and queries of this company (saving the same logicBlockId again is the next version of one):',
+          ...targets.programs.map(({ logicBlockId, label, looksUp }) =>
+            JSON.stringify({
+              logicBlockId,
+              label,
+              is: looksUp ? 'query' : 'calculation',
+            }),
+          ),
+        ]
+      : []),
     ...(targets.ratePlanBindings
       ? [
           'Rate plan binding targets (bindRatePlan): unbound plan versions with their components, record types with their customer, currency, date-time, quantity, text fields and tracked roles, and invoice types with their posting roles:',
@@ -1200,7 +1239,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ...sourceReportLines(targets.sourceReports),
     ...(targets.presentation?.length
       ? [
-          'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
+          "Lists and record pages whose look can change (surface, values with type and options, columns or the page's own parts, current rules and drop-downs):",
           ...targets.presentation.map((t) =>
             JSON.stringify({
               surface: t.surfaceId,
@@ -1214,10 +1253,38 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   : {}),
               })),
               columns: t.columns.map((c) => c.fieldId),
+              ...(t.page
+                ? {
+                    page: {
+                      fields: t.page.fields,
+                      sections: t.page.sections,
+                      lineTables: t.page.tables.map((table) => ({
+                        id: table.id,
+                        label: table.label,
+                        columns: table.columns,
+                        values: (t.lines?.[table.id] ?? []).map((o) => ({
+                          fieldId: o.fieldId,
+                          label: o.label,
+                          type: o.type.kind,
+                          ...(o.options
+                            ? { options: o.options.map((x) => x.label) }
+                            : {}),
+                        })),
+                      })),
+                      buttons: t.page.buttons,
+                    },
+                  }
+                : {}),
               current: (t.current?.status === 'active'
-                ? t.current.toneRules
+                ? [...t.current.toneRules, ...(t.current.states ?? [])]
                 : []
               ).map((r) => r.reason.text),
+              ...(t.current?.status === 'active' && t.current.buttons
+                ? {
+                    currentButtons: t.current.buttons,
+                    currentMenus: t.current.menus ?? [],
+                  }
+                : {}),
             }),
           ),
         ]
@@ -1367,6 +1434,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(
+            (t.answers ?? []).map(
+              (one) =>
+                'answers of ' +
+                one.field +
+                ': ' +
+                one.values.map((v) => `${v.value} "${v.label}"`).join(', '),
+            ),
+            (t.body.showWhen ?? []).map((rule) => {
+              const asked = showWhenAnswers(rule);
+              return `${rule.field} shows only when ${asked?.on ?? 'another field'} is ${asked?.values.join(' or ') ?? 'answered'}`;
+            }),
+          )
           .concat(knownPartLines(t))
           .join('; '),
     ),
@@ -1574,6 +1654,12 @@ export function boundedDiagnostics(issues: readonly string[]): string[] {
   return shown;
 }
 
+/** CODE-FLOW-1: only where the company has one. */
+const workflowOffLine = (workflowIds: readonly string[] = []): string =>
+  workflowIds.length
+    ? `\nWorkflows there are today: ${workflowIds.join(', ')}. To take one off, send saveWorkflow with workflow {workflowId, takenOff:true} and neither body nor fixtures. To change one, save it again with its workflowId.`
+    : '';
+
 export function workflowPromptSection(
   sdk: string,
   rules: readonly string[] = [],
@@ -1584,7 +1670,7 @@ export function workflowPromptSection(
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
 ): string {
   return [
-    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
+    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
     ...workflowTriggerDrafterLines(
       recordTypes,
       transitions,
@@ -1594,7 +1680,9 @@ export function workflowPromptSection(
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
-    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for an external event, return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for something outside this application (a reply, a payment provider, a delivery company), return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'First ask whether a button, an action that also does other steps, a reminder rule, a list or a report does it: then answer with that and write no workflow.',
+    'A body itself only makes records (sdk.operation on a create). Every other act (a move, an edit, a bill, a posting, a record made by a button) it proposes: list the act in grants.proposes and call sdk.propose(act, input, says), which gives a ticket at once and goes on; a person who may do it reads the figures and says yes or no, each proposal by itself. A proposal is a prepared press and NOT an approval: "done" says the act was done, never that somebody agreed to what it rests on; when a person has to approve something, the approval belongs on the act itself. sdk.waitFor([...]) gives {branch, tickets}: the first ticket that is answered, else the first other branch that is met (milliseconds, a day of the company, or a record saved after a revision that was read before), and how every ticket it names stands. Wait for or withdraw every proposal before the body ends; an open one lapses with the run. Set grants.proposes (it may be empty) to use waitFor. In a fixture propose yields the number of its own place among the effects, counted from 0 (or the ticket of the same proposal that is still open), withdraw "withdrawn" or the answer that came first, and a ticket is {ticket, answer:"open"|"done"|"declined"|"withdrawn"|"lapsed", recordId}: recordId is the record of a done act and null otherwise.',
     sdk,
   ].join('\n');
 }
@@ -2154,6 +2242,10 @@ function draftContext(
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // CODE-READ-1: long, and only a query needs it.
+      ...(selected.has('saveLogicBlock')
+        ? {}
+        : { queryLists: [], querySources: [], programs: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
         : targets.lists.filter(isMade).map(({ surfaceId, label, columns }) => ({
@@ -2257,7 +2349,7 @@ async function draftWithKinds<T>(
                   (targets.workflowRecordTypeIds ?? []).includes(entityId),
               ),
           ),
-        )}`
+        )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {
     targetsAfter: options.definition
@@ -3695,6 +3787,18 @@ function readToolInput(
         'workflow',
         'No callable workflow targets are available.',
       );
+    const off = workflowOffInput(input);
+    if (off) {
+      const { workflowId } = off.workflow;
+      return targets.workflowIds?.includes(workflowId)
+        ? { status: 'parsed', patch: off }
+        : {
+            status: 'invalid',
+            issues: [
+              `workflow.workflowId: there is no workflow ${workflowId}; use a listed one.`,
+            ],
+          };
+    }
     const parsed = WorkflowDraftSchema.safeParse(input);
     return parsed.success
       ? { status: 'workflowDraft', draft: parsed.data }

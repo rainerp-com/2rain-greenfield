@@ -95,9 +95,11 @@ stored. Every release that was live is walked in the order it went live (`former
 prices): what held a cost goes along, and each release adds what it makes of that. Such a field is not offered, and
 a change that shows it is refused with what put the cost there. A view that stands already is named in its form and
 in the preview. The compiler cannot refuse it: it sees one design, and an upgrade or a replay must compile as before.
-**No list of copies is ever complete**: a company's own code writes costs, somebody types them. So the approver
-and the form name every amount that goes out, by the type of the field (money, a number with decimals, a value
-worked out of such), and ask to check that none is a cost.
+**No list of copies is ever complete**: somebody types a cost, or a company's own code writes it: a calculation or
+rule beside a form, a workflow that makes a record or proposes a change. The design says what such code reads and
+may do, never which value goes where; its queries and drawings only show. So the approver and the form name every
+amount that goes out, by the type of the field (money, a number with decimals, a value worked out of such), and ask
+to check that none is a cost.
 A picture is offered only from a files field that keeps **one** file: files have no order a person gave them,
 so out of several the site could show a photo of damage that nobody chose. More pictures are more fields.
 

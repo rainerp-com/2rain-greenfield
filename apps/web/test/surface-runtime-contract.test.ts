@@ -3011,7 +3011,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // HELD-SESSION-2 adds the wait for another change that was ended.
   // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
   // rows nothing gives any more.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 75);
+  // CODE-FLOW-1 took the five of the Approvals page with that page.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -3140,7 +3141,6 @@ test('every registered code has a raise site outside the catalog', () => {
     'surface-composition.ts',
     'surface-launcher.ts',
     'surface-runtime.ts',
-    'workflow-approvals.ts',
   ].map((name) =>
     stripComments(readFileSync(`${webRoot}/src/${name}`, 'utf8')),
   );
