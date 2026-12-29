@@ -17,11 +17,20 @@ import type {
   StepSentence,
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
+import { ANSWER } from '../../../packages/canonical-model/src/button-link.js';
+import {
+  askError,
+  askField,
+  askFields,
+  askHint,
+  fromLinkMark,
+  fromLinkSaid,
+  type AskWidth,
+} from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
-const ANSWER = 'ask:';
 const SEARCH = 'find:';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
@@ -144,9 +153,43 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
   }
 }
 
-function control(ask: StepAskShown, search: string, called = ''): string {
+/** How wide an answer is: by the kind of ask and how much it may hold. */
+const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
+  switch (type) {
+    case 'quantity':
+    case 'amount':
+    case 'day':
+    case 'yesNo':
+      return 'short';
+    case 'minute':
+      return 'middle';
+    case 'text':
+      return (maximumLength ?? 0) > ONE_LINE
+        ? 'wide'
+        : maximumLength && maximumLength <= 20
+          ? 'short'
+          : 'middle';
+    case 'choice':
+    case 'company':
+    case 'record':
+      return 'middle';
+  }
+};
+/** A longer text is written on several lines. */
+const ONE_LINE = 240;
+const domId = (askId: string) => `step-ask-${askId}`;
+function control(
+  ask: StepAskShown,
+  search: string,
+  called = '',
+  /** What stands under it: its explanation, and what is wrong with it. */
+  under: { readonly describedBy: string; readonly wrong: boolean } = {
+    describedBy: '',
+    wrong: false,
+  },
+): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
-  const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
+  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
   const options = (
     choices: readonly { id: string; label: string; detail?: string }[],
   ) =>
@@ -160,7 +203,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
@@ -177,8 +220,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'amount':
       return plain('', 'inputmode="decimal" ');
     case 'text': {
-      // A longer text is written on several lines.
-      if ((ask.maximumLength ?? 0) > 240)
+      if ((ask.maximumLength ?? 0) > ONE_LINE)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
       return plain(
         '',
@@ -290,20 +332,88 @@ export function stepPage(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
       );
     case 'ask': {
-      const field = (ask: StepAskShown, called?: string) =>
-        control(ask, from.search[ask.id] ?? '', called);
+      const { problem, problemAt, link } = answer;
+      const shownIds = new Set(
+        answer.asks.flatMap((one) =>
+          one.type === 'lines'
+            ? [one.id, ...one.lines.flat().map(({ id }) => id)]
+            : [one.id],
+        ),
+      );
+      const hintsAt = (id: string) =>
+        answer.hints.flatMap((one) =>
+          typeof one !== 'string' && one.ask === id ? [one.says] : [],
+        );
+      const beside = problem && problemAt && shownIds.has(problemAt);
+      /** One ask: its box, and under it what explains it, what is wrong with
+       * it, and that a link filled it in. */
+      const field = (ask: StepAskShown, called?: string) => {
+        const id = domId(ask.id);
+        const says = hintsAt(ask.id);
+        const wrong = beside === true && problemAt === ask.id;
+        const filled = link?.filled.includes(ask.id) === true;
+        return {
+          box: control(ask, from.search[ask.id] ?? '', called, {
+            describedBy: [
+              ...(says.length ? [`${id}-hint`] : []),
+              ...(wrong ? [`${id}-error`] : []),
+              ...(filled ? [`${id}-link`] : []),
+            ].join(' '),
+            wrong,
+          }),
+          under: `${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+        };
+      };
+      const drawnAsk = (ask: StepAskShown) =>
+        askField({
+          id: domId(ask.id),
+          label: ask.label,
+          required: ask.required,
+          width: widthOf(ask),
+          // A record has a search of its own beside its box.
+          wraps: ask.type !== 'record',
+          ...field(ask),
+        });
+      const drawnLines = (
+        ask: Extract<(typeof answer.asks)[number], { type: 'lines' }>,
+      ) =>
+        `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines
+          .map(
+            (line, at) =>
+              `<tr>${line
+                .map((one) => {
+                  const { box, under } = field(
+                    one,
+                    `${one.label}, line ${String(at + 1)}`,
+                  );
+                  return `<td data-column-label="${h(one.label)}" data-ask-width="${widthOf(one)}">${box}${under}</td>`;
+                })
+                .join('')}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody></table>${beside && problemAt === ask.id ? askError(problem, `${domId(ask.id)}-error`) : ''}<button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button>${askHint([`${String(ask.most)} lines at most.`, ...hintsAt(ask.id)].join(' '))}</fieldset>`;
       return whole(
-        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
+        `${problem ? `<div class="error-summary" role="alert" data-step-problem><p>${beside ? `<a href="#${h(encodeURIComponent(domId(problemAt)))}">${h(problem)}</a>` : h(problem)}</p></div>` : ''}${link ? fromLinkSaid(link) : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',
-          `${answer.asks
-            .map((ask) =>
-              ask.type === 'lines'
-                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
-                : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+          `${askFields(
+            answer.asks
+              .map((ask) =>
+                ask.type === 'lines' ? drawnLines(ask) : drawnAsk(ask),
+              )
+              .join(''),
+            answer.asks.some((ask) => ask.type !== 'lines' && ask.required),
+          )}${answer.hints
+            .flatMap((hint) =>
+              typeof hint === 'string'
+                ? [askHint(hint)]
+                : shownIds.has(hint.ask)
+                  ? []
+                  : [askHint(hint.says)],
             )
             .join(
               '',
-            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
+            )}${key}<p class="ask-actions"><button class="primary-action" name="stepStage" value="review">Review</button></p>`,
           ' data-step-ask',
         )}${
           answer.instead
