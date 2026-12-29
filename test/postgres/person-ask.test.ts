@@ -60,6 +60,7 @@ import { visibleText } from '../helpers/visible-text.js';
 type Actor = 'buyer' | 'manager';
 const ANA = 'Ana Birch';
 const BEN = 'Ben Cole';
+const CARL = 'Carl Duff';
 const cookie = (actor: Actor) => `northstar-demo-actor=${actor}`;
 /** A worker that died long enough ago to be replaced. */
 const LONG_AGO: RunClock = (database) =>
@@ -110,9 +111,15 @@ const PRICED = [
   'We pay 41,75 for it. Fine?',
   'We pay 42 CAD for it. Fine?',
 ];
+/** It stands nowhere: worked out from what was read. */
+const NOWHERE = 'That is 307 CAD a day. Fine?';
 function think(conversation: readonly ConversationEntry[]): Asked[] | string {
   const at = conversation.findLastIndex(({ role }) => role === 'user');
-  const { text } = conversation[at] as { text: string };
+  const { text: given } = conversation[at] as { text: string };
+  // What another chat asks of this one stands in words of the host.
+  const [, asked] =
+    /^Another chat[^\n]*\n<tool-data>(.*)<\/tool-data>$/mu.exec(given) ?? [];
+  const text = asked ? (JSON.parse(asked) as { text: string }).text : given;
   const results = conversation
     .slice(at)
     .flatMap((entry) =>
@@ -125,17 +132,34 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
   if (came.length > 0)
     return `came: ${came.map(([, one]) => /"answer":(\{.*?\})/u.exec(one!)?.[1] ?? one).join(' ')}`;
   // Words of its own, which nobody typed.
-  const own = /^priced (\d)$/mu.exec(text);
+  const own = /^priced (\d|nowhere)( carl)?$/mu.exec(text);
   const [, look, asks] = own
     ? [
         '',
         undefined,
         JSON.stringify([
-          { who: ANA, question: PRICED[Number(own[1])], answer: 'text' },
+          {
+            who: own[2] ? CARL : ANA,
+            question: PRICED[Number(own[1])] ?? NOWHERE,
+            answer: 'text',
+          },
         ]),
       ]
     : (/^(look, |orders, )?ask (\[.*\])$/mu.exec(text) ?? []);
   if (/^rename a partner$/mu.test(text)) return renames(results);
+  // Another chat asks, and this one waits for it.
+  const opens = /^open, (ask \[.*\])$/mu.exec(text);
+  if (opens) {
+    const opened = /"chat":"([^"]+)"/u.exec(results[0] ?? '');
+    return opened
+      ? [{ name: 'chat_wait', input: { chat: opened[1] } }]
+      : [
+          {
+            name: 'chat_open',
+            input: { name: 'Counting', request: opens[1] },
+          },
+        ];
+  }
   if (!asks) return 'heard';
   const calls: Asked[] = [
     ...(look
@@ -805,6 +829,43 @@ test(
                 );
                 assert.equal(await answer('manager', ask!), 'lapsed');
               }
+              // Asked by a chat that this one opened: Stop here reaches it.
+              const lead = await begin(
+                'buyer',
+                `open, ask ${JSON.stringify([COUNT])}`,
+              );
+              const helper = async () =>
+                (
+                  await w.pool.query<{ id: string }>(
+                    'SELECT run_id AS id FROM platform.agent_runs WHERE lead_run_id=$1',
+                    [lead],
+                  )
+                ).rows[0]?.id;
+              await until('buyer', lead, async (run) => {
+                const opened = await helper();
+                return (
+                  now(run) === 'waitsForHelpers' &&
+                  opened !== undefined &&
+                  (await rows(opened)).length > 0
+                );
+              });
+              const opened = (await helper())!;
+              const [asked] = await rows(opened);
+              assert.equal(asked!.status, 'open');
+              const pressed = await post('stop', { conversation: lead });
+              assert.equal(pressed.status, 204, pressed.text);
+              for (const id of [lead, opened])
+                await until('buyer', id, ({ status }) =>
+                  ['stopped', 'done'].includes(status),
+                );
+              assert.deepEqual(
+                (await rows(opened)).map(({ status, reason }) => [
+                  status,
+                  reason,
+                ]),
+                [['lapsed', 'run-stopped']],
+              );
+              assert.equal(await answer('manager', asked!), 'lapsed');
               // Erased with the chat, for both.
               await runsOf('buyer', (runs) => runs.erase(runId));
               const { rows: kept } = await w.pool.query<{ all: string }>(
@@ -1608,6 +1669,31 @@ test(
                 );
                 assert.equal((await rows(looked)).length, 3);
 
+                // Another person of the same role: all of it is said anew of
+                // them. Carl cannot sign in here, so nothing is known to be
+                // theirs to see.
+                await w.pool.query(
+                  `WITH carl AS (INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+                     VALUES ($1,$2,$3,sha256('carl'),$4,'none','active'))
+                   INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+                   SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id,legal_entity_id FROM platform.current_policy_memberships
+                    WHERE principal_id=$5 AND revoked_at IS NULL`,
+                  [
+                    scope.tenant_id,
+                    scope.environment_id,
+                    randomUUID(),
+                    CARL,
+                    ana,
+                  ],
+                );
+                assert.match(
+                  await asksAgain(
+                    `ask ${JSON.stringify([{ ...COUNT, who: CARL }])}`,
+                  ),
+                  /not asked yet\. Carl Duff may not see these things, which you have looked at: everything\./u,
+                );
+                assert.equal((await rows(looked)).length, 4);
+
                 // A price was read, the talk was summed up, and another worker
                 // goes on: the price is found all the same.
                 const summed = async (runId: string) => {
@@ -1706,6 +1792,37 @@ test(
                       );
                     }
                     assert.deepEqual(await rows(runId), []);
+                  }
+                  // An amount that stands nowhere is asked about once of each.
+                  for (const [who, doubted, asked] of [
+                    ['', true, 1],
+                    ['', false, 2],
+                    [' carl', true, 3],
+                  ] as const) {
+                    const before = (await answersOf('manager', read)).length;
+                    await runsOf('manager', (runs) =>
+                      runs.add(read, [
+                        {
+                          event: { kind: 'said' },
+                          words: say(`priced nowhere${who}`),
+                        },
+                      ]),
+                    );
+                    await until(
+                      'manager',
+                      read,
+                      async (run) =>
+                        waits(run) &&
+                        (await answersOf('manager', read)).length > before,
+                    );
+                    assert.equal(
+                      (await answersOf('manager', read))
+                        .at(-1)!
+                        .includes('not asked yet: “307 CAD” stands nowhere'),
+                      doubted,
+                      who,
+                    );
+                    assert.equal((await rows(read)).length, asked);
                   }
                 } finally {
                   await again.close();

@@ -13,7 +13,11 @@ import {
   type TalkWord,
   type TalkWordOf,
 } from '../../packages/operations-agent/src/run-talk.js';
-import type { KeptPlan } from '../../packages/operations-agent/src/session.js';
+import {
+  OperationsAgentSession,
+  type KeptPlan,
+  type OperationsAgentSessionOptions,
+} from '../../packages/operations-agent/src/session.js';
 
 const talkOf = (...events: readonly (readonly TalkWordOf[])[]) => {
   const talk = new RunTalk();
@@ -418,21 +422,34 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     assert.ok(!one.askDoubts.has(doubtOf('q', '31 %')));
   }
   // Saved before anybody could be asked: it is taken up all the same.
-  const { asks, askTold, askDoubts, ...before } = JSON.parse(
+  const { asks, askTold, askDoubts, news, ...before } = JSON.parse(
     talk
       .saved()
       .map(({ text }) => text)
       .join(''),
   ) as Record<string, unknown>;
   assert.ok(asks && askTold && askDoubts);
+  const { used, ...learned } = news as { readonly used: unknown };
+  assert.ok(used);
   const old = RunTalk.of([
     {
       seq: 6,
       what: 'talk',
-      body: { no: 0, of: 1, text: JSON.stringify(before) },
+      body: {
+        no: 0,
+        of: 1,
+        text: JSON.stringify({ ...before, news: learned }),
+      },
     },
   ])!;
   assert.deepEqual([old.asks.size, old.askTold.size], [0, 0]);
+  // Nor what had been read: a session learns the rest, and it is saved again.
+  const session = new OperationsAgentSession({
+    runtime: {},
+  } as OperationsAgentSessionOptions);
+  old.restore(session, { waits: [], steps: [] } as never);
+  assert.deepEqual(session.used(), []);
+  assert.ok(old.saved().length > 0);
 
   // Its person erases the chat: of whom was asked what, nothing is left, also
   // where the talk is still in memory. What is kept from whom is told anew.

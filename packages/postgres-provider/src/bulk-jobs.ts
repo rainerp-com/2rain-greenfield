@@ -73,9 +73,9 @@ import {
 import {
   deedAmount,
   deedMay,
-  type AiDeed,
   type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
+import type { ConfirmationClass } from '../../operations-agent/src/risk.js';
 import { hasLines, holdItsLines, linesSeen, momentsOf } from './lines-seen.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
@@ -131,7 +131,7 @@ export interface BulkJob {
 /** What the AI does with a job, in the words its limits are asked in. All
  * records together count as one amount: never less than the largest of them. */
 export interface BulkDeed {
-  readonly kinds: AiDeed['kinds'];
+  readonly kinds: readonly ConfirmationClass[];
   readonly recordTypeIds: readonly string[];
   /** Its operation, and of which type it is: a limit may name steps. */
   readonly steps?: readonly string[];

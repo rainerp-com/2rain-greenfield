@@ -61,7 +61,7 @@ const TALK = (
   const { box, takes } = form;
   const label = box?.label ?? 'Write a message';
   const named = many
-    ? `<div class="live-named" data-live-named><h3 data-live-name>New ${h(one)}</h3>${takes.includes('name') ? '<button type="button" data-live-rename hidden>Rename</button>' : ''}${heading ? '' : `<button type="button" data-live-new>New ${h(one)}</button>`}</div><form class="live-naming" data-live-name-form hidden><label class="visually-hidden" for="${id}-name">Name of this ${h(one)}</label><input id="${id}-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-live-name-cancel>Cancel</button></form><p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
+    ? `<div class="live-named" data-live-named><h3 data-live-name>New ${h(one)}</h3>${takes.includes('name') ? '<button type="button" data-live-rename hidden>Rename</button>' : ''}${heading ? '' : `<button type="button" data-live-new>New ${h(one)}</button>`}</div><form class="live-naming" data-live-name-form hidden><label class="visually-hidden" for="${id}-name">What this ${h(one)} is called</label><input id="${id}-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-live-name-cancel>Cancel</button></form><p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
     : fixed
       ? `<p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
       : '';

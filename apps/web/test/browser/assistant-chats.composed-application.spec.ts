@@ -308,7 +308,9 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
 
     // A name of one's own.
     await at.panel.getByRole('button', { name: 'Rename' }).click();
-    const name = at.panel.getByRole('textbox', { name: 'Name of this chat' });
+    const name = at.panel.getByRole('textbox', {
+      name: 'What this chat is called',
+    });
     await expect(name).toHaveValue('Never ending job');
     await name.fill('Yard work');
     await name.press('Enter');

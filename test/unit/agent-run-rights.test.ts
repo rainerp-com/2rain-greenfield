@@ -21,6 +21,7 @@ import {
   deedAmount,
   deedMay,
   doneIn,
+  kindsOf,
   NO_LIMITS,
   planMay,
   type AiDeed,
@@ -33,6 +34,7 @@ import {
   type RunMoves,
 } from '../../packages/operations-agent/src/run-state.js';
 
+const STEP = 'made.up:operation.wobble_place';
 const deed = (over: Partial<AiDeed> = {}): AiDeed => ({
   kinds: ['moneyMoving'],
   recordTypeIds: ['x:thing'],
@@ -216,6 +218,54 @@ test('ASK-PERSON-1: a question moves no amount: a limit above one is not about i
   assert.equal(may([limit({ kinds: 'all' })], ask), 'ask');
   assert.equal(may([limit({ kinds: ['askPerson'] })], ask), 'ask');
   assert.equal(may([limit({ kinds: ['moneyMoving'] })], ask), 'do');
+  // Nor is it a step: “asks first before Place order” is not about it.
+  for (const then of [{ stepsThen: [STEP] }, {}])
+    assert.equal(
+      may([limit({ kinds: 'all', steps: [STEP], ...then })], ask),
+      'do',
+    );
+});
+
+test('BULK-1: a job is “many at once” besides all it is, for a limit on steps too', () => {
+  const job = {
+    kind: 'createUpdate',
+    also: ['moneyMoving'],
+    bulk: true,
+    recordTypeIds: ['made.up:entity.wobble'],
+    steps: [STEP],
+    stepTypes: ['made.up:entity.wobble'],
+    recordId: null,
+    amount: null,
+  } as const;
+  assert.deepEqual(kindsOf(job, 1), ['createUpdate', 'moneyMoving', 'bulk']);
+  // Counted once, also among many steps.
+  assert.deepEqual(kindsOf(job, 30), ['createUpdate', 'moneyMoving', 'bulk']);
+  const says = (one: Partial<AiLimit>) =>
+    planMay([limit(one)], true, [job]).may;
+  for (const kinds of [['bulk'], ['moneyMoving'], ['createUpdate']] as const)
+    assert.equal(says({ kinds }), 'ask', kinds[0]);
+  assert.equal(says({ kinds: ['outwardSend'] }), 'do');
+  const other = 'made.up:operation.wobble_other';
+  const named = { kinds: 'all', stepsThen: [STEP, other] } as const;
+  assert.equal(says({ ...named, steps: [STEP] }), 'ask');
+  assert.equal(says({ ...named, steps: [other] }), 'do');
+  // A sum that has a job in it says that it was begun, not done.
+  const above = { currency: 'CAD', amount: 100n };
+  const done = {
+    ...job,
+    kinds: kindsOf(job, 1),
+    amount: above,
+    cleared: () => false,
+  };
+  const { bulk: _bulk, ...one } = job;
+  void _bulk;
+  const sum = planMay(
+    [limit({ kinds: 'all', above })],
+    true,
+    [{ ...one, ...money(1n) }],
+    [done],
+  );
+  assert.ok(sum.may === 'ask' && sum.sums?.[0]?.begun);
 });
 
 test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a person', () => {

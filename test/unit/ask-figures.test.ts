@@ -22,6 +22,7 @@ const COUNT = `${F}wobble_count`;
 const SECRET = `${F}wobble_grade`;
 const PRICE = `${F}wobble_list_price`;
 const STOCK = `${F}wobble_on_hand`;
+const HOURLY = `${F}custom_taux`;
 const seen: Record<string, SeenField> = {
   [RATE]: { see: 'closed', label: 'Pay rate' },
   [COST]: { see: 'closed', label: 'Unit cost' },
@@ -29,6 +30,8 @@ const seen: Record<string, SeenField> = {
   [SECRET]: { see: 'hidden', label: 'Grade' },
   [PRICE]: { see: 'yes', label: 'List price' },
   [STOCK]: { see: 'yes', label: 'On hand' },
+  // A wage, as a company that works in French calls it.
+  [HOURLY]: { see: 'closed', label: 'Taux horaire' },
 };
 const read = {
   callId: 'c',
@@ -120,6 +123,50 @@ test('a number of another kind does not excuse it; the same price does', async (
       beside({ [STOCK]: '1250', [COST]: '1250.00' }),
     ),
     'goes',
+  );
+});
+
+test('money in a list that they cannot open is kept, whatever its field is called', async () => {
+  assert.ok(!isMoneyField(HOURLY, seen[HOURLY]!.label));
+  const wages = (more: Readonly<Record<string, string>> = {}) => ({
+    given: [
+      { content: JSON.stringify({ values: { [HOURLY]: '38.40', ...more } }) },
+    ] as unknown[],
+  });
+  for (const question of [
+    'Bob gets 38.40 CAD. Can he take the night shift?',
+    'Bob is at 38.40 an hour, can he?',
+    'Bob gets $38. Is that right?',
+  ])
+    assert.equal(
+      await judge(question, wages()),
+      'refused: Taux horaire',
+      question,
+    );
+  // Neither do 38 pieces excuse it, nor is a worked-out one told unasked.
+  assert.equal(
+    await judge('Bob gets $38. Is that right?', wages({ [STOCK]: '38' })),
+    'refused: Taux horaire',
+  );
+  assert.equal(await judge('That is 307 CAD a day.', wages()), 'doubted');
+  // Without a money sign its name is all there is to go by.
+  assert.equal(await judge('Is it 38.40?', wages()), 'goes');
+});
+
+test('without a money sign a figure is excused by exactly its own value', async () => {
+  const beside = (count: string) => ({
+    given: [
+      read,
+      { content: JSON.stringify({ values: { [STOCK]: count } }) },
+    ] as unknown[],
+  });
+  const about = 'It is at about 1,200. Can you check?';
+  // The cost is 1187.50. That 1,196 pieces are about 1,200 too says nothing.
+  assert.equal(await judge(about, beside('1196')), 'refused: Unit cost');
+  assert.equal(await judge(about, beside('1200')), 'goes');
+  assert.equal(
+    await judge('Bob is at 41.8, can he?', beside('41.83')),
+    'refused: Pay rate',
   );
 });
 

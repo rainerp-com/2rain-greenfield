@@ -145,7 +145,9 @@ const MONEY = new Set(
     ' ',
   ),
 );
-/** By its type nobody can tell a price from a count, so its name says it. */
+/** By its type nobody can tell a price from a count, so its name says it. A
+ * company names its fields in its own words and language: that no word is found
+ * here never lets an amount through that is written as money. */
 export const isMoneyField = (fieldId: string, label: string): boolean =>
   `${fieldId.split(':field.')[1] ?? ''} ${label}`
     .toLocaleLowerCase('en')
@@ -189,30 +191,32 @@ export async function judgeFigures(
   const seen = await sees([...fields]);
   const of = (fieldId: string) =>
     seen.get(fieldId) ?? ({ see: 'closed', label: '' } as const);
-  const kept = (fieldId: string) => {
+  const kept = (fieldId: string, priced: boolean) => {
     const { see, label } = of(fieldId);
     return (
-      see === 'hidden' || (see === 'closed' && isMoneyField(fieldId, label))
+      see === 'hidden' ||
+      (see === 'closed' && (priced || isMoneyField(fieldId, label)))
     );
   };
-  const something = [...fields].some(kept);
+  const something = [...fields].some((fieldId) => kept(fieldId, true));
   const refused: { shown: string; label: string }[] = [];
   const doubted: string[] = [];
   for (const figure of open) {
     const at = given.filter(({ value }) => isValue(figure, value));
-    const from = at.find(({ fieldId }) => fieldId !== null && kept(fieldId));
-    // What they may see in any place, they may be told. A count is no reason to
-    // tell a wage: what is written as money and stands in a field kept from
-    // them has to be, exactly, money that they may see.
+    const from = at.find(
+      ({ fieldId }) => fieldId !== null && kept(fieldId, figure.priced),
+    );
+    // What they may see in any place, they may be told. What also stands in a
+    // field kept from them has to be exactly that value, not one near it; and a
+    // count is no reason to tell a wage: written as money, it has to be money.
     if (
       at.some(
         ({ fieldId, value }) =>
           fieldId !== null &&
           of(fieldId).see === 'yes' &&
           (!from ||
-            !figure.priced ||
-            (isMoneyField(fieldId, of(fieldId).label) &&
-              isValue({ ...figure, round: false }, value))),
+            (isValue({ ...figure, round: false }, value) &&
+              (!figure.priced || isMoneyField(fieldId, of(fieldId).label)))),
       )
     )
       continue;

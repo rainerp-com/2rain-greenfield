@@ -380,8 +380,9 @@ export interface SessionNews {
   readonly identities: readonly (readonly [string, 'candidate' | 'exact'])[];
   readonly currencies: readonly string[];
   readonly touched: readonly TouchedRecord[];
-  /** ASK-PERSON-1: the reads and acts of which something was shown to the AI. */
-  readonly used: readonly string[];
+  /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
+   * What was saved before that has none. */
+  readonly used?: readonly string[];
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -1417,7 +1418,7 @@ export class OperationsAgentSession {
 
   /** What was learned since it was last asked; `null` when nothing was. */
   takeNews(): SessionNews | null {
-    const news: SessionNews = {
+    const news = {
       identities: [...this.#newIdentities].map(
         (key) => [key, this.#identities.get(key)!] as const,
       ),
@@ -1427,7 +1428,7 @@ export class OperationsAgentSession {
         return record ? [record] : [];
       }),
       used: [...this.#newUsed],
-    };
+    } satisfies SessionNews;
     this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
@@ -1445,7 +1446,8 @@ export class OperationsAgentSession {
     for (const [key, evidence] of news.identities)
       this.#identities.set(key, evidence);
     for (const code of news.currencies) this.#recordCurrencies.add(code);
-    for (const id of news.used) this.#used.add(id);
+    // A talk that was saved before there were questions has none.
+    for (const id of news.used ?? []) this.#used.add(id);
     for (const record of news.touched) {
       this.#touched.delete(record.recordId);
       this.#touched.set(record.recordId, record);

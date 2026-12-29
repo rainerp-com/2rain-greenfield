@@ -319,7 +319,7 @@ function newest(all: readonly SessionNews[]): SessionNews {
     currencies: [...new Set(all.flatMap(({ currencies }) => currencies))],
     touched: [...touched.values()].slice(-LAST_RECORDS),
     // All of them: what is forgotten here would count as never seen.
-    used: [...new Set(all.flatMap(({ used }) => used))],
+    used: [...new Set(all.flatMap(({ used = [] }) => used))],
   };
 }
 
