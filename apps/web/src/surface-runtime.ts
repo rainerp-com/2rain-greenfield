@@ -2418,16 +2418,16 @@ function answerStart(
       (scan.on === 'page' &&
         answers.length === 1 &&
         scan.fills === stepAskId(button.surface, answers[0]![0])));
-  // A Task keeps its own state from the moment it opens; all else is one turn,
-  // so that the browser's Back key after the yes finds it done.
-  const turns = target.kind === 'engineAction' || target.kind === 'tickedRows';
-  if (!byScan && !turns)
-    return Promise.resolve({ html: '', statusCode: 303, location: start.page });
-  const opened = turnedLink(start.address, start.turn ?? randomUUID());
-  if (turns && !start.turn)
-    return Promise.resolve({ html: '', statusCode: 303, location: opened });
-  const stepKey = linkTurn(view, opened)?.key ?? '';
-  if (!byScan)
+  if (!byScan) {
+    if (target.kind !== 'engineAction' && target.kind !== 'tickedRows')
+      return Promise.resolve({
+        html: '',
+        statusCode: 303,
+        location: start.page,
+      });
+    const opened = turnedLink(start.address, start.turn ?? randomUUID());
+    if (!start.turn)
+      return Promise.resolve({ html: '', statusCode: 303, location: opened });
     return submitSurfaceRuntimeIntent(
       view,
       start.page,
@@ -2435,7 +2435,7 @@ function answerStart(
         ? {
             stepButton: start.actionId,
             stepStage: 'edit',
-            stepKey,
+            stepKey: linkTurn(view, opened)?.key ?? '',
             [OPENED_BY]: opened,
             ...(start.row !== null && { stepRow: start.row }),
           }
@@ -2451,6 +2451,7 @@ function answerStart(
       true,
       { ...start, mark: FILL },
     );
+  }
   return submitSurfaceRuntimeIntent(
     view,
     start.page,
@@ -2458,8 +2459,6 @@ function answerStart(
       ? {
           stepButton: start.actionId,
           stepStage: answers.length ? 'review' : 'open',
-          stepKey,
-          [OPENED_BY]: opened,
           ...Object.fromEntries(
             answers.map(([id, value]) => [`${ANSWER}${id}`, value]),
           ),
