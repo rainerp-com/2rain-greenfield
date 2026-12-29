@@ -1,0 +1,208 @@
+/**
+ * OUTSIDE-1, the pictures: the made-up shop of the visitor with files fields
+ * for one picture on machines (by a yes), jobs (by a stage) and places that all
+ * companies share, and the worker's own login that makes the small copies. A
+ * file is put in as an upload that passed its checks leaves it.
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+
+import pg from 'pg';
+
+import { DOCUMENT_PERMISSIONS } from '../../packages/canonical-model/src/documents.js';
+import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
+import { makeOutsidePicture } from '../../packages/postgres-provider/src/outside-pictures.js';
+import type { Json } from './outside-door-world.js';
+import { jobStage, SITE, viewIdOf } from './outside-fixture.js';
+import {
+  ALL,
+  JOB,
+  MACHINE,
+  NAME,
+  PLACE,
+  shopWith,
+  visitorWorld,
+  type SeenRecord,
+} from './outside-visitor-world.js';
+import { entity, field } from './role-reads-fixture.js';
+
+const files = (local: string, label: string) => {
+  const members = documentFieldMembers(entity(local), label, {
+    maxCount: 1,
+    accepted: 'images',
+  }) as unknown as readonly { fieldId: string; categoryId?: string }[];
+  return {
+    members,
+    local,
+    fieldId: members[0]!.fieldId,
+    categoryId: members[1]!.categoryId!,
+  };
+};
+/** `inside`: of a machine too, and no view shows it. */
+export const PICTURES = {
+  machine: files(MACHINE, 'Site picture'),
+  inside: files(MACHINE, 'Inside'),
+  job: files(JOB, 'Result'),
+  place: files(PLACE, 'Gate'),
+} as const;
+export type PictureField = keyof typeof PICTURES;
+
+const kept = Object.values(PICTURES).flatMap(({ members }) => members);
+const views = [
+  {
+    kind: 'declareOutsideView',
+    entity: entity(MACHINE),
+    audience: 'everyone',
+    title: 'With pictures',
+    onlyWhen: SITE,
+    fields: [PICTURES.machine.fieldId, NAME],
+  },
+  (now: Json) => ({
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'everyone',
+    title: 'Pictures of our work',
+    fields: [field(`${JOB}_name`), PICTURES.job.fieldId],
+    stages: [jobStage(now, 'Done')],
+  }),
+  {
+    kind: 'declareOutsideView',
+    entity: entity(PLACE),
+    audience: 'everyone',
+    title: 'Pictures of our places',
+    onlyWhen: field(`${PLACE}_open_to_visitors`),
+    fields: [field(`${PLACE}_name`), PICTURES.place.fieldId],
+  },
+] as const;
+export const pictureShop = shopWith(
+  ...ALL,
+  { kind: 'changeSet', patches: kept },
+  ...views,
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'Pictures',
+    parts: [
+      'With pictures',
+      'Pictures of our work',
+      'Pictures of our places',
+    ].map((title) => `cards ${viewIdOf(now, title)}`),
+  }),
+);
+export const WITH = {
+  machines: viewIdOf(pictureShop.design, 'With pictures'),
+  jobs: viewIdOf(pictureShop.design, 'Pictures of our work'),
+  places: viewIdOf(pictureShop.design, 'Pictures of our places'),
+  /** Of the same machines, without a picture. */
+  bare: viewIdOf(pictureShop.design, 'What we rent'),
+};
+
+export interface Marked extends SeenRecord {
+  readonly pictures?: readonly { readonly field: string; label: string }[];
+}
+
+export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
+  const w = await visitorWorld(admin, connection, pictureShop);
+  const cleaner = new pg.Pool({
+    ...connection,
+    user: 'north_star_workflow_worker',
+    max: 1,
+  });
+  cleaner.on('error', () => undefined);
+  const at = [w.scope.tenantId, w.scope.environmentId];
+  // As every owner may: the design names no right to files.
+  await admin.query(
+    `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+     SELECT $1, $2, r.role_id, p, 'northstar.documents:resource.attachments'
+       FROM platform.current_policy_roles r, unnest($3::text[]) p WHERE (r.tenant_id, r.environment_id, r.role_key) = ($1, $2, 'staff-owner')`,
+    [...at, [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download]],
+  );
+  /** A picture stands on a record; answers its link. */
+  const put = async (
+    where: PictureField,
+    record: string,
+    bytes: Buffer,
+    {
+      scope = where === 'place' ? 'shared' : w.west,
+      type = bytes[0] === 137 ? 'image/png' : 'image/jpeg',
+      name = 'IMG_0007 workshop.jpg',
+    } = {},
+  ) => {
+    const { local, fieldId, categoryId } = PICTURES[where];
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const link = randomUUID();
+    await admin.query(
+      `INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+      [...at, scope, digest, type, bytes],
+    );
+    await admin.query(
+      `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id,
+         record_id, record_revision, field_id, category_id, retention_class, file_name, actor_id, release_id, scan_policy_version)
+       SELECT $1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, $5, $6, $7, 1, $8, $9, 'northstar.documents:retention.manual', $10, $11,
+         p.release_id, 'fixture/v1' FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = ($1, $2)`,
+      [
+        ...at,
+        link,
+        scope,
+        digest,
+        entity(local),
+        record,
+        fieldId,
+        categoryId,
+        name,
+        w.ana.principalId,
+      ],
+    );
+    return link;
+  };
+  /** The row that a person's press leaves (0370). */
+  const takeOff = async (link: string, off = true) => {
+    const { rowCount } = await admin.query(
+      `INSERT INTO platform.document_link_events (tenant_id, environment_id, link_id, event_no, taken_off, reason, actor_id, record_revision, release_id)
+       SELECT $1, $2, $3, (SELECT count(*) + 1 FROM platform.document_link_events x WHERE x.link_id = $3), $4, CASE WHEN $4 THEN 'another' END, $5, 1, p.release_id
+         FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = ($1, $2)`,
+      [...at, link, off, w.ana.principalId],
+    );
+    assert.equal(rowCount, 1);
+  };
+  /** Looks of the worker until nothing is left to make. */
+  const make = async () => {
+    while (await makeOutsidePicture(cleaner));
+  };
+  const small = async (
+    door: string | null,
+    record: string | null,
+    view: string | null = WITH.machines,
+    wanted: string | null = PICTURES.machine.fieldId,
+    on: pg.Pool | pg.PoolClient = w.visitor,
+  ) =>
+    (
+      await on.query<{ copy: Buffer | null }>(
+        'SELECT platform.outside_picture($1,$2,$3,$4) AS copy',
+        [door, view, record, wanted],
+      )
+    ).rows[0]!.copy;
+  return {
+    ...w,
+    cleaner,
+    put,
+    takeOff,
+    make,
+    small,
+    /** What is kept for this tenant: the record, and why there is no copy. */
+    kept: async () =>
+      (
+        await admin.query<{ record: string; why: string | null }>(
+          `SELECT record_id AS record, why FROM platform.outside_pictures WHERE (tenant_id, environment_id) = ($1, $2)
+            ORDER BY record_id, made_at`,
+          at,
+        )
+      ).rows,
+    end: async () => {
+      await cleaner.end();
+      await w.end();
+    },
+  };
+}
+export type PicturesWorld = Awaited<ReturnType<typeof picturesWorld>>;

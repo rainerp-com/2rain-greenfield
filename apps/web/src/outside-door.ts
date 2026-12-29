@@ -92,7 +92,7 @@ const LEFT_OUT: Readonly<
   workedOut: (names) =>
     `Left out, for it is worked out only when somebody reads it: ${names}.`,
   later: (names) =>
-    `Left out, for pictures, lines and linked records cannot go out yet: ${names}.`,
+    `Left out, for lines and linked records cannot go out yet: ${names}.`,
 };
 
 /** “What we rent” 3, “For sale” 12 */

@@ -33,7 +33,7 @@ import {
 export const PLACE = 'custom_places';
 export const REMARK = field(`${MACHINE}_remark`);
 export const STAGE = `northstar.app:derived_state_field.machine.${JOB}`;
-const ALL: Parameters<typeof shop> = [
+export const ALL: Parameters<typeof shop> = [
   ...CHANGES,
   {
     kind: 'addRecordType',
@@ -83,16 +83,18 @@ const ALL: Parameters<typeof shop> = [
     ],
   }),
 ];
-export const visitorShop = (() => {
-  const { authored, said } = shop(...ALL);
+/** Such a shop with its storage. */
+export const shopWith = (...all: Parameters<typeof shop>) => {
+  const { authored, said } = shop(...all);
   assert.equal(said, null);
   return {
     design: authored as Json,
     storage: storageTarget(
-      parseCompiledApplication(roleReadsRelease(...ALL)).application.compiled,
+      parseCompiledApplication(roleReadsRelease(...all)).application.compiled,
     ) as unknown as Json,
   };
-})();
+};
+export const visitorShop = shopWith(...ALL);
 export const VIEWS = {
   machines: viewIdOf(visitorShop.design, 'What we rent'),
   jobs: viewIdOf(visitorShop.design, 'Work we did'),
@@ -181,8 +183,13 @@ export const said = (one: SeenRecord | null) =>
   one && one.fields.map(({ label, value }) => [label, value]);
 
 type Values = Readonly<Record<string, unknown>>;
-export async function visitorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
-  const w = await doorWorld(admin, connection, visitorShop);
+/** `made`: a shop with more than the one above, whose tables are the same. */
+export async function visitorWorld(
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+  made = visitorShop,
+) {
+  const w = await doorWorld(admin, connection, made);
   const visitor = new pg.Pool({
     ...connection,
     user: 'north_star_visitor',
@@ -251,7 +258,7 @@ export async function visitorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         [door, view, id],
       )
     ).rows[0]!.answer;
-  await w.live(visitorShop.design);
+  await w.live(made.design);
   await w.word(true);
   assert.equal(await w.worker(), 1);
   return {

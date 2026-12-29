@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { DOCUMENT_PERMISSIONS } from './documents.js';
 import { AGREED_PRICE_LISTS } from './item-costs.js';
 import { bindOutsideViews } from './outside-binding.js';
 import {
@@ -59,7 +60,8 @@ export interface OutsideItem {
   /** Of a view, in words: whose records it shows, and which of them. */
   readonly whose?: string;
   readonly only?: string;
-  /** Of a view: each right it rests on, and what the right is about. */
+  /** Of a view or a picture: each right it rests on, and what the right is
+   * about. */
   readonly needs?: readonly (readonly [string, string])[];
   /** For the reader of records, by ID, and each of them bound by the digest: of
    * a view the yes-or-no field and the stages' field that say which records; of
@@ -70,6 +72,12 @@ export interface OutsideItem {
   readonly unit?: string;
   /** Or the field of the record that holds the currency. */
   readonly unitField?: string;
+  /** Of a picture: the field and its kinds of files, as the database asks of
+   * each file whether it may stand there (`document_file_policy`). */
+  readonly files?: {
+    readonly fields: readonly unknown[];
+    readonly categories: readonly unknown[];
+  };
   /** The place of a field in its view. The order is not signed. */
   readonly at?: number;
 }
@@ -94,9 +102,17 @@ const MADE_OF = [
   'derivedTotals',
   'rollups',
   'relations',
+  'documentFields',
+  'documentCategories',
 ] as const;
 /** How the application lays a field out for staff is nothing people read. */
 const FOR_STAFF = new Set(['orderKey', 'reportable', 'searchable', 'options']);
+
+/** Whoever opens the pages may open the files of a record themselves. */
+const FILE_RIGHTS = [
+  DOCUMENT_PERMISSIONS.view,
+  DOCUMENT_PERMISSIONS.download,
+].map((right) => [right, 'northstar.documents:resource.attachments'] as const);
 
 /** The same text for the same value, whatever the order of its keys. */
 const plain = (value: unknown): unknown =>
@@ -324,6 +340,17 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         ...counted,
         shows: [part.fieldId],
         ...(amount && { amount }),
+        ...(kind === 'picture' && {
+          files: {
+            fields: rows(def, 'documentFields').filter(
+              (one) => one.fieldId === part.fieldId,
+            ),
+            categories: rows(def, 'documentCategories').filter(
+              (one) => one.fieldId === part.fieldId,
+            ),
+          },
+          needs: FILE_RIGHTS,
+        }),
       };
       for (const choice of choicesOf(part.fieldId))
         items[`${key} choice ${choice[0]!}`] = {

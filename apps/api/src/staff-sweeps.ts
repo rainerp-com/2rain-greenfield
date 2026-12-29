@@ -3,6 +3,7 @@ import { rolePool } from '@north-star/postgres-provider/composed-application-run
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
 import { endOutsideSessions } from '../../../packages/postgres-provider/src/outside-door.js';
+import { makeOutsidePicture } from '../../../packages/postgres-provider/src/outside-pictures.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { assertExactLogin } from './staff-publisher.js';
@@ -54,6 +55,55 @@ export function watchOutsideSessions(
   };
 }
 
+/** OUTSIDE-1: how often the small copies of pictures are looked at. One look
+ * takes away what nobody may see any more and makes one copy, which takes at
+ * most forty seconds, so a copy nobody may see is gone within a minute. */
+export const OUTSIDE_PICTURES_EVERY_MILLISECONDS = 5_000;
+
+/**
+ * OUTSIDE-1: makes those copies, one after the other, on a connection and a
+ * clock of its own. A failure is reported once until one look succeeds; a
+ * picture that cannot be made small is none.
+ */
+export function watchOutsidePictures(
+  pool: pg.Pool,
+  report: (line: string) => void,
+  every = OUTSIDE_PICTURES_EVERY_MILLISECONDS,
+  make: typeof makeOutsidePicture = makeOutsidePicture,
+) {
+  const stopped = new AbortController();
+  let looking: Promise<void> | undefined;
+  let failed = false;
+  const look = async () => {
+    try {
+      while (!stopped.signal.aborted && (await make(pool, stopped.signal)));
+      failed = false;
+    } catch (error) {
+      if (!failed && !stopped.signal.aborted)
+        report(
+          'STAFF_OUTSIDE_PICTURES_FAILED ' +
+            JSON.stringify({
+              reason: error instanceof Error ? error.message : String(error),
+            }) +
+            '\n',
+        );
+      failed = true;
+    }
+  };
+  const timer = setInterval(() => {
+    looking ??= look().finally(() => {
+      looking = undefined;
+    });
+  }, every);
+  return {
+    async close() {
+      clearInterval(timer);
+      stopped.abort();
+      await looking;
+    },
+  };
+}
+
 /**
  * TASKS-SURVIVE-3 (M4): the retention sweeps of a staff deployment. The staff
  * worker (`staff worker`, started by `staff services`) runs them beside its
@@ -70,10 +120,11 @@ export async function openStaffSweeps(
   workflowWorkerUrl: string | undefined,
   report: (line: string) => void = () => undefined,
 ) {
-  // One connection for the sweeps, one for the sessions from outside.
+  // One connection for the sweeps, one for the sessions from outside and one
+  // for the small copies of pictures.
   const pool = workflowWorkerUrl
-    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 2 })
-    : rolePool(publishingUrl, 'north_star_workflow_worker', 2);
+    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 3 })
+    : rolePool(publishingUrl, 'north_star_workflow_worker', 3);
   pool.on('error', () => undefined);
   try {
     await assertExactLogin(pool, 'north_star_workflow_worker');
@@ -82,6 +133,7 @@ export async function openStaffSweeps(
     throw error;
   }
   const outside = watchOutsideSessions(pool, report);
+  const pictures = watchOutsidePictures(pool, report);
   const grants = registerConfirmationGrantSweep(pool);
   const journals = registerTaskJournalSweep(pool);
   // SEND-MAIL-1: hands approved emails over; no mail service is set up.
@@ -110,7 +162,7 @@ export async function openStaffSweeps(
         }
     },
     async close() {
-      await outside.close();
+      await Promise.all([outside.close(), pictures.close()]);
       await pool.end();
     },
   };
@@ -137,7 +189,7 @@ export async function openStaffSweepsOrNone(
       'STAFF_SWEEPS_UNAVAILABLE ' +
         JSON.stringify({
           reason:
-            'the retention sweeps of confirmation grants and Task journals do not run, and long sessions from outside are not ended: the workflow worker login could not be opened (' +
+            'the retention sweeps of confirmation grants and Task journals do not run, long sessions from outside are not ended, and no small copies of pictures for outside are made or taken away: the workflow worker login could not be opened (' +
             (error instanceof Error ? error.message : String(error)) +
             '); the activation worker runs on',
         }) +

@@ -408,6 +408,12 @@
     },
     {
       "schema": "platform",
+      "table": "outside_pictures",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "outside_plans",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

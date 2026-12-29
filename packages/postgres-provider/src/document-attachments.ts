@@ -31,6 +31,7 @@ import {
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
   type DocumentMetadata,
+  type SmallPictureShown,
   type DocumentTarget,
   type DocumentUpload,
   type FileChanges,
@@ -924,6 +925,45 @@ export class PostgresDocumentGateway implements DocumentGateway {
         if (!row) throw notFound();
         deadline.remainingMilliseconds();
         deliver(row.metadata, row.bytes);
+      },
+    );
+  }
+
+  async smallPicture(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    company: string,
+    linkId: string,
+    versionId: string,
+    onlyWhether = false,
+    deadline = documentDeadline(),
+  ): Promise<SmallPictureShown> {
+    if (![company, linkId, versionId].every((id) => uuid.test(id)))
+      throw notFound();
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+      deadline,
+      async (client, record) => {
+        const { rows } = await client.query<{
+          why: Extract<SmallPictureShown, { why: unknown }>['why'] | null;
+          copy: Buffer;
+        }>(
+          `SELECT why${onlyWhether ? ", ''::bytea AS copy" : ', copy'}
+             FROM platform.outside_picture_preview($1,$2,$3,$4,$5,$6)`,
+          [
+            company,
+            record.scope,
+            record.entity.entityId,
+            record.recordId,
+            linkId,
+            versionId,
+          ],
+        );
+        const [row] = rows;
+        if (!row) throw notFound();
+        return row.why === null ? { copy: row.copy } : { why: row.why };
       },
     );
   }

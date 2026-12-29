@@ -94,7 +94,8 @@ export function mountDocumentHttp(
       request.method === 'GET' && mode === 'statement-download' && statements;
     const byteRead =
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
-    /** One picture on a page, and nothing that is no picture. */
+    /** OUTSIDE-1: one picture on a page for people outside: the small copy they
+     * get of it, never the file itself. */
     const picture = request.method === 'GET' && mode === 'picture';
     const list = request.method === 'GET' && mode === 'list';
     // FILE-OFF-1: what was taken off, and the two presses.
@@ -421,6 +422,26 @@ export function mountDocumentHttp(
             remainingMilliseconds();
             return json(response, 200, rows.slice(0, limit));
           }
+          if (picture) {
+            const small = await gateway.smallPicture?.(
+              view,
+              target,
+              url.searchParams.get('outside') ?? '',
+              url.searchParams.get('link') ?? '',
+              url.searchParams.get('version') ?? '',
+              false,
+              deadline,
+            );
+            if (!small || 'why' in small)
+              throw new DocumentRequestError(
+                404,
+                'This attachment or record is unavailable.',
+              );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'image/jpeg');
+            response.setHeader('content-length', small.copy.length);
+            return void response.end(small.copy);
+          }
           await gateway.read(
             view,
             target,
@@ -428,11 +449,6 @@ export function mountDocumentHttp(
             url.searchParams.get('version') ?? '',
             (metadata, bytes) => {
               remainingMilliseconds();
-              if (picture && !metadata.contentType.startsWith('image/'))
-                throw new DocumentRequestError(
-                  404,
-                  'This attachment or record is unavailable.',
-                );
               const filename = encodeURIComponent(metadata.fileName).replaceAll(
                 "'",
                 '%27',
@@ -441,7 +457,7 @@ export function mountDocumentHttp(
               response.setHeader('content-length', metadata.byteLength);
               response.setHeader(
                 'content-disposition',
-                `${mode === 'preview' || picture ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+                `${mode === 'preview' ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
               );
               response.end(bytes);
             },
