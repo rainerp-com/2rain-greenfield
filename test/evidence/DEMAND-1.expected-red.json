@@ -16,6 +16,31 @@
           "file": "test/unit/expected-plan.test.ts",
           "name": "9 short in week 4, order now; not 19, and from orders alone nothing",
           "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "an order half delivered eats up all of its expected number",
+          "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a month is laid over its days: 10 and 22.5, never more a day",
+          "expected": "'34.112903226'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "made from 3 lengths each, 20 on hand: 7 to buy",
+          "expected": "'19'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "needs of made parts come on top, unless the past holds them too",
+          "expected": "'16' !== '10'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a job that should have begun already uses up this week’s number, open as a draft",
+          "expected": "'40'"
         }
       ]
     },
@@ -33,6 +58,11 @@
           "file": "test/unit/expected-plan.test.ts",
           "name": "use and expected need are two stretches, then added: 41, not 25",
           "expected": "'25' !== '41'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "past use counts only for the days no expected number covers",
+          "expected": "'30' !== '44'"
         }
       ]
     },
@@ -50,6 +80,11 @@
           "file": "test/unit/expected-plan.test.ts",
           "name": "looking further ahead changes nothing of what is proposed for the thing itself",
           "expected": "'10' !== '0'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "made from 3 lengths each, 20 on hand: 7 to buy",
+          "expected": "'19' !== '9'"
         }
       ]
     },
@@ -66,7 +101,7 @@
         {
           "file": "test/unit/expected-plan.test.ts",
           "name": "a month is laid over its days: 10 and 22.5, never more a day",
-          "expected": "'92.5' !== '34"
+          "expected": "'92.5'"
         }
       ]
     },
@@ -82,8 +117,18 @@
       "kills": [
         {
           "file": "test/unit/expected-need.test.ts",
+          "name": "last year and 5 % more is least wrong, and says how wrong each was",
+          "expected": "kind: 'line'"
+        },
+        {
+          "file": "test/unit/expected-need.test.ts",
           "name": "no method has seen the months it is judged by",
-          "expected": "180"
+          "expected": "90000000000000000000000000000000n"
+        },
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "a straight rise is gone on with, and never below none",
+          "expected": "'average' !== 'line'"
         }
       ]
     },
