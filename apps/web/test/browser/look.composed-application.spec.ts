@@ -180,7 +180,7 @@ test('the Ledger pages share their content edges and gutters on desktop and phon
                     .click({ trial: true });
                   await more.click();
                 }
-                const panel = page.locator('[data-assistant-panel]');
+                const panel = page.locator('[data-side-place]');
                 await page
                   .getByRole('button', { name: 'Assistant', exact: true })
                   .click();
@@ -189,9 +189,9 @@ test('the Ledger pages share their content edges and gutters on desktop and phon
                   .locator('textarea')
                   .fill('What is the next step on this purchase order?');
                 await panel.getByRole('button', { name: 'Send' }).click();
-                await expect(
-                  panel.locator('[data-assistant-reply]'),
-                ).toHaveText('This purchase order is ready to receive.');
+                await expect(panel.locator('[data-live-reply]')).toHaveText(
+                  'This purchase order is ready to receive.',
+                );
                 mkdirSync(resolve(out, 'panel-2'), { recursive: true });
                 await page.screenshot({
                   path: resolve(

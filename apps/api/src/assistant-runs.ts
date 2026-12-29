@@ -687,14 +687,18 @@ export function createAssistantRuns(
   /** Every chat of the person in this company, and what they share. */
   async function chats(request: RunRequest): Promise<void> {
     const { body, response, company } = request;
-    if (!company) return json(response, 200, { chats: [], text: NO_COMPANY });
+    const empty = { chats: [], rows: [], text: NO_COMPANY };
+    if (!company) return json(response, 200, empty);
     const { cards, tasks } = await inCompany(request, async (runs) => ({
       cards: await runs.list(200),
-      tasks: body.tasks === true ? await tasksOf(request, runs) : undefined,
+      tasks:
+        body.tasks === true || body.ticks === true
+          ? await tasksOf(request, runs)
+          : undefined,
     }));
-    json(response, 200, {
+    const listing = {
       company: company.label,
-      chats: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
+      rows: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
         id: runId,
         leadId,
         lastAt,
@@ -702,6 +706,12 @@ export function createAssistantRuns(
         ...listed(standing),
         spentUsd: standing.spent / 1_000_000,
       })),
+      ...(tasks ? { ticks: tasks.tasks } : {}),
+    };
+    // Also under the names of before.
+    json(response, 200, {
+      ...listing,
+      chats: listing.rows,
       ...(tasks ? { tasks: tasks.tasks } : {}),
     });
   }
@@ -756,7 +766,7 @@ export function createAssistantRuns(
         ]);
         return tasksOf(request, runs);
       });
-      json(response, 200, { tasks: tasks.tasks });
+      json(response, 200, { tasks: tasks.tasks, ticks: tasks.tasks });
     } catch (error) {
       if (!(error instanceof TaskRefusal || error instanceof AgentRunMovedOn))
         throw error;
@@ -926,9 +936,9 @@ export function createAssistantRuns(
             });
       if (action === 'decide')
         return theirs ? decide(request, runId) : json(response, 409);
-      if (action === 'chats') return chats(request);
+      if (action === 'chats' || action === 'list') return chats(request);
       if (action === 'say') return say(request);
-      if (action === 'task') return changeTask(request);
+      if (action === 'task' || action === 'tick') return changeTask(request);
       if (action === 'tasks')
         return company
           ? json(

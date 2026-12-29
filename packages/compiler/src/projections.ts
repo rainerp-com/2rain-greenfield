@@ -41,6 +41,7 @@ import {
 import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
+  firstPagesShowForms,
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
@@ -377,6 +378,8 @@ import {
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   holdsParts,
+  FORM_PART_SURFACE_READER,
+  holdsFormParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -2769,6 +2772,10 @@ function surfaceManifestPayload(
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    // CHAT-BLOCK-1: an older reader refuses the way such a part shows its rows.
+    holdsFormParts(original.surfaces) || firstPagesShowForms(original)
+      ? FORM_PART_SURFACE_READER
+      : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader

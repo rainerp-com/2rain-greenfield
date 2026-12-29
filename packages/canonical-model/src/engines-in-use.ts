@@ -59,6 +59,12 @@ interface Design {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
   }[];
+  readonly firstPages?: readonly {
+    readonly parts: readonly {
+      readonly kind: string;
+      readonly source?: string;
+    }[];
+  }[];
   readonly queries?: readonly {
     readonly queryId: string;
     readonly sourceEntity?: { readonly targetId?: string };
@@ -68,7 +74,11 @@ interface Design {
 /** Null for a release none of whose lists uses an engine, a condition or a button
  * over ticked rows, and none of whose record pages shows a part. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
-  const { surfaces = [], queries = [] } = (definition ?? {}) as Design;
+  const {
+    surfaces = [],
+    queries = [],
+    firstPages = [],
+  } = (definition ?? {}) as Design;
   const lists = surfaces.flatMap(
     ({ surfaceId, lifecycle, dataSource, list }) => {
       if (!list || lifecycle === 'retired') return [];
@@ -99,6 +109,9 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (source === PAGE_FIGURES)
       for (const { columnId } of columns) figures.add(columnId);
     else if (!isPageEntry(source)) sources.add(source);
+  // CHAT-BLOCK-1: a part of a role's page that shows rows by their form.
+  for (const { source } of firstPages.flatMap(({ parts }) => parts))
+    if (source !== undefined) sources.add(source);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)

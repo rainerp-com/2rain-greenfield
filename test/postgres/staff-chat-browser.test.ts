@@ -31,14 +31,11 @@ test('a signed-in owner opens the panel in a browser, presses Yes on a change an
         });
         await page.goto(f.realm.erpOrigin + previewPaths(f).record);
         await page.getByRole('button', { name: 'Assistant' }).click();
-        const panel = page.locator('[data-assistant-panel]');
+        const panel = page.locator('[data-side-place]');
         await panel
           .getByText('are sent to the AI provider this company uses')
           .waitFor();
-        assert.equal(
-          await panel.locator('[data-assistant-employee]').isVisible(),
-          false,
-        );
+        assert.equal(await panel.locator('[data-live-who]').isVisible(), false);
         script.say(
           () => ({
             toolCalls: [

@@ -101,7 +101,7 @@ const door = () => {
 };
 
 const parts = (page: Page) => {
-  const panel = page.locator('[data-assistant-panel]');
+  const panel = page.locator('[data-side-place]');
   const list = panel.getByRole('navigation', { name: 'Chats' });
   const tasks = panel.getByRole('region', { name: 'Tasks' });
   return {
@@ -109,13 +109,13 @@ const parts = (page: Page) => {
     list,
     tasks,
     box: panel.getByRole('textbox', { name: 'Ask the assistant' }),
-    log: panel.locator('[data-assistant-log]'),
-    name: panel.locator('[data-assistant-name]'),
-    step: panel.locator('[data-assistant-step]'),
+    log: panel.locator('[data-live-log]'),
+    name: panel.locator('[data-live-name]'),
+    step: panel.locator('[data-live-step]'),
     group: (group: string) =>
-      list.locator(`[data-assistant-group=${group}] .assistant-chat-name`),
+      list.locator(`[data-live-group=${group}] .live-chat-name`),
     open: (name: string) =>
-      list.locator('.assistant-chat', { hasText: name }).first().click(),
+      list.locator('.live-chat', { hasText: name }).first().click(),
     say: async (text: string) => {
       await panel
         .getByRole('textbox', { name: 'Ask the assistant' })
@@ -284,7 +284,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     await expect(at.log).toContainText('Looking at the first ten');
     await expect(at.log).not.toContainText('Hello there');
     await at.say('and the two vans');
-    await expect(at.log.locator('[data-assistant-said]')).toHaveText([
+    await expect(at.log.locator('[data-live-said]')).toHaveText([
       'Check the trailers',
       'and the two vans',
     ]);
@@ -338,7 +338,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     later.open();
     await expect(there.log).toContainText('Cascade is cheaper.');
     await expect(there.group('working')).toHaveCount(0);
-    await expect(there.log.locator('[data-assistant-reply]')).toHaveCount(1);
+    await expect(there.log.locator('[data-live-reply]')).toHaveCount(1);
 
     // One chat opens another, and is told what it found.
     await there.newChat();
@@ -349,7 +349,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
       await expect(
         there.group('working').filter({ hasText: name }),
       ).toHaveCount(1);
-    const told = there.log.locator('[data-assistant-between]');
+    const told = there.log.locator('[data-live-between]');
     await expect(told).toHaveText([
       /Opened the chat Look for a truck.*Find a truck/su,
     ]);
@@ -369,18 +369,15 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
       .click();
     await expect(there.name).toHaveText('Look for a truck');
     await expect(there.box).toBeHidden();
-    await expect(there.panel.locator('[data-assistant-over]')).toContainText(
+    await expect(there.panel.locator('[data-live-over]')).toContainText(
       'Go on in the chat Plan the move',
     );
-    await there.panel
-      .locator('[data-assistant-over]')
-      .getByRole('button')
-      .click();
+    await there.panel.locator('[data-live-over]').getByRole('button').click();
     await expect(there.box).toBeVisible();
 
     // The tasks: add, order, tick, open again, drop.
     const { tasks } = there;
-    const titles = tasks.locator('ol .assistant-task-name');
+    const titles = tasks.locator('ol .live-task-name');
     const field = tasks.getByRole('textbox', { name: 'New task' });
     for (const title of ['Book the crane', 'Pack the tools']) {
       await field.fill(title);
@@ -414,9 +411,7 @@ test('many chats: side by side, stopped, closed and opened again, talking to eac
     await expect(titles).toHaveCount(3);
     await tasks.getByRole('button', { name: 'Drop: Book the crane' }).click();
     await expect(titles).toHaveCount(2);
-    await expect(there.panel.locator('[data-assistant-task-count]')).toHaveText(
-      '2',
-    );
+    await expect(there.panel.locator('[data-live-task-count]')).toHaveText('2');
     await shoot(window, 'tasks');
   });
 });
@@ -517,14 +512,14 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(baseUrl);
-      const toggle = page.locator('[data-assistant-toggle]');
+      const toggle = page.locator('[data-side-toggle]');
       await toggle.click();
       const at = parts(page);
       await inside(page, at.panel);
       // A narrow page shows one thing at a time.
       await expect(at.list).toBeHidden();
       await at.say('Archive the first customer');
-      const plan = at.log.locator('[data-assistant-plan]');
+      const plan = at.log.locator('[data-live-plan]');
       await expect(plan).toContainText(
         'Your company wants a person to say yes',
       );
@@ -532,11 +527,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await at.newChat();
       await at.say('Hello from the phone');
       await expect(at.log).toContainText('Heard: Hello from the phone');
-      await expect(at.panel.locator('[data-assistant-needs]')).toHaveText('1');
+      await expect(at.panel.locator('[data-live-needs]')).toHaveText('1');
       await at.panel
         .getByRole('button', { name: 'Close the assistant' })
         .click();
-      await expect(toggle.locator('[data-assistant-badge]')).toHaveText('1');
+      await expect(toggle.locator('[data-live-badge]')).toHaveText('1');
       await toggle.click();
 
       // Many of them, one by one as a person would have begun them.
@@ -566,15 +561,15 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(390);
-      for (const button of await at.list.locator('.assistant-chat').all())
+      for (const button of await at.list.locator('.live-chat').all())
         expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await shoot(page, 'many');
 
       // Without a mouse: down the list, into a chat, and back out of the list.
-      const first = at.list.locator('.assistant-chat').first();
+      const first = at.list.locator('.live-chat').first();
       await first.focus();
       await page.keyboard.press('ArrowDown');
-      await expect(at.list.locator('.assistant-chat').nth(1)).toBeFocused();
+      await expect(at.list.locator('.live-chat').nth(1)).toBeFocused();
       await page.keyboard.press('ArrowUp');
       await expect(first).toBeFocused();
       await page.keyboard.press('Escape');
@@ -586,11 +581,11 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await at.list
         .getByRole('searchbox', { name: 'Find a chat' })
         .fill('job 17');
-      await expect(at.list.locator('.assistant-chat')).toHaveCount(1);
+      await expect(at.list.locator('.live-chat')).toHaveCount(1);
       await at.list.getByRole('searchbox', { name: 'Find a chat' }).fill('');
       await at.open('Archive the first customer');
       await expect(at.list).toBeHidden();
-      await expect(plan.locator('[data-assistant-yes]')).toBeEnabled();
+      await expect(plan.locator('[data-live-yes]')).toBeEnabled();
       await shoot(page, 'needs-you');
 
       // Something else instead of a yes is a no, and is what comes next.
@@ -601,7 +596,7 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await expect(plan).toHaveCount(2);
       await at.say('yes');
       await expect(at.log).toContainText('It is approved by the person.');
-      await expect(toggle.locator('[data-assistant-badge]')).toBeHidden();
+      await expect(toggle.locator('[data-live-badge]')).toBeHidden();
 
       // Stop all: only what runs.
       await at.newChat();

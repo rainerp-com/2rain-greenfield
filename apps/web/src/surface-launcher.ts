@@ -1,3 +1,4 @@
+import type { RecordPartAnswer } from '../../../packages/canonical-model/src/record-parts.js';
 import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
 import type { ReversalsWaiting } from './journal-reversal.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
@@ -129,6 +130,14 @@ export type FirstPageShown =
       readonly href: string;
       /** A report's own chart, where it has one that could be read. */
       readonly chart?: ReportChart;
+    }
+  /** CHAT-BLOCK-1: rows of a source by their form, asked for at its door. */
+  | {
+      readonly kind: 'known';
+      readonly key: string;
+      readonly label: string;
+      readonly source: string;
+      readonly live: NonNullable<RecordPartAnswer['live']>;
     };
 
 export async function launcherMetrics(

@@ -94,11 +94,15 @@ import {
   safeReturnPath,
   withGuideTourBanner,
 } from './guide-tour.js';
+import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
-  ASSISTANT_PANEL_CSP_HASH,
-  withAssistantPanel,
-  type AssistantMount,
-} from './assistant-panel.js';
+  doorNamed,
+  servedBy,
+  withSidePlace,
+  type LiveDoor,
+} from './side-place.js';
+import { LIVE_PARTS_CSP_HASH } from './live-parts-client.js';
+import { withLiveParts } from './live-parts.js';
 import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { StaffTransport } from './staff-names-screen.js';
@@ -206,8 +210,9 @@ export interface SurfaceRuntimeServerOptions {
     request: IncomingMessage,
     response: ServerResponse,
   ) => Promise<StaffTransport | null>;
-  /** The assistant panel (AGENT-3; SIGNIN-KEY-1 in the ERP, off); absent, no panel. */
-  readonly assistant?: AssistantMount;
+  /** CHAT-BLOCK-1: the doors to what is live. A part of a page and the place at
+   * the side show what one of these serves; absent, there is neither. */
+  readonly live?: readonly LiveDoor[];
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
@@ -383,9 +388,8 @@ export function createSurfaceRuntimeServer(
               fills(url) ||
               // SIGNIN-KEY-1: the chat's JSON, on this one route only.
               (gateways &&
-                options.assistant &&
                 url.pathname === '/' &&
-                url.searchParams.has('assistant') &&
+                doorNamed(options.live, url) &&
                 (request.headers['content-type'] ?? '').startsWith(
                   'application/json',
                 )))
@@ -448,7 +452,7 @@ export function createSurfaceRuntimeServer(
           demoActors,
           customize,
           options.readSnapshot,
-          gateways ? options.assistant : undefined,
+          gateways ? options.live : undefined,
           documents,
           options.workflowApprovals,
           options.selectedDemoActor,
@@ -475,7 +479,7 @@ export function createSurfaceRuntimeServer(
 
 async function handleRequest(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
-  gateways: SurfaceRuntimeGateways | undefined,
+  composed: SurfaceRuntimeGateways | undefined,
   request: IncomingMessage,
   response: ServerResponse,
   demoActors?: readonly { key: 'buyer' | 'manager'; label: string }[] | null,
@@ -483,7 +487,7 @@ async function handleRequest(
     view: RequestRuntimeView,
   ) => Promise<CustomizeScreenService | null>,
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
-  assistant?: AssistantMount,
+  live?: readonly LiveDoor[],
   documents?: ReturnType<typeof mountDocumentHttp>,
   workflowApprovals?: WorkflowApprovalsService,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
@@ -494,12 +498,25 @@ async function handleRequest(
   pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
   goLivePatienceMs = 8_000,
 ): Promise<void> {
+  // CHAT-BLOCK-1: what is live for this person, asked once and only by a page
+  // that shows such a part or has the place at the side.
+  let liveHere: ReturnType<typeof servedNow> | undefined;
+  const servedNow = async () => {
+    const doors: LiveDoor[] = [];
+    for (const one of live ?? [])
+      if (!one.offered || (await one.offered(request.headers.cookie)))
+        doors.push(one);
+    return servedBy(doors);
+  };
+  const served = () => (liveHere ??= servedNow());
+  const gateways =
+    composed && live?.length ? { ...composed, live: served } : composed;
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
     'content-security-policy',
     // `connect-src 'self'` admits only the owned script's same-origin fragment
     // POSTs (ADR-0036 behaviour 7); script, style and form rules are unchanged.
-    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${live?.length ? ` '${LIVE_PARTS_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
 
@@ -516,6 +533,26 @@ async function handleRequest(
     );
     return;
   }
+
+  /** With the place at the side, and what the parts of the page need. */
+  const beside = async <T extends { statusCode: number; html: string }>(
+    page: T,
+    approvals: string | undefined,
+    /** The pages of the platform itself have it without being asked. */
+    ask = true,
+  ): Promise<T> => {
+    if (!live?.length) return page;
+    const placed = withSidePlace(page, {
+      place: DEFAULT_SIDE_PLACE,
+      served: ask ? await served() : servedBy(live),
+      ...(approvals && {
+        link: { href: approvals, label: 'Workflow approvals' },
+      }),
+    });
+    return placed.html.includes('data-live-holder=')
+      ? { ...placed, html: withLiveParts(placed.html) }
+      : placed;
+  };
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
   // GO-LIVE-WAIT-1: the release this request first saw; a page read again
@@ -1445,11 +1482,10 @@ async function handleRequest(
     writeStaticAsset(request, response, asset);
     return;
   }
+  const door = url.pathname === '/' ? doorNamed(live, url) : undefined;
   if (
-    assistant &&
-    url.pathname === '/' &&
-    url.searchParams.has('assistant') &&
-    (await assistant.handle(request, response, url).catch(() => {
+    door &&
+    (await door.handle(request, response, url).catch(() => {
       if (!response.headersSent) response.statusCode = 500;
       response.end();
       return true;
@@ -1974,12 +2010,7 @@ async function handleRequest(
         (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
         WORKFLOW_APPROVALS_HREF,
       );
-      writeHtml(
-        response,
-        assistant
-          ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF, assistant)
-          : page,
-      );
+      writeHtml(response, await beside(page, WORKFLOW_APPROVALS_HREF, false));
       return;
     }
     // LEARN-1 S2: start, move or end a tour. Only a cookie changes; the
@@ -2134,13 +2165,11 @@ async function handleRequest(
       // panel comes along (end review X15).
       writeHtml(
         response,
-        assistant
-          ? withAssistantPanel(
-              customizePage,
-              workflowApprovals && WORKFLOW_APPROVALS_HREF,
-              assistant,
-            )
-          : customizePage,
+        await beside(
+          customizePage,
+          workflowApprovals && WORKFLOW_APPROVALS_HREF,
+          false,
+        ),
       );
       return;
     }
@@ -2344,15 +2373,7 @@ async function handleRequest(
         : page;
     writeHtml(
       response,
-      assistant &&
-        (!assistant.offered ||
-          (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(
-            toured,
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            assistant,
-          )
-        : toured,
+      await beside(toured, workflowApprovals && WORKFLOW_APPROVALS_HREF),
     );
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {

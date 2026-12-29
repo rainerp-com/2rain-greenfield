@@ -4,6 +4,7 @@ import {
   shownColumns,
   type EngineCatalogue,
   sourcesByRecordType,
+  standsAnywhere,
 } from '../../canonical-model/src/engine-sources.js';
 import type { ConditionValue } from '../../canonical-model/src/condition.js';
 import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
@@ -43,11 +44,13 @@ export function knownForPages(
     ]),
   );
   const own = pageEntries(definition, catalogue);
+  // What is only about the person who looks stands on any page.
+  const anywhere = [...catalogue.sources.values()].filter(standsAnywhere);
   return (surface) => {
     const typeId = typeOf.get(target(surface.dataSource)) ?? '';
     return {
       sources: [
-        ...(byType.get(typeId) ?? []).map((source) => ({
+        ...[...(byType.get(typeId) ?? []), ...anywhere].map((source) => ({
           sourceId: source.sourceId,
           label: source.label,
           row: source.row,
@@ -57,6 +60,7 @@ export function knownForPages(
             .map(({ columnId, label }) => ({ columnId, label })),
           ...(source.ways && { ways: source.ways }),
           ...(source.stays && { stays: source.stays }),
+          ...(source.form && { form: source.form.kind }),
         })),
         ...own(typeId),
       ],

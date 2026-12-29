@@ -1,59 +1,69 @@
-/**
- * The assistant panel (AGENT-3 slice 2): one chat panel on every app page,
- * docked right on desktop and a full-height sheet on narrow screens
- * (ux-grammar decision log). It sits outside SurfaceRuntime under a ratified
- * seam exception, local demo only; it renders no surface and reads no
- * business data itself. Everything it shows comes from the assistant
- * endpoint (`apps/api/src/assistant-endpoint.ts`), which acts as the person.
- *
- * AI-BASE-1: in the local demo it shows many chats (CHAT-1.md, section 1a).
- * Each goes on by itself, whether a page looks or not. The panel holds no
- * truth of its own: it shows what the chat has written down, in that order, and
- * only the words that are just coming in come to it directly.
- *
- * Its script is static text pinned by hash in the page's CSP, like the
- * surface client. It writes model text with `textContent` only (a small
- * Markdown subset: paragraphs, bold, bullets and pipe tables), so nothing the
- * model or a record says becomes markup.
- */
 import { createHash } from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-
-import { escapeHtml } from './html.js';
-import { registerStaticAsset } from './surface-assets.js';
-
-/** The transport seam the app server mounts: `/?assistant=...` requests. */
-export interface AssistantMount {
-  handle(
-    request: IncomingMessage,
-    response: ServerResponse,
-    url: URL,
-  ): Promise<boolean>;
-  /** SIGNIN-KEY-1: what the panel says before anybody types. */
-  readonly notice?: string;
-  /** AI-BASE-1: many chats that are kept, with their list and their tasks. */
-  readonly kept?: boolean;
-  /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */
-  readonly offered?: (cookie: string | undefined) => Promise<boolean>;
-}
 
 /**
- * The only typed answers that approve a plan on screen: a whole, plain yes,
+ * CHAT-BLOCK-1: the one script of the parts that are live: a talk, what runs
+ * and where it stands, tasks to tick off (`live-parts.ts`), and of the place at
+ * the side that holds such parts (`side-place.ts`). It knows a door, by the name
+ * the page gives it, and the forms of `source-forms.ts`; no engine.
+ *
+ * It holds no truth of its own: it shows what the talk has written down, in
+ * that order, and only the words that are just coming in come to it directly.
+ *
+ * Static text, pinned by hash in the page's CSP. Whatever anybody wrote is put
+ * in with `textContent` alone (a small Markdown subset: paragraphs, bold,
+ * bullets and pipe tables), so no words of a talk, a file or a record become
+ * markup; and a link goes to a page of our own or is no link.
+ */
+
+/**
+ * The only typed answers that approve a question on screen: a whole, plain yes,
  * with trailing punctuation at most. "Okay, don't ship it" is not one.
  */
-export const ASSISTANT_AFFIRMATIVE =
+export const PLAIN_YES =
   /^(?:y|yes|yeah|yep|ok|okay|sure|go|go ahead|do it|confirm|approve|yes,? please|yes,? do it)[.!\s]*$/iu;
 
-export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
-  const root = document.querySelector('[data-assistant-panel]');
-  if (!root) return;
-  // AI-BASE-1: chats that are kept, many side by side. Without it (the real
-  // sign-in), and for a talk with an AI employee, there is one conversation.
-  const KEPT = root.hasAttribute('data-assistant-kept');
-  const toggle = document.querySelector('[data-assistant-toggle]');
-  const part = (name) => root.querySelector('[data-assistant-' + name + ']');
+export const LIVE_PARTS_SCRIPT = String.raw`(() => {
+  /**
+   * Parts of one door that stand together: those of the place at the side, or
+   * those of the page. A part that is not there is a spare one nobody sees, so
+   * nothing below asks which of them a company put where.
+   */
+  const place = (root, holders, opener) => {
+  const DOCK = opener !== null;
+  const door = root.dataset.liveDoor;
+  // Many talks that are kept, side by side. Without it there is one talk, that
+  // lives as long as the server remembers it.
+  const KEPT = root.hasAttribute('data-live-many');
+  const ONE = root.dataset.liveOne || 'talk';
+  const MANY = root.dataset.liveSeveral || 'talks';
+  const element = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const spares = {};
+  const spare = (name) => {
+    const node = element(name === 'who' ? 'select' : name.endsWith('form') ? 'form' : 'div');
+    if (name.endsWith('form')) {
+      const field = node.appendChild(element(name === 'form' ? 'textarea' : 'input'));
+      field.name = name === 'name-form' ? 'name' : 'title';
+      node.appendChild(element('button')).type = 'submit';
+    }
+    return node;
+  };
+  const part = (name) => {
+    for (const one of holders) {
+      const at = one.querySelector('[data-live-' + name + ']');
+      if (at) return at;
+    }
+    return (spares[name] ??= spare(name));
+  };
+  /** Whether a company put this one here. */
+  const has = (kind) => holders.some((one) => one.querySelector('[data-live-part=' + kind + ']'));
+  const toggle = opener || element('button');
   const log = part('log');
-  const form = root.querySelector('form[data-assistant-form]');
+  const form = part('form');
   const input = form.querySelector('textarea');
   const send = form.querySelector('button[type=submit]');
   const status = part('status');
@@ -68,7 +78,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     spend.hidden = amount <= 0;
     spend.textContent = amount <= 0 ? '' : amount < 0.01 ? 'This conversation has used less than USD 0.01.' : 'This conversation has used USD ' + amount.toFixed(2) + '.';
   };
-  const key = 'northstar-assistant-conversation';
+  const key = 'live-' + door + (DOCK ? '' : '-page');
   const read = (suffix) => {
     try { return sessionStorage.getItem(key + suffix); } catch { return null; }
   };
@@ -78,9 +88,9 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       else sessionStorage.setItem(key + suffix, value);
     } catch { /* Storage may be unavailable in this tab. */ }
   };
-  let employee = read('-employee') || '';
+  let who = (DOCK && read('-who')) || '';
   /** Whether the talk on the screen is one of the kept chats. */
-  const kept = () => KEPT && !employee;
+  const kept = () => KEPT && !who;
   /** Where the number of the talk on the screen is remembered. */
   const slot = () => (kept() ? '-chat' : '');
   let conversation = read(slot());
@@ -91,12 +101,13 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   /** Goes up when another talk is on the screen: what comes late is dropped. */
   let generation = 0;
 
-  const handle = root.querySelector('[role=separator]');
+  const handle = root.querySelector('[role=separator]') || element('div');
   let preferred = Number(read('-width')) || 420;
   const size = () => {
+    if (!DOCK) return preferred;
     const max = Math.max(320, Math.floor(document.documentElement.clientWidth / 2));
     const width = Math.round(Math.min(max, Math.max(320, preferred)));
-    document.documentElement.style.setProperty('--assistant-width', width + 'px');
+    document.documentElement.style.setProperty('--side-width', width + 'px');
     handle.setAttribute('aria-valuemax', String(max));
     handle.setAttribute('aria-valuenow', String(width));
     return width;
@@ -126,29 +137,37 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
 
   // A signed-in page's own token; the demo's pages have none.
   const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
-  const post = (action, body, signal) => fetch('/?assistant=' + action, {
+  const post = (action, body, signal) => fetch('/?' + door + '=' + action, {
     method: 'POST',
-    headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
+    headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', ['x-northstar-' + door]: '1' },
     body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
     keepalive: action === 'ask' || action === 'say',
     signal,
   });
+  /** Where the person is. The one place that says it. */
   const screenNow = () => {
     const params = new URLSearchParams(location.search);
     return params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null;
   };
+  /** Signed out, a right that ended, or closed for this company: from then on
+   * nothing is shown that was read before. */
+  const closed = (status) => status === 401 || status === 403 || status === 404;
+  const gone = () => {
+    chats = [];
+    tasks = [];
+    if (KEPT) { showList(); showTasks(); }
+    clear();
+    showTalk();
+  };
+  /** Only a page of our own; words can name no other. */
+  const page = (href) => (typeof href === 'string' && /^\/(?![\/\\])/.test(href) ? href : null);
   /** The answer, or an error with the sentence that came with it. */
   const wants = async (action, body) => {
     const response = await post(action, body);
     const answer = response.status === 204 ? {} : await response.json().catch(() => ({}));
+    if (closed(response.status)) gone();
     if (!response.ok) throw new Error(answer.text || 'This did not work. Try again.');
     return answer;
-  };
-  const element = (tag, text, cls) => {
-    const node = document.createElement(tag);
-    if (text !== undefined && text !== null) node.textContent = text;
-    if (cls) node.className = cls;
-    return node;
   };
   const button = (text, cls, press) => {
     const node = element('button', text, cls);
@@ -202,7 +221,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         inline(item, line.replace(/^\s*[-*] /, ''));
         list.appendChild(item);
       } else if (/^#+ /.test(line)) {
-        const heading = element('p', null, 'assistant-heading');
+        const heading = element('p', null, 'live-heading');
         inline(heading, line.replace(/^#+ /, ''));
         target.appendChild(heading);
       } else if (line.trim()) {
@@ -238,12 +257,12 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       pending = null;
       send.disabled = Boolean(running) && !kept();
     }
-    card.setAttribute('data-assistant-settled', '');
+    card.setAttribute('data-live-settled', '');
     card.querySelectorAll('button').forEach((one) => { one.disabled = true; });
   };
   // Each card answers only for its own conversation, plan and digest.
   const decideCard = async (card, own, approve, typed) => {
-    if (card.hasAttribute('data-assistant-settled') || card.hasAttribute('aria-busy')) return;
+    if (card.hasAttribute('data-live-settled') || card.hasAttribute('aria-busy')) return;
     card.setAttribute('aria-busy', 'true');
     card.querySelectorAll('button').forEach((one) => { one.disabled = true; });
     try {
@@ -252,28 +271,28 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       settle(card);
       if (kept() && own.conversation === conversation) follow();
     } catch {
-      if (!card.hasAttribute('data-assistant-settled')) {
+      if (!card.hasAttribute('data-live-settled')) {
         card.querySelectorAll('button').forEach((one) => { one.disabled = false; });
-        card.appendChild(element('p', 'Your decision could not be sent. Try again.', 'assistant-error'));
+        card.appendChild(element('p', 'Your decision could not be sent. Try again.', 'live-error'));
         // Words that wait for the answer to another card are not lost.
         if (pending?.card === card) queued = null;
       }
     } finally { card.removeAttribute('aria-busy'); }
   };
   const decide = (approve, typed) => pending ? decideCard(pending.card, pending.own, approve, typed) : undefined;
-  const affirmative = new RegExp(${JSON.stringify(ASSISTANT_AFFIRMATIVE.source)}, 'iu');
+  const affirmative = new RegExp(${JSON.stringify(PLAIN_YES.source)}, 'iu');
   let queued = null;
 
   const planCard = (event) => {
-    const card = element('section', null, 'assistant-plan');
-    card.setAttribute('data-assistant-plan', event.planId);
-    card.appendChild(element('p', 'This needs your yes before it runs:', 'assistant-heading'));
-    if (event.company) card.appendChild(element('p', 'In ' + event.company + '.', 'assistant-muted'));
-    (event.reasons || []).forEach((reason) => card.appendChild(element('p', reason, 'assistant-muted')));
+    const card = element('section', null, 'live-plan');
+    card.setAttribute('data-live-plan', event.planId);
+    card.appendChild(element('p', 'This needs your yes before it runs:', 'live-heading'));
+    if (event.company) card.appendChild(element('p', 'In ' + event.company + '.', 'live-muted'));
+    (event.reasons || []).forEach((reason) => card.appendChild(element('p', reason, 'live-muted')));
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
-      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
+      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'live-muted'));
       if (step.review && step.review.rows.length) {
         // Label and value pairs, as every page that posts shows on a phone: this
         // panel is as narrow on a desktop, and a figure must not be broken.
@@ -297,7 +316,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         }
       }
       for (const input of step.inputs || []) {
-        const row = item.appendChild(element('div', null, 'assistant-muted'));
+        const row = item.appendChild(element('div', null, 'live-muted'));
         row.appendChild(element('strong', input.field));
         if (input.type === 'clear') row.appendChild(element('span', ' clears'));
         else {
@@ -307,8 +326,8 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       }
     });
     const own = { conversation, planId: event.planId, digest: event.digest };
-    card.appendChild(button('Yes, do it', null, () => decideCard(card, own, true))).setAttribute('data-assistant-yes', '');
-    card.appendChild(button('No', null, () => decideCard(card, own, false))).setAttribute('data-assistant-no', '');
+    card.appendChild(button('Yes, do it', null, () => decideCard(card, own, true))).setAttribute('data-live-yes', '');
+    card.appendChild(button('No', null, () => decideCard(card, own, false))).setAttribute('data-live-no', '');
     pending = { own, card };
     send.disabled = false;
     log.appendChild(card);
@@ -318,13 +337,13 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   // "Did: ..." with Undo for the conversation's latest change. Shown after
   // an answer, including when the page replays it from history.
   const showDid = (container, change) => {
-    if (log.querySelector('[data-assistant-did="' + change.changeId + '"]')) return;
-    log.querySelectorAll('[data-assistant-undo]').forEach((one) => { one.disabled = true; });
-    const did = container.appendChild(element('p', 'Did: ' + change.summary + '. ', 'assistant-did'));
-    did.setAttribute('data-assistant-did', change.changeId);
-    if (change.href) {
+    if (log.querySelector('[data-live-did="' + change.changeId + '"]')) return;
+    log.querySelectorAll('[data-live-undo]').forEach((one) => { one.disabled = true; });
+    const did = container.appendChild(element('p', 'Did: ' + change.summary + '. ', 'live-did'));
+    did.setAttribute('data-live-did', change.changeId);
+    if (page(change.href)) {
       const open = did.appendChild(element('a', 'Open'));
-      open.href = change.href;
+      open.href = page(change.href);
       did.appendChild(document.createTextNode(' '));
     }
     if (!change.undoable) return;
@@ -335,16 +354,16 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       const result = await answer.json().catch(() => ({ text: 'Undo failed.' }));
       // A kept chat shows what came of it from what it has written down.
       if (answer.ok && kept()) { if (owner === conversation) follow(); return; }
-      did.appendChild(element('span', ' ' + result.text, result.outcome === 'undone' ? 'assistant-muted' : 'assistant-error'));
+      did.appendChild(element('span', ' ' + result.text, result.outcome === 'undone' ? 'live-muted' : 'live-error'));
       if (result.outcome !== 'undone') undo.disabled = false;
     }));
-    undo.setAttribute('data-assistant-undo', '');
+    undo.setAttribute('data-live-undo', '');
     scroll();
   };
   /** Only the latest change can be taken back, and only while nothing runs. */
-  const undoable = (did, on) => log.querySelectorAll('[data-assistant-did]').forEach((row) => {
-    const undo = row.querySelector('[data-assistant-undo]');
-    if (undo) undo.disabled = !on || row.dataset.assistantDid !== did?.changeId;
+  const undoable = (did, on) => log.querySelectorAll('[data-live-did]').forEach((row) => {
+    const undo = row.querySelector('[data-live-undo]');
+    if (undo) undo.disabled = !on || row.dataset.liveDid !== did?.changeId;
   });
 
   /** What the AI is saying now; it becomes the answer. */
@@ -352,27 +371,27 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   let streamed = '';
   const replyNow = () => {
     if (!reply) {
-      reply = element('div', null, 'assistant-reply');
-      reply.setAttribute('data-assistant-reply', '');
+      reply = element('div', null, 'live-reply');
+      reply.setAttribute('data-live-reply', '');
       streamed = '';
     }
     if (reply !== log.lastChild) log.appendChild(reply);
     return reply;
   };
   const mine = (text) => {
-    const said = log.appendChild(element('div', text, 'assistant-me'));
-    said.setAttribute('data-assistant-said', '');
+    const said = log.appendChild(element('div', text, 'live-me'));
+    said.setAttribute('data-live-said', '');
     if (reply) log.appendChild(reply);
     return said;
   };
   /** A message between two chats, with who wrote it. */
   const between = (event) => {
-    const box = log.appendChild(element('section', null, 'assistant-between'));
-    box.setAttribute('data-assistant-between', event.type);
-    const head = box.appendChild(element('p', null, 'assistant-muted'));
-    const other = nameNow(event.runId) || event.name || 'a chat without a name';
-    head.append(event.type === 'heard' ? 'From the chat ' : event.as === 'opened' ? 'Opened the chat ' : 'To the chat ');
-    head.append(button(other, 'assistant-link', () => openChat(event.runId)));
+    const box = log.appendChild(element('section', null, 'live-between'));
+    box.setAttribute('data-live-between', event.type);
+    const head = box.appendChild(element('p', null, 'live-muted'));
+    const other = nameNow(event.runId) || event.name || 'one without a name';
+    head.append(event.type === 'heard' ? 'From the ' + ONE + ' ' : event.as === 'opened' ? 'Opened the ' + ONE + ' ' : 'To the ' + ONE + ' ');
+    head.append(button(other, 'live-link', () => openChat(event.runId)));
     const words = element('div');
     render(words, event.text);
     if (event.text.length > 400) {
@@ -382,13 +401,21 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     } else box.appendChild(words);
     if (reply) log.appendChild(reply);
   };
+  /** By somebody else, with who and when. */
+  const other = (event) => {
+    const box = log.appendChild(element('section', null, 'live-other'));
+    box.setAttribute('data-live-other', '');
+    box.appendChild(element('p', [event.who, event.at].filter(Boolean).join(' · '), 'live-muted'));
+    box.appendChild(element('div', event.text, 'live-words'));
+  };
   const display = (event) => {
+    if (event.type === 'other') { other(event); scroll(); return; }
     if (event.type === 'said') { mine(event.text); scroll(true); return; }
-    if (event.type === 'confirmation') { log.appendChild(element('div', event.text, 'assistant-me')); return; }
+    if (event.type === 'confirmation') { log.appendChild(element('div', event.text, 'live-me')); return; }
     if (event.type === 'heard' || event.type === 'told') { between(event); scroll(); return; }
     if (event.type === 'undo') {
-      const did = log.querySelector('[data-assistant-did="' + event.changeId + '"]');
-      if (did) did.appendChild(element('span', ' ' + event.text, event.outcome === 'undone' ? 'assistant-muted' : 'assistant-error'));
+      const did = log.querySelector('[data-live-did="' + event.changeId + '"]');
+      if (did) did.appendChild(element('span', ' ' + event.text, event.outcome === 'undone' ? 'live-muted' : 'live-error'));
       return;
     }
     if (event.type === 'step') {
@@ -403,30 +430,30 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     } else if (event.type === 'plan') {
       planCard(event);
     } else if (event.type === 'decided') {
-      const card = log.querySelector('[data-assistant-plan="' + event.planId + '"]');
+      const card = log.querySelector('[data-live-plan="' + event.planId + '"]');
       if (card) {
         settle(card);
         if (pending?.card === card) pending = null;
-        card.appendChild(element('p', event.approved ? 'You said yes.' : 'Not done.', 'assistant-muted'));
+        card.appendChild(element('p', event.approved ? 'You said yes.' : 'Not done.', 'live-muted'));
       }
     } else if (event.type === 'answer') {
       const answer = replyNow();
       reply = null;
       render(answer, event.text);
-      answer.setAttribute('data-assistant-stop-reason', event.stop);
+      answer.setAttribute('data-live-stop-reason', event.stop);
       // Records the answer names; what this turn changed is on the Did row.
       const named = (event.links || []).filter((link) => !link.wrote);
       if (named.length) {
-        const links = answer.appendChild(element('p', null, 'assistant-links'));
+        const links = answer.appendChild(element('p', null, 'live-links'));
         named.forEach((link) => {
-          const anchor = links.appendChild(element('a', link.label));
-          anchor.href = link.href;
+          const anchor = links.appendChild(element(page(link.href) ? 'a' : 'span', link.label));
+          if (page(link.href)) anchor.href = page(link.href);
         });
       }
       if (event.draft) {
-        const draft = answer.appendChild(element('section', null, 'assistant-plan'));
-        draft.setAttribute('data-assistant-draft', '');
-        draft.appendChild(element('pre', event.draft.diff, 'assistant-diff'));
+        const draft = answer.appendChild(element('section', null, 'live-plan'));
+        draft.setAttribute('data-live-draft', '');
+        draft.appendChild(element('pre', event.draft.diff, 'live-diff'));
         const open = draft.appendChild(element('a', 'Review it on the Customize screen'));
         open.href = '/?customize';
       }
@@ -436,7 +463,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     } else if (event.type === 'error') {
       const answer = replyNow();
       reply = null;
-      answer.appendChild(element('p', event.message, 'assistant-error'));
+      answer.appendChild(element('p', event.message, 'live-error'));
       (event.changes || []).forEach((change) => showDid(answer, change));
       scroll();
     }
@@ -466,7 +493,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     pending = null;
     running = false;
     reply = null;
-    log.querySelectorAll('[data-assistant-plan]:not([data-assistant-settled])').forEach(settle);
+    log.querySelectorAll('[data-live-plan]:not([data-live-settled])').forEach(settle);
     busy(false);
     scroll();
     if (queued) {
@@ -484,6 +511,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     try {
       const response = await post('history', { conversation: owner, after });
       if (version !== generation) return;
+      if (closed(response.status)) { gone(); return; }
       if (response.status === 204 || response.status === 409) {
         // Navigation can overtake creation of a just-submitted conversation.
         if (response.status === 204 && missing < 4) {
@@ -529,8 +557,8 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     busy(true);
     label.textContent = 'Starting';
     try {
-      const response = await post('ask', { conversation, startId, text, employee: employee || undefined, screen: screenNow() });
-      if (!response.ok || !response.body) throw new Error('The assistant did not answer (' + response.status + ').');
+      const response = await post('ask', { conversation, startId, text, who: who || undefined, screen: screenNow() });
+      if (!response.ok || !response.body) { if (closed(response.status)) gone(); throw new Error('No answer came (' + response.status + ').'); }
       await lines(response, () => version === generation, (event) => {
         if (event.type !== 'conversation') { display(event); return; }
         if (event.id !== conversation) {
@@ -544,7 +572,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       });
     } catch (error) {
       if (version !== generation) return;
-      replyNow().appendChild(element('p', String(error && error.message || error), 'assistant-error'));
+      replyNow().appendChild(element('p', String(error && error.message || error), 'live-error'));
     }
     if (version === generation) finish();
   };
@@ -593,6 +621,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       const response = await post('watch', { conversation: owner, after: shown }, mineOnly.signal);
       if (!wanted()) return;
       there = response.status !== 204;
+      if (closed(response.status)) { gone(); return; }
       if (!response.ok) throw new Error('no answer');
       if (there) await lines(response, wanted, take);
     } catch {
@@ -628,8 +657,8 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     } else if (event.type === 'state') {
       state = event;
       if (pending && pending.own.planId !== event.pending?.planId) settle(pending.card);
-      log.querySelectorAll('[data-assistant-plan]:not([data-assistant-settled])').forEach((card) => {
-        if (card.dataset.assistantPlan !== event.pending?.planId) settle(card);
+      log.querySelectorAll('[data-live-plan]:not([data-live-settled])').forEach((card) => {
+        if (card.dataset.livePlan !== event.pending?.planId) settle(card);
       });
       if (event.did && event.rests) showDid(log, event.did);
       undoable(event.did, event.rests);
@@ -641,11 +670,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   /** Name, how it stands and whether it takes a word: of the open chat. */
   const showTalk = () => {
     if (!KEPT) return;
-    root.toggleAttribute('data-assistant-one', !kept());
+    root.toggleAttribute('data-live-one', !kept());
     if (!kept()) return;
     const listed = chats.find((one) => one.id === conversation);
     const now = state || listed;
-    part('name').textContent = !conversation ? 'New chat' : listed?.name || state?.name || 'New chat';
+    part('name').textContent = !conversation ? 'New ' + ONE : listed?.name || state?.name || 'New ' + ONE;
     part('rename').hidden = !conversation;
     const says = now && ['working', 'needsYou'].includes(now.group);
     running = Boolean(says);
@@ -656,20 +685,25 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const ended = part('over');
     ended.hidden = !over;
     if (over) {
-      ended.replaceChildren('This chat has done its part. Go on in the chat ');
-      ended.append(button(nameNow(now.leadId) || 'that opened it', 'assistant-link', () => openChat(now.leadId)), '.');
+      ended.replaceChildren('This ' + ONE + ' has done its part. Go on in the ' + ONE + ' ');
+      ended.append(button(nameNow(now.leadId) || 'that opened it', 'live-link', () => openChat(now.leadId)), '.');
     }
     part('empty').hidden = Boolean(conversation) || sending.length > 0;
     part('rows').querySelectorAll('[aria-current]').forEach((one) => one.removeAttribute('aria-current'));
-    part('rows').querySelector('[data-chat="' + (conversation || '') + '"] .assistant-chat')?.setAttribute('aria-current', 'true');
+    part('rows').querySelector('[data-chat="' + (conversation || '') + '"] .live-chat')?.setAttribute('aria-current', 'true');
   };
 
   /** Another chat on the screen. The draft of the one before stays with it. */
   const openChat = (id, focus = true) => {
-    if (employee) {
-      employee = '';
-      employeeSelect.value = '';
-      remember('-employee', null);
+    // A page without the talk: the place at the side shows it, where there is one.
+    if (!DOCK && !has('talk')) {
+      document.dispatchEvent(new CustomEvent('live-open', { detail: { door, id } }));
+      return;
+    }
+    if (who) {
+      who = '';
+      whoSelect.value = '';
+      remember('-who', null);
     }
     // Where it is in the place of the talk, the talk comes back.
     if (root.dataset.show === 'chats' || root.clientWidth < 720) pane(null);
@@ -691,7 +725,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const id = began || crypto.randomUUID();
     if (!began) { conversation = id; remember('-chat', id); }
     const mineNow = { text, node: mine(text) };
-    mineNow.node.classList.add('assistant-sending');
+    mineNow.node.classList.add('live-sending');
     sending.push(mineNow);
     keepDraft(began, null);
     showTalk();
@@ -713,7 +747,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       mineNow.node.remove();
       if (!began) { conversation = null; remember('-chat', null); }
       input.value = back;
-      const said = log.appendChild(element('p', words, 'assistant-error'));
+      const said = log.appendChild(element('p', words, 'live-error'));
       said.setAttribute('role', 'alert');
       showTalk();
       scroll(true);
@@ -732,9 +766,14 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (minutes < 60 * 24) return Math.round(minutes / 60) + ' h';
     return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
+  /** What was pressed. A button that goes dead for a moment loses the keyboard,
+   * and the browser no longer says where it was. */
+  let pressed = null;
   const keepFocus = (within, change) => {
     const at = document.activeElement;
-    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : null;
+    const lost = at === document.body || at === null;
+    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? pressed : null;
+    if (within.contains(at) || !lost) pressed = null;
     const top = within.scrollTop;
     change();
     within.scrollTop = top;
@@ -757,8 +796,8 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         const all = wanted.filter((one) => one.group === group);
         if (!all.length) continue;
         const section = rows.appendChild(element('section'));
-        section.setAttribute('data-assistant-group', group);
-        const id = 'assistant-group-' + group;
+        section.setAttribute('data-live-group', group);
+        const id = 'live-group-' + group;
         const head = section.appendChild(element('h3', title));
         head.id = id;
         head.appendChild(element('span', String(all.length)));
@@ -769,10 +808,10 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         for (const one of folded ? all.slice(0, SHORT) : all) {
           const row = list.appendChild(element('li'));
           row.setAttribute('data-chat', one.id);
-          const open = keyed(row.appendChild(button(null, 'assistant-chat', () => openChat(one.id))), one.id);
-          open.appendChild(element('span', one.name, 'assistant-chat-name'));
+          const open = keyed(row.appendChild(button(null, 'live-chat', () => openChat(one.id))), one.id);
+          open.appendChild(element('span', one.name, 'live-chat-name'));
           const by = one.leadId && nameNow(one.leadId);
-          open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'assistant-muted'));
+          open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'live-muted'));
           if (group === 'needsYou' || group === 'working') {
             const end = keyed(row.appendChild(button('Stop', null, () => { end.disabled = true; halt(one.id); })), 'stop-' + one.id);
             end.setAttribute('aria-label', 'Stop ' + one.name);
@@ -780,19 +819,19 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
           }
         }
         if (folded && all.length > SHORT)
-          keyed(section.appendChild(button('Show all ' + all.length, 'assistant-link', () => { opened.add(group); showList(); })), 'all-' + group);
+          keyed(section.appendChild(button('Show all ' + all.length, 'live-link', () => { opened.add(group); showList(); })), 'all-' + group);
       }
       if (!rows.children.length)
-        rows.appendChild(element('p', find ? 'No chat has this in its name.' : 'No chats yet. What you write begins the first one.', 'assistant-muted'));
-      if (chats.length >= 200) rows.appendChild(element('p', 'Only the newest 200 are shown.', 'assistant-muted'));
+        rows.appendChild(element('p', find ? 'None has this in its name.' : 'No ' + MANY + ' yet.' + (has('talk') ? ' What you write begins the first one.' : ''), 'live-muted'));
+      if (chats.length >= 200) rows.appendChild(element('p', 'Only the newest 200 are shown.', 'live-muted'));
     });
     const needs = chats.filter(({ group }) => group === 'needsYou').length;
     const works = chats.filter(({ group }) => group === 'working').length;
     part('stop-all').hidden = needs + works === 0;
-    for (const badge of [toggle.querySelector('[data-assistant-badge]'), part('needs')]) {
+    for (const badge of [toggle.querySelector('[data-live-badge]'), part('needs')]) {
       badge.hidden = needs === 0;
       badge.textContent = needs === 0 ? '' : String(needs);
-      badge.setAttribute('aria-label', needs === 1 ? '1 chat needs you' : needs + ' chats need you');
+      badge.setAttribute('aria-label', needs === 1 ? '1 ' + ONE + ' needs you' : needs + ' ' + MANY + ' need you');
     }
     showTalk();
   };
@@ -812,7 +851,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   const changeTask = async (what) => {
     complain('');
     try {
-      ({ tasks } = await wants('task', what));
+      ({ ticks: tasks } = await wants('tick', what));
       showTasks();
       return true;
     } catch (error) {
@@ -840,21 +879,21 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       tick.type = 'checkbox';
       tick.checked = task.state === 'done';
       tick.setAttribute('aria-label', task.title);
-      tick.addEventListener('change', () => { tick.disabled = true; changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      tick.addEventListener('change', () => { pressed = tick.dataset.key; tick.disabled = true; changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
       item.appendChild(tick);
       const words = item.appendChild(element('div'));
-      words.appendChild(element('span', task.title, 'assistant-task-name'));
-      if (task.note) words.appendChild(element('p', task.note, 'assistant-muted'));
+      words.appendChild(element('span', task.title, 'live-task-name'));
+      if (task.note) words.appendChild(element('p', task.note, 'live-muted'));
       if (task.state === 'taken') {
-        const who = words.appendChild(element('p', null, 'assistant-muted'));
-        who.append('With ', button(nameNow(task.runId) || 'a chat', 'assistant-link', () => openChat(task.runId)));
+        const who = words.appendChild(element('p', null, 'live-muted'));
+        who.append('With ', button(nameNow(task.runId) || 'a ' + ONE, 'live-link', () => openChat(task.runId)));
       }
-      if (task.state === 'dropped') words.appendChild(element('p', 'Dropped', 'assistant-muted'));
+      if (task.state === 'dropped') words.appendChild(element('p', 'Dropped', 'live-muted'));
       if (!over && task.waitsFor.length)
-        words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'assistant-error' : 'assistant-muted'));
-      const does = item.appendChild(element('div', null, 'assistant-task-does'));
+        words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'live-error' : 'live-muted'));
+      const does = item.appendChild(element('div', null, 'live-task-does'));
       const act = (text, name, what, off) => {
-        const one = keyed(does.appendChild(button(text, null, () => { one.disabled = true; changeTask({ ...what, task: task.taskId }).then((done) => { if (!done) one.disabled = false; }); })), name + task.taskId);
+        const one = keyed(does.appendChild(button(text, null, () => { pressed = one.dataset.key; one.disabled = true; changeTask({ ...what, task: task.taskId }).then((done) => { if (!done) one.disabled = false; }); })), name + task.taskId);
         one.setAttribute('aria-label', (name === 'up-' ? 'Move up: ' : name === 'down-' ? 'Move down: ' : text + ': ') + task.title);
         one.disabled = Boolean(off);
       };
@@ -873,7 +912,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       box.replaceChildren();
       const list = box.appendChild(element('ol'));
       open.forEach((task, at) => list.appendChild(row(task, at)));
-      if (!open.length) list.replaceWith(element('p', 'Nothing is open. You and your chats can add tasks here.', 'assistant-muted'));
+      if (!open.length) list.replaceWith(element('p', 'Nothing is open.', 'live-muted'));
       const over = tasks.filter((task) => !open.includes(task)).reverse();
       if (!over.length) return;
       const past = box.appendChild(element('details'));
@@ -895,10 +934,10 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (document.hidden) return;
     let went = true;
     try {
-      const answer = await wants('chats', { tasks: !root.hidden });
+      const answer = await wants('list', { ticks: !root.hidden && has('ticks') });
       if (round !== polls) return;
-      chats = answer.chats;
-      if (answer.tasks) { tasks = answer.tasks; showTasks(); }
+      chats = answer.rows;
+      if (answer.ticks) { tasks = answer.ticks; showTasks(); }
       showList();
       const own = chats.find((one) => one.id === conversation);
       // Something happened in the open chat while nobody was looking.
@@ -911,7 +950,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
 
   /** Beside the talk where there is room, else in its place. */
   const pane = (name, focus) => {
-    if (!KEPT) return;
+    if (!KEPT || !DOCK) return;
     const was = root.dataset.show;
     if (name) root.dataset.show = name; else delete root.dataset.show;
     remember('-show', name === 'tasks' ? name : null);
@@ -944,32 +983,38 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       if (open) { if (!watching) follow(); } else { watching?.abort(); watching = null; }
     }
   };
+  /** Open or not is the place's own; a part of a page always is. */
+  const wake = () => {
+    if (DOCK) { setOpen(read('-open') === '1'); return; }
+    if (KEPT) { poll(); if (!watching) follow(); }
+  };
   const load = () => {
     conversation = read(slot());
     if (kept()) { input.value = read(draftOf(conversation)) || ''; showTalk(); }
     else if (conversation) restore(conversation, generation);
-    setOpen(read('-open') === '1');
+    wake();
   };
   toggle.addEventListener('click', () => setOpen(root.hidden, true));
   part('close').addEventListener('click', () => setOpen(false, true));
 
-  // AI-EMPLOYEE-S1: ask an AI employee instead of the assistant acting as you.
-  // The list comes from the endpoint; choosing one starts a new conversation.
-  const employeeSelect = part('employee');
-  post('employees', {}).then((r) => (r.ok ? r.json() : { employees: [] })).then((answer) => {
-    for (const option of answer.employees || []) {
-      employeeSelect.append(element('option', option.name + ' (AI employee)'));
-      employeeSelect.lastChild.value = option.id;
+  // With whom, where the door says that there are several. Choosing another one
+  // starts a new talk.
+  const whoSelect = part('who');
+  const others = whoSelect.dataset.liveWho;
+  if (others) post(others, {}).then((r) => (r.ok ? r.json() : {})).then((answer) => {
+    for (const option of answer[others] || []) {
+      whoSelect.append(element('option', option.name + (whoSelect.dataset.liveSuffix || '')));
+      whoSelect.lastChild.value = option.id;
     }
-    employeeSelect.hidden = !(answer.employees && answer.employees.length);
-    const there = [...employeeSelect.options].some((o) => o.value === employee);
-    employeeSelect.value = there ? employee : '';
-    if (!there) { employee = ''; clear(); load(); }
+    whoSelect.hidden = !(answer[others] && answer[others].length);
+    const there = [...whoSelect.options].some((o) => o.value === who);
+    whoSelect.value = there ? who : '';
+    if (!there) { who = ''; clear(); load(); }
   }).catch(() => undefined);
-  employeeSelect.addEventListener('change', () => {
-    employee = employeeSelect.value;
-    remember('-employee', employee || null);
-    if (employee || !KEPT) fresh.click();
+  whoSelect.addEventListener('change', () => {
+    who = whoSelect.value;
+    remember('-who', who || null);
+    if (who || !KEPT) fresh.click();
     else openChat(read('-chat'));
     showTalk();
   });
@@ -995,7 +1040,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const text = input.value.trim();
     if (!text || (running && !pending && !kept())) return;
     if (text.length > 4000) {
-      log.appendChild(element('p', 'This is too long: at most 4,000 letters at once.', 'assistant-error'));
+      log.appendChild(element('p', 'This is too long: at most 4,000 letters at once.', 'live-error'));
       scroll(true);
       return;
     }
@@ -1025,6 +1070,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     conversation = null;
     remember('', null);
   });
+  if (DOCK) document.addEventListener('live-open', ({ detail }) => {
+    if (detail.door !== door || !KEPT) return;
+    if (root.hidden) setOpen(true);
+    openChat(detail.id);
+  });
   if (!KEPT) return;
 
   part('show-chats').addEventListener('click', () => pane(root.dataset.show === 'chats' ? null : 'chats', true));
@@ -1039,18 +1089,18 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   });
   const wide = part('wide');
   const widen = (on) => {
-    root.classList.toggle('assistant-panel--wide', on);
+    root.classList.toggle('side-place--wide', on);
     wide.setAttribute('aria-pressed', String(on));
     remember('-wide', on ? '1' : null);
   };
-  wide.addEventListener('click', () => widen(!root.classList.contains('assistant-panel--wide')));
+  wide.addEventListener('click', () => widen(!root.classList.contains('side-place--wide')));
   widen(read('-wide') === '1');
   part('find').addEventListener('input', showList);
   // Up and down go from chat to chat.
-  part('chats').addEventListener('keydown', (event) => {
+  part('rows').addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const all = [...part('rows').querySelectorAll('.assistant-chat')];
-    const at = all.indexOf(document.activeElement?.closest('li')?.querySelector('.assistant-chat'));
+    const all = [...part('rows').querySelectorAll('.live-chat')];
+    const at = all.indexOf(document.activeElement?.closest('li')?.querySelector('.live-chat'));
     const next = all[at + (event.key === 'ArrowDown' ? 1 : -1)];
     if (!next) return;
     event.preventDefault();
@@ -1090,216 +1140,15 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     field.value = '';
     if (!(await changeTask({ do: 'add', title }))) field.value = field.value || title;
   });
+  };
+
+  const side = document.querySelector('[data-side-place]');
+  if (side) place(side, [side], document.querySelector('[data-side-toggle]'));
+  // What stands on the page itself, by its door.
+  const doors = new Map();
+  for (const one of document.querySelectorAll('[data-live-holder]'))
+    doors.set(one.dataset.liveDoor, [...(doors.get(one.dataset.liveDoor) || []), one]);
+  for (const holders of doors.values()) place(holders.find((one) => one.dataset.liveHolder === 'talk') || holders[0], holders, null);
 })();`;
 
-export const ASSISTANT_PANEL_CSP_HASH = `sha256-${createHash('sha256').update(ASSISTANT_PANEL_SCRIPT).digest('base64')}`;
-
-// The panel in the Ledger look (LOOK-1 follow-up): the same tokens, type
-// and buttons as the pages beside it, light and dark; a full-height sheet at
-// phone width. Markup and behaviour are AGENT-3's, unchanged.
-const PANEL_STYLES = `
-.assistant-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 13px/1 var(--f-ui);cursor:pointer}
-.assistant-toggle:hover{background:var(--sunk)}
-.assistant-toggle[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
-.assistant-toggle--inline{margin-left:auto}
-.assistant-toggle--inline+.shell-account{margin-left:0}
-.assistant-toggle--floating{position:fixed;right:16px;bottom:16px;z-index:40;height:44px;min-height:44px;border-color:var(--accent);background:var(--accent);color:var(--paper);box-shadow:var(--shadow-dlg)}
-.assistant-panel{position:fixed;top:0;right:0;bottom:0;z-index:70;width:min(420px,100vw);display:flex;flex-direction:column;border-left:1px solid var(--rule);background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-dlg);font:400 13px/1.45 var(--f-ui)}
-.assistant-panel[hidden]{display:none}
-.assistant-panel .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.assistant-panel header{display:flex;align-items:center;gap:8px;min-height:48px;padding:8px 16px;border-bottom:1px solid var(--rule)}
-.assistant-panel header h2{flex:1;margin:0;color:var(--ink);font-size:14px;font-weight:600}
-.assistant-panel button{display:inline-flex;align-items:center;justify-content:center;height:30px;min-height:30px;padding:0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 12px/1 var(--f-ui);cursor:pointer}
-.assistant-panel button:hover{background:var(--sunk)}
-.assistant-log{flex:1;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:14px 16px;background:var(--paper)}
-.assistant-me{align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:var(--r-md);background:var(--accent-soft);color:var(--ink);white-space:pre-wrap}
-.assistant-reply{max-width:100%;color:var(--ink-2)}
-.assistant-reply p{margin:0 0 6px}
-.assistant-reply ul{margin:0 0 6px;padding-left:18px}
-.assistant-reply table{width:100%;margin:6px 0;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-.assistant-reply th{padding:5px 6px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:11px;font-weight:500;text-align:left}
-.assistant-reply td{padding:5px 6px;border-bottom:1px solid var(--rule);color:var(--ink);text-align:left}
-.assistant-heading{margin:0 0 6px;color:var(--ink);font-weight:600}
-.assistant-muted{color:var(--muted);font-size:12px}
-.assistant-error{color:var(--status-blocked-ink)}
-.assistant-links{display:flex;flex-wrap:wrap;gap:6px 10px}
-.assistant-links a,.assistant-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
-.assistant-links a:hover,.assistant-plan a:hover{text-decoration:underline}
-.assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
-.assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
-.assistant-plan{margin:6px 0 0;padding:10px 12px;border:1px solid var(--rule-2);border-radius:var(--r-md);background:var(--sheet)}
-.assistant-plan ol,.assistant-plan ul{margin:0 0 8px;padding-left:18px}
-.assistant-plan table.review-pairs,.assistant-plan table.review-pairs :is(tbody,tr){display:block}
-.assistant-plan table.review-pairs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.assistant-plan table.review-pairs tr{padding:6px 0;border-bottom:1px solid var(--rule)}
-.assistant-plan table.review-pairs td{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:10px;padding:2px 0;border:0}
-.assistant-plan table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)}
-.assistant-plan button{margin:4px 8px 0 0}
-.assistant-plan button:first-of-type{border-color:var(--accent);background:var(--accent);color:var(--paper)}
-.assistant-status{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--rule);background:var(--status-inprogress-ground);color:var(--status-inprogress-ink);font-size:12px}
-.assistant-status[hidden]{display:none}
-.assistant-notice{margin:0;padding:8px 16px;border-top:1px solid var(--rule)}
-.assistant-status [data-assistant-elapsed]{margin-left:auto;font-family:var(--f-mono)}
-.assistant-panel form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
-.assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
-.assistant-panel form button[type=submit]{height:36px;border-color:var(--accent);background:var(--accent);color:var(--paper)}
-
-.assistant-panel{container:assistant / inline-size}
-.assistant-body{position:relative;flex:1;display:flex;min-height:0}
-.assistant-talk{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
-.assistant-spend{margin:0;padding:0 16px 10px}
-.assistant-badge,.assistant-count{min-width:18px;padding:3px 5px;border-radius:9px;background:var(--sunk);color:var(--ink-2);font:600 11px/1 var(--f-ui);text-align:center}
-.assistant-badge{background:var(--status-attention-ground);color:var(--status-attention-ink)}
-.assistant-panel :is(.assistant-badge,.assistant-count,.assistant-side,.assistant-side header,form,p,div,input,section)[hidden]{display:none}
-.assistant-bar{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--rule)}
-.assistant-bar button{gap:6px}
-.assistant-bar button[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
-.assistant-bar [data-assistant-new]{margin-left:auto}
-.assistant-named,.assistant-panel .assistant-naming{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 16px;border:0;border-bottom:1px solid var(--rule);background:var(--sheet)}
-.assistant-named h3{flex:1;min-width:0;margin:0;overflow:hidden;color:var(--ink);font-size:13px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
-.assistant-panel input:not([type=checkbox]){flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
-.assistant-empty{margin:0;padding:14px 16px 0;background:var(--paper)}
-.assistant-over{margin:0;padding:12px 16px;border-top:1px solid var(--rule)}
-.assistant-sending{opacity:.6}
-.assistant-between{padding:8px 12px;border-left:3px solid var(--rule-2);background:var(--sheet);color:var(--ink-2)}
-.assistant-between p{margin:0 0 4px}
-.assistant-panel button.assistant-link{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;line-height:1.45;text-align:left;overflow-wrap:anywhere}
-.assistant-panel button.assistant-link:hover{text-decoration:underline}
-.assistant-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
-.assistant-panel .assistant-side>header{min-height:44px}
-.assistant-side header h3{flex:1;margin:0;color:var(--ink);font-size:13px;font-weight:600}
-.assistant-panel[data-show=chats] .assistant-chats,.assistant-panel[data-show=tasks] .assistant-tasks{position:absolute;inset:0;z-index:2;display:flex}
-.assistant-rows{flex:1;overflow:auto;padding:4px 8px 16px;overflow-wrap:anywhere}
-.assistant-rows>p{padding:0 8px}
-.assistant-panel .assistant-chats>input{flex:none;margin:8px 16px 4px}
-.assistant-rows :is(ul,ol){margin:0;padding:0;list-style:none}
-.assistant-rows section h3{display:flex;gap:6px;margin:12px 8px 4px;color:var(--muted);font-size:11px;font-weight:600}
-.assistant-rows section h3 span{font-weight:400}
-.assistant-rows section>.assistant-link{margin:4px 8px}
-.assistant-rows section li{display:flex;align-items:center;gap:6px}
-.assistant-panel button.assistant-chat{flex:1;min-width:0;height:auto;min-height:44px;flex-direction:column;align-items:stretch;justify-content:center;gap:3px;padding:6px 8px;border-color:transparent;text-align:left;line-height:1.35}
-.assistant-panel button.assistant-chat[aria-current]{border-color:var(--rule-2);background:var(--accent-soft)}
-.assistant-chat span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.assistant-chat .assistant-muted{font-size:11px;font-weight:400}
-[data-assistant-group=needsYou] .assistant-chat .assistant-muted{color:var(--status-attention-ink)}
-[data-assistant-group=working] .assistant-chat .assistant-muted{color:var(--status-inprogress-ink)}
-.assistant-tasks form{padding:8px 16px}
-.assistant-tasks>.assistant-error{margin:0;padding:4px 16px}
-.assistant-tasks li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;padding:8px;border-bottom:1px solid var(--rule)}
-.assistant-tasks li p{margin:2px 0 0}
-.assistant-tasks li input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
-.assistant-task-does{grid-column:2;display:flex;gap:6px;margin-top:4px}
-.assistant-tasks li[data-state=done] .assistant-task-name,.assistant-tasks li[data-state=dropped] .assistant-task-name{color:var(--muted);text-decoration:line-through}
-.assistant-tasks details{margin-top:12px}
-.assistant-panel summary{padding:4px 8px;color:var(--muted);cursor:pointer}
-.assistant-between summary{padding:0}
-/* A talk with an AI employee is one conversation: no list, no tasks. */
-.assistant-panel[data-assistant-one] :is(.assistant-bar [aria-controls],.assistant-named,.assistant-naming,.assistant-side,.assistant-empty,.assistant-over){display:none}
-@container assistant (min-width:720px){
-  .assistant-panel:not([data-assistant-one]) .assistant-chats{position:static;display:flex;flex:0 0 clamp(220px,24%,300px);border-right:1px solid var(--rule)}
-  .assistant-panel[data-show=tasks]:not([data-assistant-one]) .assistant-tasks{position:static;flex:0 0 clamp(230px,26%,340px);border-left:1px solid var(--rule)}
-  .assistant-bar [data-assistant-show-chats]{display:none}
-}
-.assistant-resize{display:none}
-.assistant-panel textarea{min-width:0}
-.assistant-log{overflow-wrap:anywhere}
-@media (min-width:960px){
-  body:has(.assistant-panel:not([hidden])){--dock-width:clamp(320px,var(--assistant-width,420px),50vw)}
-  .ledger-viewport{container:ledger / inline-size;margin-right:var(--dock-width,0px)}
-  .ledger-viewport:has(.shell-account[open]){position:relative;z-index:71}
-  .ledger-viewport .topbar{margin-right:calc(-1 * var(--dock-width,0px));position:sticky;top:0;z-index:58}
-  body:has(.assistant-panel:not([hidden])) .topbar{height:48px;flex-wrap:nowrap}
-  body:has(.assistant-panel:not([hidden])) .shell-search{order:0;flex:0 1 340px}
-  body.standalone:has(.assistant-panel:not([hidden])){padding-right:var(--dock-width)}
-  .assistant-panel{width:var(--dock-width);box-shadow:none}
-  .ledger-viewport~.assistant-panel{top:48px}
-  .assistant-resize{display:block;position:absolute;left:-5px;top:0;bottom:0;width:10px;cursor:col-resize;touch-action:none;user-select:none}
-  .assistant-resize::after{content:"";position:absolute;inset:0 auto 0 4px;width:1px;background:var(--rule)}
-  .assistant-resize:is(:hover,:focus)::after{width:3px;background:var(--accent)}
-}
-@media (min-width:801px){.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
-@media (max-width:800px){.assistant-panel [data-assistant-wide]{display:none}.assistant-panel button.assistant-link{height:auto;min-height:0;padding:0}.assistant-panel input:not([type=checkbox]){height:44px;font-size:16px}.assistant-panel textarea{font-size:16px}.assistant-panel{width:100%;border-left:0}.assistant-panel button,.assistant-panel form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.assistant-toggle--inline{height:36px}}
-`;
-
-/** The panel's styles, served from a content-hash route (`style-src 'self'`). */
-export const ASSISTANT_PANEL_STYLESHEET_HREF = registerStaticAsset(
-  'assistant-panel',
-  'css',
-  'text/css; charset=utf-8',
-  Buffer.from(PANEL_STYLES, 'utf8'),
-  true,
-);
-
-const TOGGLE = (placement: 'inline' | 'floating', kept: boolean) =>
-  `<button type="button" class="assistant-toggle assistant-toggle--${placement}" data-assistant-toggle aria-expanded="false" aria-controls="assistant-panel">Assistant${kept ? '<span class="assistant-badge" data-assistant-badge hidden></span>' : ''}</button>`;
-
-/** Where the shell's top bar puts its account menu: the toggle sits before it. */
-const SHELL_ACCOUNT = '<details class="shell-account">';
-
-const CHATS_MARKUP = {
-  bar: `<div class="assistant-bar"><button type="button" data-assistant-show-chats aria-expanded="false" aria-controls="assistant-chats">Chats<span class="assistant-badge" data-assistant-needs hidden></span></button><button type="button" data-assistant-show-tasks aria-expanded="false" aria-controls="assistant-tasks">Tasks<span class="assistant-count" data-assistant-task-count hidden></span></button><button type="button" data-assistant-new>New chat</button></div>`,
-  list: `<nav id="assistant-chats" class="assistant-side assistant-chats" data-assistant-chats aria-label="Chats"><header><h3>Chats</h3><button type="button" data-assistant-stop-all hidden>Stop all</button></header><input type="search" data-assistant-find aria-label="Find a chat" placeholder="Find a chat" hidden><div class="assistant-rows" data-assistant-rows><p class="assistant-muted">Loading</p></div></nav>`,
-  name: `<div class="assistant-named" data-assistant-named><h3 data-assistant-name>New chat</h3><button type="button" data-assistant-rename hidden>Rename</button></div><form class="assistant-naming" data-assistant-name-form hidden><label class="visually-hidden" for="assistant-name">Name of this chat</label><input id="assistant-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-assistant-name-cancel>Cancel</button></form><p class="assistant-empty assistant-muted" data-assistant-empty hidden>Write what you want done. It goes on when you close this, or open another chat beside it.</p>`,
-  over: `<p class="assistant-over assistant-muted" data-assistant-over hidden></p>`,
-  tasks: `<section id="assistant-tasks" class="assistant-side assistant-tasks" data-assistant-tasks aria-label="Tasks"><header><h3>Tasks</h3></header><form data-assistant-task-form><label class="visually-hidden" for="assistant-task">New task</label><input id="assistant-task" name="title" maxlength="200" autocomplete="off" placeholder="Add a task"><button type="submit">Add</button></form><p class="assistant-error" data-assistant-task-error role="alert" hidden></p><div class="assistant-rows" data-assistant-task-rows></div></section>`,
-};
-
-/** `kept`: many chats with their list and tasks; else one conversation. */
-const PANEL_MARKUP = (kept: boolean) =>
-  `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel${kept ? ' data-assistant-kept' : ''} aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select>${kept ? '<button type="button" data-assistant-wide aria-pressed="false">Full width</button>' : '<button type="button" data-assistant-new>New conversation</button>'}<button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header>${kept ? CHATS_MARKUP.bar : ''}<div class="assistant-body">${kept ? CHATS_MARKUP.list : ''}<div class="assistant-talk">${kept ? CHATS_MARKUP.name : ''}<div class="assistant-log" data-assistant-log aria-live="polite" tabindex="0" aria-label="This chat"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div>${kept ? CHATS_MARKUP.over : ''}<form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted assistant-spend" data-assistant-spend hidden></p></div>${kept ? CHATS_MARKUP.tasks : ''}</div></aside>`;
-
-/**
- * Mount on full pages, including the shell returning a form for correction.
- */
-export function withAssistantPanel<
-  T extends { statusCode: number; html: string; download?: unknown },
->(
-  result: T,
-  workflowApprovalsHref?: string,
-  { notice, kept = false }: Pick<AssistantMount, 'notice' | 'kept'> = {},
-): T {
-  if (
-    (result.statusCode !== 200 &&
-      !(
-        result.statusCode === 422 &&
-        result.html.includes(SHELL_ACCOUNT) &&
-        /<(?:form|dialog)\b[^>]*\bdata-(?:document-editor|composition-task)\b/u.test(
-          result.html,
-        )
-      )) ||
-    result.download !== undefined ||
-    !result.html.includes('</body>') ||
-    result.html.includes('data-assistant-panel')
-  )
-    return result;
-  // In the shell the toggle is a top-bar button, so it never floats over a
-  // page's own controls (a sticky Save bar); a page without the shell gets a
-  // floating one.
-  const inShell = result.html.includes(SHELL_ACCOUNT);
-  const html = inShell
-    ? result.html
-        .replace(
-          '<div class="app-shell"',
-          '<div class="ledger-viewport"><div class="app-shell"',
-        )
-        .replace(SHELL_ACCOUNT, `${TOGGLE('inline', kept)}${SHELL_ACCOUNT}`)
-    : result.html;
-  const index = html.lastIndexOf('</body>');
-  const markup = PANEL_MARKUP(kept);
-  const approvals = workflowApprovalsHref
-    ? markup.replace(
-        '<h2>Assistant</h2>',
-        `<h2>Assistant</h2><a href="${escapeHtml(workflowApprovalsHref)}">Workflow approvals</a>`,
-      )
-    : markup;
-  const panel = notice
-    ? approvals.replace(
-        '<form data-assistant-form>',
-        `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
-      )
-    : approvals;
-  return {
-    ...result,
-    html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating', kept)}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
-  };
-}
+export const LIVE_PARTS_CSP_HASH = `sha256-${createHash('sha256').update(LIVE_PARTS_SCRIPT).digest('base64')}`;

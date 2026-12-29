@@ -1,6 +1,9 @@
 import { compareCodeUnits } from './diagnostics.js';
 import { z } from 'zod';
 
+import { formedSources, standsAnywhere } from './engine-sources.js';
+import { SOURCE_FORMS, type SourceFormKind } from './source-forms.js';
+
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's
  * own order. One optional v6 key, `firstPages`, beside `staffRoles`: a list of
@@ -29,6 +32,14 @@ const part = (id: z.ZodType<string>) =>
     z.strictObject({ kind: z.literal('report'), surface: id }),
     /** The empty form of a record type. */
     z.strictObject({ kind: z.literal('create'), surface: id }),
+    /** CHAT-BLOCK-1: the rows of a source by their form: a talk, what runs and
+     * where it stands, or tasks to tick off. The same entry as in a part of a
+     * record page; only of a source that needs no record. */
+    z.strictObject({
+      kind: z.literal('known'),
+      source: id,
+      show: z.enum(SOURCE_FORMS),
+    }),
     /** The older spelling of a card of the list “Late”, kept as companies stored
      * it; nobody is offered it any more (`lateCard`). */
     z.strictObject({ kind: z.literal('late') }),
@@ -68,6 +79,7 @@ export interface FirstPage {
 /** One spelling of a part: what a form and the assistant choose it by. */
 export function firstPagePartKey(one: FirstPagePart): string {
   if (one.kind === 'late') return one.kind;
+  if (one.kind === 'known') return `known ${one.source} as ${one.show}`;
   return [
     one.kind,
     one.surface,
@@ -88,6 +100,16 @@ export const firstPagesOf = (def: unknown) =>
   rows(def, 'firstPages') as unknown as readonly FirstPage[];
 export const declaresFirstPages = (def: unknown): boolean =>
   firstPagesOf(def).length > 0;
+/** CHAT-BLOCK-1: an older reader refuses such a part. */
+export const firstPagesShowForms = (def: unknown): boolean =>
+  firstPagesOf(def).some(({ parts }) =>
+    parts.some(({ kind }) => kind === 'known'),
+  );
+const FORM_NAMES: Readonly<Record<SourceFormKind, string>> = {
+  talk: 'Talk',
+  standing: 'What runs, and where it stands',
+  ticks: 'Tasks to tick off',
+};
 
 export interface FirstPageChoice {
   readonly value: string;
@@ -223,6 +245,13 @@ export function firstPageChoices(
       ref(operation.permission),
     );
   }
+  for (const source of formedSources(def).values())
+    if (standsAnywhere(source) && !gone?.has(source.sourceId))
+      add(
+        { kind: 'known', source: source.sourceId, show: source.form.kind },
+        `${FORM_NAMES[source.form.kind]}: ${source.label}`,
+        null,
+      );
   return choices;
 }
 
@@ -233,13 +262,20 @@ export function firstPageSources(def: unknown): readonly string[] {
       parts.flatMap((one) => ('surface' in one ? [one.surface] : [])),
     ),
   );
+  const known = firstPagesOf(def).flatMap(({ parts }) =>
+    parts.flatMap((one) => (one.kind === 'known' ? [one.source] : [])),
+  );
   return shown.size === 0
-    ? []
-    : rows(def, 'surfaces').flatMap(({ surfaceId, list }) => {
-        const source = (list as Row | undefined)?.source as
-          { readonly sourceId: string } | undefined;
-        return source && shown.has(String(surfaceId)) ? [source.sourceId] : [];
-      });
+    ? known
+    : known.concat(
+        rows(def, 'surfaces').flatMap(({ surfaceId, list }) => {
+          const source = (list as Row | undefined)?.source as
+            { readonly sourceId: string } | undefined;
+          return source && shown.has(String(surfaceId))
+            ? [source.sourceId]
+            : [];
+        }),
+      );
 }
 
 /** The role a page of the design is for, and what is wrong with it. */
@@ -272,7 +308,9 @@ export function firstPageProblem(
         rule:
           gone.kind === 'late'
             ? `The first page of “${role}” shows what is late, and no stage would have a day it must be done by. Take Late off that page first.`
-            : `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
+            : gone.kind === 'known'
+              ? `The first page of “${role}” shows something the system would no longer tell. Take that part off the page first.`
+              : `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
       };
   }
   return null;

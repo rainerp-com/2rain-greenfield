@@ -48,6 +48,8 @@ import {
   stepPage,
   type StepButtonGateway,
 } from './step-button.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import type { LiveServed } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -1358,6 +1360,9 @@ export interface SurfaceRuntimeGateways {
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  /** CHAT-BLOCK-1: the sources whose rows are live for the person of this
+   * request, each with its door. What is not in it has no part on a page. */
+  readonly live?: () => Promise<ReadonlyMap<string, LiveServed>>;
   /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
   readonly aiLimits?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2006,9 +2011,26 @@ async function readKnownParts(
       },
       sourcesOf(parts),
     ),
-    pagePartAnswers(own, gateways, parts),
+    pagePartAnswers(
+      own,
+      gateways,
+      // What is shown by its form is asked for by the script, at its door.
+      parts.map(({ entries: all }) => ({
+        entries: all.filter(({ show }) => !isSourceForm(show)),
+      })),
+    ),
   ]);
-  return { known: [...engines, ...entries], shows };
+  const formed = sourcesOf(
+    parts.map(({ entries: all }) => ({
+      entries: all.filter(({ show }) => isSourceForm(show)),
+    })),
+  );
+  const served = formed.size ? await gateways.live?.() : undefined;
+  const live = [...formed].flatMap((source): RecordPartAnswer[] => {
+    const one = served?.get(source);
+    return one ? [{ source, columns: [], rows: [], say: [], live: one }] : [];
+  });
+  return { known: [...engines, ...entries, ...live], shows };
 }
 
 async function documentEditorPage(
@@ -18917,7 +18939,7 @@ export async function renderTaxSettings(
  * unit. A note on the page of the record that books it; nothing is refused.
  */
 
-interface FirstPageGateways {
+interface FirstPageGateways extends Pick<SurfaceRuntimeGateways, 'live'> {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -18936,6 +18958,19 @@ async function shownPart(
   now: Date,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
+  if (stored.kind === 'known') {
+    const live = (await gateways.live?.())?.get(stored.source);
+    if (!live || live.form.kind !== stored.show) return null;
+    if (!company) return 'noCompany';
+    const { label } =
+      view.engines?.sources.find(
+        ({ sourceId }) => sourceId === stored.source,
+      ) ?? {};
+    // The source is gone from the design: nothing says what this would be.
+    return label === undefined
+      ? null
+      : { kind: 'known', key, label, source: stored.source, live };
+  }
   const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
   if (!part) return null;
   const surface = surfaces.find((one) => one.surfaceId === part.surface);

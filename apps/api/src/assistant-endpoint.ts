@@ -13,6 +13,7 @@
  * Spend is capped per conversation at USD 1.50 (AGENT-3 decision), priced at
  * the model's list prices; a run never starts a model call past the cap.
  */
+import { AI_CHAT_FORMS } from '../../../packages/canonical-model/src/ai-chats-source.js';
 import type { ImmediateEditDeclaration } from '../../../packages/canonical-model/src/reversibility.js';
 import { changeSetEffectsSentence } from '../../../packages/customization/src/change-set-preview.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -167,12 +168,14 @@ const RUN_ACTIONS = [
   'stop',
   // The list of chats, one of them live, and the tasks they share.
   'chats',
+  'list',
   'say',
   'watch',
   'rename',
   'stopAll',
   'tasks',
   'task',
+  'tick',
 ] as const;
 export type RunAction = (typeof RUN_ACTIONS)[number];
 const isRunAction = (action: string): action is RunAction =>
@@ -263,6 +266,9 @@ interface Conversation {
 }
 
 export interface AssistantEndpoint {
+  /** CHAT-BLOCK-1: the door to the AI's sources, for any part that shows them. */
+  readonly name: 'assistant';
+  readonly forms: typeof AI_CHAT_FORMS;
   /** Handles `/?assistant=...`; false when the request is not the panel's. */
   handle(
     request: IncomingMessage,
@@ -416,6 +422,8 @@ export function createAssistantEndpoint(
   };
 
   return {
+    name: 'assistant',
+    forms: AI_CHAT_FORMS,
     kept: options.runs !== undefined && !options.signedIn,
     async dropSignedOut() {
       const { signedIn } = options;
@@ -453,7 +461,12 @@ export function createAssistantEndpoint(
         return true;
       }
       sweep();
-      const body = await readJson(request);
+      const sent = await readJson(request);
+      // A talk says with whom it is; here that is an AI employee.
+      const body: typeof sent =
+        sent.who === undefined || sent.employee !== undefined
+          ? sent
+          : { ...sent, employee: sent.who };
       let principalId: string;
       try {
         principalId = await principalOf(request);

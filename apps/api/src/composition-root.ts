@@ -479,7 +479,7 @@ export async function startComposedApplication(
         selectedDemoActor: localDemoActor,
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
-        ...(assistant ? { assistant } : {}),
+        ...(assistant ? { live: [assistant] } : {}),
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
@@ -530,6 +530,11 @@ export async function startComposedApplication(
   }
   authorities = loopbackAuthorities(host, address.port);
   let closed = false;
+  // A page that asks again every few seconds keeps its connection in use, and
+  // `server.close` would wait for it for as long as that page is open.
+  server.prependListener('request', (_request, response) => {
+    if (closed) response.setHeader('connection', 'close');
+  });
   return Object.freeze({
     baseUrl: `http://${host}:${String(address.port)}`,
     async close() {

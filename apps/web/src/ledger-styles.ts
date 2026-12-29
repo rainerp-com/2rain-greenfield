@@ -322,8 +322,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .customize-page>.demo-identity{padding-inline:min(var(--gutter),4vw)}
 .customize-page>.demo-identity :is(select,button){height:44px;min-height:44px}
 /* Keep the fixed Assistant control below the compact content scrollport. */
-.customize-page:has(>.assistant-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
-.customize-page>.assistant-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+.customize-page:has(>.side-toggle--floating){padding-block-end:calc(44px + 32px + env(safe-area-inset-bottom,0px))}
+.customize-page>.side-toggle--floating{bottom:calc(16px + env(safe-area-inset-bottom,0px))}
 .customize-table,.customize-table tbody,.customize-table tbody :is(tr,th,td){display:block}
 .customize-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .customize-table tbody tr{margin-block:var(--row-y);padding:var(--row-y) var(--pad-x);border:1px solid var(--rule);border-radius:var(--r-md)}
@@ -1420,7 +1420,7 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 .shell-menu>summary,.shell-account>summary{width:44px;height:44px}
 .shell-search label{height:46px}
 .shell-search input{font-size:16px}
-.topbar>.assistant-toggle{height:44px;min-height:44px}
+.topbar>.side-toggle{height:44px;min-height:44px}
 .sidebar .workspace-company{display:flex;align-items:center;min-height:44px}
 .shell-account__menu a,.shell-account__menu .shell-diagnostics summary{display:flex;align-items:center;min-height:44px}
 main details>summary:not(.sr-only){min-width:44px;min-height:44px;align-content:center}
@@ -1433,7 +1433,7 @@ main :is(button,.button,.primary-action,.secondary-action):not(.sr-only){height:
 main .composition-task-footer{flex-wrap:wrap}
 main .composition-task-footer :is(button,a){flex:1 1 auto;max-width:100%}
 .standalone{padding:12px}
-.standalone:not(.print-page):has(.assistant-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.standalone:not(.print-page):has(.side-toggle--floating){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
 .standalone__card{min-width:0;padding:20px 16px}
 .standalone__card>table{display:block;overflow-x:auto}
 .standalone__card>table :is(th,td){padding:6px 12px 6px 0;text-align:left;vertical-align:top}
@@ -1449,7 +1449,7 @@ table.review-pairs td::before{content:attr(data-column-label);color:var(--muted)
 main .composition-task-rows>button[type]{min-height:44px}
 }
 @media(max-width:900px){html:not(:has([data-page-header])){scroll-padding-top:108px}}
-@media(max-width:900px){html:has(.standalone .assistant-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:900px){html:has(.standalone .side-toggle--floating){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 /* SCREENS-UPGRADE-1: a record page as its company arranged it. A field with a
    width puts its block on twelve columns; the others keep their usual share. */
 :is(#surface-record-form,:root) :is(.record-fields,.composition-header-facts,.form-fields):not(table):has(>[data-span]){--span:3;grid-template-columns:repeat(12,minmax(0,1fr))}
