@@ -226,6 +226,7 @@ const suiteDefinitions = [
       'test/unit/declare-record-codes-customize.test.ts',
       'test/unit/declare-result-mark-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
+      'test/unit/declare-taken-limit-customize.test.ts',
       'test/unit/delivered-unit-customize.test.ts',
       'test/unit/delivered-unit-words.test.ts',
       'test/unit/derived-chains.test.ts',

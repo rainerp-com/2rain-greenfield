@@ -550,6 +550,12 @@ import {
   requireAmountLinkKept,
   type AmountScope,
 } from './approved-amount.js';
+import {
+  holdTakenFrom,
+  keepWithinTaken,
+  takenInOneAct,
+  type TakenTeller,
+} from './taken-limits.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import {
   finishedLinks,
@@ -2978,7 +2984,7 @@ export class PostgresModuleRuntimeInterpreter
       async (client) => {
         if (channel === 'WORKFLOW')
           await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
-        return withModuleRuntimeRole(client, async () => {
+        const filled = async () => {
           if (binding.mode !== 'append')
             await assertLineFillEmpty(
               client,
@@ -3020,6 +3026,14 @@ export class PostgresModuleRuntimeInterpreter
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
           const startReads = this.#startReads({ view, context });
+          const totals = this.#totalsReader(writer);
+          await holdTakenFrom(
+            client,
+            { view, storage: scope.storage },
+            line,
+            preview.rows.map((row) => ({ links: row.relations })),
+            scope.company,
+          );
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -3087,6 +3101,7 @@ export class PostgresModuleRuntimeInterpreter
               false,
               reads,
               this.#boundWriteInvariants(scope.storage),
+              totals.authorize,
             );
             refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
             await insertRecord(
@@ -3185,7 +3200,18 @@ export class PostgresModuleRuntimeInterpreter
             'line-fill-o1',
           );
           return { command, mutationResult: { lineFill, readBack } };
-        });
+        };
+        return withModuleRuntimeRole(client, () =>
+          takenInOneAct(
+            client,
+            {
+              verifying: this.#documentNumbers === 'verificationSentinel',
+              tells: this.#takenTeller(writer),
+            },
+            (ask) => ask(),
+            filled,
+          ),
+        );
       },
       undefined,
       async (client) => {
@@ -4242,7 +4268,7 @@ export class PostgresModuleRuntimeInterpreter
               null,
               readable,
               prior,
-              undefined,
+              this.#totalsReader(press).authorize,
               undefined,
               true,
             );
@@ -4647,23 +4673,8 @@ export class PostgresModuleRuntimeInterpreter
     const readsAggregates = validationBindingsFor(request, parsedInput).some(
       (binding) => binding.aggregates?.length,
     );
-    let aggregatePolicyCurrent = false;
-    const authorizeAggregate: AggregateReadAuthorizer = (
-      client,
-      queryId,
-      permissionId,
-      legalEntityId,
-    ) =>
-      aggregatePolicyCurrent
-        ? this.#decideOnWrite(client, request.context, () =>
-            this.#authorizeAggregateRead(
-              request,
-              queryId,
-              permissionId,
-              legalEntityId,
-            ),
-          )
-        : Promise.resolve(false);
+    const totals = this.#totalsReader(asked);
+    const authorizeAggregate = totals.authorize;
     // G16 A1: a company-scoped target get is authorized in the SOURCE
     // record's company: the authorized create company here, and on update
     // the owner locked in the authorize step below (never membership-only).
@@ -4775,6 +4786,18 @@ export class PostgresModuleRuntimeInterpreter
     );
     if (unrun && !ownAttempt?.whole)
       throw new LinkedStepRefusalError('refused', unrun.compiled.stepId);
+    // TOTALS-RULE-1: what the whole press takes from other records is asked
+    // once, when all that it writes is written.
+    const tells = this.#takenTeller(asked);
+    const inOneAct =
+      <T>(run: (client: PoolClient) => Promise<T>) =>
+      (client: PoolClient) =>
+        takenInOneAct(
+          client,
+          { verifying: verifier, tells },
+          (ask) => withModuleRuntimeRole(client, ask),
+          () => run(client),
+        );
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -4788,7 +4811,7 @@ export class PostgresModuleRuntimeInterpreter
           pointerId: request.view.pointer.pointerId,
           fence: request.view.pointer.fence,
         }),
-        async (client) => {
+        inOneAct(async (client) => {
           // The trust service holds the admitting generation on a receipt miss.
           if (
             needsQuantityLock &&
@@ -4811,11 +4834,7 @@ export class PostgresModuleRuntimeInterpreter
             authorizedValidationReads.clear();
             authorizedValidationReads.add(RULE_READS_UNSURE);
           }
-          if (readsAggregates)
-            aggregatePolicyCurrent =
-              this.#documentNumbers === 'verificationSentinel' ||
-              (await lockedPolicyVersion(client, request)) ===
-                request.policyVersion;
+          if (readsAggregates) await totals.current(client);
           const currentStorage = await this.#loadPinnedStorageTarget(
             client,
             request,
@@ -5280,6 +5299,13 @@ export class PostgresModuleRuntimeInterpreter
                   }[],
                 ): Promise<void> => {
                   const { line, create } = target;
+                  await holdTakenFrom(
+                    client,
+                    { view: request.view, storage: currentStorage },
+                    line,
+                    rows.map((row) => ({ links: row.relations ?? {} })),
+                    writerCompany(currentEntity, parsedInput),
+                  );
                   for (const row of rows) {
                     const given = parseMutationInput(
                       create,
@@ -5925,7 +5951,7 @@ export class PostgresModuleRuntimeInterpreter
               },
             ),
           };
-        },
+        }),
         (raised?.serialize &&
           (async (client) =>
             raised.serialize!(client, async (company) =>
@@ -7322,6 +7348,7 @@ export class PostgresModuleRuntimeInterpreter
       policyVersion,
     );
     const asked = new Map<string, Promise<ReadonlySet<string>>>();
+    const totals = this.#totalsReader({ ...request, policyVersion });
     return async (
       client,
       written,
@@ -7330,7 +7357,9 @@ export class PostgresModuleRuntimeInterpreter
       input,
       verifying,
       reads,
-      ...rest
+      writeInvariants,
+      // TOTALS-RULE-1: a write that a write makes reads its totals as well.
+      authorizeAggregate = totals.authorize,
     ) =>
       prepareMutationOnClient(
         quantities,
@@ -7343,8 +7372,131 @@ export class PostgresModuleRuntimeInterpreter
         reads === ASK_RULE_READS
           ? await this.#askRuleReads(client, written, input, asked)
           : reads,
-        ...rest,
+        writeInvariants,
+        authorizeAggregate,
       );
+  }
+
+  /**
+   * TOTALS-RULE-1: whether this person may be told what is left of a record:
+   * by the right to open it and the records that are added up, all of them and
+   * every field that is read, in the company of the record.
+   */
+  #takenTeller(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'policyVersion'
+    >,
+  ): TakenTeller {
+    const totals = this.#totalsReader(request);
+    const { view, context } = request;
+    return async (client, storage, limit, { recordId, company }) => {
+      const readPolicy = this.#validationReadPolicy;
+      if (this.#documentNumbers === 'verificationSentinel' || !readPolicy)
+        return null;
+      const entity = requiredEntity(storage, limit.entityId);
+      for (const total of limit.totals)
+        if (
+          // A shared record is taken from by every company; nobody is asked
+          // for the right to read them all.
+          (company === null &&
+            requiredEntity(storage, total.childEntityId).legalEntity) ||
+          !(await totals.authorize(
+            client,
+            total.readQueryId,
+            total.readPermissionId,
+            company,
+          ))
+        )
+          return null;
+      const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
+      const titled = labels && listTitleColumn(labels, entity);
+      const companies = company === null ? [] : [company];
+      const read = [
+        limit.limitField,
+        ...limit.totals.flatMap((total) => [
+          total.fieldId,
+          ...(total.aggregandFieldId ? [total.aggregandFieldId] : []),
+          ...Object.keys(total.filter?.fields ?? {}),
+        ]),
+      ];
+      const told = await this.#decideOnWrite(client, context, async () => {
+        if (
+          !(await this.#authorizeLinkTargetRead(
+            { view, policyVersion: null },
+            company,
+            limit.entityId,
+          ))
+        )
+          return null;
+        const policy = await readPolicy(view.release.releaseId);
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          [...read, ...(titled ? [titled.canonicalFieldId] : [])],
+          undefined,
+          companies,
+        );
+        if (read.some((id) => hidden.has(id))) return null;
+        const own = hasOwnRecords(view)
+          ? await ownRecordsFor(policy, view, companies)
+          : new Map<string, never>();
+        // Who sees only their own records does not see the whole total.
+        return [
+          limit.entityId,
+          ...limit.totals.map(({ childEntityId }) => childEntityId),
+        ].some((id) => own.has(id))
+          ? null
+          : { title: titled && !hidden.has(titled.canonicalFieldId) };
+      });
+      if (!told) return null;
+      if (!told.title || !titled) return '';
+      const values: unknown[] = [recordId];
+      const { rows } = await client.query<{ title: string | null }>(
+        `SELECT ${quoted(titled.physicalName)}::text AS title
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}`,
+        values,
+      );
+      return rows[0]?.title?.trim() ?? '';
+    };
+  }
+
+  /**
+   * TOTALS-RULE-1: how every write of a request asks whether its person may
+   * read the records a rule's total adds up: by the policy version the request
+   * was let in under, held against a change until the write is done.
+   */
+  #totalsReader(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'policyVersion'
+    >,
+  ): {
+    readonly current: (client: PoolClient) => Promise<boolean>;
+    readonly authorize: AggregateReadAuthorizer;
+  } {
+    let held: boolean | undefined;
+    const current = async (client: PoolClient) =>
+      (held ??=
+        this.#documentNumbers === 'verificationSentinel' ||
+        (await lockedPolicyVersion(client, request)) === request.policyVersion);
+    return {
+      current,
+      authorize: (client, queryId, permissionId, legalEntityId) =>
+        this.#decideOnWrite(
+          client,
+          request.context,
+          async () =>
+            (await current(client)) &&
+            this.#authorizeAggregateRead(
+              request,
+              queryId,
+              permissionId,
+              legalEntityId,
+            ),
+        ),
+    };
   }
 
   /** ROLE-LINE-1: the same for a write that a write makes: a line of a button,
@@ -7586,7 +7738,7 @@ export class PostgresModuleRuntimeInterpreter
    * unreadable, so the rule refuses as unreadable: never a partial total.
    */
   async #authorizeAggregateRead(
-    request: SemanticOperationExecutionRequest,
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'policyVersion'>,
     queryId: string,
     permissionId: string,
     legalEntityId: string | null,
@@ -14555,7 +14707,7 @@ async function prepareMutationBody(
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
-      undefined,
+      authorizeAggregate,
       undefined,
       true,
     );
@@ -14842,6 +14994,8 @@ function validationBindingsFor(
   }
   return parseFormulaValidationBindings(projection.payload).filter(
     (binding) => {
+      // A limit on what is taken is asked by both sides (`taken-limits.ts`).
+      if (binding.taken) return false;
       const direct = binding.rule.boundOperationIds.includes(operationId);
       if (direct && effect.kind !== 'updateRecordEffect') return true;
       return (
@@ -15372,8 +15526,10 @@ async function loadValidationAggregates(
   const company = !legalEntityReadScopeRequirement(entity)
     ? null
     : prior
-      ? await readRecordCompany(client, entity, prior.recordId, {
+      ? // Every writer holds this row already; a page that only asks takes none.
+        await readRecordCompany(client, entity, prior.recordId, {
           pinnedCompany: input.editCompany,
+          unlocked: true,
         })
       : typeof input.systemInput?.value === 'string'
         ? input.systemInput.value
@@ -15389,20 +15545,7 @@ async function loadValidationAggregates(
       ))
     )
       continue;
-    const plan = resolveAggregatePlan(storage, entity, {
-      fieldId: aggregate.fieldId,
-      lineEntityId: aggregate.childEntityId,
-      relationId: aggregate.relationId,
-      source: aggregate.source,
-      operator: aggregate.operator,
-      ...(aggregate.aggregandFieldId !== undefined
-        ? { aggregandFieldId: aggregate.aggregandFieldId }
-        : {}),
-      precision: aggregate.precision,
-      scale: aggregate.scale,
-      ...(aggregate.filter ? { filter: aggregate.filter } : {}),
-      ...(aggregate.window ? { window: aggregate.window } : {}),
-    });
+    const plan = rulePlan(storage, entity, aggregate);
     if (!prior) {
       const ends = [plan.window?.from, plan.window?.to].filter(
         (end): end is AggregateWindowEnd => end !== undefined,
@@ -15455,6 +15598,42 @@ async function loadValidationAggregates(
       null;
   }
   return out;
+}
+
+/** How a total that a rule names is added up, in the pinned storage. */
+const rulePlan = (
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  aggregate: BoundValidationAggregate,
+): RollupReadPlan =>
+  resolveAggregatePlan(storage, entity, {
+    fieldId: aggregate.fieldId,
+    lineEntityId: aggregate.childEntityId,
+    relationId: aggregate.relationId,
+    source: aggregate.source,
+    operator: aggregate.operator,
+    ...(aggregate.aggregandFieldId !== undefined
+      ? { aggregandFieldId: aggregate.aggregandFieldId }
+      : {}),
+    precision: aggregate.precision,
+    scale: aggregate.scale,
+    ...(aggregate.filter ? { filter: aggregate.filter } : {}),
+    ...(aggregate.window ? { window: aggregate.window } : {}),
+  });
+
+/** TOTALS-RULE-1: what is taken of the row `TAKEN_RECORD` names, as text. An
+ * absent end of its period takes nothing. */
+export function takenTotalSql(
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  aggregate: BoundValidationAggregate,
+  values: unknown[],
+): string {
+  const plan = {
+    ...rulePlan(storage, entity, aggregate),
+    emptyIsNothing: true as const,
+  };
+  return `coalesce((${rollupSubquery(entity, plan, 'taken_line', TAKEN_RECORD, undefined, values)})::text, '0')`;
 }
 
 async function loadFormulaPaths(
@@ -17448,12 +17627,19 @@ async function insertRecord(
       creating: true,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: writerCompany(entity, input),
+    creating: true,
+    links: input.relations,
+  });
   await client.query(
     `INSERT INTO north_star_module.${quoted(entity.physicalTableName)}
        (${columns.map(quoted).join(', ')})
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await withinTaken();
   await amountKept();
   await requireStays(
     client,
@@ -17859,6 +18045,24 @@ async function updateRecord(
     company: input.editCompany,
     into: parent?.to,
   });
+  const withinTaken = await keepWithinTaken(client, scope, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+    links: Object.fromEntries(
+      scope.storage.relations.flatMap((relation) =>
+        relation.sourceEntityId !== entity.entityId
+          ? []
+          : [
+              ...Object.values(input.startedLinks ?? {}),
+              ...(parent ? [{ column: parent.column, target: parent.to }] : []),
+            ].flatMap(({ column, target }) =>
+              relation.relationColumn.physicalName === column
+                ? [[relation.relationId, target]]
+                : [],
+            ),
+      ),
+    ),
+  });
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
   for (const { column, target } of Object.values(input.startedLinks ?? {}))
@@ -17883,6 +18087,7 @@ async function updateRecord(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   await amountKept();
 }
 
@@ -18050,6 +18255,7 @@ function linkSetBindings(
       ids.add(op.operationId);
   return parseFormulaValidationBindings(projection.payload).filter(
     (binding) =>
+      !binding.taken &&
       binding.rule.boundOperationIds.some((id) => ids.has(id)) &&
       ((binding.watchedRelationIds ?? []).includes(relationId) ||
         (binding.paths ?? []).some((path) => path.relationId === relationId)),
@@ -18508,6 +18714,11 @@ async function setRecordLink(
       ownValuesStay: true,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+    links: { [relation.relationId]: input.linkSet.target },
+  });
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -18519,6 +18730,7 @@ async function setRecordLink(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   await amountKept();
 }
 
@@ -18567,6 +18779,10 @@ async function transitionRecordState(
       ownValuesStay: Object.keys(input.patch).length === 0,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+  });
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -18580,6 +18796,7 @@ async function transitionRecordState(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   // X30 (X15): the single state writer's check, in this transaction (a
   // refusal rolls the UPDATE back): an approved edge moves only with a
   // decision this transaction consumed.
@@ -19370,6 +19587,10 @@ async function setArchiveState(
       ownValuesStay: Object.keys(input.patch).length === 0,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+  });
   const clears = entity.columns
     .filter((column) => Object.hasOwn(input.patch, column.canonicalFieldId))
     .map((column) => `, ${quoted(column.physicalName)} = NULL`)
@@ -19384,6 +19605,7 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   await amountKept();
 }
 
@@ -26902,6 +27124,7 @@ function selectSql(
 }
 
 const ROLLUP_RECORD_ALIAS = 'rollup_record';
+export const TAKEN_RECORD = ROLLUP_RECORD_ALIAS;
 
 interface AggregateColumn {
   /** The physical column (a date-time's stored instant). */
@@ -26948,6 +27171,8 @@ interface RollupReadPlan {
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   /** JOB-RIGHT-1: which children count, by their ids, in place of a value. */
   readonly members?: true;
+  /** TOTALS-RULE-1: a child without an amount yet takes nothing. */
+  readonly emptyIsNothing?: true;
   /** JOB-RIGHT-1: only what this one child gives to the total. */
   readonly onlyChild?: string;
   readonly precision: number;
@@ -27399,6 +27624,7 @@ function aggregateFilterMalformedSql(
 const VALIDATION_INTEGER_TEXT_LIMIT = 40;
 /** The text an aggregate reads when a counted child is malformed (B5). */
 const MALFORMED_AGGREGATE_TEXT = 'malformed';
+export const MALFORMED_TAKEN_TOTAL = MALFORMED_AGGREGATE_TEXT;
 /** TIME-TOTALS-1: the company column of a record, or NULL when it has none. */
 function companySql(alias: string, entity: StorageEntity): string {
   const owner = legalEntityReadScopeRequirement(entity);
@@ -27521,7 +27747,9 @@ function rollupSubquery(
     : plan.operator === 'count' || amount === null
       ? 'count(*)'
       : plan.operator === 'sum'
-        ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
+        ? plan.emptyIsNothing
+          ? `coalesce(sum(${amount}), 0)`
+          : `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
   const conditions: string[] = [];
   const filterMalformed = plan.filter
@@ -28377,7 +28605,12 @@ export async function loadPinnedStorageTarget(
     (request.view.projections.formulaRule !== undefined &&
       parseFormulaValidationBindings(
         request.view.projections.formulaRule.payload,
-      ).some((binding) => linkedInGuardShape(binding.rule) !== null)) ||
+      ).some(
+        // TOTALS-RULE-1: a limit names the record that is taken from, too.
+        (binding) =>
+          binding.taken !== undefined ||
+          linkedInGuardShape(binding.rule) !== null,
+      )) ||
     // BOOKING-EDGES-1: so do these, and a record that others hold.
     catalog.some(
       (operation) =>

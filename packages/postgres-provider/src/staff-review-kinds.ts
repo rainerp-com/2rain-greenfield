@@ -168,6 +168,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareStockCosts',
   'declareTimeCorrections',
   'declareStructure',
+  'declareTakenLimit',
   'declareFirstPage',
   'declareCompanyLook',
   'declareStepDeadline',

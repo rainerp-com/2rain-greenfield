@@ -1945,6 +1945,8 @@ function assertFormulaScenarioCoverage(
     bindings.flatMap((binding) =>
       binding.rule.boundOperationIds.filter(
         (operationId) =>
+          // TOTALS-RULE-1: a limit on what is taken carries none either.
+          !binding.taken &&
           kindOf(operationId) !== 'transitionStateEffect' &&
           (kindOf(operationId) !== 'updateRecordEffect' || runsOnEdit(binding)),
       ),

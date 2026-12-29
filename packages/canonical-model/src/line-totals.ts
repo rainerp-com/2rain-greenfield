@@ -5054,9 +5054,14 @@ export function bindLineTotals(
 
   // No validation watches a derived target: its witnesses would have to be
   // sent as input, and a derived value is nobody's input.
+  // A limit on what is taken has no example that is sent (TOTALS-RULE-1), so it
+  // may read a stored value that is worked out ("agreed, and five percent").
   for (const rule of v6.formulaRules ?? [])
     for (const fieldId of predicateFieldIds(rule.predicate))
-      if (derivedTargets.has(fieldId) || derivedTotalIds.has(fieldId))
+      if (
+        (!rule.taken && derivedTargets.has(fieldId)) ||
+        derivedTotalIds.has(fieldId)
+      )
         return refuse(
           '$.formulaRules',
           rule.ruleId,

@@ -51,6 +51,8 @@ export const BLOCKS = {
     label: 'Rules',
     kinds: [
       'addValidation',
+      // TOTALS-RULE-1: a rule on what other records may take from a record.
+      'declareTakenLimit',
       'guardMove',
       'declareKeptWhile',
       'declareKeptLinks',

@@ -579,6 +579,44 @@ function derivedValueCase(): ReplayCase {
   };
 }
 
+/** TOTALS-RULE-1: a limit on a type the destination does not carry. */
+function takenLimitCase(): ReplayCase {
+  const agreed = { label: 'Agreed', type: 'decimal', scale: 2 };
+  return {
+    source: applied(base, [
+      { ...record, label: 'Pool', fields: [agreed] },
+      { ...record, label: 'Draw', fields: [agreed] },
+      {
+        kind: 'addLink',
+        entity: id('entity.custom_draw'),
+        target: id('entity.custom_pool'),
+        label: 'Pool',
+      },
+      {
+        kind: 'addDerivedValue',
+        schemaVersion: 'v6',
+        entity: id('entity.custom_pool'),
+        value: {
+          kind: 'total',
+          label: 'Drawn',
+          relationId: id('relation.custom_draw_pool'),
+          operator: 'sum',
+          aggregandFieldId: id('field.custom_draw_agreed'),
+        },
+      },
+    ]),
+    conflict: extended,
+    change: {
+      kind: 'declareTakenLimit',
+      entity: id('entity.custom_pool'),
+      total: id('field.custom_pool_drawn'),
+      atMost: id('field.custom_pool_agreed'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_pool'),
+  };
+}
+
 /** A fee note and a receipt, then the receipt's application, declared. */
 function openItemCase(table: string, subject: string): ReplayCase {
   const built = openItemFixture.patches;
@@ -2220,6 +2258,8 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // TOTALS-RULE-1: the destination has no such record type.
+  declareTakenLimit: takenLimitCase(),
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

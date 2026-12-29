@@ -42,14 +42,30 @@ export function validationRefusalForOperation(
   // in its own words: what was typed is no fault.
   const notSeen = ruleReadSentence(error);
   if (error.code !== 'MODULE_VALIDATION_REFUSED' && !notSeen) return undefined;
-  const rule = parseFormulaValidationBindings(formula.payload).find(
-    (binding) =>
-      binding.rule.ruleId === error.subjectId &&
-      binding.rule.boundOperationIds.includes(operationId),
+  const bindings = parseFormulaValidationBindings(formula.payload).filter(
+    (binding) => binding.rule.ruleId === error.subjectId,
+  );
+  // TOTALS-RULE-1: a limit is asked of the records that take as well, and its
+  // refusal carries what is left, for whoever may read it, and where it stands.
+  if (bindings[0]?.taken) return takenRefusal(error);
+  const rule = bindings.find((binding) =>
+    binding.rule.boundOperationIds.includes(operationId),
   )?.rule;
   return rule && notSeen
     ? { fieldAnchors: rule.fieldAnchors, message: notSeen }
     : rule;
+}
+
+function takenRefusal(error: Error): FieldRefusal {
+  const { details } = error as { details?: { fieldAnchors?: unknown } };
+  const anchors: unknown =
+    typeof details?.fieldAnchors === 'string'
+      ? JSON.parse(details.fieldAnchors)
+      : [];
+  return {
+    fieldAnchors: Array.isArray(anchors) ? anchors.map(String) : [],
+    message: error.message,
+  };
 }
 
 /**

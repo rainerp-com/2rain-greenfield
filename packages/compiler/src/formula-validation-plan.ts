@@ -26,6 +26,7 @@ import {
 import type { ValidationPredicate } from '../../canonical-model/src/formula-validation.js';
 import { hashCanonical } from './hash.js';
 import { plainStageMoves } from './plain-stage-moves.js';
+import { takenLimitProblem } from './taken-limit-problem.js';
 import { guardableMachineIds } from './workflows.js';
 
 export const FORMULA_RULE_PAYLOAD_VERSION =
@@ -179,6 +180,15 @@ export function compileLiteralFormulaRules(
               'A transition guard needs a lifecycle that only its own actions move.',
           };
       }
+      continue;
+    }
+    if (result.binding.taken) {
+      // TOTALS-RULE-1: asked of real records by both sides, so the made-up
+      // ones of the release check owe no example of it.
+      guardable ??= guardableMachineIds(revision);
+      const message = takenLimitProblem(revision, result.binding, guardable);
+      if (message)
+        return { status: 'refused', subjectId: rule.ruleId, message };
       continue;
     }
     const entityBindings = byEntity.get(rule.targetId) ?? [];

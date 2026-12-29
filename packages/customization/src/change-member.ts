@@ -129,6 +129,8 @@ const KIND_EFFECTS: Readonly<
   declareChangeHistory: NONE,
   // GOING-OUT-1: a word before the yes, never a refusal.
   declareFarDates: NONE,
+  // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
+  declareTakenLimit: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
@@ -283,6 +285,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says when a date is far away',
+  declareTakenLimit: 'Limits what other records take from a record',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareBudget: 'Compares the income statement with a budget',
