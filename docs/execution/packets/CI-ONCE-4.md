@@ -13,7 +13,7 @@ Full run 52495818653: two reds, both cured in test files, and then all jobs agai
 | Wait | 56 minutes | about 25 (the long architecture tests decide it): about 30 saved |
 
 ## What changes
-1. **A red job that only runs its files is repeated as the job it is.** ci.yml's 23 such jobs have the condition "full, or named in `repeat`". Volume, memory, image, settings and limit are therefore those of its own job: it is the same job. The database container is started by the test itself (`test/helpers/postgres.ts`), not by the job.
+1. **A red job that only runs its files is repeated as the job it is.** ci.yml's 22 such jobs (and the two of "Stays full") have the condition "full, or named in `repeat`". Volume, memory, image, settings and limit are therefore those of its own job: it is the same job. The database container is started by the test itself (`test/helpers/postgres.ts`), not by the job.
 2. **No list by hand.** Which job runs which suite is read from ci.yml, package.json and the `postgres-suite` tags. A step beyond fetching, installing, one suite and keeping evidence makes the job "cannot be repeated alone", with the step named.
 3. **Seconds.** A repeated job has a machine of its own and does not count for the 1,500 s. A changed file of a named suite has no stated time (it counted as 180 s), so its whole suite runs in its own job. The longest, advancement, took 1,420 of 1,800 s: 79 percent, just under the 80.
 4. **A job that ran nothing** (download failed, or skipped) is repeated by itself, whatever its steps.
