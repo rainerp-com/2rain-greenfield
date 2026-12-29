@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CompanyCodeNoRoom } from '../../packages/postgres-provider/src/company-code-place.js';
 import {
   calendarRecurrenceProblem,
   describeCalendarRecurrence,
@@ -130,6 +131,8 @@ test('what passes by itself is a closed list, wherever it stands in the fault', 
   ])
     assert.equal(passes(new Error('step', { cause: fault(code) })), true, code);
   assert.equal(passes(new WorkflowTryLater('busy')), true);
+  // Ten looks without a room would else end every run of a company.
+  assert.equal(passes(new CompanyCodeNoRoom()), true);
   assert.equal(passes(new Error('Connection terminated unexpectedly')), true);
   // A statement that takes too long would take too long again.
   for (const code of ['57014', '23505', 'P0001', '42P01'])

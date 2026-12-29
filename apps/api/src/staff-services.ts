@@ -35,6 +35,8 @@ export const SERVICE_DATABASE_SETTINGS = Object.freeze({
   ],
   contact: ['CONTACT_READER_DATABASE_URL'],
   scanner: ['DOCUMENT_SCANNER_DATABASE_URL'],
+  // CODE-ROOM-1: where a company's programs run. It never has a login.
+  room: [],
 } as const);
 
 export type StaffService = keyof typeof SERVICE_DATABASE_SETTINGS;
@@ -99,6 +101,15 @@ export function assertSeparateWorkerAccount(
   home: string | undefined = environment.HOME,
   exists: (path: string) => boolean = existsSync,
 ) {
+  // CODE-ROOM-1: whoever breaks out of a room must meet an account that holds
+  // nothing, so the keeper of the rooms runs beside no other service, and no
+  // setting accepts it.
+  if (services.includes('room') && services.length > 1)
+    throw new StaffServicesRefusal(
+      'staff services will not start the room beside another service under one operating-system account: ' +
+        "a company's programs run there, and the account must hold no login or key. " +
+        'Run it as its own service under its own account (STAFF_SERVICES=room there).',
+    );
   const facing = services.filter((service) =>
     INTERNET_FACING_SERVICES.includes(service),
   );
@@ -239,7 +250,10 @@ export async function superviseStaffServices(
   };
   for (const service of services) start(service, 1000);
   process.stdout.write(`STAFF_SERVICES_STARTED ${JSON.stringify(services)}\n`);
-  const notice = noWorkerNotice(services);
+  const notice =
+    services.length === 1 && services[0] === 'room'
+      ? undefined
+      : noWorkerNotice(services);
   if (notice) process.stderr.write(notice + '\n');
   await new Promise<void>((resolve) => {
     for (const signal of ['SIGINT', 'SIGTERM'] as const)

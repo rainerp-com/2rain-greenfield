@@ -315,6 +315,7 @@ import { readName } from '../../canonical-model/src/company-query.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import {
@@ -402,6 +403,8 @@ export type CustomizationRefusalCode =
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
+  // CODE-ROOM-1: no room for its examples; nothing was tried, so it waits.
+  | 'COMPANY_CODE_NO_ROOM'
   // ROLE-PUBLISH-SIGNED-1: a role naming a permission its author cannot delegate.
   | 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
   // STAFF-DRAFTS-1: the ERP's drafting-only service reached an installer step.
@@ -1200,7 +1203,8 @@ export type UpgradeStaging =
   | { upgradeId: MintedUuid; status: 'prepared'; preparationId: MintedUuid }
   | {
       upgradeId: MintedUuid;
-      status: 'refused' | 'failed';
+      /** `waiting` (CODE-ROOM-1): no room for its examples, so nothing is known. */
+      status: 'refused' | 'failed' | 'waiting';
       code: string;
       message: string;
       /** Not tried again on this pass: refused before at the same live state. */
@@ -1238,6 +1242,8 @@ export type UpgradeStagingMemory = Map<
      * remembered like a refusal.
      */
     readonly transient?: number;
+    /** CODE-ROOM-1: how often in a row it waited for a room. */
+    readonly waits?: number;
   }
 >;
 
@@ -1622,11 +1628,28 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
   'CUSTOMIZE_ACTIVATION_UNVERIFIED',
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+  'COMPANY_CODE_NO_ROOM',
 ]);
+/** CODE-ROOM-1: as the fault itself, or as it was said to a person. */
+const waitsForRoom = (error: unknown): boolean =>
+  error instanceof CompanyCodeNoRoom ||
+  (error instanceof CustomizationServiceRefusal &&
+    error.code === 'COMPANY_CODE_NO_ROOM');
+/** Said to a person in its words, not shown as a broken page. */
+function sayNoRoom(error: unknown): never {
+  if (error instanceof CompanyCodeNoRoom)
+    throw new CustomizationServiceRefusal(
+      'COMPANY_CODE_NO_ROOM',
+      error.message,
+    );
+  throw error;
+}
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
   if (storageLockBusy(error)) return true;
+  // CODE-ROOM-1: its examples had no room to run in.
+  if (error instanceof CompanyCodeNoRoom) return true;
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -2831,6 +2854,16 @@ export class PostgresCustomizationService {
                 message: error.message,
               },
             };
+          // CODE-ROOM-1: nothing was tried, so there is nothing to repair.
+          if (error instanceof CompanyCodeNoRoom)
+            return {
+              status: 'final',
+              value: {
+                status: 'invalid',
+                message: error.message,
+                issues: [error.message],
+              },
+            };
           const issues = [
             error instanceof Error ? error.message : String(error),
           ];
@@ -3717,7 +3750,7 @@ export class PostgresCustomizationService {
     try {
       return await this.#checkLogicBlockOnce(context, parsed.data);
     } catch (error) {
-      if (error instanceof SandboxFailure)
+      if (error instanceof SandboxFailure || error instanceof CompanyCodeNoRoom)
         return {
           status: 'refused',
           code: 'LOGIC_BLOCK_COMPILE_REFUSED',
@@ -3770,7 +3803,10 @@ export class PostgresCustomizationService {
       throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
     this.#logicChecks.add(key);
     try {
-      return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+      return await verifyLogicBlockInSandbox(block, {
+        ...this.options.sandbox,
+        company: context.tenantId,
+      });
     } finally {
       this.#logicChecks.delete(key);
     }
@@ -4699,6 +4735,13 @@ export class PostgresCustomizationService {
       try {
         check = await this.#checkLogicBlockOnce(context, change.block);
       } catch (error) {
+        // CODE-ROOM-1: not checked, so not recorded, and no fault of the code.
+        if (error instanceof CompanyCodeNoRoom)
+          return {
+            status: 'invalid',
+            message: 'The calculation could not be checked.',
+            issues: [error.message],
+          };
         if (error instanceof SandboxFailure)
           return {
             status: 'invalid',
@@ -6137,7 +6180,7 @@ export class PostgresCustomizationService {
     const older = await this.#olderThanLiveBase(context, live.releaseId, base);
     const results: UpgradeStaging[] = [];
     const releaseId = live.releaseId;
-    type Notice = 'soon' | 'later' | 'next' | 'never' | undefined;
+    type Notice = 'soon' | 'later' | 'next' | 'never' | 'room' | undefined;
     let unsaid: readonly [UpgradeStaging, Notice] | undefined;
     const refuse = async (refused: UpgradeStaging, notice: Notice) => {
       if (upgrades.length > 1) unsaid ??= [refused, notice];
@@ -6171,6 +6214,10 @@ export class PostgresCustomizationService {
         (held.retryAt === undefined || now() < held.retryAt) &&
         held.result.status !== 'prepared'
       ) {
+        if (held.result.status === 'waiting') {
+          results.push({ ...held.result, held: true });
+          return results;
+        }
         // Still shown to the owner (a no-op unless something cleared it).
         await refuse(held.result, held.notice);
         results.push({ ...held.result, held: true } as UpgradeStaging);
@@ -6210,6 +6257,36 @@ export class PostgresCustomizationService {
         return results;
       } catch (error) {
         const same = held?.at === at ? held : undefined;
+        if (waitsForRoom(error)) {
+          // CODE-ROOM-1: a wait and never a refusal, however long the room is
+          // away: no try is counted, and it does not wait longer each time.
+          // Another version of it waits as well. The second time in a row the
+          // owner is told that it waits, where a refused one is told.
+          const waits = (same?.waits ?? 0) + 1;
+          const waiting = {
+            upgradeId: upgrade.upgradeId,
+            status: 'waiting' as const,
+            code: 'COMPANY_CODE_NO_ROOM',
+            message: (error as Error).message,
+          };
+          options.memory?.set(upgrade.upgradeId, {
+            at,
+            result: waiting,
+            ...(same?.tries !== undefined && { tries: same.tries }),
+            waits,
+            retryAt:
+              now() + upgradeStagingRetryDelay(1, progress.storagePrepared),
+          });
+          if (waits > 1)
+            await this.#recordStagingRefusal(
+              context,
+              releaseId,
+              waiting,
+              'room',
+            );
+          results.push(waiting);
+          return results;
+        }
         if (transientStagingError(error)) {
           // M3: a condition that clears by itself is retried on the next
           // pass, up to three in a row; then it is remembered like a refusal.
@@ -6270,17 +6347,20 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     sourceReleaseId: MintedUuid,
     result: UpgradeStaging,
-    retry: 'soon' | 'later' | 'next' | 'never' = 'soon',
+    retry: 'soon' | 'later' | 'next' | 'never' | 'room' = 'soon',
   ) {
     if (result.status === 'prepared') return;
     await recordUpgradeRefusal(this.connection.runtimePool, context, {
       status: 'refused',
       code: result.code,
       message:
-        'This platform upgrade could not be put up for a decision, because ' +
-        result.message.replace(/\.$/u, '') +
+        (retry === 'room'
+          ? 'This platform upgrade waits and was not refused: it is tried with the programs your company wrote, and they cannot run right now'
+          : 'This platform upgrade could not be put up for a decision, because ' +
+            result.message.replace(/\.$/u, '')) +
         '. Your current release stays live. ' +
         {
+          room: 'The staff worker tries again by itself. If this stays, tell whoever installed the application that the room for these programs does not answer.',
           soon: 'The staff worker tries again by itself, waiting a little longer each time (at most 30 minutes).',
           later:
             'The staff worker prepared storage for it, so it tries again by itself in 30 minutes.',
@@ -6499,7 +6579,7 @@ export class PostgresCustomizationService {
             );
           // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
           // as a sentence that says what to do, its code kept.
-          throw leadWithVerificationSentence(error);
+          return sayNoRoom(leadWithVerificationSentence(error));
         });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
@@ -6508,8 +6588,8 @@ export class PostgresCustomizationService {
         parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),
-        this.options.sandbox,
-      );
+        { ...this.options.sandbox, company: context.tenantId },
+      ).catch(sayNoRoom);
       if (logicIssues.length)
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',

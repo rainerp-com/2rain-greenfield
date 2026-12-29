@@ -13,6 +13,7 @@ import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-vie
 import type { Pool, PoolClient } from 'pg';
 
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { readWorkflowBundle, verifyWorkflowBundle } from './workflow-bundle.js';
 import { SandboxFailure } from '../../customization/src/sandbox.js';
 import { workflowTriggerSource } from './workflow-consumer.js';
@@ -131,6 +132,8 @@ export async function verifyWorkflowDefinitions(
       // One that is new, or that could not be tried at all, is refused as before.
       if (
         error instanceof SandboxFailure ||
+        // CODE-ROOM-1: tried by nobody, so it neither passed nor failed.
+        error instanceof CompanyCodeNoRoom ||
         !(await verifiedBefore(client, context, binding, view.release))
       )
         throw error;

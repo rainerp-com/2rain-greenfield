@@ -28,6 +28,7 @@ import {
   operationFaultOf,
   passingCauseOf,
 } from '../../runtime/src/operation-fault.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   lockWorkflowPointer,
@@ -237,11 +238,13 @@ export class WorkflowTryLater extends Error {
 }
 /**
  * Whether a fault passes by itself: a lost connection, a server that stops or
- * starts, two writes in each other's way, a lock that is taken. A statement that
- * took too long would take too long again, so that is counted.
+ * starts, two writes in each other's way, a lock that is taken, no room for a
+ * company's program (CODE-ROOM-1: nothing ran, so it costs no try). A statement
+ * that took too long would take too long again, so that is counted.
  */
 export const passes = (error: unknown): boolean =>
   error instanceof WorkflowTryLater ||
+  error instanceof CompanyCodeNoRoom ||
   (operationFaultOf(error) === 'passing' && passingCauseOf(error) !== 'time');
 
 export class WorkflowRemedyRefused extends Error {
@@ -1138,13 +1141,16 @@ export class PostgresWorkflowExecution {
                 receiptId: recordId,
               };
       const workflow = { executable: run.executable.toString(), sdk };
-      const base = new InMemoryWorkflowRun(workflow, event);
+      const room = { company: run.tenant_id };
+      const base = new InMemoryWorkflowRun(workflow, event, undefined, room);
       const decision = await retryWorkflowStep(
         () =>
-          new InMemoryWorkflowRun(workflow, event, {
-            ...base.snapshot(),
-            prefix: journal.prefix,
-          }).step(),
+          new InMemoryWorkflowRun(
+            workflow,
+            event,
+            { ...base.snapshot(), prefix: journal.prefix },
+            room,
+          ).step(),
         (reason) => attempts.push(reason),
       );
       if (
