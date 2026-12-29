@@ -11,7 +11,11 @@ import {
 } from '../../../canonical-model/src/made-plan.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
-import { type BuyingOrderChoice, writable } from './declare-buying-orders.js';
+import {
+  type BuyingOrderChoice,
+  neededDays,
+  writable,
+} from './declare-buying-orders.js';
 import {
   type Json,
   type Outcome,
@@ -48,9 +52,9 @@ const fieldOf = (entityId: string, local: string) =>
   `${entityId.replace(':entity.', ':field.')}_${local}`;
 const single = (r: Row) =>
   r.cardinality === 'manyToOne' && r.ownership === 'reference';
-const choice = (f: Row, more = ''): BuyingOrderChoice => ({
+const choice = (f: Row): BuyingOrderChoice => ({
   value: String(f.fieldId),
-  label: `${String(f.label)}${more}`,
+  label: String(f.label),
 });
 
 /** Each demand flow with its record type and its line table. */
@@ -80,10 +84,6 @@ export function madePlanHosts(def: Row): MadePlanHost[] {
   const labels = relationLabels(def);
   const planning = madePlanOf(def)?.flow.figureId;
   const all = demands(def);
-  const dates = (id: string, more: string) =>
-    writable(def, id)
-      .filter((f) => kindOf(f) === 'dateFieldType')
-      .map((f) => choice(f, more));
   return all.flatMap(({ flow, entityId, label }) =>
     isTenantId(entityId)
       ? [
@@ -110,13 +110,10 @@ export function madePlanHosts(def: Row): MadePlanHost[] {
                 ),
               )
               .map((f) => choice(f)),
-            dues: dates(entityId, ''),
-            days: all
-              .filter((d) => d.entityId !== entityId)
-              .flatMap((d) => [
-                ...dates(d.entityId, ` of ${d.label}`),
-                ...dates(d.lineEntityId, ` on each line of ${d.label}`),
-              ]),
+            dues: writable(def, entityId)
+              .filter((f) => kindOf(f) === 'dateFieldType')
+              .map((f) => choice(f)),
+            days: neededDays(def, entityId),
           },
         ]
       : [],

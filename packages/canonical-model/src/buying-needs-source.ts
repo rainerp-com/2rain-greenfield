@@ -12,14 +12,17 @@ import {
   type EngineRests,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
+import { countsNeed, neededOnOf } from './enough.js';
 import { itemFlowsOf } from './item-flow.js';
 import { makingLists } from './made-plan.js';
-import { active, rows } from './record-fact.js';
+import { active, rows, target } from './record-fact.js';
 
 const P = 'northstar.buying';
 export const BUYING_PROVIDER = P;
 export const TO_ORDER_SOURCE = `${P}:source.to_order`;
 export const MADE_PLAN_SOURCE = `${P}:source.made_plan`;
+/** BUY-ENOUGH-1: open lines below what an item is sold or made in. */
+export const BESIDE_SOURCE = `${P}:source.beside_sizes`;
 export const BUYING_ROWS_LIMIT = 2_000;
 const column = (local: string) => `${P}:column.${local}`;
 export const TO_ORDER = {
@@ -33,6 +36,9 @@ export const TO_ORDER = {
   promised: column('promised'),
   minimum: column('minimum'),
   upTo: column('up_to'),
+  used: column('needed_until_here'),
+  spare: column('spare'),
+  how: column('how'),
   drafted: column('on_drafts'),
   supplier: column('supplier'),
   why: column('why'),
@@ -52,8 +58,22 @@ export const TO_MAKE = {
   drafted: column('plan_on_drafts'),
   by: column('plan_by'),
   day: column('plan_day'),
+  proposed: column('plan_proposed'),
+  used: column('plan_needed_until_here'),
+  spare: column('plan_spare'),
+  how: column('plan_how'),
   why: column('plan_why'),
   can: column('plan_can'),
+} as const;
+export const BESIDE = {
+  record: column('beside_record'),
+  title: column('beside_name'),
+  item: column('beside_item'),
+  unit: column('beside_unit'),
+  quantity: column('beside_quantity'),
+  smallest: column('beside_smallest'),
+  pack: column('beside_pack'),
+  said: column('beside_said'),
 } as const;
 export const TO_MAKE_ACTS = {
   make: `${P}:act.make`,
@@ -92,7 +112,10 @@ registerEngineSourceProvider({
     /** Every record of these lists counts: one that is not seen would make the
      * figure another one. A list of a type all companies share has no company.
      * The first is the one a list over the source stands on: the orders. */
-    const whole = (queryIds: readonly string[]): EngineRests => {
+    const whole = (
+      queryIds: readonly string[],
+      fieldIds: readonly string[] = [],
+    ): EngineRests => {
       const all = [...new Set(queryIds)].filter((id) => live.has(id));
       const own = all.filter((id) => live.get(id)!.legalEntityScope);
       const shared = all.filter((id) => !own.includes(id));
@@ -100,7 +123,7 @@ registerEngineSourceProvider({
         queryIds: own,
         wholeQueryIds: own,
         ...(shared.length && { readQueryIds: shared }),
-        fieldIds: [],
+        fieldIds,
       };
     };
     /** The lists the figures of an item are added up from. */
@@ -151,11 +174,59 @@ registerEngineSourceProvider({
       label,
       value: { kind: 'yesNo' },
     });
+    // BUY-ENOUGH-1: whoever may not see what is used, or a pack size, is given
+    // no smaller number without a word.
+    const { enough } = types.orders;
+    const sizeFields = [
+      ...(enough?.sizes ?? []).flatMap((one) => [
+        ...(one.smallest ? [one.smallest] : []),
+        ...(one.pack ? [one.pack] : []),
+      ]),
+    ];
+    const listOf = (fieldIds: readonly string[]) =>
+      rows(revision, 'fields')
+        .filter((field) => fieldIds.includes(String(field.fieldId)))
+        .map((field) => list(target(field.entity)));
+    const counts = countsNeed(enough ?? null);
+    const enoughFields = [
+      ...sizeFields,
+      ...(enough?.spare ? [enough.spare.field] : []),
+    ];
+    const movements = [...live.keys()].filter((id) =>
+      id.endsWith(':query.inventory_movement_list'),
+    );
     const part = (partId: string, queryIds: readonly string[]) => ({
       partId,
       label: 'What must be ordered',
-      rests: whole(queryIds),
+      rests: whole(
+        [
+          ...queryIds,
+          ...listOf(enoughFields),
+          ...(enough?.usedDays ? movements : []),
+          ...(enough?.neededOn && counts ? promised : []),
+        ],
+        enoughFields,
+      ),
     });
+    /** Words and columns only where a company said what is enough. */
+    const sum = (
+      used: string,
+      spare: string,
+      how: string,
+      unit: string,
+    ): readonly EngineColumnDeclaration[] =>
+      enough
+        ? [
+            ...(enough.usedDays
+              ? [quantity(used, 'Needed until it can be here', unit)]
+              : []),
+            ...(enough.spare ? [quantity(spare, 'Spare', unit)] : []),
+            text(how, 'How it came about'),
+          ]
+        : [];
+    const enoughWords = !enough
+      ? ''
+      : `${enough.sizes ? ' It is rounded up to the smallest order and to whole packs, where one is given.' : ''}${counts ? ' What is used until goods can be here and the spare amount are added, and what is on the way but comes too late for that does not count for it.' : ''}`;
     const both = {
       speaksOf: 'now' as const,
       companies: 'one' as const,
@@ -177,7 +248,7 @@ registerEngineSourceProvider({
         sourceId: TO_ORDER_SOURCE,
         label: 'What must be ordered',
         row: 'One item that is below its minimum or short for open orders.',
-        explains: `“To order” brings an item up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${orderLabel}” are looked at: what stands on a draft of any other kind of order is not seen here. The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.`,
+        explains: `“To order” brings an item up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${orderLabel}” are looked at: what stands on a draft of any other kind of order is not seen here. The Buying worklist itself counts a line in another unit as if it were the item’s own, so its figures can differ from these.${enoughWords}`,
         columns: [
           item(TO_ORDER.item, TO_ORDER.title),
           text(TO_ORDER.title, 'Item'),
@@ -189,6 +260,7 @@ registerEngineSourceProvider({
           quantity(TO_ORDER.promised, 'Promised', TO_ORDER.unit),
           quantity(TO_ORDER.minimum, 'Minimum', TO_ORDER.unit),
           quantity(TO_ORDER.upTo, 'Up to', TO_ORDER.unit),
+          ...sum(TO_ORDER.used, TO_ORDER.spare, TO_ORDER.how, TO_ORDER.unit),
           text(TO_ORDER.drafted, 'On drafts already'),
           {
             ...text(TO_ORDER.supplier, 'Supplier'),
@@ -226,6 +298,7 @@ registerEngineSourceProvider({
                   TO_ORDER.upTo,
                   TO_ORDER.drafted,
                   TO_ORDER.supplier,
+                  ...(enough ? [TO_ORDER.how] : []),
                   TO_ORDER.why,
                 ],
               },
@@ -255,7 +328,7 @@ registerEngineSourceProvider({
         sourceId: MADE_PLAN_SOURCE,
         label: 'What open orders need, made and bought',
         row: 'One item that open orders or open work need, through every level of the parts lists.',
-        explains: `Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes; “${workLabel}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here, and hours are not planned.${types.plan.neededOn ? '' : ' No day of the orders is named in Customize, so no latest day is known.'}`,
+        explains: `Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes${counts ? ', but for what is needed until goods can be here' : ''}; “${workLabel}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here, and hours are not planned.${neededOnOf(revision) ? '' : ' No day of the orders is named in Customize, so no latest day is known.'}${enoughWords}`,
         columns: [
           item(TO_MAKE.item, TO_MAKE.title),
           text(TO_MAKE.title, 'Item'),
@@ -279,6 +352,10 @@ registerEngineSourceProvider({
           quantity(TO_MAKE.onTheWay, 'On the way', TO_MAKE.unit),
           text(TO_MAKE.making, 'Being made on'),
           quantity(TO_MAKE.drafted, 'On drafts', TO_MAKE.unit),
+          ...(enough
+            ? [quantity(TO_MAKE.proposed, 'Proposed', TO_MAKE.unit)]
+            : []),
+          ...sum(TO_MAKE.used, TO_MAKE.spare, TO_MAKE.how, TO_MAKE.unit),
           text(TO_MAKE.by, 'Order or start by'),
           {
             columnId: TO_MAKE.day,
@@ -314,6 +391,7 @@ registerEngineSourceProvider({
                   TO_MAKE.title,
                   TO_MAKE.act,
                   TO_MAKE.missing,
+                  ...(enough ? [TO_MAKE.proposed] : []),
                   TO_MAKE.needed,
                   TO_MAKE.onHand,
                   TO_MAKE.promised,
@@ -321,6 +399,7 @@ registerEngineSourceProvider({
                   TO_MAKE.making,
                   TO_MAKE.drafted,
                   TO_MAKE.by,
+                  ...(enough ? [TO_MAKE.how] : []),
                   TO_MAKE.why,
                 ],
               },
@@ -336,6 +415,66 @@ registerEngineSourceProvider({
                   'ask.supplier',
                   'ask.price',
                   'ask.currency',
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    if (enough?.sizes)
+      sources.push({
+        ...both,
+        sourceId: BESIDE_SOURCE,
+        label: 'Order lines below what is sold',
+        row: 'One line on a draft or an open order whose quantity is below the smallest order, or no whole number of packs.',
+        explains: `Nobody is stopped by it. “${orderLabel}”${types.workEntityId ? ` and “${workLabel}”` : ''} are looked at while they are drafts or open, each quantity counted in the item’s own unit. A line in a unit nobody can count is not here.`,
+        columns: [
+          {
+            columnId: BESIDE.record,
+            label: 'Opens',
+            value: {
+              kind: 'record',
+              typeIds: [
+                types.orderEntityId,
+                ...(types.workEntityId ? [types.workEntityId] : []),
+              ],
+              title: { columnId: BESIDE.title },
+            },
+          },
+          text(BESIDE.title, 'Order'),
+          text(BESIDE.item, 'Item'),
+          text(BESIDE.unit, 'Unit'),
+          quantity(BESIDE.quantity, 'Ordered', BESIDE.unit),
+          quantity(BESIDE.smallest, 'Smallest order', BESIDE.unit),
+          quantity(BESIDE.pack, 'Pack size', BESIDE.unit),
+          text(BESIDE.said, 'What to look at'),
+        ],
+        standsFor: { columnId: BESIDE.record },
+        narrowedBy: [BESIDE.record],
+        parts: [
+          {
+            partId: `${P}:part.beside_sizes`,
+            label: 'Order lines',
+            rests: whole([...own, ...works, ...listOf(sizeFields)], sizeFields),
+          },
+        ],
+        order: [
+          { columnId: BESIDE.title, direction: 'ascending' },
+          { columnId: BESIDE.item, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Order lines below what is sold',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  BESIDE.title,
+                  BESIDE.item,
+                  BESIDE.quantity,
+                  BESIDE.smallest,
+                  BESIDE.pack,
+                  BESIDE.said,
                 ],
               },
             ],

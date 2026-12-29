@@ -7,16 +7,21 @@
 import {
   exactDecimal,
   exactUnits,
+  inSizes,
   itemFlowFigureIds,
   MadePlanRefusal,
+  NO_SIZES,
   partsFor,
   planMade,
   proposedQuantity,
+  sizedWords,
+  sumLines,
   type BuyingFacts,
   type MadePlanRead,
   type OrderedLine,
   type PastSupplier,
   type PlanItem,
+  type PlanNeed,
   type PlanRow,
   type WorkToMake,
 } from '../../canonical-model/src/index.js';
@@ -41,6 +46,10 @@ export interface BuyingItem {
 export interface BuyingRow extends BuyingItem {
   readonly facts: BuyingFacts;
   readonly proposed: string;
+  /** BUY-ENOUGH-1: the same before it is rounded to what it is sold in. */
+  readonly needed: string;
+  /** How it came about, where a company says what is enough. */
+  readonly enough?: PlanRow;
   /** The supplier it starts with: the preferred one, else the last one. */
   readonly supplierId: string | null;
   /** MADE-PLAN-1: what the plan says of it, where the need comes from there. */
@@ -79,7 +88,14 @@ export function buyingItem(
   };
 }
 
-export function buyingRow(item: BuyingItem, facts: BuyingFacts): BuyingRow {
+export function buyingRow(
+  item: BuyingItem,
+  facts: BuyingFacts,
+  /** What is missing by what is used and kept spare. */
+  enough?: PlanRow,
+  /** It stands on the worklist: its minimum or its open orders ask for more. */
+  listed = true,
+): BuyingRow {
   // The worklist reads an open line in another unit as if it were in the item's
   // own; here it counts for what it is.
   const more = (figure: string) =>
@@ -89,16 +105,54 @@ export function buyingRow(item: BuyingItem, facts: BuyingFacts): BuyingRow {
     onOrder: more(item.onOrder),
     projected: more(item.projected),
   };
+  const supplierId =
+    facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null;
+  const level = listed
+    ? proposedQuantity({ ...counted, drafted: facts.drafted })
+    : '0';
+  const needed =
+    // Beside a line nobody can count, no quantity is known to be missing.
+    facts.uncounted.length
+      ? '0'
+      : enough && exactUnits(enough.missing) > exactUnits(level)
+        ? enough.missing
+        : level;
   return {
     ...counted,
     facts,
-    // Beside a line nobody can count, no quantity is known to be missing.
-    proposed: facts.uncounted.length
-      ? '0'
-      : proposedQuantity({ ...counted, drafted: facts.drafted }),
-    supplierId:
-      facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null,
+    needed,
+    proposed: inSizes(needed, sizesOf(facts, supplierId)),
+    ...(enough && { enough }),
+    supplierId,
   };
+}
+/** What an item is bought in from this supplier, or made in. */
+export const sizesOf = (facts: BuyingFacts, supplierId: string | null) =>
+  facts.enough?.sizesOf(supplierId) ?? NO_SIZES;
+/** BUY-ENOUGH-1: the sum in words, a line for each figure; nothing where the
+ * company says nothing of what is enough. */
+export function howLines(
+  { facts, needed, proposed, unit, enough, supplierId }: BuyingRow,
+  made = false,
+): readonly string[] {
+  if (!facts.enough || facts.uncounted.length || enough?.unclear) return [];
+  const sizes = sizesOf(facts, made ? null : supplierId);
+  const sum = enough?.sum;
+  if (!sum)
+    return [
+      ...(needed === proposed
+        ? []
+        : [sizedWords(needed, proposed, sizes, unit, made)]),
+      ...(sizes.unclear
+        ? [`${sizes.unclear}, so nothing is rounded by them.`]
+        : []),
+    ];
+  return sumLines(sum, facts.enough, sizes, {
+    unit,
+    proposed,
+    made,
+    ...(needed !== enough.missing && { level: needed }),
+  });
 }
 /** "3 EA", or "6 of 10 EA" when the other four arrived already. */
 export const lineCount = (line: OrderedLine, unit: string | null) =>
@@ -141,34 +195,75 @@ export interface MadePage {
   readonly parts: (listId: string, quantity: string) => WorkToMake['parts'];
 }
 
+type Stocked = BuyingItem & { readonly stocked: boolean };
+/** An item as the plan counts it. */
+function planItem(
+  item: Stocked,
+  fact: BuyingFacts,
+  more: {
+    readonly made: boolean;
+    readonly promisedMore?: string | undefined;
+    readonly uncounted?: string | undefined;
+  },
+): PlanItem {
+  const row = buyingRow(item, fact);
+  const counts =
+    fact.enough && (fact.enough.spare !== null || fact.enough.used !== null);
+  return {
+    itemId: item.itemId,
+    name: item.name,
+    usable: item.usable,
+    onOrder: row.onOrder,
+    promised: exactDecimal(
+      exactUnits(item.promised) + exactUnits(more.promisedMore ?? '0'),
+    ),
+    drafted: fact.drafted,
+    leadDays: fact.leadTimeDays,
+    uncounted:
+      more.uncounted ??
+      (fact.uncounted.length ? uncountedWords(fact.uncounted) : null),
+    stocked: item.stocked,
+    ...(counts && { enough: fact.enough, comes: fact.comes ?? [] }),
+    ...(fact.enough && {
+      sizes: sizesOf(fact, more.made ? null : row.supplierId),
+    }),
+  };
+}
+/** BUY-ENOUGH-1: what is missing of each item by itself, with no parts lists:
+ * for the list of what must be ordered. The engine is the plan's own. */
+export function enoughRows(
+  items: ReadonlyMap<string, Stocked>,
+  facts: ReadonlyMap<string, BuyingFacts>,
+  needs: readonly PlanNeed[],
+): ReadonlyMap<string, PlanRow> {
+  return new Map(
+    planMade({
+      items: [...items.values()].map((item) =>
+        planItem(item, facts.get(item.itemId)!, { made: false }),
+      ),
+      needs,
+      makes: [],
+      lists: [],
+    }).map((row) => [row.itemId, row]),
+  );
+}
+
 /** The plan over the worklist's figures, or the sentence that stands instead. */
 export function madePage(
-  items: ReadonlyMap<string, BuyingItem & { readonly stocked: boolean }>,
+  items: ReadonlyMap<string, Stocked>,
   facts: ReadonlyMap<string, BuyingFacts>,
   read: Exclude<MadePlanRead, 'withheld'>,
   into: PlanInto,
 ): MadePage | { readonly refused: string } {
   if ('refused' in read) return read;
-  const own: PlanItem[] = [...items.values()].map((item) => {
-    const fact = facts.get(item.itemId)!;
-    const row = buyingRow(item, fact);
-    return {
-      itemId: item.itemId,
-      name: item.name,
-      usable: item.usable,
-      onOrder: row.onOrder,
-      promised: exactDecimal(
-        exactUnits(item.promised) +
-          exactUnits(read.promisedMore.get(item.itemId) ?? '0'),
-      ),
-      drafted: fact.drafted,
-      leadDays: fact.leadTimeDays,
-      uncounted:
-        read.uncounted.get(item.itemId) ??
-        (fact.uncounted.length ? uncountedWords(fact.uncounted) : null),
-      stocked: item.stocked,
-    };
-  });
+  const makes = new Set(read.lists.map((one) => one.makes));
+  const own: PlanItem[] = [...items.values()].map((item) =>
+    planItem(item, facts.get(item.itemId)!, {
+      made: makes.has(item.itemId),
+      promisedMore: read.promisedMore.get(item.itemId),
+      uncounted: read.uncounted.get(item.itemId),
+    }),
+  );
   try {
     const planned = planMade({ ...read, items: own });
     return {
@@ -229,6 +324,8 @@ export const planBasis = ({ plan }: MadeRow, page: MadePage) =>
   [
     plan.act,
     plan.missing,
+    plan.proposed,
+    plan.sum ? JSON.stringify(plan.sum) : '',
     plan.neededBy ?? '',
     plan.latest ?? '',
     plan.unclear?.kind ?? '',
@@ -242,6 +339,8 @@ export const planBasis = ({ plan }: MadeRow, page: MadePage) =>
 /** A row of the plan as "Order from this list" reads one. */
 export const plannedRow = (made: MadeRow, page: MadePage): BuyingRow => ({
   ...buyingRow(made.item, made.facts),
-  proposed: made.plan.unclear ? '0' : made.plan.missing,
+  proposed: made.plan.unclear ? '0' : made.plan.proposed,
+  needed: made.plan.unclear ? '0' : made.plan.missing,
+  enough: made.plan,
   planned: planBasis(made, page),
 });

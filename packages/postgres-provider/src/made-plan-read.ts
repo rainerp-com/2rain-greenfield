@@ -30,6 +30,7 @@ import {
   type PlanMake,
   type PlanNeed,
 } from '../../canonical-model/src/made-plan.js';
+import { neededOnOf } from '../../canonical-model/src/enough.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { askingStagesIn } from './first-stage.js';
@@ -78,6 +79,7 @@ export function makingShape(
   };
   return {
     ...plan,
+    neededOn: neededOnOf(view.projections.surface.payload),
     open: new Set(
       askingStagesIn(view, target, parent.targetEntityId, plan.flow.states),
     ),
@@ -112,7 +114,7 @@ interface Making {
   readonly finished: string;
 }
 /** The records on the way to be made, or being made, of these items or any. */
-async function makingOf(
+export async function makingOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   shape: MakingShape,
@@ -370,20 +372,12 @@ async function listsOf(
   return found;
 }
 
-/** Everything the plan is worked out from, beside the worklist's figures. */
-export async function readMadePlan(
-  pool: Pool,
-  queries: Queries,
+/** Every record type whose lines are promised. */
+const demandsOf = (
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
-  shape: MakingShape,
-  company: string,
-  /** Each item's own unit, as the worklist shows it. */
-  units: ReadonlyMap<string, string>,
-): Promise<MadePlanRead> {
-  const demands: Demand[] = itemFlowsOf(
-    view.projections.surface.payload,
-  ).flatMap((flow) => {
+): Demand[] =>
+  itemFlowsOf(view.projections.surface.payload).flatMap((flow) => {
     const parent = target.relations.find(
       (r) => r.relationId === flow.parentRelationId,
     );
@@ -398,14 +392,13 @@ export async function readMadePlan(
         ]
       : [];
   });
-  const types = new Set([
-    shape.entityId,
-    shape.lineEntityId,
-    ...demands.flatMap((d) => [d.entityId, d.lineEntityId]),
-    ...makingLists(view.projections.operation.payload).flatMap(
-      ({ binding }) => [binding.entity, binding.lineEntity],
-    ),
-  ]);
+/** Whether a person may read every record of these types. */
+async function mayReadAll(
+  queries: Queries,
+  view: RequestRuntimeView,
+  company: string,
+  types: ReadonlySet<string>,
+): Promise<boolean> {
   for (const type of types)
     for (const queryId of [getOf(type), queryOf(type)])
       if (
@@ -414,7 +407,133 @@ export async function readMadePlan(
         // Of a part of the records only, the plan would be short.
         (await queries.previewOwnRecordsOnly(view, queryId, [company]))
       )
-        return 'withheld';
+        return false;
+  return true;
+}
+/** The open lines of these types, each with what is still promised of it. */
+async function promisedOf(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  demands: readonly Demand[],
+  company: string,
+  neededOn: string | undefined,
+): Promise<{ demand: Demand; lines: Line[] }[]> {
+  const catalog = view.projections.operation.payload;
+  const promised: { demand: Demand; lines: Line[] }[] = [];
+  for (const demand of demands) {
+    const lines = await linesOf(
+      client,
+      target,
+      {
+        ...demand,
+        states: askingStagesIn(view, target, demand.entityId, demand.states),
+      },
+      company,
+      neededOn,
+      unitNamedBy(catalog, demand),
+    );
+    const { settledStockOperationId } = demand.flow;
+    const owed = settledStockOperationId
+      ? await takenOf(
+          client,
+          target,
+          catalog,
+          settledStockOperationId,
+          company,
+          [...new Set(lines.map((l) => l.host))],
+        )
+      : null;
+    promised.push({
+      demand,
+      lines: lines.map((l) => ({
+        ...l,
+        quantity: owed ? (owed.get(l.line) ?? '0') : left(l),
+      })),
+    });
+  }
+  return promised;
+}
+
+/**
+ * BUY-ENOUGH-1: when what is promised is needed, where no plan for made parts is
+ * asked for. A line in another unit counts as the stock lists count it: its day
+ * is known, and its quantity never makes more than they promise.
+ */
+export async function readPromised(
+  pool: Pool,
+  queries: Queries,
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  company: string,
+  itemType: string,
+  neededOn: string | undefined,
+  units: ReadonlyMap<string, string>,
+): Promise<readonly PlanNeed[] | 'withheld' | { readonly refused: string }> {
+  if (neededOn === undefined) return [];
+  const demands = demandsOf(view, target);
+  if (
+    !(await mayReadAll(
+      queries,
+      view,
+      company,
+      new Set(demands.flatMap((d) => [d.entityId, d.lineEntityId])),
+    ))
+  )
+    return 'withheld';
+  const lines = (
+    await moduleRead(pool, view, (client) =>
+      promisedOf(client, view, target, demands, company, neededOn),
+    )
+  ).map((one) => one.lines);
+  if (lines.some((one) => one.length > MOST_LINES))
+    return { refused: tooMany('open lines') };
+  const wanted = lines.flat().filter((l) => units.has(l.item));
+  const factorOf = await unitFactors(
+    pool,
+    queries,
+    view,
+    target,
+    company,
+    itemType,
+    [...new Set(wanted.filter((l) => l.unit !== null).map((l) => l.item))],
+  );
+  return wanted.flatMap((l) => {
+    const base = units.get(l.item)!;
+    const quantity = l.quantity ?? '0';
+    const factor =
+      l.unit === null || unitCode(l.unit) === unitCode(base)
+        ? undefined
+        : factorOf(l.item, l.unit, base);
+    const counted =
+      factor === undefined ? quantity : factor && inOwnUnit(quantity, factor);
+    return counted === null || counted === '0'
+      ? []
+      : [{ itemId: l.item, quantity: counted, day: l.day }];
+  });
+}
+
+/** Everything the plan is worked out from, beside the worklist's figures. */
+export async function readMadePlan(
+  pool: Pool,
+  queries: Queries,
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  shape: MakingShape,
+  company: string,
+  /** Each item's own unit, as the worklist shows it. */
+  units: ReadonlyMap<string, string>,
+): Promise<MadePlanRead> {
+  const demands = demandsOf(view, target);
+  const types = new Set([
+    shape.entityId,
+    shape.lineEntityId,
+    ...demands.flatMap((d) => [d.entityId, d.lineEntityId]),
+    ...makingLists(view.projections.operation.payload).flatMap(
+      ({ binding }) => [binding.entity, binding.lineEntity],
+    ),
+  ]);
+  if (!(await mayReadAll(queries, view, company, types))) return 'withheld';
   const catalog = view.projections.operation.payload;
   const own = demands.find((d) => d.flow.figureId === shape.flow.figureId)!;
   const read = await moduleRead(pool, view, async (client) => {
@@ -428,38 +547,14 @@ export async function readMadePlan(
       undefined,
       unitNamedBy(catalog, own),
     );
-    const promised: { demand: Demand; lines: Line[] }[] = [];
-    for (const demand of demands) {
-      const lines = await linesOf(
-        client,
-        target,
-        {
-          ...demand,
-          states: askingStagesIn(view, target, demand.entityId, demand.states),
-        },
-        company,
-        shape.neededOn,
-        unitNamedBy(catalog, demand),
-      );
-      const { settledStockOperationId } = demand.flow;
-      const owed = settledStockOperationId
-        ? await takenOf(
-            client,
-            target,
-            catalog,
-            settledStockOperationId,
-            company,
-            [...new Set(lines.map((l) => l.host))],
-          )
-        : null;
-      promised.push({
-        demand,
-        lines: lines.map((l) => ({
-          ...l,
-          quantity: owed ? (owed.get(l.line) ?? '0') : left(l),
-        })),
-      });
-    }
+    const promised = await promisedOf(
+      client,
+      view,
+      target,
+      demands,
+      company,
+      shape.neededOn,
+    );
     return {
       making,
       drafts,
