@@ -25,6 +25,8 @@ import {
   askHint,
   fromLinkMark,
   fromLinkSaid,
+  LINKED,
+  stillLinked,
   type AskWidth,
 } from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
@@ -56,6 +58,8 @@ export interface StepSubmission {
   readonly step: 'open' | 'review' | 'edit' | 'confirm';
   readonly answers: Readonly<Record<string, string>>;
   readonly search: Readonly<Record<string, string>>;
+  /** What a link put in a box, by the ask: for the mark beside it alone. */
+  readonly linked: Readonly<Record<string, string>>;
   readonly yes: StepConfirm;
 }
 
@@ -88,6 +92,7 @@ export function readStepSubmission(
     step,
     answers: named(ANSWER),
     search: named(SEARCH),
+    linked: named(LINKED),
     yes: {
       digest: stepDigest,
       proof: stepProof || null,
@@ -239,6 +244,7 @@ export function stepPage(
   answer: StepAnswer,
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
     readonly yes?: StepConfirm;
+    readonly linked?: StepSubmission['linked'];
   },
   page: {
     /** The page the button stands on; its form comes back to it. */
@@ -278,9 +284,13 @@ export function stepPage(
    * one is sent after it, and the last one counts. */
   const form = (stage: string, inner: string, mark = '') =>
     `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
-  const typed = Object.entries(from.answers)
+  const marks = (linked: Readonly<Record<string, string>> = {}) =>
+    Object.entries(linked)
+      .map(([id, value]) => hidden(LINKED + id, value))
+      .join('');
+  const typed = `${Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
-    .join('');
+    .join('')}${marks(from.linked)}`;
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
@@ -345,13 +355,23 @@ export function stepPage(
           typeof one !== 'string' && one.ask === id ? [one.says] : [],
         );
       const beside = problem && problemAt && shownIds.has(problemAt);
+      const linked = link
+        ? Object.fromEntries(
+            answer.asks
+              .flatMap((one) =>
+                one.type === 'lines' ? one.lines.flat() : [one],
+              )
+              .filter(({ id }) => link.filled.includes(id))
+              .map(({ id, value }) => [id, value]),
+          )
+        : from.linked;
       /** One ask: its box, and under it what explains it, what is wrong with
        * it, and that a link filled it in. */
       const field = (ask: StepAskShown, called?: string) => {
         const id = domId(ask.id);
         const says = hintsAt(ask.id);
         const wrong = beside === true && problemAt === ask.id;
-        const filled = link?.filled.includes(ask.id) === true;
+        const filled = stillLinked(ask.value, linked?.[ask.id]);
         return {
           box: control(ask, from.search[ask.id] ?? '', called, {
             describedBy: [
@@ -425,7 +445,7 @@ export function stepPage(
             )
             .join(
               '',
-            )}${key}<p class="ask-actions"><button class="primary-action" name="stepStage" value="review">Review</button></p>`,
+            )}${marks(linked)}${key}<p class="ask-actions"><button class="primary-action" name="stepStage" value="review">Review</button></p>`,
           ' data-step-ask',
         )}${
           answer.instead

@@ -129,10 +129,18 @@ const button = (asks: StepButton['asks']): StepButton => ({
   compared: 'underLocks',
   keys: 'form',
 });
+/** What a button over ticked rows names the made-up act by. */
+export const TICKED_ACT = `${N}operation.custom_firings_check`;
 const entryOf = (asks: StepButton['asks']): StepButtonEntry => ({
   ...STEP_CATALOG.moveLine,
   kind: 'sendFiring' as never,
   button: button(asks),
+  ticked: {
+    by: 'row',
+    together: ['all'],
+    says: 'Each ticked row takes this step.',
+    named: TICKED_ACT,
+  },
 });
 
 export interface MadeUp {
@@ -241,7 +249,8 @@ export async function withMadeUp<T>(
             'Nothing leaves the kiln before you say yes.',
           ],
           problem: filled ? 'Thirteen is no price here.' : null,
-          ...(filled && { problemAt: 'price' }),
+          // Said each time, as some engines do: it counts with the sentence.
+          problemAt: 'price',
         });
       return Promise.resolve({
         kind: 'review' as const,
@@ -355,6 +364,7 @@ export const drawnPage = (
       rowId: null,
       answers: from?.answers ?? {},
       search: from?.search ?? {},
+      linked: from?.linked ?? {},
     },
     {
       url,
@@ -416,7 +426,13 @@ export const tickedPage = (
   {
     asks = TICK_ASKS,
     may = true,
-  }: { readonly asks?: readonly object[]; readonly may?: boolean } = {},
+    asksMore = asks.length > 0,
+  }: {
+    readonly asks?: readonly object[];
+    readonly may?: boolean;
+    /** Whether the act asks its own question for all rows. */
+    readonly asksMore?: boolean;
+  } = {},
 ) => {
   const action = {
     surfaceId: `${N}surface.custom_kiln_firings_list`,
@@ -461,7 +477,7 @@ export const tickedPage = (
                 { value: 'all', label: 'All on one shelf' },
               ],
             },
-          ].slice(asks.length ? 0 : 1),
+          ].slice(asksMore ? 0 : 1),
         own: (_at: unknown, rows: readonly { readonly recordId: string }[]) =>
           Promise.resolve(new Set(rows.map(({ recordId }) => recordId))),
         called: () => Promise.resolve(null),

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readStepSubmission } from '../../apps/web/src/step-button.js';
 import {
   BUTTON_LINK_LIMIT,
   buttonLink,
@@ -18,6 +19,7 @@ import {
   startLink,
 } from '../../packages/canonical-model/src/button-link.js';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
+import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
 import {
   BOWL,
   drawnPage,
@@ -28,7 +30,9 @@ import {
   NORTH,
   SECRET_COMPANY,
   SOUTH,
+  TICK_ASKS,
   TICKED,
+  TICKED_ACT,
   tickDid,
   tickedPage,
   tickField,
@@ -37,6 +41,7 @@ import {
   withMadeUp,
   type MadeUp,
 } from '../helpers/button-forms-world.js';
+import { tickFields } from '../helpers/tick-pages.js';
 
 const PAGE_OF = `/?surface=northstar.app%3Asurface.custom_kiln_firings_detail&record=${FIRING}`;
 const GOOD = {
@@ -226,7 +231,16 @@ test('a value that is none, or that this person may not choose, is left empty in
       ['leaves', 'Leaves on', ['2026-02-30', 'soon']],
       ['lit', 'Lit at', ['2026-05-04T25:00', '2026-02-30T10:00']],
       ['insured', 'Insured', ['true', 'maybe']],
-      ['crate', 'Code of the crate', ['x'.repeat(61), 'a\u0000b', 'a\u202eb']],
+      [
+        'crate',
+        'Code of the crate',
+        [
+          'x'.repeat(61),
+          ...[
+            0, 0x202e, 0x200b, 0x200d, 0x200e, 0x200f, 0x2060, 0xad, 0xfeff,
+          ].map((sign) => `a${String.fromCodePoint(sign)}b`),
+        ],
+      ],
       ['place', 'Place', ['cellar', 'yard']],
       // One that is there and hidden, one that is nowhere, one that is no ID.
       ['pot', 'Best pot', [HIDDEN_JAR, SECRET_COMPANY, 'Blue bowl']],
@@ -478,12 +492,16 @@ test('a link over ticked rows names the rows and only what the button asks of th
       target: {
         schemaVersion: 'v6',
         kind: 'tickedRows',
-        operationId: 'northstar.app:operation.check',
+        operationId: TICKED_ACT,
         contractVersion: 'a'.repeat(64),
         together: 'all',
         asks: [
           { fieldId: tickField('seen_on'), per: 'press' },
           { fieldId: tickField('weight'), per: 'row' },
+          { fieldId: 'ask.gate', per: 'press' },
+          { fieldId: 'ask.gate', per: 'row' },
+          { fieldId: 'ask.crate', per: 'press' },
+          { fieldId: 'ask.unheard', per: 'press' },
         ],
       },
     } as PopupRevision;
@@ -503,12 +521,262 @@ test('a link over ticked rows names the rows and only what the button asks of th
         { ticked: TICKED, hiddenFieldIds: [tickField('seen_on')] },
         /hidden/u,
       ],
+      // A question of the engine that is private, for all rows and for one.
+      [{ 'ask.gate': 'opensesame' }, { ticked: TICKED }, /secret or hidden/u],
+      [
+        { [`${TICKED[0]}.ask.gate`]: 'opensesame' },
+        { ticked: TICKED },
+        /secret or hidden/u,
+      ],
+      [
+        { 'ask.crate': 'CR-1' },
+        { ticked: TICKED, hiddenFieldIds: ['ask.crate'] },
+        /hidden/u,
+      ],
+      // One that no engine is known to ask.
+      [{ 'ask.unheard': '1' }, { ticked: TICKED }, /no such thing/u],
     ] as const) {
       const link = made(button, values as Record<string, string>, more);
       assert.ok(
         'refused' in link && why.test(link.refused),
         JSON.stringify(link),
       );
+      assert.ok(!link.refused.includes('opensesame'));
     }
+    hrefOf(made(button, { 'ask.crate': 'CR-1' }, { ticked: TICKED }));
     return Promise.resolve();
   }));
+
+test('a type of ask that may not stand in an address is refused over ticked rows as well', () => {
+  const secret = EVERY_ASK.map((one) =>
+    one.id === 'crate' ? ({ ...one, type: 'secret' } as never) : one,
+  );
+  return withMadeUp({ asks: EVERY_ASK }, ({ revision }) => {
+    const entry = (STEP_CATALOG as unknown as Record<string, object>)
+      .sendFiring as { button: { asks: readonly unknown[] } };
+    entry.button.asks = secret;
+    const button = {
+      ...revision,
+      place: 'tickedRows',
+      target: {
+        schemaVersion: 'v6',
+        kind: 'tickedRows',
+        operationId: TICKED_ACT,
+        contractVersion: 'a'.repeat(64),
+        together: 'all',
+        asks: [
+          { fieldId: 'ask.crate', per: 'press' },
+          { fieldId: 'ask.crate', per: 'row' },
+        ],
+      },
+    } as PopupRevision;
+    for (const name of ['ask.crate', `${TICKED[1]}.ask.crate`]) {
+      const link = made(button, { [name]: 'opensesame' }, { ticked: TICKED });
+      assert.ok('refused' in link, name);
+      assert.match(link.refused, /secret or hidden/u);
+    }
+    return Promise.resolve();
+  });
+});
+
+/** What the page says of the link, as a person reads it. */
+const saidOf = (html: string) =>
+  /<div role="status" data-link-filled><p>([^<]*)<\/p>(?:<noscript>.*?<\/noscript>)?(.*?)<\/div>/u.exec(
+    html,
+  ) ?? assert.fail(html);
+const NOTHING = { answers: {}, tooLong: false };
+const ticks = (...ids: readonly string[]) => ({
+  tickButton: 'Check them',
+  ...Object.fromEntries(ids.map((one) => [`tick_${one}`, '0'])),
+});
+
+test('over ticked rows the page says that the link ticked them, and how many', async () => {
+  const two = await tickedPage(ticks(...TICKED), NOTHING);
+  assert.equal(
+    saidOf(two.html)[1],
+    'A link opened this form. Nothing is done yet. The link ticked these 2 rows. Check that they are the ones you mean.',
+  );
+  assert.ok(!two.html.includes('nothing in it was filled in'));
+  // Without the page's script the browser's Back finds this form again.
+  assert.match(
+    two.html,
+    /<noscript><p>Did you say yes to it before\? Then do not go on: it would be done once more\.<\/p><\/noscript>/u,
+  );
+  const one = await tickedPage(ticks(TICKED[0]), NOTHING);
+  assert.match(
+    saidOf(one.html)[1]!,
+    /The link ticked this row\. Check that it is the one you mean\.$/u,
+  );
+  const filled = await tickedPage(ticks(...TICKED), {
+    answers: { [tickField('seen_on')]: '2026-05-04' },
+    tooLong: false,
+  });
+  assert.match(
+    saidOf(filled.html)[1]!,
+    /“From the link”.*The link also ticked these 2 rows\./u,
+  );
+  // Longer than any we make: its rows stand there, and it says no other thing.
+  const long = await tickedPage(ticks(...TICKED), {
+    answers: {},
+    tooLong: true,
+  });
+  assert.ok(long.html.includes('ticked these 2 rows'));
+  assert.ok(!long.html.includes('nothing'));
+  // Pressed by a person, nothing is said of a link.
+  assert.ok(
+    !(await tickedPage(ticks(...TICKED))).html.includes('data-link-filled'),
+  );
+});
+
+test('a row of the link that is not there for this person is said without a number, whatever the reason', async () => {
+  const gone = await tickedPage(ticks(TICKED[0], HIDDEN_JAR), NOTHING);
+  const [, says, left] = saidOf(gone.html);
+  assert.match(says!, /ticked this row\./u);
+  assert.equal(left, `<ul><li>${leftEmpty('Ticked rows')}</li></ul>`);
+  const more = await tickedPage(
+    ticks(TICKED[0], HIDDEN_JAR, SECRET_COMPANY),
+    NOTHING,
+  );
+  assert.equal(more.html, gone.html);
+  assert.ok(!gone.html.includes(HIDDEN_JAR));
+  const none = await tickedPage(ticks(HIDDEN_JAR), NOTHING);
+  assert.equal(none.statusCode, 422);
+  assert.ok(
+    none.html.includes('None of the rows of this link can be opened now.'),
+  );
+});
+
+test('every form over ticked rows is sent to the list’s own address', async () => {
+  const { html } = await tickedPage(ticks(...TICKED), NOTHING);
+  assert.match(html, /<form method="post" action="\/\?ticked" data-tick-ask>/u);
+  assert.match(html, /<a href="\/\?ticked">Back to Kiln firings<\/a>/u);
+});
+
+test('the marks stay through a search, more lines, a refusal and an edit, and go with another value', () =>
+  withMadeUp({}, async (world) => {
+    const { gateway, view, press } = world;
+    const marks = (html: string) =>
+      [...html.matchAll(/id="step-ask-([^"]+)-link" data-from-link/gu)].map(
+        ([, id]) => id,
+      );
+    const page = drawnPage(
+      await opened(world, {
+        price: '5',
+        note: 'Ring twice.\nMind it.',
+        'lines.0.count': '2',
+      }),
+    );
+    assert.deepEqual(marks(page), ['price', 'note', 'lines.0.count']);
+    const sent = tickFields(page, /data-step-ask/u);
+    assert.equal(sent['linked:price'], '5');
+    const typed = (fields: Record<string, string>) => {
+      const { answers, search } = readStepSubmission({
+        ...fields,
+        stepButton: 'x',
+      })!;
+      return { answers, search };
+    };
+    // As a browser sends the ends of lines.
+    const again = {
+      ...sent,
+      'ask:note': sent['ask:note']!.replace(/\n/gu, '\r\n'),
+      'linked:note': sent['linked:note']!.replace(/\n/gu, '\r\n'),
+    };
+    const edited = drawnPage(
+      (await gateway.read(view, press, typed(again), true))!,
+      again,
+    );
+    assert.deepEqual(marks(edited), ['price', 'note', 'lines.0.count']);
+    // Refused: a company is missing.
+    const refused = drawnPage(
+      (await gateway.read(view, press, typed(again)))!,
+      again,
+    );
+    assert.ok(refused.includes('data-step-problem'));
+    assert.deepEqual(marks(refused), ['price', 'note', 'lines.0.count']);
+    // Typed over by the person, it is not from the link.
+    const other = { ...again, 'ask:price': '6' };
+    assert.deepEqual(
+      marks(
+        drawnPage(
+          (await gateway.read(view, press, typed(other), true))!,
+          other,
+        ),
+      ),
+      ['note', 'lines.0.count'],
+    );
+    // The review holds them for its Edit.
+    const whole = {
+      ...Object.fromEntries(
+        Object.entries(GOOD).map(([id, value]) => [`ask:${id}`, value]),
+      ),
+      'linked:price': GOOD.price,
+    };
+    const review = await gateway.read(view, press, typed(whole));
+    assert.equal(review?.kind, 'review');
+    assert.ok(
+      drawnPage(review, whole).includes(
+        `name="linked:price" value="${GOOD.price}"`,
+      ),
+    );
+    assert.deepEqual(world.did, []);
+  }));
+
+test('over ticked rows the marks stay after a refusal, and go with another value', async () => {
+  const name = `row_5_${TICKED[0]}`;
+  const { html } = await tickedPage(ticks(...TICKED), {
+    answers: {
+      [tickField('seen_on')]: '2026-05-04',
+      [`${TICKED[0]}.${tickField('weight')}`]: '3.5',
+    },
+    tooLong: false,
+  });
+  const sent = { ...tickFields(html), tickStep: 'review' };
+  const refused = await tickedPage(sent);
+  assert.equal(refused.statusCode, 422);
+  const marks = (of: string) =>
+    [...of.matchAll(/id="([^"]+)-link" data-from-link/gu)].map(([, id]) => id);
+  assert.deepEqual(marks(refused.html), ['once_0', name]);
+  assert.deepEqual(marks((await tickedPage({ ...sent, [name]: '4' })).html), [
+    'once_0',
+  ]);
+});
+
+test('“* Required” stands over ticked rows only where something asked is required', async () => {
+  const legend = '<p class="form-legend">* Required</p>';
+  const only = (id: string) => ({
+    asks: TICK_ASKS.filter(({ fieldId }) => fieldId === `ask.${id}`),
+    asksMore: false,
+  });
+  assert.ok(
+    !(await tickedPage(ticksSent, null, only('why'))).html.includes(legend),
+  );
+  assert.ok(
+    (await tickedPage(ticksSent, null, only('to'))).html.includes(legend),
+  );
+  assert.ok((await tickedPage(ticksSent)).html.includes(legend));
+});
+
+test('a sentence that is not the engine’s own stands beside no box', () =>
+  withMadeUp(
+    {
+      inputs: (id) =>
+        id === 'pot'
+          ? {
+              source: {
+                schemaVersion: 'v6',
+                kind: 'constant',
+                type: 'text',
+                value: 'Green jug',
+              },
+            }
+          : {},
+    },
+    async ({ gateway, view, press }) => {
+      const answer = await gateway.read(view, press, null);
+      assert.ok(answer?.kind === 'ask', JSON.stringify(answer));
+      assert.match(answer.problem ?? '', /“Green jug” on this button/u);
+      assert.equal(answer.problemAt, undefined);
+      assert.ok(!drawnPage(answer).includes('aria-invalid'));
+    },
+  ));

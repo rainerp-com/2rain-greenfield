@@ -31,10 +31,10 @@
     },
     {
       "name": "link-secret",
-      "claim": "No link is made with the answer to an ask that is secret or hidden.",
+      "claim": "No link is made with the answer to an ask that is secret or hidden, on a record or over ticked rows.",
       "file": "packages/canonical-model/src/button-link.ts",
-      "original": "return !mayStandInLink(found.ask as never) ||",
-      "replacement": "return found === undefined ||",
+      "original": "asks.every(mayStandInLink) && !hidden",
+      "replacement": "asks.length >= 0 && !hidden",
       "test": {
         "files": ["test/unit/button-link.test.ts"]
       },
@@ -43,6 +43,16 @@
           "file": "test/unit/button-link.test.ts",
           "name": "no link is made with what is secret, hidden, not asked, too long or no page of ours",
           "expected": "href"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a link over ticked rows names the rows and only what the button asks of them",
+          "expected": "href"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a type of ask that may not stand in an address is refused over ticked rows as well",
+          "expected": "ask.crate"
         }
       ]
     }

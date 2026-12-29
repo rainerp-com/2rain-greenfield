@@ -2349,6 +2349,20 @@ export const SURFACE_CLIENT_SCRIPT =
   // itself, until none is left, a fault stops it or the person leaves.
   const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
+})();
+(() => {
+  // BUTTON-FORMS-1: a link opened the form of ticked rows. Once it is sent, the
+  // browser's own Back finds the list there, not the form filled in again.
+  const form = document.querySelector('form[data-tick-ask]');
+  if (!form || !document.querySelector('[data-link-filled]')) return;
+  let sent = false;
+  form.addEventListener('submit', () => {
+    sent = true;
+    history.replaceState(history.state, '', form.getAttribute('action'));
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && sent) location.reload();
+  });
 })();` + SCAN_CLIENT_SCRIPT;
 
 /** SCAN-1: a whole page with a form that has no script yet has the one script,

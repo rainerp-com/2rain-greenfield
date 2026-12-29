@@ -461,19 +461,43 @@ test(
             },
           );
 
-          await t.test('over ticked rows', async () => {
+          /** The list as the person had it: searched, and with the archived. */
+          const list = `/?${new URLSearchParams({ surface: `${N}surface.${MOULDS}_list`, [`${N}parameter.${MOULDS}_list_legal_entity_scope`]: COMPANY, q: 'mould', archived: 'yes' }).toString()}`;
+          const tickLink = (
+            ticked: readonly string[],
+            values: Record<string, string> = { [SEEN_ON]: '2026-05-04' },
+          ) => {
             const link = buttonLink(
-              {
-                page: `/?${new URLSearchParams({ surface: `${N}surface.${MOULDS}_list`, [`${N}parameter.${MOULDS}_list_legal_entity_scope`]: COMPANY }).toString()}`,
-                button: note,
-                ticked: [mould, other],
-                hiddenFieldIds: [],
-              },
-              { [SEEN_ON]: '2026-05-04' },
+              { page: list, button: note, ticked, hiddenFieldIds: [] },
+              values,
             );
             assert.ok('href' in link, JSON.stringify(link));
+            return link.href;
+          };
+          const linkSaid = () =>
+            page.locator('[data-link-filled]').first().innerText();
+          const read = () =>
+            page.getByRole('button', { name: 'Read what will happen' }).click();
+          const confirm = () =>
+            page.getByRole('button', { name: /^Confirm: Note them/u }).click();
+          /** “Back to ...” leads to the plain list, with all else it had. */
+          const backToList = async () => {
+            await page.getByRole('link', { name: /^Back to /u }).click();
+            await page.waitForLoadState('load');
+            const { pathname, search } = new URL(page.url());
+            assert.equal(pathname + search, list);
+            assert.equal(await page.locator('[data-tick-ask]').count(), 0);
+            assert.equal(await page.locator('[data-link-filled]').count(), 0);
+            await page.locator(`[name="tick_${mould}"]`).first().waitFor();
+          };
+
+          await t.test('over ticked rows', async () => {
             const was = await stands();
-            await page.goto(link.href);
+            await page.goto(tickLink([mould, other]));
+            assert.match(
+              await linkSaid(),
+              /The link also ticked these 2 rows/u,
+            );
             assert.equal(
               await page.getByLabel('Seen on').inputValue(),
               '2026-05-04',
@@ -491,7 +515,85 @@ test(
             await page
               .getByRole('heading', { name: /^Done: 2 rows/u })
               .waitFor();
+            await backToList();
           });
+
+          await t.test(
+            'over ticked rows: the browser’s own Back finds no form filled in again',
+            async () => {
+              await page.goto(list);
+              await page.goto(tickLink([mould, other]));
+              // Opened again before it is sent, the form is still the link's.
+              await page.reload();
+              assert.equal(await page.locator('[data-tick-ask]').count(), 1);
+              await read();
+              await page.locator('[data-confirmation-step]').waitFor();
+              await confirm();
+              await page
+                .getByRole('heading', { name: /^Done: 2 rows/u })
+                .waitFor();
+              const done = await stands();
+              const seen: string[] = [];
+              for (let step = 0; step < 6; step += 1) {
+                await page.goBack().catch(() => null);
+                const { search } = new URL(page.url());
+                seen.push(
+                  `${search.includes('fill') ? 'link' : 'plain'}, ${String(await page.locator('[data-tick-ask]').count())} form, ${String(await page.locator('[data-confirmation-step]').count())} review`,
+                );
+                if (await page.locator(`[name="tick_${mould}"]`).count()) break;
+              }
+              t.diagnostic(`Back: ${seen.join('; ')}`);
+              assert.ok(
+                seen.every((one) => one.startsWith('plain, 0 form')),
+                seen.join('; '),
+              );
+              await page.locator(`[name="tick_${mould}"]`).first().waitFor();
+              assert.deepEqual(await stands(), done);
+            },
+          );
+
+          await t.test(
+            'over ticked rows: after a refusal the way back is the plain list as well',
+            async () => {
+              // Changed by somebody else between the reading and the yes.
+              await page.goto(tickLink([mould, other]));
+              await read();
+              await page.locator('[data-confirmation-step]').waitFor();
+              for (const recordId of [mould, other]) {
+                const { revision } = await world.read(MOULDS, recordId);
+                const changed = await world.invoke(`${MOULDS}_update`, {
+                  recordId,
+                  expectedRevision: revision,
+                  patch: { [SEEN_ON]: '2026-05-05' },
+                });
+                assert.equal(changed.outcome, 'succeeded');
+              }
+              const was = await stands();
+              await confirm();
+              await page
+                .getByRole('heading', { name: 'Nothing was done' })
+                .first()
+                .waitFor();
+              assert.deepEqual(await stands(), was);
+              await backToList();
+              // A value that is missing, then what will happen.
+              await page.goto(tickLink([mould], {}));
+              assert.match(await linkSaid(), /The link ticked this row\./u);
+              assert.doesNotMatch(await linkSaid(), /nothing in it/iu);
+              const day = page.getByLabel('Seen on');
+              await day.evaluate((box) => {
+                box.removeAttribute('required');
+              });
+              await day.fill('');
+              await read();
+              await page.locator('[data-field-error]').waitFor();
+              await backToList();
+              // None of its rows is there.
+              await page.goto(tickLink([randomUUID()]));
+              assert.match(await text(), /None of the rows of this link/u);
+              await backToList();
+            },
+          );
 
           await t.test(
             'who may not read the firings learns nothing; who may not change it gets the answer of a press',
@@ -566,6 +668,23 @@ test(
               (await text()).includes(leftEmpty('Which one it should be')),
             );
             assert.doesNotMatch(await text(), /Their kiln/u);
+            // Neither is a row of theirs, which is told like one that is not.
+            const mine = await world.invoke(`${MOULDS}_create`, {
+              recordId: randomUUID(),
+              legalEntityId: second,
+              values: { [`${N}field.${MOULDS}_name`]: 'Their mould' },
+              relations: {},
+            });
+            assert.equal(mine.outcome, 'succeeded', JSON.stringify(mine));
+            const told = [];
+            for (const id of [mine.readBack!.recordId, randomUUID()]) {
+              await page.goto(tickLink([mould, id], {}));
+              told.push(await linkSaid());
+              assert.doesNotMatch(await text(), /Their mould/u);
+            }
+            assert.equal(told[0], told[1]);
+            assert.match(told[0]!, /The link ticked this row\./u);
+            assert.ok(told[0]!.includes(leftEmpty('Ticked rows')), told[0]);
             // And our record is not there on their page.
             for (const elsewhere of [second, randomUUID()]) {
               await page.goto(linkTo({ to: theirs }, pageOf(elsewhere)));

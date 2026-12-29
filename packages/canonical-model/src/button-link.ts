@@ -17,7 +17,12 @@ import {
   flatAsks,
   type PopupRevision,
 } from './popup-actions.js';
-import { buttonEntry, type StepAskType } from './step-catalog.js';
+import {
+  buttonEntry,
+  STEP_CATALOG,
+  type StepAsk,
+  type StepAskType,
+} from './step-catalog.js';
 
 /** SCAN-1: the button a scan starts, as if it was pressed there. */
 export const START = 'start';
@@ -49,6 +54,30 @@ export const mayStandInLink = (ask: {
   readonly type: StepAskType;
   readonly private?: true;
 }): boolean => MAY_STAND[ask.type] && !ask.private;
+
+/** Every place a button stands asks here, and nowhere else. */
+const secretSaid = (
+  asks: readonly Parameters<typeof mayStandInLink>[0][],
+  hidden: boolean,
+): string | null =>
+  asks.every(mayStandInLink) && !hidden
+    ? null
+    : 'one of the values is secret or hidden, and nothing like that stands in an address.';
+/** The question of an engine that a button over ticked rows asks (`ask.<id>`).
+ * The button names an operation and no engine, so where several engines have a
+ * question of that name each of them must let its answer stand. */
+const engineAsks = (operationId: string, askId: string): readonly StepAsk[] => {
+  const over = Object.values(STEP_CATALOG).filter(({ ticked }) => ticked);
+  const named = over.filter(({ ticked }) => ticked!.named === operationId);
+  return (named.length ? named : over).flatMap(({ ticked, button }) =>
+    [
+      ...(ticked!.asks ?? []),
+      ...(typeof button === 'object' ? button.asks : []),
+    ].flatMap((ask) => (ask.type !== 'lines' && ask.id === askId ? [ask] : [])),
+  );
+};
+const ENGINE_ASK = 'ask.';
+const NOT_ASKED = 'this button asks for no such thing.';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const snake = (value: string) =>
@@ -102,11 +131,14 @@ export function buttonLink(
       const ask = target.asks.find(
         ({ fieldId, per }) => fieldId === one?.fieldId && per === one.per,
       );
-      return !ask
-        ? 'this button asks for no such thing.'
-        : hidden.has(ask.fieldId)
-          ? 'one of the values is hidden, and nothing hidden stands in an address.'
-          : null;
+      if (!ask) return NOT_ASKED;
+      const ofEngine = ask.fieldId.startsWith(ENGINE_ASK);
+      const asks = ofEngine
+        ? engineAsks(target.operationId, ask.fieldId.slice(ENGINE_ASK.length))
+        : [];
+      return ofEngine && !asks.length
+        ? NOT_ASKED
+        : secretSaid(asks, hidden.has(ask.fieldId));
     };
   } else if (target.kind === 'engineAction') {
     const entry = buttonEntry(target.action);
@@ -132,12 +164,11 @@ export function buttonLink(
           binding.endsWith(`:ask.${path.map(snake).join('.')}`),
         );
       if (!input || (input.source.kind !== 'userEntry' && input.asked !== true))
-        return 'this button asks for no such thing.';
-      return !mayStandInLink(found.ask as never) ||
-        (input.source.kind === 'recordField' &&
-          hidden.has(input.source.fieldId))
-        ? 'one of the values is secret or hidden, and nothing like that stands in an address.'
-        : null;
+        return NOT_ASKED;
+      return secretSaid(
+        [found.ask as StepAsk],
+        input.source.kind === 'recordField' && hidden.has(input.source.fieldId),
+      );
     };
   }
   // A Task keeps a state of its own from the moment it opens, and opening it
@@ -240,6 +271,8 @@ export interface FilledByLink {
   readonly left: readonly string[];
   /** The asks that were left empty. */
   readonly leftAt?: readonly string[];
+  /** Over ticked rows: how many of the rows on the form the link ticked. */
+  readonly rows?: number;
 }
 /** One sentence for every reason: a record that is not there and one that this
  * person may not see are told alike. */
@@ -248,10 +281,11 @@ export const leftEmpty = (label: string): string =>
 export const LINK_NOT_ASKED =
   'The link had something that this form does not ask. It was left out.';
 export const LINK_TOO_LONG =
-  'This link is too long to be read, so nothing was filled in from it.';
+  'This link is too long to be read, so none of its values was filled in.';
 export const LINK_NO_FORM =
   'This button asks nothing, so there is nothing for a link to fill in. Go back to the page and press it there.';
-/** A value holds nothing that no person could type. */
+/** A value holds nothing that a person would not see: no control signs, none
+ * that turn the direction of a text, and none that show nothing. */
 export const typeable = (value: string): boolean =>
   !/[^\P{Cc}\n\r\t]/u.test(value) &&
-  !/[\u202a-\u202e\u2066-\u2069]/u.test(value);
+  !/[\p{Default_Ignorable_Code_Point}\u2028\u2029\ufff9-\ufffb]/u.test(value);

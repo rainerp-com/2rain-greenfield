@@ -57,6 +57,8 @@ import {
   askFields,
   fromLinkMark,
   fromLinkSaid,
+  LINKED,
+  stillLinked,
   type AskWidth,
 } from './ask-fields.js';
 import { farDatesSaid } from './far-dates.js';
@@ -518,6 +520,9 @@ export async function tickPages(
       ? doneBeforePage(told)
       : host.refuse('OPERATION_PERMISSION_DENIED', 403);
   }
+  /** Sent to the list's own address, never to one that a link opened. */
+  const form = (marks = '') =>
+    `<form method="post" action="${h(host.here)}"${marks}>`;
   const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
   const say = (lines: readonly string[], title: string, status = 422) =>
     host.shell(
@@ -572,7 +577,8 @@ export async function tickPages(
           `“${action.button}” does nothing on ${rowsWord(other)} that you ticked: they are of another kind. They are left out of everything below.`,
         ]
       : []),
-    ...(unread > other
+    // Of a link it is said beside the link, in the one sentence there is for it.
+    ...(unread > other && !link
       ? [
           'Not every row you ticked can be opened now. Those are left out of everything below.',
         ]
@@ -585,7 +591,9 @@ export async function tickPages(
   }
   if (!ticked.length)
     return say(
-      ['None of the rows you ticked can be opened now.'],
+      [
+        `None of the rows ${link ? 'of this link' : 'you ticked'} can be opened now.`,
+      ],
       'Nothing was done',
     );
   // What an engine asks starts as the engine says; a row it cannot do now is
@@ -665,6 +673,8 @@ export async function tickPages(
   const leftByLink: string[] = [];
   if (link) {
     if (link.tooLong) leftByLink.push(LINK_TOO_LONG);
+    // Without a number: one that is hidden is told like one that is not there.
+    if (unread) leftByLink.push(leftEmpty('Ticked rows'));
     const known = new Set<string>();
     const take = (
       key: string,
@@ -725,11 +735,12 @@ export async function tickPages(
     wrongAt: ReadonlyMap<string, string> = new Map(),
   ): Promise<TickPage> => {
     /** What stands under a box, and how the box names it. */
-    const under = (name: string) => {
+    const under = (name: string, value: string) => {
       const says = wrongAt.get(name);
-      const filled = byLink.has(name);
+      const linked = byLink.get(name) ?? submission[`${LINKED}${name}`];
+      const filled = stillLinked(value, linked);
       return {
-        html: `${filled ? fromLinkMark(`${name}-link`) : ''}${says ? askError(says, `${name}-error`) : ''}`,
+        html: `${linked === undefined ? '' : hidden(`${LINKED}${name}`, linked)}${filled ? fromLinkMark(`${name}-link`) : ''}${says ? askError(says, `${name}-error`) : ''}`,
         about: {
           wrong: says !== undefined,
           describedBy: [
@@ -747,7 +758,7 @@ export async function tickPages(
       ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
     ];
     return host.shell(
-      `${heading(action.button)}${really(action)}${wrong.length || problems.length || gone.length ? panel('Read this first', listed([...wrong, ...[...gone, ...problems].map(h)]), 'alert') : ''}${link ? fromLinkSaid({ filled: [...byLink.keys()], left: leftByLink }) : ''}<form method="post" data-tick-ask>${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
+      `${heading(action.button)}${really(action)}${wrong.length || problems.length || gone.length ? panel('Read this first', listed([...wrong, ...[...gone, ...problems].map(h)]), 'alert') : ''}${link ? fromLinkSaid({ filled: [...byLink.keys()], left: leftByLink, rows: rows.length }) : ''}${form(' data-tick-ask')}${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
         once.length || all.length
           ? panel(
               'For all ticked rows',
@@ -761,7 +772,7 @@ export async function tickPages(
                     const first = rows.find(
                       ({ recordId }) => !hides(one, recordId),
                     )!;
-                    const { html, about } = under(name);
+                    const { html, about } = under(name, value);
                     return askField({
                       id: name,
                       label: one.label,
@@ -784,7 +795,7 @@ export async function tickPages(
                     const name = `${QUESTION}${one.name}`;
                     const value =
                       submission[name] ?? (one.start === 'today' ? today : '');
-                    const { html, about } = under(name);
+                    const { html, about } = under(name, value);
                     return one.kind === 'date'
                       ? askField({
                           id: name,
@@ -805,7 +816,8 @@ export async function tickPages(
                       : `<fieldset class="form-field ask-choices" id="${h(name)}"><legend>${h(one.label)}<span class="form-field__required" aria-hidden="true"></span></legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}${html}</fieldset>`;
                   })
                   .join('')}`,
-                true,
+                all.length > 0 ||
+                  once.some(({ ask: one }) => one.own?.required !== false),
               ),
             )
           : ''
@@ -825,7 +837,7 @@ export async function tickPages(
                           one,
                           startOf(one, row, start),
                         );
-                        const { html, about } = under(name);
+                        const { html, about } = under(name, value);
                         return `<td role="cell" data-column-label="${h(one.label)}" data-ask-width="${widthOf(one.fieldKind, one.own?.maximumLength)}">${hides(one, row.recordId) ? '' : `${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, start), value, one.own, about)}${html}${was}`}</td>`;
                       })
                       .join('')}</tr>`,
@@ -861,6 +873,8 @@ export async function tickPages(
       return one.own.required ? null : undefined;
     const was = submission[`${WAS}${name}`];
     echoed.push(hidden(name, raw ?? ''));
+    const linked = submission[`${LINKED}${name}`];
+    if (linked !== undefined) echoed.push(hidden(`${LINKED}${name}`, linked));
     if (one.own && was !== undefined) echoed.push(hidden(`${WAS}${name}`, was));
     const same = (value: string | undefined) =>
       (value ?? '').replace(/\r\n?/gu, '\n').trim();
@@ -1039,7 +1053,7 @@ export async function tickPages(
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
             (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
-      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
+      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
         .filter((row) => counted.includes(row.recordId))
         .map((row) => {
           const seen = results.find((one) =>
@@ -1164,7 +1178,7 @@ export async function tickPages(
     );
   /** The same yes of these rows, under the same key. */
   const sameYes = (rowsOf: readonly TickPressed[], buttons: string) =>
-    `<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p>${buttons}</p></form>`;
+    `${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p>${buttons}</p></form>`;
   /** Nobody knows yet whether it was done: the same yes, under the same key. To
    * look comes first; to press again does it, if it was not done. */
   const notKnown = (rowsOf: readonly TickPressed[], lines: string[] = []) =>

@@ -1219,8 +1219,8 @@ export function createStepButtonGateway(options: {
     asking: StepAsking,
     answers: StepAnswers,
     typed: boolean,
-    problem = asking.problem,
-    problemAt = asking.problemAt,
+    problem: string | null,
+    problemAt: string | undefined,
   ): StepAnswer & { readonly kind: 'ask' } => {
     const worded = wordedAsks(button);
     const one = (
@@ -1411,7 +1411,12 @@ export function createStepButtonGateway(options: {
           answers,
           button,
           act,
-          problemAt: problem ? problem.at : seen.problemAt,
+          // Beside a box only where the sentence is about it.
+          problemAt: problem
+            ? problem.at
+            : seen.problem === null
+              ? undefined
+              : seen.problemAt,
           problem:
             problem?.says ??
             seen.problem ??

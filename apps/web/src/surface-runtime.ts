@@ -9554,7 +9554,10 @@ async function submitSurfaceRuntimeIntentInContext(
   if (Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    // A link opened the form and did its work: every way back from here is the
+    // list as it stood, without the button and what was filled in.
+    const sent = new URL(requestUrl, 'http://surface-runtime.local');
+    const url = new URL(readButtonLink(sent)?.page ?? sent, sent);
     return submitTicked(
       view,
       gateways,
