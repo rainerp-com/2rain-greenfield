@@ -221,7 +221,7 @@ test(
           const review = await owner.review(named);
           assert.match(
             visibleText(review.html),
-            /What\s*Place order\s*On\s*Barrel order.*By\s*Total\s/su,
+            /What\s*Place order\s*On\s*Barrel order.*By\s*Total\s*What happens/su,
           );
           assert.match(
             visibleText(review.html),

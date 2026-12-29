@@ -221,10 +221,12 @@ interface Job {
   /** Of another type than the errand: its short name and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
+  /** The currency that the person names. */
+  readonly currency?: string;
 }
 /** Without a letter that is written differently inside another text. */
 const asText = (job: Job) =>
-  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END`;
+  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END${job.currency ? ` in ${job.currency}` : ''}`;
 const SPENT = {
   stop: 'end' as const,
   usage: {
@@ -815,21 +817,34 @@ test('a limit above an amount, on a type that a company made', async (t) => {
                 change({ [f(`${CLAIM_TYPE}_name`)]: 'Another' }),
               );
               assert.equal(name.asks, false, name.answer);
-              const made = await ask({
-                plans: [
-                  [
-                    {
-                      operationId: op(`${CLAIM_TYPE}_create`),
-                      values: {
-                        [f(`${CLAIM_TYPE}_name`)]: 'Made up',
-                        [f(`${CLAIM_TYPE}_currency`)]: 'CAD',
-                        [f(`${CLAIM_TYPE}_day`)]: '2026-12-01',
-                        [amount]: '6000',
+              const create = (currency: string, named?: string) =>
+                ask({
+                  ...(named && { currency: named }),
+                  plans: [
+                    [
+                      {
+                        operationId: op(`${CLAIM_TYPE}_create`),
+                        values: {
+                          [f(`${CLAIM_TYPE}_name`)]: 'Made up',
+                          [f(`${CLAIM_TYPE}_currency`)]: currency,
+                          [f(`${CLAIM_TYPE}_day`)]: '2026-12-01',
+                          [amount]: '6000',
+                        },
                       },
-                    },
+                    ],
                   ],
-                ],
-              });
+                });
+              // No form of the application says which currencies there are:
+              // the platform does, and the AI takes none that nobody named.
+              assert.match(
+                (await create('QQQ', 'QQQ')).answer,
+                /"QQQ" is not a currency code/u,
+              );
+              assert.match(
+                (await create('CAD')).answer,
+                /one the person named in this request/u,
+              );
+              const made = await create('CAD', 'CAD');
               assert.equal(made.asks, true, made.answer);
               assert.match(
                 (made.card?.reasons as string[])[1]!,

@@ -102,7 +102,10 @@ export async function barrelOrder(
 ): Promise<string> {
   const { recordId } = await world.create(
     ORDER_TYPE,
-    { day: new Date().toISOString().slice(0, 10) },
+    {
+      reference: 'Made up',
+      day: new Date().toISOString().slice(0, 10),
+    },
     { supplier },
     randomUUID(),
   );
