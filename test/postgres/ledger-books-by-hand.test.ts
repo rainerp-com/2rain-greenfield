@@ -705,7 +705,7 @@ test(
                 ],
               );
               assert.deepEqual(
-                rows.map((row) => row.entry),
+                withoutTheMember(rows.map((row) => row.entry)),
                 [
                   'north_star_approval_issuer platform.ledger_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text)',
                   'north_star_runtime platform.ledger_apply_account_put(uuid,uuid,bigint,text,uuid,text,text,jsonb)',

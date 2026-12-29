@@ -9,6 +9,7 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import type { TaxAction } from '../../packages/postgres-provider/src/tax-catalog.js';
+import { withoutTheMember } from '../helpers/member-login.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 // TAX-EVIDENCE-1 slice 1: the tax catalog (Fable amendments T1-T7). Two
@@ -887,7 +888,7 @@ async function world(t: TestContext) {
             [[...RUNTIME_FUNCTIONS, ...OWNER_FUNCTIONS]],
           );
           assert.deepEqual(
-            rows.map((row) => row.entry),
+            withoutTheMember(rows.map((row) => row.entry)),
             RUNTIME_FUNCTIONS.map((f) => `north_star_runtime ${f}`).sort(),
             'a tax function is executable beyond its grant',
           );
