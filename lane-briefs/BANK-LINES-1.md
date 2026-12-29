@@ -14,4 +14,6 @@ BLOCKS-ROUND.md holds for you whole (its base does not); in BOOKS-PLAN.md "Rules
 
 BANK-MATCH-1 is designed at the same time on packet/BANK-MATCH-1 and stands on your tables: push their shape early and answer its questions in your record.
 
+**How your lists and buttons reach a page:** packet/BOOKS-PARTS-1 makes a register of parts (`engine-parts.ts`): a part names its buttons, pages, statements and lists, and a company adds them. Its record and the review claude/review-BOOKS-PARTS-1-design say the shape. Write your entries for the part Bank in that shape; take its register over by a merge when it says CODE DONE BOOKS-PARTS-1 SLICE 1, and build the engine, the tables and the files until then.
+
 First the design, at most 120 lines, first line of the commit DESIGN READY BANK-LINES-1; one read answers by a note, go on with what does not depend on it. End with CODE FINAL BANK-LINES-1. New kinds stay closed in the real sign-in; new functions, rights and logins are listed on top, none taken as given. Open no pull request.
