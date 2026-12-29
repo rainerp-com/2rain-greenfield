@@ -16,8 +16,10 @@ import {
   heapTypes,
   pickerOf,
   tableMembers,
+  targetsOf,
 } from '../helpers/formula-world.js';
-import { shop, roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import { formulaValidationDraft } from '../../packages/customization/src/validation-draft.js';
+import { hide, shop, roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
 const canonical = (value: unknown) =>
@@ -33,9 +35,23 @@ const sets = (patches: readonly unknown[]) =>
 test('the functions of Excel in calculated fields', async (t) => {
   const { authored, said } = shop(...sets(heapTypes));
   assert.equal(said, null);
+  const target = targetsOf(authored)!.find(({ entityId }) =>
+    entityId.endsWith(`.${FIRST}`),
+  )!;
   const release = roleReadsRelease(
     ...sets(heapTypes),
     ...sets(tableMembers(authored)),
+    // A record is saved only where these formulas answer yes.
+    formulaValidationDraft(target, {
+      formula: 'or(isblank([Digits]), len([Digits]) <= 6)',
+      message: 'At most six digits.',
+    }),
+    formulaValidationDraft(target, {
+      formula: 'or(isblank([Someday]), [Someday] >= today())',
+      message: 'Not a day that is over.',
+    }),
+    // Ben is not shown what a heap counts.
+    hide(FIRST, heapField(FIRST, 'Count')),
   );
   const w = await roleReadsWorldOf('formula-functions', release);
   const optionOf = (heap: string, label: string) =>
@@ -115,6 +131,70 @@ test('the functions of Excel in calculated fields', async (t) => {
       { code: 'MODULE_FIELD_UNSUPPORTED' },
     );
   });
+
+  await t.test(
+    'a rule asks a formula when a record is made and changed',
+    async () => {
+      const id = ids.get(FIRST)!;
+      const change = (patch: Record<string, unknown>) =>
+        w.act(w.ana, FIRST, 'update', id, {
+          patch: Object.fromEntries(
+            Object.entries(patch).map(([label, value]) => [
+              inFirst(label),
+              value,
+            ]),
+          ),
+        });
+      const refused = (message: string) => (error: unknown) => {
+        const { code, message: words } = error as {
+          code: string;
+          message: string;
+        };
+        assert.deepEqual([code, words], ['MODULE_VALIDATION_REFUSED', message]);
+        return true;
+      };
+      await assert.rejects(
+        change({ Digits: '1234567' }),
+        refused('At most six digits.'),
+      );
+      await assert.rejects(
+        w.made(FIRST, typed(FIRST, { Digits: '1234567' })),
+        refused('At most six digits.'),
+      );
+      await assert.rejects(
+        change({ Someday: '2020-01-01' }),
+        refused('Not a day that is over.'),
+      );
+      assert.equal(
+        (await change({ Someday: '2999-01-01' })).outcome,
+        'succeeded',
+      );
+      assert.equal((await change({ Digits: '12.50' })).outcome, 'succeeded');
+    },
+  );
+
+  await t.test(
+    'who is not shown a value is not told it by a formula',
+    async () => {
+      const id = ids.get(FIRST)!;
+      const mine = (await w.get(w.ana, FIRST, id))!.values;
+      const his = (await w.get(w.ben, FIRST, id))!;
+      const reads = CASES.filter(
+        ({ heap, formula }) => heap === FIRST && formula.includes('[Count]'),
+      );
+      assert.ok(reads.length > 3);
+      assert.ok(Object.hasOwn(mine, inFirst('Count')));
+      for (const { out, formula } of [{ out: 'Count', formula: '' }, ...reads])
+        assert.equal(
+          his.values[inFirst(out)] ?? null,
+          null,
+          `${out} ${formula} is told`,
+        );
+      // What reads something else is his to see.
+      const other = CASES.find(({ name }) => name === 'TODAY')!;
+      assert.equal(typeof his.values[inFirst(other.out)], 'boolean');
+    },
+  );
 
   await t.test('a second company has none of it', async () => {
     const id = ids.get(FIRST)!;
