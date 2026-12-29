@@ -18,3 +18,12 @@ DESIGN, at most 200 lines:
 Push "DESIGN READY DOOR-1" and stop there: the read comes before code. Everything in tests and the local demo only.
 
 Names: do not call tables `outside_doors`, `outside_notes` or `outside_plans`; packet/OUTSIDE-1 has them for its door for people.
+
+THE READ OF THE DESIGN: REVISE at f58fdf634 (29 December, 02:25Z). Full text: `git show origin/claude/review-DOOR-1-design`. The shape is right: two halves, a front that holds almost nothing, one system of rights, asking without the act's right. Take all 13 cures and every "take along" with its named test. RULINGS:
+- FIRST the design again, at most 60 lines of changes, whole for slice 1a and short for the rest: the pass taken once and then a call handle (1), an app's membership always names its company and shared types are a tick of their own, read only, never "do" (2), one closed answer "who acts" (3), the guard on who and not on the kind (4), the smaller login for the answering process (8). Push it as "DESIGN READY AGAIN DOOR-1". The same reader reads only the difference. Build meanwhile what it cannot change: (3) with its architecture test, and the tests of 1a, red.
+- THEN slice 1a, closed: no new grant is open, nothing listens outside a test. The owner has said yes to building it, not to opening it. "CODE FINAL DOOR-1A" at its end; 1b, 2 and 3 are later packets on top of it.
+- Slice 5 is 5a (a message kept, shown, erased, handed to readings) after 1a, and 5b (a message becomes a record) after 2.
+- Who may connect: one ruling for every connection of any kind. Build: the owner's seat alone, with the owner's yes for each connection. Naming further people is written on the owner's list as a question for later, not built.
+- An app reading types shared by all companies: built as a tick of its own, off; the sentence of the yes says "customers and items of all your companies". On the owner's list.
+- 13. You own the changed 0150 (keys read only for one's own work) and the one guarded outgoing connection; a mail packet uses both later. The one list "Waits for a yes" is widened here, "asked by" an open kind.
+- The plan of an outside AI is a row, not memory; a yes of a person or a change of the design is refused by the server on this way, not only left out of the words.
