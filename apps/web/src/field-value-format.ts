@@ -278,7 +278,7 @@ const totalScales = new WeakMap<
  * TOTALS-LINE-1: a figure with all the decimals its total declares: 50.00, not
  * 50. A formula over totals is worked out without its last zeros.
  */
-function withDeclaredDecimals(
+export function withDeclaredDecimals(
   view: RequestRuntimeView,
   fieldId: string,
   value: string,

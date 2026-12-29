@@ -2,3 +2,50 @@
 
 Status: BUILDING
 CI tier: pull request
+Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
+
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Two blocks that exist are widened: the part "What the system knows" of a record page (its `page:lines` and `page:linked` entries offer totals as columns) and the shown total. Yes: on any record type, added, named, ordered and taken off in "Arrange a form or record page".
+
+## Grants
+None. No function, login or right is new.
+
+**For the owner to know, no grant:** who sees only their own records was told "not shown for your role" for a total over everybody's. That stays on the page and in the list. New beside it is "See your own": the same total worked out over the records that name them, which they can open one by one already, and the page says that it is theirs alone.
+
+## What a person gets
+1. **Totals of each line as columns.** "Called off" and "Left" stand beside each line of a frame order; on a call-off each line shows what the line it links to has left ("Agreed line: Left"). Up to 200 lines (linked records 50, as before), and it says when there are more.
+2. **A figure opens what it counted**: on the record page (also an arranged one), in a list, in a part. A percentage opens all records of the totals it is made from, and names each of those totals with a link of its own. What each record adds stands beside it when one field is added up. "Read 2026-12-29 05:10 UTC" is the moment.
+3. **All decimals**: 50.00, not 50, where the total declares two.
+4. **By hand** a total may count only some rows: up to two conditions, a field beside a value or beside another field. The assistant could say this already.
+
+## How
+- `readFigureRecords`, the reader of the reports, reads the list; its one new hook (`range`) narrows the rows to this record before they are counted against its limit of 10,000. Figure and list are made of the same conditions (`countedChildren`) in one snapshot, so neither can hold a record the other leaves out.
+- The record's own read decides who sees it (`openTotal` on the get). Who may not open the record or read the total gets no figure, name or count.
+- Totals of many rows are one get in one statement (`besides`), under the same authority as the page of one of them.
+- An older server refuses a page with such a column: surface reader 292, provisional.
+
+## The period (item 3): not built, the reports block serves
+A report on the counted records takes a date range that whoever looks picks, groups by the partner, and opens its figures. A percentage is the average of a mark the record gives itself (1 or 0 by a formula). `test/unit/totals-line.test.ts` shows that the block offers all three. On the record's own page the period stays the stored one.
+
+## Done when
+| What | Test |
+|---|---|
+| "Called off" and "Left" for each line, by clicks, then taken off again | `prove-1-frame-order` 6/6 (its gap round turned) |
+| a percentage opens the deliveries behind it (4 in the test), also for the stored period | `prove-1-partner-score` 7/7 (its gap round turned) |
+| a person who sees only their own gets their own figure and list; a total of such totals stays closed; without the right nothing is told; the condition by hand | `totals-line` 7/7, new |
+| the columns offered, by hand and to the assistant; decimals; reader | `test/unit/totals-line.test.ts` 5/5, new |
+
+A second company gets nothing: both turned proofs still say so, and `totals-line` opens a beacon under another company's address and is refused.
+
+**Speed** (`test/performance/lines-with-totals.ts`, 200 lines, two totals each, 400 linked records): the page took 124 ms before and 138 ms with both columns (median of 7); the totals alone 32 ms.
+
+## Limits
+- Clocked time, booked time and what a button made count no records of a list: those figures are no links.
+- A formula over records of several types has no one list: it names its totals, each opened by itself. More than 10,000 rows behind one record are not listed, and it says so.
+- A total that adds up totals lists its records, without what each adds.
+- In a list the column stays left out for who sees only their own; "See your own" is on the record page.
+- A total cannot be added to a type that has records (older rule, met here by hand too).
+- The records stand in no order of their own. The main table of lines on a page is not changed; the columns stand in the part.
+- LIST-SPEED-1's statements are not touched; a list still reads its totals row by row.
+
+## Fault cured on the way
+A linked entry of a part with several links to one type was named "Type: undefined": a link's name stands on the pages, not on the link.
