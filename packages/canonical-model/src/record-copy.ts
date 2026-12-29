@@ -17,7 +17,7 @@ import { active, rows, target, type Json } from './record-fact.js';
 export * from './record-copy-schema.js';
 
 /** A lower runtime does not know the key and would show no such button. */
-export const RECORD_COPY_OPERATION_READER = 284;
+export const RECORD_COPY_OPERATION_READER = 290;
 export interface RecordCopy {
   readonly id: string;
   readonly entityId: string;
