@@ -72,6 +72,7 @@ import {
   LineStockStorage,
   lineStockMachines,
   lineDeliveredSql,
+  linePartsSql,
   slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
@@ -409,7 +410,8 @@ export async function readTakePosition(
     `SELECT l.${storage.id(line)}::text AS id,
             l.${storage.column(line, names.lineNumber)}::text AS number,
             l.${storage.relation(line, binding.host.item)}::text AS item,
-            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
+            COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false)
+              AND NOT ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS stocked,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${limit} AS limit_per_slip,
@@ -704,10 +706,7 @@ async function draftTake(
       company,
     );
     if (asked.refused) refuse(asked.refused);
-    if (asked.byHand.length)
-      notes.push(
-        `Line ${asked.byHand.join(', ')} ${asked.byHand.length === 1 ? 'stands for a set and was' : 'stand for sets and were'} there before its parts were written for it: what this record names by hand is taken as it is.`,
-      );
+    notes.push(...asked.notes);
   }
 
   // 4. The lines and what Taken slips hold (§4.3).
@@ -805,9 +804,15 @@ async function draftTake(
     );
   if (toTake.length === 0)
     refuse(
-      position.lines.some((p) => p.status.kind === 'toDeliver')
-        ? `Nothing on this record is left to take from stock. What is still open is delivered by the supplier: receive it on its order.`
-        : `Nothing on this record is left to take from stock.`,
+      [
+        `Nothing on this record is left to take from stock.`,
+        ...(position.lines.some((p) => p.status.kind === 'toDeliver')
+          ? [
+              'What is still open is delivered by the supplier: receive it on its order.',
+            ]
+          : []),
+        ...notes,
+      ].join(' '),
     );
   // SHOP-STOCK-1: what the lines before took of each number at a place.
   const taken = new Map<string, bigint>();

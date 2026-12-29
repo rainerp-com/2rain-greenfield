@@ -407,6 +407,10 @@ async function requireNeeded(
   for (const lineId of new Set(lines.map((l) => l.hostLineId))) {
     const status = position.lines.find((p) => p.lineId === lineId)?.status;
     const line = own.find((l) => l.id === lineId);
+    if (line?.inParts)
+      return refuseDelivery(
+        `Line ${line.number} of ${hostName} was taken apart into its parts, and those are what is delivered. Take “Supplier delivers it” off that line. Nothing was received.`,
+      );
     if (line && !line.stocked)
       return refuseDelivery(
         `Line ${line.number} of ${hostName}: ${line.sku ?? 'its item'} is not kept in stock, so no delivery is recorded for it here. Take “Supplier delivers it” off that line. Nothing was received.`,

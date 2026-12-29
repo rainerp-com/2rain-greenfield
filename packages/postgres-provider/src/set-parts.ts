@@ -9,10 +9,15 @@
  * `each` is written once, when the line is made, and read from there after
  * that: a later version of the list changes no saved line.
  */
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { TrustedRequestContext } from '@north-star/runtime';
 
-import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
+import {
+  decimalUnits,
+  unitsDecimal,
+  type LineStockBinding,
+} from '../../canonical-model/src/line-stock.js';
 import {
   listOf,
   MadePlanRefusal,
@@ -29,9 +34,18 @@ import {
 } from '../../canonical-model/src/structure.js';
 import {
   frozenLineStockBindings,
+  lineStockMachines,
   LineStockStorage,
 } from './line-stock-guard.js';
-import { stockedItemOf } from './line-stock-hold.js';
+import {
+  heldForLines,
+  holdColumns,
+  readLinesOf,
+  slipLinesOf,
+  stockedItemOf,
+} from './line-stock-hold.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { withRecordRead } from './record-writer-transaction.js';
 
 /** More parts than this for one line are refused by name, never cut off. */
 export const SET_PARTS_CAP = 200;
@@ -45,6 +59,11 @@ export interface SetsRule {
   readonly from: string;
   /** The link by which those lines take goods of their own, where they do. */
   readonly ownItem: string | null;
+  /** Their own Take, where they have one. */
+  readonly own: {
+    readonly operationId: string;
+    readonly binding: LineStockBinding;
+  } | null;
 }
 interface Fraction {
   readonly n: bigint;
@@ -58,6 +77,8 @@ export class SetPartsRefusal extends Error {
     /** The same without a word of a parts list, for a person who may not read
      * those; absent where the sentence names none. */
     readonly unnamed?: string,
+    /** What the sentence names: a parts list, or a part. */
+    readonly names: 'list' | 'part' = 'list',
   ) {
     super(sentence);
     this.name = 'SetPartsRefusal';
@@ -65,6 +86,13 @@ export class SetPartsRefusal extends Error {
 }
 const refuse = (sentence: string): never => {
   throw new SetPartsRefusal(sentence);
+};
+/** `said` with the part, and without it for who may not read the parts. */
+const refusePart = (
+  said: (part: string) => string,
+  sku: string | null,
+): never => {
+  throw new SetPartsRefusal(said(sku ?? 'a part'), said('a part'), 'part');
 };
 
 /** Every rule of this release, with the type of the lines that name a set. */
@@ -80,14 +108,15 @@ export function setsRules(
       (r) => r.relationId === host.sets!.lines,
     )?.sourceEntityId;
     if (!from) throw new Error('set parts: the lines are not stored');
+    const own =
+      bindings.find((one) => one.binding.host.lineEntity === from) ?? null;
     return [
       {
         host: { ...host, sets: host.sets },
         noun,
         from,
-        ownItem:
-          bindings.find((one) => one.binding.host.lineEntity === from)?.binding
-            .host.item ?? null,
+        ownItem: own?.binding.host.item ?? null,
+        own,
       },
     ];
   });
@@ -604,6 +633,7 @@ const forLine = async <T>(line: SetLine, run: () => Promise<T>): Promise<T> => {
       throw new SetPartsRefusal(
         `Line ${line.number}: ${error.message}`,
         error.unnamed && `Line ${line.number}: ${error.unnamed}`,
+        error.names,
       );
     throw error;
   }
@@ -646,6 +676,94 @@ async function partsOfLine(
   );
 }
 
+/** What a line has of its own: goods that left the stock from the line itself
+ * and are not back, on a waiting slip too, and goods held for it. */
+interface OwnGoods {
+  readonly out: bigint;
+  readonly held: bigint;
+}
+/**
+ * The other half of the one answer (`linePartsSql`): the lines whose own goods
+ * are out or held. While they are, no parts are written for them, however they
+ * are asked for. Read under the lock of the record, which a Take holds too.
+ */
+async function ownGoods(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  { own }: SetsRule,
+  lines: readonly Pick<SetLine, 'id' | 'hostId' | 'company'>[],
+): Promise<ReadonlyMap<string, OwnGoods>> {
+  const found = new Map<string, OwnGoods>();
+  const [first] = lines;
+  if (!own || !first) return found;
+  const { company } = first;
+  const { rows } = await client.query<{ tenant: string; environment: string }>(
+    `SELECT north_star_internal.trusted_tenant_id()::text AS tenant,
+            north_star_internal.trusted_environment_id()::text AS environment`,
+  );
+  const scope = {
+    tenantId: rows[0]!.tenant,
+    environmentId: rows[0]!.environment,
+  };
+  const slips = await slipLinesOf(
+    client,
+    target,
+    new LineStockStorage(target),
+    catalog,
+    own.operationId,
+    own.binding,
+    lineStockMachines(catalog, own.operationId, own.binding),
+    [...new Set(lines.map(({ hostId }) => hostId))],
+    company,
+  );
+  const holds = holdColumns(target)
+    ? await heldForLines(
+        client,
+        target,
+        scope,
+        company,
+        lines.map(({ id }) => id),
+      )
+    : new Map<string, readonly { readonly quantity: string }[]>();
+  for (const { id } of lines) {
+    const out = slips.reduce(
+      (sum, slip) =>
+        slip.hostLineId === id && !slip.returned
+          ? sum +
+            decimalUnits(slip.quantity) -
+            decimalUnits(slip.returnedQuantity ?? '0')
+          : sum,
+      0n,
+    );
+    const held = (holds.get(id) ?? []).reduce(
+      (sum, hold) => sum + decimalUnits(hold.quantity),
+      0n,
+    );
+    if (out > 0n || held > 0n) found.set(id, { out, held });
+  }
+  return found;
+}
+const ownGoodsSentence = (
+  { number }: Pick<SetLine, 'number'>,
+  { out, held }: OwnGoods,
+): string =>
+  out > 0n
+    ? `Line ${number}: ${unitsDecimal(out)} of it left the stock from the line itself, so its parts are not written: both would leave. Put them back and save that line again as it is, or lower it to ${unitsDecimal(out)} and add a line for the rest.`
+    : `Line ${number}: ${unitsDecimal(held)} of it are held for the line itself, so its parts are not written: both would be held. Let them go and save that line again as it is.`;
+
+/** Whether a write names the set of a saved line. */
+export const namesSet = (
+  catalog: unknown,
+  entityId: string,
+  relationIds: readonly string[],
+): boolean =>
+  makesSetParts(catalog, entityId) &&
+  frozenLineStockBindings(catalog).some(
+    ({ binding: { host } }) =>
+      host.sets !== undefined && relationIds.includes(host.sets.thing),
+  );
+
 /** What was asked of the line in this press. */
 export interface SetLineWrite {
   readonly entityId: string;
@@ -657,6 +775,9 @@ export interface SetLineWrite {
    * as a price, adds none to an order that stood before sets were turned on. */
   readonly asks: boolean;
   readonly creates: boolean;
+  /** Saved again just as it is: the way to ask for its parts, so it is told
+   * why it gets none. */
+  readonly again?: boolean;
   /** Brought back: the parts that went in the same press as the line. */
   readonly wentWith?: readonly string[];
 }
@@ -707,8 +828,10 @@ export async function partDeeds(
         );
       return (
         neededOf(each, line.quantity, places) ??
-        refuse(
-          `Line ${line.number}: ${line.quantity} of it need ${sku ?? 'a part'} in a part of its unit that the quantity there cannot say. Order as many as make whole ones, or give that quantity more decimals.`,
+        refusePart(
+          (part) =>
+            `Line ${line.number}: ${line.quantity!} of it need ${part} in a part of its unit that the quantity there cannot say. Order as many as make whole ones, or give that quantity more decimals.`,
+          sku,
         )
       );
     };
@@ -733,15 +856,25 @@ export async function partDeeds(
         });
     }
     if (
-      !stored.length &&
+      (write.creates
+        ? !stored.some(({ archivedAt }) => archivedAt === null)
+        : !stored.length) &&
       write.asks &&
       // What somebody wrote by hand stands for it: never both.
       (write.creates ||
         !(await hasLoose(client, target, rule, line.company, line.hostId)))
     ) {
-      const parts = await forLine(line, () =>
+      let parts = await forLine(line, () =>
         partsOfLine(client, target, catalog, rule, line),
       );
+      // One or the other: not on top of goods the line has of its own.
+      const goods = parts.length
+        ? (await ownGoods(client, target, catalog, rule, [line])).get(line.id)
+        : undefined;
+      if (goods) {
+        if (write.again) refuse(ownGoodsSentence(line, goods));
+        parts = [];
+      }
       const storage = new LineStockStorage(target);
       const own = storage.entity(host.lineEntity);
       const numberField = numberFieldOf(host.lineEntity);
@@ -763,8 +896,10 @@ export async function partDeeds(
       for (const [at, part] of parts.entries()) {
         const each = roundedDecimal(part.each.n, part.each.d, places.each);
         if (isZero(each))
-          refuse(
-            `Line ${line.number}: one of it needs less of ${part.sku ?? 'a part'} than can be said.`,
+          refusePart(
+            (named) =>
+              `Line ${line.number}: one of it needs less of ${named} than can be said.`,
+            part.sku,
           );
         deeds.push({
           kind: 'createRecordEffect',
@@ -1070,7 +1205,9 @@ export async function partByHand(
 ): Promise<Readonly<Record<string, string>>> {
   const beside: Record<string, string> = {};
   const creates = write.effectKind === 'createRecordEffect';
-  if (!creates && write.effectKind !== 'updateRecordEffect') return beside;
+  const restores = write.effectKind === 'restoreRecordEffect';
+  if (!creates && !restores && write.effectKind !== 'updateRecordEffect')
+    return beside;
   for (const rule of setsRules(target, catalog)) {
     const { host } = rule;
     const { sets } = host;
@@ -1114,12 +1251,25 @@ export async function partByHand(
         );
       continue;
     }
-    if (quantity === undefined && each === undefined && !creates) continue;
+    if (quantity === undefined && each === undefined && !creates && !restores)
+      continue;
     const [line] = await readSetLines(client, target, rule, null, {
       lineId: of,
     });
+    if (creates || restores) {
+      // By hand neither: one part would take the place of the line's own goods.
+      const goods =
+        line &&
+        (await ownGoods(client, target, catalog, rule, [line])).get(line.id);
+      if (goods) refuse(`${ownGoodsSentence(line!, goods)} Nothing was saved.`);
+      if (restores) continue;
+    }
     if (!line || line.archivedAt !== null)
       return refuse('The line this is a part of is not there any more.');
+    if (creates && (await takesItself(client, target, rule, line)))
+      refuse(
+        `Line ${line.number} takes goods from the shelf itself, so it has no parts. Leave empty what this is a part of; it then leaves beside it. Nothing was saved.`,
+      );
     if (creates && write.relations[host.lines] !== line.hostId)
       refuse('A part belongs to the same record as the line it is a part of.');
     const places = placesOf(target, rule);
@@ -1207,12 +1357,31 @@ export async function setStays(
   return null;
 }
 
+/** Whether goods from the shelf leave from this line itself: its item is kept
+ * in stock, and no parts stand for it. */
+async function takesItself(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  rule: SetsRule,
+  line: SetLine,
+): Promise<boolean> {
+  if (rule.own === null) return false;
+  const [now] = await readLinesOf(
+    client,
+    target,
+    new LineStockStorage(target),
+    rule.own.binding,
+    line.company,
+    { lineIds: [line.id] },
+  );
+  return now?.stocked === true;
+}
+
 /**
  * Asked under the lock of the record by whatever holds or takes its stock: the
  * first line that stands for a set and whose parts do not say what it says.
- * Too few would be held, or leave, without a word. `byHand`: the lines whose
- * parts were written by hand before lines stood for sets; those go on as they
- * are.
+ * Too few would be held, or leave, without a word. `notes`: the lines nothing
+ * is held or taken for here, though they name a set, each with its reason.
  */
 export async function setWithoutParts(
   client: PoolClient,
@@ -1223,9 +1392,10 @@ export async function setWithoutParts(
   company: string,
 ): Promise<{
   readonly refused: string | null;
-  readonly byHand: readonly string[];
+  readonly notes: readonly string[];
 }> {
-  const none = { refused: null, byHand: [] };
+  const notes: string[] = [];
+  const none = { refused: null, notes };
   const rule = setsRules(target, catalog).find(
     ({ host }) => host.lines === binding.host.lines,
   );
@@ -1245,7 +1415,19 @@ export async function setWithoutParts(
     ),
     ({ of }) => of,
   );
-  const byHand: string[] = [];
+  const shelf = new Set(
+    rule.ownItem === rule.host.sets.thing
+      ? (
+          await readItems(
+            client,
+            target,
+            rule.host,
+            lines.flatMap(({ own }) => own ?? []),
+          )
+        ).flatMap(({ id, stocked }) => (stocked ? [id] : []))
+      : [],
+  );
+  const goods = await ownGoods(client, target, catalog, rule, lines);
   let loose: boolean | undefined;
   for (const line of lines) {
     const all = parts.get(line.id) ?? [];
@@ -1258,6 +1440,16 @@ export async function setWithoutParts(
       )
     )
       continue;
+    if (!own.length) {
+      // Goods of its own: they leave from the line itself.
+      if (line.own !== null && shelf.has(line.own)) continue;
+      const out = goods.get(line.id);
+      if (out && out.out > 0n) {
+        if (out.out < decimalUnits(line.quantity!))
+          notes.push(ownGoodsSentence(line, out));
+        continue;
+      }
+    }
     if (!all.length) {
       const needs = await partsOfLine(client, target, catalog, rule, line).then(
         (found) => found.length > 0,
@@ -1266,17 +1458,73 @@ export async function setWithoutParts(
           throw error;
         },
       );
-      if (!needs) continue;
+      if (!needs) {
+        if (
+          thingOf(target, rule, line.thing!).entityId !== itemEntity(rule.host)
+        )
+          notes.push(
+            `Line ${line.number} names a parts list with nothing on it that is kept in stock, so nothing is held or taken for it.`,
+          );
+        continue;
+      }
       loose ??= await hasLoose(client, target, rule, company, hostId);
       if (loose) {
-        byHand.push(line.number);
+        notes.push(
+          `Line ${line.number} stands for a set, and no parts are written for it, because this record has ${rule.noun} that were added by hand: those are taken as they are. If they do not stand for it, remove that line and add it again.`,
+        );
         continue;
       }
     }
     return {
       refused: `Line ${line.number} stands for a set, and its ${rule.noun} are not on this record as it says. Save that line again as it is, or remove it and add it again; where this stage lets no line be changed, move the record back first.`,
-      byHand,
+      notes,
     };
   }
-  return { refused: null, byHand };
+  return none;
+}
+
+/** What a move that held says of the sets on its record, as Take says it. */
+export async function setNotesOfMove(
+  pool: Pool,
+  context: TrustedRequestContext,
+  catalog: unknown,
+  storageOf: (client: PoolClient) => Promise<StorageTargetPayloadV1>,
+  move: { readonly operationId: string; readonly recordId: string },
+): Promise<readonly string[]> {
+  const holds = frozenLineStockBindings(catalog).filter(
+    ({ binding: { host } }) =>
+      host.sets !== undefined &&
+      (host.hold?.placeMoves.includes(move.operationId) ||
+        host.hold?.approvedMoves?.includes(move.operationId)),
+  );
+  if (!holds.length) return [];
+  return withRecordRead(pool, context, async (client) => {
+    const target = await storageOf(client);
+    return withModuleRuntimeRole(client, async () => {
+      const storage = new LineStockStorage(target);
+      const notes: string[] = [];
+      for (const { binding } of holds) {
+        const host = storage.entity(binding.host.entity);
+        const { rows } = await client.query<{ company: string }>(
+          `SELECT h.${storage.company(host)}::text AS company FROM ${storage.table(host)} h
+            WHERE ${HERE('h')} AND h.${storage.id(host)} = $1::uuid`,
+          [move.recordId],
+        );
+        for (const { company } of rows)
+          notes.push(
+            ...(
+              await setWithoutParts(
+                client,
+                target,
+                catalog,
+                binding,
+                move.recordId,
+                company,
+              )
+            ).notes,
+          );
+      }
+      return notes;
+    });
+  });
 }

@@ -9,8 +9,10 @@ import type { Pool } from 'pg';
 
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { prepareLineStockWorld } from './line-stock-world.js';
+import { comesIn } from './tracked-documents.js';
 import {
   editableChange,
   ent,
@@ -30,7 +32,6 @@ import {
 } from './sets-design.js';
 
 export const ISSUE = `${NS}operation.custom_${STOCK}_slip_take`;
-export const RETURN = `${NS}operation.custom_${STOCK}_return_put_back`;
 export const SLIP = ent(`${STOCK}_slip`);
 
 const { stock: held } = holdChange;
@@ -248,6 +249,70 @@ export async function setsWorld(
     w.succeeded(await w.post(await w.review(made.recordId, issue), issue));
     return made.recordId;
   };
+  /** So many of these lines only, taken; the slip. */
+  const takeOf = async (
+    order: string,
+    stock: string,
+    counts: Readonly<Record<string, string>>,
+  ) => {
+    const { recordId } = w.succeeded(
+      await invoke(`custom_${stock}_draft_take`, {
+        recordId: order,
+        quantities: Object.entries(counts).map(([lineId, quantity]) => ({
+          lineId,
+          quantity,
+        })),
+      }),
+    );
+    const issue = `${NS}operation.custom_${stock}_slip_take`;
+    w.succeeded(await w.post(await w.review(recordId, issue), issue));
+    return recordId;
+  };
+  /** More of an item comes in where the orders take from. */
+  const bring = (item: string, many: string) =>
+    comesIn(w.world, item, w.van, [['', many]]);
+  /** The thing of a saved line, chosen on the page of its record. */
+  const choose = async (line: string, thing: string) => {
+    const { operationId } = await w.app.runtime.entry.run(
+      MANAGER_COOKIE,
+      (view) =>
+        (
+          view.projections.operation.payload as unknown as {
+            operations: {
+              operationId: string;
+              lineStock?: { host: { itemLater?: { setBy: string } } };
+            }[];
+          }
+        ).operations.flatMap(({ lineStock }) =>
+          lineStock?.host.itemLater
+            ? [{ operationId: lineStock.host.itemLater.setBy }]
+            : [],
+        )[0]!,
+    );
+    const input = {
+      recordId: line,
+      expectedRevision: await revision(OFFERS, line),
+      target: thing,
+    };
+    const { operationGateway, operationMediation } = w.app.runtime;
+    return w.app.runtime.entry.run(MANAGER_COOKIE, (view) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input,
+          confirmationGrant: operationMediation.issueOrdinaryGrant(
+            view,
+            operationId,
+            input,
+          ),
+          idempotencyKey: randomUUID(),
+        },
+        operationMediation.issueInvocation(view, 'UI', COMPANY),
+      ),
+    );
+  };
   /** What is held now: `[item, how many]`. */
   const held = async () =>
     (await w.world.list(`${NS}query.reservation_list`))
@@ -275,15 +340,17 @@ export async function setsWorld(
   const putBack = async (
     slip: string,
     counts: Readonly<Record<string, string>>,
+    stock = STOCK,
   ) => {
     const lines = await pool.query<{ id: string; item: string }>(
-      `SELECT record_id::text AS id, ${w.relation(rel(`${STOCK}_slip_lines_item`))}::text AS item
-         FROM ${w.table(ent(`${STOCK}_slip_lines`))}
-        WHERE ${w.relation(rel(`${STOCK}_slip_lines_parent`))} = $1`,
+      `SELECT record_id::text AS id, ${w.relation(rel(`${stock}_slip_lines_item`))}::text AS item
+         FROM ${w.table(ent(`${stock}_slip_lines`))}
+        WHERE ${w.relation(rel(`${stock}_slip_lines_parent`))} = $1`,
       [slip],
     );
+    const putsBack = `${NS}operation.custom_${stock}_return_put_back`;
     const back = w.succeeded(
-      await invoke(`custom_${STOCK}_draft_put_back`, {
+      await invoke(`custom_${stock}_draft_put_back`, {
         recordId: slip,
         quantities: lines.rows.flatMap(({ id, item }) =>
           counts[item] ? [{ lineId: id, quantity: counts[item] }] : [],
@@ -291,7 +358,7 @@ export async function setsWorld(
         sendAgain: true,
       }),
     ).recordId;
-    w.succeeded(await w.post(await w.review(back, RETURN), RETURN));
+    w.succeeded(await w.post(await w.review(back, putsBack), putsBack));
   };
   /** The sentence a press was refused with. */
   const refused = async (press: Promise<unknown>): Promise<string> => {
@@ -361,6 +428,9 @@ export async function setsWorld(
     slips,
     takeSlip: take,
     takeAll,
+    takeOf,
+    bring,
+    choose,
     held,
     partId,
     putBack,

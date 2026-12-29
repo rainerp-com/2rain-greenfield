@@ -521,7 +521,7 @@ export function stockSources(
               },
               {
                 columnId: C.partsCost,
-                label: 'What its parts cost',
+                label: 'What its parts cost so far',
                 value: {
                   kind: 'money' as const,
                   currency: { columnId: C.currency },
@@ -551,7 +551,7 @@ export function stockSources(
                     {
                       // Only in the currency of the cost: nothing is changed.
                       columnId: C.margin,
-                      label: 'Sold for, less what its parts cost',
+                      label: 'Sold for, less what its parts cost so far',
                       value: {
                         kind: 'money' as const,
                         currency: { columnId: C.currency },

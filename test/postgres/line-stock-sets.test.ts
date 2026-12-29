@@ -346,6 +346,24 @@ test(
           );
 
           await t.test(
+            'a list with nothing on it is told by Take and by the hold',
+            async () => {
+              const bare = await w.quib('Bare', []);
+              const pair = await w.quib('One', [{ qty: '1', item: wheel }]);
+              const order = await w.wimble('W-5');
+              await w.offer(order, 1, '1', { quib: bare });
+              const says =
+                /Line 1 names a parts list with nothing on it that is kept in stock/u;
+              assert.match(await w.refused(w.takeSlip(order)), says);
+              await w.offer(order, 2, '1', { quib: pair });
+              const agreed = await w.act(ORDER, 'action_agree', order);
+              w.succeeded(agreed);
+              assert.match(JSON.stringify(agreed), says);
+              assert.match(JSON.stringify(await w.takeSlip(order)), says);
+            },
+          );
+
+          await t.test(
             'a part followed by serial number is asked for it',
             async () => {
               const scope = {

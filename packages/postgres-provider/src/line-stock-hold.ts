@@ -70,6 +70,7 @@ import {
   cameOnOrderLineSql,
   LineStockStorage,
   lineDeliveredSql,
+  linePartsSql,
   lineStockMachines,
   slipLineBackSql,
   type LineStockMachines,
@@ -245,7 +246,11 @@ export interface HoldLine {
   readonly name: string | null;
   readonly number: string;
   readonly item: string | null;
+  /** Goods of the line itself come from stock: its item is kept, and no parts
+   * stand for it (`linePartsSql`). */
   readonly stocked: boolean;
+  /** SETS-1: its parts stand for it, on a table of their own. */
+  readonly inParts?: true;
   /** DROP-SHIP-1: the supplier delivers it: no shelf and no hold is asked. */
   readonly direct: boolean;
   readonly quantity: string | null;
@@ -346,6 +351,7 @@ export async function readLinesOf(
     number: string;
     item: string | null;
     stocked: boolean;
+    in_parts: boolean;
     direct: boolean;
     quantity: string | null;
     location: string | null;
@@ -361,6 +367,7 @@ export async function readLinesOf(
             i.${itemColumn(names.name)}::text AS name,
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.policy)} = $3, false) AS stocked,
+            ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS in_parts,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${lineLocation} AS location,
@@ -389,7 +396,8 @@ export async function readLinesOf(
     name: r.name,
     number: r.number,
     item: r.item,
-    stocked: r.stocked,
+    stocked: r.stocked && !r.in_parts,
+    ...(r.in_parts && { inParts: true as const }),
     direct: r.direct,
     quantity: r.quantity,
     location: r.location,

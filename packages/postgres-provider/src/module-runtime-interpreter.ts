@@ -156,6 +156,8 @@ import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
   frozenLineStockBindings,
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
+  linePartsSql,
+  LineStockStorage,
   lineStockHoldMoveFeedsLines,
   lineStockLineFieldsWritten,
   requireNothingWaiting,
@@ -210,10 +212,12 @@ import {
   lockSetLines,
   makesSetParts,
   markWentWith,
+  namesSet,
   partByHand,
   partDeeds,
   SET_PARTS_REFUSED,
   setsRules,
+  setNotesOfMove,
   setStays,
   SetPartsRefusal,
   type SetLineWrite,
@@ -941,6 +945,7 @@ import {
   stepLockRecords,
   type StepLockRecord,
 } from './step-locks.js';
+import { storedPressNotes } from '../../runtime/src/press-notes.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
 import type {
   LinkedMoveTarget,
@@ -5226,7 +5231,16 @@ export class PostgresModuleRuntimeInterpreter
                   if (kind !== 'archiveRecordEffect')
                     await keepParts(currentEntity, {
                       ...own,
-                      creates: kind === 'createRecordEffect',
+                      // Given its set only now, it is as new as an added one.
+                      creates:
+                        kind === 'createRecordEffect' ||
+                        namesSet(setCatalog, currentEntity.entityId, [
+                          ...(input.linkSet ? [input.linkSet.relationId] : []),
+                          ...Object.keys(input.relations),
+                        ]),
+                      again:
+                        kind === 'updateRecordEffect' &&
+                        preparation.changes.every(saysTheSame),
                       wentWith: back,
                       asks:
                         kind !== 'updateRecordEffect' ||
@@ -5236,6 +5250,16 @@ export class PostgresModuleRuntimeInterpreter
                           preparation.changes,
                         ),
                     });
+                  // Before its parts were back it stood for goods of its own,
+                  // and held them where its item is kept in stock by now.
+                  if (back.length)
+                    await settleHeldLine(
+                      client,
+                      currentStorage,
+                      currentEntity,
+                      request,
+                      input,
+                    );
                   // A part somebody brought back says what its line says now.
                   if (
                     kind === 'restoreRecordEffect' &&
@@ -6403,6 +6427,41 @@ export class PostgresModuleRuntimeInterpreter
               this.#providerErrorMappings,
             ) ?? error);
       });
+    // SETS-1: a move that holds says what Take says of the sets it held for.
+    const setNotes =
+      receipt.mutationResult &&
+      request.definition.effect.kind === 'transitionStateEffect'
+        ? await setNotesOfMove(
+            this.pool,
+            request.context,
+            request.view.projections.operation.payload,
+            (client) => this.#loadPinnedStorageTarget(client, request),
+            {
+              operationId: request.definition.operationId,
+              recordId: parsedInput.recordId,
+            },
+          )
+        : [];
+    const undone = linkedPlan?.steps.some(
+      ({ compiled }) => compiled.whenRefused,
+    )
+      ? (
+          await undoneStepNotes(
+            this.pool,
+            request.context,
+            receipt.changeDocumentId,
+            linkedPlan.steps
+              .filter(({ compiled }) => compiled.whenRefused)
+              .map(({ compiled }) => auditFieldId(compiled.stepId)),
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+          )
+        ).capabilityResult
+      : undefined;
+    const said = storedPressNotes(
+      setNotes.map((text) => ({ text, plain: text, about: [] })),
+    );
     return Object.freeze({
       kind: 'semanticOperationResult',
       operationId: request.definition.operationId,
@@ -6417,18 +6476,13 @@ export class PostgresModuleRuntimeInterpreter
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
       // STEPS-1 (d): a step left undone is said on the page, and said again to
       // a repeated request: it is read from what the action stored.
-      ...(linkedPlan?.steps.some(({ compiled }) => compiled.whenRefused)
-        ? await undoneStepNotes(
-            this.pool,
-            request.context,
-            receipt.changeDocumentId,
-            linkedPlan.steps
-              .filter(({ compiled }) => compiled.whenRefused)
-              .map(({ compiled }) => auditFieldId(compiled.stepId)),
-            parsePinnedOperationCatalog(
-              request.view.projections.operation.payload,
-            ),
-          )
+      ...(undone || setNotes.length
+        ? {
+            capabilityResult: {
+              notes: [...(undone?.notes ?? []), ...said.notes],
+              noteReads: [...(undone?.noteReads ?? []), ...said.noteReads],
+            },
+          }
         : {}),
       trust: Object.freeze({
         changeDocumentId: receipt.changeDocumentId,
@@ -7531,15 +7585,24 @@ export class PostgresModuleRuntimeInterpreter
         error instanceof SetPartsRefusal && error.unnamed
           ? await readRecordCompany(client, line, write.recordId)
           : null;
+      // And a part by its name, to whoever may read those lines as well.
+      const asked = [
+        ...structureBindings(catalog).map(({ binding }) => binding.entity),
+        ...(error instanceof SetPartsRefusal && error.names === 'part'
+          ? setsRules(storage, catalog).flatMap(({ from, host }) =>
+              from === line.entityId ? [host.lineEntity] : [],
+            )
+          : []),
+      ];
       const reads =
         company === null ||
         (await this.#decideOnWrite(client, request.context, async () => {
-          for (const { binding } of structureBindings(catalog))
+          for (const entityId of asked)
             if (
               !(await this.#authorizeLinkTargetRead(
                 { view, policyVersion: null },
                 company,
-                binding.entity,
+                entityId,
               ))
             )
               return false;
@@ -13367,6 +13430,20 @@ const setRefusal = (
         operationId,
       )
     : error;
+
+/** A field written with what it had: a save tells every field it was given. */
+const saysTheSame = ({
+  oldState,
+  newState,
+}: BusinessFieldChangeInput): boolean => {
+  const said = (state: BusinessValueStateInput) =>
+    'value' in state && typeof state.value === 'string' ? state.value : null;
+  const [was, now] = [said(oldState), said(newState)];
+  const number = /^-?\d+(?:\.\d+)?$/u;
+  return was !== null && now !== null && number.test(was) && number.test(now)
+    ? sameDecimal(was, now)
+    : canonicalize(oldState as never) === canonicalize(newState as never);
+};
 
 /** SETS-1: whether a save of a line that names a set asks for the parts it
  * lacks: its number changed, or it was saved again just as it is. A new price
@@ -23787,6 +23864,9 @@ interface FigureRowsPlan {
    * correction line cannot cancel another line's open demand or supply.
    */
   readonly floored: boolean;
+  /** SETS-1: of those lines, the ones that count themselves and not through
+   * the parts that stand for them (`linePartsSql`); absent where none can. */
+  readonly ownOnly?: (alias: string) => string;
 }
 
 interface FigureWithinPlan {
@@ -23965,6 +24045,7 @@ function figurePartsPlanner(
   view?: RequestRuntimeView,
 ) {
   const entities = new Map<string, StorageEntity>();
+  const lineTables = new LineStockStorage(storage);
   const entityOf = (queryId: string) => {
     const entityId = authorizedEntityIds[queryId];
     if (!entityId)
@@ -24017,6 +24098,12 @@ function figurePartsPlanner(
     return Object.freeze({
       entity: target,
       floored: matchThrough === 'relation',
+      ...(matchThrough === 'relation' &&
+        target.legalEntity &&
+        lineTables.partTables(target.entityId).length > 0 && {
+          ownOnly: (alias: string) =>
+            `NOT ${linePartsSql(lineTables, target.entityId, quoted(alias))}`,
+        }),
       matchColumn:
         matchThrough === 'relation'
           ? linked()
@@ -24762,7 +24849,7 @@ function figureSumSql(
         : `greatest(${quantity!} - ${related!}, 0)`;
   return `(SELECT coalesce(sum(${term}), 0)
          FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(aliases.rows)}${sum.within ? figureParentJoinSql(sum.within, sum.rows, aliases.rows, aliases.parent, readScope, values) : ''}
-        WHERE ${match(aliases.rows)})`;
+        WHERE ${match(aliases.rows)}${sum.rows.ownOnly ? ` AND ${sum.rows.ownOnly(aliases.rows)}` : ''})`;
 }
 
 /**

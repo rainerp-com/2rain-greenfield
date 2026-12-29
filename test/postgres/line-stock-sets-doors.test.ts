@@ -236,6 +236,24 @@ test(
               assert.doesNotMatch(said, /Broken name/u);
               assert.match(said, /Ask whoever keeps the parts lists/u);
               await granted('quib_read', true);
+              // A part is named to whoever may read the lines it stands on.
+              const third = await w.quib('Third', [{ qty: '1', item: frame }], {
+                makes: '3',
+              });
+              const uneven = () =>
+                w.refused(
+                  w.makes(
+                    OFFERS,
+                    { line_number: '1', how_many: '1' },
+                    { parent: made, quib: third },
+                  ),
+                );
+              assert.match(await uneven(), /need FRAME in a part of its unit/u);
+              await granted(`${PIECES}_read`, false);
+              const kept = await uneven();
+              assert.match(kept, /need a part in a part of its unit/u);
+              assert.doesNotMatch(kept, /FRAME/u);
+              await granted(`${PIECES}_read`, true);
             },
           );
         } finally {

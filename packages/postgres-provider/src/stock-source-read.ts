@@ -346,6 +346,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
     );
     if (lists.length > MOST_LISTS) return { kind: 'tooMany' };
   }
+  // It refuses only what is more than it opens at once.
   const read = await readOpened(
     client,
     storage,
@@ -353,7 +354,11 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
     { entity: itemType },
     lists,
     company,
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof SetPartsRefusal) return null;
+    throw error;
+  });
+  if (!read) return { kind: 'tooMany' };
   const opened = lists.map((list) => {
     try {
       return {

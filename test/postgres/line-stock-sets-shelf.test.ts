@@ -43,7 +43,11 @@ test(
             stockChange(),
             {
               ...editableChange,
-              stock: { ...holdChange.stock, lines: rel(`${OFFERS}_parent`) },
+              stock: {
+                ...holdChange.stock,
+                lines: rel(`${OFFERS}_parent`),
+                itemLater: true,
+              },
             },
           ],
         });
@@ -102,7 +106,11 @@ test(
           await w.takeAll(old);
           assert.equal(await w.onHand(wheel), 90);
 
-          await w.ship(setsChange('thing'));
+          const sets = setsChange('thing');
+          await w.ship({
+            ...sets,
+            stock: { ...sets.stock, linesFollow: holdChange.stock.linesFollow },
+          });
           await w.ship(wholeSetsList);
           await w.reloadPlan();
 
@@ -161,6 +169,39 @@ test(
             assert.deepEqual(await w.held(), []);
           });
 
+          await t.test(
+            'both tables hold, its item is kept by now: brought back, its parts are held and it is not',
+            async () => {
+              const trap = await service('TRAP');
+              await w.quib('Trap', [{ qty: '1', item: rim }], { item: trap });
+              const order = await w.wimble('Trap');
+              const line = await w.offer(order, 1, '2', { thing: trap });
+              await w.offer(order, 2, '1', { thing: wheel });
+              w.succeeded(await w.act(ORDER, 'action_agree', order));
+              w.succeeded(
+                await w.world.invoke('item_update', {
+                  recordId: trap,
+                  expectedRevision: (await w.world.read('item', trap)).revision,
+                  patch: {
+                    [`${NS}field.item_inventory_policy`]: `${NS}option.item_inventory_policy_stocked`,
+                  },
+                }),
+              );
+              await w.bring(trap, '5');
+              const both = [
+                [rim, 2],
+                [wheel, 1],
+              ].sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+              for (const action of ['archive', 'restore'])
+                w.succeeded(await w.act(OFFERS, action, line));
+              assert.deepEqual(await w.held(), both);
+              w.succeeded(await w.change(OFFERS, line, { price: '90' }));
+              assert.deepEqual(await w.held(), both);
+              w.succeeded(await w.act(ORDER, 'action_drop', order));
+              assert.deepEqual(await w.held(), []);
+            },
+          );
+
           await t.test('a loose line beside one set stays loose', async () => {
             const order = await w.wimble('Loose');
             const set = await w.offer(order, 1, '1', { thing: cart });
@@ -175,6 +216,28 @@ test(
               [rim, '4', null],
             ]);
           });
+
+          await t.test(
+            'the set chosen on a saved line, beside a loose rim',
+            async () => {
+              const barrow = await service('BARROW');
+              await w.quib('Barrow', [{ qty: '1', item: wheel }], {
+                item: barrow,
+              });
+              const order = await w.wimble('Chosen later');
+              const line = await w.offer(order, 1, '2', {});
+              await w.makes(
+                PIECES,
+                { line_number: '1', pieces: '4' },
+                { parent: order, item: rim },
+              );
+              w.succeeded(await w.choose(line, barrow));
+              assert.deepEqual(await w.pieces(order), [
+                [rim, '4', null],
+                [wheel, '2', line],
+              ]);
+            },
+          );
 
           await t.test(
             'which list counts is asked for, never guessed',
