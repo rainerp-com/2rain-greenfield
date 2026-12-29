@@ -1,6 +1,6 @@
 # LINES-AT-ONCE-1 — a record with its lines, made at once from given values
 
-Status: STOP (built; its last gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/LINES-AT-ONCE-1` from `packet/BATCH-286` d13877511. **No migration, grant, right, role or change kind: nothing for the owner to say yes to.** Critical by content: once only, rights, company separation.
 
@@ -33,8 +33,8 @@ A create in `erp_plan` may carry `lines`: one step, alone in its plan, one card 
 |---|---|---|
 | 500 | 11 s | 11 s |
 | 500, a rule on each | 14 s | 14 s |
-| 50, a program on each | 17 s | 17 s |
-A program runs in a process of its own, 0.34 s a line: so at most 50 such lines at once, said in words. Each transaction has 60 seconds. A press holds the number series of its type that long; a second press about the same source waits 9.5 seconds and is then told that somebody is making it.
+| 50, a program on each | 20 s | 20 s |
+A program runs in a process of its own, up to 0.4 s a line: so at most 50 such lines at once, said in words. Each transaction has 60 seconds. A press holds the number series of its type that long; a second press about the same source waits 9.5 seconds and is then told that somebody is making it.
 
 ## Limits and what is left out
 - Reading files, outside systems and baskets; adding lines to a record that is there; lines of lines; a screen of its own.
@@ -45,7 +45,15 @@ A program runs in a process of its own, 0.34 s a line: so at most 50 such lines 
 `given-record-placed-by-hand`, `-other-company`, `-right`, `-not-as-read`, `-rule-read`, `-whole`, `-two-presses`. MOVE-IN-1 `mi1-bill-second-page` and one of G15-PRICE-DATES follow text that moved; their claims are the same.
 
 ## Gates
-GATES_HERE
+Node 22.22.2, PostgreSQL 16, in the sandbox.
+- **PostgreSQL, 0 failed, 0 skipped:** on the final code `record-with-lines` 7, `-people` 6, `-assistant` 6; `-rules` 3 and `-customize` 3 one edit earlier (the refusal of a create that needs a confirmation). Neighbours, before the last edits, which touch the writer alone: `file-import` 10, `-rights` 9, `-changed` 5, `-clicks` 1, `staff-file-import` 1, `opening-bills` 21, `price-lists` 6, `logic-block-record` 1. (The numbers count each file's outer test too.)
+- **Assistant:** `operations-agent` 20, `assistant-endpoint` 29, `booking-slot-assistant` 1. **Web contract:** 94.
+- **Unit and integration, every file that reads a changed one (2,271 tests).** Two reds, both the same on the base: `company-rule` "no word, form or choice changes for customer B" (the drafter's pinned prompt, not touched here) and `link-set-later` "only the listed doors mint a confirmation grant" (the order of its second list). `compile-perf-combined` ran out of time beside five other runs and passed alone.
+- **One guard's list grew:** `g16-linked-reads-s2` names every reader of change documents. The writer reads two IDs there and no value; the test now holds it to that. It gives out no confirmation: a create that needs one is refused.
+- **Architecture, whole folder:** red only what this sandbox cannot do (no real Docker, user root): `dependency-boundaries` 3 (the matrix guard and stale containers), `repository-hygiene` 1 (busy at the deadline), `test-lock-observability` 2 (recording a lease). **For the orchestrator to run.**
+- Types: `rest` clean; `postgres` has two errors that the base has too (`workflow-record-created-approval.test.ts` 665, 666). eslint and prettier on touched files, `regen-shared --check`, `check-expected-red`: green. All 7 controls run red and restored.
+- **Not verified:** hosted CI; a real model writing `lines` (no model was called); the card in a browser; more than two people pressing at once. `packet/BATCH-286` says STOP still, so its later commits are not merged here.
+- One push (670a14dd5) went out with `check-expected-red` red and a broken text in `tools.ts`; the next (d63671892) cured both.
 
 ## Test it yourself
 1. In the local demo with the assistant on: "Make a sales order for (a customer) with ten lines: …". One card shows all ten; say yes; the order stands as a draft.

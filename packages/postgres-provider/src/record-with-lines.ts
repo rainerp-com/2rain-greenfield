@@ -440,6 +440,8 @@ export function recordWithLines(
           reason: `You may not add ${designWords(view, entityId).own} in this company.`,
         };
       if (
+        // No yes is given here for another: this writer issues no grant.
+        create.confirmation === 'humanRequired' ||
         requiresIssueReview(view as OperationView, create.operationId) ||
         templateCreateSurface(view, create.operationId)
       )
@@ -897,11 +899,7 @@ export function recordWithLines(
           record.place.line === null
             ? createKey
             : openedRecordKey(record.recordId, 'create'),
-        // The press itself is the yes; it says no more than an ordinary one.
-        confirmationGrant:
-          create.confirmation === 'humanRequired'
-            ? mediation.issueOrdinaryGrant(own, create.operationId, input)
-            : null,
+        confirmationGrant: null,
       },
       mediation.issueInvocation(own, request.channel, request.company),
     );
