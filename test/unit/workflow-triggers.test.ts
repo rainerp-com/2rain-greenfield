@@ -33,6 +33,7 @@ import {
   workflowTriggerReaderFloor,
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
+  CLOCK_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
@@ -151,6 +152,9 @@ const TRIGGER_EVAL_EXCEPTIONS: Readonly<
   // unsupported side on the plain base; a positive case is owed with an eval
   // base that serves a Booking release.
   engineFactChanged: { since: '2026-11-28', owner: 'WORKFLOW-3 s1b' },
+  // The scorer runs a drafted body on the event of a record, and nothing begins
+  // this one but the time: its cases want an event of their own.
+  clock: { since: '2026-12-29', owner: 'START-1' },
 });
 test('every workflow trigger member has generated drafter text, fixtures and an eval case', () => {
   const members = Object.keys(
@@ -513,6 +517,7 @@ test('each member raises the reader floor to its own rung', () => {
   const parse = (trigger: unknown) =>
     WorkflowDefinitionSchema.parse(save(trigger).workflow).trigger;
   assert.deepEqual(Object.keys(WORKFLOW_TRIGGER_READER).sort(), [
+    'clock',
     'conditionOnRecord',
     'engineFactChanged',
     'recordCreated',
@@ -523,6 +528,13 @@ test('each member raises the reader floor to its own rung', () => {
   assert.equal(
     workflowTriggerReaderFloor([parse(recordCreated)]),
     RECORD_CREATED_TRIGGER_READER,
+  );
+  assert.equal(
+    workflowTriggerReaderFloor([
+      parse(recordCreated),
+      parse({ kind: 'clock', triggerVersion: 'v1' }),
+    ]),
+    CLOCK_TRIGGER_READER,
   );
   assert.equal(
     workflowTriggerReaderFloor([

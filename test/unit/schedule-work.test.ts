@@ -568,7 +568,9 @@ test('SCHED-3A: scheduled work is switched off: no product code registers it or 
   ]).filter(
     (file) =>
       // DAILY-STEP's own file: test/unit/daily-work.test.ts holds that nothing calls it.
-      !/postgres-provider\/src\/(?:schedules|standing-authority|daily-items)\.ts$/u.test(
+      // START-1's: only the worker of the workflows calls it, which is no part of a
+      // signed-in store; there the database refuses to set such a clock as well.
+      !/postgres-provider\/src\/(?:schedules|standing-authority|daily-items|workflow-clock)\.ts$/u.test(
         file,
       ) &&
       /scheduleWorkRegistration|standingRunEntry|standingRunIdentity|PostgresStandingAuthorities/u.test(
@@ -578,4 +580,12 @@ test('SCHED-3A: scheduled work is switched off: no product code registers it or 
   // The owner's setup stands in daily-items.ts (JOURNAL-READY-1); the same test
   // holds who may call it.
   assert.deepEqual(callers, []);
+  assert.deepEqual(
+    globSync(['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts']).filter(
+      (file) =>
+        !file.endsWith('workflow-clock.ts') &&
+        /registerWorkflowClocks/u.test(readFileSync(file, 'utf8')),
+    ),
+    ['packages/postgres-provider/src/workflow-worker.ts'],
+  );
 });

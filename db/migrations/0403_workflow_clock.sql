@@ -329,7 +329,8 @@ CREATE TRIGGER workflow_owners_append_only BEFORE UPDATE OR DELETE ON platform.w
 CREATE TRIGGER workflow_owners_no_truncate BEFORE TRUNCATE ON platform.workflow_owners
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete();
 
--- Whose a workflow is in a company: the person named last while they belong to it, else whoever approved it.
+-- Whose a workflow is in a company: the person named last while they belong to it, else whoever approved it, while they do.
+-- Nobody then: it is everybody's who may stop a run there (`workflow_yours`), so that what fails is always told to somebody.
 CREATE FUNCTION north_star_internal.workflow_owner_of(t uuid, e uuid, company uuid, workflow text) RETURNS uuid
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce((SELECT CASE WHEN north_star_internal.workflow_person_stands(t, e, o.owner_principal_id, company) THEN o.owner_principal_id END
@@ -337,7 +338,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       ORDER BY o.turn DESC LIMIT 1),
     (SELECT w.approver_id FROM platform.active_release_pointers p JOIN platform.workflow_activation_watermarks w
         ON (w.tenant_id, w.environment_id, w.pointer_id, w.fence) = (p.tenant_id, p.environment_id, p.pointer_id, p.fence)
-      WHERE (p.tenant_id, p.environment_id) = (t, e)))
+      WHERE (p.tenant_id, p.environment_id) = (t, e) AND north_star_internal.workflow_person_stands(t, e, w.approver_id, company)))
+$$;
+-- Whether it is for the person who is signed in to look after what has this owner.
+CREATE FUNCTION north_star_internal.workflow_yours(owner uuid, company uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN owner IS NULL THEN platform.workflow_may_stop() AND north_star_internal.schedule_member(company)
+    ELSE owner = nullif(current_setting('north_star.principal_id', true), '')::uuid END
 $$;
 -- The person has a role that writes changes (0040 asks the same of whoever is signed in), or approves them: they may open
 -- a workflow and read what it does.
@@ -863,7 +870,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             WHERE (x.tenant_id,x.environment_id,x.run_id,x.cursor)=(q.tenant_id,q.environment_id,q.run_id,q.cursor)
             ORDER BY x.fence DESC LIMIT 1) asked ON true
        WHERE (q.tenant_id,q.environment_id,q.run_id,q.kind)=(r.tenant_id,r.environment_id,r.run_id,'REQUEST'))
-      ,i.schedule_id,i.planned_at,i.late,own.id=nullif(current_setting('north_star.principal_id',true),'')::uuid,
+      ,i.schedule_id,i.planned_at,i.late,north_star_internal.workflow_yours(own.id,i.legal_entity_id),
       (SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id,s.environment_id,s.principal_id)=(r.tenant_id,r.environment_id,own.id)),
       north_star_internal.workflow_may_go_on(r.status,r.reason) AND north_star_internal.workflow_run_stands(r) AND NOT away.gone,
       away.gone, CASE WHEN away.gone THEN north_star_internal.workflow_person_name(r.tenant_id,r.environment_id,i.trigger_principal_id) END
@@ -960,7 +967,7 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_clock_event(uuid,date,uuid),
   north_star_internal.workflow_clock_may(uuid,uuid,uuid,uuid,text),north_star_internal.workflow_person_name(uuid,uuid,uuid),
   north_star_internal.workflow_clock_instance(),north_star_internal.workflow_clock_turn(),north_star_internal.workflow_clock_set(),
   north_star_internal.workflow_clock_held(uuid,uuid),
-  north_star_internal.workflow_owner_of(uuid,uuid,uuid,text),north_star_internal.workflow_run_owner(platform.workflow_instances),
+  north_star_internal.workflow_owner_of(uuid,uuid,uuid,text),north_star_internal.workflow_yours(uuid,uuid),north_star_internal.workflow_run_owner(platform.workflow_instances),
   north_star_internal.workflow_begun_for_gone(platform.workflow_instances),north_star_internal.workflow_may_go_on(text,text),north_star_internal.workflow_has_failed(text,text),platform.workflow_standing(uuid),platform.workflow_own(uuid,text,uuid),
   platform.workflow_approved_roles(uuid,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_standing(uuid),platform.workflow_own(uuid,text,uuid),platform.workflow_approved_roles(uuid,bigint) TO north_star_runtime;

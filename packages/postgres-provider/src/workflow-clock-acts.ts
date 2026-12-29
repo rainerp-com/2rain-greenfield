@@ -5,6 +5,7 @@
  * review draw them. Who may is the database's answer, asked for every row, every
  * look and every press.
  */
+import { NOBODY } from '../../canonical-model/src/run-ends.js';
 import {
   CLOCK_COLUMN,
   CLOCK_PROVIDER,
@@ -222,12 +223,14 @@ registerEngineSourceReader({
               ? CLOCK_STATE.none
               : CLOCK_STATE.other,
           [CLOCK_COLUMN.clockOf]: one.clock?.ownerName ?? null,
-          [CLOCK_COLUMN.owner]: one.ownerName,
-          [CLOCK_COLUMN.yours]: [one.ownerId, one.clock?.ownerId].includes(
-            view.principalId,
-          )
-            ? CLOCK_YOURS.yours
-            : CLOCK_YOURS.others,
+          [CLOCK_COLUMN.owner]: one.ownerName ?? NOBODY,
+          [CLOCK_COLUMN.yours]:
+            // One that is nobody's is everybody's who is told of it here.
+            [one.ownerId ?? view.principalId, one.clock?.ownerId].includes(
+              view.principalId,
+            )
+              ? CLOCK_YOURS.yours
+              : CLOCK_YOURS.others,
         } satisfies EngineRow,
       }))
       .filter(({ rowId }) => !only?.rowIds || only.rowIds.includes(rowId));
@@ -483,7 +486,7 @@ export function workflowClockEngines(
             kind: 'facts',
             rows: [
               { label: 'Workflow', value: row.workflowId },
-              { label: 'Who looks after it', value: row.ownerName ?? 'nobody' },
+              { label: 'Who looks after it', value: row.ownerName ?? NOBODY },
             ],
           },
         ];

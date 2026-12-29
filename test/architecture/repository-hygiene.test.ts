@@ -662,6 +662,7 @@ const suiteDefinitions = [
       'test/unit/work-plan-read.test.ts',
       'test/unit/work-plan-times.test.ts',
       'test/unit/work-plan.test.ts',
+      'test/unit/workflow-clock.test.ts',
       'test/unit/workflow-condition-replay.test.ts',
       'test/unit/workflow-conditions.test.ts',
       'test/unit/workflow-engine-readers.test.ts',

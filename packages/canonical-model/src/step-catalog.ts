@@ -1962,7 +1962,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   // START-1: the clock of a workflow is a row that a person looks after.
-  setClock: engine('setClock', ['state'], {
+  setClock: engine('setClock', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {
@@ -2021,7 +2021,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  startNow: engine('startNow', ['state'], {
+  startNow: engine('startNow', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {
@@ -2040,7 +2040,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  holdClock: engine('holdClock', ['state'], {
+  holdClock: engine('holdClock', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {
@@ -2067,7 +2067,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  giveWorkflow: engine('giveWorkflow', ['person'], {
+  giveWorkflow: engine('giveWorkflow', ['record', 'person'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {
@@ -2094,7 +2094,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  answerFailed: engine('answerFailed', ['state'], {
+  answerFailed: engine('answerFailed', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {

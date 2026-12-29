@@ -501,6 +501,7 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/company-code.test.ts',
     'test/unit/company-query-who.test.ts',
+    'test/unit/workflow-clock.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

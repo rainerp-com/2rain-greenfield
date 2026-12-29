@@ -136,12 +136,12 @@
       "replacement": "function importsCalendarRecurrence(source: string): boolean {\n  if (/calendarRecurrence|calendar-recurrence/u.test(source)) return true;",
       "test": {
         "files": ["test/unit/calendar-recurrence.test.ts"],
-        "namePattern": "^(?:one source outside canonical-model reads the rule: the daily run that prepares bills)$"
+        "namePattern": "^(?:three sources outside canonical-model read the rule: the daily run that prepares bills, and the clocks of a workflow)$"
       },
       "kills": [
         {
           "file": "test/unit/calendar-recurrence.test.ts",
-          "name": "one source outside canonical-model reads the rule: the daily run that prepares bills",
+          "name": "three sources outside canonical-model read the rule: the daily run that prepares bills, and the clocks of a workflow",
           "expected": "a parameter named calendarRecurrence is not an import"
         }
       ]

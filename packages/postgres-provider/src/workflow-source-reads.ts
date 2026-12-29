@@ -13,7 +13,11 @@ import {
   WORKFLOW_STANDS,
   WORKFLOW_YOURS,
 } from '../../canonical-model/src/workflow-sources.js';
-import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
+import {
+  NOBODY,
+  begunForGone,
+  runEnd,
+} from '../../canonical-model/src/run-ends.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registerEngineSourceReader,
@@ -278,7 +282,7 @@ async function failedRows(
           [WORKFLOW_COLUMN.yours]: run.mine
             ? WORKFLOW_YOURS.yours
             : WORKFLOW_YOURS.others,
-          [WORKFLOW_COLUMN.owner]: run.ownerName,
+          [WORKFLOW_COLUMN.owner]: run.ownerName ?? NOBODY,
         },
       });
     }

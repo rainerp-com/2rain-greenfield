@@ -55,7 +55,14 @@ test('off 1: two kinds of daily work exist, and only the local demo starts them'
       PRODUCT,
       /daily-(?:work|items)|\bDailyWork\b|\bDueReader\b|dailyWorkRegistration|drainDailyItems|scheduleWorkRegistration\(\{/u,
     ),
-    [PREPARES, JOURNALS],
+    // The clocks of a workflow (START-1) take from it how a rule becomes days,
+    // and are started by the worker of the workflows, not by this block.
+    [
+      PREPARES,
+      JOURNALS,
+      'packages/postgres-provider/src/workflow-clock.ts',
+      'packages/postgres-provider/src/workflow-clocks.ts',
+    ],
     'product code names the daily block',
   );
   assert.deepEqual(

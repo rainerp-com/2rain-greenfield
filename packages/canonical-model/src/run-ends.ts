@@ -93,6 +93,9 @@ const REFUSED = again(
   'A step was refused by the record or the list it was for. Look at what it was about to do, and put that right first.',
 );
 
+/** Whose a workflow is, when who was named, or approved it, is gone. */
+export const NOBODY = 'Nobody looks after this workflow; name somebody';
+
 /** Added where whose rights a run has is no longer in the company. */
 export const begunForGone = (name: string) =>
   `It has the rights of ${name || 'somebody'}, who is not in this company any more, so it cannot go on, whoever lets it. Put it away, and somebody else can set the clock. A new start begins at the first step: what this one made already may then be made twice.`;

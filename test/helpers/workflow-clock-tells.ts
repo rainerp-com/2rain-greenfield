@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 
 import { CLOCK_COLUMN } from '../../packages/canonical-model/src/clock-source.js';
+import { NOBODY } from '../../packages/canonical-model/src/run-ends.js';
 import { NOTICE } from '../../packages/canonical-model/src/notice-source.js';
 import { WORKFLOW_COLUMN } from '../../packages/canonical-model/src/workflow-sources.js';
 import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
@@ -104,6 +105,37 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
     await desk.work();
     assert.deepEqual(await told(bea), []);
   });
+
+  await t.test(
+    'when who was named and who approved it are both gone, it is everybody’s who may stop a run there',
+    async () => {
+      const cleo = await desk.somebody('Cleo', { may: [], opens: true }, {});
+      await desk.approves(cleo);
+      const there = await desk.secondCompany();
+      const far = await desk.somebody('Far', { company: there });
+      await desk.approves(far);
+      await desk.errands.errand('Rope');
+      await next();
+      await desk.fail();
+      assert.deepEqual(await told(cleo), [], 'while it is somebody’s');
+      await desk.standing(bea, false);
+      await desk.standing(ada, false);
+      assert.deepEqual(await told(cleo), [FAILED]);
+      assert.deepEqual(await told(cleo), [FAILED], 'the same one');
+      const [row] = (await read(cleo, 'runs_that_failed', 'All')).rows;
+      assert.equal(row!.text[WORKFLOW_COLUMN.owner], NOBODY);
+      assert.equal((await desk.list(cleo)).get(WORKFLOW)!.owner, NOBODY);
+      assert.equal(
+        (await read(far, 'notices', 'For you', there)).rows.length,
+        0,
+      );
+      await desk.standing(bea, true);
+      await desk.standing(ada, true);
+      assert.deepEqual(await told(cleo), []);
+      await desk.putAway(ada, row!.rowId);
+      assert.deepEqual(await told(bea), []);
+    },
+  );
 
   await t.test(
     'more than can be listed: that is said, and the others are still told',
