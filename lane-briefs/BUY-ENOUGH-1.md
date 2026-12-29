@@ -16,3 +16,12 @@ THE ORCHESTRATOR'S READ OF THE DESIGN at c8b06e8a9: go on building, with one cor
 - **Use and promises are not added.** What was used in the past went out for orders like the ones promised now, so adding both buys twice. For each day looked at, take the LARGER of (a) use a day times the days until then and (b) what is promised and needed for made parts by then; add the spare once. Say in the sum which of the two counted: "3 a day for 7 days is 21; 12 is promised in that time, so 21 counts". This is also the rule the later lane for expected need uses.
 - Test: 7 days, 3 a day, spare 5, pack 10, 8 in stock, 10 coming on day 9: with 12 promised by day 7 it proposes 20 (21 + 5 - 8 = 18), with 30 promised it proposes 30 (30 + 5 - 8 = 27). Without use, spare, smallest order and pack nothing changes from today.
 - A thing that is only bought for an order (no spare, no use counted by the company) stays as today: use counts only where the company switched it on.
+
+
+## THE CODE READ, 29 December: REVISE at 37f5a41a0, two faults that buy twice, then the small ones
+The whole read: claude/review-BUY-ENOUGH-1-code. The arithmetic is right; what is fed into it is not.
+B1. An order the list made is later counted as too late. One draft for a supplier has one expected day, that of its slowest item. Cure: each line has its own day where the day stands on the line; where it stands on the order, one draft for each delivery day, said in the review before the yes. Test: clay 7 days and glaze 30 days from one supplier, sent, and the list then proposes 0 clay.
+B2. "What to order" does not see what is being made. Cure: the open and draft jobs go to the one engine there too, as in the plan for made parts; the two pages can never say different numbers for one item. Test: 20 on a job, "missing 0" on both, "on the way" names the job.
+RULING on the 2,000: no such wall. A list over more items used in the period works in portions and stays whole, sorted and paged; it never shuts itself and never tells somebody to archive items. The same for the plan of made parts. Show it on 10,000 items, 5,000 of them used, with its time.
+The four smaller points of the read, all. The tests it misses: a return, a voided shipment, a move and a count stay out of use; a real person without the right to movements reads "withheld".
+NOT YOURS: the 18 to 20 seconds of the two older stock lists; lane LIST-SPEED-1 has them. Push CODE FINAL AGAIN BUY-ENOUGH-1.
