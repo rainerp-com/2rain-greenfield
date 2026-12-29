@@ -8,6 +8,7 @@
  * the rollback.
  */
 import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';

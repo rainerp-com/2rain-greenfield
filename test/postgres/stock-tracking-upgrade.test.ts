@@ -11,7 +11,11 @@
  */
 import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -29,6 +33,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { requireCommit } from '../helpers/archived-commit.js';
 import { closeFixtureApp } from '../helpers/close-fixture-app.js';
 import { governedStorageTarget } from '../helpers/governed-storage-target.js';
 import {
@@ -47,6 +52,28 @@ const OTHER = '71000000-0000-4000-8000-000000000023';
 const company = COMPOSED_APPLICATION_INVENTORY_SCOPE.legalEntityId;
 
 type App = Awaited<ReturnType<typeof startComposedApplication>>;
+
+/** The last main whose release keeps its history: BUILT-IN-OUT-1 began it anew,
+ * so the release from before the tracking member is read from there. */
+const RELEASES_WITH_HISTORY = '0e3b8857dcf75b3ac07ce33fb9af94e678933b0e';
+function releasesWithHistory(): unknown {
+  requireCommit(RELEASES_WITH_HISTORY);
+  const folder = mkdtempSync(resolve(tmpdir(), 'stock-tracking-releases-'));
+  try {
+    const stored = 'apps/web/release/app.compiled';
+    const tar = execFileSync(
+      'git',
+      ['archive', RELEASES_WITH_HISTORY, stored],
+      {
+        maxBuffer: 512 * 1024 * 1024,
+      },
+    );
+    execFileSync('tar', ['-x', '-C', folder], { input: tar });
+    return readCompiledRelease(resolve(folder, stored));
+  } finally {
+    rmSync(folder, { force: true, recursive: true });
+  }
+}
 
 function operations(app: App) {
   const invoke = (local: string, input: ImmutableJsonValue) =>
@@ -160,7 +187,7 @@ test(
   'LOT-SERIAL-1 upgrade: stock posted before the tracking member reads exactly as before, as Not tracked',
   { timeout: 900_000 },
   async () => {
-    const compiled = readCompiledRelease('apps/web/release/app.compiled') as {
+    const compiled = releasesWithHistory() as {
       applications: { normalizedDefinitionBytesBase64: string }[];
     };
     const declaresTracking = (release: {
@@ -260,6 +287,7 @@ test(
 
         // --- the deploy: same database, the longer lineage ----------------
         const after = await startComposedApplication({
+          compiledApplication: compiled,
           databaseUrl,
           port: 0,
           tenantSlug,

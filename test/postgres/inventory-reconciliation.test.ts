@@ -34,7 +34,7 @@ import {
 import {
   APPLICATION_NAMESPACE,
   composedApplicationDefinition,
-} from '../../packages/domain/src/app/builder.js';
+} from '../helpers/design-in-use.js';
 import type {
   MintedUuid,
   RegisterTenantReleaseCommand,
