@@ -669,6 +669,8 @@ pictureTest(
   'a worker that is killed in the middle leaves nothing, and the next one makes it',
   async (w) => {
     const door = await w.open();
+    // What the tests before left is gone first.
+    await w.make();
     const id = await w.machine();
     await w.put('machine', id, plain(1));
     const { rows: login } = await w.cleaner.query<{ pid: number }>(
