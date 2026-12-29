@@ -260,6 +260,9 @@ function handOn(
         method: 'POST',
         headers: { [PASS_HEADER]: pass, 'content-length': body.length },
         timeout: ANSWER_WAIT,
+        // A connection of its own: one that is kept could be closing just now, and a
+        // pass that was sent into it is lost.
+        agent: false,
       },
       (reply) => {
         readBounded(reply, PROGRAM_ANSWER_BYTES + 1024).then((bytes) => {
