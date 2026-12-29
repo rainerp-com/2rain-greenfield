@@ -38,12 +38,14 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. Design and the reader
 | Point | Now | Test |
 |---|---|---|
 | 1 words over a list that is not narrowed | state, words, address and links of a list come from what this person sees of it; a view that is not there leaves the list as the page has it | `own-pages`: "a person who may not see the field", with a control |
+| 1 again, by a second company | records all companies share are asked about in every company of the person, as their list and the query door ask (`companiesOfList`), also for a drawing on a first page | `own-pages`: "nor is one who may not see it in another company", with a control |
 | 2 a search that found the one record | on a page it shows the one row; its own page opens it as before | `own-pages`: "a list that finds the one exact record" |
 | 3 a bar and its list | pressed, the list shows all records, not a view's; no link and one line that says why where the list holds other records, void papers, lines, several currencies, or cannot be kept to it. A report's own questions are never answered on a page, so they cut nothing | `own-pages`: "the list shows what the bar counted"; `own-page-drawn` |
 | Small 1 to 3 | every reading asks for the newest wanted lists; "The answer to the last press did not arrive. Look whether it was done."; a press nobody waits for is read after 3 and 15 seconds | `own-pages-clicks`: "a filter pressed", "an answer that is lost", "on a phone" |
-| Small 6, 7 | `//` at the head becomes `/`; a step that asks once more still counts as typed | `own-page-drawn`; `own-pages-clicks`: "a step that asks once more" |
+| Small 6, 7 | `//` at the head becomes `/`; a step that asks once more still counts as typed, also when answered in place; bars and tiles speak only of lists that stand on the page | `own-page-drawn`; `own-pages-clicks`: "a step that asks once more" |
 
 **Small 5 is left as it is:** ticks stay after a press. The page does not judge whether a press was done, and after a refusal they are needed; the question names each row. A list says "Priority: not shown for your role" on a page as it does on its own; that line is not new.
+**Older places, only listed:** they ask what is hidden in ONE company whatever the type, so a record all companies share is judged by that company alone. `postgres-provider`: `pick-sheet-read` 313, `document-linked-names` 162, `document-linked-sources` 500, `document-attachments` 1636, `company-query-read` 460, `workflow-answers` 423 and 425, and `document-email` and `send-paper` through `mayReadAddress`. `runtime`: `engine-rests` 189, `company-budget-rows` 58, `semantic-query-gateway` (`#dependentAsRead`, `previewListFigures`). Found by reading; not tried whether each can meet a shared type.
 
 ## Speed (10,000 records, this sandbox; middle of five)
 | Page | Time | Statements |
@@ -55,11 +57,11 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. Design and the reader
 The reading after a press is the same reading. No budget of an existing page was raised.
 **Found, not changed:** the list's own page reads every record of the list to prove that its company may be opened (`resolveWorkspaceEntry`, `workspaceList` over the authorization list): about 2.2 s of its 2.4 s here. A piece does not ask it again, because its page has proved the company. A map asks for one row instead; a list could do the same.
 
-## Controls (`test/evidence/PAGES-1.expected-red.json`, 7)
-All seven went red for their declared reason and green again, each in a tree of its own: a page without a role of it; a list that rests on a hidden field; the words of a hidden field; a state of another company; a record of another company; a frame of another site; a second press without a question.
+## Controls (`test/evidence/PAGES-1.expected-red.json`, 8)
+All eight went red for their declared reason and green again, each in a tree of its own: a page without a role of it; a list that rests on a hidden field; the words of a hidden field, in this company and by another; a state of another company; a record of another company; a frame of another site; a second press without a question.
 
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
-- PostgreSQL and clicks, on the last code: `own-pages` 19, `own-pages-clicks` 19, `own-pages-talk` 3, `own-pages-speed` 1 (same statements), `first-page` 11, `first-page-clicks` 5, `find-anything` 23. Before the cures: `drawing-beside-screens` 5. None red.
+- PostgreSQL and clicks, on the last code: `own-pages` 20, `own-pages-clicks` 19, `own-pages-talk` 3, `own-pages-speed` 1 (same statements), `first-page` 11, `first-page-clicks` 5, `find-anything` 23. `drawing-beside-screens` 5. None red. `own-pages-talk`, `first-page-clicks` and `find-anything` ran before the last cure (second company).
 - Unit: `own-page` 17, `own-page-drawn` 12, and 47 more files that read change kinds, readers, lists or pages: green. `company-rule-pins.json` is derived again: for customer B only the form, schema and words of `declareFirstPage` moved (compared kind by kind with the base).
 - Clean: typecheck, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red.sh`. Architecture: 18 files, but for the two below; the new general lines stand in `general-blocks.baseline.json` with their tests.
 - **Red on the base too, not ours:** `link-set-later` 7 (the order of a list of files); `company-rule` (prompt and offers were stale there; now pinned from this tree); types in `workflow-record-created-approval.test.ts` 665 and 666; `page-budget` (home 58 over 52, stock by item 79 over 76, the same figures on the base); `assistant-panel.composed-application.spec.ts:463` (times out the same way there; the other test of that file is green).
@@ -69,9 +71,7 @@ All seven went red for their declared reason and green again, each in a tree of 
 ## Limits
 - A drawing on a page: two at most, a further one stands as its table; its links move the whole window, as today. A list's "Edit rows" works on the page; its CSV, its archive of files and links to other lists open the whole window.
 - Without a script the page shows all of it; its links and forms open the list's or record's own page.
-- The menu names pages by the roles held in the company chosen last; the page itself asks again for its own.
-- Charts are read after the page's snapshot, as on first pages, so a bar can be a moment newer than the list beside it.
-- After a file the next press asks "The last press is not finished" once: nobody is told that a file arrived. Left out: dragging parts, widths, pages that refresh by themselves, two records side by side, a remembered filter.
+- The menu names pages by the roles held in the company chosen last; the page itself asks again for its own. Charts are read after the page's snapshot, as on first pages, so a bar can be a moment newer than the list beside it. After a file the next press asks "The last press is not finished" once: nobody is told that a file arrived. Left out: dragging parts, widths, pages that refresh by themselves, two records side by side, a remembered filter.
 
 ## Test it yourself (ten minutes)
 1. Customize, "A page of your own": New page, a name, tick your role twice (sees it, begins with it), Text 1, a number, a report with bars, a list. Draft, Approve, Activate now.
