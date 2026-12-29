@@ -38,6 +38,11 @@ before(async () => {
   );
   gateway = engineGateway(w.world.runtime as never);
   own = { norp: await w.norp('Norp') };
+  // Its button stands on the page of a stop that is in no trip.
+  const probe = await zorb('Probe', 1);
+  fitId = (await actionId('fit', probe))!;
+  assert.ok(fitId, 'no button');
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', probe);
 });
 const at = (clock: string) => moment(`${w.dayOf}T${clock}`);
 
@@ -147,11 +152,7 @@ const buttons = (page: string, recordId: string, who: Person = w.ana) =>
       recordId,
     }),
   );
-const ACT = {
-  fit: `${N}action.custom_squeeze_it_in`,
-  book: `${N}action.custom_book_it_anew`,
-};
-async function actionId(kind: keyof typeof ACT, recordId: string) {
+async function actionId(kind: 'fit' | 'book', recordId: string) {
   const [page, label] =
     kind === 'fit'
       ? ['custom_zorbs', 'Squeeze it in']
@@ -242,13 +243,10 @@ test('what is booked is compared with the trip, in words', async () => {
   );
   await w.linkTo(id, other, thing);
   assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
-  bookId = `${N}action.none`;
 });
 
 test('one more stop: the best place, one yes for its order and all that is booked', async () => {
   const b = await zorb('B', 75);
-  fitId = (await actionId('fit', b))!;
-  assert.ok(fitId, 'no button');
   const { places, seen } = await offers(b);
   assert.deepEqual(
     places.map(({ label, detail }) => [label, detail]),
