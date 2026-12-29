@@ -8,6 +8,7 @@ import {
   exactDecimal,
   exactUnits,
   inSizes,
+  levelWords,
   itemFlowFigureIds,
   MadePlanRefusal,
   NO_SIZES,
@@ -92,7 +93,8 @@ export function buyingRow(
   facts: BuyingFacts,
   /** What is missing by what is used and kept spare. */
   enough?: PlanRow,
-  /** It stands on the worklist: its minimum or its open orders ask for more. */
+  /** It stands on the worklist, whose own rule then says what it needs, where
+   * no engine looked at it. */
   listed = true,
 ): BuyingRow {
   // The worklist reads an open line in another unit as if it were in the item's
@@ -100,14 +102,21 @@ export function buyingRow(
   const more = (figure: string) =>
     exactDecimal(exactUnits(figure) + exactUnits(facts.onOrderMore));
   const onOrder = more(item.onOrder);
-  // The engine's "on the way" is what is on order and what is being made.
+  // The engine's "on the way" is what is on order and what is being made, and
+  // it counts what is promised in another unit for what it is.
   const making = enough
     ? exactUnits(enough.onTheWay) - exactUnits(onOrder)
     : 0n;
+  const promised = enough?.promised ?? item.promised;
   const counted = {
     ...item,
     onOrder,
-    projected: exactDecimal(exactUnits(more(item.projected)) + making),
+    promised,
+    projected: exactDecimal(
+      exactUnits(more(item.projected)) +
+        making -
+        (exactUnits(promised) - exactUnits(item.promised)),
+    ),
   };
   const supplierId =
     facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null;
@@ -118,9 +127,8 @@ export function buyingRow(
     // Beside a line nobody can count, no quantity is known to be missing.
     uncountedOf(facts, enough) !== null
       ? '0'
-      : enough && exactUnits(enough.missing) > exactUnits(level)
-        ? enough.missing
-        : level;
+      : // The engine looked at its minimum too, by these same figures.
+        (enough?.missing ?? level);
   return {
     ...counted,
     facts,
@@ -154,6 +162,9 @@ export function howLines(
   const sum = enough?.sum;
   if (!sum)
     return [
+      ...(enough && enough.level !== null
+        ? [levelWords(enough.level, unit)]
+        : []),
       ...(needed === proposed
         ? []
         : [sizedWords(needed, proposed, sizes, unit, made)]),
@@ -165,7 +176,7 @@ export function howLines(
     unit,
     proposed,
     made,
-    ...(needed !== enough.missing && { level: needed }),
+    ...(enough.level !== null && { level: enough.level }),
   });
 }
 /** "3 EA", or "6 of 10 EA" when the other four arrived already. */
@@ -230,6 +241,8 @@ function planItem(
   fact: BuyingFacts,
   more: {
     readonly made: boolean;
+    /** The company says what is enough: a minimum is a part of that. */
+    readonly minimum: boolean;
     readonly promisedMore?: string | undefined;
     readonly uncounted?: string | undefined;
   },
@@ -237,20 +250,26 @@ function planItem(
   const row = buyingRow(item, fact);
   const counts =
     fact.enough && (fact.enough.spare !== null || fact.enough.used !== null);
+  const promisedMore = exactUnits(more.promisedMore ?? '0');
   return {
     itemId: item.itemId,
     name: item.name,
     usable: item.usable,
     onOrder: row.onOrder,
-    promised: exactDecimal(
-      exactUnits(item.promised) + exactUnits(more.promisedMore ?? '0'),
-    ),
+    promised: exactDecimal(exactUnits(item.promised) + promisedMore),
     drafted: fact.drafted,
     leadDays: fact.leadTimeDays,
     uncounted:
       more.uncounted ??
       (fact.uncounted.length ? uncountedWords(fact.uncounted) : null),
     stocked: item.stocked,
+    ...(more.minimum && {
+      level: {
+        minimum: item.minimum,
+        upTo: item.upTo,
+        projected: exactDecimal(exactUnits(row.projected) - promisedMore),
+      },
+    }),
     ...(counts && { enough: fact.enough, comes: fact.comes ?? [] }),
     ...(fact.enough && {
       sizes: sizesOf(fact, more.made ? null : row.supplierId),
@@ -268,7 +287,7 @@ export function enoughRows(
   return new Map(
     planMade({
       items: [...items.values()].map((item) =>
-        planItem(item, facts.get(item.itemId)!, { made: false }),
+        planItem(item, facts.get(item.itemId)!, { made: false, minimum: true }),
       ),
       needs,
       makes: [],
@@ -283,12 +302,14 @@ export function madePage(
   facts: ReadonlyMap<string, BuyingFacts>,
   read: Exclude<MadePlanRead, 'withheld'>,
   into: PlanInto,
+  minimum: boolean,
 ): MadePage | { readonly refused: string } {
   if ('refused' in read) return read;
   const makes = new Set(read.lists.map((one) => one.makes));
   const own: PlanItem[] = [...items.values()].map((item) =>
     planItem(item, facts.get(item.itemId)!, {
       made: makes.has(item.itemId),
+      minimum,
       promisedMore: read.promisedMore.get(item.itemId),
       uncounted: read.uncounted.get(item.itemId),
     }),
@@ -348,6 +369,14 @@ export const unclearWords = ({ plan, item }: MadeRow): string =>
         ? `${plan.unclear.line} cannot be counted in ${item.unit || 'its own unit'}. Change that line, or add a Unit conversion where your business keeps them.`
         : `${item.name} is not kept in stock, so it is not planned.`;
 
+/** That a draft is due before the day the plan names, and why; or nothing. */
+export const dueWords = ({ plan, item }: MadeRow): string[] =>
+  plan.due === null || plan.due === plan.neededBy
+    ? []
+    : [
+        `${plan.undated}${item.unit ? ` ${item.unit}` : ''} of it has no day, so all of it is due on ${plan.due}, the first day it can be ready.`,
+      ];
+
 /** What a person read of one row: anything else, and nothing is made of it. */
 export const planBasis = ({ plan }: MadeRow, page: MadePage) =>
   [
@@ -356,6 +385,7 @@ export const planBasis = ({ plan }: MadeRow, page: MadePage) =>
     plan.proposed,
     plan.sum ? JSON.stringify(plan.sum) : '',
     plan.neededBy ?? '',
+    plan.due ?? '',
     plan.latest ?? '',
     plan.unclear?.kind ?? '',
     plan.listId === null

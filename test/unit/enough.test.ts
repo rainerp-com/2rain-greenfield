@@ -326,3 +326,107 @@ test('without it every figure is as it was', () => {
     ['7', '7', null],
   );
 });
+
+test('what is missing without a day is made once: the job is due when it can be ready', () => {
+  // 21 used and 5 spare; 30 wanted now, 40 on day 40; 26 there: 9 and 40.
+  const crate = item({
+    usable: '26',
+    promised: '70',
+    enough: uses('90', 30, '5'),
+  });
+  const of = (more: Partial<PlanInput>, day = '2027-04-10') =>
+    plan({
+      items: [crate],
+      needs: [
+        { itemId: 'Clay', quantity: '30', day: null },
+        { itemId: 'Clay', quantity: '40', day },
+      ],
+      ...more,
+    }).get('Clay')!;
+  const first = of({});
+  assert.deepEqual(
+    [first.missing, first.undated, first.neededBy, first.due],
+    ['49', '9', '2027-04-10', '2027-03-08'],
+  );
+  // Opened with the day it was given, it covers both.
+  const opened = (day: string | null) =>
+    of({
+      makes: [{ itemId: 'Clay', left: '49', day, parts: 'promised' }],
+    }).missing;
+  assert.equal(opened(first.due), '0');
+  assert.equal(opened(first.neededBy), '9');
+  // The same for goods that are bought: they come on their own first day.
+  const bought = {
+    ...crate,
+    onOrder: '49',
+    comes: [{ quantity: '49', day: '2027-03-08' }],
+  };
+  assert.equal(of({ items: [bought] }).missing, '0');
+  // Wanted before it can be ready: that day stays, late as it is.
+  assert.equal(of({}, '2027-03-03').due, '2027-03-03');
+  // All of it has a day, or nobody said how long it takes: as before.
+  const dated = plan({
+    items: [{ ...crate, promised: '40' }],
+    needs: [{ itemId: 'Clay', quantity: '40', day: '2027-04-10' }],
+  }).get('Clay')!;
+  assert.deepEqual([dated.missing, dated.due], ['19', '2027-04-10']);
+  const slow = of({ items: [{ ...crate, leadDays: null }] });
+  assert.equal(slow.due, '2027-04-10');
+});
+
+test('a minimum counts in the plan too, by what will really be there', () => {
+  const kept = (more: Partial<PlanItem>, input: Partial<PlanInput> = {}) =>
+    plan({
+      items: [
+        item({
+          itemId: 'Tile',
+          usable: '5',
+          level: { minimum: '50', upTo: null, projected: '5' },
+          ...more,
+        }),
+        item({ itemId: 'Glaze', leadDays: 2 }),
+      ],
+      ...input,
+    });
+  const lists = [
+    {
+      listId: 'L',
+      name: 'Tile',
+      makes: 'Tile',
+      batch: '1',
+      isDefault: null,
+      lines: [{ itemId: 'Glaze', quantity: '2', childId: null, inside: false }],
+    },
+  ];
+  // By itself, with a spare that is there, and on a draft in part.
+  const alone = kept({}, { lists });
+  assert.deepEqual(
+    [alone.get('Tile')!.missing, alone.get('Tile')!.level],
+    ['45', '45'],
+  );
+  assert.equal(alone.get('Glaze')!.missing, '90');
+  const enough = uses('0', 30, '5');
+  const spare = kept({ enough, drafted: '10' }).get('Tile')!;
+  assert.deepEqual(
+    [spare.missing, spare.sum!.missing, spare.due],
+    ['35', '0', '2027-03-08'],
+  );
+  // What is being made is there; at its minimum it is due, as the worklist says.
+  const making = (left: string) =>
+    kept(
+      { level: { minimum: '50', upTo: '80', projected: '5' } },
+      {
+        makes: [{ itemId: 'Tile', left, day: '2027-03-06', parts: 'promised' }],
+      },
+    ).get('Tile')!.missing;
+  assert.deepEqual([making('45'), making('46')], ['30', '0']);
+  // Use and a spare ask for more: that counts, and the two are not added.
+  const more = kept({ enough: uses('900', 30, '5') }).get('Tile')!;
+  assert.deepEqual([more.missing, more.level], ['210', null]);
+  // Work and services have no minimum, and no minimum asks for nothing.
+  assert.equal(kept({ stocked: false }).get('Tile'), undefined);
+  assert.equal(
+    kept({ level: { minimum: null, upTo: '80', projected: '5' } }).get('Tile'),
+    undefined,
+  );
+});

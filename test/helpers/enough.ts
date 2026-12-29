@@ -3,6 +3,7 @@ import {
   MADE_PLAN_SOURCE,
   TO_ORDER_SOURCE,
 } from '../../packages/canonical-model/src/buying-needs-source.js';
+import { draftLinkedDocument } from '../../packages/customization/src/index.js';
 import { BUYING, EXPECTED } from './buying-orders.js';
 import { NEEDED_ON, PLANNING_DAYS, withoutPlan } from './made-plan.js';
 import {
@@ -109,6 +110,26 @@ export const WHOLE_PACK = {
     },
   },
 };
+/** Orders whose lines are in any unit: slips that take stock in any unit bring
+ * the lists of units and conversions. Nothing that is made is planned yet. */
+export function enoughInUnits(): Json {
+  const before = beforeEnough();
+  const units = draftLinkedDocument(
+    before,
+    entity('location'),
+    'Loose slips',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Taken',
+      reference: { label: 'Product', target: entity('item') },
+      stock: 'withCost',
+      enteredUnits: true,
+    },
+  );
+  const design = [units, ENOUGH].reduce<Json>(changed, before);
+  return changed(design, readyList(TO_ORDER_SOURCE)(design));
+}
 /** With it, the plan for made parts, and the three ready lists. */
 export function withEnough(): Json {
   const design = [ENOUGH, PLANNING_DAYS, WHOLE_PACK].reduce<Json>(

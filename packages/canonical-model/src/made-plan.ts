@@ -2,6 +2,7 @@ import {
   BUYING_ORDER_LIST,
   exactDecimal,
   exactUnits,
+  proposedQuantity,
 } from './buying-orders.js';
 import {
   enoughNeed,
@@ -106,6 +107,32 @@ export interface PlanItem {
   readonly enough?: ItemEnough;
   /** What it is bought or made in. */
   readonly sizes?: Sizes;
+  /** Its minimum and level count as well, by what will really be there. */
+  readonly level?: ItemLevel;
+}
+/** The Buying worklist's own rule, over figures that count every unit right. */
+export interface ItemLevel {
+  readonly minimum: string | null;
+  readonly upTo: string | null;
+  /** What will be there, but for what is being made. */
+  readonly projected: string;
+}
+/** What brings an item up to its level, once it is at its minimum or orders ask
+ * for more than there will be; the worklist lists it at the same point. */
+function toLevel(
+  { level, stocked, drafted }: PlanItem,
+  making: bigint,
+): bigint {
+  if (!level || stocked === false) return 0n;
+  const there = exactUnits(level.projected) + making;
+  const due =
+    there < 0n ||
+    (level.minimum !== null && there <= exactUnits(level.minimum));
+  return due
+    ? exactUnits(
+        proposedQuantity({ ...level, projected: exactDecimal(there), drafted }),
+      )
+    : 0n;
 }
 /** What of `promised` is needed on which day; the rest has no day. */
 export interface PlanNeed {
@@ -169,8 +196,13 @@ export interface PlanRow {
   /** How it came about, where a company says what is enough. */
   readonly sum: EnoughSum | null;
   readonly act: 'make' | 'buy';
+  /** What its minimum or level asks for, where that is more than the rest. */
+  readonly level: string | null;
   /** The first day something that is missing is needed. */
   readonly neededBy: string | null;
+  /** The day a record that makes all of it is due: that one, or the first day
+   * it can be ready, where some of it is wanted without a day. */
+  readonly due: string | null;
   /** The latest day to order or start it. */
   readonly latest: string | null;
   /** Why no latest day is known. */
@@ -394,6 +426,7 @@ export function planMade(input: PlanInput): PlanRow[] {
       exactUnits(one.promised) !== 0n ||
       exactUnits(one.usable) < 0n ||
       makes.has(one.itemId) ||
+      toLevel(one, 0n) > 0n ||
       (one.enough && (needOf(one)!.used > 0n || needOf(one)!.spare > 0n))
     )
       visit(one.itemId, []);
@@ -553,10 +586,18 @@ export function planMade(input: PlanInput): PlanRow[] {
           : list && 'names' in list
             ? { kind: 'lists', names: list.names }
             : null;
-    const total = up(
+    const short = up(
       settled(missing.reduce((sum, m) => sum + m.quantity, 0n)),
       1n,
     );
+    const missingNow = up(settled(now(missing)), 1n);
+    // Its minimum is wanted now, and what is missing already counts for it.
+    const level = toLevel(item, making);
+    const total = level > short ? level : short;
+    if (total > short) {
+      missing.push({ quantity: total - short, day: from });
+      missing.sort(byDay);
+    }
     const proposed = exactUnits(
       inSizes(exactDecimal(total), item.sizes ?? NO_SIZES),
     );
@@ -585,7 +626,14 @@ export function planMade(input: PlanInput): PlanRow[] {
       .filter((m) => m.day === null)
       .reduce((sum, m) => sum + m.quantity, 0n);
     const latest = first ? start(item, first.day) : null;
-    const missingNow = up(settled(now(missing)), 1n);
+    // What has no day is wanted now. Made later than it can be, all of it would
+    // be too late for that, and the same would be made again.
+    const due =
+      from !== null &&
+      settled(undated) > 0n &&
+      (!first || compareCodeUnits(from, first.day!) < 0)
+        ? from
+        : (first?.day ?? null);
     rows.push({
       itemId,
       needed: exactDecimal(up(neededTotal, 1n)),
@@ -607,10 +655,12 @@ export function planMade(input: PlanInput): PlanRow[] {
         spare: exactDecimal(enough.spare),
         drafted: exactDecimal(drafted),
         missing: exactDecimal(missingNow),
-        later: exactDecimal(total - missingNow),
+        later: exactDecimal(short - missingNow),
       },
       act: list ? 'make' : 'buy',
+      level: total > short ? exactDecimal(level) : null,
       neededBy: first?.day ?? null,
+      due,
       latest,
       noDay: total === 0n || latest ? null : first ? 'noLead' : 'noNeed',
       undated: exactDecimal(up(settled(undated), 1n)),

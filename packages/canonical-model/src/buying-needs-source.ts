@@ -332,7 +332,7 @@ registerEngineSourceProvider({
         sourceId: MADE_PLAN_SOURCE,
         label: 'What open orders need, made and bought',
         row: 'One item that open orders or open work need, through every level of the parts lists.',
-        explains: `Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes${counts ? ', but for what is needed until goods can be here' : ''}; “${workLabel}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here, and hours are not planned.${neededOnOf(revision) ? '' : ' No day of the orders is named in Customize, so no latest day is known.'}${enoughWords}`,
+        explains: `Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes${counts ? ', but for what is needed until goods can be here' : ''}; “${workLabel}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. ${counts ? 'A minimum counts as in the list of what must be ordered; hours are not planned.' : 'A minimum is not looked at here, and hours are not planned.'}${neededOnOf(revision) ? '' : ' No day of the orders is named in Customize, so no latest day is known.'}${enoughWords}`,
         columns: [
           item(TO_MAKE.item, TO_MAKE.title),
           text(TO_MAKE.title, 'Item'),

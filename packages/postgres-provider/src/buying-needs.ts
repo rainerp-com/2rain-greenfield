@@ -69,6 +69,7 @@ import {
 import {
   buyingItem,
   buyingRow,
+  dueWords,
   enoughRows,
   howLines,
   itemName,
@@ -340,7 +341,7 @@ export function buyingNeeds(
     if (plans) {
       const plan = await orders.plan(view, company, units);
       if (plan === 'withheld') return 'withheld';
-      const page = madePage(items, facts.facts, plan, plans);
+      const page = madePage(items, facts.facts, plan, plans, counts);
       if ('refused' in page) return page;
       made = page;
       if ('makes' in plan) making = plan.makes;
@@ -372,7 +373,7 @@ export function buyingNeeds(
               item,
               facts.facts.get(itemId)!,
               made ? made.rows.get(itemId)?.plan : missing?.get(itemId),
-              listed.has(itemId),
+              !counts && listed.has(itemId),
             );
             // Enough of it is there: it is on no list, and not on this one.
             return listed.has(itemId) ||
@@ -832,6 +833,7 @@ export function buyingNeeds(
               ...(planned.plan.neededBy
                 ? [`Needed by ${planned.plan.neededBy}.`]
                 : []),
+              ...(plans!.due ? dueWords(planned) : []),
             ],
           });
           continue;
@@ -972,7 +974,7 @@ export function buyingNeeds(
           itemId: row.itemId,
           name: `${row.name.slice(0, 200)} ${needs.today}`,
           quantity: exactDecimal(exactUnits(quantity)),
-          due: plans!.due ? planned.plan.neededBy : null,
+          due: plans!.due ? planned.plan.due : null,
           placeId: plans!.placeEntityId ? placeId : null,
           listId: planned.plan.listId!,
           parts: needs.made!.parts(planned.plan.listId!, quantity),
@@ -990,6 +992,7 @@ export function buyingNeeds(
             ...(work.parts.length
               ? []
               : ['Its parts list has no lines, so the draft gets none.']),
+            ...(plans!.due ? dueWords(planned) : []),
             ...beside(row, work.quantity, null),
             ...(exactUnits(work.quantity) > exactUnits(planned.plan.proposed) &&
             own(ticked, 'quantity')

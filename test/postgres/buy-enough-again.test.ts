@@ -265,6 +265,113 @@ test(
           );
 
           await t.test(
+            'what is missing without a day is made once, and bought once',
+            async () => {
+              // 21 used in 7 days + 5 spare, 30 wanted without a day and 40 on
+              // day 40; 26 there: 9 now and 40 later.
+              const nail = await w.item('NAIL');
+              for (const [sku, more] of [
+                ['CRATE', { lead_time_days: '7' }],
+                ['SLIP', bought('7')],
+              ] as const) {
+                const item = await w.item(sku, more);
+                await s.set(item, { always_there: '5' });
+                await s.used(item, '116', '90');
+                if (sku === 'CRATE')
+                  await m.partsList('Crate parts', item, [[nail, '2']], {
+                    usual_one: true,
+                  });
+                await m.sale(`${sku} some day`, [[item, '30']]);
+                await m.sale(
+                  `${sku} on day 40`,
+                  [[item, '40']],
+                  companyDay(40),
+                );
+                const first = await both(sku);
+                assert.deepEqual(
+                  [first.order, first.missing],
+                  ['49 EA', '49 EA'],
+                );
+                let said = () => {};
+                try {
+                  if (sku === 'SLIP') {
+                    const { ids } = await orderAll([item]);
+                    for (const id of ids) await w.move(ORDER, id, 'open');
+                  } else {
+                    const start = await plan.ask(await plan.open(), [item]);
+                    const review = await plan.read(start, { madeAt: w.main });
+                    const done = await plan.confirm(review);
+                    assert.match(done.text, /Done: /u);
+                    const job = (await m.jobs(pool)).find(
+                      ({ makes }) => makes === item,
+                    )!;
+                    assert.deepEqual(
+                      [job.many, job.due],
+                      ['49', companyDay(7)],
+                    );
+                    // Counted while it is a draft, and once it is opened.
+                    assert.equal((await both(sku)).order, '0 EA');
+                    await w.move(JOB, String(job.id), 'open');
+                    // Said before the yes, and why.
+                    said = () => {
+                      assert.deepEqual(
+                        [job.many, job.due],
+                        ['49', companyDay(7)],
+                      );
+                      for (const { text } of [start, review])
+                        assert.ok(
+                          text.includes(
+                            `9 EA of it has no day, so all of it is due on ${companyDay(7)}, the first day it can be ready.`,
+                          ),
+                          text.slice(-900),
+                        );
+                    };
+                  }
+                  const after = await both(sku);
+                  assert.deepEqual(
+                    [after.order, after.missing],
+                    ['0 EA', '0 EA'],
+                    `${sku}: ${after.how!}`,
+                  );
+                  said();
+                } finally {
+                  await tidy();
+                }
+              }
+            },
+          );
+
+          await t.test(
+            'a minimum of a made item gives one number on both lists',
+            async () => {
+              const jar = await w.item('JAR', { lead_time_days: '7' });
+              const cork = await w.item('CORK');
+              await s.set(jar, { always_there: '5' });
+              await m.stock(jar, '5');
+              await m.partsList('Jar parts', jar, [[cork, '2']], {
+                usual_one: true,
+              });
+              // Its spare is there, its minimum is not.
+              const items = w.table(entity('item'));
+              await pool.query(
+                `UPDATE ${items.name} SET ${items.column(field('item_reorder_point'))} = 50 WHERE record_id = $1`,
+                [jar],
+              );
+              for (const [sku, number] of [
+                ['JAR', '45 EA'],
+                ['CORK', '90 EA'],
+              ] as const) {
+                const { order, missing } = await both(sku);
+                assert.deepEqual([order, missing], [number, number], sku);
+              }
+              assert.match(
+                (await both('JAR')).how!,
+                /Up to its minimum or level: 45 EA\./u,
+              );
+            },
+          );
+
+          await t.test(
             'what came back, a voided shipment, a move and a count are no use',
             async () => {
               await s.used(wax, '138', '90');

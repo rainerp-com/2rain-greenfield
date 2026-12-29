@@ -130,6 +130,8 @@ export function besideSizes(
   ];
   return units > 0n && said.length ? said.join(', and ') : null;
 }
+export const levelWords = (level: string, unit: string) =>
+  `Up to its minimum or level: ${withUnit(level, unit)}.`;
 const withUnit = (quantity: string, unit: string) =>
   `${exactDecimal(exactUnits(quantity))}${unit ? ` ${unit}` : ''}`;
 
@@ -236,9 +238,7 @@ export function sumLines(
       : [
           `Missing${by}: ${count(sum.missing)}, and ${count(sum.later)} later.`,
         ]),
-    ...(level === undefined
-      ? []
-      : [`Up to its minimum or level: ${count(level)}.`]),
+    ...(level === undefined ? [] : [levelWords(level, unit)]),
     sizedWords(level ?? all, proposed, sizes, unit, made),
     ...(sizes.unclear
       ? [`${sizes.unclear}, so nothing is rounded by them.`]
