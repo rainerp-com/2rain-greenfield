@@ -54,6 +54,7 @@ import {
 import { readPageRows } from './charge-page.js';
 import { maySeeReads, ruleReads, storageOf } from './charge-so-far.js';
 import { registerEngineSourceReader } from './engine-source-reads.js';
+import { fieldLabel } from './page-labels.js';
 import {
   joinOrOpenReadSnapshot,
   ReadSnapshotIntegrityError,
@@ -185,20 +186,7 @@ function metersOf(
   ];
   if (!fields.length && !plan.components.some(({ kind }) => kind === 'meter'))
     return null;
-  const { surfaces } = view.projections.surface.payload as {
-    readonly surfaces?: readonly {
-      readonly fields?: readonly {
-        readonly fieldId?: string;
-        readonly label?: string;
-      }[];
-    }[];
-  };
-  return fields.flatMap(
-    (id) =>
-      surfaces
-        ?.flatMap((surface) => surface.fields ?? [])
-        .find((field) => field.fieldId === id && field.label)?.label ?? [],
-  );
+  return fields.flatMap((id) => fieldLabel(view, id) ?? []);
 }
 const meterWords = (names: readonly string[]) =>
   `Its price also goes by a meter${names.length ? ` (${names.map((name) => `“${name}”`).join(', ')})` : ''}. What that will read is not known yet, so no price can be told.`;

@@ -140,7 +140,12 @@ export async function openProofWorld(
         together = [];
       };
       for (const patch of patches) {
-        if (['addValidation', 'guardMove'].includes(patch.kind)) {
+        // The arrangement of a page is saved by itself, too.
+        if (
+          ['addValidation', 'guardMove', 'addLayoutRevision'].includes(
+            patch.kind,
+          )
+        ) {
           await flush();
           await saveOne([patch]);
         } else {
@@ -351,6 +356,7 @@ export async function openProofWorld(
         customer,
         own,
         version = randomUUID().slice(0, 8),
+        currency = 'CAD',
       }: {
         readonly from?: string;
         readonly until?: string;
@@ -358,6 +364,7 @@ export async function openProofWorld(
         /** A price agreed for this record alone. */
         readonly own?: true;
         readonly version?: string;
+        readonly currency?: string;
       } = {},
     ) => {
       const plan = BillingPlanSchema.parse(
@@ -378,7 +385,7 @@ export async function openProofWorld(
         [proposal]: JSON.stringify({
           schemaVersion: 'northstar.billing-rate-table/v1',
           version,
-          currency: 'CAD',
+          currency,
           selector: customer
             ? { kind: 'customer', customerId: customer }
             : own
