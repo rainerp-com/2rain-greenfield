@@ -1,4 +1,5 @@
-import { active, target, type Json } from './record-fact.js';
+import { isItemEntity, isMovementEntity } from './item-costs.js';
+import { active, type Json } from './record-fact.js';
 
 /**
  * SCAN-1: the record types whose every record names one lot or serial number of
@@ -19,24 +20,23 @@ export interface NumberedPart {
 export function numberedParts(
   part: (name: string) => readonly Json[],
 ): readonly NumberedPart[] {
-  const live = (entityId: string) =>
-    active(part('entities').find((one) => one.entityId === entityId));
-  return part('fields').flatMap((field) => {
-    const entityId = target(field.entity);
-    const numberFieldId = String(field.fieldId);
-    if (
-      !active(field) ||
-      !numberFieldId.endsWith(':field.inventory_movement_tracking_number') ||
-      !live(entityId)
-    )
-      return [];
-    const ofEntityId = `${entityId.split(':')[0]!}:entity.item`;
-    return live(ofEntityId)
+  const live = (id: string) => (one: Json) =>
+    active(one) ? [String(one[id])] : [];
+  const types = part('entities').flatMap(live('entityId'));
+  const fields = new Set(part('fields').flatMap(live('fieldId')));
+  return types.filter(isMovementEntity).flatMap((entityId) => {
+    const [namespace, local] = entityId.split(':entity.');
+    const ofEntityId = types.find(
+      (one) => isItemEntity(one) && one.startsWith(`${namespace!}:`),
+    );
+    const own = `${namespace!}:field.${local!}`;
+    const numberFieldId = `${own}_tracking_number`;
+    return ofEntityId && fields.has(numberFieldId)
       ? [
           {
             entityId,
             ofEntityId,
-            recordFieldId: numberFieldId.replace('tracking_number', 'item_id'),
+            recordFieldId: `${own}_item_id`,
             numberFieldId,
           },
         ]
