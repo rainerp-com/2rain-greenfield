@@ -1,24 +1,23 @@
 # DOOR-1A: a company's own program reads one list through a door of its own
 
-Status: CODE FINAL (slice 1a, closed, second round after the read at 04997dfca; joins when BATCH-286 is built)
+Status: ACCEPTED at 45ea837ca (slice 1a, closed; joins when BATCH-286 is built)
 CI tier: pull request
 Branch `packet/DOOR-1`, slice 1a of `DOOR-1.md` (design accepted at 4220e59b2 with five changes, all taken). Critical: rights, company separation, keys. Migration 0403 here, because the stream may have no gap; 0450 is kept for it.
 
-## For the owner: new logins and grants (exact; compared with the database by a test)
-Nothing is open: no login has a password, no command or port starts either process, no page makes a key. No person and no existing role gains a right.
+## For the owner: new logins and grants (word for word as in the second read of the code)
+Nothing is open: no login has a password, nothing starts either process, no page makes a key. No person and no role you have gains a right.
 
-| New | Who | Does | In plain words |
-|---|---|---|---|
-| login `north_star_door`, at most 5 connections, no table right | the front | the next two lines | The process that will face the internet can do these two things and nothing else. |
-| `connection_call_open` | door | writes a pass, or a count | A right key gives one pass, for one call, for 30 seconds. |
-| `connection_call_refused` | door | writes a count | Refused calls are counted, so the company sees them. |
-| login `north_star_program`, at most 10 connections | the part that answers | the next two lines | The part that answers apps has its own name, so that it can never leave a trail row, a yes or an approval in a person's name. |
-| membership of `north_star_program` in `north_star_runtime` | the same | reads under the same row policies, runs the same functions; writes three tables of the platform only: its call, what it refused, its trail row | It works with the rights of the application, under its own name. It can sign, approve and post nothing and change no setting: every other table of the platform refuses it by name, whatever function it runs. |
-| `connection_pass_take`, `connection_call_principal`, `connection_call_close` | program | takes the pass once; asks at every step whose call it is; ends it | It learns from the database who calls, and is stopped at once when the app is switched off. |
-| `connection_key_put`, `connection_key_end`, `connection_calls_list` | `north_star_runtime` | writes, reads; asks the owner's seat and a person | The owner makes and ends a key and sees refused calls. |
-| the tick `northstar.programs:permission.shared_read`, for one type | a role of an app | reads | An app may read a type that all your companies share, with every field of it, also those you added. What items cost stays hidden without its own right. Off. |
+| New | In plain words |
+|---|---|
+| login `north_star_door` (at most 5 connections) | The process that will face the internet. It can do the next two things and nothing else. |
+| `connection_call_open` | A right key gives one pass, for one call, for 30 seconds. |
+| `connection_call_refused` | Refused calls are counted, so the company sees them. |
+| login `north_star_program` (at most 10 connections), member of the pages' login | The part that answers apps, under a name of its own. It reads what the pages can read. Of the platform's own tables it writes three: its call, what it refused, its trail row. It can sign, approve and post nothing and change no setting. |
+| `connection_pass_take`, `connection_call_principal`, `connection_call_close` | It learns from the database who calls, is asked again at every step, and stops at the next step when the app is switched off. |
+| `connection_key_put`, `connection_key_end`, `connection_calls_list` | Only the owner makes and ends a key and sees refused calls. A mailbox takes no such key. |
+| the tick `shared_read`, for one type | An app may read a type that all your companies share, with every field, also those you added. What items cost stays hidden without its own right. Off. |
 
-What remains if the part that answers is taken over: it can read, and change without a trail row, the records of every customer kept in the same database, as the pages' own login could. It cannot leave a trail row, a yes, an approval, a right, a posting or a setting in anybody's name, and it cannot make a key. (The read of the code still counted settings; since then every platform table refuses it.)
+**If the part that answers is taken over:** it can read all that the pages can read, of every customer kept in the same database: records, books, people. It can change records without a trail row, also the stage a record shows, such as "Approved"; the approval itself would be missing. It cannot leave a trail row, a yes, an approval, a right, a posting or a setting in a person's name, and it cannot make a key. At most it can write a trail row of the app that is calling at that moment. Before anything opens, the database will hold it to that one customer and company.
 
 ## RULE ZERO: which blocks make this, and can a company build the same without us?
 The door serves the lists of a company's own design, on every type; it draws nothing. A role is an ordinary role. No app, type or trade is named; the tests use Zibbets and Quillons.
