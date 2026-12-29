@@ -13,7 +13,7 @@ import {
   WORKFLOW_STANDS,
   WORKFLOW_YOURS,
 } from '../../canonical-model/src/workflow-sources.js';
-import { runEnd } from '../../canonical-model/src/run-ends.js';
+import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registerEngineSourceReader,
@@ -267,7 +267,10 @@ async function failedRows(
               : BY_THE_CLOCK,
           [WORKFLOW_COLUMN.workflow]: run.workflowId,
           [WORKFLOW_COLUMN.since]: run.beganAt,
-          [WORKFLOW_COLUMN.what]: stopWords(run.reason),
+          [WORKFLOW_COLUMN.what]: [
+            stopWords(run.reason),
+            ...(run.gone === null ? [] : [begunForGone(run.gone)]),
+          ].join(' '),
           [WORKFLOW_COLUMN.step]: String(
             run.steps.filter(({ finished }) => finished).length,
           ),

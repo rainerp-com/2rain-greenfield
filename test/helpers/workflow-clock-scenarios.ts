@@ -11,8 +11,8 @@ const THREE = ['first', 'second', 'third'];
 
 export async function clockScenarios(t: Steps, desk: ClockDesk) {
   const ada = await desk.approver();
-  const clock = await desk.set(ada, 'three-tallies');
-  let made = 0;
+  let clock = await desk.set(ada, 'three-tallies');
+  let made = (await desk.tallies()).length;
   /** What was made since the last look, by name. */
   const fresh = async () => {
     const all = await desk.tallies();
@@ -33,7 +33,7 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
   });
 
   await t.test(
-    'a worker that dies after the start starts nothing again',
+    'lease lost while the start commits: whoever takes it up starts nothing again',
     async () => {
       await desk.due(clock, '2026-03-03');
       await desk.look();
@@ -49,7 +49,8 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
       await desk.pool.query(
         `ALTER TABLE platform.schedule_occurrences ENABLE TRIGGER schedule_occurrences_final`,
       );
-      await Promise.all([desk.look(), desk.look()]);
+      const late = desk.startsAnyway(ada, clock, '2026-03-03', 'three-tallies');
+      await Promise.all([desk.look(), desk.look(), late, late]);
       await desk.work();
       assert.deepEqual(seen(await desk.clockRuns(clock)).slice(1), [
         ['2026-03-03', 'COMPLETED', false],
@@ -59,8 +60,22 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
         ['done', 'done'],
       );
       assert.deepEqual(await fresh(), THREE);
+      // One that comes when the day is over and done starts nothing at all.
+      assert.deepEqual(
+        await desk.startsAnyway(ada, clock, '2026-03-02', 'three-tallies'),
+        { state: 'done', outcome: { started: 0 } },
+      );
     },
   );
+
+  await t.test('a clock run is no goods receipt', async () => {
+    const { rows } = await desk.query(
+      `SELECT DISTINCT north_star_internal.workflow_started_type(i) AS began, i.trigger_record_id AS record, i.receipt_id AS receipt
+         FROM platform.workflow_instances i WHERE (i.tenant_id,i.environment_id,i.schedule_id)=($1,$2,$3)`,
+      [clock],
+    );
+    assert.deepEqual(rows, [{ began: null, record: null, receipt: null }]);
+  });
 
   await t.test(
     'the server was down: once, the last time only, and marked late',
@@ -83,13 +98,10 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
   );
 
   await t.test(
-    'too late is left out where the company chose that',
+    'late and rule saved together: too late is left out where the company chose that',
     async () => {
-      const other = await desk.set(ada, 'three-tallies');
-      await desk.schedules.setCatchUp(ada, desk.company, other, {
-        catchUp: 'latestOnly',
-        staleAfterMinutes: 60,
-      });
+      const other = await desk.set(ada, 'three-tallies', { leavesOut: true });
+      assert.equal((await desk.clock(clock)).state, 'ended', 'one clock');
       await desk.due(other, '2026-03-05', 90);
       await desk.look();
       await desk.work();
@@ -97,7 +109,6 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
       assert.deepEqual(await desk.days(other), [
         { day: '2026-03-05', state: 'skipped', reason: 'stale' },
       ]);
-      await desk.schedules.end(ada, desk.company, other);
     },
   );
 
@@ -127,11 +138,11 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
         (await desk.clockRuns(other)).map(({ status }) => status),
         overlap === 'skip' ? ['COMPLETED'] : ['COMPLETED', 'COMPLETED'],
       );
-      await desk.schedules.end(ada, desk.company, other);
       await fresh();
     });
 
   await t.test('a paused clock starts nothing, and goes on after', async () => {
+    clock = await desk.set(ada, 'three-tallies');
     await desk.schedules.pause(ada, desk.company, clock);
     await desk.look();
     assert.equal((await desk.clock(clock)).state, 'paused');
@@ -142,34 +153,48 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
     assert.deepEqual(await fresh(), THREE);
   });
 
-  await t.test(
-    'the program changed: the next time starts the one that is live',
-    async () => {
-      await desk.automate({
-        ...threeTallies(),
-        body: threeTallies().body.replace('sdk.now();\n      [', '['),
-        fixtures: threeTallies().fixtures.map((one) => ({
-          ...(one as { event: unknown; effects: unknown[] }),
-          effects: (one as { effects: unknown[] }).effects.slice(1),
-        })),
-      });
-      await desk.due(clock, '2026-03-21');
-      await desk.look();
-      await desk.work();
-      const { rows } = await desk.pool.query<{ steps: number }>(
-        `SELECT count(*)::int AS steps FROM platform.workflow_journal j JOIN platform.workflow_runs r USING (tenant_id,environment_id,run_id)
-           JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id)
-          WHERE i.schedule_id=$1 AND i.schedule_day='2026-03-21' AND j.kind='REQUEST'`,
-        [clock],
-      );
-      assert.equal(rows[0]!.steps, 4);
-      assert.deepEqual(await fresh(), THREE);
-    },
-  );
+  await t.test('clock changed after it ran today', async () => {
+    const today = await desk.today();
+    const runs = async () =>
+      (await desk.tallies()).length - made === 3 && (await fresh());
+    clock = await desk.set(ada, 'three-tallies');
+    await desk.due(clock, today);
+    await desk.look();
+    await desk.work();
+    assert.deepEqual(await runs(), THREE);
+    // What the review says of the next time is what comes: here today again.
+    const review = await desk.press(ada, 'setClock', 'three-tallies', {
+      days: 'every',
+      at: '23:59',
+      late: 'start',
+      overlap: 'skip',
+    });
+    const row = (await desk.list(ada)).get('three-tallies')!;
+    assert.match(review.parts, /23:59/u);
+    assert.ok(Date.parse(row.next!) > Date.now());
+    assert.ok(Date.parse(row.next!) - Date.now() < 86_400_000);
+    clock = await desk.shown(ada, 'three-tallies');
+    await desk.due(clock, today);
+    await desk.look();
+    await desk.work();
+    assert.deepEqual(await runs(), THREE);
+  });
+
+  await t.test('time zone changed: the row says it', async () => {
+    const when = async () => (await desk.list(ada)).get('three-tallies')!.when!;
+    clock = await desk.set(ada, 'three-tallies');
+    assert.doesNotMatch(await when(), /set it again/iu);
+    // As it stands after the zone of the company moved by two hours.
+    await desk.query(
+      "UPDATE platform.schedules SET next_due_at=next_due_at + interval '2 hours' WHERE (tenant_id,environment_id,schedule_id)=($1,$2,$3)",
+      [clock],
+    );
+    assert.match(await when(), /comes at 09:00.*Set it again/u);
+  });
 
   await t.test('its person leaves: the clock stops and says so', async () => {
     await desk.pool.query(
-      "UPDATE platform.staff_accounts SET status='disabled' WHERE tenant_id=$1 AND principal_id=$2",
+      "UPDATE platform.staff_accounts SET status='inactive' WHERE tenant_id=$1 AND principal_id=$2",
       [desk.tenantId, ada.principalId],
     );
     await desk.due(clock, '2026-03-22');
@@ -187,4 +212,59 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
       [desk.tenantId, ada.principalId],
     );
   });
+}
+
+/** A new version goes live: what waits goes on in it, and so does the clock. */
+export async function clockMoveScenarios(t: Steps, desk: ClockDesk) {
+  const ada = await desk.approver();
+  await t.test(
+    'a start that waits its turn is carried over to the new version, and the next one starts that too',
+    async () => {
+      const clock = await desk.set(ada, 'three-tallies', { overlap: 'wait' });
+      const made = (await desk.tallies()).length;
+      await desk.due(clock, '2026-08-01');
+      await desk.look();
+      await desk.due(clock, '2026-08-02');
+      await desk.look();
+      assert.match(
+        (await desk.list(ada)).get('three-tallies')!.last!,
+        /1 still wait/u,
+      );
+      const changed = threeTallies();
+      await desk.automate({
+        ...changed,
+        body: changed.body.replace('sdk.now();', ''),
+        fixtures: changed.fixtures.map((one) => ({
+          ...(one as { event: unknown; effects: unknown[] }),
+          effects: (one as { effects: unknown[] }).effects.slice(0, -1),
+        })),
+      });
+      await desk.work();
+      await desk.query(
+        "UPDATE platform.workflow_deferred_starts SET not_before=clock_timestamp() WHERE (tenant_id,environment_id,disposition)=($1,$2,'deferred')",
+      );
+      await desk.work();
+      await desk.due(clock, '2026-08-03');
+      await desk.look();
+      await desk.work();
+      const { rows } = await desk.query(
+        `SELECT i.schedule_day::text AS day, r.status, r.reason, (SELECT count(*)::int FROM platform.workflow_journal j
+             WHERE (j.tenant_id,j.environment_id,j.run_id,j.kind)=(r.tenant_id,r.environment_id,r.run_id,'REQUEST')) AS steps
+           FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id)
+          WHERE (i.tenant_id,i.environment_id,i.schedule_id)=($1,$2,$3) ORDER BY i.schedule_day`,
+        [clock],
+      );
+      assert.deepEqual(rows, [
+        {
+          day: '2026-08-01',
+          status: 'SUSPENDED',
+          reason: 'stale-release-pin',
+          steps: 0,
+        },
+        { day: '2026-08-02', status: 'COMPLETED', reason: null, steps: 4 },
+        { day: '2026-08-03', status: 'COMPLETED', reason: null, steps: 4 },
+      ]);
+      assert.equal((await desk.tallies()).length - made, 6);
+    },
+  );
 }

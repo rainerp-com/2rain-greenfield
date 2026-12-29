@@ -40,6 +40,8 @@ interface Standing {
   readonly pointer: WorkflowPointer;
   readonly watermark: Watermark;
   readonly each: ClockEach | undefined;
+  /** "Once for a record": the trigger that stands, as `once_of` has it (0403). */
+  readonly once: string | null;
   /** The pins a run of it would have, for what is asked before there is one. */
   readonly pin: Omit<WorkflowRunPin, 'legal_entity_id'>;
 }
@@ -61,9 +63,9 @@ async function standing(
       | 'approver_id'
       | 'approver_grants'
       | 'unattended_operations'
-    > & { readonly clock: { readonly each?: unknown } }
+    > & { readonly clock: { readonly each?: unknown }; readonly once: string }
   >(
-    `SELECT d.clock, d.grants, d.automation_principal_id, w.approver_id, w.approver_grants,
+    `SELECT d.clock, encode(sha256(convert_to(d.clock::text, 'UTF8')), 'hex') AS once, d.grants, d.automation_principal_id, w.approver_id, w.approver_grants,
             coalesce(w.definition_bindings->d.workflow_id->'unattendedOperations', '{}'::jsonb) AS unattended_operations FROM platform.workflow_definitions AS d
        JOIN platform.workflow_activation_watermarks AS w USING (tenant_id, environment_id, release_id)
       WHERE (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) = ($1, $2, $3, $4)
@@ -84,11 +86,12 @@ async function standing(
     triggerVersion: 'v1',
     ...rows[0].clock,
   });
-  const { clock: _, ...definition } = rows[0];
+  const { clock: _, once, ...definition } = rows[0];
   return {
     pointer,
     watermark,
     each,
+    once: each?.again === 'once' ? once : null,
     pin: {
       ...scope,
       ...definition,
@@ -151,11 +154,38 @@ export function workflowClockKind(
         const now = await standing(client, scope, workflowId);
         if (now?.pointer.fence !== seen.pointer.fence)
           throw new DesignMoved(occurrenceKey);
-        for (const recordId of records) {
+        // Two that look for the same workflow at once (its clock and a press)
+        // take turns here, so that what is done already is seen by both.
+        await client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [
+            `northstar.workflow-clock/v1:${scope.tenant_id}/${scope.environment_id}/${companyId}/${workflowId}`,
+          ],
+        );
+        const { rows: left } = await client.query<{ record: string | null }>(
+          `SELECT asked.record FROM unnest($5::uuid[]) AS asked(record)
+            WHERE NOT EXISTS (SELECT FROM platform.workflow_instances AS i
+              WHERE (i.tenant_id, i.environment_id, i.schedule_id, i.schedule_day) = ($1, $2, $3, $4::date)
+                AND i.trigger_record_id IS NOT DISTINCT FROM asked.record)
+              AND NOT EXISTS (SELECT FROM platform.workflow_instances AS i
+              WHERE (i.tenant_id, i.environment_id, i.legal_entity_id, i.workflow_id, i.once_of, i.trigger_record_id)
+                  = ($1, $2, $6, $7, $8, asked.record))`,
+          [
+            scope.tenant_id,
+            scope.environment_id,
+            scheduleId,
+            occurrenceKey,
+            records,
+            companyId,
+            workflowId,
+            now.once,
+          ],
+        );
+        for (const { record: recordId } of left) {
           const { rows } = await client.query<{ instance_id: string }>(
             `INSERT INTO platform.workflow_instances (tenant_id, environment_id, instance_id, workflow_id, legal_entity_id,
                  schedule_id, schedule_day, trigger_record_id, record_type, trigger_principal_id)
-               VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10) ON CONFLICT DO NOTHING RETURNING instance_id`,
+               VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10) RETURNING instance_id`,
             [
               scope.tenant_id,
               scope.environment_id,
@@ -169,14 +199,13 @@ export function workflowClockKind(
               payload.owner,
             ],
           );
-          if (!rows[0]) continue;
           started += 1;
           await startRun(
             client,
             scope,
             now.pointer,
             now.watermark,
-            rows[0].instance_id,
+            rows[0]!.instance_id,
             workflowId,
           );
         }

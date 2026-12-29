@@ -13,7 +13,7 @@ import {
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { runEnd } from '../../canonical-model/src/run-ends.js';
+import { begunForGone, runEnd } from '../../canonical-model/src/run-ends.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -413,6 +413,9 @@ export function workflowEngines(
         ...(stopWords(run.reason)
           ? [{ label: 'It stands still', value: stopWords(run.reason)! }]
           : []),
+        ...(run.gone !== null && stopWords(run.reason)
+          ? [{ label: 'It cannot go on', value: begunForGone(run.gone) }]
+          : []),
       ],
     },
     {
@@ -525,11 +528,13 @@ export function workflowEngines(
     ),
     onRun(
       'tryAgain',
-      ({ status, reason }) =>
-        status === 'SUSPENDED' && reason === 'stale-release-pin',
+      ({ status, reason, gone }) =>
+        status === 'SUSPENDED' &&
+        reason === 'stale-release-pin' &&
+        gone === null,
       answers.tryAgain,
       'It goes on where it stood. What it still proposes can be answered again.',
-      'This run did not stop because of a changed design, so there is nothing to let go on.',
+      'This run did not stop because of a changed design, or whose clock began it is not in this company any more, so there is nothing to let go on.',
     ),
   ];
 }

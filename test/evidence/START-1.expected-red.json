@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "packet": "START-1",
+  "entries": [
+    {
+      "name": "start1-reads-as-its-person",
+      "claim": "A run by the clock reads as whose clock it is (rights read, fault 1): read as the robot, somebody who sees only their own records would find none, and nobody would be told.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "    const reader = byClock ? approver : actor;\n",
+      "replacement": "    const reader = actor;\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "who sees only their own records finds only those",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "start1-approver-by-company",
+      "claim": "What the approver held for this one company counts for a run in it (fault 2), whichever role gave it.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "          (company === null || company === run.legal_entity_id),\n",
+      "replacement": "          company === null,\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "another role than the approver’s, and for one company only, is enough",
+          "expected": "clock-person-no-right"
+        }
+      ]
+    },
+    {
+      "name": "start1-kept-from-the-approver",
+      "claim": "What was kept from whoever approved the workflow stays kept from the run (fault 3): it would read a cost its approver never could.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "heldRoleGroups: [...heldRoleGroups, approverRoles],",
+      "replacement": "heldRoleGroups,",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "and what was kept from whoever approved it, whatever the person sees",
+          "expected": "though it was taken away since"
+        }
+      ]
+    },
+    {
+      "name": "start1-account-busy-is-no-lost-right",
+      "claim": "An account that is being changed is not waited for, and the step is tried again (fault 4): taken for a lost right, the run would stand still.",
+      "file": "db/migrations/0403_workflow_clock.sql",
+      "original": "      RAISE EXCEPTION 'the account of the clock''s person is being changed' USING ERRCODE='PZ003'; END IF;\n",
+      "replacement": "      RETURN false; END IF;\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "an account that is being changed is not waited for: it is tried again, and not counted",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "start1-set-by-whom",
+      "claim": "A clock that starts something is set only by who may stop a run in that company or whose workflow it is, whatever wrote the row.",
+      "file": "db/migrations/0403_workflow_clock.sql",
+      "original": "     OR NOT north_star_internal.workflow_clock_may(NEW.tenant_id, NEW.environment_id, NEW.owner_principal_id, NEW.company_id, NEW.payload #>> '{starts,id}')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "somebody of the company who looks after no workflow sees and sets none",
+          "expected": "schedule.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "start1-in-that-company",
+      "claim": "Who may stop runs in another company sees no clock of this one.",
+      "file": "db/migrations/0403_workflow_clock.sql",
+      "original": "   WHERE north_star_internal.schedule_member(company) AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND (north_star_internal.workflow_person_may_stop(me.t,me.person) OR me.person IN",
+      "replacement": "   WHERE NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')\n     AND (north_star_internal.workflow_person_may_stop(me.t,me.person) OR me.person IN",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "each stays in its company",
+          "expected": "schedule.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "start1-asked-again-at-each-start",
+      "claim": "Whose clock it is, is asked again at each start: the clock of somebody who left starts nothing.",
+      "file": "db/migrations/0403_workflow_clock.sql",
+      "original": "    RAISE EXCEPTION 'schedule.holderGone'; END IF;\n",
+      "replacement": "    NULL; END IF;\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "its person leaves: the clock stops and says so",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "start1-once-for-each-record",
+      "claim": "\"Once for each record\" holds the next day and after the record came back: without it a customer is written to every morning.",
+      "file": "packages/postgres-provider/src/workflow-clock.ts",
+      "original": "            now.once,\n",
+      "replacement": "            null,\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock-each.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "once for each record: not the next day, and not when it comes back",
+          "expected": "Schedule pass failed"
+        }
+      ]
+    },
+    {
+      "name": "start1-put-away-by-whom",
+      "claim": "A failed run is put away by who may stop a run or whose it is.",
+      "file": "db/migrations/0403_workflow_clock.sql",
+      "original": " AND north_star_internal.workflow_run_owner(i)=person)) THEN RETURN false; END IF;\n",
+      "replacement": ")) THEN RETURN false; END IF;\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "a failed run can be put away",
+          "expected": "workflow_stop_run"
+        }
+      ]
+    }
+  ]
+}

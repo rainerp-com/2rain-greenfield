@@ -1,12 +1,22 @@
-// postgres-suite: postgres-843 (estimate 120 s)
+// postgres-suite: postgres-843 (estimate 420 s)
 /**
  * START-1 on PostgreSQL: a clock of the company starts its own workflow, once,
- * whoever looks, whatever stops and however late. On a made-up record type.
+ * whoever looks, whatever stops and however late; with the rights of whose clock
+ * it is; and a run that is killed or fails does nothing twice. On a made-up type.
  */
 import test from 'node:test';
 
-import { clockScenarios } from '../helpers/workflow-clock-scenarios.js';
 import { clockDesk, threeTallies } from '../helpers/workflow-clock-desk.js';
+import { clockFailScenarios } from '../helpers/workflow-clock-fails.js';
+import { clockPeopleScenarios } from '../helpers/workflow-clock-people.js';
+import {
+  clockReadScenarios,
+  clockRightScenarios,
+} from '../helpers/workflow-clock-rights.js';
+import {
+  clockMoveScenarios,
+  clockScenarios,
+} from '../helpers/workflow-clock-scenarios.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -22,7 +32,12 @@ test(
         const desk = await clockDesk(connection, pool, 'clocks');
         try {
           await desk.automate(threeTallies());
+          await clockPeopleScenarios(t, desk);
           await clockScenarios(t, desk);
+          await clockReadScenarios(t, desk);
+          await clockFailScenarios(t, desk);
+          await clockRightScenarios(t, desk);
+          await clockMoveScenarios(t, desk);
         } finally {
           await desk.close();
         }

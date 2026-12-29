@@ -237,6 +237,9 @@ export function createWorkflowClocks(pool: Pool) {
         return (
           wall && {
             ...wall,
+            /** What the clocks of the company show at a moment. */
+            timeAt: (moment: string) =>
+              wallIn(calendar, new Date(moment))?.time ?? null,
             next: (rule: CalendarRecurrenceRule) =>
               calendarRecurrencePreview(rule, calendar, at.toISOString()),
           }

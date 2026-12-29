@@ -54,6 +54,7 @@ import {
   WorkflowEffectRefusal,
   WorkflowEffectSkipped,
   WorkflowRemedyRefused,
+  WorkflowTryLater,
   type WorkflowGateway,
   type WorkflowRunPin,
 } from './workflow-execution.js';
@@ -166,7 +167,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     const view = await this.loadView({
       tenantId: run.tenant_id,
       environmentId: run.environment_id,
-      principalId: run.automation_principal_id,
+      principalId: run.trigger_principal_id,
     });
     const named = clockView(
       {
@@ -238,8 +239,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     };
     // START-1 (ADR-0073, 11 December 2026): a run that a clock began has the
     // rights of today of the person whose clock it is, cut to what whoever
-    // approved the workflow held on that day. Any other run has its robot's,
-    // within what its approver may today.
+    // approved the workflow held on the day it went live. It READS as that
+    // person, so that "own records only" finds theirs, and WRITES as its robot,
+    // for them. Any other run has its robot's, within what its approver may today.
     const byClock = run.kind === 'clock';
     const [actor, approver] = await Promise.all([
       this.loadView({ ...scope, principalId: run.automation_principal_id }),
@@ -258,6 +260,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         throw new WorkflowEffectRefusal('stale-release-pin');
       }
     }
+
+    const reader = byClock ? approver : actor;
 
     const definition = await this.#loadDefinition(actor, scope);
     const bindings = currentPolicyBindingsFromPermissions(
@@ -289,9 +293,68 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         (binding) => [binding.permissionId, binding] as const,
       ),
     );
+    // READ-SCOPE-1: what the approver was kept from that day stays kept from
+    // the run, beside what the person is kept from today.
+    const frozenRoles = byClock
+      ? await this.#frozenRoleKeys(run)
+      : new Map<string, string>();
+    const byPerson: CurrentPolicyGateway['authorize'] = async (request) => {
+      const answer = await authorizeCurrentPolicy(
+        current,
+        approver,
+        request.permissionId,
+        request.decisionInput,
+      );
+      const binding = byPermission.get(request.permissionId);
+      const membership = binding?.scopeMode === 'membershipOnly';
+      const asked = extractLegalEntityScope(
+        membership ? null : request.decisionInput,
+      );
+      // By permission and resource, for every company or for the run's: which
+      // role gave it says nothing about somebody else.
+      const frozen = run.approver_grants.filter(
+        ([permission, resource, company]) =>
+          permission === binding?.permissionId &&
+          resource === binding.resourceId &&
+          (company === null || company === run.legal_entity_id),
+      );
+      const { decision, decisionVersion, policyVersion, heldRoleGroups } =
+        answer;
+      const approverRoles = frozen.map(([, , company, role]) => {
+        const roleKey = frozenRoles.get(role);
+        // Not known what was kept from them: nothing is read on their word.
+        if (roleKey === undefined)
+          throw new WorkflowEffectRefusal('current-policy-refused');
+        return { roleKey, legalEntityId: company };
+      });
+      const cut =
+        asked.status !== 'valid' ||
+        !asked.legalEntityIds.every((id) => id === run.legal_entity_id) ||
+        !frozen.some(
+          ([, , company]) =>
+            company === null || membership || asked.legalEntityIds.length > 0,
+        );
+      return {
+        decision: cut ? 'DENY' : decision,
+        decisionVersion,
+        policyVersion,
+        // ROLE-LINE-1: a tick answers the rule of a line and nothing else; a
+        // shared name (SHARED-NAMES-1) is never an answer to a workflow.
+        ...(!cut &&
+          answer.sharedRecord === true &&
+          asObject(request.decisionInput).kind ===
+            LINKED_RULE_READ_POLICY_INPUT_KIND && {
+            sharedRecord: true as const,
+          }),
+        ...(heldRoleGroups && {
+          heldRoleGroups: [...heldRoleGroups, approverRoles],
+        }),
+      };
+    };
     const intersection: CurrentPolicyGateway = {
       readCurrentVersion: (subject) => current.readCurrentVersion(subject),
       authorize: async (request) => {
+        if (byClock) return byPerson(request);
         const binding = byPermission.get(request.permissionId);
         // Validation reads have their own policy input. A shared read needs a
         // global grant even when the enclosing write belongs to a company.
@@ -315,29 +378,6 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         const { decisionInput } = request;
         const ofRule =
           asObject(decisionInput).kind === LINKED_RULE_READ_POLICY_INPUT_KIND;
-        if (
-          byClock &&
-          (!binding ||
-            scope.status !== 'valid' ||
-            !scope.legalEntityIds.every((id) => id === run.legal_entity_id) ||
-            !run.approver_grants.some(
-              ([permission, resource, company]) =>
-                permission === binding.permissionId &&
-                resource === binding.resourceId &&
-                (company === null ||
-                  (company === run.legal_entity_id &&
-                    scope.legalEntityIds.length > 0)),
-            ))
-        )
-          return { ...actorDecision, decision: 'DENY' };
-        if (byClock)
-          // The answer of the person, as they are today, and nothing of the robot.
-          return authorizeCurrentPolicy(
-            current,
-            approver,
-            request.permissionId,
-            request.decisionInput,
-          );
         if (
           !binding ||
           scope.status !== 'valid' ||
@@ -379,6 +419,21 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     };
     const actorIssuer = new TrustedActorEnvelopeIssuer({
       async resolve(context) {
+        if (
+          byClock &&
+          call.kind !== 'operation' &&
+          context.principalId === run.trigger_principal_id
+        )
+          return {
+            executionPrincipal: {
+              kind: 'HUMAN',
+              principalId: context.principalId,
+            },
+            subject: null,
+            initiatingHumanId: context.principalId,
+            approvingHumanId: null,
+            delegation: null,
+          };
         if (context.principalId !== run.automation_principal_id)
           throw new Error('Workflow attribution principal mismatch');
         return {
@@ -417,20 +472,20 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           intersection,
           interpreter,
         );
-        const query = registeredSemanticQueryFromPinnedView(actor, call.id);
+        const query = registeredSemanticQueryFromPinnedView(reader, call.id);
         const { view, list } = call.named;
         if (
           !query ||
           !(await mayReadRestsWhole(
             { gateway: queryGateway, policy: intersection },
-            actor,
+            reader,
             [viewRests(view, list, call.id)],
             run.legal_entity_id,
           ))
         )
           throw new WorkflowEffectRefusal('current-policy-refused');
         const pages = pagesOf(
-          { view: actor, company: run.legal_entity_id, queryGateway },
+          { view: reader, company: run.legal_entity_id, queryGateway },
           query as never,
           { view, list },
         );
@@ -479,7 +534,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         });
         const read = await readEngine(
           { pool: this.pool, queryGateway, policy: intersection },
-          actor,
+          reader,
           run.legal_entity_id,
           call.id,
           call.input as Readonly<Record<string, ImmutableJsonValue>>,
@@ -490,7 +545,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       }
       if (call.kind === 'query') {
         const registered = registeredSemanticQueryFromPinnedView(
-          actor,
+          reader,
           call.id,
         );
         if (registered && 'readModel' in registered && registered.readModel)
@@ -513,10 +568,10 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
             ))
         ) {
           await denialRecorder.recordDenied({
-            context: trustedContextForRequestRuntimeView(actor),
-            policyVersion: actor.entryPolicyVersion,
+            context: trustedContextForRequestRuntimeView(reader),
+            policyVersion: reader.entryPolicyVersion,
             queryId: call.id,
-            view: actor,
+            view: reader,
           });
           throw new WorkflowEffectRefusal('query-company-scope-refused');
         }
@@ -535,8 +590,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         };
         const result =
           registered.queryType === 'aggregate'
-            ? await gateway.invokeAggregate(actor, request)
-            : await gateway.invoke(actor, request);
+            ? await gateway.invokeAggregate(reader, request)
+            : await gateway.invoke(reader, request);
         return (
           'records' in result
             ? { outcome: result.outcome, records: result.records }
@@ -642,6 +697,11 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         );
       if (
         error instanceof ModuleRuntimeInterpreterError &&
+        error.code === 'WORKFLOW_PERSON_BUSY'
+      )
+        throw new WorkflowTryLater(error.message, { cause: error });
+      if (
+        error instanceof ModuleRuntimeInterpreterError &&
         error.code === FOLLOW_UP_OPEN
       )
         throw new WorkflowEffectSkipped(error.message);
@@ -655,6 +715,26 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         throw new WorkflowPermanentEffectFailure(error.code, { cause: error });
       throw error;
     }
+  }
+
+  /** The keys of the roles that the approver's rights came from, those taken
+   * away since with them. */
+  async #frozenRoleKeys(run: WorkflowRunPin): Promise<Map<string, string>> {
+    const context = await new AuthenticatedRequestEntryAdapter(async () => ({
+      tenantId: run.tenant_id,
+      environmentId: run.environment_id,
+      principalId: run.automation_principal_id,
+    })).enter({});
+    const { rows } = await withTrustedRequestTransaction(
+      this.pool,
+      context,
+      (client) =>
+        client.query<{ role_id: string; role_key: string }>(
+          'SELECT role_id, role_key FROM platform.workflow_approved_roles($1, $2)',
+          [run.pointer_id, run.execution_fence],
+        ),
+    );
+    return new Map(rows.map(({ role_id, role_key }) => [role_id, role_key]));
   }
 
   async #loadDefinition(

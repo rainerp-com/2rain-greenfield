@@ -51,6 +51,29 @@ interface Told {
   readonly unnamed: boolean;
 }
 class TooMany extends Error {}
+/** What one view may take of the time that is left: a slow one is too long, and
+ * the others, and the list itself, still have theirs. */
+const SHARE = 0.6;
+async function inTime<T>(
+  milliseconds: number,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (!Number.isFinite(milliseconds)) return work();
+  let timer: NodeJS.Timeout | undefined;
+  const working = work();
+  // It may still fail when nobody waits for it any more.
+  working.catch(() => undefined);
+  try {
+    return await Promise.race([
+      working,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new TooMany()), milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 type Engines = EngineShownAt['view']['engines'];
 
 type Page = ReturnType<typeof requireSharedListResult<SemanticRecordDto>>;
@@ -115,7 +138,8 @@ export function pagesOf(
               source: list.source.sourceId,
               ...(list.source.days && { sourceDays: list.source.days }),
             }),
-            ...(engine.length && { engine }),
+            // Over a source these are its own columns, and nothing to work out.
+            ...(engine.length && !list.source && { engine }),
           },
         } as never,
       }),
@@ -310,7 +334,11 @@ registerEngineSourceReader({
     }: (typeof views)[number]) => {
       let told: Told | null;
       try {
-        told = queryId ? await recordsOf(at, queryId, telling) : null;
+        told = queryId
+          ? await inTime(at.remaining() * SHARE, () =>
+              recordsOf(at, queryId, telling),
+            )
+          : null;
       } catch (error) {
         if (!(error instanceof TooMany || isTooMany(error))) throw error;
         unread.add(partId);

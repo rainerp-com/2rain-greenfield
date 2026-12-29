@@ -100,6 +100,8 @@ export async function readSourceView(
   return {
     total: listCoverage!.totalCount,
     partly: listCoverage!.partly === true,
+    /** The parts that could not be read just now, by their IDs. */
+    unread: listCoverage!.unread ?? [],
     reaches: listCoverage!.reaches,
     totals: listCoverage!.totals ?? [],
     rows: engineRowsWritten(source.columns, records, listCoverage!.on).map(

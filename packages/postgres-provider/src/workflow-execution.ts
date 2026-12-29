@@ -24,6 +24,10 @@ import {
   ScheduledOnFieldTriggerSchema,
   type WorkflowTrigger,
 } from '../../canonical-model/src/schemas.js';
+import {
+  operationFaultOf,
+  passingCauseOf,
+} from '../../runtime/src/operation-fault.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   lockWorkflowPointer,
@@ -226,6 +230,20 @@ export class WorkflowEffectSkipped extends Error {
   override readonly name = 'WorkflowEffectSkipped';
 }
 
+/** Not now: what stands in the way passes by itself. The step waits for a later
+ * pass, and is not counted as a try. */
+export class WorkflowTryLater extends Error {
+  override readonly name = 'WorkflowTryLater';
+}
+/**
+ * Whether a fault passes by itself: a lost connection, a server that stops or
+ * starts, two writes in each other's way, a lock that is taken. A statement that
+ * took too long would take too long again, so that is counted.
+ */
+export const passes = (error: unknown): boolean =>
+  error instanceof WorkflowTryLater ||
+  (operationFaultOf(error) === 'passing' && passingCauseOf(error) !== 'time');
+
 export class WorkflowRemedyRefused extends Error {
   override readonly name = 'WorkflowRemedyRefused';
 }
@@ -300,7 +318,9 @@ export class PostgresWorkflowExecution {
       try {
         await this.step(scope, run_id);
       } catch (error) {
+        if (error instanceof WorkflowTryLater) continue;
         failures.push(error);
+        if (passes(error)) continue;
         try {
           await this.#tried(scope, run_id);
         } catch (unwritten) {

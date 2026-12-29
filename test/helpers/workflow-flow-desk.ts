@@ -220,8 +220,12 @@ export async function flowDesk(
     automate,
     publish,
     work,
+    /** What waits for its turn, or for the worker, begins. */
+    claim: () => consumer.claim(scope),
     as,
     engines: runtime.engines,
+    answers: runtime.workflowAnswers,
+    queryGateway: runtime.queryGateway,
     /** Somebody with exactly these rights, in this company. */
     async person(
       name: string,

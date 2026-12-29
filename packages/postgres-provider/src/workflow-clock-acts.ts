@@ -175,12 +175,29 @@ const whenWords = ({ clock, byClock }: ClockStanding): string =>
           'It stopped, because its next time could not be worked out.')
         : `${describeCalendarRecurrence(clock.rule) ?? 'Its rule cannot be read'}${clock.state === 'paused' ? ' (paused)' : ''}.`;
 
+/** The next time is worked out once, ahead: after a change of the company's zone
+ * it still comes by the old one, and on a day the clocks change it may move. */
+const movedWords = (
+  { clock }: ClockStanding,
+  today: Awaited<ReturnType<WorkflowClocks['today']>>,
+): string => {
+  const at = parseCalendarRecurrence(clock?.rule)?.at;
+  const comes = clock?.nextAt && today?.timeAt(clock.nextAt);
+  return !today || !comes || !at || at === 'businessDayStart' || comes === at
+    ? ''
+    : ` The next one comes at ${comes} (${today.zone}): the time zone changed since, or the clocks change that day. Set it again if that is not what you want.`;
+};
+
 registerEngineSourceReader({
   provider: CLOCK_PROVIDER,
   async prepare({ pool, view, company, only }) {
     const clocks = byPool.get(pool);
     if (!clocks) throw new Error('The clocks are not set up on this server');
-    const rows = (await clocks.standing(view, company))
+    const standing = await clocks.standing(view, company);
+    const today = standing.some(({ clock }) => clock)
+      ? await clocks.today(view, company)
+      : null;
+    const rows = standing
       .map((one) => ({
         rowId: one.workflowId,
         version: one.clock
@@ -188,7 +205,7 @@ registerEngineSourceReader({
           : 'without a clock',
         values: {
           [CLOCK_COLUMN.workflow]: one.workflowId,
-          [CLOCK_COLUMN.when]: whenWords(one),
+          [CLOCK_COLUMN.when]: `${whenWords(one)}${movedWords(one, today)}`,
           [CLOCK_COLUMN.next]: one.clock?.nextAt ?? null,
           [CLOCK_COLUMN.last]: lastWords(one),
           [CLOCK_COLUMN.went]: missed(one)

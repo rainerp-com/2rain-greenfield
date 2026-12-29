@@ -710,6 +710,9 @@ const SHAPES = [
   { kind: 'weekly', weekdays: [7], everyWeeks: 4 },
   { kind: 'monthly', day: 31, everyMonths: 1 },
   { kind: 'monthly', day: 'last', everyMonths: 3 },
+  // The last working day, and the last Friday.
+  { kind: 'monthly', day: { lastOf: [1, 2, 3, 4, 5] }, everyMonths: 1 },
+  { kind: 'monthly', day: { lastOf: [5] }, everyMonths: 2 },
   { kind: 'monthly', day: 29, everyMonths: 12 },
   { kind: 'monthly', day: 15, everyMonths: 6 },
 ] as const;
@@ -747,7 +750,22 @@ function oracleMatches(
   const last = new Date(
     Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
   ).getUTCDate();
-  const wanted = shape.day === 'last' ? last : Math.min(shape.day, last);
+  const isoOf = (one: number) =>
+    ((new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), one),
+    ).getUTCDay() +
+      6) %
+      7) +
+    1;
+  const { day: asked } = shape;
+  const wanted =
+    typeof asked === 'object'
+      ? Array.from({ length: last }, (_, at) => last - at).find((one) =>
+          (asked.lastOf as readonly number[]).includes(isoOf(one)),
+        )
+      : asked === 'last'
+        ? last
+        : Math.min(asked, last);
   return (
     day >= start &&
     months % shape.everyMonths === 0 &&

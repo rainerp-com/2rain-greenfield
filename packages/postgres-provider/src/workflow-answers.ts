@@ -265,6 +265,9 @@ export interface FlowRunTold {
   readonly ownerName: string | null;
   /** It failed at a step that can be tried again. */
   readonly mayGoOn: boolean;
+  /** Whose rights it has, when they are no part of the company: it cannot go on,
+   * whoever presses. An empty name: it is not known. */
+  readonly gone: string | null;
   readonly status: string;
   readonly reason: string | null;
   readonly beganAt: string;
@@ -301,6 +304,8 @@ interface RunRow {
   readonly mine: boolean | null;
   readonly owner_name: string | null;
   readonly may_go_on: boolean | null;
+  readonly gone: boolean | null;
+  readonly gone_name: string | null;
   readonly waits_until: Date | null;
   readonly waits_day: string | null;
   readonly steps: readonly (Partial<
@@ -1205,6 +1210,9 @@ export function createWorkflowAnswers(options: {
           ).rows[0]!.may,
         }),
       );
+      // Too many to tell is said at once: nothing of them would be shown.
+      if (only.failed && rows.length > FLOW_ROWS)
+        return { runs: [], more: true };
       const known: Looked = new Map();
       const host = hostOf(known);
       const runs: FlowRunTold[] = [];
@@ -1221,6 +1229,7 @@ export function createWorkflowAnswers(options: {
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,
+        gone: row.gone ? (row.gone_name ?? '') : null,
         status: row.status,
         reason: row.reason,
         beganAt: row.began_at.toISOString(),

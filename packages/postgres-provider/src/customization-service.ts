@@ -282,6 +282,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import {
   generateWorkflowSdk,
+  linksWithoutRecord,
   workflowDraftOperationIds,
   workflowDraftProposedIds,
 } from './workflow-sdk.js';
@@ -4727,6 +4728,12 @@ export class PostgresCustomizationService {
     );
     if (verified.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
+    const linked = linksWithoutRecord(
+      workflow,
+      bundle.fixtures,
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+    );
+    if (linked) throw new Error(linked);
     const labels = new Map<string, string>(
       definition.fields.map((f) => [f.fieldId, f.label]),
     );

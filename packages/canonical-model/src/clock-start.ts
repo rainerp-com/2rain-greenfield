@@ -84,7 +84,11 @@ export function clockView(
     const view = list?.views.find((one) => one.viewId === viewId);
     if (!list || !view || list.source || surface.lifecycle === 'retired')
       continue;
-    const queryId = target(surface.dataSource);
+    // As it is served, and as it is written.
+    const queryId =
+      typeof surface.dataSourceQueryId === 'string'
+        ? surface.dataSourceQueryId
+        : target(surface.dataSource);
     const query = rows(revision, 'queries').find(
       (one) => one.queryId === queryId && one.lifecycle !== 'retired',
     );
