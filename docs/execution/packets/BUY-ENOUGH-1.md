@@ -1,6 +1,6 @@
 # BUY-ENOUGH-1 — Buy or make enough and not too little: smallest order, pack size, use until delivery, spare
 
-Status: BUILDING (built; last gates running)
+Status: BUILT (gates green in lane but for what is named below; one independent reader follows)
 CI tier: pull request
 Branch `packet/BUY-ENOUGH-1` from `packet/BATCH-286` d138775116. Critical by content: quantities on orders.
 **GRANTS: none. No migration (0465 stays free), no new right or role, no new kind of change.** Page reader 291, provisional.
@@ -34,7 +34,14 @@ Use rests on the list of stock movements, sizes on their lists and fields. Kept 
 ## Cost on 10,000 items, 1,500 used, 15,000 movements
 This part adds about 2 seconds: 45 ms for use and sizes, 16 reads of about 115 ms for the figures. **Found, older:** the two stock lists under "What to order" take 18 to 20 seconds EACH there, 38 of the 40 seconds of the page, with or without this packet. More than 2,000 items used or short is refused in words, as before; the plan for made parts refuses over 2,000 items of any kind.
 
-GATES_HERE
+## Gates (sandbox, on d138775116; BATCH-286 moved on since and says STOP, so it is not merged again)
+- PostgreSQL, each file whole and green: `buy-enough` (new, 9 steps), `buying-orders`, `-clicks`, `-counting`, `-safety`, `line-prices-buying`, `made-plan`, `-clicks`, `-edges`, `-yard`, `cost-plan`, `batch-273-direct`, `direct-delivery-freight`.
+- Unit: `enough` 10, `enough-customize` 7 (new). 312 unit, compiler and architecture files were run one by one. `line-host` was red (the list of readers wanted 291), cured and green alone.
+- Still red, not from here: `link-set-later` 7 is red on the base too (two file names in the wrong order). `dependency-boundaries` 17 to 19, `repository-hygiene` 10, `test-lock-observability` 8 and 20 are in files that ask a real Docker or a user who is not root: the orchestrator runs these.
+- Types: the first half clean; the second has 2 errors in `workflow-record-created-approval.test.ts` (665, 666), a file this packet does not touch; not run on the base by itself.
+- eslint, prettier, `regen-shared --check`, language coverage, list of controls: clean.
+- Controls run red and restored: `be-late-counts`, `be-late-never-comes`, `be-use-and-promises-added`, `be-parts-of-the-missing`, `be-use-of-another-company` (new); `mp-drafts-forgotten`, `mp-shelf-forgotten`, `mp-on-the-way-forgotten`, `bfl-old-quantity-kept` (text changed, re-pointed).
+- `company-rule-pins.json`: the four digests of the assistant's words and offers taken again, for this change says more; the approver's text of an unchanged design is the same.
 
 ## Limits, filed
 - "Movements of stock" names no "What for" for goods taken by a company's own records (`MOVED_FOR` has no such words). Older, not touched.
