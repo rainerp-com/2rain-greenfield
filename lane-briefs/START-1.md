@@ -12,3 +12,11 @@ C. **A failed run** keeps its place, tells the workflow's owner through the noti
 D. **The picture:** a drawing of start, reads, questions, waits, acts and branches, made from the program itself or from its checked example runs; never drawn by hand and never claiming what it cannot know. In Customize, for the approver, and on a run: where it stands.
 Starting by an email and by another system come later through the door (lane DOOR-1): leave the place for them.
 DONE WHEN: a clock starts a run once with two workers and a restart between; a run killed in the middle and a run failed at step 3 of 5 do nothing twice; the owner is told once; people read the picture. On a made-up type.
+
+WHAT ELSE WILL USE THIS TRIGGER (the runs of the assistant, packet/AI-BASE-1, not on the remote yet). Leave room for it in the DESIGN; build only the workflow.
+1. What is started is a kind and an id, not only a workflow. The starter gets: a fixed id of this occurrence (one start for each id), the planned and the real time, late or not, the company, whose rights hold; for "it did not happen" the ids of the records found.
+2. The same signal can wake something that already waits (for a time, or for a happening with a topic), not only begin something.
+3. A schedule must be possible as a ROW: made, paused, changed and ended by an ordinary operation, without a new release for each. This matters most. ADR-0073 says a person's schedule is no part of a release: weigh a schedule as data that names a released workflow against a trigger inside the release, and recommend one for both users.
+4. The last one still runs when the next is due: skip, wait or side by side, as the company chose.
+5. No built-in cap on how long the started thing runs; a company may set one.
+6. Whose rights hold when nobody is signed in: ONE answer for workflows and for runs. Write the choices with your advice for the owner; build nothing that settles it.
