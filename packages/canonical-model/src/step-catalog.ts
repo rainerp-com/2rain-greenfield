@@ -38,8 +38,8 @@ import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
-import { recordGetOf } from './record-fact.js';
 import { isCompanyEntity } from './role-choices.js';
+import { recordGetOf } from './record-fact.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
@@ -103,12 +103,13 @@ export type StepEngineKind =
   | 'turnBack'
   | 'moveMoney'
   | 'writeOff'
-  | 'addAiLimit'
-  | 'liftAiLimit'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
   | 'tryAgain'
+  | 'answerAsk'
+  | 'addAiLimit'
+  | 'liftAiLimit'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -2098,6 +2099,82 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   },
   // CODE-FLOW-1: the answers to a company's own workflow. None of them is ever
   // a step, a company rule's or a workflow's own: only a person's yes says yes.
+  // ASK-PERSON-1: the answer to a question that something that runs asked.
+  answerAsk: engine('answerAsk', ['record', 'value'], {
+    notAStep: 'a question waits for one person, who answers it by hand',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_OPEN_SOURCE },
+      label: 'Answer',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      asks: [
+        {
+          id: 'how',
+          label: 'How it went',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'pick',
+          label: 'Your choice',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'day',
+          label: 'The day',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        // Typed as a number, 0 with them: `quantity` begins above nothing.
+        {
+          id: 'number',
+          label: 'Your number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 40,
+        },
+        {
+          id: 'answer',
+          label: 'Your answer',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 4_000,
+        },
+        {
+          id: 'why',
+          label: 'If not: why, or who should',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 240,
+        },
+      ],
+      offered: {
+        byDesign: () => [
+          { sourceId: WORKFLOW_OPEN_SOURCE, operationIds: [], needs: 'any' },
+        ],
+      },
+      whoMay: 'the person who was asked',
+      keys: 'derived',
+      reads: ['what is asked, by whose assistant', 'the answer as it is given'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notFound: 'This is not here for you to answer.',
+        notAllowed: 'This is not here for you to answer.',
+        refused: 'It can no longer be answered. You need do nothing.',
+        closed: 'Answering a question is not open in this company yet.',
+      },
+      again: 'A second press finds it answered and changes nothing.',
+      undo: 'An answer that was given is not changed. Tell who asked.',
+      compared: 'underLocks',
+    },
+  }),
   sayYes: engine('sayYes', ['record', 'state', 'draft', 'figures'], {
     notAStep: ONLY_A_PERSON,
     // Whatever the act itself pays, posts or sends, its own review says it.

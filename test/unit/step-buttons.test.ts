@@ -243,7 +243,8 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
       'northstar.approvals:source.waiting',
       ['row', 'row', 'each', 'each'],
     ],
-    [flows(), 'northstar.workflow:source.open', ['row', 'row']],
+    [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
+    [kilns, 'northstar.workflow:source.open', ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -307,6 +308,15 @@ const clocked = [
   },
 ];
 DESIGNS.push(applied(kilns, ...clocked));
+/** ASK-PERSON-1: without workflows, with the list of what is asked. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === 'northstar.workflow:source.open',
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',

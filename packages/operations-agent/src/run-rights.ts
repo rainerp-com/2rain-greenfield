@@ -13,10 +13,14 @@ import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import { planConfirmationClasses, type ConfirmationClass } from './risk.js';
 import type { RunCleared, RunMoves, RunState } from './run-state.js';
 
+/** What a limit can be about: every kind of plan, and asking a person, which is
+ * no deed on a record. */
+export type LimitedKind = ConfirmationClass | 'askPerson';
+
 export interface AiLimit {
   readonly limitId: string;
   /** Which kinds of deed; `all` is every one, also those added later. */
-  readonly kinds: readonly ConfirmationClass[] | 'all';
+  readonly kinds: readonly LimitedKind[] | 'all';
   /** Which record types; `all` is every one. */
   readonly recordTypeIds: readonly string[] | 'all';
   /** Only these steps of its one record type, by operation; else every one. */
@@ -47,7 +51,7 @@ export interface AiLimit {
 
 /** One thing the AI is about to do, as the host reads it from the design. */
 export interface AiDeed {
-  readonly kinds: readonly ConfirmationClass[];
+  readonly kinds: readonly LimitedKind[];
   readonly recordTypeIds: readonly string[];
   /** Whether its person is in the talk now (`run-there.ts`). */
   readonly somebodyThere: boolean;
@@ -486,7 +490,15 @@ function isAbout(
   limit: AiLimit,
   deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds' | 'steps' | 'stepTypes'>,
 ): boolean {
-  const { kinds, recordTypeIds } = limit;
+  const { kinds, recordTypeIds, above, steps } = limit;
+  // A question moves no amount and is no step of a type, so a limit above an
+  // amount, or on steps that it names, is not about it.
+  if (
+    (above || steps) &&
+    deed.kinds.length > 0 &&
+    deed.kinds.every((kind) => kind === 'askPerson')
+  )
+    return false;
   return (
     (kinds === 'all' ||
       deed.kinds.length === 0 ||

@@ -43,6 +43,7 @@ export {
   type RunState,
 } from './run-state.js';
 export { nameOf } from './run-chats.js';
+export { openAsks, type AskAnswer, type AskBody } from './run-asks.js';
 export { readTaskBoard, type TaskOnBoard } from './task-board.js';
 export { TaskRefusal } from './task-list.js';
 export {

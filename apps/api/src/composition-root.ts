@@ -128,6 +128,9 @@ export interface ComposedApplicationServerOptions {
   readonly assistantModel?: () => Promise<
     ModelAdapter | { unavailable: string }
   >;
+  /** How many runs of the AI this process works on at once; 0 leaves them to
+   * another process. Without it the worker's own number. */
+  readonly assistantRunsAtOnce?: number;
   /**
    * FILL-FROM-FILE-2: what "Fill from file" reads and scans with. No provider
    * reads files yet, so nothing deployed passes it; absent, no form draws the
@@ -313,6 +316,9 @@ export async function startComposedApplication(
       runs = createAssistantRuns({
         ...shared,
         workerPool: runWorkerPool,
+        ...(options.assistantRunsAtOnce === undefined
+          ? {}
+          : { atOnce: options.assistantRunsAtOnce }),
         cookies: (runtime.localDemoActors ?? []).map(
           ({ key }) => `northstar-demo-actor=${key}`,
         ),

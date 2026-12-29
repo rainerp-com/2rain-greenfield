@@ -3,10 +3,9 @@
  * review of who adds or lifts it, and in its result.
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
-import type { ConfirmationClass } from './risk.js';
-import type { AiLimit, LimitSum } from './run-rights.js';
+import type { AiLimit, LimitedKind, LimitSum } from './run-rights.js';
 
-export const DEED_WORDS: Readonly<Record<ConfirmationClass, string>> = {
+export const DEED_WORDS: Readonly<Record<LimitedKind, string>> = {
   read: 'Looking things up',
   reversibleEdit: 'Changes that can be undone',
   createUpdate: 'Adding and changing records',
@@ -17,6 +16,7 @@ export const DEED_WORDS: Readonly<Record<ConfirmationClass, string>> = {
   signForBusiness: 'Signing for the business',
   outwardSend: 'Sending something out of the company',
   moneyMoving: 'Money, stock and postings',
+  askPerson: 'Asking another person something',
 };
 /**
  * The kinds the host asks the limits about today: every write the AI has. It
@@ -31,7 +31,8 @@ export const LIMITED_DEEDS = [
   'deleteRetire',
   'outwardSend',
   'moneyMoving',
-] as const satisfies readonly ConfirmationClass[];
+  'askPerson',
+] as const satisfies readonly LimitedKind[];
 export const ALL_DEEDS = 'Everything it does';
 export const ALL_RECORDS = 'All records';
 export const HOW_WORDS: Readonly<Record<AiLimit['how'], string>> = {

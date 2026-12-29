@@ -683,3 +683,82 @@ test('a new name changes nothing of what comes next, whatever the run does', () 
   for (const run of [begun(), asked, stopping, over])
     assert.deepEqual(at(run), { ...run, at: at(run).at });
 });
+
+test('ASK-PERSON-1: somebody else is asked: it may rest, and their answer wakes it', () => {
+  const ask: Loose = {
+    kind: 'waits',
+    waitId: 'a1',
+    for: { kind: 'person', taskId: 'a1', who: 'another' },
+    until: 1_000,
+  };
+  const rests = begun(
+    ask,
+    { kind: 'slept', until: 'word' },
+    { kind: 'released' },
+  );
+  assert.equal(runStanding(rests).now, 'waitsForAnother');
+  assert.equal(nextRunAct(rests, 'w2', 999).do, 'nothing');
+  const answer = (over: Record<string, unknown>): Loose => ({
+    kind: 'answered',
+    waitId: 'a1',
+    answer: 'answered',
+    plan: null,
+    ...over,
+  });
+  // In time is when it was given, however late it is heard.
+  const heard = play([answer({ at: 5_000, givenAt: 999 })], rests);
+  assert.equal(heard.waits[0]!.state, 'answered');
+  assert.equal(heard.asleep, null);
+  // It is no word of its own person, and nothing is unread.
+  assert.equal(heard.unread, 0);
+  refused(rests, answer({ at: 5_000, givenAt: 1_000 }), 'badWait');
+  refused(rests, answer({ at: 500, givenAt: 501 }), 'badWait');
+  refused(rests, answer({ at: 5_000 }), 'badWait');
+  refused(rests, answer({ answer: 'yes', plan: 'P' }), 'badWait');
+  // A yes is given now or not at all.
+  const yes = begun({
+    kind: 'waits',
+    waitId: 'y1',
+    for: { kind: 'yes', plan: 'P', deeds: 1 },
+    until: null,
+  });
+  refused(
+    yes,
+    { kind: 'answered', waitId: 'y1', answer: 'yes', plan: 'P', givenAt: 1 },
+    'badWait',
+  );
+  const late = play([{ kind: 'timeUp', waitId: 'a1', at: 1_000 }], rests);
+  assert.equal(late.asleep, null);
+  // Its own person's card is said first, whatever else is open.
+  const both = play(
+    [
+      { kind: 'taken', workerId: 'w2' },
+      { kind: 'said' },
+      { kind: 'read', count: 1 },
+      {
+        kind: 'waits',
+        waitId: 'y1',
+        for: {
+          kind: 'yes',
+          plan: 'P',
+          deeds: 1,
+          clears: { limit: { r: 2 } },
+        },
+        until: null,
+      },
+    ],
+    rests,
+  );
+  assert.equal(runStanding(both).now, 'needsYes');
+  // Beside each other: an answer given in time clears no sum, and takes back
+  // none that a yes has answered.
+  const given = answer({ at: 5_000, givenAt: 999 });
+  const yesTo: Loose = {
+    kind: 'answered',
+    waitId: 'y1',
+    answer: 'yes',
+    plan: 'P',
+  };
+  assert.deepEqual(play([given], both).cleared, {});
+  assert.deepEqual(play([yesTo, given], both).cleared, { limit: { r: 2 } });
+});

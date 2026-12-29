@@ -475,6 +475,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/own-page-drawn.test.ts',
+    'test/unit/ask-figures.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

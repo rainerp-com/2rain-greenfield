@@ -8,11 +8,11 @@
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '@north-star/runtime';
 
-import {
-  CONFIRMATION_CLASSES,
-  type ConfirmationClass,
-} from '../../operations-agent/src/risk.js';
-import type { AiLimit } from '../../operations-agent/src/run-rights.js';
+import { CONFIRMATION_CLASSES } from '../../operations-agent/src/risk.js';
+import type {
+  AiLimit,
+  LimitedKind,
+} from '../../operations-agent/src/run-rights.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   withWorkflowTransaction,
@@ -39,7 +39,7 @@ async function limitsOf(client: PoolClient, companyId: string) {
   );
   return rows[0]!.limits.map((row): AiLimit => ({
     limitId: row.limitId,
-    kinds: (row.kinds as readonly ConfirmationClass[] | null) ?? 'all',
+    kinds: (row.kinds as readonly LimitedKind[] | null) ?? 'all',
     recordTypeIds: row.recordTypeIds ?? 'all',
     how: row.how === 'ask' ? 'ask' : 'never',
     when: row.onlyAlone ? 'nobodyThere' : 'always',
@@ -105,7 +105,9 @@ export class AgentLimitsOfPerson {
     // A kind that does not exist would be a limit that never holds.
     if (
       kinds !== 'all' &&
-      !kinds.every((kind) => CONFIRMATION_CLASSES.includes(kind))
+      !kinds.every(
+        (kind) => kind === 'askPerson' || CONFIRMATION_CLASSES.includes(kind),
+      )
     )
       throw new Error('a limit needs a kind of deed that there is');
     return withTrustedRequestTransaction(

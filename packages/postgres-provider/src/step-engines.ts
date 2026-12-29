@@ -221,7 +221,8 @@ export interface StepAsking {
     readonly answers: StepAnswers;
     readonly says: string;
   };
-  /** An ask that this person is not asked, each with what stands in its place:
+  /** An ask that this person is not asked, each with what stands in its place
+   * (empty: nothing does, and it is not shown):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
   /** What is wrong with what was filled in. */
@@ -1266,7 +1267,7 @@ export function createStepButtonGateway(options: {
       ...(problem !== null && problemAt !== undefined && { problemAt }),
       ...(asking.closed && {
         closed: worded.top.flatMap(({ ask, label }) =>
-          Object.hasOwn(asking.closed!, ask.id)
+          asking.closed![ask.id]
             ? [{ label, says: asking.closed![ask.id]! }]
             : [],
         ),

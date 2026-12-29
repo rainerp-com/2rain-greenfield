@@ -251,6 +251,9 @@ const mortalStore = (store: RunStore, life: Life): RunStore => ({
   tell: (...asked) => life.does(() => store.tell(...asked)),
   beginHelper: (...asked) => life.does(() => store.beginHelper(...asked)),
   changeTasks: (...asked) => life.does(() => store.changeTasks(...asked)),
+  people: (...asked) => life.lives(() => store.people(...asked)),
+  wordsOf: (...asked) => life.lives(() => store.wordsOf(...asked)),
+  ask: (...asked) => life.does(() => store.ask(...asked)),
 });
 
 /** The same product, with something done around each call of the gateway. */

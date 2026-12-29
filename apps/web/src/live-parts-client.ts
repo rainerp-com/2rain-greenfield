@@ -440,6 +440,22 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (reply) log.appendChild(reply);
     return said;
   };
+  /** What another person was asked, and what came of it. */
+  const asked = (event) => {
+    const box = log.appendChild(element('section', null, 'live-between'));
+    box.setAttribute('data-live-asked', event.type);
+    box.appendChild(element('p', (event.type === 'askEnd' ? 'Answer of ' : event.held ? 'Not sent, because your company wants a person to ask it: to ' : 'Asked ') + event.name, event.held ? 'live-error' : 'live-muted'));
+    box.appendChild(element('div', event.text, 'live-words'));
+    if (event.options && event.options.length) box.appendChild(element('div', 'To choose from: ' + event.options.join(', '), 'live-muted'));
+    const said = event.answer;
+    if (said) box.appendChild(element('div',
+      said.how === 'answer' ? (said.value === null ? 'Done' : said.value)
+        : said.how === 'notDone' ? 'Not done: ' + said.why
+        : said.how === 'somebodyElse' ? 'Somebody else should do this: ' + said.why
+        : said.how === 'gone' ? 'Is not here any more.'
+        : 'Nobody answered in time.', 'live-words')).setAttribute('data-live-asked-answer', '');
+    if (reply) log.appendChild(reply);
+  };
   /** A message between two chats, with who wrote it. */
   const between = (event) => {
     const box = log.appendChild(element('section', null, 'live-between'));
@@ -470,6 +486,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (event.type === 'said') { mine(event.text); scroll(true); return; }
     if (event.type === 'confirmation') { log.appendChild(element('div', event.text, 'live-me')); return; }
     if (event.type === 'heard' || event.type === 'told') { between(event); scroll(); return; }
+    if (event.type === 'asked' || event.type === 'askEnd') { asked(event); scroll(); return; }
     if (event.type === 'undo') {
       const did = log.querySelector('[data-live-did="' + event.changeId + '"]');
       if (did) did.appendChild(element('span', ' ' + event.text, event.outcome === 'undone' ? 'live-muted' : 'live-error'));

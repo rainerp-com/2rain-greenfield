@@ -12,6 +12,7 @@ import type { ServerResponse } from 'node:http';
 
 import {
   nameOf,
+  openAsks,
   OperationsAgentSession,
   readTaskBoard,
   RunRefusal,
@@ -43,6 +44,13 @@ import {
   type PersonTaskEvent,
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
+import type { SeenField } from '../../../packages/operations-agent/src/ask-figures.js';
+import {
+  keptFrom,
+  seenFields,
+} from '../../../packages/postgres-provider/src/seen-by-person.js';
+import { CURRENCY_MINOR_UNITS_V0 } from '../../../packages/canonical-model/src/index.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   ASSISTANT_DEFAULT_PRICES,
@@ -70,6 +78,8 @@ export interface AssistantRunsOptions extends Pick<
   readonly workerPool: Pool;
   /** How each person of the demo is recognized; a run knows only who it is. */
   readonly cookies: readonly string[];
+  /** Runs this process works on at once; 0: another process does it. */
+  readonly atOnce?: number;
   /** For tests: another store for the worker, and its pace. */
   readonly store?: RunStore;
   readonly pollMilliseconds?: number;
@@ -128,11 +138,21 @@ const rests = (run: RunState) =>
     runStanding(run).now,
   );
 /**
+ * Nothing is done in it now, though somebody else may still answer it. Its
+ * person can go on, or undo; and stop it, as `rests` is not said of it.
+ */
+const still = (run: RunState) =>
+  rests(run) || runStanding(run).now === 'waitsForAnother';
+
+/** Its own person can answer it. What somebody else was asked, only they can. */
+const forItsPerson = (it: RunState['waits'][number]['for']) =>
+  it.kind === 'yes' || (it.kind === 'person' && it.who !== 'another');
+/**
  * It has said its answer, also when that asks the person how to go on: nobody
  * waits for more. Stop still reaches it, as `rests` is not said of it.
  */
 const answered = (run: RunState) =>
-  rests(run) || runStanding(run).now === 'waitsForPerson';
+  still(run) || runStanding(run).now === 'waitsForPerson';
 
 /** Where a chat stands in the list, and what the list says of it. */
 const LISTED: Record<
@@ -146,6 +166,7 @@ const LISTED: Record<
   stopping: ['working', 'Stopping'],
   waitsForHelpers: ['working', 'Waits for a chat it opened'],
   waitsForChat: ['working', 'Waits for another chat'],
+  waitsForAnother: ['working', 'Waits for an answer of somebody else'],
   waitsForTime: ['working', 'Waits for a time'],
   waitsForHappening: ['working', 'Waits for something to happen'],
   resting: ['resting', 'Resting'],
@@ -206,6 +227,31 @@ export function createAssistantRuns(
   };
 
   const host: RunHost = {
+    isCurrency: (code) => Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code),
+    // As that person, with their rights of this moment. Whoever cannot be found
+    // sees nothing.
+    async sees({ companyId }, personId) {
+      const cookie = await cookieOf(personId).catch(() => null);
+      const as = <T>(
+        work: (view: RequestRuntimeView) => Promise<T>,
+        nobody: T,
+      ): Promise<T> =>
+        cookie === null
+          ? Promise.resolve(nobody)
+          : runtime.entry.run({ headers: { cookie } }, work);
+      return {
+        fields: (ids) =>
+          as(
+            (view) => seenFields(runtime, view, companyId, ids),
+            new Map() as ReadonlyMap<string, SeenField>,
+          ),
+        kept: (used) =>
+          as(
+            (view) => keptFrom(runtime, view, companyId, used),
+            ['everything'],
+          ),
+      };
+    },
     limits: ({ companyId }) =>
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
     somebodyThere: (runId) => there.in(runId),
@@ -278,6 +324,7 @@ export function createAssistantRuns(
       options.store ??
       new AgentRunWorker(workerPool, agentRuns.scope, randomUUID()),
     host,
+    ...(options.atOnce === undefined ? {} : { most: options.atOnce }),
     ...(options.pollMilliseconds === undefined
       ? {}
       : { pollMilliseconds: options.pollMilliseconds }),
@@ -401,7 +448,7 @@ export function createAssistantRuns(
   /** The card that waits for the person, and what an answer to it means. */
   const waiting = ({ talk, run }: { talk: RunTalk; run: RunState }) => {
     const wait = run.waits.find(
-      (one) => one.state === 'open' && ['yes', 'person'].includes(one.for.kind),
+      (one) => one.state === 'open' && forItsPerson(one.for),
     );
     if (!wait) return null;
     const planId =
@@ -420,7 +467,12 @@ export function createAssistantRuns(
       .filter(({ state }) => state === 'unknown')
       .map(({ no }) => ({ event: { kind: 'settled', no } as const })),
     ...run.waits
-      .filter((one) => one.state === 'open' && one.for.kind === 'person')
+      .filter(
+        (one) =>
+          one.state === 'open' &&
+          one.for.kind === 'person' &&
+          forItsPerson(one.for),
+      )
       .map(({ waitId }) => ({
         event: {
           kind: 'answered',
@@ -679,10 +731,13 @@ export function createAssistantRuns(
           type: 'state',
           name: nameOf(now.talk.title),
           ...listed(standing),
+          ...(standing.now === 'waitsForAnother' && {
+            says: `Waits for ${[...new Set(openAsks(now.run).flatMap(({ waitId }) => now.talk.asks.get(waitId)?.name ?? []))].join(', ')}`,
+          }),
           leadId: now.run.leadId,
           pending: waiting(now)?.card ?? null,
           did: now.talk.lastChange(),
-          rests: rests(now.run),
+          rests: still(now.run),
           lastAt: now.run.at,
           step: goes(standing.now) ? (steps.get(runId) ?? 'Working') : null,
         });
@@ -865,7 +920,7 @@ export function createAssistantRuns(
     const { changeId } = body;
     if (
       !now ||
-      !rests(now.run) ||
+      !still(now.run) ||
       now.run.status === 'paused' ||
       typeof changeId !== 'string' ||
       now.talk.lastChange()?.changeId !== changeId
@@ -889,7 +944,7 @@ export function createAssistantRuns(
             finish(event.card);
         } else if (event.kind === 'left') {
           if (seq === Number.POSITIVE_INFINITY) early.push(event);
-          else if (event.seq >= seq && rests(event.run)) finish(null);
+          else if (event.seq >= seq && still(event.run)) finish(null);
         }
       };
       const leave = watch(runId, hear);

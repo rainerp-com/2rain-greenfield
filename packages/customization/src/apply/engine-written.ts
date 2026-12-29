@@ -238,13 +238,14 @@ function settledView(
 
   if (made) {
     // The query only says in which company the page is.
-    const query = source!.parts
-      .flatMap(({ rests }) => rests.queryIds)
-      .find((id) =>
-        list(authored, 'queries').some(
-          (one) => one.queryId === id && saysWhichCompany(one),
-        ),
-      );
+    const query = [
+      ...source!.parts.flatMap(({ rests }) => rests.queryIds),
+      ...(source!.companyBy ?? []),
+    ].find((id) =>
+      list(authored, 'queries').some(
+        (one) => one.queryId === id && saysWhichCompany(one),
+      ),
+    );
     if (query === undefined)
       return invalid(
         `“${source!.label}” is not kept for each company, so it cannot be a list of its own.`,
