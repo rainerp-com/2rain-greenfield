@@ -1,8 +1,8 @@
 # BUILT-IN-OUT-1 — The application ships no order, slip, invoice, bill or payment of its own
 
-Status: BUILT (gates green in lane; the full run, one independent read and the owner's yes are still owed)
+Status: BUILT (gates green in lane; both reads are done, their points are cured; the full run and the owner's yes are still owed)
 CI tier: pull request
-Branch `packet/BUILT-IN-OUT-1`, on main `5d5a975dd` (batches 282 to 285 and the screens). With TESTS-MOVE-1. Owner, 2026-12-12: nothing built in; 2026-12-26: "just take them out right now".
+Branch `packet/BUILT-IN-OUT-1`, on main `5d5a975dd` (batches 282 to 285 and the screens), with batch 286 at `0d9effdda` and `packet/BUILT-IN-OUT-1-TESTS` at `d7fd3d9f3` joined. With TESTS-MOVE-1. Owner, 2026-12-12: nothing built in; 2026-12-26: "just take them out right now".
 
 ## RULE ZERO first
 Which blocks make these pages: record types with lines, linked documents, priced lines, stock actions, settlement, credit limit, papers, numbering. Can a company build the same in Customize: yes, `tryStepsOn` (33 steps) applies and compiles on the shipped application, and the ready-made set (STARTER-2) takes the same steps by clicking.
@@ -18,8 +18,6 @@ Which blocks make these pages: record types with lines, linked documents, priced
 - Shared lists stay: customers and suppliers, items, locations, stock, counts, price lists, tax codes, companies, books.
 
 ## The join of main, 29 December
-- An edit of main in a deleted file: one, `cost-home-shipment.test.ts`, only its shard number. It stays deleted; no cure was lost. `applicationExtension` has no new use.
-- The release did not change (main added nothing to the design); compiled again and checked. `starters.json` is main's.
 - **Three faults on a company's own records, found by standing main's new tests on them, cured in the engine, never by a page:**
   1. "What is free at each place now" (`stock:source.free_now`) was gone: it rested on a list of the old sales module. It rests on any list of what is held.
   2. "What for" in the report on movements said nothing for a company's own arrivals and takings: bought and sold read 0. Every posting role has its word (`MOVES`, `stock-sources.ts`), two new ones among them.
@@ -30,25 +28,41 @@ Which blocks make these pages: record types with lines, linked documents, priced
 
 ## The tests that never ran
 The list holds 227 names. All 227 ran in the sandbox: 218 green at once, 9 red, all 9 green now.
-- Setups cured, claims unchanged: `verification-retry-3`, `proof2-make-build`, `item-flow`, `step-edges`, `linked-paper`, `staff-return-refund`. `approved-amount` lost its three cases of a built-in order to a file of their own; `holds-equal-figures` is about built-in orders and runs on the frozen design.
-- **`batch-276-finish-rollback` holds another outcome than before, and the owner should know it.** When a company rolls back a record type that brought goods in at a cost, finishing goods and undoing a finish are refused until it is back. Nothing is half done: the unit and its 60.00 stay together, and go together afterwards. COST-HOME-1 wrote this down as open; with the built-in receipt gone it is what every company meets. A cure needs a migration (the review of a finish asks who may SEE a cost, not who may press), so it is not in this packet.
-- Around the join, green: `workflow-consumer` 24, `owner-clicks-distribution`, `workflow-happened-stock`, `workflow-engine-fact`, `workflow-proposals-told`, three `lot-expiry`, `credit-limit`, `cash-flow`, `source-report-books`, `starter-complete-trading`, `forty-again-ten`, `staff-stock-planning-part-1`.
+- **`batch-276-finish-rollback` holds another outcome than before, and the owner should know it.** When a company rolls back a record type that brought goods in at a cost, finishing goods and undoing a finish are refused until it is back. Nothing is half done: the unit and its 60.00 stay together, and go together afterwards. COST-HOME-1 wrote this down as open; with the built-in receipt gone it is what every company meets, and it is said before the rollback and in the refusal. A cure needs a migration (the review of a finish asks who may SEE a cost, not who may press), so it is not in this packet.
+
+## The read of the program (REVISE at fcf3270df), cured without a migration
+1. **A customer on credit hold.** On main the hold stopped only the built-in sales order, so after the removal "Put on credit hold" stopped nothing and the page still promised it. Now the rule a company sets on its own record type ("Rule on an action", stops at the credit limit) refuses while the customer is on hold: for every type that has the rule, in every company of the business, with a limit or without one, before the press and at it. **The yes that lets one through over the limit does not pass a hold.** Agreed work stays, but cannot become worth more. A type without the rule goes on. The page of the customer names the types a hold and a limit count for, and says "Nothing reads this yet" where there is none. Tests: `credit-hold-own` (own type, two companies, a type without the rule), `starter-complete-trades` (the ready-made set, by clicking).
+2. **The reason "you may not see costs"** was known only for the old receipts. It is said for a company's own arrivals too, when goods go out and when they come back, and the page names the roles that can do it, never the reader's own. One test for it, `readsStockCost`, in every place. Test: `cost-reason-own`.
+3. **A rollback says beforehand** that finished goods cannot be put into stock, and a finish cannot be undone, until the change is activated again; the refusal says the same, no longer that a right is missing. The migration that asks who may SEE a cost is a packet of its own. Test: `batch-276-finish-rollback`.
+4. **B4. A cost typed on an item, before anything brings goods in at a cost** (the first day of every new company), was told to nobody, the owner too. Now whoever holds the owner's seat reads it, or every right to read the application has (so the installer of a trial reads it), and nobody else. As soon as a type brings goods in at a cost, today's rule stands alone. One rule for page, list, search, paper, export and worked-out price (`mayReadItemCosts`). Tests: `cost-home-first-arrival`, `role-sends-prices`.
+5. Words that were not true any more, S1 to S5 of the read: cured. The two orders in the list of types Customize may extend stay for stored releases from before, and the list says so. S6: the executors of receiving, supplier returns, receivables and payables are still registered, no operation of the release leads to them; they go with the old posting code.
+
+**For the owner to know.** (O1) Seeing an average cost, freight or what a finish cost asks now for the right to read the company's own arrivals, no longer for old bills and orders: somebody who receives goods and may read no bill sees average costs. (O2) A database set up with the version before is not taken over: nothing in it changes, it goes on with the old version, and whoever installs reads that the company has to be set up again and that what was built in Customize has to be made again (`release-from-before`). List the trial companies before this lands.
+
+**QUESTION FOR THE ORCHESTRATOR.** The amounts of a stock count and of an opening stock are decided by the database (`stock_difference_costs_read`, 0342): before a company has a type that brings goods in at a cost, nobody may type or read them, the owner too, so an opening stock with a cost has to wait until such a type is live (`cost-home-first-arrival`: `counts` false for the owner). The smallest way is one migration that restates that function: while the release names no source, the owner's seat may. No new grant. Not done here.
+
+## The join of batch 286
+- Its engines name no built-in document. Clocked time, codes and scans, what waits for a yes, papers sent, turning a journal back, moving money, writing off and buttons ran on the application as it ships; nothing had to be cured in them. "What came in, by lot or number" (SCAN-1) says every kind of movement this packet gave a word.
+- Setups given a company's own records, claims unchanged: the approval lists (`approve-by-amount-world`: a company's own order beside its claims and notes), `role-shared-form` (own orders use a contact), `record-codes-merged` (own order and arrival; also that an open order keeps the part). None went to the frozen design.
+- The ready-made set has 24 steps now, in six rounds of 1, 2, 3, 14, 3 and 1; what a round holds is named in `starter-complete`, `-fourth`, `-last`.
+- The pins of customer B: compared as text with batch 286's own, the only difference is the two words for movements; then the words cured above (S3).
+
+## The test half
+`packet/BUILT-IN-OUT-1-TESTS` (accepted at `d7fd3d9f3`) has its own record: which claims stand on a company's own records now, and which are proved on the frozen design only.
 
 ## What was found by the removal
 - Found by the removal: the built-in receipt was the only record that brought goods in at a cost, so a starter offered a step that takes stock at cost and then refused it. Such a step now waits and names the starter's step that brings goods in at one (`costWaits`, `starter.ts`; it reads the step's stock kind, never its name). The distributor starter goes live in six rounds, not five.
 - Found by the removal: a workflow could still start on "a goods receipt is posted", which nothing in the application posts now, so it was accepted and never ran, and the assistant offered it. It is offered and accepted only where a record posts it (`givesOldStart`); a company starts workflows on its own records.
   A company that has one keeps it. `workflow-old-receipt` proves it end to end: one that nothing starts and one that also reads the old receipt both let the new version in, rest, say so in Customize, and the company saves and publishes on. This is the one rule of batch 284; no second one was built. Filed: the approver is told of the one that loses its read, not of the one that only loses its start; the Customize page says both.
 - Found by the removal: the assistant asked before a plain rename of a customer or an item, because the application now declares the prices of its catalog and the undo check took every field of the lists it names for something that acts on a value. It takes the fields a price follows from, not the names shown (`reversibility.ts`).
-- Found on the way, not from the removal, and handed to batch 281: the last page left in a menu group stood under the group's name (cure 8c73eb9de, taken from there); a link used in a nested "when, then" rule could not be changed later (cure 6bb6955fe, two files, for 281 to take).
 - An owner must design what brings goods in at a cost before a job or order takes them at one; the form says so. The owner journeys now do it in that order.
 
 ## Not done here
 - The posting code still recognises old receipts, shipments, invoices and bills (`inventory-posting-service`, `goods-receipt`, `fulfillment*`, `receiving*`, `settlement*`, the payables and receivables executors, the commercial and shipment cost reads). No shipped page reaches it. It reads its names from `domain/src/retired-order-bindings.ts`, which may only shrink.
-- 404 of 2,248 test files, twelve browser specs and two demo servers run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`; the exit test counts them, and the count may only shrink.
+- 456 tests, named in `test/architecture/frozen-design-users.json` (a list that may only lose lines), run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`.
 - 82 expected-red controls went, with the tests or pages they ran on: all of ORDER-BINDINGS-2, ORDER-FIELDS-RUNTIME-1, ORDER-RELEASE-1, ORDER-STOCK-BOOKS-1, ORDER-STOCK-FIELDS-1, RECEIVE-ROLES-1, SECTION-BLOCKS-s1 and SHIP-ROLES-1, and some of ORDER-COST-FIELDS-1, ORDER-COST-READS-1, ORDER-RECEIPT-ORIGIN-1, RECEIPT, COST-HOME-1, BOM-5 and REPORTS-1-s2. Most guarded the old posting code named above, which no shipped page reaches; that code has no executable evidence for those claims until it goes. `receipt-binding-action-drifted` (auth) now reads a bookkeeping right.
 - Releases recorded on the frozen design (`company-rule-pins.json`, `stored-reads/`) were taken again. Before that, both tests passed on it with its full 21-entry history; only release roots and what holds them moved, and no engine read did.
 - A company with old demonstration data is set up again: the planner refuses a version that drops the old tables, and nothing is carried over (pre-tenant, ADR-0066).
-- COST-HOME-1 asked this packet to settle built-in receipts that are still in the books: no database keeps any, for the reason above.
 
 ## Gates
 Types 0 (both halves), lint, format, unit, compiler, integration and architecture green on GitHub's quick run of `28d521ee6` (52476145282; only its gate is red, which waits for the full run). Controls: 82 went, two new (`bio1-value-kept-is-said`, `bio1-own-arrivals-are-received`), two repaired (`apa-order-amend`, `apa-next-raise`): all four red and restored. Release, demo release, shared files, shard packing and the stored layouts of a fresh tenant (both designs) and of the platform: checked, no difference. Main did not move while this was built.
@@ -57,11 +71,9 @@ Types 0 (both halves), lint, format, unit, compiler, integration and architectur
 - No full run. The database tests outside the lists above did not run on this tree.
 - Of the browser specs in `apps/web/test/browser` only three ran (`declared-list`, `order-lists`, `inventory-locations`), with the sandbox's own Chromium.
 - The claims of the 82 controls that went, for the old posting code.
-- The approver is not told of a workflow that only loses its start (filed above).
 
 ## Decisions
 - The retired names moved from the provider back to the domain package: the check of new document names refuses them in shared code. `first-party-names.baseline.json` got nine lines for their new path; against main it falls from 4,009 to 3,978 uses.
-- `measure-page.ts` measures the first record a list of the menu opens, and names no document type.
 
 ## Test it yourself
-Customize, Stock by item, new report over "Movements of stock": receive goods on your own arrival, take some on a job, and read them under "Received" and "Taken or shipped".
+Put a customer on credit hold and try to open an order of theirs, of a type with the credit rule. Customize, Stock by item, new report over "Movements of stock": receive goods on your own arrival, take some on a job, and read them under "Received" and "Taken or shipped".
