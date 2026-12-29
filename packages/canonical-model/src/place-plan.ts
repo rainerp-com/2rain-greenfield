@@ -19,7 +19,6 @@ import {
   type Json,
 } from './record-fact.js';
 import { companyListOf, titlesOf } from './company-lists.js';
-import { aggregateReadQuery } from './filtered-aggregates.js';
 
 export * from './place-plan-schema.js';
 
@@ -128,12 +127,26 @@ export const isPlaceField = (def: unknown, fieldId: string): boolean =>
 export const isMomentField = (def: unknown, fieldId: string): boolean =>
   rows(def, 'dateTimeFields').some((one) => one.fieldId === fieldId);
 
-/** What a list without a filter says. */
-const TRUE = {
-  kind: 'booleanPredicate',
-  schemaVersion: 'v6',
-  value: true,
-};
+/** The list a total is shown under, as `aggregateReadQuery` finds it: the
+ * lines' own, whole, and with the field that is added up. (Not that function:
+ * this file is read by the schemas, before it.) */
+function linesList(def: unknown, entityId: string, fieldId?: string) {
+  const found = rows(def, 'queries').find((one) => {
+    const filter = one.filter as Json | undefined;
+    return (
+      active(one) &&
+      one.queryType === 'list' &&
+      one.tier === 'q0' &&
+      !one.readModel &&
+      target(one.sourceEntity) === entityId &&
+      (!filter ||
+        (filter.kind === 'booleanPredicate' && filter.value === true)) &&
+      (fieldId === undefined ||
+        rows(one, 'selections').some(({ field }) => target(field) === fieldId))
+    );
+  });
+  return found && String(found.queryId);
+}
 /** A total that can be added up here, null for one that cannot, and undefined
  * for a number that a record keeps itself. */
 export function planTotalOf(
@@ -164,23 +177,12 @@ export function planTotalOf(
   )
     return null;
   const lineEntityId = target(link.sourceEntity);
-  // A design that Customize still writes leaves out what every list has.
-  const list = aggregateReadQuery(
-    {
-      queries: rows(def, 'queries').map((one) => ({
-        lifecycle: 'active',
-        filter: TRUE,
-        ...one,
-      })),
-    } as unknown as Parameters<typeof aggregateReadQuery>[0],
-    lineEntityId,
-    of === undefined ? [] : [of],
-  );
-  if ('status' in list) return null;
+  const lineQueryId = linesList(def, lineEntityId, of);
+  if (lineQueryId === undefined) return null;
   return {
     relationId: String(link.relationId),
     lineEntityId,
-    lineQueryId: list.queryId,
+    lineQueryId,
     ...(total.operator === 'sum' && of !== undefined && { fieldId: of }),
   };
 }

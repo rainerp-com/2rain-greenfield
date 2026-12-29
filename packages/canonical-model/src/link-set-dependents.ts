@@ -449,6 +449,32 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the last time it was done is read live',
   },
+  // ROUTES-3: what goes where is planned by filling these in later; every
+  // plan is worked out from the links as they stand (place-plan-read.ts).
+  'placePlans[].tripRelationId': {
+    class: 'emit',
+    reason: 'which trip a stop is in is read live; nothing is stored of it',
+  },
+  'placePlans[].carriers[].relationId': {
+    class: 'emit',
+    reason: 'what goes along with a trip is read live',
+  },
+  'placePlans[].limits[].over[]': {
+    class: 'emit',
+    reason: 'what a limit is over is read live, as what goes along is',
+  },
+  'placePlans[].limits[].amount[].path[]': {
+    class: 'emit',
+    reason: 'an amount behind a link of the stop is read live',
+  },
+  'placePlans[].limits[].counts[].path[]': {
+    class: 'emit',
+    reason: 'what counts behind a link of the trip is read live',
+  },
+  'placePlans[].limits[].most[].path[]': {
+    class: 'emit',
+    reason: 'the most behind a link of the trip is read live',
+  },
   'progressMeasures[].sourceParentRelation': {
     class: 'emit',
     reason:
