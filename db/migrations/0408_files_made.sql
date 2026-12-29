@@ -67,6 +67,10 @@ DO $$ DECLARE one text; BEGIN
     EXECUTE format('CREATE TRIGGER table_kept BEFORE TRUNCATE ON platform.%I
       FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.list_file_kept()',one); END LOOP; END $$;
 
+-- Only a person makes a file or takes one back: a robot is refused as in every such column (0245).
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id,taken_back_by ON platform.list_files
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id','taken_back_by');
+
 -- What a person is called, to whoever shares a company with them; the rule of record_change_people (0298).
 CREATE FUNCTION north_star_internal.list_file_person(who uuid) RETURNS text
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$

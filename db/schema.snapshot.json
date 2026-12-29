@@ -219589,6 +219589,15 @@
     {
       "schema": "platform",
       "relation": "list_files",
+      "name": "standing_never_a_person",
+      "definition": "CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id, taken_back_by ON platform.list_files FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id', 'taken_back_by')",
+      "enabled": "O",
+      "deferrable": false,
+      "initially_deferred": false
+    },
+    {
+      "schema": "platform",
+      "relation": "list_files",
       "name": "table_kept",
       "definition": "CREATE TRIGGER table_kept BEFORE TRUNCATE ON platform.list_files FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.list_file_kept()",
       "enabled": "O",
