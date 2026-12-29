@@ -442,6 +442,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
  *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
+ * and LOOK-ONLY-1 (migration 0408), beside `roleChoices`:
+ *   roleBankRead   the tick by which it reads the bank lists and presses nothing
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
@@ -471,6 +473,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'roleBankRead',
   'rolePartiesAdd',
   'roleSends',
   'lotExpiry',
@@ -489,6 +492,7 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    readBank: 'roleBankRead',
     sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly StaffPart[] => {

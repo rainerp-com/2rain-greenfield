@@ -388,8 +388,10 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_BANK_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
   declaresPartiesAdd,
+  declaresRoleBank,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   declaresPressTicks,
@@ -799,6 +801,8 @@ export function postingOperationReaderFloors(
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
   if (declaresPartiesAdd(revision))
     declared.push(ROLE_PARTIES_OPERATION_READER);
+  // LOOK-ONLY-1: nor the one that reads the bank lists.
+  if (declaresRoleBank(revision)) declared.push(ROLE_BANK_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);

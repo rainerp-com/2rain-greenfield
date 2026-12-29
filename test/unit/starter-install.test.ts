@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   DISTRIBUTION_STARTER,
+  READY_ROLES,
   STARTERS,
 } from '../../packages/domain/src/starters/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -285,6 +286,11 @@ test('the starters shipped beside the application are the declared ones', () => 
   assert.deepEqual(
     JSON.parse(readFileSync('apps/web/release/starters.json', 'utf8')),
     STARTERS,
+    'run node --import tsx apps/web/scripts/generate-starters.ts',
+  );
+  assert.deepEqual(
+    JSON.parse(readFileSync('apps/web/release/ready-roles.json', 'utf8')),
+    READY_ROLES,
     'run node --import tsx apps/web/scripts/generate-starters.ts',
   );
 });

@@ -50,6 +50,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company lets a role read the result of its own shop, department or place only',
   roleMonthPrepare:
     'A company lets a role book the month’s due costs and prepare the bank',
+  roleBankRead:
+    'A company lets a role read the bank lists, without matching anything',
   rolePartiesAdd:
     'A company lets a role add customers and suppliers for its own company',
   roleSends:

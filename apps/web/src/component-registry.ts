@@ -456,7 +456,7 @@ import {
   SHARED_NAMES_PAGE_SIZE,
   type SharedNamesPage,
 } from './shared-names-page.js';
-import type { StaffRoleScreen } from './staff-role-screen.js';
+import type { StaffRoleChoice, StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   LINE_LIMITS_DO_NOT_SEE,
@@ -4462,6 +4462,54 @@ export function rolesToGive(role: StaffRoleScreen | undefined): string {
     .join('');
 }
 
+/** The fields of the role form that say what was chosen, to be sent again. */
+const roleChosen = (base: string, request: StaffRoleChoice): string =>
+  `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+  `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
+  request.permissionIds
+    .map(
+      (id) =>
+        `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
+    )
+    .join('') +
+  (request.sharedNames
+    ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
+    : '') +
+  (request.ticks ?? [])
+    .map(
+      (tick) =>
+        `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
+    )
+    .join('');
+
+/**
+ * LOOK-ONLY-1: a role that is ready to be given is the form below, filled in:
+ * the press previews it as if a person had ticked it. What it opens beside what
+ * it is for is named apart, before and after the press.
+ */
+function readyRoles(base: string, role: StaffRoleScreen): string {
+  const words = new Map(
+    role.choices.map(({ permissionId, label }) => [permissionId, label]),
+  );
+  return (role.ready ?? [])
+    .map(
+      (one) =>
+        `<section data-ready-role="${escapeHtml(one.id)}"><h3>${escapeHtml(one.label)}</h3><p>${escapeHtml(one.about)}</p>` +
+        (one.reached.length
+          ? '<h4>Named by it, so it can be opened too</h4><ul>' +
+            one.reached
+              .map((id) => `<li>${escapeHtml(words.get(id) ?? id)}</li>`)
+              .join('') +
+            '</ul><p>Untick what this role should not see.</p>'
+          : '') +
+        (one.leftOut.length
+          ? `<p>These boxes are not open here yet, so it comes without them: ${one.leftOut.map((tick) => `“${escapeHtml(ROLE_CHOICE_LABELS[tick])}”`).join(', ')}.</p>`
+          : '') +
+        `<form method="post">${roleChosen(base, one)}<button type="submit">Fill in “${escapeHtml(one.label)}”</button></form></section>`,
+    )
+    .join('');
+}
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -4566,24 +4614,7 @@ function renderRoleSlot(
 ): string | undefined {
   const request = role.request;
   if (!request) return undefined;
-  const chosen =
-    `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
-    `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
-    request.permissionIds
-      .map(
-        (id) =>
-          `<input type="hidden" name="previewRolePermission" value="${escapeHtml(id)}">`,
-      )
-      .join('') +
-    (request.sharedNames
-      ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
-      : '') +
-    (request.ticks ?? [])
-      .map(
-        (tick) =>
-          `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
-      )
-      .join('');
+  const chosen = roleChosen(base, request);
   switch (slot) {
     case 'selection':
       return role.terms
@@ -4597,6 +4628,7 @@ function renderRoleSlot(
           : '') +
         '<h2>Staff role</h2>' +
         rolesToGive(role) +
+        readyRoles(base, role) +
         roleForm(base, role) +
         (role.offer && role.terms
           ? `<form method="post">${chosen}` +
@@ -5945,7 +5977,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             rolesToGive(role) +
             (role?.choices.length
-              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${roleForm(base, role)}</details>`
+              ? `<details class="draft-more"${role.saved ? ' open' : ''}><summary>${role.saved ? 'Saved staff role' : 'Staff role'}</summary>${readyRoles(base, role)}${roleForm(base, role)}</details>`
               : '') +
             (approval?.types.length
               ? `<details class="draft-more"${approval.saved ? ' open' : ''}><summary>${approval.saved ? 'Saved approval of a move' : 'Approval of a move'}</summary>${approvalForm(base, approval)}</details>`

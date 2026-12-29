@@ -94,6 +94,7 @@ import {
   OWN_RESULT_OPERATION_READER,
 } from '../../packages/canonical-model/src/ledger-dimension.js';
 import {
+  ROLE_BANK_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
@@ -520,6 +521,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
+    // LOOK-ONLY-1, in the family of operations.
+    ROLE_BANK_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,

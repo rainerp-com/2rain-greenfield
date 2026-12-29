@@ -5168,6 +5168,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
+                  ...(shown.ready?.length && { ready: shown.ready }),
                   request: roleRequest,
                   ...(shown.status === 'preview' && { terms: shown.role }),
                   ...(roleDraft &&
@@ -5193,6 +5194,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
+                  ...(shown.ready?.length && { ready: shown.ready }),
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "looks-at-the-books",
+    "label": "Looks at the books",
+    "about": "Reads every entry, paper, list and statement of the books, for the companies you give it in, and changes nothing.",
+    "readsListsOf": [
+      "northstar.bank",
+      "northstar.journals",
+      "northstar.ledger",
+      "northstar.owed",
+      "northstar.stockworth",
+      "northstar.unposted"
+    ],
+    "choices": [
+      "customers",
+      "items",
+      "locations",
+      "openFiles",
+      "readBank",
+      "reportFigures"
+    ]
+  }
+]

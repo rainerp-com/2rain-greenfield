@@ -134,6 +134,10 @@ export interface EngineRests {
   }[];
   /** Acts: only who may do them is told ("may send", "may decide"). */
   readonly operationIds?: readonly string[];
+  /** LOOK-ONLY-1: rights to read alone. Whoever holds one is told without being
+   * allowed the acts of `operationIds`; it is asked in their place, never
+   * beside another member. */
+  readonly readBy?: readonly string[];
   /** Permissions of the platform that are no act of the design (sending a
    * customer a link). */
   readonly permissionIds?: readonly string[];
@@ -170,6 +174,18 @@ export function restsTogether(all: readonly EngineRests[]): EngineRests {
     nameFieldIds: every((one) => one.nameFieldIds),
     names: every((one) => one.names),
     operationIds: every((one) => one.operationIds),
+    // It stands for the acts of its own part alone: together with another
+    // part that asks an act, it would open that one's acts too.
+    readBy: every((one) =>
+      all.every(
+        (other) =>
+          !other.operationIds?.length ||
+          JSON.stringify(other.readBy ?? []) ===
+            JSON.stringify(one.readBy ?? []),
+      )
+        ? one.readBy
+        : [],
+    ),
     permissionIds: every((one) => one.permissionIds),
   } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
   return {
@@ -190,6 +206,7 @@ const LISTS_OF = {
   fieldIds: () => [],
   nameFieldIds: () => [],
   operationIds: () => [],
+  readBy: () => [],
   permissionIds: () => [],
 } satisfies {
   readonly [K in keyof Required<EngineRests>]: (

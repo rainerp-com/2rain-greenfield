@@ -1,0 +1,192 @@
+-- LOOK-ONLY-1: a right to read the bank lists alone.
+--
+-- Until here only who may match the lines of a bank account was told which are not matched. One
+-- engine right, northstar.ledger:permission.bank_read on northstar.ledger:capability.bank, brought by
+-- a tick on a role (`readBank`), off until a company sets it, and closed in the real sign-in until a
+-- yes of its own (`roleBankRead`). No function that writes asks it. No table, login or function is new.
+-- Each function below is its last text with that one line more; owners and ACLs stay as they are.
+
+-- 0379's grants of the ticks (`roleChoiceGrants` is the twin).
+CREATE OR REPLACE FUNCTION north_star_internal.staff_choice_grants(definition jsonb,role jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH ticks AS (
+    SELECT coalesce(role->'choices','[]'::jsonb) AS t
+     WHERE jsonb_typeof(role->'applicationPermissions')='array' AND jsonb_typeof(role->'choices')='array'
+  ), active AS (
+    SELECT n->>'entityId' AS id FROM jsonb_array_elements(coalesce(definition->'entities','[]')) n
+     WHERE n->>'lifecycle' IS DISTINCT FROM 'retired'
+  ), read AS (
+    SELECT DISTINCT p #>> '{resource,targetId}' AS id FROM jsonb_array_elements(coalesce(definition->'permissions','[]')) p
+      JOIN active ON active.id=p #>> '{resource,targetId}'
+     WHERE p->>'action'='read' AND p->>'lifecycle' IS DISTINCT FROM 'retired'
+       AND role->'applicationPermissions' ? (p->>'permissionId')
+  ), opened AS (
+    SELECT id,north_star_internal.staff_record_mark(id) AS mark FROM active CROSS JOIN ticks
+     WHERE t ? north_star_internal.staff_record_tick(id)
+  ), pairs(permission,resource) AS (
+    SELECT mark,id FROM opened
+    UNION SELECT 'northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost' FROM ticks WHERE t ? 'takeStock'
+    UNION SELECT 'northstar.ledger:permission.own_result_read','northstar.ledger:capability.own_result' FROM ticks WHERE t ? 'ownResult'
+    -- LOOK-ONLY-1: the bank lists, and no act of the bank.
+    UNION SELECT 'northstar.ledger:permission.bank_read','northstar.ledger:capability.bank' FROM ticks WHERE t ? 'readBank'
+    -- ROLE-SHARED-1: a role that may not see contacts whole adds none.
+    UNION SELECT 'northstar.roles:permission.adds_parties','northstar.roles:scope.adds_parties' FROM ticks WHERE t ? 'addParties' AND t ? 'customers'
+    UNION SELECT 'northstar.roles:permission.prepares_month','northstar.roles:scope.prepares_month' FROM ticks WHERE t ? 'prepareMonth'
+    UNION SELECT 'northstar.documents:permission.'||action,'northstar.documents:resource.attachments'
+      FROM ticks CROSS JOIN (VALUES ('openFiles','view'),('openFiles','download'),('addFiles','upload')) d(tick,action) WHERE t ? tick
+    UNION SELECT replace(read.id,':entity.',':permission.document_attach_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'addFiles'
+    UNION SELECT replace(read.id,':entity.',':permission.document_paper_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'makePapers'
+    UNION SELECT replace(read.id,':entity.',':permission.document_send_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'sendPapers'
+    UNION SELECT g.permission,g.resource FROM ticks CROSS JOIN LATERAL north_star_internal.staff_report_grants(definition,
+        ARRAY(SELECT id FROM read UNION SELECT id FROM opened),
+        ARRAY(SELECT split_part(id,':entity.',1)||':field.'||field FROM opened CROSS JOIN unnest(ARRAY[
+          'party_number','party_name','party_contact_summary','party_default_currency','party_payment_terms',
+          'party_default_salesperson_party_id','party_default_ship_to_address_id','party_default_tax_code_id',
+          'party_credit_limit','party_credit_hold','party_address_label','party_address_recipient',
+          'party_address_street','party_address_city','party_address_region','party_address_postal_code',
+          'party_address_country','party_role_kind','party_role_status','item_sku','item_name','item_description',
+          'item_base_unit','item_price_cad','item_price_usd','item_price_eur','item_reorder_point','item_reorder_up_to',
+          'item_preferred_location_id','item_lead_time_days','item_preferred_supplier_id','item_inventory_policy',
+          'item_tracking','item_reorder_rule','item_alias_value','item_alias_kind','location_code','location_name',
+          'location_type','location_status','location_status_reason','location_status_changed_at']) field
+          WHERE field LIKE split_part(id,':entity.',2)||'\_%'),false) g WHERE t ? 'reportFigures'
+      -- Of a type opened by a tick alone, only the fields the tick shows.
+      AND (g.resource NOT LIKE '%:field.%' OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(definition->'fields','[]')) f
+          JOIN read ON read.id=f #>> '{entity,targetId}' WHERE f->>'fieldId'=g.resource)
+        OR split_part(g.resource,':field.',2)=ANY(ARRAY[
+          'party_number','party_name','party_contact_summary','party_default_currency','party_payment_terms',
+          'party_default_salesperson_party_id','party_default_ship_to_address_id','party_default_tax_code_id',
+          'party_credit_limit','party_credit_hold','party_address_label','party_address_recipient',
+          'party_address_street','party_address_city','party_address_region','party_address_postal_code',
+          'party_address_country','party_role_kind','party_role_status','item_sku','item_name','item_description',
+          'item_base_unit','item_price_cad','item_price_usd','item_price_eur','item_reorder_point','item_reorder_up_to',
+          'item_preferred_location_id','item_lead_time_days','item_preferred_supplier_id','item_inventory_policy',
+          'item_tracking','item_reorder_rule','item_alias_value','item_alias_kind','location_code','location_name',
+          'location_type','location_status','location_status_reason','location_status_changed_at']))
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_array(permission,resource) ORDER BY permission COLLATE "C",resource COLLATE "C"),'[]'::jsonb) FROM pairs
+$$;
+
+-- 0407's list of the parts that wait for a yes of their own where people sign in.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
+      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      -- BILL-CONTROL-1: by its own name, also where approval by amount is open.
+      ('approvalLines',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").lines')),
+      -- BILL-CONTROL-1: money paid to a supplier before the bill, or paid back.
+      ('supplierMoney',jsonb_path_exists(change,'$.**.supplierMoney')),
+      -- BILL-FIRST-1: a supplier's bill compared with its arrival, without an order.
+      ('billArrivalAlone',jsonb_path_exists(change,'$.**.arrivalAccountRelationId')),
+      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices')),
+      -- ROLE-PDF-1: waits for its own yes, also where the other ticks are open.
+      ('rolePapers',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "makePapers")')),
+      -- ONE-SHOP-ROLE-1: the tick, and the link that says whose it is, by their own name.
+      ('ownResult',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "ownResult")')
+        OR jsonb_path_exists(change,'$.** ? (@.kind == "declareResultMark").person')),
+      -- ROLE-SHARED-1: each of the two waits for a yes of its own beside it.
+      ('rolePartiesAdd',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "addParties")')),
+      ('roleMonthPrepare',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "prepareMonth")')),
+      -- LOOK-ONLY-1: and so does reading the bank lists.
+      ('roleBankRead',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "readBank")')),
+      -- ROLE-SEND-1: and so does sending them, also where papers are open.
+      ('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "sendPapers")'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
+    -- corrected time, which only "Correct time" writes. SMALL-GAPS-275: nor the list of what is
+    -- ready to bill. START-UNDO-1: nor a button that undoes a press.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || exists(@.mark) || exists(@.moments)
+        || @.kind == "unusedTime" || @.kind == "correctedTime"
+        || @.kind == "ready" || @.kind == "takeBack" || @.kind == "condition"
+        || @.kind == "moveLines" || @.kind == "rules")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates)
+        || exists(@.asks) || exists(@.placeChanges) || exists(@.losses) || exists(@.byKind) || exists(@.moments))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+    -- SEVERAL-UNITS-1: a price on a line, billed with its record.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
+    -- RHYTHM-CUSTOMER-1: how often is billed as the customer or the record says,
+    -- and a month that ends with a day of its own.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.rhythm')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.closingDay')
+    -- FEE-AT-28-1: a fee charged once, billed with the first bill of its time.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.orWith')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- BATCH-272: nor income booked over months.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
+    -- BILL-ACCOUNT-1: nor lines that say which account they go to.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").lineAccounts')
+    -- BATCH-276: nor a credit line by line of a supplier's bill, or of an invoice whose lines choose their account.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItem").creditsLines.eachAccount')
+    -- LINK-DAYS-1: a customer link that stays open for days.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && (@.maximumLifetimeHours > 24 || exists(@.readableDays)))')
+$$;
+
+-- 0402's lines of a bank account that stand on one side only.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_source_not_matched(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
+RETURNS TABLE (row_id text, account text, stands text, day date, words text, amount numeric, currency text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  today date; BEGIN
+  -- As the review of a match asks it (0378): the engine's right, or the tick of who prepares the month there;
+  -- or, LOOK-ONLY-1, the right to read these lists alone, which no act of the bank asks.
+  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile')
+     AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_read')
+     AND NOT (north_star_internal.role_press_held('prepareMonth', company) AND EXISTS (SELECT FROM platform.active_release_pointers p
+       WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text; RETURN; END IF;
+  IF NOT EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)
+      AND c.books_start IS NOT NULL) THEN RETURN; END IF;
+  today := north_star_internal.ledger_business_day(company, statement_timestamp());
+  RETURN QUERY
+    SELECT r.reconciliation_id || '/' || s.line_number, a.account_code || ' ' || a.label, 'statement', s.statement_date, s.description,
+        round(s.amount / 10::numeric ^ u.minor_unit, u.minor_unit), r.currency_code
+      FROM platform.bank_reconciliations r
+      JOIN platform.bank_statement_lines s ON (s.tenant_id, s.environment_id, s.reconciliation_id) = (r.tenant_id, r.environment_id, r.reconciliation_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = r.currency_code
+      WHERE (r.tenant_id, r.environment_id, r.company_id, r.state) = (t, e, company, 'open')
+        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.reconciliation_id, m.statement_line)
+          = (t, e, r.reconciliation_id, s.line_number) AND m.live)
+    UNION ALL
+    SELECT x.entry_number || '/' || l.line_number, a.account_code || ' ' || a.label, 'books', x.accounting_date, 'Journal entry ' || x.entry_number,
+        round(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END / 10::numeric ^ u.minor_unit, u.minor_unit), l.currency_code
+      FROM platform.ledger_accounts a
+      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.account_id) = (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.entry_id) = (l.tenant_id, l.environment_id, l.entry_id)
+      JOIN platform.ledger_currencies u ON u.currency_code = l.currency_code
+      LEFT JOIN LATERAL (SELECT p.* FROM platform.bank_reconciliations p
+        WHERE (p.tenant_id, p.environment_id, p.company_id, p.bank_account_id, p.currency_code, p.state)
+          = (t, e, company, a.account_id, l.currency_code, 'completed') ORDER BY p.period_end DESC LIMIT 1) prior ON true
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')
+        AND x.accounting_date <= today
+        AND (prior.reconciliation_id IS NULL OR x.accounting_date > prior.period_end
+          OR EXISTS (SELECT FROM platform.bank_outstanding_items c
+            WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion, c.entry_id, c.entry_line)
+              = (t, e, prior.reconciliation_id, prior.revision, l.entry_id, l.line_number)))
+        AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
+          AND a.account_id IN (d.due_from_account_id, d.due_to_account_id))
+        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line)
+          = (t, e, company, l.entry_id, l.line_number) AND m.live)
+        -- Asked only of the few that can net each other: a voided deposit, a line that was taken back.
+        AND NOT (l.entry_id IN (SELECT n.entry_id FROM platform.bank_deposits d CROSS JOIN LATERAL (VALUES (d.entry_id), (d.void_entry_id)) n(entry_id)
+              WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (t, e, company, 'voided') AND n.entry_id IS NOT NULL
+            UNION ALL SELECT n.entry_id FROM platform.bank_line_posts p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.reversal_entry_id)) n(entry_id)
+              WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND NOT p.live AND n.entry_id IS NOT NULL)
+          AND north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today)); END $$;

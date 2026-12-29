@@ -18,6 +18,7 @@ import {
 import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, type Json } from './record-fact.js';
+import { BANK_READ_GRANT } from './role-choices.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
 export const UNPOSTED_SOURCE = `${UNPOSTED_PROVIDER}:source.papers`;
@@ -305,11 +306,12 @@ registerEngineSourceProvider({
           {
             partId: `${BANK_PROVIDER}:part.bank`,
             label: 'The bank',
-            // Who may match them, and reads every journal, is told them; the
-            // ledger asks the first again.
+            // Who may match them, or read them alone, and reads every journal,
+            // is told them; the ledger asks the first two again.
             rests: {
               ...wholeLists(journals),
               operationIds: [String(match.operationId)],
+              readBy: [BANK_READ_GRANT[0]],
             },
           },
         ],

@@ -1,0 +1,162 @@
+/**
+ * LOOK-ONLY-1: a role that is ready to be given, as data: a name, which engines'
+ * lists it reads, and the boxes it ticks. This module turns it into the ticks of
+ * the form “Staff role” for the design at hand, and nothing else: a person reads
+ * the form, changes it, saves it and has it approved as any role. It names no
+ * record type: what posts to the books in this company, one made this morning
+ * too, is read from the design.
+ */
+import {
+  ROLE_CHOICES,
+  hasSharedName,
+  type RoleChoice,
+} from '@north-star/canonical-model';
+import { postingTypes } from '../../canonical-model/src/books-sources.js';
+import { explicitOnlyPermissions } from '../../canonical-model/src/capability-engine-grants.js';
+import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
+import {
+  engineCatalogue,
+  listsTold,
+  type EngineRests,
+} from '../../canonical-model/src/engine-sources.js';
+import { idleRoleRights } from './idle-role-rights.js';
+
+export interface ReadyRole {
+  readonly id: string;
+  readonly label: string;
+  /** One plain sentence for whoever chooses it. */
+  readonly about: string;
+  /** The engines whose lists it reads, by their name in the catalogue. */
+  readonly readsListsOf: readonly string[];
+  readonly choices: readonly RoleChoice[];
+}
+/** The same, as the form is filled in for one design. */
+export interface FilledReadyRole {
+  readonly id: string;
+  readonly label: string;
+  readonly about: string;
+  readonly permissionIds: readonly string[];
+  /** Of these, what is no part of the books itself: reached by a link of a
+   * paper, or because a list rests on it. Said apart, so that nobody gives a
+   * list of people away without having read its name. */
+  readonly reached: readonly string[];
+  readonly sharedNames: boolean;
+  readonly ticks: readonly RoleChoice[];
+  /** Boxes that are not open here. */
+  readonly leftOut: readonly RoleChoice[];
+}
+
+type Row = Readonly<Record<string, unknown>>;
+const rows = (definition: unknown, key: string): readonly Row[] => {
+  const list = (definition as Row | null | undefined)?.[key];
+  return Array.isArray(list)
+    ? (list as Row[]).filter((row) => row.lifecycle !== 'retired')
+    : [];
+};
+const target = (value: unknown) =>
+  String((value as { targetId?: unknown } | null | undefined)?.targetId ?? '');
+
+export function fillReadyRole(
+  definition: Parameters<typeof explicitOnlyPermissions>[0],
+  ready: ReadyRole,
+  /** What the author may give, and which boxes are open. */
+  may: {
+    readonly held: ReadonlySet<string>;
+    readonly ticks: ReadonlySet<RoleChoice>;
+  },
+): FilledReadyRole | null {
+  const queries = rows(definition, 'queries');
+  const relations = rows(definition, 'relations');
+  const typeOfList = new Map(
+    queries.map((query) => [String(query.queryId), target(query.sourceEntity)]),
+  );
+  const books = new Set(postingTypes(definition).map(({ id }) => id));
+  // The lines of a paper are the paper.
+  for (let before = -1; before !== books.size;) {
+    before = books.size;
+    for (const link of relations)
+      if (
+        link.ownership === 'parentScopedChild' &&
+        books.has(target(link.targetEntity))
+      )
+        books.add(target(link.sourceEntity));
+  }
+  const sources = [...engineCatalogue(definition).sources.values()].filter(
+    ({ provider }) => ready.readsListsOf.includes(provider),
+  );
+  if (!sources.length) return null;
+  const rests: readonly EngineRests[] = sources.flatMap((source) => [
+    ...source.parts.map((part) => part.rests),
+    ...source.columns.flatMap((column) => (column.rests ? [column.rests] : [])),
+  ]);
+  const reached = new Set([
+    ...rests.flatMap((one) =>
+      listsTold(one).map((id) => typeOfList.get(id) ?? ''),
+    ),
+    // Where a row leads, and what a paper names.
+    ...sources.flatMap(({ columns }) =>
+      columns.flatMap(({ value }) =>
+        value.kind === 'record' ? value.typeIds : [],
+      ),
+    ),
+    ...relations.flatMap((link) =>
+      books.has(target(link.sourceEntity)) ? [target(link.targetEntity)] : [],
+    ),
+  ]);
+  // Never a right that an act asks, whatever it is called, nor one that is
+  // given by its name only.
+  const acts = new Set(
+    rows(definition, 'operations').map((one) => target(one.permission)),
+  );
+  const byName = explicitOnlyPermissions(definition);
+  const readings = rows(definition, 'permissions').flatMap((permission) => {
+    const id = String(permission.permissionId);
+    const type = target(permission.resource);
+    return permission.action === 'read' &&
+      may.held.has(id) &&
+      !acts.has(id) &&
+      !byName.has(id) &&
+      (books.has(type) || reached.has(type))
+      ? [{ id, type }]
+      : [];
+  });
+  const ticks = ROLE_CHOICES.filter(
+    (choice) => ready.choices.includes(choice) && may.ticks.has(choice),
+  );
+  const sharedNames = readings.some(({ type }) => hasSharedName(type));
+  // What a box opens whole needs no right beside it: it would do nothing.
+  const idle = new Set(
+    idleRoleRights(definition, {
+      permissionIds: readings.map(({ id }) => id),
+      sharedNames,
+      choices: ticks,
+    }),
+  );
+  const chosen = readings.filter(({ id }) => !idle.has(id));
+  if (!chosen.length) return null;
+  const company = new Set(
+    sources.flatMap(({ narrowedBy = [], columns }) =>
+      columns.flatMap(({ columnId, value }) =>
+        narrowedBy.includes(columnId) && value.kind === 'record'
+          ? value.typeIds
+          : [],
+      ),
+    ),
+  );
+  const sorted = (ids: readonly string[]) =>
+    [...new Set(ids)].sort(compareCodeUnits);
+  return {
+    id: ready.id,
+    label: ready.label,
+    about: ready.about,
+    permissionIds: sorted(chosen.map(({ id }) => id)),
+    reached: sorted(
+      chosen
+        .filter(({ type }) => !books.has(type) && !company.has(type))
+        .map(({ id }) => id),
+    ),
+    sharedNames,
+    ticks,
+    leftOut: ready.choices.filter((choice) => !ticks.includes(choice)),
+  };
+}

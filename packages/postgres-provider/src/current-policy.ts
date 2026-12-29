@@ -22,6 +22,7 @@ import {
   type SemanticQueryDenialRecorder,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  BANK_READ_GRANT,
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
@@ -81,6 +82,20 @@ export const CURRENT_POLICY_RUNTIME_BINDINGS = Object.freeze([
     action: 'read',
     permissionId: LEGAL_ENTITY_READ_SCOPE_PERMISSION_ID,
     resourceId: 'northstar.runtime:scope.legal-entity',
+    scopeMode: 'resource',
+  }),
+] as const satisfies readonly CurrentPolicyPermissionBinding[]);
+
+/**
+ * LOOK-ONLY-1: rights to read that a box on a role brings, asked beside the acts
+ * of a source. The evaluator knows them; unlike the list above nobody is seated
+ * with them, the owner of an installation included. No operation asks one.
+ */
+const TICKED_READ_BINDINGS = Object.freeze([
+  Object.freeze({
+    action: 'read',
+    permissionId: BANK_READ_GRANT[0],
+    resourceId: BANK_READ_GRANT[1],
     scopeMode: 'resource',
   }),
 ] as const satisfies readonly CurrentPolicyPermissionBinding[]);
@@ -285,7 +300,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
     private readonly pressList?: SharedPressList,
   ) {
     const byId = new Map<string, CurrentPolicyPermissionBinding>();
-    for (const binding of [...CURRENT_POLICY_RUNTIME_BINDINGS, ...bindings]) {
+    for (const binding of [
+      ...CURRENT_POLICY_RUNTIME_BINDINGS,
+      ...TICKED_READ_BINDINGS,
+      ...bindings,
+    ]) {
       if (
         !canonicalId(binding.permissionId) ||
         !canonicalId(binding.resourceId) ||

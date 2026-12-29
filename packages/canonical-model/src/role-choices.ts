@@ -34,6 +34,7 @@ export const ROLE_CHOICES = [
   'openFiles',
   'ownResult',
   'prepareMonth',
+  'readBank',
   'reportFigures',
   'sendPapers',
   'takeStock',
@@ -47,6 +48,10 @@ export const ROLE_PAPERS_OPERATION_READER = 268;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
 
+/** LOOK-ONLY-1: nor one below this rung the tick that reads the bank lists.
+ * Provisional; renumbered at integration. */
+export const ROLE_BANK_OPERATION_READER = 290;
+
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
@@ -58,6 +63,13 @@ export const STOCK_COST_UNSEEN_RESOURCE_ID =
 export const OWN_RESULT_GRANT = [
   'northstar.ledger:permission.own_result_read',
   'northstar.ledger:capability.own_result',
+] as const;
+
+/** LOOK-ONLY-1: every list the bank gives, and no act of the bank. The right of
+ * an act (`bank_reconcile`) opens them too; this one presses nothing. */
+export const BANK_READ_GRANT = [
+  'northstar.ledger:permission.bank_read',
+  'northstar.ledger:capability.bank',
 ] as const;
 
 /** What the company's own page shows to who prepares its month. */
@@ -490,6 +502,13 @@ export function declaresPartiesAdd(definition: Json): boolean {
   );
 }
 
+/** LOOK-ONLY-1: true when any staff role reads the bank lists by a tick. */
+export function declaresRoleBank(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) => Array.isArray(choices) && choices.includes('readBank'),
+  );
+}
+
 /** ROLE-SEND-1: true when any staff role may send papers by a tick. */
 export function declaresRoleSends(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -573,6 +592,7 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  if (has('readBank')) grants.push(BANK_READ_GRANT);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))
