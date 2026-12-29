@@ -129,6 +129,48 @@ export function entryCompanyChoice(input: {
   };
 }
 
+/**
+ * ENTRY-SPEED-1: whether this person's read of a list succeeds in one company.
+ * The list is asked for as an ordinary read, by the same gateway: every right,
+ * the company, own records and hidden fields are decided there before a row is
+ * read, and a refusal is thrown and written down as for the whole list. What
+ * the rows are decides nothing, nor whether there are any, so one is asked for
+ * and none of it leaves this function. A list whose rows a read model completes
+ * is asked for as a page of one row, which is what such a model answers.
+ */
+async function companyListOpens(
+  view: RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  queryId: string,
+  company: string,
+): Promise<boolean> {
+  const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+  if (definition?.queryType !== 'list' || !definition.legalEntityScope)
+    throw new Error('Declared list unavailable');
+  const read = await gateway.invoke(view, {
+    schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+    queryId,
+    arguments: {
+      includeArchived: false,
+      [definition.legalEntityScope.operand.parameterId]: company,
+      ...(definition.readModel
+        ? {
+            list: {
+              schemaVersion: SHARED_LIST_QUERY_VERSION,
+              cursor: null,
+              pageSize: 1,
+              search: '',
+              matchMode: 'substring',
+              sort: [],
+              relationLabels: [],
+            },
+          }
+        : { limit: 1 }),
+    },
+  });
+  return read.outcome === 'exact';
+}
+
 export type WorkspaceEntry = NonNullable<
   Awaited<ReturnType<typeof resolveWorkspaceEntry>>
 >;
@@ -167,9 +209,6 @@ export async function resolveWorkspaceEntry(
   // CLOSED-WORDS-1: companies the person works in, where this page is not
   // theirs to open.
   const refused: string[] = [];
-  const authorization =
-    surface.map &&
-    registeredSemanticQueryFromPinnedView(view, policy.authorizationQueryId);
   for (const record of candidates) {
     if (record.values[policy.companyStateFieldId] !== policy.activeStateId)
       continue;
@@ -192,31 +231,15 @@ export async function resolveWorkspaceEntry(
       continue;
     }
     try {
-      // A Map needs the scoped read to succeed even for an empty route. Reading
-      // one row proves that authority without paging through every company's stops.
       if (
-        authorization?.queryType === 'list' &&
-        authorization.legalEntityScope &&
-        !authorization.readModel
-      ) {
-        const probe = await gateway.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: policy.authorizationQueryId,
-          arguments: {
-            [authorization.legalEntityScope.operand.parameterId]:
-              record.recordId,
-            limit: 1,
-          },
-        });
-        if (probe.outcome !== 'exact') continue;
-      } else {
-        await workspaceList(
+        !(await companyListOpens(
           view,
           gateway,
           policy.authorizationQueryId,
           record.recordId,
-        );
-      }
+        ))
+      )
+        continue;
       offer();
     } catch (error) {
       /* Unavailable or unauthorized companies are never defaults. */
