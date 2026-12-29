@@ -1,6 +1,6 @@
 # SCAN-1 — a code on any record, scanned on any page, and scans that fill forms
 
-Status: BUILDING (slices 1 and 2 accepted; the read of 3 to 7 at 1a3a41007 said REVISE, its five points are cured, gates running)
+Status: BUILDING (slices 1 and 2 accepted; the read of 3 to 7 at 1a3a41007 said REVISE, its five points are cured, gates green in lane: ready for the read of the difference)
 CI tier: pull request
 Branch `packet/SCAN-1` from `packet/BATCH-281` 4a582e075; ca5516941 (batch 283) is merged. Critical: one migration, grants, rights, company separation. The plan: `SCAN-1-charter.md`.
 
@@ -28,10 +28,9 @@ Slice 1 ACCEPTED at 50d2786ef, slice 2 at 971e1c1b2. Slices 3 to 7: REVISE at 1a
 | Link boxes, pickers, line tables | WIDENED | each says which type it takes (`data-takes`, `data-scan-lines`); nothing to set up |
 
 ## Slice 1
-1. The part of a design (`recordCodes`). Without it a design compiles to the bytes it had. Reader 277, provisional.
-2. Migration 0394 (provisional), `platform.record_codes`, eight functions, eight EXECUTE grants to `north_star_runtime`; no role, permission or table grant. A row is only added and once taken off. A live code names one thing; a shared record is compared with shared ones only, so no answer tells what another company has. Each change keeps the key of the form that made it: a form does its work once, and a lost answer is told again, to that person only.
-3. Turning it on writes the buttons into the change when it is drafted. Before a yes a person reads which code, which record, and where the code was before, if they may open that. A move is off and on in one transaction, asks the edit of both records, and never crosses companies.
-4. One lookup, `recordsNamed`: codes, own numbers, other names. The search of every page and every scan ask it. A record the person may not open and an unknown code are one answer.
+1. The part of a design (`recordCodes`). Without it a design compiles to the bytes it had. Reader 277, provisional. Migration 0394 (provisional), `platform.record_codes`, eight functions, eight EXECUTE grants to `north_star_runtime`; no role, permission or table grant. A row is only added and once taken off. A live code names one thing; a shared record is compared with shared ones only, so no answer tells what another company has. Each change keeps the key of the form that made it: a form does its work once, and a lost answer is told again, to that person only.
+2. Turning it on writes the buttons into the change when it is drafted. Before a yes a person reads which code, which record, and where the code was before, if they may open that. A move is off and on in one transaction, asks the edit of both records, and never crosses companies.
+3. One lookup, `recordsNamed`: codes, own numbers, other names. The search of every page and every scan ask it. A record the person may not open and an unknown code are one answer.
 
 ## Slice 2
 1. The reader (`scan-client.ts`), on every page a signed-in person gets, also a bare confirm page: keys at most 50 ms apart that end in Enter or Tab. Such a burst sends no form, presses no button in focus, and leaves a number, a day or a choice as it was. Fewer than three quick signs in a number box and Enter: not sent.
@@ -70,10 +69,10 @@ A small window of its own, `/scan-camera`, that a button of the catalogue opens;
 
 ## Gates
 In the sandbox: types 0 errors, eslint and prettier clean, `regen-shared --check` current, both schema snapshots taken again (the one of a fresh tenant did not change).
-- PostgreSQL, own: `record-codes` 10, `-clicks` 13, `-merged` 1, `-import` 1, `scan-forms-clicks` 10, `scan-lines-kept-clicks` 8, `label-paper-clicks` 6, `arrived-labels-clicks` 5, `scan-starts-clicks` 6, `scan-camera-clicks` 2.
-- PostgreSQL, neighbours: 22 files green (ticked rows, step buttons, imports, sources and their rights, papers, record parts, staff kinds and sets, blocks together, migrations).
-- Units and integration: every file once, a red one again after its cure; architecture and contracts (93) too. Cured on the way: the limit of the drafter's first stage, two pins, the closed parts, the coverage decisions.
-- Red by the machine (no Docker, root): the tests of the matrix guard and its lock.
+- PostgreSQL, own: `record-codes` 12, `-clicks` 13, `-merged` 1, `-import` 1, `scan-forms-clicks` 10, `scan-lines-kept-clicks` 8, `scan-kept-clicks` 6, `scan-units-clicks` 4, `label-paper-clicks` 6, `arrived-labels-clicks` 6, `scan-starts-clicks` 6, `scan-camera-clicks` 2, `scan-camera-placed-clicks` 4.
+- PostgreSQL, neighbours: 17 files green (ticked rows, step buttons, imports, sources and their rights, record parts, staff kinds and sets, blocks together, part pairs, ledger file, migrations); `step-buttons-clicks` timed out while the machine ran two suites, green alone.
+- Units and integration: every file once, a red one again after its cure (two pins of the drafter's words, the saved pages, the place `everyPage` ruled on for the staff sign-in: it stands only with an engine's act, which is closed there). Architecture 494 and contracts 93.
+- Red by the machine (no Docker, root): six architecture tests of the matrix guard, its lock and its lease.
 
 NOT VERIFIED: the full CI; a real phone, camera, scanner or printed label (in the tests the browser's reader is a stand-in, and our own reader reads each QR code and bar back); `staff-signin` in the browser; what a search costs on a full design.
 
