@@ -18,7 +18,13 @@ import { type ZipEntry, writeStoredZipEntries } from './stored-zip-core.js';
 export type XlsxCell =
   | null
   | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'number'; readonly value: string; readonly scale?: number }
+  | {
+      readonly kind: 'number';
+      readonly value: string;
+      readonly scale?: number;
+      /** Said beside the figure by its format; the cell stays a number. */
+      readonly unit?: string;
+    }
   | {
       readonly kind: 'money';
       readonly amount: string;
@@ -26,11 +32,15 @@ export type XlsxCell =
       readonly scale: number;
     }
   | { readonly kind: 'date'; readonly date: string }
+  /** A day and a time of day as a clock shows them, `YYYY-MM-DDTHH:MM:SS`. */
+  | { readonly kind: 'datetime'; readonly local: string }
   | { readonly kind: 'boolean'; readonly value: boolean };
 
 export interface XlsxSheet {
   readonly name: string;
   readonly rows: readonly (readonly XlsxCell[])[];
+  /** Column widths in characters, from column A. */
+  readonly widths?: readonly number[];
 }
 
 export interface XlsxOptions {
@@ -85,6 +95,8 @@ const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 const FORMULA_LEAD = /^[=+\-@\t\r]/u;
+// What would end or bend the quoted part of a number format.
+const UNIT_UNSAFE = /["\\\p{Cc}\p{Cs}\ufffe\uffff]/gu;
 const SHEET_NAME_FORBIDDEN = /[\\/?*[\]:]/u;
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/u;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
@@ -98,7 +110,9 @@ const FIRST_SERIAL_DATE = Date.UTC(1900, 2, 1); // Excel's 1900 leap bug ends he
 // Fixed cell styles; number and money formats are appended in first-use order.
 const STYLE_QUOTED = 1;
 const STYLE_DATE = 2;
-const FIXED_STYLES = 3;
+const STYLE_DATETIME = 3;
+const FIXED_STYLES = 4;
+const LOCAL_TIME = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/u;
 
 export function writeXlsx(
   sheets: readonly XlsxSheet[],
@@ -196,7 +210,13 @@ function sheetXml(
       'row-count',
       `Sheet "${sheet.name}" has ${sheet.rows.length} rows; a sheet holds at most ${XLSX_LIMITS.rows}.`,
     );
-  const head = `${XML_HEAD}<worksheet xmlns="${MAIN}"><sheetData>`;
+  const cols = (sheet.widths ?? [])
+    .map(
+      (width, i) =>
+        `<col min="${i + 1}" max="${i + 1}" width="${Math.round(width)}" customWidth="1"/>`,
+    )
+    .join('');
+  const head = `${XML_HEAD}<worksheet xmlns="${MAIN}">${cols && `<cols>${cols}</cols>`}<sheetData>`;
   const tail = '</sheetData></worksheet>';
   budget.add(head.length + tail.length);
   const rows: string[] = [];
@@ -254,10 +274,25 @@ function cellXml(
       if (serial === null) return textCell(ref, cell.date, sheetName);
       return `<c r="${ref}" s="${STYLE_DATE}"><v>${serial}</v></c>`;
     }
+    case 'datetime': {
+      const match =
+        typeof cell.local === 'string' ? LOCAL_TIME.exec(cell.local) : null;
+      if (!match || isoDateMs(match[1]!) === null)
+        throw new XlsxRefusal(
+          'date-value',
+          `Cell ${ref} of sheet "${sheetName}": "${cell.local}" is not a day and a time.`,
+        );
+      const serial = excelDateSerial(match[1]!);
+      if (serial === null) return textCell(ref, cell.local, sheetName);
+      const seconds =
+        Number(match[2]) * 3600 + Number(match[3]) * 60 + Number(match[4]);
+      return `<c r="${ref}" s="${STYLE_DATETIME}"><v>${serial + seconds / 86_400}</v></c>`;
+    }
     case 'number': {
       checkDecimal(ref, sheetName, cell.value, cell.scale);
+      const unit = (cell.unit ?? '').replaceAll(UNIT_UNSAFE, '').slice(0, 40);
       const style =
-        cell.scale === undefined ? 0 : styles.number(cell.scale, null);
+        cell.scale === undefined ? 0 : styles.number(cell.scale, unit || null);
       return numericCell(ref, cell.value, style, sheetName);
     }
     case 'money': {
@@ -276,7 +311,7 @@ function cellXml(
     }
     default:
       throw wrong(
-        `kind ${JSON.stringify((cell as { kind?: unknown }).kind)} is not text, number, money, date or boolean`,
+        `kind ${JSON.stringify((cell as { kind?: unknown }).kind)} is not text, number, money, date, datetime or boolean`,
       );
   }
 }
@@ -350,7 +385,11 @@ class StyleTable {
   }
 
   xml(): string {
-    const formats = ['yyyy-mm-dd', ...this.#formats.map((f) => f.code)].map(
+    const formats = [
+      'yyyy-mm-dd',
+      'yyyy-mm-dd hh:mm:ss',
+      ...this.#formats.map((f) => f.code),
+    ].map(
       (code, i) =>
         `<numFmt numFmtId="${164 + i}" formatCode="${escapeAttr(code)}"/>`,
     );
@@ -360,7 +399,8 @@ class StyleTable {
       xf(0),
       xf(0, ' quotePrefix="1"'),
       xf(164, ' applyNumberFormat="1"'),
-      ...this.#formats.map((_, i) => xf(165 + i, ' applyNumberFormat="1"')),
+      xf(165, ' applyNumberFormat="1"'),
+      ...this.#formats.map((_, i) => xf(166 + i, ' applyNumberFormat="1"')),
     ];
     return (
       `${XML_HEAD}<styleSheet xmlns="${MAIN}">` +

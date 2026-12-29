@@ -1,7 +1,14 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
+import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
+import {
+  dayCell,
+  figureCell,
+  momentCell,
+  type FileCell,
+} from '../../../packages/runtime/src/excel-file.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -403,6 +410,63 @@ export function displayFieldValue(
         }).format(new Date(result))
       : displayInstant(result, 'UTC') + ' UTC';
   return result;
+}
+
+/**
+ * EXCEL-OUT-1: what a stored value of a record is, for an Excel file. `words`
+ * is what a CSV would say; a figure, a day and a moment keep their kind, and
+ * everything else reads in the words of the page. A moment is the clock of
+ * `zone`, the company's; without one it is UTC.
+ */
+export function fieldFileCell(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+  value: ImmutableJsonValue,
+  words: string,
+  zone: string | null,
+): FileCell {
+  const saved = SavedDateTimeSchema.safeParse(value);
+  if (saved.success) return momentCell(saved.data.instant, zone);
+  const field = presentedField(view, fieldId);
+  const measure = field ? undefined : totalMeasure(view, fieldId);
+  if (measure && typeof value === 'string')
+    return figureCell(
+      value,
+      typeof measure === 'string'
+        ? null
+        : logicalSuffix(measure, record, record),
+    );
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  // A choice, a price rule's proposal and an address read as their words.
+  if (
+    field?.kind === 'enumFieldType' ||
+    field?.kind === 'addressFieldType' ||
+    choiceWords(view, fieldId, value) !== undefined ||
+    priceProposalFields(view.projections.surface.payload).has(fieldId)
+  )
+    return displayFieldValue(view, record, fieldId, value);
+  if (typeof value === 'number') return figureCell(String(value));
+  if (typeof value !== 'string') return words;
+  if (field?.logical?.logicalType === 'money')
+    return figureCell(value, logicalSuffix(field.logical, record));
+  if (
+    field &&
+    [
+      'integerFieldType',
+      'exactDecimalFieldType',
+      'moneyFieldType',
+      'quantityFieldType',
+    ].includes(field.kind)
+  )
+    return figureCell(value);
+  const day = readCivilDate(field?.kind, value);
+  if (day) return dayCell(day.toISOString().slice(0, 10));
+  if (field?.kind === 'dateTimeFieldType' && Number.isFinite(Date.parse(value)))
+    return isDateOnlyField(view, fieldId)
+      ? dayCell(new Date(value).toISOString().slice(0, 10))
+      : momentCell(value, zone);
+  return words;
 }
 
 /** A value as a file of a list carries it, so that a file that comes in finds
