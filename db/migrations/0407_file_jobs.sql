@@ -1,6 +1,6 @@
 -- EXCEL-IN-1 (docs/execution/packets/EXCEL-IN-1.md): a file of many rows is a job of the one engine (BULK-1).
 --
--- No new table, function, role, permission or grant. Eight functions of 0391 and 0406 are said anew under the same name,
+-- No new table, function, role, permission or grant. Seven functions of 0391 and 0406 are said anew under the same name,
 -- with the same arguments and for the same callers. A job whose description has a `file` is one of rows from a file:
 --   * while it is put together its rows are written first and checked after, so a row may take what its check found;
 --   * its values stay as long as it can be taken back, 90 days at the most, as those of any change;

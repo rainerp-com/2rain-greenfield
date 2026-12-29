@@ -160,8 +160,9 @@ export interface FileOfJob {
   readonly kinds?: readonly string[];
   /** The type of the role beside each record. */
   readonly kindType?: string;
-  /** Its records are numbered: they come in one after another, as the file has
-   * them. */
+  /** Its pieces come in one after another: the records are numbered, as the file
+   * has them, or are one company's, whose row every create holds until its end.
+   * Two pieces would only wait for each other, and people for both. */
   readonly ordered?: true;
   readonly notes?: readonly string[];
   readonly leftOut?: PlanHead['leftOut'];
@@ -223,6 +224,7 @@ const PIECE = 50;
 /** Records in one transaction when they are taken back: each asks every table
  * that could name it. */
 const PIECE_BACK = 20;
+const PIECE_BACK_WITH_LINES = 4;
 /** Pieces that are checked beside each other. Nothing of them stands, so they
  * hold little; the engine writes two beside each other. */
 const BESIDE = 3;
@@ -764,8 +766,9 @@ export function fileImportJobs(parts: FileJobParts): {
                   kinds: file.kinds,
                   kindType: t.part.companion.entityId,
                 }),
-              ...(operationOf(view, 'createRecordEffect', t.input.entityId)
-                ?.inputContract?.assignedFields?.length && {
+              ...((t.owned ||
+                operationOf(view, 'createRecordEffect', t.input.entityId)
+                  ?.inputContract?.assignedFields?.length) && {
                 ordered: true as const,
               }),
               notes: head.notes,
@@ -883,9 +886,9 @@ export function fileImportJobs(parts: FileJobParts): {
       for (let at = 0; at < waiting.length; at += most)
         pieces.push(waiting.slice(at, at + most));
       if (t.lines)
-        // One record with its lines is looked at by itself on each server.
-        for (const [one] of pieces) {
-          await keepFound(view, job, [await checkWhole(view, job, t, one!)]);
+        // The writer looks at one record with its lines at a time.
+        for (const one of waiting) {
+          await keepFound(view, job, [await checkWhole(view, job, t, one)]);
           if (signal?.aborted || performance.now() >= until) return;
         }
       else {
@@ -2750,8 +2753,13 @@ export function fileImportJobs(parts: FileJobParts): {
 
   const doer: BulkDoer = {
     limits: LIMITS,
-    most: ({ undoOf }) => (undoOf ? PIECE_BACK : PIECE),
-    beside: (job) => !fileOf(job).ordered,
+    most: (job) =>
+      job.undoOf === null
+        ? PIECE
+        : fileOf(job).target.fields.some(({ line }) => line !== undefined)
+          ? PIECE_BACK_WITH_LINES
+          : PIECE_BACK,
+    beside: (job) => job.undoOf !== null || !fileOf(job).ordered,
     contract,
     check,
     together,

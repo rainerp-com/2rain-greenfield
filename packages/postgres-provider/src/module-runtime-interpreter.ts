@@ -29245,7 +29245,17 @@ async function requireActiveCreateLegalEntity(
       definition.operationId,
     );
   }
-  if (!(await lockActiveCompany(client, storage, input.systemInput.value))) {
+  if (
+    !(await lockActiveCompany(
+      client,
+      storage,
+      input.systemInput.value,
+      // EXCEL-IN-1: a rehearsal is undone, so nothing of it can outlive its
+      // company. It reads the row and holds nobody up who saves meanwhile; what
+      // moves stock or money keeps the lock and the order that it gives.
+      rehearsingRecordWrite() && definition.tier === 'o0',
+    ))
+  ) {
     throw failure(
       'MODULE_LEGAL_ENTITY_CREATE_INACTIVE',
       'legal entity is not active for new work',
@@ -29258,6 +29268,7 @@ async function lockActiveCompany(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   companyId: string,
+  onlyRead = false,
 ): Promise<boolean> {
   const masters = storage.entities.filter(
     (candidate) => candidate.legalEntityMaster !== undefined,
@@ -29289,7 +29300,7 @@ async function lockActiveCompany(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${quoted(master.recordIdentity.column)} = $1
-      FOR NO KEY UPDATE`,
+      ${onlyRead ? '' : 'FOR NO KEY UPDATE'}`,
     [companyId],
   );
   return (
