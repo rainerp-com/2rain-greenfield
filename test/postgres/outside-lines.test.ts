@@ -658,7 +658,7 @@ linesTest(
           {
             label: 'Take over the cost',
             target: {
-              copies: [RATE, REMARK].map((to) => ({ from: COST, to })),
+              header: [RATE, REMARK].map((to) => ({ from: COST, to })),
             },
           },
         ];
