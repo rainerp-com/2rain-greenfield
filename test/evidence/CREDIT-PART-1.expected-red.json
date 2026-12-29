@@ -166,7 +166,7 @@
     },
     {
       "name": "credit-on-one-of-two-accounts",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "claim": "An invoice booked on several accounts is not credited to one of them by guess.",
       "original": "IF ours IS DISTINCT FROM books THEN",
       "replacement": "IF false THEN",

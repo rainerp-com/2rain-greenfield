@@ -110,7 +110,12 @@ async function nameOf(
   const column = entity.columns.find(
     (c) => c.canonicalFieldId === link.nameFieldId,
   );
-  if (!column || !names.mayRead(link.readQueryId)) return null;
+  if (
+    !column ||
+    !names.mayRead(link.readQueryId) ||
+    !(await names.isTheirs(link.entityId, recordId))
+  )
+    return null;
   const { rows } = await client.query<{ name: string | null }>(
     `SELECT ${q(column.physicalName)}::text AS name
        FROM north_star_module.${q(entity.physicalTableName)}

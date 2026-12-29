@@ -107,7 +107,7 @@ test('the functions stated again lose no clause but the ones named here', () => 
   assert.deepEqual(gone, GONE);
   // `linesGone` knows a function by its name alone, and platform.open_item_post
   // shares it: only that one's lines may be missing, none of 0322's own body.
-  const kept = readFileSync('db/migrations/0404_tax_in_cost.sql', 'utf8');
+  const kept = readFileSync('db/migrations/0405_tax_in_cost.sql', 'utf8');
   assert.ok(post);
   for (const own of [
     "RAISE EXCEPTION 'openItemPost.unboundNumber'",

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-736 (estimate 240 s)
+// postgres-suite: postgres-742 (estimate 240 s)
 /**
  * TAX-IN-COST-1 beside the other roads: a carrier's bill whose cost is added to
  * stock, a workshop's bill on a job whose goods are finished, and what a

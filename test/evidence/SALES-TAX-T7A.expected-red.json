@@ -108,7 +108,7 @@
     {
       "name": "t7a-credit-printed-cent",
       "claim": "The credit that takes back the last of a bill takes exactly the rest of its tax.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax",
       "replacement": "WHEN false THEN k.tax - before.tax",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "t7a-credit-over-bill",
       "claim": "A credit never gives back more tax than its bill has left.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "'overBill', before.unrounded + g.unrounded > k.unrounded",
       "replacement": "'overBill', false",
       "test": {
@@ -159,7 +159,7 @@
     {
       "name": "t7a-credit-without-tax",
       "claim": "A credit from before tax never gives back the price and keeps the tax.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE a.tax_total>0)",
       "replacement": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE false)",
       "test": {
@@ -254,7 +254,7 @@
     {
       "name": "t7a-credit-on-the-bills-account",
       "claim": "A supplier's credit gives the tax back on the account the bill booked it on.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1]));",
       "replacement": "booked:=booked||jsonb_build_array(tax_leg);",
       "test": {

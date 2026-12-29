@@ -5,7 +5,7 @@
     {
       "name": "mc-closest-match-counts",
       "claim": "An hour is valued at the rate that names most of it; a rate for the work alone never takes the place of one for the work and the kiln.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "(SELECT count(*) FROM jsonb_object_keys(l.matches)) DESC,",
       "replacement": "",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "mc-rate-through-a-link-is-a-persons",
       "claim": "A rate that leads to a person by a link is kept as that person's, so it can never be taken for a rate of work that goes into the books.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "named := named OR coalesce((one.field->>'person')::boolean,false);",
       "replacement": "named := named;",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "mc-rate-names-its-own-company",
       "claim": "A rate never names a record of another company.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "||CASE WHEN spec ? 'legalEntity' THEN",
       "replacement": "||CASE WHEN false THEN",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "mc-rate-of-a-person-never-booked",
       "claim": "What one person costs never goes into the books: a finish takes only rates of work, so nobody can work the person’s rate out of the cost.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),true) r ON true",
       "replacement": "north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),false) r ON true",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "mc-finish-takes-what-its-line-may-give",
       "claim": "After hours are put right a finish never takes more of a waiting line than the line still has.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "more:=(one->>'waits')::numeric-(one->>'open')::numeric;",
       "replacement": "more:=0;",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "mc-hours-of-another-company",
       "claim": "An hour of another company is in no cost of this one, also at the same rate.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "sum(h.seconds*h.rate) FILTER (WHERE h.company=c AND h.way ? hour_line",
       "replacement": "sum(h.seconds*h.rate) FILTER (WHERE h.way ? hour_line",
       "test": {
@@ -129,7 +129,7 @@
     {
       "name": "mc-who-may-not-finish-reads-no-cost",
       "claim": "Whoever may not finish, or may not see what stock costs, reads no amount of what waits and moves none of it.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "WHEN 'wait' THEN north_star_internal.stock_finish_may(company,released,finish)",
       "replacement": "WHEN 'wait' THEN true",
       "test": {
@@ -146,7 +146,7 @@
     {
       "name": "mc-own-equipment-leaves-the-shelf-alone",
       "claim": "Own equipment that is booked by its kind takes no piece of what lies in stock.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "            AND NOT north_star_internal.own_equipment_stands($9,u.record_id)),",
       "replacement": "            ),",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "mc-wear-before-the-way-back",
       "claim": "Own equipment never goes back into stock with months of wear that nobody posted.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "IF posted<>greatest(least(k-1,a.life_months),0) THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -180,7 +180,7 @@
     {
       "name": "mc-equipment-asks-the-asset-right",
       "claim": "Without the right to set up fixed assets nobody makes a piece of stock own equipment, or reads what it costs there.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "    AND north_star_internal.ledger_may(c,'northstar.ledger:permission.'||CASE act WHEN 'become' THEN 'assets_configure' ELSE 'assets_dispose' END,'northstar.ledger:capability.fixed_assets'),false)",
       "replacement": ",false)",
       "test": {
@@ -197,7 +197,7 @@
     {
       "name": "mc-record-with-waiting-cost-stays",
       "claim": "A record is not archived or merged away while a cost of it waits on an account, so no cost is left there that nobody can give back.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "    THEN RAISE EXCEPTION 'stockFinish.stillWaits'; END IF;",
       "replacement": "    THEN NULL; END IF;",
       "test": {
@@ -214,7 +214,7 @@
     {
       "name": "mc-overhead-in-another-currency",
       "claim": "An amount an hour in another currency is refused, never counted as nothing: goods do not go into stock too low without a word.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "  IF other IS NOT NULL THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -236,7 +236,7 @@
     {
       "name": "mc-older-hours-are-named",
       "claim": "Hours whose day has an older amount an hour in another currency are left out only with a word: day, hours and why stand in the review before the yes.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]')",
       "replacement": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n) FILTER (WHERE false),'[]')",
       "test": {
@@ -253,7 +253,7 @@
     {
       "name": "mc-what-waits-goes-back",
       "claim": "What waits goes back whatever else the record cost: no asset stays that nobody can give back.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "THEN RAISE; END IF; problem:=SQLERRM; now_is:='{}'; END;",
       "replacement": "THEN RAISE; END IF; RAISE; END;",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "mc-goods-hold-their-bill",
       "claim": "A bill whose cost waited first and is in goods now cannot be voided under them (T2): what waits counts, what goods took does not.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "w WHERE (w.line_id,w.account_id,w.currency)=('parts',NEW.account_id,NEW.currency_code)),0)<0)",
       "replacement": "w WHERE (w.line_id,w.account_id,w.currency)=('parts',NEW.account_id,NEW.currency_code)),0)<-99999999)",
       "test": {
@@ -292,7 +292,7 @@
     {
       "name": "mc-own-equipment-is-not-gone",
       "claim": "A unit that is own equipment is not named as one whose piece is gone, and takes no piece of another (T3).",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": " AND NOT north_star_internal.own_equipment_stands($4,u.record_id)",
       "replacement": "",
       "test": {
@@ -314,7 +314,7 @@
     {
       "name": "mc-one-asset-at-a-time",
       "claim": "A record has one asset that stands at a time and may have another after it (T5): cost is never put on a closed one.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "(terms->>'recordId')::uuid) AND x.withdrawn_at IS NULL AND x.disposed_on IS NULL) THEN\n    RAISE EXCEPTION 'fixedAsset.recordRegistered'",
       "replacement": "(terms->>'recordId')::uuid)) THEN\n    RAISE EXCEPTION 'fixedAsset.recordRegistered'",
       "test": {
@@ -331,7 +331,7 @@
     {
       "name": "mc-last-step-never-alone",
       "claim": "The step that books takes only the row its own transaction wrote (T6): a yes that was used is no yes for another piece.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": " AND v.written_xact=pg_current_xact_id();",
       "replacement": ";",
       "test": {
@@ -348,7 +348,7 @@
     {
       "name": "mc-own-equipment-changes-place",
       "claim": "Own equipment has no piece at its place, so its place changes by itself, and it comes back into stock where it is.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "  IF north_star_internal.own_equipment_stands(u.entity,of_unit) THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -380,7 +380,7 @@
     {
       "name": "mc-back-where-its-record-says",
       "claim": "A piece comes back into stock at the place its record names, so pieces and units agree at both.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "jsonb_build_object('item',goes_as,'place',u.place,",
       "replacement": "jsonb_build_object('item',goes_as,'place',was.place_id,",
       "test": {

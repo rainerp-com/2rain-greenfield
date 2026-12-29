@@ -1,4 +1,4 @@
-// postgres-suite: postgres-710 (estimate 90 s)
+// postgres-suite: postgres-726 (estimate 90 s)
 /**
  * SCAN-1 slice 2 in Chromium, the two claims that need the editor of the retired
  * orders: a pop-up over a form ("+ New vendor") keeps the scan to itself, and a

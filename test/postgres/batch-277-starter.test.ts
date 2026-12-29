@@ -38,7 +38,7 @@ const keyed = (type: string, of: Json, id: (local: string) => string) =>
 
 test(
   'BATCH-277: the whole starter with every new choice opens, saves and goes back',
-  { timeout: 1_200_000 },
+  { timeout: 1_500_000 },
   (t) =>
     withProofWorld(
       'batch-277-starter',

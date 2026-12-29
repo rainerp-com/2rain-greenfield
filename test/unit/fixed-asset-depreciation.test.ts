@@ -272,7 +272,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   );
   // MADE-COST-1 states `fixed_asset_entry_stands` again, with every clause, and
   // admits one stock entry: that of a piece that became own equipment.
-  const own = readFileSync('db/migrations/0405_made_cost.sql', 'utf8');
+  const own = readFileSync('db/migrations/0406_made_cost.sql', 'utf8');
   const again = own.slice(
     own.indexOf(
       'FUNCTION north_star_internal.fixed_asset_entry_stands(company uuid',
@@ -297,7 +297,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       name.endsWith('.sql') &&
       name > '0212_intercompany_reversal_asset.sql' &&
       name !== '0344_asset_void_guard.sql' &&
-      name !== '0405_made_cost.sql',
+      name !== '0406_made_cost.sql',
   )) {
     const later = readFileSync(join('db/migrations', file), 'utf8');
     assert.ok(

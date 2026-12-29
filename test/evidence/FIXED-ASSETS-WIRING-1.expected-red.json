@@ -219,7 +219,7 @@
     {
       "name": "fa-wiring-withdraw-live",
       "claim": "An asset with depreciation posted is never withdrawn (its accumulated depreciation would stay on the books with no asset): refused fixedAsset.depreciationLive (owner ruling C).",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "    RAISE EXCEPTION 'fixedAsset.depreciationLive';",
       "replacement": "    RAISE NOTICE 'fixedAsset.depreciationLive';",
       "test": {

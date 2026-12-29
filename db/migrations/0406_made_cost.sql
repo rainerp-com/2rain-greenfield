@@ -2154,3 +2154,135 @@ REVOKE ALL ON FUNCTION north_star_internal.own_equipment_stands(text,uuid),north
 GRANT EXECUTE ON FUNCTION platform.own_equipment_review(uuid,bigint,text,text,text,jsonb),
   platform.own_equipment_apply(text,uuid,bigint,text,text,text,jsonb,uuid,uuid,text,timestamptz,uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.own_equipment_stands(text,uuid) TO north_star_module_runtime;
+
+-- BATCH-288, with CASH-BASIS-1: 0404's text whole, and what waits here before it goes into goods. When goods count when
+-- they are paid for it is left out, and so is a finish that takes it; when they count when sold or used it is "Costs
+-- moved into stock", as a finish is. A piece that becomes own equipment leaves the goods on its day and comes back
+-- into them, by the lines of its entry on the stock account; what stands on the equipment account is no cost.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_cash_parts(company uuid, released uuid, asked text, papers uuid[], since_day date, through_day date)
+RETURNS TABLE (entry uuid, line text, base integer, place bigint, way text, what text, booked boolean, issues boolean, day date, currency text,
+  type text, record uuid, account uuid, role text, members jsonb, amount numeric, owed numeric, moved_on date, moved_back date)
+LANGUAGE sql STABLE ROWS 200000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
+  WITH scope AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
+  -- The papers that hold money for later: a deposit of a customer, money paid ahead to a supplier.
+  held AS MATERIALIZED (SELECT DISTINCT i->>'entityId' AS type
+    FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+      'northstar.compiler:projection-family.operation-catalog')->'operations') op CROSS JOIN LATERAL (SELECT op#>'{openItem,issue,item}' AS i) x
+    WHERE op#>>'{openItem,bindingVersion}' = 'openItem.issueApply/v2' AND jsonb_array_length(i#>'{posting,counterRole,allowedRoleIds}') = 1
+      AND (i#>>'{posting,counterRole,allowedRoleIds,0}' = 'northstar.ledger:role.other_current_liability'
+        OR ((i->>'direction', i->>'side') = ('payable', 'debit') AND NOT i ? 'lines' AND i#>>'{posting,counterRole,allowedRoleIds,0}' IN
+          ('northstar.ledger:role.supplier_prepayments', 'northstar.ledger:role.prepaid_expense', 'northstar.ledger:role.other_current_asset')))),
+  clearing AS MATERIALIZED (SELECT s.clearing_account AS id FROM platform.stock_accounting_companies s, scope
+    WHERE (s.tenant_id, s.environment_id, s.company_id) = (scope.t, scope.e, company)),
+  -- A line that waits to be spread over months counts, once it is paid, on the account its plan names: the one of the
+  -- bill line, else the one its first month went to, else the one its months would go to today. Where that is not one
+  -- account, only the kind is told.
+  plans AS MATERIALIZED (SELECT DISTINCT ON (s.entity_id, s.record_id, s.deferred_account_id, s.line_id) s.entity_id AS type, s.record_id AS record,
+      s.deferred_account_id AS waits, s.line_id, s.line_total_minor AS amount, s.marks, s.role_id AS role,
+      coalesce(s.account_id, (SELECT p.revenue_account_id FROM platform.ledger_recognition_schedule z
+          JOIN platform.ledger_recognition_postings p USING (tenant_id, environment_id, company_id, schedule_id)
+          WHERE (z.tenant_id, z.environment_id, z.company_id, z.entity_id, z.record_id, z.line_id) = (scope.t, scope.e, company, s.entity_id, s.record_id, s.line_id)
+          ORDER BY z.period_index, p.sequence LIMIT 1),
+        -- The account its months will go to, as ledger_recognition_account (0294) finds it, which would refuse.
+        (SELECT b.account_id FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.role_id) =
+          (scope.t, scope.e, company, s.role_id) AND b.qualifier IS NULL AND coalesce(b.currency_code, s.currency_code) = s.currency_code
+          ORDER BY b.currency_code NULLS LAST LIMIT 1),
+        (SELECT min(a.account_id::text)::uuid FROM platform.ledger_accounts a
+          WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (scope.t, scope.e, company, s.role_id) AND a.active HAVING count(*) = 1)) AS account
+    FROM platform.ledger_recognition_schedule s, scope WHERE (s.tenant_id, s.environment_id, s.company_id) = (scope.t, scope.e, company)
+    ORDER BY 1, 2, 3, 4),
+  -- Where goods count when they are sold or used, a part of a bill that went into the cost of goods is a purchase.
+  added AS MATERIALIZED (SELECT a.addition_id, a.source_entry_id AS entry, a.source_line_number AS line, a.amount_minor AS amount, a.accounting_date AS moved_on,
+      (SELECT u.accounting_date FROM platform.stock_cost_additions u
+        WHERE (u.tenant_id, u.environment_id, u.company_id, u.undoes) = (a.tenant_id, a.environment_id, a.company_id, a.addition_id) LIMIT 1) AS moved_back
+    FROM platform.stock_cost_additions a, scope WHERE asked = 'sold' AND (a.tenant_id, a.environment_id, a.company_id) = (scope.t, scope.e, company)
+      AND a.undoes IS NULL AND a.split IN ('value', 'quantity', 'typed')),
+  wanted AS MATERIALIZED (SELECT x.* FROM scope JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id) = (scope.t, scope.e, company)
+      WHERE x.accounting_date BETWEEN since_day AND through_day
+    UNION ALL SELECT x.* FROM scope JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id) = (scope.t, scope.e, company)
+      JOIN (SELECT DISTINCT unnest(papers) AS id) p ON p.id = x.record_id WHERE x.accounting_date < since_day AND x.accounting_date <= through_day),
+  lines AS MATERIALIZED (SELECT x.entry_id, coalesce(x.reason_code, '') AS reason, x.accounting_date, x.currency_code, x.source_type_id, x.record_id, l.line_number,
+      l.account_id, a.kind_role_id, split_part(a.kind_role_id, ':role.', 2) AS kind, r.role_class IN ('income', 'expense') AS profit, r.role_class, l.dimension_set_id,
+      CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END::numeric AS amount, l.account_id = (SELECT id FROM clearing) IS TRUE AS clears
+    FROM wanted x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id, currency_code)
+    JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+    JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id),
+  -- What an entry holds beside a line: said of each of its lines at once, so that no line looks for its entry again.
+  whole AS MATERIALIZED (SELECT l.*, bool_or(l.kind IN ('cash', 'undeposited_funds')) OVER one AS money,
+      sum(-l.amount) FILTER (WHERE l.kind IN ('cash', 'undeposited_funds')) OVER one AS cash,
+      sum(l.amount) FILTER (WHERE l.kind IN ('receivable', 'payable')) OVER one AS owed,
+      bool_or(l.kind = 'inventory_asset' OR l.clears) OVER one AS on_stock,
+      bool_or(NOT l.profit AND l.kind <> 'inventory_asset' AND NOT l.clears) OVER one AS others,
+      -- Where the lines that wait are exactly the opposite of the profit lines beside them, all of it counts later.
+      -- Where they are not, each line counts by itself, so that nothing counts never, or twice.
+      bool_or(l.waits) OVER one AND sum(l.amount) FILTER (WHERE l.profit OR l.waits) OVER one = 0 AS even,
+      bool_or(l.kind = 'opening_balance') OVER one AS before
+    -- What waits for its money: costs owed, income of later months and prepaid costs; and where goods count when they
+    -- are paid for, stock and the account goods wait on. Another debt is no such place: what is written against it
+    -- counts on the day it is written, once, and paying it is no cost.
+    FROM (SELECT l.*, CASE WHEN l.clears OR l.kind = 'inventory_asset' THEN asked = 'paid'
+        ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense') END AS waits FROM lines l) l
+    WINDOW one AS (PARTITION BY l.entry_id)),
+  -- A bill line that is spread shares its account with lines that are not: what the plans leave of it is a line too.
+  spread AS (SELECT m.type, m.record, m.waits, m.line_id, m.amount, m.marks, m.role, m.account, NULL::numeric AS besides FROM plans m
+    UNION ALL SELECT m.type, m.record, m.waits, NULL, NULL, NULL, NULL, NULL, sum(m.amount) FROM plans m GROUP BY 1, 2, 3),
+  split AS (SELECT l.*, l.line_number || coalesce('/' || m.line_id, '') || coalesce('/' || c.part, '') AS part,
+      m.line_id IS NOT NULL AS spread, coalesce(m.role, l.kind_role_id) AS role, CASE WHEN m.line_id IS NULL THEN l.account_id ELSE m.account END AS counts_on, m.marks,
+      coalesce(c.amount, m.amount, abs(l.amount) - coalesce(m.besides, 0)) * sign(l.amount) AS worth, c.moved_on, c.moved_back,
+      l.reason IN ('openItem.issue', 'openItem.carryIn', 'openItem.void', 'openItem.carryInVoid') AND l.owed IS NOT NULL AS paper,
+      l.reason IN ('openItem.issue', 'openItem.carryIn') AS issues,
+      -- Goods: the accounts of stock and of what it cost, whatever entry holds them; all the stock engine posts; and
+      -- an entry by hand between the stock account and a cost.
+      l.clears OR l.kind IN ('inventory_asset', 'cost_of_sales', 'purchase_price_variance', 'stock_differences') OR l.reason LIKE 'stock.%'
+        OR (l.profit AND l.on_stock AND NOT l.others) AS stock
+    FROM whole l
+    LEFT JOIN spread m ON (m.type, m.record, m.waits) = (l.source_type_id, l.record_id, l.account_id) AND l.reason IN ('openItem.issue', 'openItem.void')
+    LEFT JOIN LATERAL (SELECT a.addition_id::text AS part, a.amount, a.moved_on, a.moved_back FROM added a WHERE (a.entry, a.line) = (l.entry_id, l.line_number)
+      UNION ALL SELECT '0', abs(l.amount) - sum(a.amount), NULL, NULL FROM added a WHERE (a.entry, a.line) = (l.entry_id, l.line_number) HAVING count(*) > 0) c ON true
+    WHERE l.kind NOT IN ('cash', 'undeposited_funds') AND NOT (l.kind IN ('receivable', 'payable') AND NOT l.money)
+      AND abs(l.amount) IS DISTINCT FROM m.besides),
+  -- What a bill says a price difference cost is a cost of its own day where goods count when sold or used, as in
+  -- the books; what is paid for it later is then no cost. Both stand here.
+  twice AS (SELECT s.*, x.again FROM split s CROSS JOIN LATERAL (VALUES (false), (true)) x(again)
+    WHERE NOT x.again OR (asked = 'sold' AND s.paper AND s.stock AND s.profit)),
+  named AS (SELECT s.*, CASE
+      WHEN s.kind IN ('receivable', 'payable') THEN 'unmatched'
+      WHEN s.kind = 'opening_balance' THEN 'before'
+      WHEN s.kind IN ('tax_payable', 'tax_recoverable') THEN 'tax'
+      WHEN s.paper AND EXISTS (SELECT FROM held WHERE held.type = s.source_type_id) OR s.kind IN ('customer_deposits', 'supplier_prepayments') THEN 'held'
+      WHEN s.stock THEN CASE WHEN asked = 'paid' OR (s.profit AND (s.again OR NOT s.paper)) THEN 'goods' ELSE 'stock' END
+      WHEN s.spread THEN CASE WHEN north_star_internal.ledger_recognition_is_cost(s.role) THEN 'cost' ELSE 'income' END
+      WHEN s.role_class = 'income' THEN 'income' WHEN s.role_class = 'expense' THEN 'cost'
+      WHEN s.kind = 'accrued_liability' THEN 'earlier' WHEN s.kind IN ('prepaid_expense', 'deferred_revenue') THEN 'ahead'
+      ELSE 'apart' END AS what FROM twice s),
+  -- What money without a paper was for: known where its other lines stand on one side, or are all of one sort.
+  sorts AS (SELECT n.*, CASE WHEN n.what IN ('income', 'cost', 'goods', 'earlier', 'ahead') THEN 'profit' ELSE n.what END AS sort FROM named n),
+  told AS (SELECT n.*, n.money AND n.owed IS NULL AND n.reason <> 'fixedAsset.disposal' AND min(n.worth) OVER one < 0 AND max(n.worth) OVER one > 0
+      AND min(n.sort) OVER one <> max(n.sort) OVER one AS mixed FROM sorts n WINDOW one AS (PARTITION BY n.entry_id))
+  SELECT n.entry_id, n.part || CASE WHEN n.again THEN '+' ELSE '' END, n.line_number,
+    row_number() OVER (PARTITION BY n.entry_id, n.again ORDER BY n.line_number, n.part), CASE
+      WHEN n.again THEN 'books'
+      WHEN n.reason LIKE 'recognition.%' THEN 'left'
+      -- A fixed asset that is sold: the money is for the asset, and what is won or lost on it is written without money.
+      WHEN n.money AND n.reason = 'fixedAsset.disposal' THEN CASE WHEN n.kind = 'fixed_asset' THEN 'day' WHEN n.profit THEN 'books' ELSE 'left' END
+      WHEN n.money AND n.what = 'unmatched' THEN 'owed'
+      WHEN n.money THEN CASE WHEN n.mixed THEN 'mixed' ELSE 'day' END
+      WHEN n.paper THEN 'paper'
+      -- When sold or used, the part of a bill that went into goods is taken off that bill's own line instead.
+      WHEN asked = 'sold' AND n.reason IN ('stock.costAdded', 'stock.costUndone') AND n.kind NOT IN ('cost_of_sales', 'purchase_price_variance', 'stock_differences') THEN 'left'
+      -- MADE-COST-1: hours and the like that wait as an asset, or go into goods with the parts, or come back: the wage
+      -- counts when it is paid, wherever its cost stands in the books by then.
+      WHEN asked = 'paid' AND n.reason IN ('stock.costWaits', 'stock.costWaitsBack', 'stock.finished', 'stock.finishUndone') THEN 'left'
+      -- Goods that count when they are paid for: what the books say of them later is left out.
+      WHEN n.even AND n.stock AND asked = 'paid' THEN 'left'
+      -- What was there before these books was paid before them.
+      WHEN n.profit OR (n.waits AND NOT n.even AND NOT n.before) THEN 'books' ELSE 'left' END,
+    CASE WHEN n.reason LIKE 'recognition.%' OR n.paper OR (n.money AND n.reason <> 'fixedAsset.disposal') OR NOT n.profit THEN n.what
+      -- What finished goods took over from costs of the record they were made on: it counted there, and counts again
+      -- with the goods when they are sold.
+      WHEN asked = 'sold' AND n.reason IN ('stock.finished', 'stock.finishUndone', 'stock.costWaits', 'stock.costWaitsBack') AND n.kind NOT IN ('cost_of_sales', 'purchase_price_variance', 'stock_differences') THEN 'moved'
+      WHEN n.stock AND (asked = 'paid' OR NOT n.even) THEN n.what WHEN n.even THEN 'by_hand' ELSE 'hand' END,
+    n.profit AND NOT n.again, n.issues, n.accounting_date, n.currency_code, n.source_type_id, n.record_id, n.counts_on, n.role,
+    coalesce(n.marks, d.members), CASE WHEN n.money AND n.reason = 'fixedAsset.disposal' AND n.kind = 'fixed_asset' THEN n.cash ELSE n.worth END, n.owed, n.moved_on, n.moved_back
+  FROM told n CROSS JOIN scope LEFT JOIN platform.ledger_dimension_sets d ON (d.tenant_id, d.environment_id, d.company_id, d.set_id) = (scope.t, scope.e, company, n.dimension_set_id)
+$$;

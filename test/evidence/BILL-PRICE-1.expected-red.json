@@ -5,7 +5,7 @@
     {
       "name": "bill-price-gone-part",
       "claim": "The part of the difference that belongs to goods already gone goes to cost of sales, not into stock.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    stocked:=div(2*exact+whole,2*whole);\n",
       "replacement": "    stocked:=abs(amount);\n",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "bill-price-on-its-job",
       "claim": "That part is booked on the record the goods were taken for.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "CASE WHEN g.record IS NULL THEN '{}'::jsonb\n          ELSE jsonb_build_object('costObject'",
       "replacement": "CASE WHEN true THEN '{}'::jsonb\n          ELSE jsonb_build_object('costObject'",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "bill-price-below-zero",
       "claim": "A cheaper bill never leaves an item worth less than nothing on a day since.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "  IF north_star_internal.stock_cost_lowest(c,low.item,day)+low.out<0 THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -161,7 +161,7 @@
     {
       "name": "bill-price-items-locked",
       "claim": "A take and the bill of the same goods never work out their cents side by side.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n",
       "replacement": "",
       "test": {
@@ -198,7 +198,7 @@
     {
       "name": "bill-price-goes-back-at",
       "claim": "Billed goods go back to the supplier at what the bill says they cost.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "sum(clearing_minor+added_minor) AS minor",
       "replacement": "sum(clearing_minor) AS minor",
       "test": {
@@ -220,7 +220,7 @@
     {
       "name": "bill-price-unbilled-first",
       "claim": "Of an arrival billed in part, what is not billed goes back at its own cost and no credit is waited for.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "LEFT JOIN standing ON NOT EXISTS (SELECT FROM part)",
       "replacement": "LEFT JOIN standing ON true",
       "test": {
@@ -237,7 +237,7 @@
     {
       "name": "bill-price-counted-once",
       "claim": "The lines of one bill count once in what a job made.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": " AND x.split<>'bill' ORDER BY x.addition_id LIMIT 1",
       "replacement": "\n",
       "test": {
@@ -259,7 +259,7 @@
     {
       "name": "bill-price-own-goods",
       "claim": "The difference of goods a job made itself is no cost of making them.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "AND h.item_id=ANY(made) AND (g->>'entity',g->>'record')=(entity,record::text)",
       "replacement": "AND false",
       "test": {
@@ -344,7 +344,7 @@
     {
       "name": "bill-price-shop-of-each-take",
       "claim": "The difference of goods already gone stands on the shop each take was booked for.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "            north_star_internal.stock_mark(c,m.movement_id) AS marks,sum((z->>'part')::numeric) AS part\n",
       "replacement": "            NULL::jsonb AS marks,sum((z->>'part')::numeric) AS part\n",
       "test": {
@@ -393,7 +393,7 @@
     {
       "name": "bill-price-own-goods-each-shop",
       "claim": "Goods a job makes itself are left out on the shop that gave them, once.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "\n            AND coalesce(g->'dimensions','[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')),0)",
       "replacement": "),0)",
       "test": {
@@ -410,7 +410,7 @@
     {
       "name": "bill-price-order-not-held",
       "claim": "Issue holds no order while it waits for goods, so receiving on that order and Issue never wait for each other.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n",
       "replacement": "    PERFORM north_star_internal.bill_issue_exact_lock(binding,storage,company,facts->'billClaims');\n    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n",
       "test": {
@@ -432,7 +432,7 @@
     {
       "name": "bill-price-finished-first",
       "claim": "A cheaper bill after the job’s cost went into finished goods is refused before the yes.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    IF short THEN RAISE",
       "replacement": "    IF false THEN RAISE",
       "test": {
@@ -449,7 +449,7 @@
     {
       "name": "bill-price-mark-of-the-take",
       "claim": "The mark of a take is copied onto the difference: a shop archived since stops neither the bill nor its void.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "AND member->>'dimensionId'<>'costObject' AND EXISTS (",
       "replacement": "AND member->>'dimensionId'<>'costObject' AND false AND EXISTS (",
       "test": {

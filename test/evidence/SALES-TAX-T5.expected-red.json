@@ -150,7 +150,7 @@
     {
       "name": "t5-review-without-the-proof",
       "claim": "The review reckons with the same proofs as Issue.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "      north_star_internal.tax_with_proofs(exemptions,binding->'item',released,item_id,company,\n        coalesce(facts->>'taxPoint',facts->>'day')::date,facts->'lines')) INTO assessment;",
       "replacement": "      exemptions) INTO assessment;",
       "test": {
@@ -338,7 +338,7 @@
     {
       "name": "t5-credit-follows-its-invoice",
       "claim": "A credit gives back no tax that its invoice was issued without.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "'unrounded', (CASE WHEN p.exemption_scope IS NULL THEN",
       "replacement": "'unrounded', (CASE WHEN p.exemption_scope IS DISTINCT FROM 'line' THEN",
       "test": {
@@ -547,7 +547,7 @@
     {
       "name": "t5-the-post-asks",
       "claim": "The post itself asks for the proofs behind the stored evidence.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    IF NOT tax ? 'fromInvoice' THEN PERFORM north_star_internal.tax_require_proofs(assessment,item,storage,facts->'lines'); END IF;\n",
       "replacement": "",
       "test": {

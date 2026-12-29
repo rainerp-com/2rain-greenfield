@@ -5,7 +5,7 @@
     {
       "name": "tic-split-hidden",
       "claim": "Who may not read what the goods cost is not told how much of the tax is still in stock, how much is gone, nor on which record.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "  IF NOT north_star_internal.bill_cost_told(company,",
       "replacement": "  IF false AND NOT north_star_internal.bill_cost_told(company,",
       "test": {
@@ -27,7 +27,7 @@
     {
       "name": "tic-closed-record-unnamed",
       "claim": "A record this person may not read is not named beside the amount that goes to it.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "  IF closed='[]' THEN RETURN plan; END IF;\n",
       "replacement": "  RETURN plan;\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "tic-price-asks-for-the-record",
       "claim": "Another price on goods of a record this person may not read is refused, with tax as without.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "j->>'amount'<>'0' AND x->>'receivedPrice' IS NOT NULL LOOP",
       "replacement": "false LOOP",
       "test": {
@@ -61,7 +61,7 @@
     {
       "name": "tic-goes-back-with-its-tax",
       "claim": "Goods sent back take along the tax that went into them.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "s.price_variance_minor+s.tax_variance_minor AS added_minor",
       "replacement": "s.price_variance_minor AS added_minor",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "tic-return-on-one-bill",
       "claim": "A return line never stands on more of a bill with tax than that bill has left.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "  IF NEW.quantity>held AND",
       "replacement": "  IF false AND",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "tic-credit-each-line-its-part",
       "claim": "Each credited line gives back its own claimed part of a tax, not a share of the bill’s.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "sum((d->>'unrounded')::numeric * (100 - (d->>'recoverable')::numeric) * 0.01) AS unclaimed",
       "replacement": "sum((d->>'unrounded')::numeric) * 0.25 AS unclaimed",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "tic-issue-locks-the-goods",
       "claim": "Issue of a bill that only adds tax waits for whoever takes the same goods.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n",
       "replacement": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "tic-void-locks-the-goods",
       "claim": "The void of a bill that only added tax waits for whoever takes the same goods.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "AND s.price_variance_minor::numeric+s.tax_variance_minor<>0));",
       "replacement": "AND s.price_variance_minor<>0));",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "tic-last-goods-only-rounding",
       "claim": "The last goods of an item take along what stock holds beside their bill's share only when it is rounding: at most one cent for each movement since the arrival. More is never put on Price difference in silence.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": " AND abs(cents)<=moves",
       "replacement": "",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "tic-books-nothing-left",
       "claim": "The check of the books accepts a line gone whole that gave a cent more or less only when it leaves the item at 0 units and at exactly 0.00. A cent that stays on no goods is named.",
-      "file": "db/migrations/0404_tax_in_cost.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "    AND gave=takes\n",
       "replacement": "",
       "test": {

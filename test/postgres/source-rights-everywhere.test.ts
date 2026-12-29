@@ -1,4 +1,4 @@
-// postgres-suite: postgres-699 (estimate 300 s)
+// postgres-suite: postgres-699 (estimate 600 s)
 /**
  * BOOKS-REPORT-1, BATCH-283-NOTES 54: over every source there is and every
  * column of it, one right after the other is taken away, in a company with
@@ -53,7 +53,38 @@ test(
     const chain = [supplierTypes(), ...JOBS, ...supplyChanges(baseAuthored())];
     await withMonthlyBooks('source-rights', chain, async (w) => {
       const supplier = await w.supplier('Supplier A');
-      await w.bill(supplier, 'Paint', '150');
+      const paint = await w.bill(supplier, 'Paint', '150');
+      // CASH-BASIS-1: half of it is paid, so that there is something to follow.
+      const payment = randomUUID();
+      const own = (local: string) =>
+        `${NS}:field.custom_office_payment_${local}`;
+      const pays = await w.world.invoke('custom_office_payment_create', {
+        recordId: payment,
+        legalEntityId: COMPANY,
+        values: {
+          [own('name')]: 'Half',
+          [own('currency')]: 'CAD',
+          [own('document_date')]: new Date().toISOString().slice(0, 10),
+          [own('amount')]: '75',
+        },
+        relations: {
+          [`${NS}:relation.custom_office_payment_supplier`]: supplier,
+        },
+      } as never);
+      assert.equal(pays.outcome, 'succeeded', JSON.stringify(pays));
+      await w.issue(
+        'custom_office_payment',
+        payment,
+        w.accounts.get(`${COMPANY} 1010`)!,
+      );
+      const used = await w.world.invoke('custom_office_allocation_create', {
+        recordId: payment,
+        expectedRevision: 2,
+        arguments: {
+          lines: [{ applicationId: randomUUID(), target: paint, amount: '75' }],
+        },
+      } as never);
+      assert.equal(used.outcome, 'succeeded', JSON.stringify(used));
       const job = randomUUID();
       const made = await w.world.invoke('custom_project_create', {
         recordId: job,
@@ -110,6 +141,20 @@ test(
       const lines = seen.get('northstar.ledger:source.posted_lines') ?? [];
       for (const column of ['party', 'job', 'from'] as const)
         assert.ok(lines.includes(BOOKS_COLUMNS[column]), column);
+      // CASH-BASIS-1: both sources by when it was paid, with every name in them.
+      const whenPaid = seen.get('northstar.ledger:source.when_paid') ?? [];
+      for (const column of [
+        'party',
+        'job',
+        'from',
+        'paper',
+        'paidBy',
+        'paidByType',
+      ] as const)
+        assert.ok(whenPaid.includes(BOOKS_COLUMNS[column]), column);
+      const why = seen.get('northstar.ledger:source.why_when_paid') ?? [];
+      for (const column of ['party', 'from', 'paper'] as const)
+        assert.ok(why.includes(BOOKS_COLUMNS[column]), column);
       assert.ok(taken > 20, String(taken));
     });
   },

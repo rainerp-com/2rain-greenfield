@@ -376,7 +376,7 @@
     {
       "name": "ics-other-account",
       "claim": "The stock books are checked line by line: the other side of a half stands on the pair's own account, not on Stock differences.",
-      "file": "db/migrations/0405_made_cost.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "coalesce((SELECT z.role FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z),",
       "replacement": "coalesce(NULL,",
       "test": {
