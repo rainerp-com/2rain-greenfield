@@ -15,3 +15,7 @@ RULE ZERO: name no record type, document or page in the engine. One control (exp
 Then CODE FINAL COST-FOLLOW-1; one independent read follows.
 
 THE SHAPE OF THE LIST (agreed with the lane that uses it next). For each write: the field written into; the field it comes from, or the fixed value; what does it, in words ("the button Take back"), for a refusal names it. No exception for invoices or built-in records inside the list: the asker chooses, and `agreed-prices.ts` keeps its exception as an asker. A stable order. It answers from an old release too, because every design that was ever live is walked. Values that start from a linked record are read apart already and stay so. Look also at what packet/OUTSIDE-1-DOOR names in its record as further ways it noticed.
+
+
+## FROM THE DOOR LANE, 29 December: ways of writing it saw and did not build
+Yours, in the one list of design writes: `addLine.relations`, `parentRelationId`, `numberFieldId`; `shortfall.toFieldId`, `unit.toFieldId`, `stampFieldIds`, `backLinkRelationId`; a bill's `describeFieldId` and `draftNameFieldId`; the links of a record that a step opens. Where from: docs/execution/packets/OUTSIDE-1-DOOR.md on packet/OUTSIDE-1-DOOR (f5abc3b279), and `writesOf` in its outside-costs.ts, which is a good start for the walk. Read it, do not merge that branch. The test that closes the class must be red for each of these when it is taken off the list.
