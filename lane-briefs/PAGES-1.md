@@ -14,3 +14,12 @@ BUILD: widen the first page into pages of the company's own.
 - The assistant makes and changes such a page by talking (draft kind, and scored cases with a scripted model).
 SPEED: a page of 4 tiles, 2 charts and 2 lists over 10,000 records in the budget of today's list page.
 DONE WHEN: a company makes a page over a made-up type by talking, changes it three times, and a person of a role acts on five rows without leaving it. Clicked in a browser.
+
+FROM THE SESSION THAT BUILDS THE OUTSIDE PAGES (packet/OUTSIDE-1): it agrees to one list of parts and one form. Your design keeps:
+- Each part kind says for whom it may be used: staff, everyone, a signed-in customer. Form and assistant offer only those; the compiler refuses the rest.
+- Outside, a record part names a view of "Show outside" (viewId), never a surface, list or saved view: two sources under one kind.
+- No number tile, sum, chart or report outside for now; buttons and the side panel are staff only.
+- `words` and `page` (a link to another page) are shared as they are.
+- Each part has one stable spelling (`outsidePartKey`): the outside door signs a digest of each part.
+- Address, audience and "opens first" stay on the outside page; role and menu place on yours. One part list does not need one page record.
+That session reads your design and changes its own files after it is accepted.
