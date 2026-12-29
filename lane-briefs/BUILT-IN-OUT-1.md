@@ -335,3 +335,16 @@ test/postgres/whole-shops-bills.test.ts
 4. O1 and O2 into the record, in plain words; the refusal of a database from before gets one sentence for the person who installs.
 5. S1 to S6 all: they are words that are not true any more.
 The test half is still being read; its points come after. Order: these cures, then the join of 286 at BUILT, then CODE FINAL AGAIN BUILT-IN-OUT-1.
+
+
+## THE TEST HALF IS READ, 29 December 09:12Z: REVISE at fcf3270dfc (claude/review-BUILT-IN-OUT-1-tests). It has a lane of its own: packet/BUILT-IN-OUT-1-TESTS
+The first lane (packet/BUILT-IN-OUT-1) does the program half and the join of 286, and leaves the files below alone. The second lane branches from packet/BUILT-IN-OUT-1 at its newest commit, changes test/, apps/web/test, test/evidence, test lists and nothing of the program, and ends with BUILT BUILT-IN-OUT-1-TESTS; the first then merges it.
+**Must (red or unproved without it):**
+1. The three web contract tests (finding 1): the first two on a company's own bill list and own cost; the third with four sums, and `remaining` on a list that has it. Run `test:contracts` whole, once.
+2. Finding 2: assert that the customer of a priced line is picked by the customer role; point `ph1-supplier-priced-as-customer` there, red and restored.
+3. Finding 9: `agent-world.ts` brings no retired record into the assistant's registries; only a test that presses such a button imports it, as the header of the helper says. Tests on the shipped design run with the assistant that ships. Run every agent test file of `test/agent` and a dozen of the database files that use it, of different engines; the full run says the rest.
+4. Finding 3, 4 and 5: a company's OWN arrival asks for the day of a lot, refuses a wrong one before anything moves, asks once; a workflow that starts from "a record is created" or "moved on": a role gained later widens no grant, a write does not outlive its grants, only a person's Retry moves a stopped run; `period-lock-commands` without the frozen design.
+5. Finding 8: the census of rights, the act-at-once census and the stored releases run on BOTH designs; the others say "frozen" in their name.
+6. Findings 11 and 12: a written list of names in place of the number, over all imports and started servers; it may only lose lines.
+**One line each in the record, no more work:** findings 6, 7, 10, 13 (or build the two releases if it is small), 14, 17. `statement-groups` leaves the frozen design if taking the import out is all it needs.
+No assertion weakened, no time or limit raised, no new suite above ten minutes. Run what you change, once.
