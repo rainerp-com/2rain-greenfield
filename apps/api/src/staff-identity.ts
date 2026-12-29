@@ -38,7 +38,10 @@ import {
 } from '@simplewebauthn/server';
 import type pg from 'pg';
 import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
-import type { OutsideCount } from '../../../packages/postgres-provider/src/outside-door.js';
+import {
+  countOrUnknown,
+  type OutsideCount,
+} from '../../../packages/postgres-provider/src/outside-door.js';
 import { outsideCountsSaid } from '../../web/src/outside-door.js';
 import { wakeStaffWorker } from '@north-star/postgres-provider/staff-worker-wake';
 
@@ -645,25 +648,36 @@ export class StaffIdentity {
     // OUTSIDE-1: beside what an owner signs, and no part of it.
     const outside =
       input.kind === 'openOutside'
-        ? await this.scoped(async (c) => {
-            const { rows } = await c.query<{ views: OutsideCount[] | null }>(
-              'SELECT platform.outside_door_counted($1,$2,$3) AS views',
-              [
-                this.realm.tenantId,
-                this.realm.environmentId,
-                selection(input).targets[0],
-              ],
-            );
-            return rows[0]?.views;
-          })
+        ? await countOrUnknown<OutsideCount[] | null>(
+            (work) => this.scoped(work),
+            async (c) => {
+              const { company, targets } = selection(input);
+              const { rows } = await c.query<{ views: OutsideCount[] | null }>(
+                'SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS views',
+                [
+                  this.realm.tenantId,
+                  this.realm.environmentId,
+                  digest(identity),
+                  company,
+                  targets[0],
+                ],
+              );
+              return rows[0]!.views;
+            },
+          )
         : null;
     return {
       ...reviewed,
       words: roleSentence(reviewed.terms, chosen),
       ...(links && { links }),
-      ...(outside?.length && {
-        counted: `Records that go out now with this yes: ${outsideCountsSaid(outside)}. This number changes with your records and is not part of what you sign.`,
+      ...(outside === 'unknown' && {
+        counted:
+          'How many records go out with this yes is not known now. The number is not part of what you sign.',
       }),
+      ...(outside !== 'unknown' &&
+        outside?.length && {
+          counted: `Records that go out now with this yes: ${outsideCountsSaid(outside)}. This number changes with your records and is not part of what you sign.`,
+        }),
     };
   }
   async receipt(reference: unknown, identity: string) {

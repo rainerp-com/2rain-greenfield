@@ -127,6 +127,32 @@ test('a change makes the items different that people would read differently, and
     assert.deepEqual(changed(change as (of: Json) => void), items, what);
 });
 
+test('a quantity is signed with the name of its unit, never with our ID', () => {
+  const inUnit = (unitLabel?: string) => (of: Json) => {
+    inFields(PRICE, (one) => {
+      one.fieldType = {
+        kind: 'quantityFieldType',
+        baseUnit: { targetId: 'test.shop:capability.unit_hour' },
+      };
+    })(of);
+    of.logicalFields = [
+      ...((of.logicalFields as Json[] | undefined) ?? []).filter(
+        ({ fieldId }) => fieldId !== PRICE,
+      ),
+      ...(unitLabel ? [{ fieldId: PRICE, unitLabel }] : []),
+    ];
+  };
+  const signed = (unitLabel?: string) =>
+    Object.values(note(inUnit(unitLabel)).everyone).find(
+      ({ fieldId }) => fieldId === PRICE,
+    )!;
+  assert.equal(signed('hour').unit, 'hour');
+  assert.notEqual(signed('hour').digest, signed('Hour').digest);
+  // No name: the reader shows no such quantity.
+  assert.equal(signed().unit, undefined);
+  assert.ok(!JSON.stringify(signed()).includes('unit_hour'));
+});
+
 test('a value that is worked out changes with what it is made of', () => {
   const touched = changed((of) => {
     const total = (of.rollups as Json[]).find(
@@ -419,6 +445,12 @@ test('the preview says whether the pages are open, why not, and what can be pres
     'Records that go out now: “What we rent” 3, “For sale” 0.',
   );
   assert.match(counted(false)!, /^Records that would go out now: /u);
+  const unknown = outsideDoorWords(shown(), 'everyone', undefined, 'unknown');
+  assert.equal(
+    unknown.said[1],
+    'How many records go out is not known now. Look again in a moment.',
+  );
+  assert.deepEqual(pressed(unknown), ['close']);
   const elsewhere = [{ item: 'x', label: 'Your account', why: 'otherDoor' }];
   assert.match(
     outsideDoorWords(shown({ leftOut: elsewhere as never }), 'everyone')

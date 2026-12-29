@@ -4,7 +4,7 @@
  * writes down what each release that went live shows. SQL decides all of it;
  * nothing here can widen what was signed, and no page is served through it.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { outsideNoteOf } from '../../canonical-model/src/outside-door.js';
 import type { OutsideAudience } from '../../canonical-model/src/outside-view.js';
@@ -89,12 +89,13 @@ export interface OutsideDoorsGateway {
     company: string,
     audience: OutsideAudience,
   ): Promise<OutsideDoorShown | null>;
-  /** For an owner who may read them; null for anybody else. */
+  /** For an owner who may read them; null for anybody else. It never fails, for
+   * the page with "Close now" waits for it: `unknown` when it did not come. */
   counts(
     view: never,
     company: string,
     audience: OutsideAudience,
-  ): Promise<OutsideDoorCounts | null>;
+  ): Promise<OutsideDoorCounts | 'unknown' | null>;
   /** Written down for the owner to sign on Decisions; it opens nothing. */
   prepare(
     view: never,
@@ -108,10 +109,59 @@ export interface OutsideDoorsGateway {
   ): Promise<OutsideDoorRefusal | null>;
 }
 
+/**
+ * A count beside something that matters more: it waits half a second for a
+ * table somebody holds and two in all, in a transaction of its own, and one
+ * that fails is left out.
+ */
+export const countOrUnknown = <T>(
+  inTransaction: (
+    work: (client: Pick<PoolClient, 'query'>) => Promise<T>,
+  ) => Promise<T>,
+  count: (client: Pick<PoolClient, 'query'>) => Promise<T>,
+): Promise<T | 'unknown'> =>
+  inTransaction(async (client) => {
+    // Never longer than the request itself has left.
+    await client.query(
+      `SELECT set_config('lock_timeout','500',true),
+              set_config('statement_timeout',least(2000,coalesce(nullif(setting::integer,0),2000))::text,true)
+         FROM pg_catalog.pg_settings WHERE name='statement_timeout'`,
+    );
+    return count(client);
+  }).catch(() => 'unknown' as const);
+
+const askDoor =
+  <T>(
+    does: 'close' | 'counts' | 'prepare' | 'shown',
+    company: string,
+    audience: OutsideAudience,
+  ) =>
+  async (client: Pick<PoolClient, 'query'>) =>
+    (
+      await client.query<{ answer: T }>(
+        `SELECT platform.outside_door_${does}($1, $2) AS answer`,
+        [company, audience],
+      )
+    ).rows[0]!.answer;
+
+export const outsideCounts = (
+  pool: Pool,
+  context: TrustedRequestContext,
+  company: string,
+  audience: OutsideAudience,
+): Promise<OutsideDoorCounts | 'unknown' | null> =>
+  countOrUnknown(
+    (work) =>
+      withoutReadSnapshot(() =>
+        withTrustedRequestTransaction(pool, context, work),
+      ),
+    askDoor<OutsideDoorCounts | null>('counts', company, audience),
+  );
+
 export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
   const ask = <T>(
     view: never,
-    does: 'close' | 'counts' | 'prepare' | 'shown',
+    does: 'close' | 'prepare' | 'shown',
     company: string,
     audience: OutsideAudience,
   ) =>
@@ -119,13 +169,7 @@ export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
       withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
-        async (client) =>
-          (
-            await client.query<{ answer: T }>(
-              `SELECT platform.outside_door_${does}($1, $2) AS answer`,
-              [company, audience],
-            )
-          ).rows[0]!.answer,
+        askDoor<T>(does, company, audience),
       ),
     );
   const refusalOf = (error: unknown): OutsideDoorRefusal => {
@@ -141,7 +185,13 @@ export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
       ask(view, does, company, audience).then(() => null, refusalOf);
   return {
     shown: (view, company, audience) => ask(view, 'shown', company, audience),
-    counts: (view, company, audience) => ask(view, 'counts', company, audience),
+    counts: (view, company, audience) =>
+      outsideCounts(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+        audience,
+      ),
     prepare: press('prepare'),
     close: press('close'),
   };

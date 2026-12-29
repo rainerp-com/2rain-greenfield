@@ -15,6 +15,8 @@ ALTER ROLE north_star_visitor SET log_error_verbosity = 'terse';
 ALTER ROLE north_star_visitor SET statement_timeout = '2s';
 ALTER ROLE north_star_visitor SET lock_timeout = '1s';
 ALTER ROLE north_star_visitor SET idle_in_transaction_session_timeout = '10s';
+-- This one a login cannot change for itself.
+ALTER ROLE north_star_visitor SET temp_file_limit = '64MB';
 
 -- 2. The owner of the reader. It cannot sign in, is in no group, and reads the
 -- record tables under a policy of its own: the tenant and the environment the
@@ -124,8 +126,13 @@ DECLARE at_most constant integer := 24; found_rows text; fields text; answer jso
           THEN %2$L::jsonb || jsonb_build_object(''value'', r.%1$I::text, ''unit'', r.%3$I::text) END', f.value->>'column', said, f.value->>'unitColumn')
       WHEN f.value->>'kind' = 'enumFieldType' THEN format('CASE WHEN r.%1$I IS NULL THEN %2$L::jsonb || ''{"value":null}'' WHEN %3$L::jsonb ? r.%1$I::text
           THEN %2$L::jsonb || jsonb_build_object(''value'', %3$L::jsonb->r.%1$I::text) END', f.value->>'column', said, f.value->'choices')
+      -- A quantity whose unit has no name is no known quantity, and a text that
+      -- is nothing but an ID of a record or of a design tells no name.
+      WHEN f.value->>'kind' = 'quantityFieldType' AND f.value->>'unit' IS NULL THEN 'NULL::jsonb'
+      WHEN f.value->>'kind' = 'textFieldType' THEN format('CASE WHEN r.%1$I IS NULL OR r.%1$I::text !~ %3$L THEN %2$L::jsonb || jsonb_build_object(''value'', r.%1$I::text) END',
+        f.value->>'column', said, '^([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*([._-][a-z0-9]+)*)$')
       WHEN f.value->>'kind' IN ('booleanFieldType','dateTimeFieldType') THEN format('%2$L::jsonb || jsonb_build_object(''value'', r.%1$I)', f.value->>'column', said)
-      WHEN f.value->>'kind' IN ('textFieldType','integerFieldType','exactDecimalFieldType','moneyFieldType','dateFieldType','timeFieldType','quantityFieldType')
+      WHEN f.value->>'kind' IN ('integerFieldType','exactDecimalFieldType','moneyFieldType','dateFieldType','timeFieldType','quantityFieldType')
         THEN format('%2$L::jsonb || jsonb_build_object(''value'', r.%1$I::text)', f.value->>'column', said)
       ELSE 'NULL::jsonb' END, ', ' ORDER BY f.ordinality)
     INTO fields FROM jsonb_array_elements(place->'fields') WITH ORDINALITY f
@@ -209,15 +216,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   d.tenant_id := t; d.environment_id := e; d.company_id := c; d.holder_principal_id := p; d.needs := north_star_internal.outside_needs(items);
   RETURN CASE WHEN north_star_internal.outside_holder_lapse(d) IS NULL THEN jsonb_build_object('open', false, 'views',
     north_star_internal.outside_counted(t, e, c, items, north_star_internal.outside_reads(items, platform.document_storage(t, e)))) END; END $$;
--- Identity: the same beside the terms of one door that waits for its yes. The
--- terms are read first, by the person whose door it is.
-CREATE FUNCTION platform.outside_door_counted(t uuid, e uuid, door uuid) RETURNS jsonb
+-- Identity: the same beside the terms of one door that waits for its yes, for
+-- the person whose door it is: found by their session, as for the terms.
+CREATE FUNCTION platform.outside_door_counted(t uuid, e uuid, identity_key bytea, company uuid, door uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE d platform.outside_doors; BEGIN
+DECLARE s platform.staff_sessions := north_star_internal.staff_decision_session(t, e, identity_key); d platform.outside_doors; BEGIN
   SELECT x.* INTO d FROM platform.outside_doors x JOIN platform.active_release_pointers a USING (tenant_id, environment_id, release_id, fence)
     WHERE (x.tenant_id, x.environment_id, x.door_id, x.state, x.audience) = (t, e, door, 'prepared', 'everyone')
+      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)
       AND (t, e) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());
-  IF d.door_id IS NULL OR north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN RETURN NULL; END IF;
+  IF d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN RETURN NULL; END IF;
   RETURN north_star_internal.outside_counted(t, e, d.company_id, d.signed,
     north_star_internal.outside_reads(d.signed, platform.document_storage(t, e))); END $$;
 
@@ -242,7 +250,7 @@ DO $$ DECLARE fn regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.outside_records(uuid, text, uuid), platform.outside_record(uuid, text, uuid) TO north_star_visitor;
 GRANT EXECUTE ON FUNCTION platform.outside_door_counts(uuid, text) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION platform.outside_door_counted(uuid, uuid, uuid) TO north_star_identity;
+GRANT EXECUTE ON FUNCTION platform.outside_door_counted(uuid, uuid, bytea, uuid, uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.outside_sessions_end() TO north_star_workflow_worker;
 
 -- 8. Each login may run only what it needs, PostgreSQL's advisory lock functions
@@ -264,3 +272,22 @@ GRANT EXECUTE ON FUNCTION pg_advisory_lock(integer, integer), pg_advisory_unlock
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock_shared(bigint), pg_try_advisory_xact_lock_shared(bigint) TO north_star_activation_verifier;
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION pg_try_advisory_xact_lock(bigint) TO north_star_workflow_worker;
+
+-- 9. Temporary tables, and every function of PostgreSQL that makes or changes a
+-- large object: nobody has them because everybody has. No login of the program
+-- uses one. The two functions that make a temporary table (0063, 0066) run with
+-- the installer's rights. The right to temporary tables stands on the database
+-- and is no part of what a backup of one database holds, so the runner of the
+-- migrations asks for it again each time (migrations.ts).
+CREATE FUNCTION north_star_internal.database_rights() RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM pg_database d CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+      WHERE d.datname = current_database() AND a.grantee = 0 AND a.privilege_type = 'TEMPORARY') THEN
+    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+    EXECUTE format('GRANT TEMPORARY ON DATABASE %I TO CURRENT_USER', current_database()); END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.database_rights() FROM PUBLIC;
+SELECT north_star_internal.database_rights();
+DO $$ DECLARE fn regprocedure; BEGIN
+  FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace
+      AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea', 'lo_import', 'lo_put', 'lowrite', 'lo_truncate', 'lo_truncate64', 'lo_unlink') LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %1$s FROM PUBLIC; GRANT EXECUTE ON FUNCTION %1$s TO CURRENT_USER', fn); END LOOP; END $$;

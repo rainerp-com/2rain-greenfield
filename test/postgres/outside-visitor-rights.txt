@@ -3,7 +3,6 @@
 # outside-visitor.test.ts. Of PostgreSQL's own functions only those are named
 # that do more than work something out; those of an extension are left out.
 database CONNECT
-database TEMPORARY
 function RI_FKey_cascade_del
 function RI_FKey_cascade_upd
 function RI_FKey_check_ins
@@ -69,21 +68,13 @@ function information_schema._pg_truetypid(pg_attribute,pg_type)
 function information_schema._pg_truetypmod(pg_attribute,pg_type)
 function lastval
 function lo_close
-function lo_creat
-function lo_create
-function lo_from_bytea
 function lo_get
 function lo_lseek
 function lo_lseek64
 function lo_open
-function lo_put
 function lo_tell
 function lo_tell64
-function lo_truncate
-function lo_truncate64
-function lo_unlink
 function loread
-function lowrite
 function nextval
 function pg_blocking_pids
 function pg_cancel_backend
