@@ -1,34 +1,43 @@
-// postgres-suite: postgres-826 (estimate 90 s)
+// postgres-suite: postgres-826 (estimate 180 s)
 /**
  * COUNT-ORDER-1 in a company that keeps its stock in the books: the piece that
  * is gone leaves the shelf and the account once, and the refusal names the
- * later count. The cents are this file's own arithmetic.
+ * later count. The cents are this file's own arithmetic. The company is that of
+ * BATCH-288: its own records, tax in the cost of goods, goods made with hours.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countBooks } from '../helpers/count-books-world.js';
-import { countOrder } from '../helpers/count-order-world.js';
-import { withStockDocuments } from '../helpers/document-stock-world.js';
-import { partReturns } from '../helpers/part-return-world.js';
+import { togetherDesign } from '../helpers/batch-288-design.js';
+import { countOwn } from '../helpers/count-own-world.js';
+import { madeCostWorld } from '../helpers/made-cost-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 const LATER = 'INVENTORY_COUNTED_LATER';
 const STALE = 'INVENTORY_COUNT_EXPECTED_STALE';
 
 test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
-  withStockDocuments(
-    'part',
-    async (w) => {
-      const p = await partReturns(w, true);
-      const c = await countBooks(w, p);
-      await c.account();
-      const o = countOrder(w.pool, w.f.storage, c, w.location);
+  withEphemeralPostgres(
+    'count-order-books',
+    async ({ connection, pool }) => {
+      const w = await madeCostWorld(
+        'count-order-books',
+        connection,
+        pool,
+        togetherDesign(),
+      );
+      t.after(() => w.runtime.close());
+      const { c, o } = await countOwn(w, pool);
+      let made = 0;
       /** Twenty at 10.00 of a new item, and what the accounts change by. */
       const twenty = async () => {
-        const item = await p.newItem();
-        await p.receive(item, [['20', '10']]);
+        const item = await w.item(`COUNTED-${String((made += 1))}`);
+        await w.shelf([[item, '20', '10']]);
         const before = await c.balances();
         const moved = async () => {
-          await p.agrees('after ' + item);
+          await w.nothingApart();
           const now = await c.balances();
           return [
             now.stock - before.stock,
@@ -90,7 +99,7 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
       await t.test('goods taken between Monday and Tuesday', async () => {
         const { item, moved } = await twenty();
         const monday = await c.reviewed([{ item, physical: '19' }]);
-        await p.take(item, '4');
+        await w.take((await w.job('Takes', [[item, '4']])).recordId);
         const tuesday = await c.reviewed([{ item, physical: '15' }]);
         await o.post(tuesday);
         assert.equal((await o.outcome(monday)).code, LATER);
@@ -116,7 +125,6 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.deepEqual(await moved(), [0, 0]);
       });
     },
-    true,
-    'returns',
+    LINEAGE_INSTALL_VOLUME,
   ),
 );

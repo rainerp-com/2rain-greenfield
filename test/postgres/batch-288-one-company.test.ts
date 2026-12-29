@@ -26,6 +26,7 @@ import {
   togetherDesign,
 } from '../helpers/batch-288-design.js';
 import { D, id, R } from '../helpers/bill-first-design.js';
+import { countOwn } from '../helpers/count-own-world.js';
 import {
   companyDay,
   LINES,
@@ -70,6 +71,7 @@ const STAND = {
   difference: '5100',
   outside: '6000',
   wages: '6100',
+  lost: '5200',
 } as const;
 
 test(
@@ -602,6 +604,36 @@ test(
                 built: 336,
                 sold: -336,
               });
+              await w.nothingApart();
+            },
+          );
+
+          await t.test(
+            'two counts miss the same frame and filter: 102.10 is lost once',
+            async () => {
+              const { o } = await countOwn(w, pool);
+              const { monday, tuesday } = await o.pair([
+                { item: frame, physical: '0' },
+                { item: filter, physical: '0' },
+              ]);
+              assert.deepEqual(
+                await changes(async () =>
+                  assert.equal((await o.outcome(tuesday)).code, 'posted'),
+                ),
+                // A frame with its hours and its part of the tax, 89.68, and a
+                // filter with its part of the tax, 12.42.
+                { stock: -10210, lost: 10210 },
+              );
+              assert.deepEqual(
+                await changes(async () =>
+                  assert.equal(
+                    (await o.outcome(monday)).code,
+                    'INVENTORY_COUNTED_LATER',
+                  ),
+                ),
+                {},
+              );
+              assert.deepEqual(await w.held(frame), ['0', '0.00']);
               await w.nothingApart();
             },
           );

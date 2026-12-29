@@ -24,6 +24,9 @@ Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127
 - **Income and costs when paid (batch 287) with MADE-COST-1.** Five new ways to post had no answer, and wages that wait would have counted twice when goods count when paid for. Now they are left out there and are "Costs moved into stock" when goods count when sold; a piece that becomes equipment leaves the goods on its day and comes back into them. `ledger_cash_parts` is stated again for it in 0406: 0404's text and two lines. Worked out by hand in `when-paid-cases`, and among its drawn cases.
 - **BILL-FIRST-1 with OWN-NAMES-1:** another person's paper is named through the one shared place, or not at all; its own copy of that question is gone. `automation-read` is no file of this tree any more, so nothing had to go on the list for it. Reader 285 was taken twice: MADE-COST-1 keeps 285 and 286, BILL-FIRST-1 has 287 to 289.
 - **`own-equipment-step.ts` and `gathered-cost-step.ts`** are on the list of those who may mint a yes (`link-set-later`): each spends it at the person's own press, over the amounts they read.
+- **COST-FOLLOW-1's list with the new steps:** a day that BILL-FIRST-1's step copies was written down there as a value of the design, so a day kept from somebody could be read after the copy. It is followed now like every other copy (`design-writes.ts`). Each new step, part and kind of change of the pieces has its answer there and in the lists of `posted-amounts`, merges and closed fields.
+- **BILL-FIRST-1's step "moves goods" also offered a finish of goods, and taking one back.** MAKE-STOCK-1 refuses that in a list: a finish is one entry, confirmed by itself. It is refused again (`linked-step.ts`).
+- **COUNT-ORDER-1:** two counts pressed at once have two true refusals, by who was first; `count-books-together` knew one and would have been red by chance. `count-order-books` rested on the built-in receipt; it stands on the company of this batch now, claims unchanged. In the one company two counts miss the same made frame and the same filter: 102.10 leaves the stock once.
 - **Names:** three files of the pieces named the engine that ships goods only to read a table or a quantity. `exact-quantity.ts` holds that under a general name, as batch 285 did with `record-table.ts`.
 
 ### Functions that two pieces state in full: the last text, compared with each piece's own
@@ -42,5 +45,9 @@ Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127
 ## By hand, all in ONE company of its own types (`batch-288-one-company`)
 A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed: stock 124.20. Eight go into two frames with two hours at 40.00: 179.36 waits, then stands in stock at 89.68 each. One is sold for 200.00, one of the ten goes back. Left: stock 102.10, the books balance, the stock check is quiet, supplier and customer are at nothing. When paid: 8.22 of profit when goods count once paid for, 110.32 when they count once sold, as in the books; nothing is left unexplained.
 
-@@MEASURED@@
+## Measured (sandbox, 4 cores)
+- **The check of the books** over 300 returns of the last goods, each a cent off its bill: 0.7 s, and it stays quiet. Before it took 8 to 11 s from a hundred on, with the text that is on main too: PostgreSQL compiled the statement each time. `jit` is off for it now, as in 0404.
+- **Limit, not cured here:** opening a list for a person who sees only their own records and has none reads every record of the company: 60 ms among 10,000 kilns, 204 ms among 200,000 (who has some: 77 ms, who sees all: 25 ms).
+- **Limit of ENTRY-SPEED-1:** a request made in that very moment in another company may be missing on the page of what waits for a yes until the next load.
+
 @@GATES@@
