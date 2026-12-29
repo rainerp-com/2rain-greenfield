@@ -33,7 +33,7 @@ None new: no function, login, role, permission or table. Migration 0404 (provisi
 CONTROLS_RUN
 
 ## Measured
-Arithmetic for 1,000 trips of five stops with two limits: 0.13 s. SPEED
+Arithmetic for 1,000 trips of five stops with two limits: 0.13 s. One page of 4,953 stops, database and all, on this machine beside other work: 0.68 s.
 More than 5,000 stops of the last days are refused in words; the list goes back 7 days, up to 366.
 
 ## Gates
