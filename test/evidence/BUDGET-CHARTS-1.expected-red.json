@@ -638,7 +638,7 @@
     {
       "name": "chart-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0396_going_out.sql",
+      "file": "db/migrations/0402_bill_first.sql",
       "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
       "replacement": "",
       "test": {

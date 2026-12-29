@@ -15,6 +15,10 @@ import {
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { CREDIT_INVOICE_LINES } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { buyingOrderHosts } from './apply/declare-buying-orders.js';
@@ -363,9 +367,9 @@ function changeThere(design: Design, namespace: string, change: Row): boolean {
       );
     case 'addLinkedStep': {
       const fieldOf = (one: Row) => (one.setField as Row | undefined)?.fieldId;
-      return rows(
-        actionOf(design, entity, String(change.action)),
-        'linkedSteps',
+      const move = actionOf(design, entity, String(change.action));
+      return (
+        move ? (stepsOfMove(mergedSteps(design), move) as readonly Row[]) : []
       ).some(
         (one) =>
           one.operationId === change.operation &&

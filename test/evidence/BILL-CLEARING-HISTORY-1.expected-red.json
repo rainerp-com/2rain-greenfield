@@ -329,7 +329,7 @@
     {
       "name": "claim-history-backing",
       "claim": "Do not commit an unposted claim.",
-      "file": "db/migrations/0174_bill_clearing_history.sql",
+      "file": "db/migrations/0402_bill_first.sql",
       "original": "IF NEW.claimed_xact<>pg_current_xact_id() OR NOT EXISTS (",
       "replacement": "IF NEW.claimed_xact<>pg_current_xact_id() AND NOT EXISTS (",
       "test": {
