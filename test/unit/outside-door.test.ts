@@ -359,6 +359,14 @@ test('each field of the lines and of a linked record is an item, with the rights
   );
   assert.ok(theirs.length > 0);
   assert.ok(theirs.every(({ entityId }) => entityId !== undefined));
+  // And a view for customers by which link a record names whom.
+  const own = Object.values(before.customer).find(
+    ({ kind }) => kind === 'view',
+  )!;
+  assert.deepEqual(
+    [own.ofLink, own.ofType],
+    [relation(`${JOB}_technician`), entity('party')],
+  );
 });
 
 test('an item of the lines is another when people would read it differently', () => {

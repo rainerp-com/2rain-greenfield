@@ -483,6 +483,33 @@ customerTest(
 );
 
 customerTest(
+  'nobody is let in for a customer that is being archived at that moment',
+  async (w) => {
+    const house = await w.house('Family A');
+    const who = await w.account(house);
+    const archiving = await w.admin.connect();
+    try {
+      await archiving.query('BEGIN');
+      await w.set(HOUSE, house, 'archived_at=now()', archiving);
+      const coming = outcomeOf(w.letIn(who, house));
+      for (let tries = 0; ; tries += 1) {
+        const { rowCount } = await w.admin.query(
+          "SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%outside_accesses%'",
+        );
+        if (rowCount) break;
+        assert.ok(tries < 100, 'it did not wait for the customer');
+        await pause(20);
+      }
+      await archiving.query('COMMIT');
+      assert.equal(await coming, 'outside.notTheirCustomer');
+    } finally {
+      await archiving.query('ROLLBACK');
+      archiving.release();
+    }
+  },
+);
+
+customerTest(
   'a customer that is archived is out also where nothing wrote it down',
   async (w) => {
     const a = await JOBS_OF_A(w);
