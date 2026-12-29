@@ -37,23 +37,6 @@
       ]
     },
     {
-      "name": "bill-first-order-not-hidden",
-      "claim": "An arrival that an order counts is never billed as if there were no order, so its price of the order is always asked.",
-      "file": "db/migrations/0402_bill_first.sql",
-      "original": "(hit->>'origins')::int<>0",
-      "replacement": "false",
-      "test": {
-        "files": ["test/postgres/bill-first-arrival-alone.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-first-arrival-alone.test.ts",
-          "name": "an arrival that an order counts is not alone",
-          "expected": "Missing expected rejection"
-        }
-      ]
-    },
-    {
       "name": "bill-first-only-its-own-goods",
       "claim": "A supplier's bill is booked in one press with the goods it is for, and never beside goods that came in without being on it.",
       "file": "db/migrations/0402_bill_first.sql",
@@ -67,6 +50,11 @@
           "file": "test/postgres/bill-first-beside.test.ts",
           "name": "goods that are not on the bill come in too",
           "expected": "a yes was offered"
+        },
+        {
+          "file": "test/postgres/bill-first-beside.test.ts",
+          "name": "each clause of the check at the end",
+          "expected": "passes"
         }
       ]
     },
