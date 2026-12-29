@@ -19,6 +19,7 @@ import {
   voyagePage,
   withFileJobs,
 } from '../helpers/file-jobs-world.js';
+import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { NS } from '../helpers/change-history-fixture.js';
 import { PARTY, said } from '../helpers/file-import-world.js';
 import { workbook, type Cell } from '../helpers/workbook.js';
@@ -298,19 +299,20 @@ test('what a company says of its rows, and a person of a file', async (t) => {
             ...w.columnsOf(read.html),
             [`kind:${NS}:option.customer`]: 'yes',
           };
-          const asked = await w.postForm('party', columns);
-          assert.match(said(asked.html), /rows 8, 132/u);
           const page = await w.settle(
             'party',
-            await w.postForm('party', { ...columns, repeats: 'one' }),
+            await w.postForm('party', columns),
           );
           assert.match(said(page.html), /New 130 records/u);
-          assert.match(said(page.html), /row 132, the same as row 8/u);
+          assert.match(
+            said(page.html),
+            /132 Party number: Row 8 has “Q-7” too/u,
+          );
           const done = await w.settle(
             'party',
             await w.pressJob('party', page, 'begin'),
           );
-          assert.match(said(done.html), /Saved: 130\./u);
+          assert.match(said(done.html), /Saved: 130\. Not saved: 1\./u);
           assert.equal(await parties(), 130);
           const roles = async () =>
             (await w.live(`${NS}:entity.party_role`)).length;
@@ -328,6 +330,116 @@ test('what a company says of its rows, and a person of a file', async (t) => {
           assert.equal(await roles(), with_ - 130);
         },
       );
+
+      await t.test(
+        'rows that are the same in every cell are asked about',
+        async () => {
+          const list = 'custom_lantern_maker';
+          const names = sheet([['Name'], ['Fen'], ['Moor'], ['Fen'], ['Fen']]);
+          const read = await w.upload(list, workbook(names));
+          const columns = w.columnsOf(read.html);
+          const asked = await w.postForm(list, columns);
+          assert.match(said(asked.html), /rows 2, 4, 5/u);
+          for (const [repeats, words] of [
+            ['one', /New 2 records .*row 4, the same as row 2; row 5/u],
+            ['each', /New 4 records/u],
+          ] as const)
+            assert.match(
+              said(
+                (
+                  await w.settle(
+                    list,
+                    await w.postForm(list, { ...columns, repeats }),
+                  )
+                ).html,
+              ),
+              words,
+            );
+        },
+      );
+
+      await t.test(
+        'the design changes on the way: it waits, and the rest is read and checked anew',
+        async () => {
+          const jobs = w.f.app.runtime.bulkJobs!;
+          const as = <T>(run: (view: RequestRuntimeView) => Promise<T>) =>
+            w.f.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              run as never,
+            ) as Promise<T>;
+          // Only the test does a piece here, not the worker of the application.
+          const advance = jobs.advance.bind(jobs);
+          jobs.advance = (view, company, jobId) =>
+            jobs.look(view, company, jobId);
+          try {
+            const text = Array.from({ length: 120 }, (_, at): Cell[] => [
+              `E-${String(at + 1)}`,
+              'Late',
+              { n: '1' },
+              null,
+            ]);
+            const read = await w.upload(LIST, workbook(sheet([HEAD, ...text])));
+            const page = await w.postForm(LIST, {
+              ...w.columnsOf(read.html),
+              ...CAD,
+            });
+            const jobId = /importJob=([0-9a-f-]{36})/u.exec(page.html)![1]!;
+            for (let state = 'gathering'; state === 'gathering';)
+              ({ state } = await as((view) =>
+                advance(view, w.f.scope, jobId, 2_000),
+              ));
+            await as((view) =>
+              jobs.begin(view, w.f.scope, jobId, randomUUID()),
+            );
+            const first = await as((view) =>
+              advance(view, w.f.scope, jobId, 1),
+            );
+            assert.ok(first.done > 0 && first.done < 120, String(first.done));
+            // As if another release said something else of the type.
+            await w.f.pool.query(
+              'ALTER TABLE platform.bulk_jobs DISABLE TRIGGER USER',
+            );
+            await w.f.pool.query(
+              'UPDATE platform.bulk_jobs SET contract = $2 WHERE job_id = $1',
+              [jobId, '0'.repeat(64)],
+            );
+            await w.f.pool.query(
+              'ALTER TABLE platform.bulk_jobs ENABLE TRIGGER USER',
+            );
+            const waits = await as((view) =>
+              advance(view, w.f.scope, jobId, 5_000),
+            );
+            assert.deepEqual(
+              [waits.state, waits.why, waits.done],
+              ['paused', 'changed', first.done],
+            );
+            const stuck = await w.look(LIST, jobId);
+            assert.match(said(stuck.html), /Go on with the rest/u);
+            jobs.advance = advance;
+            const rest = await w.settle(
+              LIST,
+              await w.pressJob(LIST, stuck, 'rest'),
+            );
+            assert.match(
+              said(rest.html),
+              new RegExp(`New ${String(120 - first.done)} records`, 'u'),
+            );
+            const done = await w.settle(
+              LIST,
+              await w.pressJob(LIST, rest, 'begin'),
+            );
+            assert.match(
+              said(done.html),
+              new RegExp(`Saved: ${String(120 - first.done)}\\.`, 'u'),
+            );
+            const all = await lanterns('E-');
+            assert.equal(all.length, 120);
+            assert.equal(new Set(all.map(({ code }) => code)).size, 120);
+          } finally {
+            jobs.advance = advance;
+          }
+        },
+      );
     },
     jobRelease([
       lanternPage({
@@ -337,6 +449,7 @@ test('what a company says of its rows, and a person of a file', async (t) => {
       }),
       voyagePage(),
       { kind: 'declareFileImport', entity: PARTY, take: true },
+      { kind: 'declareFileImport', entity: MAKER, take: true },
     ]),
   );
 });

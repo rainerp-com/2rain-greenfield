@@ -48,6 +48,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { withoutBookDigests } from '../../runtime/src/paired-press.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
   moveDeclaresLinkedStep,
@@ -1401,6 +1402,14 @@ export class BulkJobs {
         trustedContextForRequestRuntimeView(view),
         randomUUID(),
         async (client) => {
+          // One after another, also where two servers do the job.
+          if (doer && !doer.beside(job)) {
+            const { rows } = await client.query<{ mine: boolean }>(
+              'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS mine',
+              [`bulk-job in order ${job.jobId}`],
+            );
+            if (!rows[0]!.mine) return 0;
+          }
           taken = await ask<readonly BulkTaken[]>(
             client,
             'bulk_job_take($1,$2,false,$3,0)',
@@ -1548,7 +1557,7 @@ export class BulkJobs {
     view: RequestRuntimeView,
     job: BulkJob,
     one: BulkTaken,
-  ): Promise<BulkMark | null> {
+  ): Promise<BulkMark | 'anew' | null> {
     const { ordinal } = one;
     try {
       const own = doer.one(view, job, one);
@@ -1577,6 +1586,8 @@ export class BulkJobs {
     } catch (error) {
       if (connectionLost(error)) return null;
       if (releaseMoved(error)) return { ordinal, state: 'alone' };
+      // Somebody else holds what it needs: nothing was done, so it goes again.
+      if (uncertainFailure(error)) return 'anew';
       return { ordinal, ...refusalOf(error) };
     }
   }
@@ -1793,7 +1804,7 @@ const releaseMoved = (error: unknown): boolean =>
 const reviewMoved = (error: unknown): boolean =>
   codesOf(error).some((code) => code.endsWith('_REVIEW_CHANGED'));
 /** The server went away, or was told to: the answer is not known. */
-const connectionLost = (error: unknown): boolean =>
+export const connectionLost = (error: unknown): boolean =>
   codesOf(error).some((code) =>
     /^(?:08...|57P0.|ECONN.*|EPIPE)$/u.test(code),
   ) ||

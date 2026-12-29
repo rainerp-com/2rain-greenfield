@@ -67,13 +67,14 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import type {
-  BulkDoer,
-  BulkGathered,
-  BulkJob,
-  BulkJobs,
-  BulkMark,
-  BulkTaken,
+import {
+  connectionLost,
+  type BulkDoer,
+  type BulkGathered,
+  type BulkJob,
+  type BulkJobs,
+  type BulkMark,
+  type BulkTaken,
 } from './bulk-jobs.js';
 import {
   archiveMade,
@@ -129,6 +130,7 @@ import {
   type KeyColumn,
 } from './row-matches.js';
 import { WRITE_FENCE_REFUSAL_CODE } from './write-fence.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 
 type Json = ImmutableJsonValue;
 
@@ -227,6 +229,8 @@ const PAGE = 500;
 const LOOKED_AT = 200;
 /** Wrong rows that a page lists; the file of them has all. */
 const LISTED = 200;
+/** After so many rounds a row that is held up is told as such. */
+const HELD_UP_TIMES = 5;
 const LIMITS = {
   statementMs: 10_000,
   lockMs: 2_000,
@@ -759,9 +763,12 @@ export function fileImportJobs(parts: FileJobParts): {
     if (job.gathered && job.gathered.rows < file.count) return;
     const under = checking.get(job.jobId);
     if (under) return under;
-    const work = checkNow(view, job, milliseconds, signal).finally(() =>
-      checking.delete(job.jobId),
-    );
+    const work = checkNow(view, job, milliseconds, signal)
+      .catch((error: unknown) => {
+        // Another server ended it while this one was still at it.
+        if ((error as Error).name !== 'BulkNotNow') throw error;
+      })
+      .finally(() => checking.delete(job.jobId));
     checking.set(job.jobId, work);
     return work;
   }
@@ -816,7 +823,7 @@ export function fileImportJobs(parts: FileJobParts): {
       else {
         const ended = await Promise.allSettled(
           pieces.map(async (piece) =>
-            keepFound(view, job, await checkPiece(view, job, t, piece)),
+            keepFound(view, job, await patiently(view, job, t, piece)),
           ),
         );
         for (const one of ended)
@@ -825,6 +832,39 @@ export function fileImportJobs(parts: FileJobParts): {
     } while (!signal?.aborted && performance.now() < until);
   }
   type Found = BulkGathered & { readonly ordinal: number };
+  const held = new Map<string, number>();
+  /** Somebody else holds what these rows need, also another check of the same
+   * file: then each is tried by itself, and one that is still held waits for
+   * the next round. */
+  async function patiently(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    t: Target,
+    piece: readonly Waiting[],
+  ): Promise<readonly Found[]> {
+    try {
+      return await checkPiece(view, job, t, piece);
+    } catch (error) {
+      if (!heldUp(error)) throw error;
+    }
+    const found: Found[] = [];
+    for (const one of piece) {
+      const place = `${job.jobId} ${String(one.ordinal)}`;
+      try {
+        found.push(...(await checkPiece(view, job, t, [one])));
+        held.delete(place);
+      } catch (error) {
+        if (!heldUp(error)) throw error;
+        const times = (held.get(place) ?? 0) + 1;
+        held.set(place, times);
+        if (times >= HELD_UP_TIMES) {
+          held.delete(place);
+          found.push(wrong(one, SAYS.heldUp));
+        }
+      }
+    }
+    return found;
+  }
   /** Rows that follow each other are written in one call. */
   async function keepFound(
     view: RequestRuntimeView,
@@ -2692,11 +2732,17 @@ const SAYS = {
     'It was added since you read this, so it was not added again.',
   changedMeanwhile:
     'Somebody changed the record meanwhile. Check the rows again.',
+  heldUp:
+    'It could not be checked: something else held what it needs for too long. Bring it again.',
   otherwise: 'It came out differently from what you read. It was not saved.',
 } as const;
 /** A row of several was refused after a name had been made for it. */
 class Together extends Error {}
 class KeyUsed extends Error {}
+/** The database gave up waiting: for a lock, for another transaction that waits
+ * for this one, or for its time. Nothing was done. A lost connection is told. */
+const heldUp = (error: unknown): boolean =>
+  uncertainFailure(error) && !connectionLost(error);
 class RowFailed extends Error {
   readonly sentence: string;
   constructor(marks: readonly BulkMark[]) {

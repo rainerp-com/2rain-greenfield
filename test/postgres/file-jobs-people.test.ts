@@ -125,6 +125,9 @@ test('a file is one person’s, in one company, with the rights of each moment',
           const [bad] = await as('manager', (view) =>
             jobs.records(view, w.f.scope, page.jobId, ['skipped']),
           );
+          // Only the test does something with this job.
+          const advance = jobs.advance.bind(jobs);
+          jobs.advance = (view, company, id) => jobs.look(view, company, id);
           class Undone extends Error {}
           /** Makes the record as an import does, and says it is of this job. */
           const attempt = async ({
@@ -221,6 +224,7 @@ test('a file is one person’s, in one company, with the rights of each moment',
           await as('manager', (view) =>
             jobs.turn(view, w.f.scope, page.jobId, 'stop'),
           );
+          jobs.advance = advance;
         },
       );
 
