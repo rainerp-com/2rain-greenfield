@@ -483,7 +483,9 @@ export function bindRecordCopies(def: unknown): readonly BoundRecordCopy[] {
         ({ lineEntity, sets }) =>
           lineEntity === entityId &&
           taken.has(String(sets.thing)) &&
-          taken.has(String(sets.quantity)),
+          // How many may be worked out: then it is, on the new line too.
+          (taken.has(String(sets.quantity)) ||
+            design().workedOut.has(String(sets.quantity))),
       );
       return found && { partOf: String(found.sets.of) };
     };

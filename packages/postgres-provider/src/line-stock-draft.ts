@@ -714,6 +714,14 @@ async function draftTake(
 
   // 4. The lines and what Taken slips hold (§4.3).
   const { lines, position, tracking } = await readTakePosition(client, input);
+  // SETS-1: goods of a line whose parts stand for it are out twice over.
+  for (const { lineId, out } of position.lines) {
+    const row = lines.rows.find(({ id }) => id === lineId)!;
+    if (row.in_parts && decimalUnits(out) > 0n)
+      notes.push(
+        `Line ${row.number}: ${out} of it left the stock from the line itself, and its parts stand for it too. Put them back; no more of them is taken.`,
+      );
+  }
   const chosen = input.quantities;
   const scale = slipLine.columns.find(
     (c) => c.canonicalFieldId === issue.roles.quantity,

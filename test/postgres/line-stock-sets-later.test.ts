@@ -299,84 +299,6 @@ test(
           );
 
           await t.test(
-            'goods of the line out, and a part linked by hand: nothing more is offered, and what is out is to be put back',
-            async () => {
-              // As it stands once sets were taken off and somebody linked a part.
-              const cart = await service('TROLLEY');
-              await keeps(cart, true);
-              await w.bring(cart, '5');
-              const order = await w.wimble('Both at once');
-              const line = await w.offer(order, 1, '5', { thing: cart });
-              await w.takeOf(order, SHELF, { [line]: '3' });
-              await w.makes(
-                PIECES,
-                { line_number: '1', pieces: '15' },
-                { parent: order, item: wheel },
-              );
-              const linked = await pool.query(
-                `UPDATE ${w.table(ent(PIECES))} SET ${w.relation(rel(`${PIECES}_part_of`))} = $2
-                  WHERE ${w.relation(rel(`${PIECES}_parent`))} = $1`,
-                [order, line],
-              );
-              assert.equal(linked.rowCount, 1);
-              const pressed = await w.refused(
-                w.invoke(`custom_${SHELF}_draft_take`, { recordId: order }),
-              );
-              assert.match(pressed, /back/iu);
-              assert.equal(await w.onHand(cart), 2, 'two more carts left');
-              const agreed = await w.act(ORDER, 'action_agree', order);
-              w.succeeded(agreed);
-              assert.deepEqual(await heldOf(cart), []);
-              await w.putBack(
-                (
-                  await pool.query<{ id: string }>(
-                    `SELECT record_id::text AS id FROM ${w.table(ent(`${SHELF}_slip`))}
-                      WHERE ${w.relation(rel(`${SHELF}_slip_wimble`))} = $1`,
-                    [order],
-                  )
-                ).rows[0]!.id,
-                { [cart]: '3' },
-                SHELF,
-              );
-              assert.equal(await w.onHand(cart), 5);
-            },
-          );
-
-          await t.test(
-            'a save and a Take of one line at once: the slip has the parts of one of the two',
-            async () => {
-              const cart = await service('BARROW');
-              await w.quib('Barrow', [{ qty: '3', item: wheel }], {
-                item: cart,
-              });
-              await w.bring(wheel, '60');
-              for (let round = 0; round < 4; round += 1) {
-                const order = await w.wimble(`At once ${String(round)}`);
-                const line = await w.offer(order, 1, '5', { thing: cart });
-                const before = await w.onHand(wheel);
-                const [saved, taken] = await Promise.allSettled([
-                  w.change(OFFERS, line, { how_many: '4' }),
-                  w.takeAll(order),
-                ]);
-                const gone = before - (await w.onHand(wheel));
-                const [[, stand]] = (await w.pieces(order)) as [
-                  readonly [string, string, string | null],
-                ];
-                const did =
-                  saved.status === 'fulfilled' &&
-                  saved.value.outcome === 'succeeded';
-                assert.equal(stand, did ? '12' : '15');
-                assert.ok(
-                  taken.status === 'fulfilled'
-                    ? gone === 12 || gone === 15
-                    : gone === 0,
-                  `${String(gone)} left, ${stand} stand`,
-                );
-              }
-            },
-          );
-
-          await t.test(
             'a part by hand never takes the place of goods of the line itself',
             async () => {
               const order = await w.wimble('By hand');
@@ -445,6 +367,90 @@ test(
               assert.deepEqual(await w.pieces(order), [[rim, '4', line]]);
               await w.takeAll(order);
               assert.equal(await w.onHand(rim), 5);
+            },
+          );
+
+          await t.test(
+            'goods of the line out, and a part linked by hand: nothing more is offered, and what is out is to be put back',
+            async () => {
+              // As it stands once sets were taken off and somebody linked a part.
+              const cart = await service('TROLLEY');
+              await keeps(cart, true);
+              await w.bring(cart, '5');
+              const order = await w.wimble('Both at once');
+              const line = await w.offer(order, 1, '5', { thing: cart });
+              await w.takeOf(order, SHELF, { [line]: '3' });
+              await w.makes(
+                PIECES,
+                { line_number: '1', pieces: '15' },
+                { parent: order, item: wheel },
+              );
+              const linked = await pool.query(
+                `UPDATE ${w.table(ent(PIECES))} SET ${w.relation(rel(`${PIECES}_part_of`))} = $2
+                  WHERE ${w.relation(rel(`${PIECES}_parent`))} = $1`,
+                [order, line],
+              );
+              assert.equal(linked.rowCount, 1);
+              const pressed = await w.refused(
+                w.invoke(`custom_${SHELF}_draft_take`, { recordId: order }),
+              );
+              assert.match(
+                pressed,
+                /left to take.*Line 1: 3 of it left the stock from the line itself.*Put them back/u,
+              );
+              assert.equal(await w.onHand(cart), 2, 'two more carts left');
+              // Nor does a move hold more of them.
+              assert.match(
+                await w.refused(w.act(ORDER, 'action_agree', order)),
+                /Line 1 stands for a set.*Nothing was held/u,
+              );
+              assert.deepEqual(await heldOf(cart), []);
+              await w.putBack(
+                (
+                  await pool.query<{ id: string }>(
+                    `SELECT record_id::text AS id FROM ${w.table(ent(`${SHELF}_slip`))}
+                      WHERE ${w.relation(rel(`${SHELF}_slip_wimble`))} = $1`,
+                    [order],
+                  )
+                ).rows[0]!.id,
+                { [cart]: '3' },
+                SHELF,
+              );
+              assert.equal(await w.onHand(cart), 5);
+            },
+          );
+
+          await t.test(
+            'a save and a Take of one line at once: the slip has the parts of one of the two',
+            async () => {
+              const cart = await service('BARROW');
+              await w.quib('Barrow', [{ qty: '3', item: wheel }], {
+                item: cart,
+              });
+              await w.bring(wheel, '60');
+              for (let round = 0; round < 4; round += 1) {
+                const order = await w.wimble(`At once ${String(round)}`);
+                const line = await w.offer(order, 1, '5', { thing: cart });
+                const before = await w.onHand(wheel);
+                const [saved, taken] = await Promise.allSettled([
+                  w.change(OFFERS, line, { how_many: '4' }),
+                  w.takeAll(order),
+                ]);
+                const gone = before - (await w.onHand(wheel));
+                const [[, stand]] = (await w.pieces(order)) as [
+                  readonly [string, string, string | null],
+                ];
+                const did =
+                  saved.status === 'fulfilled' &&
+                  saved.value.outcome === 'succeeded';
+                assert.equal(stand, did ? '12' : '15');
+                assert.ok(
+                  taken.status === 'fulfilled'
+                    ? gone === 12 || gone === 15
+                    : gone === 0,
+                  `${String(gone)} left, ${stand} stand`,
+                );
+              }
             },
           );
 

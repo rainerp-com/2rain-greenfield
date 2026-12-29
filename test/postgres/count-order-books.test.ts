@@ -49,7 +49,8 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
 
       /** So many of an item leave for a job, as its own button takes them. */
       const takes = async (item: string, quantity: string) => {
-        const { recordId } = await w.making('Uses it', w.product, '1', [
+        const makes = await w.item(`MADE-${String((made += 1))}`);
+        const { recordId } = await w.making('Uses it', makes, '1', [
           [item, quantity],
         ]);
         await w.take(recordId);

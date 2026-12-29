@@ -444,15 +444,9 @@ test(
           });
 
           await t.test(
-            'the platform’s own suppliers and orders: what is refused',
+            // The built-in orders it also asked about are gone (BUILT-IN-OUT-1).
+            'the platform’s own items: what is refused',
             () => {
-              const total = (of: string, value: Record<string, unknown>) =>
-                ({
-                  kind: 'addDerivedValue',
-                  schemaVersion: 'v6',
-                  entity: entity(of),
-                  value: { kind: 'total', ...value },
-                }) as unknown as CustomizationPatch;
               const refused = (patch: CustomizationPatch) => {
                 try {
                   const applied = applyCustomizationPatches(readApp(), [patch]);
@@ -464,39 +458,10 @@ test(
                   return (error as Error).message;
                 }
               };
-              // An order names its supplier by text, not by a link.
-              assert.match(
-                refused(
-                  total('party', {
-                    label: 'Orders',
-                    relationId: relation('purchase_order_supplier'),
-                    operator: 'count',
-                  }),
-                ),
-                /A total reads the lines of one parent-scoped relation/u,
-              );
-              // When the goods came is on the receipt, which no total counts.
-              assert.match(
-                refused(
-                  total('purchase_order', {
-                    label: 'Receipts in time',
-                    relationId: relation('goods_receipt_order'),
-                    operator: 'count',
-                    where: [
-                      {
-                        fieldId: field('goods_receipt_effective_at'),
-                        operator: 'lessThanOrEqual',
-                        otherFieldId: field('purchase_order_expected_date'),
-                      },
-                    ],
-                  }),
-                ),
-                /A total cannot count records the server writes itself/u,
-              );
               assert.match(
                 refused({
                   kind: 'addLink',
-                  entity: entity('purchase_order'),
+                  entity: entity('item'),
                   target: entity('party'),
                   label: 'Rated supplier',
                 } as unknown as CustomizationPatch),
