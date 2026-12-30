@@ -23,7 +23,7 @@
       "name": "b282-unread-is-not-nothing",
       "claim": "Linked papers that could not be read are named as not taken out, never passed over.",
       "file": "packages/postgres-provider/src/companies-together.ts",
-      "original": "if (!rows) return [{ ...between, taken: null, why: 'unread' }];",
+      "original": "if (!rows) return [{ seller, buyer, taken: null, why: 'unread' }];",
       "replacement": "if (!rows) return [];",
       "test": {
         "files": ["test/unit/companies-together-sums.test.ts"]

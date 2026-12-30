@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 100 s)
+// postgres-suite: postgres-861 (estimate 110 s)
 /**
  * TOGETHER-1 on PostgreSQL: one bill over several companies. The company that
  * got the bill says on each line whom it is meant for; one press makes a draft

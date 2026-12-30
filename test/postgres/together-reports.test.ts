@@ -1,4 +1,4 @@
-// postgres-suite: postgres-242 (estimate 90 s)
+// postgres-suite: postgres-860 (estimate 110 s)
 /**
  * TOGETHER-1 on PostgreSQL: several companies as one, by the forms of Customize
  * and on the report block's own pages. The list that places the accounts is a

@@ -956,7 +956,7 @@ export async function executeBill(
         read.lines.map((line) => line.record_id),
       );
       // The supplied rows of this source (A7, W2c): live and released.
-      const everyRow = (
+      const standingRows = (
         await client.query<SuppliedRow>(
           `SELECT line_id::text, item_id::text, line_revision::text, supply_key, counterparty_id::text, currency,
                   sources, header_fence, hold, declaration_digest, issued, released,
@@ -971,10 +971,11 @@ export async function executeBill(
             billKeyPrefix(generation, bill, sourceId),
           ],
         )
-      ).rows.filter(
-        (row) =>
-          !row.released && (only === undefined || row.counterparty_id === only),
-      );
+      ).rows.filter((row) => !row.released);
+      const everyRow =
+        only === undefined
+          ? standingRows
+          : standingRows.filter((row) => row.counterparty_id === only);
       // STAGE-BILLS-1: a difference is billed beside its line, never as it.
       const differences = everyRow.filter((row) => row.sources[0]?.difference);
       const supplied = everyRow.filter((row) => !row.sources[0]?.difference);

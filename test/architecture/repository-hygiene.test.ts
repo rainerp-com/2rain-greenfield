@@ -646,6 +646,7 @@ const suiteDefinitions = [
       'test/unit/time-corrections.test.ts',
       'test/unit/time-totals.test.ts',
       'test/unit/timeline-chart.test.ts',
+      'test/unit/together-sources.test.ts',
       'test/unit/totals-kept.test.ts',
       'test/unit/totals-shown.test.ts',
       'test/unit/ui-gaps-1.test.ts',

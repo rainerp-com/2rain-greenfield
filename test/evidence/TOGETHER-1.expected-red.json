@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "TOGETHER-1",
+  "entries": [
+    {
+      "name": "t1-hidden-company-said-by-rights",
+      "claim": "That a company is missing is said by the rights alone.",
+      "file": "packages/postgres-provider/src/source-report-run.ts",
+      "original": "return { ids, kept, partly: ids.length < companies.length };",
+      "replacement": "return { ids, kept, partly: false };",
+      "test": {
+        "files": ["test/postgres/together-reports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "who may read two of three gets the two, and never the name of the third",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "t1-difference-told-in-spite-of-filter",
+      "claim": "What two companies do not agree on is said by the engine, whatever a report filters.",
+      "file": "packages/postgres-provider/src/together-source-read.ts",
+      "original": "    ...differenceWords(answer, members),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/together-reports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "a report whose own filter drops the difference still says it",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "one balance sheet that ends at 0.00, with the 12.50 as a line of its own",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "t1-account-without-line-named",
+      "claim": "An account without a shared line is named, never put with others.",
+      "file": "packages/postgres-provider/src/together-source-read.ts",
+      "original": "(code ? `No shared line: ${account}` : account);",
+      "replacement": "(code ? 'Other' : account);",
+      "test": {
+        "files": ["test/postgres/together-reports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "one income statement: other accounts, one line, and one without a line is named",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t1-each-customer-its-own-lines",
+      "claim": "A draft holds the lines of its own customer and no others.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "read.lines.filter((line) => line.cells.party === only);",
+      "replacement": "read.lines.filter((line) => line.cells.party !== null);",
+      "test": {
+        "files": ["test/postgres/together-split.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "one press: a draft for each, and nothing is posted",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "t1-billed-line-goes-to-nobody-else",
+      "claim": "A line that stands on the bill of one customer is not billed to another.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "    if (moved.length)\n",
+      "replacement": "    if (moved.length > lines.length)\n",
+      "test": {
+        "files": ["test/postgres/together-split.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "meant for somebody else since: refused, until it is off its bill",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "t1-tax-refused-before-a-draft",
+      "claim": "A split whose other half would be refused for tax is refused whole.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "if (stop) refused(`${stop} Nothing was billed.`);",
+      "replacement": "if (stop === '') refused(`${stop} Nothing was billed.`);",
+      "test": {
+        "files": ["test/postgres/together-split.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "one company is registered for tax: refused whole, no draft is left",
+          "expected": "x"
+        }
+      ]
+    }
+  ]
+}
