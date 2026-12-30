@@ -732,16 +732,31 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "the same time reads the same",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "sales: 7270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "another type of bill since: still the same",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "sales: 7270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "bills of both types stand beside each other",
+          "expected": "sales: 6970"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "a type nobody can read: said by its name",
+          "expected": "7566 !== 5666"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "not to who may not read both: custom_berth_charge",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "not to who may not read both: custom_harbour_cost",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -759,17 +774,22 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "the same time reads the same",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "sales: 7270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "another type of bill since: still the same",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "sales: 7270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "bills of both types stand beside each other",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "sales: 6970"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "a type nobody can read: said by its name",
+          "expected": "7566 !== 5666"
         }
       ]
     }

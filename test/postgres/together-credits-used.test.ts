@@ -181,7 +181,6 @@ test(
               now.unused.sales - was.unused.sales,
             ],
             [more.costs ?? 0, more.sales ?? 0],
-            now.text.slice(-2500),
           );
           assert.deepEqual(whole(now), whole(was), now.text.slice(-2500));
           return now;
