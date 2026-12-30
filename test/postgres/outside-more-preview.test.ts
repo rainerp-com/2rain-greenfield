@@ -79,6 +79,13 @@ const CHANGES: Parameters<typeof shopWith> = [
       parts: [`table ${viewIdOf(now, titled(one))}`],
     }),
   ]),
+  zibbets({ title: 'To keep', basket: 'yes' }),
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'To keep',
+    parts: ['table', 'cards'].map((as) => `${as} ${viewIdOf(now, 'To keep')}`),
+  }),
   ...TURNS.flatMap(([title, more]) => [
     (now: Json) => mixed(now, { title, ...more }),
     (now: Json) => ({
@@ -380,5 +387,30 @@ test('to staff who do not see a field nothing is ordered, offered or found by it
   assert.deepEqual(
     names(await look(titled('note'))),
     rows.map(({ name }) => name),
+  );
+});
+
+test('the preview shows where the button that keeps a record stands, and nobody presses it there', async () => {
+  const at = pageOf('To keep');
+  const [staff, visitors] = await Promise.all([
+    previewed(at.preview),
+    site.get(at.site),
+  ]);
+  const main = mainOf(staff);
+  const buttons = [
+    ...main.matchAll(
+      /<button type="button" class="outside-press" disabled[^>]*>Keep<\/button>/gu,
+    ),
+  ];
+  // Of each of 24 records, in the table and on its card.
+  assert.equal(buttons.length, 48);
+  assert.doesNotMatch(main, /method="post"/u);
+  // Else it is the page of the site, where nobody keeps anything yet.
+  assert.equal(
+    main
+      .replaceAll(/<button type="button"[^>]*>Keep<\/button>/gu, '')
+      .replaceAll('<td></td></tr>', '</tr>')
+      .replaceAll('<th scope="col">Basket</th>', ''),
+    mainOf(visitors.text).replaceAll('<td></td></tr>', '</tr>'),
   );
 });

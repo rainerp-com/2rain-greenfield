@@ -233,7 +233,7 @@ const STYLES = `
 .outside-kept label{display:grid;gap:4px;font-size:14px;color:var(--ink-2)}
 .outside-kept input{font:inherit;font-size:16px;min-height:44px;width:88px;padding:0 12px;color:var(--ink);background:var(--sheet);border:1px solid var(--ink-2);border-radius:var(--r-lg)}
 .outside-record form{margin:20px 0 0}
-.outside-basket form+.outside-quiet{margin-top:20px}
+.outside-basket>form{margin:20px 0 0}
 .outside-further{display:flex;flex-wrap:wrap;gap:8px 24px;margin:20px 0 0}
 .outside-further a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 @media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
