@@ -1,0 +1,1012 @@
+{
+ "lane": "ASSIST",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "assist.core",
+   "name": "Ask and do in words",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "every page",
+     "words": "Assistant (the button and the panel)",
+     "at": "apps/api/src/staff-chat.ts:130",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "the five tools and how to work",
+     "at": "packages/operations-agent/src/tools.ts:157",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "confirm step",
+     "page": "the plan card",
+     "words": "what will be written, and yes or no",
+     "at": "apps/api/src/assistant-endpoint.ts:1045",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "refusal",
+     "page": "the panel",
+     "words": "The chat is not open for this company, or not for you",
+     "at": "packages/postgres-provider/src/assistant-spending.ts:54",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Set a monthly limit and record the written agreement. It sees the records from before at once, as far as the person may.",
+   "takeOff": "Close the chat; the talk is held in memory only, what it did stays in the records.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.everybody",
+   "name": "The assistant for people who do not change the application",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "later",
+   "C": "missing",
+   "D": "missing",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "Missing: today only a person who may change the application has the chat.",
+   "takeOff": "Nothing to take off.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.change",
+   "name": "Change the application in words",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize",
+     "words": "Ask in plain English / What should change?",
+     "at": "apps/web/src/customize-screen.ts:3981",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    },
+    {
+     "kind": "example words",
+     "page": "Customize",
+     "words": "Add an Equipment record with name, serial number, purchase date and a status",
+     "at": "apps/web/src/customize-screen.ts:3981",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "assistant rule",
+     "page": "what the drafter is told",
+     "words": "102 rules, 36 of them about stock, booking, billing, tax, clocks, posting or signatures, for every request",
+     "at": "packages/customization/src/ai-draft.ts:281",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant choice",
+     "page": "what the drafter is told",
+     "words": "the names of all other kinds of change, for every request",
+     "at": "packages/customization/src/ai-draft.ts:275",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant choice",
+     "page": "what the drafter is told",
+     "words": "the first step lists 109 kinds of change, whatever the company has",
+     "at": "packages/customization/src/ai-draft.ts:2077",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "a new record with lines",
+     "words": "Describe a new record with lines",
+     "at": "apps/web/src/component-registry.ts:5714",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "needs",
+   "addLater": "Nothing to convert.",
+   "takeOff": "The changes it made stay ordinary changes of the company.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.need",
+   "name": "Notice a need and offer the part once",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "message",
+     "page": "the panel",
+     "words": "That is a change to the application, not to your records, and I cannot make it from here.",
+     "at": "apps/api/src/assistant-endpoint.ts:989",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "missing",
+   "B": "missing",
+   "C": "missing",
+   "D": "missing",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "missing",
+   "addLater": "Missing. When built: what was offered and answered is kept, so that it is not asked twice.",
+   "takeOff": "Stop offering; no data.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.file",
+   "name": "Read a file into a form",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "forms that take a file",
+     "words": "the button that reads a file into the unsaved form",
+     "at": "apps/web/src/surface-composition.ts:11363",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to convert.",
+   "takeOff": "Nothing is kept of the files.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.employees",
+   "name": "AI employees",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "the panel",
+     "words": "Who does the work",
+     "at": "apps/web/src/assistant-panel.ts:654",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "refusal",
+     "page": "AI employees",
+     "words": "There is no such assistant any more. Read the list again.",
+     "at": "apps/web/src/refusal-words.ts:1660",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Make one, give it a role in one company. Records from before are read as its role may.",
+   "takeOff": "Stop can be undone; retire cannot. What it did stays under its name.",
+   "oneWay": true
+  },
+  {
+   "id": "assist.alone",
+   "name": "What an AI employee may do without asking",
+   "core": false,
+   "needs": [
+    "assist.employees"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "only some people",
+   "G": "missing",
+   "H": "later",
+   "addLater": "On main the ten kinds of act exist in the database with no page for the owner.",
+   "takeOff": "Set every kind to ask.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.companies",
+   "name": "Ask over several own companies at once",
+   "core": false,
+   "needs": [
+    "assist.core",
+    "told.companies"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Missing: one talk works in one company.",
+   "takeOff": "Nothing to take off.",
+   "oneWay": false
+  },
+  {
+   "id": "assist.guide",
+   "name": "A guide and a tour for each role",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "guide",
+     "page": "/?guide",
+     "words": "28 places, 22 kinds of record, 147 fields, 93 tasks for the owner of an empty company",
+     "at": "packages/customization/src/learn-guide.ts:579",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "guide",
+     "page": "/?guide",
+     "words": "Mechanic/Driver",
+     "at": "packages/domain/src/app/builder.ts:402",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "guide",
+     "page": "/?guide",
+     "words": "Release, role version, guide digest",
+     "at": "apps/web/src/surface-runtime.ts:25512",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "only some people",
+   "addLater": "It is made again from each release; nothing to convert.",
+   "takeOff": "Nothing is stored but one cookie for the tour.",
+   "oneWay": false
+  },
+  {
+   "id": "told.lots",
+   "name": "Lots and serial numbers (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "item: tracking (none, batch, unit)",
+     "at": "packages/domain/src/catalog/definition.ts:37",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "tracking_number on stock documents, counts and holds",
+     "at": "packages/domain/src/inventory/definition.ts:545",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "the plan card",
+     "words": "item tracking batch: asks for a yes, then fails because the company never switched it on",
+     "at": "packages/postgres-provider/src/inventory-write-invariants.ts:58",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.holds",
+   "name": "Holding stock (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "reservation, reservation_balance: 6 actions and their lists",
+     "at": "packages/operations-agent/src/business-map.ts:176",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.counts",
+   "name": "Counting with review, blind counts, corrections (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "stock_count: 13 actions, states and nine buttons",
+     "at": "packages/operations-agent/src/business-map.ts:216",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.documents",
+   "name": "Stock documents and transfers (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "inventory_transaction with eight types, among them re_baseline and count_correction",
+     "at": "packages/operations-agent/src/business-map.ts:281",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "screens pre-select",
+     "words": "inventory_transaction_type adjustment, stock_count_counting_mode open, correct_count_reason",
+     "at": "packages/operations-agent/src/business-context.ts:148",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.places",
+   "name": "More than one place, kinds and condition of a place (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "location: nine types, five conditions, a parent place",
+     "at": "packages/domain/src/location/definition.ts:12",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "screens pre-select",
+     "words": "location_status usable",
+     "at": "packages/operations-agent/src/business-context.ts:148",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.reorder",
+   "name": "Reordering (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "reorder_point, reorder_up_to, reorder_rule, lead_time_days, preferred_supplier_id; Buying worklist",
+     "at": "packages/domain/src/catalog/definition.ts:53",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.prices",
+   "name": "Price lists (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "price_list, its prices and its customers: 12 actions",
+     "at": "packages/domain/src/catalog/definition.ts:22",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.cost",
+   "name": "Standard cost and value of stock (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "standard_cost in three currencies, inventory_value lists",
+     "at": "packages/domain/src/catalog/definition.ts:58",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.credit",
+   "name": "Credit limit and hold (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "credit_limit, credit_hold and three buttons",
+     "at": "packages/domain/src/party/definition.ts:31",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "only some people",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.sales",
+   "name": "Salesperson of a customer (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "default_salesperson_party_id, its button, the role salesperson",
+     "at": "packages/domain/src/party/definition.ts:25",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "how to work",
+     "words": "the words salesperson, tax code, default ship-to address stand in the fixed text",
+     "at": "packages/operations-agent/src/tools.ts:167",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.shipto",
+   "name": "Ship-to addresses (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "party_address: 4 actions and two buttons",
+     "at": "packages/domain/src/party/workspace.ts:505",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.codes",
+   "name": "Other codes of an item (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "item_alias: supplier code, barcode, merged code",
+     "at": "packages/domain/src/catalog/definition.ts:18",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.tax",
+   "name": "Sales tax (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "tax_code: 4 actions, default_tax_code_id",
+     "at": "packages/domain/src/catalog/definition.ts:19",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.currency",
+   "name": "More than one currency (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "prices and costs of an item in cad, usd and eur",
+     "at": "packages/domain/src/catalog/definition.ts:51",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "context of every message",
+     "words": "No company default currency is declared. Use a currency the person names",
+     "at": "packages/operations-agent/src/session.ts:699",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "refusal",
+     "words": "currency CAD is not the company default ... or ask the person",
+     "at": "packages/operations-agent/src/session.ts:1048",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.companies",
+   "name": "Several own companies (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "intercompany accounts, step and reversal: 3 actions and 3 buttons",
+     "at": "packages/domain/src/bookkeeping/definition.ts:254",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "the plan card",
+     "words": "the name of the company on every card (Default legal entity)",
+     "at": "apps/api/src/assistant-endpoint.ts:1049",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.books",
+   "name": "Books (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "journals, chart, closing, stock accounts, period lock: 19 actions",
+     "at": "packages/domain/src/bookkeeping/definition.ts:63",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "screens pre-select",
+     "words": "bookkeeping_draft_kind manual, bookkeeping_draft_line_side debit",
+     "at": "packages/operations-agent/src/business-context.ts:148",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.bank",
+   "name": "Bank statements and deposits (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core",
+    "told.books"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "8 actions and 8 buttons of the bank",
+     "at": "packages/domain/src/bookkeeping/bank.ts:31",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.assets",
+   "name": "Fixed assets (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core",
+    "told.books"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "accounts, in service, depreciate, dispose",
+     "at": "packages/domain/src/bookkeeping/fixed-assets.ts:34",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  },
+  {
+   "id": "told.spread",
+   "name": "Income spread over months (as the assistant knows it)",
+   "core": false,
+   "needs": [
+    "assist.core",
+    "told.books"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "what it is told",
+     "words": "Recognize revenue, Reverse last recognition",
+     "at": "packages/domain/src/bookkeeping/definition.ts:273",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "With the part: its records, fields and actions come into the map with the next release.",
+   "takeOff": "Its words leave the map; while its data is there, one sentence says so.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 36,
+ "handedOver": [
+  {
+   "lane": "COMPANIES",
+   "what": "A company has no currency of its own that the system can read; the three currencies of an item price; the name Default legal entity"
+  },
+  {
+   "lane": "STOCK",
+   "what": "The company switch for lots exists, but the item field, its three choices and the number fields are there without it"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "Every new company gets a role Mechanic/Driver; who may use the assistant is the right to change the application"
+  },
+  {
+   "lane": "BOOKS",
+   "what": "33 of the 108 actions of an empty company are books, bank, fixed assets and spread income"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "Whatever is taken out of the release leaves the assistant by itself; the assistant needs no list of its own"
+  },
+  {
+   "lane": "RECORDS",
+   "what": "The form for a new record with lines makes an invoice only when its lines also take stock (linked-document-draft.ts:650-655), so a business without stock cannot get one that way (also BILLING)"
+  }
+ ],
+ "notChecked": [
+  "How a real model behaves on any of this: every run used a scripted model, no call to a provider was made",
+  "Whether an AI employee whose role holds every permission gets the actions of a newly added part at once",
+  "The browser pages themselves (lane SEEN); the guide was built from the release, not opened in a browser",
+  "Reading a file into a form with a real file"
+ ]
+}
