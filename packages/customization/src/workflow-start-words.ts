@@ -82,6 +82,18 @@ export function workflowStartWords(
           ? ` It then starts one run for each ${type} record that the view “${clockView(revision, trigger.each.recordTypeId, trigger.each.viewId)?.view.label ?? trigger.each.viewId}” finds at that moment, ${trigger.each.again === 'once' ? 'once for a record' : 'every time it is found'}.`
           : ''
       }`;
+    case 'file': {
+      const { documentFields = [] } = revision as {
+        readonly documentFields?: readonly {
+          readonly fieldId: string;
+          readonly label: string;
+        }[];
+      };
+      const field =
+        documentFields.find((one) => one.fieldId === trigger.fieldId)?.label ??
+        trigger.fieldId;
+      return `A file or a photo that somebody puts in “${field}” of a ${type} record starts it, once for each file. Nothing runs until somebody lets it begin on the list of clocks, and that needs no new version. Whoever may add a file there can start it; it then works with the rights of whose start it is, not with theirs. A file that a workflow, a customer or this program itself puts there starts nothing.`;
+    }
     case 'mail': {
       const { where = {}, takes = [] } = trigger;
       const some = (words: readonly string[]) =>

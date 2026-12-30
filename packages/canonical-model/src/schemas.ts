@@ -4314,6 +4314,17 @@ export const MailTriggerSchema = z.strictObject({
   takes: z.array(z.enum(MAIL_TAKES)).max(4).optional(),
 });
 export type MailTrigger = z.infer<typeof MailTriggerSchema>;
+/**
+ * BILL-IN-1: a person puts a file on this files field of a record of the type,
+ * by its form, its page or the camera of a phone. A file that a workflow, a
+ * customer's page or the program itself puts there starts nothing.
+ */
+export const FileTriggerSchema = z.strictObject({
+  kind: z.literal('file'),
+  triggerVersion: z.literal('v1'),
+  recordTypeId: CanonicalIdSchema,
+  fieldId: CanonicalIdSchema,
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
@@ -4323,6 +4334,7 @@ export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   conditionOnRecord: ConditionOnRecordTriggerSchema,
   clock: ClockTriggerSchema,
   mail: MailTriggerSchema,
+  file: FileTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -4333,6 +4345,7 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
   WORKFLOW_TRIGGER_MEMBERS.clock,
   WORKFLOW_TRIGGER_MEMBERS.mail,
+  WORKFLOW_TRIGGER_MEMBERS.file,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;

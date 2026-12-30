@@ -1,5 +1,6 @@
 /**
- * BILL-IN-1, slice B: a workflow reads a file of the email that began it into a
+ * BILL-IN-1: a workflow reads a file of the email that began it, or the file that
+ * somebody handed in, into a
  * DRAFT, for a person to check. It books, pays and sends nothing, and changes no
  * record that is there.
  *
@@ -56,6 +57,7 @@ import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-o
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { designWords } from './design-words.js';
@@ -73,6 +75,7 @@ import {
   saysNothing,
   type PaperDesign,
 } from './paper-record.js';
+import { CLOCK_NO_RIGHT, WorkflowEffectRefusal } from './workflow-execution.js';
 import { recordNamed } from './record-by-name.js';
 import {
   withTrustedRequestRead,
@@ -99,7 +102,16 @@ export interface PaperCall {
   readonly runId: string;
   readonly effect: string;
   readonly company: string;
-  readonly messageId: string;
+  /** Where its file is: in the email that began this run, or the one that was
+   * handed in on a record. */
+  readonly from:
+    | { readonly kind: 'mail'; readonly messageId: string }
+    | {
+        readonly kind: 'file';
+        readonly fileId: string;
+        readonly recordTypeId: string;
+        readonly recordId: string;
+      };
   readonly file: number;
   readonly fill: PaperFill;
   /** Whose start it is: they open the file and look up names. */
@@ -170,8 +182,10 @@ const bare = (text: string) =>
 /**
  * Whether a paper is made out to this company, to another one, or may be to
  * either. Companies of one owner are often called alike, so the longer name that
- * stands on it counts: "Mill Rentals Ltd" is not "Mill". Papers shorten names:
- * where more words of the other's name stand there than ours has, it may be them.
+ * stands on it counts: "Mill Rentals Ltd" is not "Mill". A longer name that does
+ * not hold ours may be a street in our own address: that is a doubt. Papers shorten
+ * names: where more words of the other's name stand there than ours has, it may be
+ * them.
  */
 export function addressee(
   to: string,
@@ -186,7 +200,10 @@ export function addressee(
       .reduce((most, one) => (one.length > most.length ? one : most), '');
   const own = longest(ours.filter(whole));
   const there = others.filter(whole);
-  if (!own || longest(there).length > own.length) return 'other';
+  const holding = there
+    .map(bare)
+    .filter((one) => one.length > own.length && one.includes(own));
+  if (!own || holding.length) return 'other';
   // Theirs is no part of ours, so both stand there; or both are called the same.
   if (there.map(bare).some((one) => one === own || !own.includes(one)))
     return 'either';
@@ -197,6 +214,29 @@ export function addressee(
       .some((part) => part.length > own.length && on.includes(part)),
   );
   return begun ? 'either' : 'us';
+}
+/**
+ * Whether a call ended before the service took it up: nobody was there, or it
+ * answered with an error. A line that breaks in the middle of an answer is none.
+ */
+export function neverTakenUp(error: unknown): boolean {
+  for (let one = error, deep = 0; one && deep < 5; deep += 1) {
+    const { code, status, cause } = one as {
+      readonly code?: unknown;
+      readonly status?: unknown;
+      readonly cause?: unknown;
+    };
+    if (typeof status === 'number' && status >= 400) return true;
+    if (
+      typeof code === 'string' &&
+      /^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/u.test(
+        code,
+      )
+    )
+      return true;
+    one = cause;
+  }
+  return false;
 }
 /** Words that hold an account number, whatever field they were read for. */
 const ACCOUNT_LIKE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/u;
@@ -234,7 +274,10 @@ export class WorkflowPapers {
       return {
         outcome: 'refused',
         recordId: null,
-        reason: `This email has no file number ${String(call.file)} that is kept here.`,
+        reason:
+          call.from.kind === 'mail'
+            ? `This email has no file number ${String(call.file)} that is kept here.`
+            : 'The file that was handed in is not there any more, or whose start this is may not open it.',
         doubts: 0,
       };
     const target = this.#target(call);
@@ -350,11 +393,12 @@ export class WorkflowPapers {
           error instanceof DocumentRequestError
         )
           said = JSON.stringify({ refused: error.message });
-        // A call that failed gives back what was reserved for it. One that was
-        // cut off here may have been charged: it counts, unless the reader knows.
+        // A call that was never taken up gives back what was reserved for it. Any
+        // other that broke off may have been charged: it counts, unless the
+        // reader knows better.
         cost =
           (error as { readonly costMicros?: number } | null)?.costMicros ??
-          (cost === null && signal.aborted ? null : 0);
+          (cost === null && !neverTakenUp(error) ? null : 0);
       }
       await this.#ask(
         robot,
@@ -392,13 +436,12 @@ export class WorkflowPapers {
     return input;
   }
 
-  /** File number `file` of the email that began this run, and of no other. */
-  async #file({
-    person,
-    company,
-    messageId,
-    file,
-  }: PaperCall): Promise<Found | null> {
+  /** File number `file` of what began this run, and of nothing else. */
+  async #file(call: PaperCall): Promise<Found | null> {
+    const { person, company, from, file } = call;
+    if (from.kind === 'file')
+      return file === 1 ? this.#handedIn(call, from) : null;
+    const { messageId } = from;
     return withTrustedRequestRead(
       this.pool,
       trustedContextForRequestRuntimeView(person),
@@ -423,6 +466,59 @@ export class WorkflowPapers {
             };
         }
         return null;
+      },
+    );
+  }
+
+  /** As the person whose start it is opens it: they may read that very record and
+   * its files, asked anew, and nobody took it off meanwhile. */
+  async #handedIn(
+    { person, company, queries }: PaperCall,
+    {
+      fileId,
+      recordTypeId,
+      recordId,
+    }: Extract<PaperCall['from'], { readonly kind: 'file' }>,
+  ): Promise<Found | null> {
+    try {
+      if (!(await valuesOf(queries, person, company, recordTypeId, recordId)))
+        return null;
+    } catch (error) {
+      // Told to who looks after it, who lets it go on when the right is back.
+      if (error instanceof SemanticQueryPolicyDeniedError)
+        throw new WorkflowEffectRefusal(CLOCK_NO_RIGHT);
+      throw error;
+    }
+    return withTrustedRequestRead(
+      this.pool,
+      trustedContextForRequestRuntimeView(person),
+      async (client) => {
+        const of = [company, recordTypeId, recordId];
+        // The list leaves out what was taken off; the read does not.
+        const { rows } = await client.query<{
+          metadata: {
+            readonly linkId: string;
+            readonly fileName: string;
+            readonly contentType: string;
+          };
+          bytes: Buffer;
+        }>(
+          `SELECT r.metadata, r.bytes FROM platform.document_versions v
+             CROSS JOIN LATERAL platform.read_document_version($1,$2,$3,v.link_id,v.version_id) r
+            WHERE v.link_id = $4::uuid AND EXISTS (SELECT FROM platform.list_document_versions($1,$2,$3,
+              (SELECT b.link_id FROM platform.document_versions b WHERE (b.owner_scope,b.entity_id,b.record_id) = ($1,$2,$3)
+                AND b.link_id < $4::uuid ORDER BY b.link_id DESC LIMIT 1), 1) l WHERE l.metadata->>'linkId' = v.link_id::text)`,
+          [...of, fileId],
+        );
+        const one = rows[0];
+        return one
+          ? {
+              name: one.metadata.fileName || 'file',
+              type: one.metadata.contentType,
+              bytes: one.bytes,
+              senderCheck: null,
+            }
+          : null;
       },
     );
   }
@@ -506,7 +602,7 @@ export class WorkflowPapers {
 
     // Whoever writes an email can write any address into it: only the check of
     // the mail service says where it came from, whatever address stands there.
-    if (found.senderCheck !== 'passed')
+    if (found.senderCheck !== null && found.senderCheck !== 'passed')
       mark(
         found.senderCheck === 'failed'
           ? 'The check of the sender failed: this may not have come from that address.'
@@ -569,7 +665,8 @@ export class WorkflowPapers {
     marks.push(...left);
 
     const { sender, account } = call.fill;
-    if (sender) {
+    // Whoever handed a file in may add files there: no address is asked.
+    if (sender && call.from.kind === 'mail') {
       const linked = given.links?.[sender.relationId];
       const ours =
         typeof linked === 'string'
@@ -647,7 +744,7 @@ export class WorkflowPapers {
       if (without)
         last.push(
           markOf(
-            `The file is not on this draft; it stands with its email. ${without}`,
+            `The file is not on this draft; it stands with ${call.from.kind === 'mail' ? 'its email' : 'the record it was handed in on'}. ${without}`,
           ),
         );
       // The draft, its marks and that it was made: all of them, or none.
@@ -991,30 +1088,15 @@ export class WorkflowPapers {
           return rows.map(({ id }) => id);
         }),
     );
-    const query = registeredQueryFromPinnedView(
-      call.robot,
-      `${entityId.replace(':entity.', ':query.')}_get`,
-    );
-    if (query?.sourceEntityId !== entityId) return false;
-    const scope = query.legalEntityScope;
     for (const recordId of likely) {
-      const { outcome, records } = await call.queries.invoke(
-        call.robot,
-        {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: query.queryId,
-          arguments: {
-            recordId,
-            ...(scope && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }),
-          },
-        },
-        {},
-      );
       // What the run may not read stays unsaid.
-      const values = outcome === 'unsupported' ? undefined : records[0]?.values;
+      const values = await valuesOf(
+        call.queries,
+        call.robot,
+        company,
+        entityId,
+        recordId,
+      );
       if (
         values &&
         totals.every(({ fieldId }) =>
@@ -1107,11 +1189,9 @@ export class WorkflowPapers {
     );
   }
 
-  async #from({
-    person,
-    company,
-    messageId,
-  }: PaperCall): Promise<string | null> {
+  async #from({ person, company, from }: PaperCall): Promise<string | null> {
+    if (from.kind !== 'mail') return null;
+    const { messageId } = from;
     return withTrustedRequestRead(
       this.pool,
       trustedContextForRequestRuntimeView(person),
@@ -1158,6 +1238,39 @@ export class WorkflowPapers {
   }
 }
 
+/** One record as somebody may read it through this run; undefined: they may not,
+ * or it is not there. */
+const valuesOf = async (
+  queries: SemanticQueryGateway,
+  who: RequestRuntimeView,
+  company: string,
+  entityId: string,
+  recordId: string,
+) => {
+  const query = registeredQueryFromPinnedView(
+    who,
+    `${entityId.replace(':entity.', ':query.')}_get`,
+  );
+  if (query?.sourceEntityId !== entityId) return undefined;
+  const scope = query.legalEntityScope;
+  const { outcome, records } = await queries.invoke(
+    who,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    },
+    {},
+  );
+  return outcome === 'unsupported' ? undefined : records[0]?.values;
+};
+
 interface Became {
   readonly outcome: PaperTold['outcome'];
   readonly recordId?: string | null;
@@ -1168,8 +1281,9 @@ interface Found {
   readonly name: string;
   readonly type: string;
   readonly bytes: Buffer;
-  /** What the mail service said of the sender of its email. */
-  readonly senderCheck: string;
+  /** What the mail service said of the sender of its email; null: nobody sent
+   * it, somebody handed it in. */
+  readonly senderCheck: string | null;
 }
 type Begun =
   | {

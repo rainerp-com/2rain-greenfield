@@ -100,7 +100,7 @@ export async function flowDesk(
           ...one,
           permissionId: documentAttachPermission(one.resourceId),
         })),
-      ...(['view', 'upload'] as const).map((action) => ({
+      ...(['view', 'upload', 'download'] as const).map((action) => ({
         action,
         permissionId: DOCUMENT_PERMISSIONS[action],
         resourceId: 'northstar.documents:resource.attachments',

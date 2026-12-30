@@ -521,7 +521,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
       if (call.kind === 'readPaper') {
-        if (!this.papers || run.kind !== 'mail')
+        if (!this.papers || (run.kind !== 'mail' && run.kind !== 'file'))
           throw new WorkflowEffectRefusal('no-reader-of-papers');
         // Each create a paper reaches was proven at the approval, as one that a
         // body names is: made without a yes of its own, and touching no more.
@@ -543,7 +543,15 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
           runId: run.run_id,
           effect: idempotencyKey,
           company: run.legal_entity_id,
-          messageId: run.event_id,
+          from:
+            run.kind === 'mail'
+              ? { kind: 'mail', messageId: run.event_id }
+              : {
+                  kind: 'file',
+                  fileId: run.event_id,
+                  recordTypeId: run.record_type!,
+                  recordId: run.trigger_record_id!,
+                },
           file: call.file,
           fill: fill!,
           person: reader,

@@ -7,6 +7,7 @@ import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import {
+  FILE_HANDED_IN_EVENT_TYPE,
   MAIL_RECEIVED_EVENT_TYPE,
   CLOCK_DUE_EVENT_TYPE,
 } from '../../canonical-model/src/workflows.js';
@@ -207,7 +208,10 @@ import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
-import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  givesOldStart,
+  workflowFileFieldTargets,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   STRUCTURE_SENTENCES,
   structureBindings,
@@ -2993,6 +2997,7 @@ export class PostgresCustomizationService {
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
               workflowClockViewTargets: clockViewTargets(definition),
+              workflowFileFieldTargets: workflowFileFieldTargets(definition),
               workflowOldStart: givesOldStart(definition),
             }
           : {}),
@@ -3224,7 +3229,9 @@ export class PostgresCustomizationService {
             ? 'Its clock comes due.'
             : eventType === MAIL_RECEIVED_EVENT_TYPE
               ? 'An email comes.'
-              : undefined,
+              : eventType === FILE_HANDED_IN_EVENT_TYPE
+                ? 'A file is handed in.'
+                : undefined,
         ),
         ...(receiptsGone &&
           eventType === RECEIPT_POSTED_EVENT.eventType && { idle: true }),
@@ -3236,17 +3243,19 @@ export class PostgresCustomizationService {
               ? 'Its clock comes due'
               : eventType === MAIL_RECEIVED_EVENT_TYPE
                 ? 'An email comes'
-                : recordType && condition
-                  ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
-                  : recordType && fieldId && schedule
-                    ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-                    : recordType && factId && toState
-                      ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                      : recordType && toState
-                        ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                        : recordType
-                          ? `Record created: ${recordType}`
-                          : eventType,
+                : eventType === FILE_HANDED_IN_EVENT_TYPE
+                  ? `A file is handed in on ${String(fieldId)}: ${String(recordType)}`
+                  : recordType && condition
+                    ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                    : recordType && fieldId && schedule
+                      ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                      : recordType && factId && toState
+                        ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                        : recordType && toState
+                          ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                          : recordType
+                            ? `Record created: ${recordType}`
+                            : eventType,
       }),
     );
     return [

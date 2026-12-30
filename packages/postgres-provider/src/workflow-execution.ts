@@ -21,6 +21,7 @@ import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js
 import {
   CanonicalIdSchema,
   ClockTriggerSchema,
+  FileTriggerSchema,
   MailTriggerSchema,
   ConditionOnRecordTriggerSchema,
   ScheduledOnFieldTriggerSchema,
@@ -1112,63 +1113,73 @@ export class PostgresWorkflowExecution {
                 eventId: run.event_id,
                 legalEntityId: run.legal_entity_id,
               }
-            : run.record_type
-              ? run.kind === 'condition'
-                ? {
-                    type: 'conditionOnRecord',
-                    eventId: run.event_id,
-                    recordTypeId: run.record_type,
-                    recordId,
-                    edgeGeneration: String(run.edge_generation),
-                    revision: String(run.edge_revision),
-                    legalEntityId: run.legal_entity_id,
-                  }
-                : run.kind === 'scheduled'
+            : run.kind === 'file'
+              ? {
+                  type: 'file',
+                  eventId: run.event_id,
+                  recordTypeId: run.record_type!,
+                  recordId,
+                  fieldId: run.field_id!,
+                  handedInAt: new Date(run.due_at!).toISOString(),
+                  legalEntityId: run.legal_entity_id,
+                }
+              : run.record_type
+                ? run.kind === 'condition'
                   ? {
-                      type: 'scheduledOnField',
+                      type: 'conditionOnRecord',
                       eventId: run.event_id,
                       recordTypeId: run.record_type,
                       recordId,
-                      fieldId: run.field_id!,
-                      anchor: run.anchor!,
-                      dueAt: new Date(run.due_at!).toISOString(),
+                      edgeGeneration: String(run.edge_generation),
+                      revision: String(run.edge_revision),
                       legalEntityId: run.legal_entity_id,
                     }
-                  : run.kind === 'engineFact'
+                  : run.kind === 'scheduled'
                     ? {
-                        type: 'engineFactChanged',
+                        type: 'scheduledOnField',
                         eventId: run.event_id,
-                        factId: run.fact_id!,
                         recordTypeId: run.record_type,
                         recordId,
-                        subjectId: run.subject_id!,
-                        fromValueId: run.from_state!,
-                        toValueId: run.to_state!,
+                        fieldId: run.field_id!,
+                        anchor: run.anchor!,
+                        dueAt: new Date(run.due_at!).toISOString(),
                         legalEntityId: run.legal_entity_id,
                       }
-                    : run.kind === 'transitioned'
+                    : run.kind === 'engineFact'
                       ? {
-                          type: 'recordTransitioned',
+                          type: 'engineFactChanged',
                           eventId: run.event_id,
+                          factId: run.fact_id!,
                           recordTypeId: run.record_type,
                           recordId,
-                          fromStateId: run.from_state!,
-                          toStateId: run.to_state!,
+                          subjectId: run.subject_id!,
+                          fromValueId: run.from_state!,
+                          toValueId: run.to_state!,
                           legalEntityId: run.legal_entity_id,
                         }
-                      : {
-                          type: 'recordCreated',
-                          eventId: run.event_id,
-                          recordTypeId: run.record_type,
-                          recordId,
-                          legalEntityId: run.legal_entity_id,
-                        }
-              : {
-                  type: 'goodsReceiptPosted',
-                  eventId: run.event_id,
-                  legalEntityId: run.legal_entity_id,
-                  receiptId: recordId,
-                };
+                      : run.kind === 'transitioned'
+                        ? {
+                            type: 'recordTransitioned',
+                            eventId: run.event_id,
+                            recordTypeId: run.record_type,
+                            recordId,
+                            fromStateId: run.from_state!,
+                            toStateId: run.to_state!,
+                            legalEntityId: run.legal_entity_id,
+                          }
+                        : {
+                            type: 'recordCreated',
+                            eventId: run.event_id,
+                            recordTypeId: run.record_type,
+                            recordId,
+                            legalEntityId: run.legal_entity_id,
+                          }
+                : {
+                    type: 'goodsReceiptPosted',
+                    eventId: run.event_id,
+                    legalEntityId: run.legal_entity_id,
+                    receiptId: recordId,
+                  };
       const workflow = { executable: run.executable.toString(), sdk };
       const base = new InMemoryWorkflowRun(workflow, event);
       const decision = await retryWorkflowStep(
@@ -1382,6 +1393,13 @@ function runTrigger(
       recordTypeId,
       condition: run.definition_condition.condition,
       rearm: run.definition_condition.rearm,
+    });
+  if (run.definition_field_id !== null && run.definition_schedule === null)
+    return FileTriggerSchema.parse({
+      kind: 'file',
+      triggerVersion: 'v1',
+      recordTypeId,
+      fieldId: run.definition_field_id,
     });
   if (run.definition_field_id !== null)
     return ScheduledOnFieldTriggerSchema.parse({

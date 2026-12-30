@@ -15,7 +15,7 @@ import {
 } from './workflow-execution.js';
 import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
-import { startByMail } from './workflow-mail.js';
+import { startByFile, startByMail } from './workflow-mail.js';
 import { WorkflowPapers, type PaperReaderServices } from './workflow-papers.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
@@ -85,6 +85,12 @@ export class PostgresWorkflowWorker {
       // MAIL-2: what an email starts, goes on in the same pass.
       try {
         await startByMail(this.workerPool, scope);
+      } catch (error) {
+        failures.push(error);
+      }
+      // BILL-IN-1: so does what a handed-in file starts.
+      try {
+        await startByFile(this.workerPool, scope);
       } catch (error) {
         failures.push(error);
       }

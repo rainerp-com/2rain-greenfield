@@ -237,7 +237,7 @@
       "name": "paper-sender-not-checked",
       "claim": "A paper whose sender did not pass the check is marked, also where the address is the one we have.",
       "file": "packages/postgres-provider/src/workflow-papers.ts",
-      "original": "if (found.senderCheck !== 'passed')",
+      "original": "if (found.senderCheck !== null && found.senderCheck !== 'passed')",
       "replacement": "if (found.senderCheck === '')",
       "test": {
         "files": ["test/postgres/workflow-papers.test.ts"]
@@ -276,8 +276,8 @@
       "name": "paper-for-a-sister",
       "claim": "A paper for another company of the same customer, whose name holds ours, makes no draft here.",
       "file": "packages/postgres-provider/src/workflow-papers.ts",
-      "original": "longest(there).length > own.length",
-      "replacement": "there.length < 0",
+      "original": "one.length > own.length && one.includes(own)",
+      "replacement": "one === ''",
       "test": {
         "files": ["test/postgres/workflow-papers.test.ts"]
       },

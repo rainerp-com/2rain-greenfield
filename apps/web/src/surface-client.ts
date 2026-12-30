@@ -2084,11 +2084,12 @@ export const SURFACE_CLIENT_SCRIPT =
       if (found.length) hereList.focus();
     });
     hereList?.addEventListener('change', () => { const ref = hereList.value; hereList.value = ''; if (ref) void run([{ here: ref }]); });
+    let photo = null;
+    const reading = (on) => { busy = on; pick.disabled = on; if (photo) photo.disabled = on; };
     const run = async (list) => {
       const files = Array.from(list);
       if (busy || !files.length) return;
-      busy = true;
-      pick.disabled = true;
+      reading(true);
       say('Checking and reading ' + files.length + (files.length === 1 ? ' file…' : ' files…'));
       try {
         const body = JSON.stringify({ files: await Promise.all(files.map(async (file) => file.here ? file : encode(await shrink(file)))) });
@@ -2116,14 +2117,13 @@ export const SURFACE_CLIENT_SCRIPT =
       } catch (error) {
         say(error instanceof Error ? error.message : 'The file could not be read. Try again.');
       } finally {
-        busy = false;
-        pick.disabled = false;
+        reading(false);
       }
     };
     pick.addEventListener('click', () => input.click());
     // On a phone or tablet the camera opens at once; the photo is read as a file is.
     if (window.matchMedia('(pointer: coarse)').matches && !block.querySelector('[data-fill-photo]')) {
-      const photo = pick.cloneNode();
+      photo = pick.cloneNode();
       photo.removeAttribute('data-fill-pick');
       photo.setAttribute('data-fill-photo', '');
       photo.textContent = 'Take photo';

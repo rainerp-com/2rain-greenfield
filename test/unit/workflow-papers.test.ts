@@ -17,7 +17,10 @@ import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workfl
 import { MAIL_SOURCES } from '../../packages/canonical-model/src/mail-source-ids.js';
 import { PAPER } from '../../packages/canonical-model/src/mail-source.js';
 import { standsOnPageOf } from '../../packages/canonical-model/src/record-parts.js';
-import { addressee } from '../../packages/postgres-provider/src/workflow-papers.js';
+import {
+  addressee,
+  neverTakenUp,
+} from '../../packages/postgres-provider/src/workflow-papers.js';
 import { reedDesign } from '../helpers/reed-design.js';
 import { readyList } from '../helpers/source-lists.js';
 import {
@@ -260,7 +263,9 @@ test('of two companies of one owner the longer name on the paper counts', () => 
     ['REED & CO, 4 Mill Lane', 'us'],
     ['Reed & Co Rentals Ltd, 4 Mill Lane', 'other'],
     ['Reed & Co. Rentals, 4 Mill Lane', 'either'],
-    ['Reed & Co, c/o Marsh-Works', 'other'],
+    ['Reed & Co, c/o Marsh-Works', 'either'],
+    ['Reed & Co, 4 Marsh Works Road', 'either'],
+    ['Marsh Works, 4 Mill Lane', 'other'],
     ['Somebody else', 'other'],
   ] as const)
     assert.equal(addressee(to, ours, theirs), whose, to);
@@ -268,6 +273,30 @@ test('of two companies of one owner the longer name on the paper counts', () => 
   assert.equal(addressee('Reed & Co Rentals Ltd', theirs, ours), 'us');
   assert.equal(addressee('Reed & Co', ours, ours), 'either');
   assert.equal(addressee('Reed & Co', [], []), 'other');
+});
+
+test('only a call that was never taken up is free', () => {
+  const broken = (more: object) => Object.assign(new Error('x'), more);
+  for (const [error, free] of [
+    [broken({ code: 'ECONNREFUSED' }), true],
+    [
+      new TypeError('fetch failed', { cause: broken({ code: 'ENOTFOUND' }) }),
+      true,
+    ],
+    [broken({ status: 529 }), true],
+    // In the middle of an answer.
+    [broken({ code: 'ECONNRESET' }), false],
+    [
+      new TypeError('terminated', {
+        cause: broken({ code: 'UND_ERR_SOCKET' }),
+      }),
+      false,
+    ],
+    [broken({ status: 200 }), false],
+    [new Error('connect ECONNREFUSED'), false],
+    [undefined, false],
+  ] as const)
+    assert.equal(neverTakenUp(error), free, String(error));
 });
 
 test('the list counts as shown only where it always stands on every page of the type, with its doubts', () => {

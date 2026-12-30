@@ -138,6 +138,15 @@ export type WorkflowEvent =
       readonly recordTypeId: string;
       readonly recordId: string;
       readonly legalEntityId: string;
+    }
+  | {
+      readonly type: 'file';
+      readonly eventId: string;
+      readonly recordTypeId: string;
+      readonly recordId: string;
+      readonly fieldId: string;
+      readonly handedInAt: string;
+      readonly legalEntityId: string;
     };
 
 export type WorkflowCall =
@@ -167,7 +176,8 @@ export type WorkflowCall =
       readonly says: string;
     }
   | {
-      /** BILL-IN-1: file number `file` of the email that began this run. */
+      /** BILL-IN-1: file number `file` of the email that began this run; 1 is
+       * the one file of a run that a handed-in file began. */
       readonly kind: 'readPaper';
       readonly file: number;
       readonly as: string;
@@ -256,9 +266,10 @@ export function generateWorkflowSdk(
   );
   if (papers.size && version === LEGACY_WORKFLOW_SDK_VERSION)
     throw new Error('A workflow that reads papers needs the current SDK');
-  if (papers.size && !(typeof trigger === 'object' && trigger.kind === 'mail'))
+  const startedBy = typeof trigger === 'object' ? trigger.kind : trigger;
+  if (papers.size && startedBy !== 'mail' && startedBy !== 'file')
     throw new Error(
-      'A workflow reads the files of the email that starts it: let an email start it',
+      'A workflow reads the files of the email, or the file, that starts it: let one of them start it',
     );
   const approvalMethods = legacyApproval
     ? ''
@@ -272,7 +283,7 @@ export function generateWorkflowSdk(
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
       ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...[...queries.values()].map((one) => queryDeclaration(one, flows)), ...(grants.reads ?? []).map((id) => readDeclaration(known, id))].join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
-    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort()) : ''}}
+    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort(), startedBy === 'file') : ''}}
   `;
   return Object.freeze({
     release: Object.freeze({
@@ -328,7 +339,7 @@ export function generateWorkflowSdk(
             value.file > MOST_FILES_OF_AN_EMAIL
           )
             throw new Error(
-              `Workflow readPaper: file is the number of a file of the email, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
+              `Workflow readPaper: file is the number of a file, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
             );
           return { kind: 'readPaper', file: value.file, as: value.as };
         case 'query':
@@ -436,8 +447,8 @@ export function generateWorkflowSdk(
 
 /** As many as MAIL-2 keeps of one email. */
 const MOST_FILES_OF_AN_EMAIL = 10;
-const readPaperDeclaration = (types: readonly string[]) =>
-  `/** Reads file number \`file\` of the email (1 is the first line of event.files) into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. doubts: how many places of the draft that person has to look at. */
+const readPaperDeclaration = (types: readonly string[], handedIn: boolean) =>
+  `/** Reads ${handedIn ? 'the file that was handed in (file: 1)' : 'file number \`file\` of the email (1 is the first line of event.files)'} into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. doubts: how many places of the draft that person has to look at. */
       readPaper(input: { file: number; as: ${types.map((one) => JSON.stringify(one)).join(' | ')} }): Readonly<{ outcome: "made" | "there" | "refused"; recordId: string | null; reason: string; doubts: number }>;
     `;
 

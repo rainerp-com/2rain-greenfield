@@ -76,7 +76,11 @@ export interface ClockStanding {
   /** MAIL-2: an email may start it, and at which mailbox it does; the start is
    * `clock`, without a time. */
   readonly byMail: boolean;
+  /** BILL-IN-1: a file that somebody hands in may start it. */
+  readonly byFile: boolean;
+  /** What the emails, or the files, did that start it. */
   readonly mail: {
+    readonly of: 'mail' | 'file';
     /** Null: a mailbox this person does not read, which is not named to them. */
     readonly address: string | null;
     readonly lastAt: string | null;
@@ -132,6 +136,8 @@ interface Row {
   readonly mail_started: number;
   readonly mail_waiting: number;
   readonly mail_failed: number;
+  readonly by_file: boolean;
+  readonly at_files: boolean;
 }
 
 /** The company's own zone at a moment, and its day and time there. */
@@ -260,10 +266,12 @@ export function createWorkflowClocks(pool: Pool) {
         maySet: row.may_set,
         mayOwn: row.may_own,
         byMail: row.by_mail,
-        // A start without a rule is one at a mailbox.
+        byFile: row.by_file,
+        // A start without a rule is one at a mailbox, or by a file.
         mail:
           row.clock_id && Object.keys(row.recurrence ?? {}).length === 0
             ? {
+                of: row.at_files ? 'file' : 'mail',
                 address: row.mailbox,
                 lastAt: row.mail_last_at?.toISOString() ?? null,
                 started: row.mail_started,
@@ -417,6 +425,34 @@ export function createWorkflowClocks(pool: Pool) {
             start.key,
             start.mailbox,
             start.instead,
+          ]),
+        );
+        return 'done';
+      } catch (error) {
+        return answerOf(error);
+      }
+    },
+
+    /** BILL-IN-1: from now on a handed-in file starts it, for the person who says
+     * so; `goesOn`: their own, which was paused. */
+    async byFiles(
+      view: RequestRuntimeView,
+      company: string,
+      start: {
+        readonly key: string;
+        readonly workflowId: string;
+        readonly instead: string | null;
+        readonly goesOn: boolean;
+      },
+    ): Promise<ClockAnswer> {
+      try {
+        await as(view, (client) =>
+          client.query('SELECT platform.file_start_put($1, $2, $3, $4, $5)', [
+            company,
+            start.workflowId,
+            start.key,
+            start.instead,
+            start.goesOn,
           ]),
         );
         return 'done';

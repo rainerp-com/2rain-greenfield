@@ -946,8 +946,9 @@ export interface FileReaderModel {
     readonly text: string;
     readonly stop: 'end' | 'limit' | 'refusal';
     /** What it did cost, in millionths of a US dollar, where that is known.
-     * An error may say it too; one that does not cost nothing, unless the call
-     * was cut off by `signal`. */
+     * An error may say it too. One that does not counts in full, unless it says
+     * that the call was never taken up: a `status` of 400 or more, or the `code`
+     * of a connection that was never made. */
     readonly costMicros?: number;
   }>;
 }

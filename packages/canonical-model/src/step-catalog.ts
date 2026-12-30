@@ -2479,15 +2479,16 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  // MAIL-2: at which mailbox a workflow begins that an email may start.
+  // MAIL-2, BILL-IN-1: a workflow begins that an email, at which mailbox, or a
+  // handed-in file may start.
   startAtMailbox: engine('startAtMailbox', ['record', 'state'], {
     notAStep: LOOKED_AFTER,
     onlyByYes: 'posts',
     button: {
       version: 1,
       on: { row: CLOCK_SOURCE },
-      label: 'Choose the mailbox',
-      does: 'It says at which mailbox of the company an email starts a workflow of your own. It then works with the rights of whoever chose it, as they are on that day, within what was approved for the workflow. Another start of the same workflow ends.',
+      label: 'Let it begin',
+      does: 'It says at which mailbox of the company an email starts a workflow of your own, or that a file somebody hands in starts it. It then works with the rights of whoever said so, as they are on that day, within what was approved for the workflow. Another start of the same workflow ends.',
       asks: [
         {
           id: 'mailbox',

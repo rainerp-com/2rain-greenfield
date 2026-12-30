@@ -125,6 +125,8 @@ test(
     let hold: Promise<void> | null = null;
     /** So often the AI service gives no answer. */
     let away = 0;
+    /** In the middle of its answer, not before it began. */
+    let brokenOff = false;
     await withEphemeralPostgres(
       'workflow-papers',
       async ({ connection, pool }) => {
@@ -144,7 +146,9 @@ test(
                 await hold;
                 if (away > 0) {
                   away -= 1;
-                  throw new Error('connect ECONNREFUSED');
+                  throw Object.assign(new Error('away'), {
+                    code: brokenOff ? 'ECONNRESET' : 'ECONNREFUSED',
+                  });
                 }
                 const printed = request.parts
                   .map((part) =>
@@ -654,6 +658,29 @@ test(
                 ]),
                 [['made', 4, []]],
               );
+              // A line that broke in the middle of an answer may have been charged.
+              const { open } = await spent();
+              away = 1;
+              brokenOff = true;
+              papers.set('broken', slip('S-BROKEN', 1));
+              r.server.put(
+                email({
+                  from: 'Fen <fen@marsh.example>',
+                  subject: 'broken',
+                  head: PASSED,
+                  files: [{ name: 'b.pdf', bytes: textPdf(['PAPER broken']) }],
+                }),
+              );
+              await r.look();
+              await startByMail(desk.worker, desk.scope);
+              await passes(2);
+              assert.equal(Number((await spent()).open), Number(open) + 1);
+              desk.later(60_000);
+              await pool.query(
+                "UPDATE platform.file_readings SET again_at = clock_timestamp() WHERE waits = 'readerAway'",
+              );
+              await desk.work();
+              assert.equal((await readings()).get('broken')!.outcome, 'made');
             },
           );
 

@@ -50,6 +50,11 @@ export const MAIL_TRIGGER_READER = 294;
 export const WORKFLOW_PAPERS_SURFACE_READER = 295;
 /** The platform event type a definition that an email starts persists. */
 export const MAIL_RECEIVED_EVENT_TYPE = 'northstar.runtime:event.mail-received';
+/** BILL-IN-1: a workflow that a file somebody hands in starts. Provisional. */
+export const FILE_TRIGGER_READER = 296;
+/** The platform event type a definition that such a file starts persists. */
+export const FILE_HANDED_IN_EVENT_TYPE =
+  'northstar.runtime:event.file-handed-in';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';
 export const WORKFLOW_PROJECTION_FAMILY =
   'northstar.compiler:projection-family.workflow';

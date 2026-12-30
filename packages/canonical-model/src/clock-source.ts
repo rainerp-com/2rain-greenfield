@@ -178,7 +178,7 @@ registerEngineSourceProvider({
             ],
             buttons: [
               { label: 'Set the clock', does: 'setClock' },
-              { label: 'Choose the mailbox', does: 'startAtMailbox' },
+              { label: 'Let it begin', does: 'startAtMailbox' },
               { label: 'Start now', does: 'startNow' },
               { label: 'Pause, go on or end', does: 'holdClock' },
               { label: 'Give it to somebody', does: 'giveWorkflow' },

@@ -41,6 +41,8 @@ test(
   async (t) => {
     const asked: AskedPaper[] = [];
     let script: PaperScript = {};
+    /** The reader answers after this. */
+    let hold: Promise<void> | null = null;
     await withFestival(
       async (w) => {
         const makers: Record<string, string> = {};
@@ -283,6 +285,8 @@ test(
                   await camera.getAttribute('capture'),
                   'environment',
                 );
+                let goOn = () => {};
+                hold = new Promise<void>((resolve) => (goOn = resolve));
                 const opened = own.waitForEvent('filechooser');
                 await own.getByRole('button', { name: 'Take photo' }).click();
                 await (
@@ -292,6 +296,9 @@ test(
                   mimeType: 'image/jpeg',
                   buffer: await own.screenshot({ type: 'jpeg' }),
                 });
+                // A second photo would be lost without a word while one is read.
+                await expect(own.locator('[data-fill-photo]')).toBeDisabled();
+                goOn();
                 await expect(own.locator('[data-paper-in]')).toContainText(
                   '2 lines from image.jpg',
                 );
@@ -322,6 +329,7 @@ test(
         model: {
           read: async (request) => {
             asked.push(request);
+            await hold;
             return { text: paperReply(request, script), stop: 'end' };
           },
         },

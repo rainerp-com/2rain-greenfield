@@ -3,7 +3,10 @@ import {
   type EngineTransitionMove,
 } from '../../canonical-model/src/engine-transition-moves.js';
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
-import { workflowTriggerReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
+import {
+  workflowFileFieldTargets,
+  workflowTriggerReaderFloor,
+} from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   type EngineFactMove,
   engineFactDeclarations,
@@ -407,6 +410,21 @@ export function assertWorkflowTriggers(
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
     if (trigger.kind === 'scheduledOnField') {
       assertScheduleField(trigger, storagePayload, revision);
+      continue;
+    }
+    if (trigger.kind === 'file') {
+      if (
+        !workflowFileFieldTargets(revision).some(
+          ({ recordTypeId, fieldId }) =>
+            recordTypeId === trigger.recordTypeId &&
+            fieldId === trigger.fieldId,
+        )
+      )
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.fieldId,
+          'Workflow trigger field is not a files field of this record type.',
+        );
       continue;
     }
     if (trigger.kind === 'conditionOnRecord') {
