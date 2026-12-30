@@ -6,6 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+
 import {
   listeningForSide,
   servedBy,
@@ -214,7 +216,7 @@ test('a view that a program draws is not offered for the panel, and the form say
   } as const;
   assert.match(tooWideForSide(drawn)(part)!, /needs the width of a page/u);
   assert.equal(tooWideForSide(made())(part), null);
-  const offers = firstPageOffers(drawn);
+  const offers = firstPageOffers(drawn, undefined, engineCatalogue(drawn));
   const side = offers.findIndex(
     (one) => one.roleKey === undefined && one.side && !one.page,
   );
