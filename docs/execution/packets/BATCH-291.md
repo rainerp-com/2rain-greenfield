@@ -1,8 +1,8 @@
 # BATCH-291 — planning, tracing, starts by the clock, approvals in steps, a room for company code
 
-Status: STOP (joined with batch 290 as BUILT, the points of the read are in; waits for batch 290 on main, then BUILT)
+Status: BUILT (green in the lane; the points of the read are done; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main 034915e9e1 (batch 289), with batch 290 at 589bc600bc (BUILT; their migrations 0408 to 0415 stand before these; what they open is in their own records). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main 412a72fd20 (batches 289 and 290; their migrations 0408 to 0415 stand before these; what they open is in their own records). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -77,4 +77,4 @@ Paint: 10 on the shelf in two lots of 5, 12 promised. Nothing held: 2 are missin
 - **Not tried here:** the profile of the code room under AppArmor. Its first GitHub run is its first trial.
 
 ## Next
-When batch 290 is on main a note asks for the merge of main; then BUILT BATCH-291. No pull request is open.
+The orchestrator opens the pull request. For the short look: `turnOf` in `workflow-clock.ts`, `placesIn` in `held-stock.ts`, and what was changed by hand.
