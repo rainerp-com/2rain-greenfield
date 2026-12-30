@@ -568,6 +568,27 @@ const CURRENCY_ACTIONS: readonly LedgerAction[] = Object.freeze([
     explicitRoleOnly: true,
     target: 'company' as const,
   }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.account,
+    apply: 'platform.currency_apply_account',
+    argumentKeys: CURRENCY_ARGUMENTS.account,
+    engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange,
+    apply: 'platform.currency_apply_exchange',
+    argumentKeys: CURRENCY_ARGUMENTS.exchange,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange_void,
+    apply: 'platform.currency_apply_exchange_void',
+    argumentKeys: CURRENCY_ARGUMENTS.exchange_void,
+    engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
+    target: 'company' as const,
+  }),
 ]);
 
 const BOOKS_START: LedgerAction = Object.freeze({

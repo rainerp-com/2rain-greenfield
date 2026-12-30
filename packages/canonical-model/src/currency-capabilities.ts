@@ -3,13 +3,22 @@
  * steps, capability ids and argument keys. The acts (`books-acts.ts`), the
  * operations of the books and the executor read this one contract.
  */
-export const CURRENCY_STEPS = ['setup', 'rate'] as const;
+export const CURRENCY_STEPS = [
+  'setup',
+  'rate',
+  'account',
+  'exchange',
+  'exchange_void',
+] as const;
 export type CurrencyStep = (typeof CURRENCY_STEPS)[number];
 
 export const CURRENCY_CAPABILITY_IDS: Readonly<Record<CurrencyStep, string>> =
   Object.freeze({
     setup: 'northstar.ledger:capability.currency_setup',
     rate: 'northstar.ledger:capability.currency_rate',
+    account: 'northstar.ledger:capability.currency_account',
+    exchange: 'northstar.ledger:capability.currency_exchange',
+    exchange_void: 'northstar.ledger:capability.currency_exchange_void',
   });
 
 /** The argument keys of each step, in input order. */
@@ -28,4 +37,8 @@ export const CURRENCY_ARGUMENTS: Readonly<
     'expectedSetup',
   ],
   rate: ['currency', 'date', 'rate', 'sure'],
+  account: ['account', 'currency'],
+  // The rate the review was made with, where neither side is in home money.
+  exchange: ['from', 'to', 'left', 'arrived', 'date', 'words', 'expectedRate'],
+  exchange_void: ['entryNumber', 'reason'],
 });

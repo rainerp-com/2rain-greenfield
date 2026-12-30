@@ -1971,7 +1971,7 @@ test(
                   pool,
                   COMPANY,
                   { USD: [['2020-05-03', '1.35']] },
-                  b.scope[0],
+                  { tenant: b.scope[0] },
                 );
                 await refusesReview(
                   'another currency',

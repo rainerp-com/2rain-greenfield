@@ -189,7 +189,7 @@ export function moneyMoveEngine(options: {
     if (other.length)
       return refused(
         'currency',
-        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way is not booked here: that needs a rate and an account for the difference. Nothing was booked.`,
+        `${list(other.map((one) => `${one.code} ${one.label} holds ${list(one.holds)}`))}, and this amount is in ${currency}. Money that changes its currency on the way has an act of its own, “Change money into another currency”, of the part Other currencies. Nothing was booked.`,
       );
     if (money.places === null)
       return refused('amount', `The books know no currency “${currency}”.`);

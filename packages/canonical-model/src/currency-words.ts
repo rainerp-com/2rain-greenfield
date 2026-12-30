@@ -38,6 +38,34 @@ const SENTENCES: Readonly<Record<string, Say>> = {
   currencyIsHome: ([home]) =>
     `${home ?? 'That currency'} is the currency of the books already. Name another one.`,
   currencyNamed: () => 'Name the other currencies these accounts are for.',
+  accountCurrency: ([account, takes, asked]) =>
+    account && takes && asked
+      ? `Account ${account} is in ${takes} and takes no ${asked}. Choose an account in ${asked}, or say the currency of a new one first.`
+      : 'That account is in another currency. Choose one in the currency of this entry.',
+  accountHolds: ([account, held, asked]) =>
+    account && held && asked
+      ? `Account ${account} holds ${held} already, so it cannot be in ${asked}. Put a new account for ${asked}.`
+      : 'That account holds another currency already. Put a new account.',
+  accountSaysNone: ([account]) =>
+    `${account ? `Account ${account}` : 'That account'} says no currency: only a bank account, a till, money on its way to the bank or a loan does.`,
+  notOwnMoney: ([account]) =>
+    `${account && account !== 'none' ? `“${account}”` : 'That'} is no cash or bank account in use in this company.`,
+  sameCurrency: ([one]) =>
+    `Both accounts are in ${one ?? 'one currency'}. That is money between two own accounts: use that act.`,
+  clearingAccount: ([count]) =>
+    count === '0' || count === undefined
+      ? 'Money that changes its currency goes through an account in between. Put one of the kind currency_clearing first.'
+      : 'There is more than one account in between (kind currency_clearing) in use. Switch off all but one.',
+  dayAhead: ([today]) =>
+    `Name today or an earlier day.${today ? ` Today is ${day(today)}.` : ''}`,
+  exchangeUnknown: ([entry]) =>
+    `Entry ${entry ?? 'with that number'} is no money that changed its currency.`,
+  exchangeUndone: ([on]) =>
+    `That was taken back already${on ? `, on ${day(on)}` : ''}.`,
+  exchangeMatched: () =>
+    'One of its two entries is matched with the bank. Undo the match first.',
+  exchangeHalf: () => DOES_NOT_ADD_UP,
+  exchangeUnbound: () => DOES_NOT_ADD_UP,
   homeCurrencyFrozen: ([home]) =>
     home && home !== 'none'
       ? `These books are kept in ${home}. That cannot change once they hold an entry.`

@@ -28,7 +28,10 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
-import { useOtherCurrencies } from '../helpers/other-currency.js';
+import {
+  sayAccountCurrency,
+  useOtherCurrencies,
+} from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 const dayBefore = (day: string) =>
@@ -111,6 +114,7 @@ test(
           );
           w.accounts.set(`${COMPANY} 1020`, usd);
           await useOtherCurrencies(w.pool, COMPANY, { USD: [[day, '1.35']] });
+          await sayAccountCurrency(w.pool, usd, 'USD');
           await f.write(
             COMPANY,
             day,

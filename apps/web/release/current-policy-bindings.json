@@ -124,6 +124,21 @@
       },
       {
         "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_currency_account",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_currency_exchange",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
+        "permissionId": "northstar.app:permission.bookkeeping_currency_exchange_void",
+        "resource": "northstar.app:entity.legal_entity"
+      },
+      {
+        "action": "transition",
         "permissionId": "northstar.app:permission.bookkeeping_currency_rate",
         "resource": "northstar.app:entity.legal_entity"
       },

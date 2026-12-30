@@ -2,13 +2,13 @@
   "schemaVersion": "northstar.web:compiled-application-release-index/v1",
   "envelopeVersion": "northstar.web:compiled-application-release/v1",
   "bootstrap": {
-    "releaseRoot": "e6783be18b8d7d10ac3487256b7dca752e4c0761b845ed8c3b5fc88110879354",
-    "sha256": "0189a301af29f274591a06d9b711cb67a6d6497524b432a6f939a24690d67d62"
+    "releaseRoot": "8dca50ef8c4d0c87e6095665b286696cc74e67186193b8d1cf58ee063f216e9b",
+    "sha256": "6e58dcca3d6051c46326729b1bba45b413a75ab3d8ec933783c631a1e7262442"
   },
   "applications": [
     {
-      "releaseRoot": "284a634712fa20ef66cb2db7dc75db4d5a75b00305097519841bdd822b346379",
-      "sha256": "2667126e8bd6758e7d3ec1aebabee95c64d44e994c6e5172c7e7cc8f090cb2ca"
+      "releaseRoot": "2418886713784fd1a7659e9b0f4788b0826e75e4859db26c92f33b0a9b16b5e6",
+      "sha256": "a76f59f3b03930a4a2c509871a5dabb65e6cc7d7e550f617690ffabe2f2c46e7"
     }
   ]
 }

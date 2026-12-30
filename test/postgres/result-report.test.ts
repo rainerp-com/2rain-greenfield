@@ -396,7 +396,7 @@ test(
                 owner,
                 [
                   [
-                    '1000',
+                    currency === 'CAD' ? '1000' : '1900',
                     'debit',
                     String(amounts.reduce((sum, one) => sum + one, 0)),
                   ],
@@ -421,6 +421,7 @@ test(
             'CAD',
             shops.map((_, n) => 1_400 - n * 100),
           );
+          await r.accountOf(owner, '1900', 'other_current_asset');
           await useOtherCurrencies(w.pool, owner, {
             EUR: [['2025-03-01', '1.5']],
             USD: [['2025-03-01', '1.35']],

@@ -109,7 +109,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
             [company],
           );
           for (const [id, code, kind, label, active] of [
-            [cash, '1000', 'cash', 'Cash', true],
+            [cash, '1000', 'undeposited_funds', 'Cash', true],
             [revenue, '4000', 'revenue', 'Revenue', true],
             [unused, '1009', 'cash', 'Dormant', false],
           ])
@@ -536,7 +536,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                 JSON.stringify([
                   {
                     accountId: cash,
-                    roleId: 'northstar.ledger:role.cash',
+                    roleId: 'northstar.ledger:role.undeposited_funds',
                     side: 'D',
                     amount: 1,
                   },

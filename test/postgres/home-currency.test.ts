@@ -9,7 +9,11 @@ import {
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
-import { setUpOtherCurrencies, typeRate } from '../helpers/other-currency.js';
+import {
+  setUpOtherCurrencies,
+  typeRate,
+  sayAccountCurrency,
+} from '../helpers/other-currency.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 /*
@@ -254,6 +258,7 @@ test('an entry in another currency carries what it is worth at home', async (t) 
       await runMigrations(client, await loadMigrations('db/migrations'));
       const w = await booksWorld(client, randomUUID());
       const a = await w.company();
+      await sayAccountCurrency(client, a.dollars, 'USD');
       const usd = (
         day: string,
         amount: number,

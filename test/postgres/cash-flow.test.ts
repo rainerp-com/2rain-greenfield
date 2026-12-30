@@ -237,13 +237,18 @@ test(
         await t.test(
           'another currency stands apart; another company is not here',
           async () => {
-            await useOtherCurrencies(w.pool, COMPANY, {
-              USD: [[inside, '1.35']],
-            });
+            const dollars = randomUUID();
+            await useOtherCurrencies(
+              w.pool,
+              COMPANY,
+              { USD: [[inside, '1.35']] },
+              { accounts: { '1020': [dollars, 'USD'] } },
+            );
+            w.accounts.set(`${COMPANY} 1020`, dollars);
             await write(
               inside,
               [
-                ['1010', 'D', 5000],
+                ['1020', 'D', 5000],
                 ['4000', 'C', 5000],
               ],
               'USD',

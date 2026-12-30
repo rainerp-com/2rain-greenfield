@@ -39,7 +39,10 @@ export type BooksActKind =
   | 'reverseBetweenCompanies'
   | 'setUpCurrencies'
   | 'sayCurrency'
-  | 'typeRate';
+  | 'typeRate'
+  | 'sayAccountCurrency'
+  | 'changeMoney'
+  | 'takeChangedMoneyBack';
 
 export interface BooksAsk {
   /** Its ID, and the argument of the operation it answers. */
@@ -511,6 +514,43 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     ],
     undo: { entry: 'typeRate' },
   },
+  {
+    kind: 'sayAccountCurrency',
+    capabilityId: CURRENCY_CAPABILITY_IDS.account,
+    label: 'Say the currency of an account',
+    does: 'It says which one currency a bank account, a till or a loan is in. From then on it takes nothing else. An account that says none is in the currency of the books.',
+    asks: [
+      text('account', 'Account code'),
+      text('currency', 'Its currency (for example USD)'),
+    ],
+    undo: 'Say another one, as long as the account holds nothing in this one.',
+  },
+  {
+    kind: 'changeMoney',
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange,
+    label: 'Change money into another currency',
+    does: 'It books that money went from one own account to another in another currency: what left the one and what arrived on the other, as the bank shows both. It is neither gain nor loss. No bank is told.',
+    asks: [
+      text('from', 'From account (code)'),
+      text('to', 'To account (code)'),
+      text('left', 'Amount that left'),
+      text('arrived', 'Amount that arrived'),
+      day('date', 'Day'),
+      { ...text('words', 'Words', true), most: 200 },
+    ],
+    found: [{ id: 'expectedRate', label: 'Worth at home' }],
+    posts: true,
+    undo: { entry: 'takeChangedMoneyBack' },
+  },
+  {
+    kind: 'takeChangedMoneyBack',
+    capabilityId: CURRENCY_CAPABILITY_IDS.exchange_void,
+    label: 'Take changed money back',
+    does: 'It books the exact opposite of both entries of money that changed its currency, today, each at its own worth. Once.',
+    asks: [text('entryNumber', 'Number of one of its two entries'), REASON],
+    posts: true,
+    undo: { entry: 'changeMoney' },
+  },
 ];
 /** The operations of a design whose act asks something: their input takes it,
  * whether or not a Task of a page binds it. */
@@ -685,7 +725,14 @@ registerEnginePart({
   label: 'Other currencies',
   about:
     'Papers and accounts in another currency than the books, at rates that somebody types.',
-  acts: ['setUpCurrencies', 'sayCurrency', 'typeRate'],
+  acts: [
+    'setUpCurrencies',
+    'sayCurrency',
+    'typeRate',
+    'sayAccountCurrency',
+    'changeMoney',
+    'takeChangedMoneyBack',
+  ],
   lists: ['northstar.currency:source.rates'],
   needs: BEGIN,
   takenOff: [

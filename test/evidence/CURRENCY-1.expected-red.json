@@ -5,7 +5,7 @@
     {
       "name": "currency-both-sums-agree",
       "claim": "An entry in another currency is never stored whose two sides differ in the currency of the books.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "  IF debits <> credits THEN RAISE EXCEPTION 'ledger.homeUnbalanced'; END IF;\n",
       "replacement": "",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "currency-home-follows-from-the-rate",
       "claim": "What an entry says it is worth at home follows from the rate it names, worked out again at commit.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "OR debits <> north_star_internal.currency_home_total(whole, x.rate, x.currency_code, home)",
       "replacement": "OR false",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "currency-caller-sends-no-home-amount",
       "claim": "No caller hands the writer a home amount.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "'costObject','dimensions','expectedRoleId']",
       "replacement": "'costObject','dimensions','expectedRoleId','converted']",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "currency-tax-refused",
       "claim": "No tax is booked in another currency before the accountant named its rate.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "    RAISE EXCEPTION 'ledger.currencyTax'; END IF;\n  IF kind_role IN",
       "replacement": "    RETURN; END IF;\n  IF kind_role IN",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "currency-taken-back-at-its-own-cents",
       "claim": "What takes an entry back carries that entry's home cents, whatever the rate says since.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "jsonb_build_object('converted', copied->((a->>'n')::integer-1))",
       "replacement": "jsonb_build_object('converted', a->'amount')",
       "test": {
@@ -206,6 +206,96 @@
           "file": "test/postgres/currency-acts.test.ts",
           "name": "one form counts once, and of two the second is told",
           "expected": "the second was not told"
+        }
+      ]
+    },
+    {
+      "name": "currency-exchange-never-half",
+      "claim": "Money that changes its currency is never booked on one side only.",
+      "file": "db/migrations/0409_currency_accounts.sql",
+      "original": "  IF r.from_entry IS NULL OR r.to_entry IS NULL OR",
+      "replacement": "  IF false AND r.to_entry IS NULL OR",
+      "test": {
+        "files": ["test/postgres/currency-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-money.test.ts",
+          "name": "half of it is nothing, whoever writes",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "currency-exchange-is-what-its-row-says",
+      "claim": "No entry of changed money is written that its own act did not store in the same transaction.",
+      "file": "db/migrations/0409_currency_accounts.sql",
+      "original": "IF x.exchange_id IS NULL OR currency NOT IN",
+      "replacement": "IF false AND currency NOT IN",
+      "test": {
+        "files": ["test/postgres/currency-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-money.test.ts",
+          "name": "half of it is nothing, whoever writes",
+          "expected": "exchangeUnbound"
+        }
+      ]
+    },
+    {
+      "name": "currency-account-takes-one",
+      "claim": "A bank account holds one currency.",
+      "file": "db/migrations/0409_currency_accounts.sql",
+      "original": "  IF NOT north_star_internal.currency_fits(a, home, currency) THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/currency-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-money.test.ts",
+          "name": "a bank account says its currency and takes no other",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "currency-exchange-rate-as-shown",
+      "claim": "Money that changes between two other currencies is booked at the rate the person saw, or not at all.",
+      "file": "db/migrations/0409_currency_accounts.sql",
+      "original": "IF rate.factor_id::text IS DISTINCT FROM nullif(args->>'expectedRate', '') THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/currency-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-money.test.ts",
+          "name": "dollars to euros: both worth what left, at the rate that was shown",
+          "expected": "another rate than was shown"
+        }
+      ]
+    },
+    {
+      "name": "currency-last-use-takes-the-rest",
+      "claim": "A paper that is settled in parts carries nothing at the end, not even a cent.",
+      "file": "db/migrations/0409_currency_accounts.sql",
+      "original": "CASE WHEN used = open_amount THEN carried ELSE north_star_internal.currency_round(carried * used, open_amount) END",
+      "replacement": "trunc(carried * used / open_amount * 0.999)",
+      "test": {
+        "files": ["test/postgres/currency-uses.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-uses.test.ts",
+          "name": "the figures by hand",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/currency-uses.test.ts",
+          "name": "drawn series, with parts taken back in between, end at nothing",
+          "expected": "a cent stays"
         }
       ]
     }

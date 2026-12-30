@@ -13,10 +13,16 @@ import {
 const LABELS: Readonly<Record<CurrencyStep, string>> = Object.freeze({
   setup: 'Set up other currencies',
   rate: 'Type an exchange rate',
+  account: 'Say the currency of an account',
+  exchange: 'Change money into another currency',
+  exchange_void: 'Take changed money back',
 });
 const RIGHTS: Readonly<Record<CurrencyStep, string>> = Object.freeze({
   setup: 'Set up other currencies and say the currency of the books',
   rate: 'Type exchange rates',
+  account: 'Say the currency of an account',
+  exchange: 'Change money into another currency',
+  exchange_void: 'Take changed money back',
 });
 
 export function bookkeepingCurrencyIds(namespace: string) {

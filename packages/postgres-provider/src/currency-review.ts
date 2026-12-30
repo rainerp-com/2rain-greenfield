@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 
 import { CURRENCY_CAPABILITY_IDS } from '../../canonical-model/src/currency-capabilities.js';
+import { currencySentence } from '../../canonical-model/src/currency-words.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -32,6 +33,15 @@ export interface CurrencySetup {
     readonly kind: 'exchange_gain' | 'exchange_loss';
     readonly uses: readonly string[];
   }[];
+  /** Own cash and bank accounts; a currency only where one is said. */
+  readonly cash: readonly {
+    readonly code: string;
+    readonly label: string;
+    readonly currency: string | null;
+    readonly holds: readonly string[];
+  }[];
+  /** The accounts in between that are in use. */
+  readonly between: readonly string[];
 }
 export interface TypedRate {
   readonly rateId: string;
@@ -213,6 +223,111 @@ export function currencyTaskInputReview(pool: Pool) {
     };
   };
 
+  /** Both amounts as the bank shows them, and what they come to at home. */
+  const exchangeReview = async (
+    view: RequestRuntimeView,
+    company: string,
+    inputOf: ReadonlyMap<string, string>,
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<TaskInputReview> => {
+    const now = await currencySetupOf(pool, view, company);
+    if (!now?.homeCurrency)
+      return refused('You may not move the money of this company.');
+    const home = now.homeCurrency;
+    const said = (argument: string) =>
+      (inputs[inputOf.get(argument) ?? ''] ?? '').trim();
+    const [from, to] = ['from', 'to'].map((argument) =>
+      now.cash.find(({ code }) => code === said(argument)),
+    );
+    if (!from || !to)
+      return refused(
+        currencySentence(
+          `ledger.notOwnMoney: ${said(from ? 'to' : 'from') || 'none'}`,
+        )!,
+      );
+    const [gone, come] = [from.currency ?? home, to.currency ?? home];
+    if (gone === come)
+      return refused(currencySentence(`ledger.sameCurrency: ${gone}`)!);
+    if (now.between.length !== 1)
+      return refused(
+        currencySentence(
+          `ledger.clearingAccount: ${String(now.between.length)}`,
+        )!,
+      );
+    const [left, arrived] = [said('left'), said('arrived')];
+    if (![left, arrived].every((one) => /^\d{1,13}(?:\.\d{1,4})?$/u.test(one)))
+      return refused('Both amounts are numbers, for example 1392.40.');
+    const day = said('date');
+    if (now.today !== null && day > now.today)
+      return refused(currencySentence(`ledger.dayAhead: ${now.today}`)!);
+    const expected = inputOf.get('expectedRate');
+    const crossed = gone !== home && come !== home;
+    const rate = crossed
+      ? (await ratesOf(view, company, gone, day)).find(({ counts }) => counts)
+      : undefined;
+    if (crossed && !rate)
+      return refused(currencySentence(`ledger.rateMissing: ${gone}, ${day}`)!);
+    const worth = rate
+      ? `${gone} ${left} at ${rate.rate} of ${rate.date}`
+      : `${home} ${gone === home ? left : arrived}`;
+    return {
+      kind: 'reviewed',
+      inputs: expected ? { [expected]: rate?.rateId ?? '' } : {},
+      shown: {
+        [inputOf.get('from')!]: `${from.code} ${from.label}`,
+        [inputOf.get('to')!]: `${to.code} ${to.label}`,
+        [inputOf.get('left')!]: `${gone} ${left}`,
+        [inputOf.get('arrived')!]: `${come} ${arrived}`,
+        ...(expected && { [expected]: worth }),
+      },
+      notice: `Two entries are posted, both worth ${worth}, through ${now.between[0]!}. It is neither gain nor loss. No bank is told.`,
+    };
+  };
+
+  const takenBackReview = async (
+    view: RequestRuntimeView,
+    company: string,
+    inputOf: ReadonlyMap<string, string>,
+    inputs: Readonly<Record<string, string>>,
+  ): Promise<TaskInputReview> => {
+    const entry = (inputs[inputOf.get('entryNumber')!] ?? '').trim();
+    if (!/^[1-9]\d{0,17}$/u.test(entry))
+      return refused('Name the number of one of its two entries.');
+    const { told } = (
+      await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{
+            told: {
+              readonly date: string;
+              readonly undone: string | null;
+              readonly left: string;
+              readonly from: string;
+              readonly arrived: string;
+              readonly to: string;
+              readonly entries: readonly number[];
+            } | null;
+          }>('SELECT platform.currency_exchange_read($1,$2) AS told', [
+            company,
+            entry,
+          ]),
+      )
+    ).rows[0]!;
+    if (!told)
+      return refused(currencySentence(`ledger.exchangeUnknown: ${entry}`)!);
+    if (told.undone)
+      return refused(
+        currencySentence(`ledger.exchangeUndone: ${told.undone}`)!,
+      );
+    return {
+      kind: 'reviewed',
+      inputs: {},
+      shown: { [inputOf.get('entryNumber')!]: told.entries.join(' and ') },
+      notice: `On ${told.date} ${told.left} left ${told.from}, and ${told.arrived} arrived on ${told.to}. Both entries are taken back today, each at its own worth.`,
+    };
+  };
+
   return {
     suggestions: async () => null,
     async review(
@@ -224,7 +339,19 @@ export function currencyTaskInputReview(pool: Pool) {
       const setup = bankStepInputs(view, action, CURRENCY_CAPABILITY_IDS.setup);
       if (setup) return setupReview(view, company, setup, inputs);
       const rate = bankStepInputs(view, action, CURRENCY_CAPABILITY_IDS.rate);
-      return rate ? rateReview(view, company, rate, inputs) : null;
+      if (rate) return rateReview(view, company, rate, inputs);
+      const exchange = bankStepInputs(
+        view,
+        action,
+        CURRENCY_CAPABILITY_IDS.exchange,
+      );
+      if (exchange) return exchangeReview(view, company, exchange, inputs);
+      const back = bankStepInputs(
+        view,
+        action,
+        CURRENCY_CAPABILITY_IDS.exchange_void,
+      );
+      return back ? takenBackReview(view, company, back, inputs) : null;
     },
   };
 }

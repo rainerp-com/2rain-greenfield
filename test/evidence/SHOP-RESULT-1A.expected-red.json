@@ -123,7 +123,7 @@
     {
       "name": "mark-books-do-not-depend-on-who-presses",
       "claim": "A shop the saved bill names is not asked for again: neither the right of who issues it, nor an archive, nor an open edit decides where the cost goes.",
-      "file": "db/migrations/0408_home_currency.sql",
+      "file": "db/migrations/0409_currency_accounts.sql",
       "original": "        IF north_star_internal.ledger_mark_derived(released, company, kind, provenance, member) THEN",
       "replacement": "        IF false THEN",
       "test": {

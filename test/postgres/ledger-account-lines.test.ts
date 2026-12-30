@@ -5,6 +5,7 @@
  * own totals, and nothing where they do not reach them.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
@@ -36,14 +37,19 @@ test(
           ['1010', 'D', amount],
           ['4000', 'C', amount],
         ]);
-      await useOtherCurrencies(books.pool, shop, {
-        USD: [['2025-03-15', '1.35']],
-      });
+      const dollars = randomUUID();
+      await useOtherCurrencies(
+        books.pool,
+        shop,
+        { USD: [['2025-03-15', '1.35']] },
+        { accounts: { '1020': [dollars, 'USD'] } },
+      );
+      books.accounts.set(`${shop} 1020`, dollars);
       await w.write(
         shop,
         '2025-03-15',
         [
-          ['1010', 'D', 5000],
+          ['1020', 'D', 5000],
           ['4000', 'C', 5000],
         ],
         'USD',

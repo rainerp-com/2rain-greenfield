@@ -60,8 +60,17 @@ export async function useOtherCurrencies(
   pool: Pool,
   company: string,
   rates: Parameters<typeof setUpOtherCurrencies>[2],
-  /** Where several tenants of one database have a company of that ID. */
-  tenant: string | null = null,
+  {
+    accounts = {},
+    tenant = null,
+  }: {
+    /** New bank accounts: by the code, their ID and the one currency they take. */
+    readonly accounts?: Readonly<
+      Record<string, readonly [id: string, currency: string]>
+    >;
+    /** Where several tenants of one database have a company of that ID. */
+    readonly tenant?: string | null;
+  } = {},
 ): Promise<void> {
   const client = await pool.connect();
   try {
@@ -72,6 +81,13 @@ export async function useOtherCurrencies(
       [company, tenant],
     );
     await setUpOtherCurrencies(client, company, rates);
+    for (const [code, [id, currency]] of Object.entries(accounts)) {
+      await client.query(
+        "SELECT north_star_internal.ledger_put_account($1,$2,$3,'northstar.ledger:role.cash',$4,true)",
+        [company, id, code, `Bank in ${currency}`],
+      );
+      await sayAccountCurrency(client, id, currency);
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -111,4 +127,16 @@ export async function withoutHomeCurrency(
   } finally {
     client.release();
   }
+}
+
+/** A bank account or till that is in one currency, as its act leaves it. */
+export async function sayAccountCurrency(
+  owner: Owner,
+  account: string,
+  currency: string,
+): Promise<void> {
+  await owner.query(
+    'UPDATE platform.ledger_accounts SET takes_currency=$2 WHERE account_id=$1',
+    [account, currency],
+  );
 }
