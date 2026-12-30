@@ -6,8 +6,8 @@
       "name": "bp1-figure-for-all",
       "claim": "A figure in a proof is told only to who may read today all that it was worked out from. The mutant tells it to whoever sees the row.",
       "file": "packages/postgres-provider/src/agent-trail-read.ts",
-      "original": "const may = await sees(String(answer.queryId));",
-      "replacement": "const may = (await sees(String(answer.queryId))) || true;",
+      "original": "        ? today.whole\n        : row.mine;",
+      "replacement": "        ? today.whole || true\n        : row.mine;",
       "test": {
         "files": ["test/postgres/books-proof.test.ts"]
       },
