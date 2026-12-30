@@ -1,12 +1,39 @@
 # BILL-IN-1: a paper that arrives becomes a draft with all its lines
 
-Status: CODE FINAL (slice A accepted at 4896004d78; B and C read REVISE at 755f350224, the five musts and the owner's list are cured, section 8; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
+Status: BUILDING slice D (A, B and C are ACCEPTED at 9b5bcb8122; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
 CI tier: pull request
 Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b and `packet/LINES-AT-ONCE-1` 50067b7a0 (accepted, joined in BATCH-290) merged. Critical: outside content, money, rights, once only, one migration (0413). Invented names only.
 
 **A company adds this by** a workflow "when an email or a file arrives, read it into …" for any record type it names, **sees then** drafts with every line filled, what is doubtful marked, and what was refused with its reason, **and without it** nothing is read.
 
 **RULE ZERO. Which blocks make this, and can a company build it without us?** "Fill from file", widened to lines; the workflow (`saveWorkflow`), one more call for its body; the one writer of a record with its lines (`record-with-lines.ts`); one more source in `engine-sources.ts`. Yes, on types it made itself. No page, no change kind, no second reader or writer. No code names a bill, a supplier or a tax.
+
+## Slice D, DESIGN: a file that is handed in starts a workflow
+**Which blocks, and can a company build it without us?** The files field with "Take photo" that every type can have; the starts of workflows, one more beside "when an email comes in"; the list of clocks; `sdk.readPaper`. Yes: it makes a type of its own ("Handed in", say) with one files field, and a workflow. No page, no button, no second reader. No code names a type, a field or a kind of paper.
+
+**What a person does.** They open that type's form on the phone, press "Take photo", save. The photo is a file of that record, checked as every file is. The workflow reads it into the type that was approved: the same draft, marks, doubts and limits as an email's, and the same waiting for a person.
+
+| Question | Answer |
+|---|---|
+| The start | `{ kind: 'file', triggerVersion: 'v1', recordTypeId, fieldId }`: a file is put on this field of a record of this type. Approved with the workflow, in words |
+| When it begins | Nothing starts until somebody says so on the list of clocks, by the step that chooses a mailbox (here there is nothing to choose). Pausing, ending, "whose start it is" and "it stopped, because …" are START-1's |
+| Who may hand in | Whoever may add a file to that field: the file store asks that, as today. They need no right on what is made of it and get none |
+| Whose rights | As the email way: the person whose start it is opens the file, asked anew at each step whether they may see it on that record; the robot writes, cut to what that person and the approval allow. Never the rights of who handed it in |
+| What starts nothing | A file that a workflow, another program or a customer's page put there; a paper the program made itself; a file that was there before the start; one that is taken off, or whose record is archived, before its turn. **So a draft that gets its own file starts no second run** |
+| Decided once | In the transaction that puts the file on the record: one row for each workflow whose start stands. The run and its mark in one transaction, with a key behind them. Two workers, or a stop in between: one run |
+| The same photo twice | Two runs, one draft: the same bytes for the same type in this company are "there" (0413 and the writer's key), also when they came by email before. A second photo OF the same paper has other bytes: then `noOther` refuses it, or the doubt "another with the same date and total" |
+| Several photos in one form | Each is a paper of its own, as with an email |
+| Limits | A share of its own beside mail's (300 starts an hour, 100 running, 500 open for one workflow), under the limits of 0067 that stand above both; what is over waits in its row. The papers a day and the share of the monthly limit are the grant's, together for both ways |
+| What the run is told | IDs and the moment, never the name of the file. `readPaper({ file: 1, … })` opens that one file and no other |
+| The sender | There is none, so no mark about one. Addressee, account number, sums and doubles are checked as before |
+| Who reads the list "Papers that were read" | All of a row: who may see that file on its record. Others: as before, only through the record that was made |
+| The words of a paper | After a year, as before. The photo stays on both records by the rules of files |
+| The design changes | The field or the type goes: the compiler refuses a workflow that names it; a start of an older version says so and starts nothing |
+| Stored | table `platform.file_starts` (which file, which workflow, what became of it); one column on the run and one on `file_readings`; migration 0414, provisional |
+| New for logins, all closed | `platform.file_start_put` (`north_star_runtime`: sets one's own start); `platform.file_start_next`, `_failed` (`north_star_workflow_worker`: the next start, and one that failed). Nothing else is new: the file is opened by the function of the file store that is there |
+| Left out | several photos as one paper; HEIC; a file put on by a customer's page; confirming value by value |
+
+**Proof:** a made-up type that is no bill (reed slips, handed in on a type made for the test), a second company that gets nothing, a person who may add a file and may not see what is made of it, taking the start off again. Controls: once only, the robot's own file, the rights of whose start it is, the other company.
 
 ## For the owner: nothing lands before your yes
 **In plain words: once a company turns this on, papers that strangers send go to the AI service without anybody pressing a button.** Slice A does not do that: there a person chooses the file.
