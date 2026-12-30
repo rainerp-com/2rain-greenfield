@@ -62,23 +62,17 @@ function removedAfter(def: unknown, { entityId, then }: RowMake): boolean {
   return holdsIn(remove.precondition, String(fieldId), stage);
 }
 
-/** Why a rule cannot be made of this design, in the owner's words, or null. */
-export function rowRuleProblem(
+/** Why the undo of a rule would not run in this design, or null. It is asked when
+ * the rule is saved, and again when anything else of the design is. */
+export function rowRuleUndoProblem(
   def: unknown,
-  rule: RowRule,
-  signed: boolean,
+  { make }: RowRule,
 ): string | null {
   const operations = rows(def, 'operations');
-  const { make } = rule;
   const type = rows(def, 'entities').find(
     (one) => active(one) && one.entityId === make.entityId,
   );
-  if (!type) return 'What it makes is no record type of yours.';
-  const label = String(type.label ?? 'This type');
-  if (!createOf(operations, make.entityId))
-    return `${label} cannot be made by anybody, so no rule makes one.`;
-  if (!ofOneCompany(def, make.entityId))
-    return `${label} is shared by all your companies, so no rule makes one.`;
+  const label = String(type?.label ?? 'This type');
   const acts = new Map(
     rowActsIn(def, make.entityId).map((one) => [one.operationId, one]),
   );
@@ -97,6 +91,28 @@ export function rowRuleProblem(
     !removedAfter(def, make)
   )
     return `${label} cannot be removed any more in the stage where the last step leaves it, so the undo of a rule would not run. Leave that step out, or let Remove be used in that stage too.`;
+  return null;
+}
+
+/** Why a rule cannot be made of this design, in the owner's words, or null. */
+export function rowRuleProblem(
+  def: unknown,
+  rule: RowRule,
+  signed: boolean,
+): string | null {
+  const operations = rows(def, 'operations');
+  const { make } = rule;
+  const type = rows(def, 'entities').find(
+    (one) => active(one) && one.entityId === make.entityId,
+  );
+  if (!type) return 'What it makes is no record type of yours.';
+  const label = String(type.label ?? 'This type');
+  if (!createOf(operations, make.entityId))
+    return `${label} cannot be made by anybody, so no rule makes one.`;
+  if (!ofOneCompany(def, make.entityId))
+    return `${label} is shared by all your companies, so no rule makes one.`;
+  const undo = rowRuleUndoProblem(def, rule);
+  if (undo) return undo;
   const known = new Map(
     rows(def, 'fields')
       .filter(active)

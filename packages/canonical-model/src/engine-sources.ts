@@ -713,7 +713,12 @@ export interface EngineCatalogue {
   readonly problems: readonly string[];
 }
 
-export function engineCatalogue(revision: unknown): EngineCatalogue {
+export function engineCatalogue(
+  revision: unknown,
+  /** BANK-RULES-1: all but this provider, for itself: its rows say something of
+   * the rows of the others, whichever those are. */
+  without?: string,
+): EngineCatalogue {
   const problems: string[] = [];
   const collected = <T extends { readonly label: string }>(
     what: string,
@@ -723,6 +728,7 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
   ) => {
     const found = new Map<string, T & { readonly provider: string }>();
     const all = [...providers.values()]
+      .filter(({ provider }) => provider !== without)
       .flatMap((provider) =>
         (read(provider) ?? []).map((one) => ({
           ...one,

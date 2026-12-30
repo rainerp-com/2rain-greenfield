@@ -4,9 +4,16 @@
  * is not told of it, which the reader itself asks.
  */
 import { listsOf } from './books-sources.js';
-import { registerEngineSourceProvider, wholeLists } from './engine-sources.js';
-import { active, rows } from './record-fact.js';
 import {
+  engineCatalogue,
+  type EngineSourceDeclaration,
+  registerEngineSourceProvider,
+  wholeLists,
+} from './engine-sources.js';
+import { active, rows } from './record-fact.js';
+import { recordSource, recordSourceList } from './record-sources.js';
+import {
+  ROW_FITS_SOURCE,
   ROW_MAKES_PROVIDER,
   ROW_MAKES_SOURCE,
   rowMakesListed,
@@ -15,10 +22,12 @@ import {
   archiveOf,
   createOf,
   declaresRowRules,
+  fitsRows,
   rowActsIn,
+  rowRulesIn,
 } from './row-rule.js';
 
-export { ROW_MAKES_PROVIDER, ROW_MAKES_SOURCE };
+export { ROW_FITS_SOURCE, ROW_MAKES_PROVIDER, ROW_MAKES_SOURCE };
 const column = (name: string) => `${ROW_MAKES_PROVIDER}:column.${name}`;
 export const ROW_MAKES = {
   record: column('record'),
@@ -31,7 +40,31 @@ export const ROW_MAKES = {
   stands: column('stands'),
   undone: column('undone_on'),
   undoneBy: column('undone_by'),
+  /** Of what a person booked by hand twice: the rule it could be. */
+  again: column('could_be_a_rule'),
 } as const;
+export const ROW_FITS = {
+  day: column('fits_day'),
+  list: column('fits_list'),
+  what: column('fits_what'),
+  amount: column('fits_amount'),
+  currency: column('fits_currency'),
+  stands: column('fits_stands'),
+  rule: column('fits_rule'),
+  why: column('fits_why'),
+} as const;
+export const ROW_FIT_STANDS = {
+  one: 'One rule fits',
+  several: 'Several rules fit',
+  almost: 'A rule almost fits',
+  none: 'No rule fits',
+} as const;
+/** How far back rows with a day are looked at. */
+export const ROW_FITS_DAYS = 92;
+export interface RowFitsDetail {
+  /** Which part is which source, whose rights the part has. */
+  readonly parts: Readonly<Record<string, string>>;
+}
 export const ROW_MAKE_STANDS = { stands: 'Stands', undone: 'Undone' } as const;
 
 /** The part of the list that is of one type. */
@@ -46,6 +79,136 @@ const choice = (options: Readonly<Record<string, string>>) => ({
   })),
 });
 const YES_NO = choice({ yes: 'Yes', no: 'No' });
+
+/** The rows of the lists the rules stand on. A list of another engine is found in
+ * its own declaration, one of the company in its list: this names neither. */
+function fitsOf(definition: unknown): EngineSourceDeclaration[] {
+  const ids = [
+    ...new Set(
+      rowRulesIn(definition)
+        .filter(fitsRows)
+        .map(({ sourceId }) => sourceId),
+    ),
+  ].sort();
+  if (!ids.length) return [];
+  let others: ReturnType<typeof engineCatalogue>['sources'] | undefined;
+  const read = ids.flatMap((id) => {
+    const one =
+      recordSourceList(id) === null
+        ? (others ??= engineCatalogue(
+            definition,
+            ROW_MAKES_PROVIDER,
+          ).sources).get(id)
+        : recordSource(definition, id);
+    return one?.carries ? [one] : [];
+  });
+  if (!read.length) return [];
+  const parts = read.flatMap((one, at) =>
+    one.parts.map((part, of) => ({
+      partId: `${ROW_MAKES_PROVIDER}:part.fits_${String(at)}_${String(of)}`,
+      label: one.parts.length > 1 ? `${one.label}: ${part.label}` : one.label,
+      rests: part.rests,
+      sourceId: one.sourceId,
+    })),
+  );
+  const F = ROW_FITS;
+  return [
+    {
+      sourceId: ROW_FITS_SOURCE,
+      label: 'Rows and their rules',
+      row: 'One row of a list your rules are for that is not done yet, and the rules that fit it.',
+      explains: `Rows with a day are those of the last ${String(ROW_FITS_DAYS)} days. A row that is done, or that something was made of already, is not here. Nothing is made by looking: a person presses “Book” at the row.`,
+      columns: [
+        {
+          columnId: F.day,
+          label: 'Day',
+          value: { kind: 'date' },
+          empty: true,
+        },
+        {
+          columnId: F.list,
+          label: 'List',
+          value: choice(
+            Object.fromEntries(
+              read.map(({ sourceId, label }) => [sourceId, label]),
+            ),
+          ),
+        },
+        {
+          columnId: F.what,
+          label: 'Words',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        {
+          columnId: F.amount,
+          label: 'Amount',
+          value: { kind: 'money', currency: { columnId: F.currency } },
+          empty: true,
+        },
+        {
+          columnId: F.currency,
+          label: 'Currency',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        {
+          columnId: F.stands,
+          label: 'State',
+          value: choice(ROW_FIT_STANDS),
+        },
+        {
+          columnId: F.rule,
+          label: 'Rule',
+          value: { kind: 'text' },
+          empty: true,
+        },
+        {
+          columnId: F.why,
+          label: 'Why',
+          value: { kind: 'text' },
+          empty: true,
+        },
+      ],
+      parts: parts.map(({ partId, label, rests }) => ({
+        partId,
+        label,
+        rests,
+      })),
+      judged: true,
+      ownStep: true,
+      speaksOf: 'now',
+      companies: 'one',
+      order: [{ columnId: F.day, direction: 'descending' }],
+      limits: { rows: 20_000 },
+      detail: {
+        parts: Object.fromEntries(
+          parts.map(({ partId, sourceId }) => [partId, sourceId]),
+        ),
+      } satisfies RowFitsDetail,
+      ready: [
+        {
+          label: 'Rows and their rules',
+          views: [
+            {
+              label: 'All',
+              columns: [
+                F.day,
+                F.list,
+                F.what,
+                F.amount,
+                F.stands,
+                F.rule,
+                F.why,
+              ],
+            },
+          ],
+          buttons: [{ label: 'Book', does: 'makeFromRow' }],
+        },
+      ],
+    },
+  ];
+}
 
 registerEngineSourceProvider({
   provider: ROW_MAKES_PROVIDER,
@@ -67,10 +230,11 @@ registerEngineSourceProvider({
         ? [{ entityId, label: String(one.label ?? entityId), list }]
         : [];
     });
-    if (!types.length) return [];
+    if (!types.length) return fitsOf(definition);
     const typeIds = types.map(({ entityId }) => entityId).sort();
     const M = ROW_MAKES;
     return [
+      ...fitsOf(definition),
       {
         sourceId: ROW_MAKES_SOURCE,
         label: 'What was made from rows',
@@ -115,6 +279,13 @@ registerEngineSourceProvider({
             empty: true,
           },
           {
+            columnId: M.again,
+            label: 'Could be a rule',
+            value: { kind: 'text' },
+            empty: true,
+            known: 'shown',
+          },
+          {
             columnId: M.record,
             label: 'Record',
             value: { kind: 'record', typeIds },
@@ -137,7 +308,15 @@ registerEngineSourceProvider({
             views: [
               {
                 label: 'All',
-                columns: [M.made, M.kind, M.rule, M.alone, M.by, M.stands],
+                columns: [
+                  M.made,
+                  M.kind,
+                  M.rule,
+                  M.alone,
+                  M.by,
+                  M.stands,
+                  M.again,
+                ],
               },
             ],
             buttons: [{ label: 'Undo the booking', does: 'undoMake' }],

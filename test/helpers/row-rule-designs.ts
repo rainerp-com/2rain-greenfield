@@ -9,7 +9,10 @@ import {
   type PopupRevision,
 } from '../../packages/canonical-model/src/popup-actions.js';
 import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
-import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import {
+  ROW_FITS_SOURCE,
+  ROW_MAKES_SOURCE,
+} from '../../packages/canonical-model/src/row-make-source.js';
 import { BANK_LINES_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import {
   popupCommand,
@@ -25,6 +28,7 @@ import { readyList } from './source-lists.js';
 
 export const LINES = `${NS}:surface.custom_bank_lines_list`;
 export const MADE = `${NS}:surface.custom_what_was_made_from_rows_list`;
+export const FITS = `${NS}:surface.custom_rows_and_their_rules_list`;
 export const LOG = 'custom_harbour_log';
 export const CHECK = 'custom_berth_check';
 export const typeOf = (type: string) => `${NS}:entity.${type}`;
@@ -118,6 +122,29 @@ export const CHECKS: Json = {
   },
   fields: 'Berth = Place\nReason = "The log says so"',
 };
+
+/** It fits no log by itself: a person at the log has it looked at. */
+export const CHECK_BY_HAND: Json = {
+  kind: 'declareRowRule',
+  label: 'Have it looked at',
+  source: CHECKS.source,
+  make: CHECKS.make,
+  fields: 'Berth = Place\nReason = "Somebody asked"',
+};
+/** The account of a line of an entry starts from what was chosen for these words. */
+export const REMEMBERS: Json = {
+  kind: 'declareStartingValue',
+  entity: `${NS}:entity.bookkeeping_draft_line`,
+  fieldId: `${NS}:field.bookkeeping_draft_line_account`,
+  from: 'chosenBefore',
+  same: [
+    `${NS}:relation.bookkeeping_draft_line_draft ${NS}:field.bookkeeping_draft_memo`,
+  ],
+  suggest: 'yes',
+};
+/** The list of all rows a rule is for, as Customize offers it. */
+export const fitsList = (chain: readonly Json[]): Json =>
+  readyList(ROW_FITS_SOURCE)(booksAuthored(chain) as never);
 
 /** A button of an act, as Customize saves it on a page of this design. */
 export function engineButton(

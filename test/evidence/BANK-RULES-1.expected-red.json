@@ -163,7 +163,7 @@
     {
       "name": "row-rule-goes-one-way",
       "claim": "Wrong amount: a rule for money out does not fit money that comes back.",
-      "file": "packages/postgres-provider/src/row-make.ts",
+      "file": "packages/postgres-provider/src/row-rule-judge.ts",
       "original": "else if (direction && row.cents! < 0n !== (direction === 'out'))",
       "replacement": "else if (!direction && row.cents! < 0n !== (direction === 'out'))",
       "test": {
@@ -214,7 +214,7 @@
     {
       "name": "row-balance-of-the-right-side",
       "claim": "Wrong amount: interest is taken on what is owed, never on what was paid too much.",
-      "file": "packages/postgres-provider/src/row-make.ts",
+      "file": "packages/postgres-provider/src/row-rule-judge.ts",
       "original": "return owed > 0n ? owed : 0n;",
       "replacement": "return owed > 0n ? owed : -owed;",
       "test": {

@@ -109,6 +109,10 @@ export type SourceRowsOfRecord = (
       readonly to: string;
       readonly but?: { readonly columnId: string; readonly value: string };
     };
+    /** BANK-RULES-1: the source as a change says it that nobody agreed to yet,
+     * where no list or rule of the running release reads it. The server worked
+     * it out; everything it rests on is asked of this person all the same. */
+    readonly proposed?: ProvidedSource;
     readonly most: number;
   },
 ) => Promise<{
@@ -197,13 +201,16 @@ export function createSourceListReader(options: {
     company: string,
     /** What is left of the read's time: the questions about rights take of it. */
     remaining: () => number = () => Infinity,
+    proposed?: ProvidedSource,
   ): Promise<AllowedSource | null> => {
     const known = asked.get(view) ?? new Map<string, never>();
     asked.set(view, known);
-    const question = JSON.stringify([sourceId, company]);
+    // What the running release says wins; only what it does not have is proposed.
+    const live = declaredSource(view, sourceId);
+    const question = JSON.stringify([sourceId, company, !live && !!proposed]);
     let answer = known.get(question);
     if (!answer) {
-      answer = askRights(view, sourceId, company, remaining);
+      answer = askRights(view, live ?? proposed, company, remaining);
       known.set(question, answer);
       // A fault is not an answer: the next one asks again.
       answer.catch(() => known.delete(question));
@@ -226,12 +233,12 @@ export function createSourceListReader(options: {
     );
   const askRights = async (
     view: RequestRuntimeView,
-    sourceId: string,
+    source: ProvidedSource | undefined,
     company: string,
     remaining: () => number,
   ): Promise<AllowedSource | null> => {
-    const source = declaredSource(view, sourceId);
     if (!source) return null;
+    const { sourceId } = source;
     const ask = await asker(view, company);
     const own = new Map<string, readonly OwnRecordsPlan[]>();
     const hidden = new Set<string>();
@@ -270,7 +277,13 @@ export function createSourceListReader(options: {
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
       let remaining = clock();
-      const may = await allowed(view, sourceId, company, remaining);
+      const may = await allowed(
+        view,
+        sourceId,
+        company,
+        remaining,
+        asked.proposed,
+      );
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
       const { among } = asked;
@@ -298,7 +311,7 @@ export function createSourceListReader(options: {
           values: [`${asked.entityId!} ${asked.recordId!}`],
         },
       };
-      const at = { view, company, pool, queryGateway };
+      const at = { view, company, pool, queryGateway, rowsOf: rowsOfRecord };
       const reader = engineSourceReader(source.provider);
       const before = await once(
         view,
@@ -456,7 +469,7 @@ export function createSourceListReader(options: {
       ),
     shownFigures: (view, { company, figures }, records) =>
       withoutReadSnapshot(async () => {
-        const at = { view, company, pool, queryGateway };
+        const at = { view, company, pool, queryGateway, rowsOf: rowsOfRecord };
         const found = new Map<string, EngineRow>();
         for (const { figure } of figures) {
           const reader = engineSourceReader(figure.provider);
@@ -544,7 +557,7 @@ export function createSourceListReader(options: {
         const storage = await options.storage(view.release.releaseId);
         if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
         const context = trustedContextForRequestRuntimeView(view);
-        const at = { view, company, pool, queryGateway };
+        const at = { view, company, pool, queryGateway, rowsOf: rowsOfRecord };
         const reader = engineSourceReader(may.source.provider);
         // Counted beside the rows, on a connection of its own.
         const { untold, elsewhere } = may.source;

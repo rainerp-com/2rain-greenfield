@@ -148,6 +148,7 @@ import {
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
   type QueryTrial,
+  type RuleTrial,
 } from './customize-screen.js';
 
 import {
@@ -354,6 +355,22 @@ const queryTrial =
     };
   };
 
+/** BANK-RULES-1: the same for a rule for rows nobody agreed to yet. */
+const ruleTrial =
+  (
+    view: RequestRuntimeView,
+    gateways: SurfaceRuntimeGateways,
+    tries: NonNullable<SurfaceRuntimeGateways['ruleTrial']>,
+  ): RuleTrial =>
+  async (rules) => {
+    const companies = await openAccountsCompanies(view, gateways.queryGateway);
+    const at = companies.find(({ main }) => main) ?? companies[0];
+    return {
+      company: at?.label ?? '',
+      tried: at ? await tries(view, at.recordId, rules) : null,
+    };
+  };
+
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
@@ -381,6 +398,15 @@ export function createSurfaceRuntimeServer(
         surfaceId === sourceId &&
         ofSource?.isNew === true &&
         ofSource.ready !== undefined,
+    );
+  };
+  const draftsChange: SurfaceRuntimeGateways['draftsChange'] = async (
+    view,
+    kind,
+  ) => {
+    const service = await customize?.(view);
+    return (
+      !!service && (!service.review || service.review.kinds.includes(kind))
     );
   };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
@@ -502,7 +528,7 @@ export function createSurfaceRuntimeServer(
       const page = () =>
         handleRequest(
           entry,
-          gateways && { ...gateways, offersList },
+          gateways && { ...gateways, offersList, draftsChange },
           request,
           response,
           demoActors,
@@ -2101,6 +2127,8 @@ async function handleRequest(
                   trustedContextForRequestRuntimeView(view),
                   gateways?.companyQueries &&
                     queryTrial(view, gateways, gateways.companyQueries),
+                  gateways?.ruleTrial &&
+                    ruleTrial(view, gateways, gateways.ruleTrial),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);

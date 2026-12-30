@@ -46,7 +46,11 @@ import {
 } from './standing-open-sources.js';
 import { recordSourceList } from './record-source-id.js';
 import { isCompanyEntity } from './role-choices.js';
-import { ROW_MAKES_SOURCE, rowMakesListed } from './row-make-ids.js';
+import {
+  ROW_FITS_SOURCE,
+  ROW_MAKES_SOURCE,
+  rowMakesListed,
+} from './row-make-ids.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
@@ -4059,6 +4063,23 @@ function rowRuleOffers(
     [String(create.operationId), ...then].forEach((one) => all.add(one));
     found.set(on, all);
   }
+  // Beside its own list each row stands on the one of all rows and their rules.
+  const every = new Set(
+    part('rowRules')
+      .filter(
+        ({ direction, amount, when }) =>
+          direction !== undefined || amount !== undefined || when !== undefined,
+      )
+      .flatMap((rule) => {
+        const { entityId, then } = rule.make as {
+          readonly entityId: string;
+          readonly then: readonly string[];
+        };
+        const [create] = operationsOf(entityId, 'createRecordEffect');
+        return create ? [String(create.operationId), ...then] : [];
+      }),
+  );
+  if (every.size) found.set(ROW_FITS_SOURCE, every);
   return [...found].map(([on, all]) => ({
     ...(on.includes(':entity.') ? { entityId: on } : { sourceId: on }),
     operationIds: [...all].sort(),

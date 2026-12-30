@@ -1,4 +1,5 @@
 import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { rowRuleTrial } from './row-rule-trial.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
@@ -410,6 +411,8 @@ export interface ComposedApplicationRuntime {
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
+  /** BANK-RULES-1: what a rule for rows would have done, for its review. */
+  readonly ruleTrial: ReturnType<typeof rowRuleTrial>;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -760,6 +763,7 @@ export async function createComposedApplicationRuntime(
       matchItself,
       figuresOfRecord,
       rowsOfRecord,
+      ruleTrial,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -883,6 +887,7 @@ export async function createComposedApplicationRuntime(
       matchItself,
       figuresOfRecord,
       rowsOfRecord,
+      ruleTrial,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

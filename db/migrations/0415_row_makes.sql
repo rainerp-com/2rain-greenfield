@@ -172,7 +172,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- The list of makes. A row stands for the record that was made; whose type this person may not read is left out.
 CREATE FUNCTION north_star_internal.row_makes_source(company uuid, released uuid)
 RETURNS TABLE (row_id text, thing text, row_key text, record_type_id text, record_id uuid, rule_id text, rule_label text, books text,
-  by_itself text, made_on date, made_by text, stands text, undone_on date, undone_by text)
+  by_itself text, made_on date, made_by text, stands text, undone_on date, undone_by text, said jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH here AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
   mine AS MATERIALIZED (SELECT m.* FROM platform.row_makes m, here WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, company)),
@@ -181,7 +181,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT m.make_id::text, m.thing, m.row_key, m.record_type_id, m.record_id, m.rule_id, m.rule->>'label', CASE WHEN m.books THEN 'yes' ELSE 'no' END,
       CASE WHEN m.by_itself THEN 'yes' ELSE 'no' END, north_star_internal.ledger_business_day(company, m.made_at), a.display_name,
       CASE WHEN m.live THEN 'stands' ELSE 'undone' END,
-      CASE WHEN m.undone_at IS NOT NULL THEN north_star_internal.ledger_business_day(company, m.undone_at) END, b.display_name
+      CASE WHEN m.undone_at IS NOT NULL THEN north_star_internal.ledger_business_day(company, m.undone_at) END, b.display_name,
+      -- What the person said each part goes to, where the rule left that to them: it stands in the record too.
+      CASE WHEN jsonb_typeof(m.proof->'parts') = 'array' THEN m.proof->'parts' END
     FROM mine m LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (m.tenant_id, m.environment_id, m.principal_id)
     LEFT JOIN platform.staff_accounts b ON (b.tenant_id, b.environment_id, b.principal_id) = (m.tenant_id, m.environment_id, m.undone_principal_id)
     WHERE m.record_type_id IN (SELECT s.record_type_id FROM seen s)

@@ -1,0 +1,231 @@
+/**
+ * BANK-RULES-1: what a new or changed rule would have done with the rows of the
+ * last 31 days, for whoever is asked to agree to it. It reads as that person,
+ * writes nothing and books nothing, and says what it could not look at.
+ */
+import type { Pool } from 'pg';
+
+import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import { fitsRows, type RowRule } from '../../canonical-model/src/row-rule.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import { RowRefusal } from './row-hosts.js';
+import {
+  dayMoved,
+  judged,
+  missesOf,
+  placesOf,
+  readRow,
+  shownCents,
+  splitRow,
+  wordsOf,
+  type RowRead,
+} from './row-rule-judge.js';
+import { DAYS_LOOKED_BACK, dayIn } from './row-rule-learnt.js';
+import { periodOf, ROWS_LOOKED_THROUGH } from './row-rule-waits.js';
+
+const ROWS_SHOWN = 500;
+/** Each reads a balance as it stood on a day of its own. */
+const BALANCES_READ = 40;
+
+/** The rules of a change nobody agreed to yet, beside those of its design. */
+export interface DraftedRules {
+  readonly changed: readonly RowRule[];
+  readonly all: readonly RowRule[];
+  /** What they read, as the changed design has it. */
+  readonly sources: readonly ProvidedSource[];
+}
+export interface RuleTried {
+  readonly label: string;
+  /** What it comes to, a sentence each. */
+  readonly says: readonly string[];
+  readonly rows: readonly {
+    readonly day: string;
+    readonly what: string;
+    readonly amount: string;
+    readonly would: string;
+  }[];
+}
+
+export const rowRuleTrial =
+  (options: { readonly pool: Pool; readonly rowsOf: SourceRowsOfRecord }) =>
+  async (
+    view: RequestRuntimeView,
+    company: string,
+    { changed, all, sources }: DraftedRules,
+  ): Promise<readonly RuleTried[]> => {
+    const { pool } = options;
+    const today = await dayIn(pool, view, company);
+    const from = dayMoved(today, 1 - DAYS_LOOKED_BACK);
+    const sourceOf = (id: string) => sources.find((one) => one.sourceId === id);
+    // A rule may be the first over its source, which is then in no list yet.
+    const rowsOf: SourceRowsOfRecord = (asker, asked) => {
+      const proposed = sourceOf(asked.sourceId);
+      return options.rowsOf(asker, { ...asked, ...(proposed && { proposed }) });
+    };
+    const tried: RuleTried[] = [];
+    let balances = BALANCES_READ;
+    for (const rule of changed) {
+      const { label } = rule;
+      const nothing = (sentence: string) =>
+        tried.push({ label, says: [sentence], rows: [] });
+      const source = sourceOf(rule.sourceId);
+      if (!source?.carries) {
+        nothing('Its rows cannot be looked at.');
+        continue;
+      }
+      const { called, day } = source.carries;
+      if (!fitsRows(rule)) {
+        nothing(
+          `It fits no ${called} by itself: a person takes it at a ${called}. So there is nothing it would have done.`,
+        );
+        continue;
+      }
+      // What fits "once" counts the whole week or month the first day lies in.
+      const since = rule.once ? periodOf(from, rule.once).from : from;
+      const seen = await rowsOf(view, {
+        sourceId: rule.sourceId,
+        company,
+        ...(day && {
+          among: { dayColumnId: day.columnId, from: since, to: today },
+        }),
+        most: ROWS_LOOKED_THROUGH,
+      }).catch(() => undefined);
+      if (!seen) {
+        nothing(
+          seen === null
+            ? `The rows of “${source.label}” are not shown to you, so it is not said what it would have done.`
+            : `The rows of “${source.label}” could not be looked at, or there are none before this change is live.`,
+        );
+        continue;
+      }
+      const read = seen.rows.map(({ rowId, values }) =>
+        readRow(source, rowId, values),
+      );
+      const rows = read.filter(
+        (row) => !day || (row.day !== null && row.day >= from),
+      );
+      const fitting = read.filter((row) => !missesOf(rule, row).length);
+      const others = all.filter(
+        (one) =>
+          one.ruleId !== rule.ruleId &&
+          sourceOf(one.sourceId)?.carries?.thing === source.carries!.thing &&
+          one.sourceId === rule.sourceId,
+      );
+      const partsOf = async (row: RowRead): Promise<string> => {
+        const { lines } = rule.make;
+        if (!lines) return 'It would make one.';
+        if (lines.parts.some(({ take }) => take.kind === 'rate')) {
+          if (balances === 0)
+            return 'It would book it; its parts are worked out from a balance at the row.';
+          balances -= 1;
+        }
+        try {
+          const split = await splitRow(
+            { rowsOf, sourceOf },
+            view,
+            company,
+            row,
+            lines.parts,
+            row.day,
+          );
+          const places = placesOf(row.currency)!;
+          return `It would book ${lines.parts
+            .map(
+              ({ fields }, at) =>
+                `${shownCents(split.parts[at]!, places)} to ${fields.flatMap(({ value }) => (value.from === 'fixed' ? [value.value] : [])).join(' ')}`,
+            )
+            .join(', ')}.`;
+        } catch (error) {
+          if (error instanceof RowRefusal)
+            return `It would book nothing: ${error.message}`;
+          throw error;
+        }
+      };
+      const told: RuleTried['rows'][number][] = [];
+      let [fits, almost, more] = [0, 0, 0];
+      for (const row of rows) {
+        const misses = missesOf(rule, row);
+        if (misses.length > 1 || (misses.length === 1 && !worthTelling(rule)))
+          continue;
+        if (misses.length) almost += 1;
+        else fits += 1;
+        if (told.length === ROWS_SHOWN) {
+          more += 1;
+          continue;
+        }
+        const words: string[] = [];
+        if (misses.length) words.push(`Almost fits: ${misses[0]!}.`);
+        else {
+          words.push(await partsOf(row));
+          const too = judged(others, () => row).all.filter(
+            (one) => !one.misses.length,
+          );
+          if (too.length)
+            words.push(
+              `Another rule fits it too, so a person is asked: ${too.map((one) => `“${one.label}”`).join(', ')}.`,
+            );
+          if (rule.once && row.day !== null) {
+            const period = periodOf(row.day, rule.once);
+            if (
+              fitting.some(
+                (one) =>
+                  one !== row &&
+                  one.day !== null &&
+                  one.day >= period.from &&
+                  one.day <= period.to,
+              )
+            )
+              words.push(
+                `It fits another one in the same ${rule.once} too, so a person is asked.`,
+              );
+          }
+          if (row.done) words.push('It is done already.');
+        }
+        told.push({
+          day: row.day ?? '',
+          what: wordsOf(row),
+          amount:
+            row.cents === null
+              ? ''
+              : `${row.cents < 0n ? '-' : ''}${shownCents(row.cents, placesOf(row.currency)!)} ${row.currency!}`,
+          would: words.join(' '),
+        });
+      }
+      const largest = fitting
+        .filter((row) => rows.includes(row) && row.cents !== null)
+        .sort((a, b) => (size(a) > size(b) ? -1 : 1))[0];
+      tried.push({
+        label,
+        says: [
+          `${day ? `Of ${String(rows.length)} ${rows.length === 1 ? called : `rows`} from ${from} to ${today}` : `Of ${String(rows.length)} rows; they have no day, so all were looked at`}, it fits ${String(fits)}${almost ? ` and almost fits ${String(almost)}` : ''}. Nothing was done by looking.`,
+          ...(rule.amount?.is === 'atMost' && largest
+            ? [
+                `The largest amount it would have booked is ${shownCents(largest.cents!, placesOf(largest.currency)!)} ${largest.currency!}.`,
+              ]
+            : []),
+          ...(more ? [`${String(more)} more are not shown here.`] : []),
+          ...(seen.more
+            ? [
+                `There are more than ${String(ROWS_LOOKED_THROUGH)} rows, and only so many were looked at.`,
+              ]
+            : []),
+          ...(seen.leftOut || seen.withheld.length
+            ? [
+                'Something of these rows is not shown to you, so it may fit others too.',
+              ]
+            : []),
+        ],
+        rows: told,
+      });
+    }
+    return tried;
+  };
+
+const size = ({ cents }: RowRead): bigint =>
+  cents === null ? 0n : cents < 0n ? -cents : cents;
+/** Where a rule has one part alone, every other row misses "one thing". */
+const worthTelling = ({ direction, amount, when }: RowRule): boolean =>
+  [direction, amount, ...(when?.kind === 'all' ? when.terms : [when])].filter(
+    Boolean,
+  ).length > 1;

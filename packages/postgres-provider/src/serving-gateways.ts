@@ -156,6 +156,7 @@ import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
 import { bankLineHost } from './row-hosts.js';
 import { rowMakeEngines } from './row-make.js';
+import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -1415,6 +1416,11 @@ export function composeServingGateways(
     matchItself: matching.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
+    ruleTrial: rowRuleTrial({
+      pool: runtimePool,
+      rowsOf: sourceLists.rowsOfRecord,
+    }),
     operationGateway,
     queryGateway,
     recordApprovals,

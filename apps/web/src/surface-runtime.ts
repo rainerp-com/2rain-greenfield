@@ -1,4 +1,5 @@
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
+import type { rowRuleTrial } from '../../../packages/postgres-provider/src/row-rule-trial.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { linesOverHtml } from './surface-composition.js';
@@ -1567,6 +1568,13 @@ export interface SurfaceRuntimeGateways {
     view: RuntimeViewContract.RequestRuntimeView,
     sourceId: string,
   ) => Promise<boolean>;
+  /** BANK-RULES-1: whether this person may draft a change of this kind here. */
+  readonly draftsChange?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    kind: string,
+  ) => Promise<boolean>;
+  /** BANK-RULES-1: what a rule for rows would have done, for its review. */
+  readonly ruleTrial?: ReturnType<typeof rowRuleTrial>;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -13143,7 +13151,14 @@ async function submitStepButton(
       statusCode: 200,
     });
   await loadShellMenu(view, gateways);
+  // BANK-RULES-1: a change it calls for is asked of who may draft one.
+  const drafts =
+    answer.kind === 'done' &&
+    answer.suggests !== undefined &&
+    ((await gateways.draftsChange?.(view, answer.suggests.change.kind)) ??
+      false);
   const { title, html, status } = stepPage(answer, asked, {
+    drafts,
     url: url.pathname + url.search,
     link: (entityId, recordId, own, archived) =>
       mergeRecordLink(view, selection.surfaces, own ?? company)(

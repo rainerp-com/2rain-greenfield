@@ -10,17 +10,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import {
-  conditionMisses,
-  conditionWords,
-  type ConditionValue,
-} from '../../canonical-model/src/condition.js';
-import {
-  CURRENCY_MINOR_UNITS_V0,
-  canonicalizeAndHash,
-} from '../../canonical-model/src/index.js';
+import { canonicalizeAndHash } from '../../canonical-model/src/index.js';
 import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
-import type { ValidationScalar } from '../../canonical-model/src/formula-validation.js';
 import type { Json } from '../../canonical-model/src/record-fact.js';
 import {
   archiveOf,
@@ -30,17 +21,15 @@ import {
   type RowAct,
   type RowField,
   type RowRule,
-  type RowTake,
 } from '../../canonical-model/src/row-rule.js';
-import { ROW_MAKES_SOURCE } from '../../canonical-model/src/row-make-ids.js';
-import { sourceValues } from '../../canonical-model/src/source-condition.js';
+import {
+  ofFitRow,
+  ROW_FITS_SOURCE,
+  ROW_MAKES_SOURCE,
+} from '../../canonical-model/src/row-make-ids.js';
+import { chosenWords } from '../../canonical-model/src/starting-value.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { fittingRule } from '../../canonical-model/src/row-rule-fits.js';
-import {
-  splitParts,
-  type HowMuch,
-} from '../../canonical-model/src/row-rule-split.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -68,8 +57,21 @@ import {
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { learntRules } from './row-rule-learnt.js';
 import { readsBalance, waitsOf, type RowWait } from './row-rule-waits.js';
 import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
+import {
+  dayMoved,
+  judged,
+  missesOf,
+  NOT_SPLIT,
+  placesOf,
+  readRow,
+  shownCents,
+  sizeOf,
+  splitRow,
+  type RowRead,
+} from './row-rule-judge.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -82,19 +84,6 @@ import type {
   StepThing,
 } from './step-engines.js';
 
-/** One row of a source, as this person reads it. */
-export interface RowRead {
-  readonly source: ProvidedSource;
-  readonly thing: string;
-  readonly key: string;
-  readonly values: Readonly<Record<string, string | null>>;
-  readonly day: string | null;
-  /** Whole cents with their sign; null where a row has no amount. */
-  readonly cents: bigint | null;
-  readonly currency: string | null;
-  readonly words: string;
-  readonly done: boolean;
-}
 /** Everything that is made, worked out and not written yet. */
 export interface RowPlan {
   readonly rule: RowRule;
@@ -120,29 +109,6 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
   reason,
   ...(sentence && { sentence }),
 });
-const placesOf = (currency: string | null): number | null =>
-  currency !== null && Object.hasOwn(CURRENCY_MINOR_UNITS_V0, currency)
-    ? CURRENCY_MINOR_UNITS_V0[currency as keyof typeof CURRENCY_MINOR_UNITS_V0]
-    : null;
-/** An exact amount as whole cents; null where it has parts of a cent. */
-export function centsOf(amount: string, places: number): bigint | null {
-  const [, minus, whole, part = ''] =
-    /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount) ?? [];
-  if (whole === undefined || /[1-9]/u.test(part.slice(places))) return null;
-  const cents = BigInt(whole + part.slice(0, places).padEnd(places, '0'));
-  return minus ? -cents : cents;
-}
-const sizeOf = (cents: bigint) => (cents < 0n ? -cents : cents);
-/** As people read it: 1,234.50, without its sign. */
-export function shownCents(cents: bigint, places: number): string {
-  const digits = sizeOf(cents)
-    .toString()
-    .padStart(places + 1, '0');
-  const whole = digits
-    .slice(0, digits.length - places)
-    .replaceAll(/\B(?=(?:\d{3})+$)/gu, ',');
-  return places ? `${whole}.${digits.slice(-places)}` : whole;
-}
 /** As a field of a record takes it: 850, 12.5. */
 function storedCents(cents: bigint, places: number): string {
   const digits = sizeOf(cents)
@@ -177,7 +143,7 @@ export function rowRefusal(error: unknown): StepRefused | null {
       case 'MODULE_OPERATION_PRECONDITION_REFUSED':
         return refused(
           'refused',
-          'What was made is in a stage where this step is not allowed. Move it back first, on its own page. Nothing was done.',
+          'What was made is in a stage where this step is not allowed. If it was posted for good, such as goods that came in, it stands and holds its row. Else move it back first, on its own page. Nothing was done.',
         );
     }
     const message = at.message.trim();
@@ -243,7 +209,10 @@ export function rowMakeEngines(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
+    | 'invoke'
+    | 'previewTaskEligibility'
+    | 'prepareIssueConfirmation'
+    | 'proposeChoices'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
@@ -271,9 +240,20 @@ export function rowMakeEngines(options: {
     rulesOf(view).filter(
       ({ sourceId }) => sourceOf(view, sourceId)?.carries?.thing === thing,
     );
+  /** Every sort of row the rules of the company are for. */
+  const thingsOf = (view: RequestRuntimeView): readonly string[] => [
+    ...new Set(
+      rulesOf(view).flatMap(
+        ({ sourceId }) => sourceOf(view, sourceId)?.carries?.thing ?? [],
+      ),
+    ),
+  ];
   /** What a press is on: the thing and its key. */
   const pressedOn = (view: RequestRuntimeView, on: StepThing) => {
     if (on.rowId !== null) {
+      // The list of all rows and their rules names each by its sort and key.
+      if (on.sourceId === ROW_FITS_SOURCE)
+        return ofFitRow(on.rowId, thingsOf(view));
       const thing = on.sourceId && sourceOf(view, on.sourceId)?.carries?.thing;
       return thing ? { thing, key: on.rowId } : null;
     }
@@ -298,106 +278,14 @@ export function rowMakeEngines(options: {
     return row ? readRow(source, row.rowId, row.values) : null;
   };
 
-  /** What of a rule this row does not meet, in words. */
-  const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
-    const { direction, amount, when } = rule;
-    const misses: string[] = [];
-    if (direction && (row.cents === null || row.cents === 0n))
-      misses.push('it has no amount');
-    else if (direction && row.cents! < 0n !== (direction === 'out'))
-      misses.push(
-        direction === 'out'
-          ? 'the rule is for money out, and this came in'
-          : 'the rule is for money in, and this went out',
-      );
-    if (amount) {
-      const places = placesOf(amount.currency);
-      const said = places === null ? null : centsOf(amount.value, places);
-      const size = row.cents === null ? null : sizeOf(row.cents);
-      const holds =
-        said !== null &&
-        size !== null &&
-        row.currency === amount.currency &&
-        (amount.is === 'equal' ? size === said : size <= said);
-      if (!holds)
-        misses.push(
-          row.currency !== amount.currency || size === null || said === null
-            ? `the rule is for ${amount.currency}`
-            : `the rule says ${amount.is === 'equal' ? '' : 'at most '}${shownCents(said, places!)}, this is ${shownCents(size, places!)}`,
-        );
-    }
-    const other = partCurrencies(rule).find((one) => one !== row.currency);
-    if (other !== undefined && other !== amount?.currency)
-      misses.push(`the rule has a part in ${other}`);
-    if (when) {
-      const values = sourceValues(row.source);
-      misses.push(
-        ...conditionMisses(when, valueOf(row), null).map(
-          (one) => `it is not so that ${conditionWords(one, values)}`,
-        ),
-      );
-    }
-    return misses;
-  };
-
-  const figureOf = async (
+  /** How each field of what is made gets its value from this row. */
+  const valuesOf = async (
     view: RequestRuntimeView,
-    company: string,
-    { of }: Extract<RowTake, { kind: 'rate' }>,
-    /** The end of this day. */
-    before: string | null,
-    currency: string,
-    /** What is owed goes down with money out, and what is owed to us with money in. */
-    out: boolean,
-  ): Promise<bigint> => {
-    const source = sourceOf(view, of.sourceId);
-    const column = source?.columns.find((one) => one.columnId === of.columnId);
-    const found =
-      source &&
-      (await rowsOf(view, {
-        sourceId: of.sourceId,
-        company,
-        most: source.limits.rows,
-        ...(before !== null && { day: before }),
-      }));
-    if (!found || column?.value.kind !== 'money')
-      throw new RowRefusal(
-        'refused',
-        'A part is worked out from a figure that is not shown to you, or is not there any more. Nothing was done.',
-      );
-    const unit = column.value.currency;
-    const rows = found.rows.filter(
-      ({ values }) =>
-        values[of.where.columnId] === of.where.value &&
-        (typeof unit === 'string' ? unit : values[unit.columnId]) === currency,
-    );
-    if (rows.length > 1)
-      throw new RowRefusal(
-        'refused',
-        `More than one figure of ${source.label} has the value ${of.where.value}. Nothing was done.`,
-      );
-    const cents = centsOf(
-      rows[0]?.values[of.columnId] ?? '0',
-      placesOf(currency)!,
-    );
-    // Debit less credit: what is owed stands below nothing. On the other side
-    // there is nothing to work a part out from.
-    const owed = out ? -(cents ?? 0n) : (cents ?? 0n);
-    return owed > 0n ? owed : 0n;
-  };
-
-  /** Every value of what this rule makes of this row, or why it cannot. */
-  const planOf = async (
-    view: RequestRuntimeView,
-    company: string,
     row: RowRead,
-    rule: RowRule,
     day: string | null,
-    /** The parts a person put together, in place of the rule's. */
-    parts: NonNullable<RowRule['make']['lines']>['parts'] | null,
-  ): Promise<RowPlan> => {
-    const { make } = rule;
+  ): Promise<(fields: readonly RowField[]) => Record<string, string>> => {
     const storage = (await storageOf(pool, view)) as StorageTargetPayloadV1;
+    const places = placesOf(row.currency);
     const bounds = new Map(
       storage.entities.flatMap(({ columns }) =>
         columns.map(
@@ -409,7 +297,6 @@ export function rowMakeEngines(options: {
         ),
       ),
     );
-    const places = placesOf(row.currency);
     const valueFrom = ({
       fieldId,
       value,
@@ -443,8 +330,73 @@ export function rowMakeEngines(options: {
         ],
       ];
     };
-    const valuesFrom = (fields: readonly RowField[]) =>
+    return (fields: readonly RowField[]) =>
       Object.fromEntries(fields.flatMap(valueFrom));
+  };
+
+  /** CHOICE-MEMORY-1: what the company lets start from what was chosen before,
+   * asked for the one part a person begins with. It is theirs to change. */
+  const chosenBefore = async (
+    view: RequestRuntimeView,
+    company: string,
+    row: RowRead,
+    { make }: RowRule,
+  ): Promise<{
+    readonly to: string;
+    readonly beside?: string;
+    readonly says: string;
+  } | null> => {
+    const { lines } = make;
+    const entityId =
+      lines &&
+      (await storageOf(pool, view)).relations.find(
+        ({ relationId }) => relationId === lines.relationId,
+      )?.sourceEntityId;
+    if (!lines?.asks || !entityId) return null;
+    const values = await valuesOf(view, row, row.day);
+    const known = {
+      ...values(make.fields),
+      ...values(lines.parts.at(-1)!.fields),
+    };
+    const ask = async (fieldId: string, more: Record<string, string> = {}) =>
+      (
+        await operationGateway.proposeChoices(view as View, {
+          entityId,
+          fieldId,
+          company,
+          same: [{ ...known, ...more }],
+        })
+      )[0] ?? null;
+    const to = await ask(lines.asks.fieldId);
+    if (typeof to?.value !== 'string' || !to.value) return null;
+    let beside: string | undefined;
+    for (const linkId of lines.asks.linkIds ?? []) {
+      const found = await ask(linkId, { [lines.asks.fieldId]: to.value });
+      if (typeof found?.value === 'string' && found.value) {
+        beside = found.value;
+        break;
+      }
+    }
+    return {
+      to: to.value,
+      ...(beside && { beside }),
+      says: `“${to.value}” was ${chosenWords(to)} for the same. Change it where this is something else.`,
+    };
+  };
+
+  /** Every value of what this rule makes of this row, or why it cannot. */
+  const planOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    row: RowRead,
+    rule: RowRule,
+    day: string | null,
+    /** The parts a person put together, in place of the rule's. */
+    parts: NonNullable<RowRule['make']['lines']>['parts'] | null,
+  ): Promise<RowPlan> => {
+    const { make } = rule;
+    const valuesFrom = await valuesOf(view, row, day);
+    const places = placesOf(row.currency);
     const known = new Map(
       rowActs(asJson(view), make.entityId).map((one) => [one.operationId, one]),
     );
@@ -458,54 +410,20 @@ export function rowMakeEngines(options: {
     const figures: RowPlan['figures'][number][] = [];
     const wanted = make.lines;
     if (wanted) {
-      if (row.cents === null || row.cents === 0n || places === null)
-        throw new RowRefusal(
-          'refused',
-          'This row has no amount that can be split. Nothing was done.',
-        );
+      const { cents } = row;
+      if (cents === null || cents === 0n || places === null)
+        throw new RowRefusal('refused', NOT_SPLIT);
       const chosen = parts ?? wanted.parts;
-      const takes: HowMuch[] = [];
-      for (const [at, { take }] of chosen.entries()) {
-        if (take.kind === 'amount' && take.currency !== row.currency)
-          throw new RowRefusal(
-            'refused',
-            `Part ${String(at + 1)} is ${take.amount} ${take.currency}, and this row is in ${row.currency!}. Nothing was done.`,
-          );
-        if (take.kind !== 'rate') {
-          takes.push(
-            take.kind === 'amount'
-              ? { kind: 'amount', cents: centsOf(take.amount, places) ?? 0n }
-              : take,
-          );
-          continue;
-        }
-        const { percent, over, of } = take;
-        const before = day === null ? null : dayBefore(day);
-        const cents = await figureOf(
-          view,
-          company,
-          take,
-          before,
-          row.currency!,
-          row.cents < 0n,
-        );
-        figures.push({ part: at, of: of.where.value, day: before, cents });
-        takes.push({ kind: 'rate', percent, over, of: cents });
-      }
-      const split = splitParts(row.cents, takes);
-      if ('problem' in split)
-        throw new RowRefusal(
-          'refused',
-          split.problem.why === 'nothing'
-            ? `Part ${String(split.problem.part + 1)} comes to 0.00. Nothing was done.`
-            : split.problem.why === 'tooMuch'
-              ? `The parts come to more than ${shownCents(row.cents, places)}, or leave nothing for the last one. Nothing was done.`
-              : split.problem.why === 'notAPercent'
-                ? `Part ${String(split.problem.part + 1)} is no percent. Write it as 80 or 12.5.`
-                : 'The last part takes what is left, and only that one.',
-        );
-      if (wanted.whole)
-        lines.push({ cents: row.cents, fields: valuesFrom(wanted.whole) });
+      const split = await splitRow(
+        { rowsOf, sourceOf: (id) => sourceOf(view, id) },
+        view,
+        company,
+        row,
+        chosen,
+        day,
+      );
+      figures.push(...split.figures);
+      if (wanted.whole) lines.push({ cents, fields: valuesFrom(wanted.whole) });
       chosen.forEach((part, at) =>
         lines.push({
           cents: split.parts[at]!,
@@ -923,6 +841,34 @@ export function rowMakeEngines(options: {
     ],
   });
 
+  /** After the second time: the rule this row and one before it would give. It is
+   * booked by now, so a fault here is no fault of the booking. */
+  const suggestsRule = async (
+    view: RequestRuntimeView,
+    company: string,
+    { thing, key }: RowRead,
+    rule: RowRule,
+  ): Promise<Pick<StepDone, 'suggests'>> => {
+    if (fitsRows(rule)) return {};
+    try {
+      const [learnt] = await learntRules({ pool, rowsOf }, view, company, {
+        thing,
+        rowKey: key,
+      });
+      return learnt
+        ? {
+            suggests: {
+              says: `You booked this the same way ${learnt.times === 2 ? 'twice' : `${String(learnt.times)} times`}. Make this a rule? ${learnt.says}. You read all of it, and what it would have done, before you say yes.`,
+              label: 'Make this a rule',
+              change: learnt.patch as { readonly kind: string },
+            },
+          }
+        : {};
+    } catch {
+      return {};
+    }
+  };
+
   /** Whether what a rule makes is written into the books. */
   const postsBy = (view: RequestRuntimeView, { make }: RowRule) =>
     rowActs(asJson(view), make.entityId).some(
@@ -940,10 +886,18 @@ export function rowMakeEngines(options: {
         (on.sourceId
           ? sourceOf(view, on.sourceId)?.carries?.thing
           : on.entityId);
-      if (!thing || !on.company) return false;
-      if (!(await mayThing(view, thing, on.company))) return false;
-      for (const rule of rulesFor(view, thing))
-        if (await mayRule(view, on.company, rule)) return true;
+      if (!on.company) return false;
+      // Over the list of all rows, before one is chosen: any of them.
+      const things =
+        thing
+          ? [thing]
+          : on.sourceId === ROW_FITS_SOURCE && !pressed
+            ? thingsOf(view)
+            : [];
+      for (const one of things)
+        if (await mayThing(view, one, on.company))
+          for (const rule of rulesFor(view, one))
+            if (await mayRule(view, on.company, rule)) return true;
       return false;
     },
     did: async (view, on, requestKey) => {
@@ -1000,19 +954,7 @@ export function rowMakeEngines(options: {
       const rules = row.done ? may.filter((rule) => !postsBy(view, rule)) : may;
       if (!rules.length)
         return refused('refused', 'This is matched already. Nothing was done.');
-      const judged = rules.flatMap((rule) => {
-        const at = rows.get(rule.sourceId);
-        return at && fitsRows(rule)
-          ? [
-              {
-                ruleId: rule.ruleId,
-                label: rule.label,
-                misses: missesOf(rule, at),
-              },
-            ]
-          : [];
-      });
-      const fit = fittingRule(judged);
+      const { all, fit } = judged(rules, ({ sourceId }) => rows.get(sourceId));
       const nameOf = (id: string) =>
         rules.find(({ ruleId }) => ruleId === id)!.label;
       const said =
@@ -1039,9 +981,17 @@ export function rowMakeEngines(options: {
         ({ ruleId }) => ruleId === (answers.rule ?? starts),
       );
       const asks = rule?.make.lines?.asks;
-      const chosen = Object.entries(answers)
-        .filter(([id, value]) => /^parts\.\d+\.beside$/u.test(id) && value)
-        .map(([, value]) => value);
+      // Asked while nobody said a part yet; what a person emptied stays empty.
+      const before =
+        asks && !Object.keys(answers).some((id) => id.startsWith('parts.'))
+          ? await chosenBefore(view, company, rows.get(rule.sourceId)!, rule)
+          : null;
+      const chosen = [
+        ...Object.entries(answers)
+          .filter(([id, value]) => /^parts\.\d+\.beside$/u.test(id) && value)
+          .map(([, value]) => value),
+        ...(before?.beside ? [before.beside] : []),
+      ];
       // Everything of any type a part can be for, and by which link.
       const beside = new Map<string, { linkId: string; label: string }>();
       if (asks?.linkIds) {
@@ -1075,6 +1025,13 @@ export function rowMakeEngines(options: {
         kind: 'ask',
         parts: [{ kind: 'facts', rows: factsOf(row) }],
         starts: { rule: starts, day: row.day ?? '' },
+        ...(before && {
+          fills: {
+            'parts.0.to': before.to,
+            'parts.0.how': 'rest',
+            ...(before.beside && { 'parts.0.beside': before.beside }),
+          },
+        }),
         choices: {
           rule: rules.map(({ ruleId, label }) => ({ id: ruleId, label })),
           'parts.how': [
@@ -1084,7 +1041,7 @@ export function rowMakeEngines(options: {
           ],
           'parts.beside': [...beside].map(([id, { label }]) => ({ id, label })),
         },
-        hints: [...(said ? [said] : [])],
+        hints: [...(said ? [said] : []), ...(before ? [before.says] : [])],
         closed: {
           ...(row.day === null && {
             day: 'It has no day of its own; what is made keeps the day it says.',
@@ -1134,9 +1091,11 @@ export function rowMakeEngines(options: {
         const proof = {
           row: of.values,
           fits: fit.fits,
-          rules: judged.map(({ ruleId, misses }) => ({ ruleId, misses })),
+          rules: all.map(({ ruleId, misses }) => ({ ruleId, misses })),
           figures: plainPlan(plan).figures,
           waits,
+          // What the person said, where the rule leaves it to them.
+          ...(parts && { parts: parts.parts }),
         };
         const agreed = {
           company,
@@ -1211,7 +1170,10 @@ export function rowMakeEngines(options: {
                 proof,
                 stillSo,
               );
-              return doneAs(view, company, plan.entityId, requestKey, books);
+              return {
+                ...doneAs(view, company, plan.entityId, requestKey, books),
+                ...(await suggestsRule(view, company, of, rule)),
+              };
             } catch (error) {
               const why = rowRefusal(error);
               if (why) return why;
@@ -1586,79 +1548,6 @@ function plainName(id: string, types: readonly string[]): string {
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
 }
 
-/** A row as its source told it, in what a rule goes by. */
-export function readRow(
-  source: ProvidedSource,
-  rowId: string,
-  values: Readonly<Record<string, string | null>>,
-): RowRead {
-  const { carries } = source;
-  const columnOf = (id: string | undefined) =>
-    source.columns.find(({ columnId }) => columnId === id);
-  const amount = columnOf(carries?.amount?.columnId);
-  const currency =
-    amount?.value.kind !== 'money'
-      ? null
-      : typeof amount.value.currency === 'string'
-        ? amount.value.currency
-        : (values[amount.value.currency.columnId] ?? null);
-  const places = placesOf(currency);
-  const typed = amount && values[amount.columnId];
-  const done = carries?.done;
-  return {
-    source,
-    thing: carries!.thing,
-    key: rowId,
-    values,
-    day: (carries?.day && values[carries.day.columnId]) ?? null,
-    cents: typed && places !== null ? centsOf(typed, places) : null,
-    currency,
-    words: (carries?.words && values[carries.words.columnId]) ?? '',
-    done: done !== undefined && values[done.columnId] === done.value,
-  };
-}
-
-/** A value of the row, as the condition language reads it. */
-const valueOf =
-  ({ source, values }: RowRead) =>
-  (operand: ConditionValue['operand']): ValidationScalar | null => {
-    if (operand.kind !== 'engine') return null;
-    const column = source.columns.find(
-      ({ columnId }) => columnId === operand.valueId,
-    );
-    const value = column && (values[column.columnId] ?? null);
-    if (!column || value === null || value === undefined || value === '')
-      return null;
-    const { value: of } = column;
-    switch (of.kind) {
-      case 'date':
-        return { kind: 'date', value: value.slice(0, 10) };
-      case 'yesNo':
-        return { kind: 'boolean', value: value === 'true' || value === 'yes' };
-      case 'count':
-      case 'quantity':
-      case 'money':
-        return {
-          kind: 'decimal',
-          value,
-          precision: 38,
-          scale: 18,
-          currency:
-            of.kind !== 'money'
-              ? null
-              : typeof of.currency === 'string'
-                ? of.currency
-                : (values[of.currency.columnId] ?? null),
-          unit: null,
-        };
-      // A moment is no day until a company says where; a rule is not asked it.
-      case 'instant':
-        return null;
-      default:
-        return { kind: 'text', value };
-    }
-  };
-
 /** The row as a person knows it: its short columns, one under the other. */
 function factsOf(row: RowRead) {
   return row.source.columns.flatMap(({ columnId, label, value }) => {
@@ -1671,12 +1560,6 @@ function factsOf(row: RowRead) {
     return [{ label, value: option ?? text }];
   });
 }
-
-/** The currencies in which a rule names the amount of a part. */
-const partCurrencies = ({ make }: RowRule): readonly string[] =>
-  (make.lines?.parts ?? []).flatMap(({ take }) =>
-    take.kind === 'amount' ? [take.currency] : [],
-  );
 
 /** What was typed under "What it goes to", as parts of this rule. */
 function partsTyped(
@@ -1768,9 +1651,4 @@ const digestOf = (value: {
   readonly waits: readonly RowWait[];
   readonly [other: string]: unknown;
 }) => canonicalizeAndHash(value as never).contentHash;
-const dayMoved = (day: string, by: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-const dayBefore = (day: string) => dayMoved(day, -1);
 const dayAfter = (day: string) => dayMoved(day, 1);

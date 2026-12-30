@@ -19,6 +19,8 @@ import {
   type RowField,
   type RowRule,
 } from '../../canonical-model/src/row-rule.js';
+import { rowMakesListed } from '../../canonical-model/src/row-make-ids.js';
+import { rowRuleUndoProblem } from '../../canonical-model/src/row-rule-problem.js';
 import { sourceValues } from '../../canonical-model/src/source-condition.js';
 import { takeWritten } from './row-rule-parts.js';
 
@@ -187,6 +189,22 @@ export function rowRuleWords(def: unknown, rule: RowRule): string {
   ].join(' ');
 }
 
+/** The rules what they make could not be taken back of, each with why. */
+export const rulesWithoutUndo = (
+  def: unknown,
+): readonly { readonly ruleId: string; readonly says: string }[] =>
+  rowRulesIn(def).flatMap((rule) => {
+    const why = rowRuleUndoProblem(def, rule);
+    return why
+      ? [
+          {
+            ruleId: rule.ruleId,
+            says: `Your rule “${rule.label}” for rows would lose its undo by this. ${why} Or change the rule first, or take it off.`,
+          },
+        ]
+      : [];
+  });
+
 /** What the approver reads for every rule that is new, changed or gone. */
 export function rowRuleSentences(from: unknown, to: unknown): string[] {
   const [was, now] = [rowRulesIn(from), rowRulesIn(to)];
@@ -207,5 +225,11 @@ export function rowRuleSentences(from: unknown, to: unknown): string[] {
         (rule) =>
           `The rule “${rule.label}” is taken off. What it made stays, and can still be undone.`,
       ),
+    // The list is offered while there is a rule; a list that stands, for good.
+    ...(was.length && !now.length && !rowMakesListed(rows(to, 'surfaces'))
+      ? [
+          'It was the last rule. Put the list “What was made from rows” on a page first, or its undo is out of reach until there is a rule again.',
+        ]
+      : []),
   ];
 }

@@ -20,6 +20,7 @@ import {
 } from '../../../canonical-model/src/row-rule.js';
 import { applyRowRule, journalBinding } from '../apply/declare-row-rule.js';
 import { takeWritten } from '../row-rule-parts.js';
+import { fieldsWritten } from '../row-rule-learnt.js';
 import { shortOf } from '../row-rule-words.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId, draftName } from './draft-ids.js';
@@ -128,12 +129,7 @@ export function rowRuleOffers(
                   .join('\n'),
           }
         : {
-            fields: make.fields
-              .map(
-                ({ fieldId, value }) =>
-                  `${fieldId} = ${value.from === 'column' ? value.columnId : value.from === 'size' ? source!.carries!.amount!.columnId : value.from === 'fixed' ? `"${value.value}"` : ''}`,
-              )
-              .join('\n'),
+            fields: fieldsWritten(make.fields, source?.carries),
             then: make.then.join('\n'),
           }),
     };

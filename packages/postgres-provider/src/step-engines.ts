@@ -250,6 +250,16 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** BANK-RULES-1: a change of the design that what was done calls for, as a
+   * person would have typed it. A page asks it of who may change the
+   * application, and it is drafted, reviewed and agreed to like any other. */
+  readonly suggests?: {
+    readonly says: string;
+    readonly label: string;
+    readonly change: { readonly kind: string } & Readonly<
+      Record<string, unknown>
+    >;
+  };
   /** The act answers with a file, which the browser saves: a sheet, row by row.
    * It is whole, or the act was refused. */
   readonly file?: {

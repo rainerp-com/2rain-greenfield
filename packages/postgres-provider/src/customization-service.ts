@@ -1,4 +1,7 @@
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
+import { enginesInUse } from '../../canonical-model/src/engines-in-use.js';
+import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
+import type { DraftedRules } from './row-rule-trial.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
@@ -3720,6 +3723,42 @@ export class PostgresCustomizationService {
         return parsed.success && parsed.data.looksUp ? parsed.data : null;
       },
     );
+  }
+
+  /**
+   * BANK-RULES-1: the rules for rows that a recorded change makes or changes,
+   * beside all of its design, for whoever is asked to agree to it to try on their
+   * own rows. Null: there is no such change on the live design, or it has none.
+   */
+  async draftedRules(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftedRules | null> {
+    if (!/^[0-9a-f-]{36}$/u.test(patchId)) return null;
+    const context = await this.#context(actor);
+    const active = await this.#active(context);
+    const record = (await this.#patches(context)).find(
+      (one) => one.patchId === patchId,
+    );
+    if (record?.parentRevisionId !== active.revisionId) return null;
+    const { parent, candidate } = await this.#reproduce(
+      context,
+      active,
+      record,
+    );
+    const [was, now] = [parent, candidate].map((one) =>
+      parseNormalizedApplicationPackageJson(one.normalizedDefinitionBytes),
+    ) as [unknown, unknown];
+    const before = new Set(
+      rowRulesIn(was).map((one) => canonicalize(one as never)),
+    );
+    const all = rowRulesIn(now);
+    const changed = all.filter(
+      (one) => !before.has(canonicalize(one as never)),
+    );
+    return changed.length
+      ? { changed, all, sources: enginesInUse(now)?.sources ?? [] }
+      : null;
   }
 
   /**
