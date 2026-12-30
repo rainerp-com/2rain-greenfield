@@ -111,11 +111,16 @@ import {
   withTrustedRequestCheck,
   withTrustedRequestRead,
 } from './request-context.js';
-import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
+import {
+  pageBatchedRead,
+  pageSetRead,
+  readingPage,
+  rowRead,
+} from './charge-page.js';
 import { planByRhythm, type RhythmSaid } from './billing-rhythm.js';
 import { calledOffOf } from './called-off-times.js';
 import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
-import { letGoLines, type LetGoLines } from './let-go.js';
+import { letGoOnPage } from './let-go.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity
  * field (seats, desks, units) when the plan binds one, else 1. A missing or
@@ -875,17 +880,15 @@ async function reviewService(
       const issued = billed.lines.filter(
         (line) => line.issued && !line.released,
       );
-      const letGo: LetGoLines = issued.length
-        ? await withTrustedRequestRead(
+      const letGo = await letGoOnPage(
+        (run) =>
+          withTrustedRequestRead(
             pool,
             trustedContextForRequestRuntimeView(view),
-            (client) =>
-              letGoLines(
-                client,
-                issued.map((line) => line.lineId),
-              ),
-          )
-        : new Map();
+            run,
+          ),
+        issued.map((line) => line.lineId),
+      );
       const ask: WaivedAsk | undefined = letGo.size
         ? {
             lines: issued.map((line) => ({
@@ -1419,26 +1422,32 @@ async function billedCoverageOf(
     string,
   ],
 ) {
-  const held = await withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    async (client) =>
-      (
-        await client.query<{
-          pins_customer: string | null;
-          term_pins: BillingCoverage['termPins'];
-          state: {
-            readonly sets: BillingCoverage['chargeSets'];
-            readonly lines: readonly PlannedLine[];
-          };
-        }>('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
-          company,
-          entityId,
-          [recordId],
-          [planId],
-        ])
-      ).rows[0]!,
+  interface Held {
+    readonly record: string;
+    readonly pins_customer: string | null;
+    readonly term_pins: BillingCoverage['termPins'];
+    readonly state: {
+      readonly sets: BillingCoverage['chargeSets'];
+      readonly lines: readonly PlannedLine[];
+    };
+  }
+  const found = await pageSetRead(
+    `billed-coverage:${company}:${entityId}:${planId}`,
+    [recordId],
+    (records) =>
+      withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          const { rows } = await client.query<Held>(
+            'SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)',
+            [company, entityId, [...records], [planId]],
+          );
+          return new Map(rows.map((row) => [row.record, row]));
+        },
+      ),
   );
+  const held = found.get(recordId)!;
   return {
     termPins: held.term_pins,
     pinsCustomerId: held.pins_customer,
@@ -1452,27 +1461,34 @@ async function billedCoverageOf(
 async function issuedStartOf(
   pool: Pool,
   view: Parameters<SemanticQueryReadModelExecutor>[0]['view'],
-  key: readonly [string, string, string, string],
+  [company, entityId, recordId, planId]: readonly [
+    string,
+    string,
+    string,
+    string,
+  ],
 ) {
-  const state = await withTrustedRequestRead(
-    pool,
-    trustedContextForRequestRuntimeView(view),
-    async (client) =>
-      (
-        await client.query<{
-          state: {
-            lines: {
-              periodStart: string;
-              issued: boolean;
-              released: boolean;
-            }[];
-          };
-        }>('SELECT platform.billing_coverage_state($1,$2,$3,$4) AS state', [
-          ...key,
-        ])
-      ).rows[0]!.state,
+  interface Stood {
+    readonly record: string;
+    readonly state: { readonly lines: Parameters<typeof startOfIssued>[0] };
+  }
+  const found = await pageSetRead(
+    `issued-start:${company}:${entityId}:${planId}`,
+    [recordId],
+    (records) =>
+      withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) => {
+          const { rows } = await client.query<Stood>(
+            'SELECT id::text AS record, platform.billing_coverage_state($1,$2,id,$4) AS state FROM unnest($3::uuid[]) id',
+            [company, entityId, [...records], planId],
+          );
+          return new Map(rows.map((row) => [row.record, row.state]));
+        },
+      ),
   );
-  return startOfIssued(state.lines);
+  return startOfIssued(found.get(recordId)!.lines);
 }
 function startOfIssued(
   lines: readonly {

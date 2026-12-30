@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "packet": "CHARGE-SPEED-1",
+  "entries": [
+    {
+      "name": "cs1-keys-of-its-own-row",
+      "claim": "What the rows of a page ask together is handed to each row for its own keys alone (silent harm: a credit, a draft or an invoice of one record counted on another).",
+      "file": "packages/postgres-provider/src/charge-page.ts",
+      "original": "            sets[k]!.flatMap((key) =>",
+      "replacement": "            sets.flat().flatMap((key) =>",
+      "test": {
+        "files": ["test/unit/charge-speed-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/charge-speed-credits.test.ts",
+          "name": "CHARGE-SPEED-1: a credit without a line is told to the row whose invoice it was used on",
+          "expected": "a row is told of a credit of another"
+        }
+      ]
+    },
+    {
+      "name": "cs1-invoices-of-its-own-record",
+      "claim": "Of the invoice lines read for a whole page a record counts its own alone (silent harm: what is billed on one record said to be too much on another).",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "              (asked[k]!.own.includes(row.line) ||",
+      "replacement": "              (keys.length > 0 ||",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "plain: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "due: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "finished: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "any stage: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "what was typed by hand is told as too much, on its own order alone",
+          "expected": "CAD"
+        }
+      ]
+    },
+    {
+      "name": "cs1-no-part-of-an-order",
+      "claim": "When a page's time is up in the middle of an order, the order says so and no sum of some of its lines is told (silent harm: an amount too small, shown as the whole).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "          else if (cell?.kind === 'later')\n            return refusedCell(cell.reason, 'later');",
+      "replacement": "          else if (cell?.kind === 'later') continue;",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "the time is up in the middle of an order: that order is not told in part, and the first is whole",
+          "expected": "is told in part after"
+        }
+      ]
+    },
+    {
+      "name": "cs1-own-records-on-a-page",
+      "claim": "A row read together with the others of its page is held to the person's own records as one read by itself is (silent harm: a page reads somebody else's order; the reads after it still refuse the amount, so the words alone differ).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        request.filterPlans.map((plan) =>\n          plan.kind === 'ownRecordsPlan'\n            ? resolveOwnRecords(storage, plan)\n            : plan,\n        ),\n        values,\n        predicates,\n      );\n      const { rows }",
+      "replacement": "        request.filterPlans.filter((plan) => plan.kind !== 'ownRecordsPlan'),\n        values,\n        predicates,\n      );\n      const { rows }",
+      "test": {
+        "files": ["test/postgres/charge-speed-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed-kinds.test.ts",
+          "name": "who sees only their own orders gets the amounts of those, and of the others nothing",
+          "expected": ", on the page"
+        }
+      ]
+    }
+  ]
+}

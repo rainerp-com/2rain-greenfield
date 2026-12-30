@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-292",
+  "entries": [
+    {
+      "name": "b292-several-records-on-a-page",
+      "claim": "A row of a page that asks for several records at once reads them by itself: one shared row answers for one record, and the others would be missing.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ('besides' in request && request.besides?.length) ||",
+      "replacement": "    ('besides' in request && request.besides?.length === 0) ||",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "a row of a page that asks for several records at once is told all of them",
+          "expected": "is read by itself"
+        }
+      ]
+    }
+  ]
+}

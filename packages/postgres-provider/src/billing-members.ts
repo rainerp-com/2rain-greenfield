@@ -15,6 +15,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { readEach } from './charge-page.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { nameOf } from './priced-names.js';
 import { nameFieldOf } from './time-clock.js';
@@ -160,18 +161,17 @@ export async function lineNames(
   units: readonly UsedUnit[],
 ): Promise<ReadonlyMap<string, string>> {
   const used = new Map<string, string[]>();
-  const known = new Map<string, string | null>();
-  for (const { record, unit_type, unit } of units) {
-    if (!known.has(unit)) {
-      const queryId = pinnedRecordReadQuery(view, unit_type)?.queryId;
-      const nameFieldId = nameFieldOf(view, unit_type);
-      known.set(
-        unit,
-        queryId && nameFieldId
-          ? await nameOf(view, gateway, { queryId, nameFieldId }, unit, company)
-          : null,
-      );
-    }
+  const typeOf = new Map<string, string>();
+  for (const { unit, unit_type } of units)
+    if (!typeOf.has(unit)) typeOf.set(unit, unit_type);
+  const known = await readEach([...typeOf.keys()], async (unit) => {
+    const queryId = pinnedRecordReadQuery(view, typeOf.get(unit)!)?.queryId;
+    const nameFieldId = nameFieldOf(view, typeOf.get(unit)!);
+    return queryId && nameFieldId
+      ? nameOf(view, gateway, { queryId, nameFieldId }, unit, company)
+      : null;
+  });
+  for (const { record, unit } of units) {
     const name = known.get(unit);
     if (name) used.set(record, [...(used.get(record) ?? []), name]);
   }

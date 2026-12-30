@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 90 s)
+// postgres-suite: postgres-792 (estimate 90 s)
 /**
  * ROLE-LINE-1: a move of one record moves another, whose calculation changes a
  * figure that its lines follow; a calculation of the line sets its days from
