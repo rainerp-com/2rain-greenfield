@@ -14,11 +14,14 @@
  * |                      | many records, or rows of an own | CSV                             |
  * |                      | kind?                           |                                 |
  *
- * An engine declares, in its own module, two things:
+ * An engine declares, in its own module, three things:
  *
  * - a FIGURE: one value beside each record of a type (what is left to pay);
  * - a SOURCE: rows of its own (one posted line, one stage that is due), each
- *   of which may stand for a record.
+ *   of which may stand for a record;
+ * - a QUESTION (OUTSIDE-1-B1): one yes or no for each thing it is GIVEN and
+ *   nobody saved. It is no source: no list, report, file, workflow or record
+ *   page is ever offered one. A block that asks (“Try it”) takes any of them.
  *
  * The declaration is computed from the package revision's own bindings, as
  * `engine-facts.ts` does. It stands in no design and in no release: what a
@@ -51,6 +54,7 @@
  *    ID, the row, and the version that was shown. `standsFor` only says which
  *    page opens from it: a time entry is corrected, not the job it is on.
  */
+import type { StepAsk, StepAskLines } from './asked-shape.js';
 import type { Condition } from './condition.js';
 import { compareCodeUnits } from './diagnostics.js';
 
@@ -462,6 +466,40 @@ export interface EngineOnly {
   };
 }
 
+/** What a question asks: as a button does, and of a record also which type. */
+export type EngineGivenAsk = StepAsk & {
+  /** Of an ask for a record, and of no other: the type it is one of. */
+  readonly ofType?: string;
+};
+/**
+ * OUTSIDE-1-B1: a question an engine answers about what it is given. Every one
+ * there is stands in the one list of `engineQuestions`, a row for each; nothing
+ * else can be asked. It answers yes or no for each line and can say neither. No
+ * number, name or reason belongs to an answer: what an engine counted stays with it.
+ */
+export interface EngineQuestionDeclaration {
+  readonly questionId: string;
+  /** What is asked, for whoever chooses it and as the heading above it. */
+  readonly label: string;
+  /** What a yes means and what it does not, as one sentence. */
+  readonly about: string;
+  readonly given: {
+    /** Said once, for all lines. */
+    readonly once: readonly EngineGivenAsk[];
+    /** Said of each line. */
+    readonly each: Omit<StepAskLines, 'asks'> & {
+      readonly asks: readonly EngineGivenAsk[];
+    };
+  };
+  /** The ask of a line, a quantity, that says how many: empty is one. Lines that
+   * differ in nothing else are one question about them all together. */
+  readonly howMany?: string;
+  /** What a person must be allowed before it is on their page at all. Every
+   * record that is named is asked about beside it. */
+  readonly rests: EngineRests;
+}
+export type EngineAnswer = 'yes' | 'no';
+
 /** A source by its name alone, before its columns are worked out. */
 export interface EngineSourceName {
   readonly sourceId: string;
@@ -483,6 +521,7 @@ export interface EngineSourceProvider {
   ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
+  questions?(revision: unknown): readonly EngineQuestionDeclaration[];
 }
 
 /**
@@ -529,6 +568,10 @@ export type ProvidedFigure = EngineFigureDeclaration & {
   readonly provider: string;
 };
 export type ProvidedSource = EngineSourceDeclaration & {
+  readonly provider: string;
+};
+
+export type ProvidedQuestion = EngineQuestionDeclaration & {
   readonly provider: string;
 };
 
@@ -686,6 +729,64 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
   )
     return 'is ordered by a column that is known for one page only';
   return limitProblem(source.limits) ?? columnsProblem(columns);
+}
+
+/** Why a question is not well formed, or null. */
+export function questionProblem({
+  questionId,
+  given: { once, each },
+  howMany,
+  rests,
+}: EngineQuestionDeclaration): string | null {
+  if (!sound(questionId)) return 'has no canonical ID';
+  if (listsTold(rests).length === 0) return 'rests on no right';
+  const asks = [...once, ...each.asks];
+  // The names stand in an address, a line's behind its number.
+  if (
+    !distinct([...once.map(({ id }) => id), each.id]) ||
+    !distinct(each.asks.map(({ id }) => id)) ||
+    [each, ...asks].some(({ id }) => !/^[a-z][a-zA-Z0-9]{0,39}$/u.test(id))
+  )
+    return 'asks for the same thing twice, or by no name';
+  if (each.asks.length === 0 || !Number.isSafeInteger(each.most))
+    return 'asks about no line';
+  if (each.most < 1 || each.most > MOST_ASKED_LINES)
+    return 'asks about too many lines at once';
+  for (const { type, ofType, private: hidden } of asks) {
+    if ((type === 'record') !== (ofType !== undefined))
+      return 'asks for a record of no type';
+    // What a page asks stands in its address, and it has no choices to offer.
+    if (hidden || type === 'choice' || type === 'company')
+      return 'asks for what a page cannot ask';
+  }
+  if (
+    howMany !== undefined &&
+    each.asks.find(({ id }) => id === howMany)?.type !== 'quantity'
+  )
+    return 'counts by what is no quantity';
+  return null;
+}
+/** The most lines one question is asked about: each costs a read. */
+export const MOST_ASKED_LINES = 25;
+
+/**
+ * OUTSIDE-1-B1: every question that can be asked of ONE design, by its ID. The
+ * one list there is: the form, the approver, the page and the reading half all
+ * take a question from here. One that is not well formed is not there.
+ */
+export function engineQuestions(
+  revision: unknown,
+): ReadonlyMap<string, ProvidedQuestion> {
+  const all = [...providers.values()]
+    .flatMap(({ provider, questions }) =>
+      (questions?.(revision) ?? []).map((one) => ({ ...one, provider })),
+    )
+    .sort((a, b) => compareCodeUnits(a.questionId, b.questionId));
+  const found = new Map<string, ProvidedQuestion>();
+  for (const one of all)
+    if (!found.has(one.questionId) && questionProblem(one) === null)
+      found.set(one.questionId, one);
+  return found;
 }
 
 /**

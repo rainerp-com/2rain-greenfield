@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { engineQuestions } from '../../../canonical-model/src/engine-sources.js';
 import {
   MAX_FIRST_PAGE_PARTS,
   firstPageChoices,
@@ -7,17 +8,24 @@ import {
 } from '../../../canonical-model/src/first-page.js';
 import {
   MAX_OWN_PAGE_PARTS,
+  MAX_OWN_PAGE_QUESTIONS,
   ownPageChoices,
   ownPagesOf,
   ownPageThatOpens,
 } from '../../../canonical-model/src/own-page.js';
-import { MAX_PAGE_WORDS } from '../../../canonical-model/src/page-parts.js';
+import {
+  MAX_ANSWER_WORDS,
+  MAX_PAGE_WORDS,
+  MOST_TO_ASK,
+} from '../../../canonical-model/src/page-parts.js';
 import { applyFirstPage } from '../apply/declare-first-page.js';
 import { NOT_IN_MENU, TOP_OF_MENU, menuWord } from '../apply/own-page.js';
 import {
+  pageAskChoices,
   pageFormFields,
   pageFormWords,
   pageTextChoices,
+  type PageFormAsk,
   type PageFormChoice as Choice,
   type PageFormLimits,
 } from '../page-form.js';
@@ -37,6 +45,8 @@ interface OwnPageOffer {
   readonly roles: readonly Choice[];
   readonly menus: readonly Choice[];
   readonly parts: readonly Choice[];
+  /** OUTSIDE-1-B1: what a page can ask; left out where nothing answers. */
+  readonly questions?: readonly Choice[];
   /** What stands on the page, in the form's words; nothing for a new one. */
   readonly now: readonly string[];
   readonly page?: {
@@ -46,6 +56,7 @@ interface OwnPageOffer {
     readonly opensFirstFor: readonly string[];
     readonly menu: string;
     readonly texts: readonly string[];
+    readonly asks?: readonly PageFormAsk[];
   };
 }
 export type FirstPageOffer = RolePageOffer | OwnPageOffer;
@@ -55,6 +66,7 @@ const LIMITS: PageFormLimits = {
   characters: MAX_PAGE_WORDS,
   parts: Math.max(MAX_FIRST_PAGE_PARTS, MAX_OWN_PAGE_PARTS),
 };
+const answerWords = z.string().trim().min(1).max(MAX_ANSWER_WORDS);
 const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 /**
  * FIRST-PAGE-1. The persisted member, and the drafter's input as it is. With
@@ -77,6 +89,22 @@ export const FirstPagePatch = z.strictObject({
   texts: z
     .array(z.string().max(LIMITS.characters))
     .max(LIMITS.texts)
+    .optional(),
+  /** OUTSIDE-1-B1: what the page asks, and its answers in the company's words;
+   * `parts` places them, as "question 1". Closed in the real sign-in by this
+   * very word (`staff-review-kinds.ts`). */
+  asks: z
+    .array(
+      z.strictObject({
+        question: draftId,
+        title: draftName.optional(),
+        yes: answerWords,
+        no: answerWords,
+        unsure: answerWords,
+        most: z.int().min(1).max(MOST_TO_ASK),
+      }),
+    )
+    .max(MAX_OWN_PAGE_QUESTIONS)
     .optional(),
   parts: z.array(z.string().min(1).max(800)).max(LIMITS.parts),
 });
@@ -134,21 +162,27 @@ export function firstPageOffers(
     })),
     { value: NOT_IN_MENU, label: 'Not in the menu' },
   ];
+  const questions = [...engineQuestions(definition).values()].map(
+    ({ questionId, label }) => ({ value: questionId, label }),
+  );
+  const asking = questions.length ? { questions } : {};
   const partsFor = (page?: string) => [
     ...pageTextChoices(LIMITS),
+    ...(questions.length ? pageAskChoices(MAX_OWN_PAGE_QUESTIONS) : []),
     ...ownPageChoices(definition, page).map(({ value, label }) => ({
       value,
       label,
     })),
   ];
   const own: OwnPageOffer[] = [
-    { roles: sees, menus, parts: partsFor(), now: [] },
+    { roles: sees, menus, parts: partsFor(), ...asking, now: [] },
     ...ownPagesOf(definition).map((one) => {
-      const { texts, parts } = pageFormWords(one.parts);
+      const { texts, parts, asks } = pageFormWords(one.parts);
       return {
         roles: sees,
         menus,
         parts: partsFor(one.pageId),
+        ...asking,
         now: parts,
         page: {
           page: one.pageId,
@@ -157,6 +191,7 @@ export function firstPageOffers(
           opensFirstFor: one.opensFirstFor ?? [],
           menu: menuWord(one),
           texts,
+          ...(asks && { asks }),
         },
       };
     }),
@@ -184,7 +219,7 @@ export const firstPageKind = defineChangeKind({
     code: 'CUSTOMIZE_FIRST_PAGE_INVALID',
     repairable: true,
     rules: [
-      'declareFirstPage states a whole page: listed parts, each once, at most twelve, in the order they stand on it; no parts takes it off. With roleKey it is the first page of that role, of parts alone. Without roleKey it is a page of the company’s own: title and roles (listed role keys) are needed for a new one; page names one that stands, and then what is left out of title, roles, opensFirstFor, menu and texts stays as it is. opensFirstFor holds only roles that see the page, and a role begins with one page. menu is a listed place. At most four lists. "text 1" to "text 8" place the texts, and every text has a place. It is refused when it changes nothing. A list, a saved view, a report, a form, a page or what gives the rows of a list that a page still shows cannot be taken away: take it off the page first.',
+      'declareFirstPage states a whole page: listed parts, each once, at most twelve, in the order they stand on it; no parts takes it off. With roleKey it is the first page of that role, of parts alone. Without roleKey it is a page of the company’s own: title and roles (listed role keys) are needed for a new one; page names one that stands, and then what is left out of title, roles, opensFirstFor, menu and texts stays as it is. opensFirstFor holds only roles that see the page, and a role begins with one page. menu is a listed place. At most four lists. "text 1" to "text 8" place the texts, and every text has a place; so do "question 1" to "question 4" with asks, each a listed question with the words for yes, no and unsure and the highest number that may be asked (most). It is refused when it changes nothing. A list, a saved view, a report, a form, a page, what a question asks about or what gives the rows of a list that a page still shows cannot be taken away: take it off the page first.',
     ],
   },
   targets: { key: 'firstPageOffers', offers: firstPageOffers },
@@ -192,7 +227,7 @@ export const firstPageKind = defineChangeKind({
   drafter: {
     input: FirstPagePatch,
     guidance:
-      'Use declareFirstPage for their own desk, cockpit or dashboard, or what a role meets first. It is a page or screen where people see and act. A new page: title, roles (listed keys of who sees it), parts, and opensFirstFor for the roles that should begin with it. To change it: page, and every part it should have, also those there now; title, roles, menu and texts that you leave out stay. parts are listed values in the order the owner wants: a number of records or a sum (card), a list with its filters and buttons (list), a report with its chart, a button that makes a record (create), a button to another page (page). A tile pressed filters the list of the same name on the page, so put both there; a record opens beside the list. "text 1" places the first of texts; write a text only when asked for one. What is late, or waits, is a list of its own like any other (saveListView over a source): make it first, then show it here. With roleKey instead, and parts alone, it is the older first page of one role, which shows the first rows of a list; use it only to change a page listed so. No parts takes a page off. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
+      'Use declareFirstPage for their own desk, cockpit or dashboard, or what a role meets first. It is a page or screen where people see and act. A new page: title, roles (listed keys of who sees it), parts, and opensFirstFor for the roles that should begin with it. To change it: page, and every part it should have, also those there now; title, roles, menu and texts that you leave out stay. parts are listed values in the order the owner wants: a number of records or a sum (card), a list with its filters and buttons (list), a report with its chart, a button that makes a record (create), a button to another page (page). A tile pressed filters the list of the same name on the page, so put both there; a record opens beside the list. "text 1" places the first of texts; write a text only when asked for one. asks is for "let us try whether something is free": choose the listed question, and most 1 unless they say more; asking saves and holds nothing. What is late, or waits, is a list of its own like any other (saveListView over a source): make it first, then show it here. With roleKey instead, and parts alone, it is the older first page of one role, which shows the first rows of a list; use it only to change a page listed so. No parts takes a page off. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
     examples: [
       {
         kind: 'declareFirstPage',
@@ -252,6 +287,60 @@ export const firstPageKind = defineChangeKind({
         shown: (offer) => own(offer) !== undefined,
       },
       texts,
+      {
+        name: 'asks',
+        label: 'Question',
+        control: 'groups',
+        places: MAX_OWN_PAGE_QUESTIONS,
+        shown: (offer) => (own(offer)?.questions?.length ?? 0) > 0,
+        groups: (offer) =>
+          (own(offer)?.page?.asks ?? []).map((one) =>
+            Object.fromEntries(
+              Object.entries(one).map(([name, value]) => [name, String(value)]),
+            ),
+          ),
+        of: [
+          {
+            name: 'question',
+            label: 'What it asks',
+            control: 'select',
+            options: (offer) => own(offer)?.questions ?? [],
+          },
+          {
+            name: 'title',
+            label: 'Heading (empty: the question itself)',
+            control: 'text',
+            maxLength: 80,
+          },
+          {
+            name: 'yes',
+            label: 'Said for yes',
+            control: 'text',
+            maxLength: MAX_ANSWER_WORDS,
+            starts: 'Yes',
+          },
+          {
+            name: 'no',
+            label: 'Said for no',
+            control: 'text',
+            maxLength: MAX_ANSWER_WORDS,
+            starts: 'No',
+          },
+          {
+            name: 'unsure',
+            label: 'Said when it cannot be told',
+            control: 'text',
+            maxLength: MAX_ANSWER_WORDS,
+            starts: 'Ask us',
+          },
+          {
+            name: 'most',
+            label: 'Highest number that may be asked of one thing',
+            control: 'number',
+            starts: '1',
+          },
+        ],
+      },
       parts,
     ],
     offerInput: (offer) => {

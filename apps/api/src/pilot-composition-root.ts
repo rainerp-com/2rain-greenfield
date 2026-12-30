@@ -263,6 +263,7 @@ export async function createPilotApplication(options: {
       engines,
       stepButtons,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
     } = composeServingGateways(
       pool,
@@ -543,6 +544,7 @@ export async function createPilotApplication(options: {
           withoutEngine(engines, 'settle'),
         ),
         figuresOfRecord,
+        engineQuestions,
         rowsOfRecord,
         ...(hosted
           ? {

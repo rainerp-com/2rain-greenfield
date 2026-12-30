@@ -418,6 +418,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'rounding=awayFromZero',
       'rounding=towardZero',
     ],
+    // OUTSIDE-1-B1: a page that asks an engine a question (“Try it”).
+    declareFirstPage: ['asks'],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.
     declareOpenItem: ['eachAccount'],
@@ -653,6 +655,8 @@ const onNoForm = (change: unknown): boolean => {
             'moments',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // OUTSIDE-1-B1: a page that asks an engine a question.
+        (one.kind === 'declareFirstPage' && carries(one, 'asks')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
         (one.kind === 'addRatePlanVersion' &&

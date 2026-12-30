@@ -1,3 +1,4 @@
+import type { EngineQuestionsGateway } from './engine-questions.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { randomBytes } from 'node:crypto';
@@ -397,6 +398,8 @@ export interface ComposedApplicationRuntime {
   readonly stepButtons: StepButtonGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
+  /** OUTSIDE-1-B1: “Try it”: one question of an engine, for this person. */
+  readonly engineQuestions: EngineQuestionsGateway;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
@@ -746,6 +749,7 @@ export async function createComposedApplicationRuntime(
       ledgerFiles,
       stepButtons,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
     } = composeServingGateways(
       runtimePool,
@@ -823,6 +827,7 @@ export async function createComposedApplicationRuntime(
       engines,
       stepButtons,
       figuresOfRecord,
+      engineQuestions,
       rowsOfRecord,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),

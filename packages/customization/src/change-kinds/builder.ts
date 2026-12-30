@@ -88,6 +88,26 @@ export function changeKindFormInput(
       values[field.name] = texts;
       continue;
     }
+    if (field.control === 'groups') {
+      const [first, ...rest] = field.of ?? [];
+      values[field.name] = Array.from(
+        { length: field.places ?? 0 },
+        (_, at) => {
+          const said = (name: string) =>
+            (form[`${field.name}:${String(at + 1)}:${name}`] ?? '').trim();
+          if (!first || !said(first.name)) return null;
+          return Object.fromEntries(
+            [first, ...rest].flatMap(({ name, control }) => {
+              const value = said(name);
+              return value
+                ? [[name, control === 'number' ? Number(value) : value]]
+                : [];
+            }),
+          );
+        },
+      ).filter((one) => one !== null);
+      continue;
+    }
     // A browser sends the line breaks of a text box as CRLF.
     const value =
       field.control === 'textarea'

@@ -1,0 +1,395 @@
+/**
+ * OUTSIDE-1-B1: the one door every answer to a question leaves by. It knows no
+ * engine and no question by name: the page's part says which is asked, the
+ * catalogue what it is given, and the reader of that provider answers.
+ *
+ * What it keeps, for every engine there is and every one to come:
+ *
+ * 1. The part is the page's own, out of the running release. Nothing of a
+ *    request says what may be asked, how many, or in what words it is answered.
+ * 2. Every record that is named is read first, as this person and in this
+ *    company. One they may not read and one that is not there never reach the
+ *    engine, and are answered alike.
+ * 3. An answer is one of three sentences of the company. A number, a name or a
+ *    reason that an engine gives instead is not told: it reads “cannot be said”.
+ * 4. Nothing is written, held or booked.
+ */
+import type { Pool } from 'pg';
+
+import { wallTimeInstant } from '../../canonical-model/src/date-maths.js';
+import { compareDecimal } from '../../canonical-model/src/document-generation.js';
+import type {
+  EngineGivenAsk,
+  ProvidedQuestion,
+} from '../../canonical-model/src/engine-sources.js';
+import type { TryPart } from '../../canonical-model/src/page-parts.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { companyDays } from './condition-sql.js';
+import { addDecimal } from './docgen-taken.js';
+import { engineSourceReader, type EngineAsked } from './engine-source-reads.js';
+import { recordChoices } from './record-choices.js';
+import {
+  recordLabel,
+  recordLabelFields,
+  typeReadQuery,
+} from './record-labels.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { wrongAnswer, type StepAskShown } from './step-engines.js';
+
+export type SaidAs = 'yes' | 'no' | 'unsure';
+export interface QuestionShown {
+  readonly label: string;
+  readonly about: string;
+  readonly once: readonly StepAskShown[];
+  readonly each: {
+    readonly id: string;
+    readonly label: string;
+    readonly most: number;
+    readonly lines: readonly (readonly StepAskShown[])[];
+  };
+  /** What was typed cannot be asked: which box, and why. */
+  readonly problem?: { readonly at: string; readonly says: string };
+  /** What was asked, in words, and what it comes to. */
+  readonly said?: {
+    readonly at: string;
+    /** The company's, by which every moment here is said. */
+    readonly zone: string | null;
+    readonly once: readonly QuestionAsked[];
+    readonly lines: readonly {
+      readonly asked: readonly QuestionAsked[];
+      readonly as: SaidAs;
+      readonly words: string;
+    }[];
+  };
+}
+export interface QuestionAsked {
+  readonly label: string;
+  readonly value: string;
+}
+export interface QuestionTyped {
+  /** By the ask, of a line `<lines>.<number>.<ask>`. */
+  readonly answers: Readonly<Record<string, string>>;
+  /** What is looked for, for all records that can be chosen. */
+  readonly find: string;
+  /** Asked for an answer, and not only for the form. */
+  readonly asks: boolean;
+}
+/** Null: it is not this person's to ask, or not asked here any more. */
+export type EngineQuestionsGateway = (
+  view: RequestRuntimeView,
+  part: TryPart,
+  company: string,
+  typed: QuestionTyped,
+) => Promise<QuestionShown | null>;
+
+const SPARE_LINES = 1;
+/** No record is said by this name to an engine or a reader. */
+const nobodyCanSay = 'Something you cannot open';
+
+export function engineQuestionsGateway(options: {
+  readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
+  readonly mayDo?: Parameters<typeof restsAsker>[0]['mayDo'];
+}): EngineQuestionsGateway {
+  const { pool, queryGateway, mayDo } = options;
+  return async (view, part, company, { answers, find, asks }) => {
+    const question = view.engines?.questions?.find(
+      ({ questionId }) => questionId === part.question,
+    );
+    if (!question) return null;
+    const ask = restsAsker(
+      {
+        gateway: queryGateway,
+        policy: await options.policy(view),
+        ...(mayDo && { mayDo }),
+      },
+      view,
+      company,
+    );
+    if (!(await ask(question.rests))) return null;
+    const { once, each } = question.given;
+    const valueOf = (id: string) => (answers[id] ?? '').trim();
+    const idIn = (at: number, id: string) => `${each.id}.${String(at)}.${id}`;
+    const filled = linesIn(question, answers);
+
+    /** What each record that is named is called; one that this person may not
+     * read in this company is not here, as one that does not exist. */
+    const names = new Map<string, string>();
+    const named = [
+      ...once.map((one) => [one, valueOf(one.id)] as const),
+      ...filled.flatMap((at) =>
+        each.asks.map((one) => [one, valueOf(idIn(at, one.id))] as const),
+      ),
+    ];
+    const keyOf = (type: string, id: string) => `${type} ${id.toLowerCase()}`;
+    const read = new Set<string>();
+    for (const [{ ofType }, id] of named) {
+      if (!ofType || !UUID.test(id) || read.has(keyOf(ofType, id))) continue;
+      read.add(keyOf(ofType, id));
+      const name = await nameOf(queryGateway, view, ofType, id, company);
+      if (name !== null) names.set(keyOf(ofType, id), name);
+    }
+    const choices = new Map<
+      string,
+      readonly { readonly id: string; readonly label: string }[]
+    >();
+    for (const { ofType } of [...once, ...each.asks])
+      if (ofType && !choices.has(ofType))
+        choices.set(
+          ofType,
+          await recordChoices(queryGateway, view, ofType, [find], [], company),
+        );
+
+    const shown = (one: EngineGivenAsk, id: string): StepAskShown => {
+      const value = valueOf(id);
+      const name = one.ofType && names.get(keyOf(one.ofType, value));
+      const offered = (one.ofType && choices.get(one.ofType)) || [];
+      return {
+        id,
+        label: one.label,
+        type: one.type,
+        required: one.required,
+        ...(one.maximumLength && { maximumLength: one.maximumLength }),
+        value: one.ofType && !name ? '' : value,
+        ...(one.ofType && {
+          choices:
+            name && !offered.some((choice) => choice.id === value)
+              ? [{ id: value, label: name }, ...offered]
+              : offered,
+        }),
+      };
+    };
+    const count = Math.min(each.most, (filled.at(-1) ?? -1) + 1 + SPARE_LINES);
+    const form: QuestionShown = {
+      label: question.label,
+      about: question.about,
+      once: once.map((one) => shown(one, one.id)),
+      each: {
+        id: each.id,
+        label: each.label,
+        most: each.most,
+        lines: Array.from({ length: count }, (_, at) =>
+          each.asks.map((one) => shown(one, idIn(at, one.id))),
+        ),
+      },
+    };
+    if (!asks) return form;
+    const problem = wrong(question, valueOf, filled, idIn);
+    if (problem) return { ...form, problem };
+
+    /** Every record it names is one this person may read. */
+    const readable = (
+      asked: readonly EngineGivenAsk[],
+      of: (id: string) => string,
+    ) =>
+      asked.every(
+        ({ id, ofType }) =>
+          !ofType || !of(id) || names.has(keyOf(ofType, of(id))),
+      );
+    const zone = await zoneOf(pool, view, company);
+    // Without the company's own clock nobody knows which moment was meant.
+    const mayAsk = zone !== null && readable(once, valueOf);
+    const given = (one: EngineGivenAsk, value: string): string =>
+      one.type === 'minute' && value
+        ? new Date(
+            wallTimeInstant(Date.parse(`${value.slice(0, 16)}:00Z`), zone!),
+          ).toISOString()
+        : value;
+    // Lines that differ in how many alone are one question about them all.
+    const groups = new Map<
+      string,
+      { line: Record<string, string>; howMany: string; at: number[] }
+    >();
+    const { howMany } = question;
+    for (const at of filled) {
+      const of = (id: string) => valueOf(idIn(at, id));
+      if (!mayAsk || !readable(each.asks, of)) continue;
+      const line = Object.fromEntries(
+        each.asks.flatMap((one) =>
+          one.id === howMany ? [] : [[one.id, given(one, of(one.id))]],
+        ),
+      );
+      const key = JSON.stringify(line).toLowerCase();
+      const many = (howMany && of(howMany)) || '1';
+      const group = groups.get(key);
+      groups.set(key, {
+        line,
+        howMany: group ? addDecimal(group.howMany, many) : many,
+        at: [...(group?.at ?? []), at],
+      });
+    }
+    // Above the highest number that may be asked nobody is asked at all.
+    const asked = [...groups.values()].filter(
+      (group) => (compareDecimal(group.howMany, String(part.most)) ?? 1) <= 0,
+    );
+    const said = new Map<number, SaidAs>();
+    if (asked.length) {
+      const about: EngineAsked = {
+        once: Object.fromEntries(
+          once.map((one) => [one.id, given(one, valueOf(one.id))]),
+        ),
+        lines: asked.map((group) => ({
+          ...group.line,
+          ...(howMany && { [howMany]: group.howMany }),
+        })),
+      };
+      const answered = await engineSourceReader(question.provider).answer!(
+        { view, company, pool, queryGateway },
+        question.questionId,
+        about,
+      );
+      if ('problem' in answered)
+        return {
+          ...form,
+          problem: { at: answered.problem.ask, says: answered.problem.says },
+        };
+      asked.forEach((group, i) => {
+        for (const at of group.at) said.set(at, saidAs(answered.lines[i]));
+      });
+    }
+    const words = (one: EngineGivenAsk, id: string): QuestionAsked[] => {
+      const value = valueOf(id);
+      if (!value) return [];
+      return [
+        {
+          label: one.label,
+          value: one.ofType
+            ? (names.get(keyOf(one.ofType, value)) ?? nobodyCanSay)
+            : one.type === 'minute'
+              ? value.slice(0, 16).replace('T', ', ')
+              : one.type === 'yesNo'
+                ? value === 'yes'
+                  ? 'Yes'
+                  : 'No'
+                : value,
+        },
+      ];
+    };
+    return {
+      ...form,
+      said: {
+        at: new Date().toISOString(),
+        zone,
+        once: once.flatMap((one) => words(one, one.id)),
+        lines: filled.map((at) => {
+          const as = said.get(at) ?? 'unsure';
+          return {
+            asked: each.asks.flatMap((one) => words(one, idIn(at, one.id))),
+            as,
+            words: part.says[as],
+          };
+        }),
+      },
+    };
+  };
+}
+
+/** Yes, no, or that it cannot be said: whatever an engine gives beside the two
+ * is not told, and not that it gave something. */
+const saidAs = (one: unknown): SaidAs =>
+  one === 'yes' || one === 'no' ? one : 'unsure';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** The numbers of the lines that say anything at all; one beyond what may be
+ * asked is still one of them, so that it is refused and never left out. */
+const linesIn = (
+  { given: { each } }: ProvidedQuestion,
+  answers: QuestionTyped['answers'],
+): readonly number[] =>
+  [
+    ...new Set(
+      Object.entries(answers).flatMap(([key, value]) => {
+        const [, group, at, ask] =
+          /^([^.]+)\.(\d{1,4})\.([^.]+)$/u.exec(key) ?? [];
+        return value.trim() &&
+          group === each.id &&
+          each.asks.some(({ id }) => id === ask)
+          ? [Number(at)]
+          : [];
+      }),
+    ),
+  ].sort((a, b) => a - b);
+
+function wrong(
+  { given: { once, each } }: ProvidedQuestion,
+  valueOf: (id: string) => string,
+  filled: readonly number[],
+  idIn: (at: number, id: string) => string,
+): QuestionShown['problem'] | null {
+  for (const one of once) {
+    const says = wrongAnswer(one, one.label, valueOf(one.id));
+    if (says) return { at: one.id, says };
+  }
+  if (filled.length === 0)
+    return { at: each.id, says: `Fill in one line of “${each.label}”.` };
+  if (filled.at(-1)! >= each.most)
+    return {
+      at: each.id,
+      says: `“${each.label}” takes ${String(each.most)} lines at most. Ask in parts.`,
+    };
+  for (const at of filled)
+    for (const one of each.asks) {
+      const says = wrongAnswer(
+        one,
+        `${one.label}, line ${String(at + 1)}`,
+        valueOf(idIn(at, one.id)),
+      );
+      if (says) return { at: idIn(at, one.id), says };
+    }
+  return null;
+}
+
+async function nameOf(
+  gateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  recordId: string,
+  company: string,
+): Promise<string | null> {
+  const query = typeReadQuery(view, entityId);
+  if (!query) return null;
+  const scope = query.legalEntityScope;
+  try {
+    const { outcome, records } = await gateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    });
+    const [record] = records;
+    return outcome === 'exact' && record && !record.archived
+      ? recordLabel(record, recordLabelFields(view, entityId))
+      : null;
+  } catch (error) {
+    if (error instanceof SemanticQueryPolicyDeniedError) return null;
+    throw error;
+  }
+}
+
+const zoneOf = async (
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+): Promise<string | null> =>
+  withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client) => (await companyDays(client, [company]))[0]?.zone ?? null,
+  );

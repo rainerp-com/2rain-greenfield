@@ -12,12 +12,15 @@ import { conditionWords } from './condition.js';
 import { withChargeAsFigure } from './charge-figure-source.js';
 import {
   engineCatalogue,
+  engineQuestions,
   type ProvidedFigure,
+  type ProvidedQuestion,
   type ProvidedSource,
 } from './engine-sources.js';
 import { figuresInList } from './figure-columns.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
+import { questionsAsked } from './own-page.js';
 import type { RecordPart } from './record-parts.js';
 import { recordSourceList } from './record-sources.js';
 import type { SurfaceList } from './schemas.js';
@@ -38,6 +41,8 @@ export interface EnginesInUse {
   /** Without the lists an engine suggests: those are for Customize. */
   readonly sources: readonly ProvidedSource[];
   readonly figures: readonly ProvidedFigure[];
+  /** OUTSIDE-1-B1: the questions a page of the company asks. */
+  readonly questions?: readonly ProvidedQuestion[];
   /** By surface and view: what the page says of a view that goes by one. */
   readonly conditionWords: Readonly<
     Record<string, Readonly<Record<string, string>>>
@@ -80,7 +85,7 @@ interface Design {
 
 /** Null for a release none of whose lists or reports uses an engine, a condition
  * or a button over ticked rows, none of whose record pages shows a part, and none of whose
- * workflows reads an engine. */
+ * workflows reads an engine, and none of whose pages asks a question. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const {
     surfaces = [],
@@ -132,10 +137,23 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
-  if (!sources.size && !figures.size && !compared.length && !tickActions.length)
+  const asked = questionsAsked(definition);
+  const questions = asked.size
+    ? [...engineQuestions(definition).values()].filter(({ questionId }) =>
+        asked.has(questionId),
+      )
+    : [];
+  if (
+    !sources.size &&
+    !figures.size &&
+    !compared.length &&
+    !tickActions.length &&
+    !questions.length
+  )
     return null;
   const catalogue = engineCatalogue(definition);
   return Object.freeze({
+    ...(questions.length && { questions }),
     tickActions,
     openDocuments: sources.has(OPEN_DOCUMENTS_SOURCE)
       ? openDocumentTypes(definition)

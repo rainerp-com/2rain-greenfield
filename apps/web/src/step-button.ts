@@ -171,7 +171,7 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
 }
 
 /** How wide an answer is: by the kind of ask and how much it may hold. */
-const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
+export const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
   switch (type) {
     case 'quantity':
     case 'amount':
@@ -195,7 +195,19 @@ const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
 /** A longer text is written on several lines. */
 const ONE_LINE = 240;
 const domId = (askId: string) => `step-ask-${askId}`;
-function control(
+/** How a form names its boxes, and what stands before a choice of records. */
+export interface BoxNames {
+  readonly name: (askId: string) => string;
+  readonly id: (askId: string) => string;
+  readonly find: (ask: StepAskShown, search: string, called: string) => string;
+}
+const STEP_NAMES: BoxNames = {
+  name: (askId) => ANSWER + askId,
+  id: domId,
+  find: (ask, search, called) =>
+    `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span>`,
+};
+export function control(
   ask: StepAskShown,
   search: string,
   called = '',
@@ -204,9 +216,10 @@ function control(
     describedBy: '',
     wrong: false,
   },
+  by: BoxNames = STEP_NAMES,
 ): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
-  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
+  const name = `name="${h(by.name(ask.id))}" id="${h(by.id(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
   const options = (
     choices: readonly { id: string; label: string; detail?: string }[],
   ) =>
@@ -220,7 +233,7 @@ function control(
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `${by.find(ask, search, called)}<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;

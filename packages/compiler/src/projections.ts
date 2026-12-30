@@ -87,8 +87,10 @@ import {
 } from '../../canonical-model/src/outside-view.js';
 import {
   OWN_PAGE_SURFACE_READER,
+  TRY_IT_SURFACE_READER,
   declaresOwnPages,
   ownPagesOf,
+  questionsAsked,
 } from '../../canonical-model/src/own-page.js';
 import {
   bindNewBeside,
@@ -3041,6 +3043,7 @@ function surfaceManifestPayload(
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresOwnPages(original) ? OWN_PAGE_SURFACE_READER : 0,
+    questionsAsked(original).size ? TRY_IT_SURFACE_READER : 0,
     // OUTSIDE-1: an older reader would not know what was chosen.
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER

@@ -1,3 +1,4 @@
+import { engineQuestions } from '../../../canonical-model/src/engine-sources.js';
 import {
   MAX_OWN_PAGES,
   ownPageChoices,
@@ -55,6 +56,7 @@ export function applyOwnPage(
     // Nobody who names it anew, or writes on it, means to take it off.
     if (
       patch.texts?.some((text) => text !== '') ||
+      patch.asks?.length ||
       (patch.title && patch.title !== before.title)
     )
       return refuse(
@@ -86,14 +88,21 @@ export function applyOwnPage(
   )
     return refuse(`Choose a listed place in the menu (${place}).`);
   const now = before && pageFormWords(before.parts);
+  const asks = patch.asks ?? now?.asks ?? [];
   const parts = partsOfPageForm(
-    { parts: patch.parts, texts: patch.texts ?? now?.texts ?? [] },
+    {
+      parts: patch.parts,
+      texts: patch.texts ?? now?.texts ?? [],
+      asks,
+    },
     new Map(
       ownPageChoices(authored, before?.pageId).map((one) => [
         one.value,
         one.part,
       ]),
     ),
+    // Looked for only where something is asked: the whole design is walked.
+    new Set(asks.length ? engineQuestions(authored).keys() : []),
   );
   if (typeof parts === 'string') return refuse(parts);
   if (!before && pages.length >= MAX_OWN_PAGES)

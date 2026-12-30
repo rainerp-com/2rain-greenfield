@@ -1,3 +1,4 @@
+import { engineQuestions } from '../../canonical-model/src/engine-sources.js';
 import {
   firstPageChoices,
   firstPagePartKey,
@@ -116,6 +117,7 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
     const names = new Map(
       ownPageChoices(def).map((one) => [one.value, one.label]),
     );
+    let questions: ReturnType<typeof engineQuestions> | undefined;
     const role = (key: string) =>
       `“${labelOf(def, 'staffRoles', 'roleKey', key)}”`;
     return (page: OwnPage): string => {
@@ -132,7 +134,9 @@ function ownPageSentences(from: unknown, to: unknown): string[] {
           const what =
             part.kind === 'words'
               ? `Text: “${part.text}”`
-              : (names.get(pagePartKey(part)) ?? pagePartKey(part));
+              : part.kind === 'try'
+                ? `Try it${part.title ? ` (“${part.title}”)` : ''}: ${(questions ??= engineQuestions(def)).get(part.question)?.label ?? part.question}. It answers “${part.says.yes}”, “${part.says.no}” or “${part.says.unsure}”, never how many, and asked for more than ${String(part.most)} of one thing always “${part.says.unsure}”. Nothing is saved or held`
+                : (names.get(pagePartKey(part)) ?? pagePartKey(part));
           return `${String(at + 1)}. ${what}`;
         })
         .join('; ')}.`;
