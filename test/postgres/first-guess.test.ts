@@ -210,8 +210,10 @@ const listed = (s: Shop, choice: string) =>
       'All',
       COMPANY,
     );
-    return rows.filter(({ values }) => values[CHOICES.choice] === choice)
-      .length;
+    // Also one that says behind the choice that it counts no more.
+    return rows.filter(({ values }) =>
+      String(values[CHOICES.choice]).startsWith(choice),
+    ).length;
   });
 
 test('a guess is shown with its reason, taken from the list, and filled in by nobody', async () => {
