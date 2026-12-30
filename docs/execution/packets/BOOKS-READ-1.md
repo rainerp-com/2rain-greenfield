@@ -1,7 +1,7 @@
 # BOOKS-READ-1: what the assistant reads is whole
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pull request
+Status: PAUSED (built; the runs named below are still owed; by the owner's order)
+CI tier: pending
 
 Branch `packet/BOOKS-READ-1` from `packet/BOOKS-HANDS-1`; merged: `packet/BOOKS-ASK-1` 1573646655 (CODE FINAL AGAIN) and `packet/BOOKS-HANDS-1` 8920fabe39. Design read: `claude/review-BOOKS-READ-1-design`; its four musts and seven rulings are built. No migration, no grant, no block, no page. A company adds nothing for this and sees nothing new.
 
@@ -47,13 +47,18 @@ System prompt 4,600 letters, before and after. Tools 5,181, now 5,180; with jobs
 ## Controls (`test/evidence/BOOKS-READ-1.expected-red.json`)
 `rd1-moved-rows`, `rd1-view-wider`, `rd1-name-later`, `rd1-name-to-colleague`, `rd1-books-for-all`: each red for its declared reason, and restored.
 
-## What ran
-@@RAN@@
+## Paused: where it stands
+- **Done and tested on the merged tree:** the six `books-read*` and `books-hands-choices` files, `business-map`, `source-ask`, `agent-run-talk`, `agent-run-state`, both type projects, 46 of 47 architecture files tried (`refusal-words` after its cure), `check-expected-red`, `regen-shared`.
+- **Tested before the last merge of BOOKS-HANDS-1:** the five controls; `books-ask*`, `books-proof*`, `books-hands`, `-walk`; `agent-*`, `ai-employee`, `company-budget*`, `by-name-narrows-holders`, `booking-edges-moves`, `count-books-costs`; 14 unit, integration and assistant files.
+- **Written and not tested:** nothing. **Tested on an older state only:** `own-result-doors`, before BOOKS-ASK-1's cures came in.
+- **Red for want of history (this clone is shallow):** `address-connector`, `calendar-view`, `customization-display`, `-inspection`, `-validation-literal`, `-validation-record-button`. They read older commits; what they say of this change is not known.
+- **Not finished:** architecture `preflight` was stopped after 200 s without a result.
+- **Not run:** `customization-world`, `dispatch-exact-set-serving`, `document-sends`, `document-templates`, `job-gaps-276-rights`, `labour-cost`, `ledger-report-reads`, `ledger-statements`, `line-prices-exact`, `money-asks-void`, `open-item-issue-confirmation`, `person-ask`, `price-lists`, `priced-supply`, `result-report*`, `role-line`, `role-reads`, `sell-home`, `side-page-clicks`, `staff-chat*`, `statement-groups`, `when-paid-real`, `workflow-consumer`.
+- **Next step:** merge `packet/BOOKS-HANDS-1` e012b682f8 (CODE FINAL AGAIN, not in here), run the list above, the ledger and `person-ask` files first, and `own-result-doors` again; set the status to BUILT; end with CODE FINAL BOOKS-READ-1.
 
 ## Notes for whoever joins
 - `books-ask` and `books-ask-rights`: three expectations follow the ruling on unknown words. `books-hands-walk`: 16 acts stay with a person, because BOOKS-ASK-1 added "Take it back".
 - Two refusals of BOOKS-ASK-1's migration had no sentence (`agent.noProof`, `agent.proofKept`), which turned `refusal-words` red; both have one now.
-- BOOKS-HANDS-1 was not final when it was merged here.
 
 ## Test it yourself
 In a company with more than 25 invoices ask: "How many invoices do we have, and what do they add up to?" and hold it against the list. Then: "Show me the bank account in the ledger for May", and "Whose are the five oldest open invoices?"
