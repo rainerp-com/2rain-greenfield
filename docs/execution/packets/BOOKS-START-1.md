@@ -1,6 +1,6 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILDING (slice 1; the design was mended after its read at c9369cb254, three musts and all rulings)
+Status: BUILT (slice 1 of 4, not read by anybody yet; slices 2 to 4 are the design below, mended after its read at c9369cb254)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 6d55fb11a6. What is said of the code was read in it.
 
@@ -28,8 +28,18 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 2. Today offers it. Fill in half, "Save for later", close the browser, come back: it is there.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back".
 
+## For the reader
+1. `ready_set_go`: may anything but the next step of one's own yes come through? 2. Is `needs`, said by the program, enough for `ready_set_read`? A caller that leaves a right out could read answers, never do an act. 3. `ready-set-run.ts` rehearses an act and undoes it: does any act that may stand in a set leave something outside the transaction? The two of today leave nothing.
+**Next:** slice 2 waits for BOOKS-EASE-1 and FIRST-STOCK-1 (batch 290), as ordered.
+
 ## Gates
-@@GATES@@
+- **PostgreSQL:** `ready-set-clicks` (10 parts: offered; kept for the next day; read whole; cut off by a lost server and gone on with, two presses at once, each act once; a refusal known before the yes; taken back but not what somebody changed since; begun again; an act that says something else than agreed; a cut-off taking back put back; a second company gets nothing) and `ready-set-people` (5 parts: who lacks a right, who holds none, a second person's own yes, the walls of the database by themselves, "Not for me"). Beside them `books-parts` (all five files), `step-buttons-clicks`, `application-grants`, `merge-records`, `file-import-rights`, `migrations`, `staff-open-kinds`, `bill-first-today`: green.
+- **Unit:** `declare-ready-set-customize` (form and assistant make the same set; every refusal in words) and those that walk every kind of change. **Architecture and compiler:** every file. Types, lint, `regen-shared --check`: clean. Both schema snapshots made anew from PostgreSQL.
+- **Controls:** 7 red and restored (`test/evidence/BOOKS-START-1.expected-red.json`): answers without every right; a step under another's yes; an AI that says yes; what is done rewritten; other than agreed; a yes to something else; another company's set.
+- **Looked at** in a browser: the offer, the form, what is read before the yes.
+
+**Red, and not from here:** `staff-review-kinds` (part 2) wants a line for `declareEnginePart`, and `link-set-later` (part 7) one for `company-act-step.ts`: both of BOOKS-PARTS-1, cured on its newer commits, which nobody has accepted yet. `repository-hygiene` (1) and `dependency-boundaries` (3) need real docker.
+**Not checked here:** `test-lock-observability`: 13 parts green, part 8 red (root may write everywhere) and then it hangs; the same at 6d55fb11a6. A real assistant, and a person who had not seen it before. The whole PostgreSQL suite was not run. The shipped record forms were not compared by picture: `step-button.ts` only hands two of its functions on.
 
 # The design
 
