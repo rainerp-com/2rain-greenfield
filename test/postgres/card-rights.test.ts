@@ -14,6 +14,7 @@ import {
   BILL,
   HELD,
   KEPT_BY,
+  PARTY,
   RECONCILE,
   SLIP,
   withCards,
@@ -131,6 +132,234 @@ test(
         );
         assert.equal(await told('manager', 'Earlier'), 1);
       });
+
+      /** What the ledger tells of the lines for a record; null for nothing. */
+      const looked = async (
+        actor: string,
+        ask: Readonly<Record<string, unknown>>,
+      ) =>
+        (
+          await w.asked<{
+            told: {
+              booked?: string | null;
+              lines?: readonly { lineId: string; twice: string | null }[];
+            } | null;
+          }>(actor, 'SELECT platform.bank_paper_lookup($1,$2,$3,$4) AS told', [
+            COMPANY,
+            w.releaseId,
+            fence,
+            JSON.stringify(ask),
+          ])
+        )[0]!.told;
+      const sayer = (actor: string, args: Readonly<Record<string, unknown>>) =>
+        w.principalOf(actor).then((principal) =>
+          w
+            .asOwner(
+              `SELECT north_star_internal.bank_say_holder($1,$2,$3,gen_random_uuid())
+                 FROM (SELECT set_config('north_star.principal_id',$4,true) OFFSET 0) who`,
+              [COMPANY, w.releaseId, JSON.stringify(args), principal],
+            )
+            .then(
+              () => 'done',
+              (error: unknown) => (error as Error).message,
+            ),
+        );
+      /** Whom the login of the buyer belongs to. */
+      const linked = async (person: string) => {
+        const principal = await w.principalOf('buyer');
+        await w.pool.query(
+          'UPDATE platform.staff_record_links SET unlinked_at=now(), unlinked_by=principal_id WHERE principal_id=$1 AND unlinked_at IS NULL',
+          [principal],
+        );
+        await w.pool.query(
+          `INSERT INTO platform.staff_record_links(tenant_id,environment_id,principal_id,entity_id,record_id,linked_by)
+             VALUES($1,$2,$3,$4,$5,$3)`,
+          [w.tenantId, w.environmentId, principal, PARTY, person],
+        );
+      };
+      const accountOf = (code: string) => w.accounts.get(`${COMPANY} ${code}`)!;
+
+      await t.test(
+        'the day between two holders: each is told their own days, on the list and for a paper',
+        async () => {
+          const at = await card();
+          const lines = [
+            await at.line(day(7), -700, 'Between 7'),
+            await at.line(day(8), -800, 'Between 8'),
+          ];
+          const next = await w.held('Next holder', ida);
+          assert.equal(
+            await sayer('manager', {
+              act: 'sayHolder',
+              bankAccountId: accountOf(at.code),
+              entityId: `${NS}:entity.${HELD}`,
+              recordId: next,
+              relationId: KEPT_BY,
+              personId: ida,
+              fromDay: day(8),
+            }),
+            'done',
+          );
+          const slip = await w.slip('Between', null, null);
+          const both = async (actor: string) => {
+            const list = (await w.said(actor))
+              .filter((one) => one.startsWith('Between'))
+              .map((one) => one.split(' |')[0]);
+            const paper = (await looked(actor, {
+              paper: { entityId: `${NS}:entity.${SLIP}`, recordId: slip },
+            }))!.lines!.map(({ lineId }) => lines.indexOf(lineId));
+            return [list, paper.filter((one) => one >= 0).sort()];
+          };
+          assert.deepEqual(await both('buyer'), [['Between 7'], [0]]);
+          // The next holder signs in.
+          await linked(ida);
+          try {
+            assert.deepEqual(await both('buyer'), [['Between 8'], [1]]);
+          } finally {
+            await linked(ben);
+          }
+          assert.deepEqual(await both('manager'), [
+            ['Between 7', 'Between 8'],
+            [0, 1],
+          ]);
+        },
+      );
+
+      await t.test(
+        'an account that was handed back is held by nobody from that day',
+        async () => {
+          const at = await card();
+          await at.line(day(9), -900, 'Handed 9');
+          await at.line(day(10), -1000, 'Handed 10');
+          assert.equal(await told('buyer', 'Handed'), 2);
+          const nobody = {
+            act: 'sayHolder',
+            bankAccountId: accountOf(at.code),
+            fromDay: day(10),
+          };
+          assert.equal(await sayer('manager', nobody), 'done');
+          assert.equal(await sayer('manager', nobody), 'bank.accountHeld');
+          assert.equal(await told('buyer', 'Handed 9'), 1);
+          assert.equal(await told('buyer', 'Handed 10'), 0);
+          assert.ok(
+            (await w.said()).includes('Handed 10 | -10.00 CAD | - | Missing'),
+          );
+          // Half a holder is none.
+          assert.equal(
+            await sayer('manager', {
+              ...nobody,
+              fromDay: day(12),
+              personId: ben,
+            }),
+            'ledger.invalidOperation',
+          );
+        },
+      );
+
+      await t.test(
+        'who left the company, and whose login is closed, sees nothing',
+        async () => {
+          const at = await card();
+          const line = await at.line(day(6), -600, 'Left');
+          const slip = await w.slip('Left', null, null);
+          const elsewhere = await w.f.company('YARD', 'Boat Yard');
+          assert.deepEqual(await looked('buyer', { may: true }), {});
+          await w.g.holds('buyer', elsewhere, [RECONCILE]);
+          try {
+            assert.equal(
+              await looked('buyer', { may: true }),
+              null,
+              'who works here no more was told lines',
+            );
+          } finally {
+            await holds();
+          }
+          assert.deepEqual(await looked('buyer', { may: true }), {});
+          const login = async (status: string) =>
+            w.pool.query(
+              'UPDATE platform.staff_accounts SET status=$2 WHERE principal_id=$1',
+              [await w.principalOf('buyer'), status],
+            );
+          await login('inactive');
+          try {
+            assert.equal(await looked('buyer', { may: true }), null);
+            assert.equal(
+              await put('buyer', SLIP, slip, line),
+              'bank.lineNotThere',
+            );
+          } finally {
+            await login('active');
+          }
+          assert.equal(await put('buyer', SLIP, slip, line), 'done');
+        },
+      );
+
+      await t.test(
+        'a file comes again: the number says which of two alike it is, and no number says none',
+        async () => {
+          await w.lined('2901', 'other_current_liability');
+          const alike = (from: number, numbers: boolean) =>
+            [from, from + 1].map(
+              (one) =>
+                [
+                  day(6),
+                  -450,
+                  'Coffee',
+                  ...(numbers ? [`N${String(one)}`] : []),
+                ] as [string, number, string, string?],
+            );
+          const goes = (lines: readonly string[]) =>
+            w.asOwner(
+              `UPDATE platform.bank_lines SET live=false, gone_reason='takenBack', gone_principal_id=gen_random_uuid(),
+                   gone_invocation_id=gen_random_uuid(), gone_at=clock_timestamp() WHERE line_id = ANY($1::uuid[])`,
+              [lines],
+            );
+          const on = async (slip: string) =>
+            (
+              await w.asOwner<{ line: string }>(
+                `SELECT line_id AS line FROM north_star_internal.bank_papers($1,$2,NULL,$3)`,
+                [w.releaseId, COMPANY, slip],
+              )
+            ).map(({ line }) => line);
+          /** Asked of one line, it is the same answer. */
+          const has = async (line: string) =>
+            (
+              await w.asOwner<{ record: string }>(
+                `SELECT record_id AS record FROM north_star_internal.bank_papers($1,$2,$3,NULL)`,
+                [w.releaseId, COMPANY, line],
+              )
+            ).map(({ record }) => record);
+          const slip = await w.slip('Coffee', null, null);
+          const old = await w.lines('2901', alike(1, true));
+          assert.equal(await put('manager', SLIP, slip, old[0]!), 'done');
+          await goes(old);
+          assert.deepEqual(await on(slip), []);
+          const again = await w.lines('2901', alike(1, true));
+          assert.deepEqual(await on(slip), [again[0]]);
+          assert.deepEqual(await has(again[0]!), [slip]);
+          assert.deepEqual(await has(again[1]!), []);
+
+          // Without numbers two fit, and none is taken for it.
+          await w.lined('2902', 'other_current_liability');
+          const second = await w.slip('Coffee 2', null, null);
+          const plain = await w.lines('2902', alike(1, false));
+          assert.equal(await put('manager', SLIP, second, plain[0]!), 'done');
+          await goes(plain);
+          const more = await w.lines('2902', alike(1, false));
+          assert.deepEqual(await on(second), []);
+          assert.deepEqual(await has(more[0]!), []);
+
+          // One that stood beside it is another purchase.
+          await w.lined('2903', 'other_current_liability');
+          const third = await w.slip('Coffee 3', null, null);
+          const [first] = await w.lines('2903', [[day(6), -450, 'Coffee']]);
+          const [beside] = await w.lines('2903', [[day(6), -450, 'Coffee']]);
+          assert.equal(await put('manager', SLIP, third, first!), 'done');
+          await goes([first!]);
+          assert.deepEqual(await on(third), []);
+          assert.deepEqual(await has(beside!), []);
+        },
+      );
 
       await t.test(
         'a holder puts a record on their own line, and on no other',
@@ -280,6 +509,60 @@ test(
         },
       );
       await t.test(
+        'a holder is told that the line cannot take the paper, and no number of the books',
+        async () => {
+          const at = await card();
+          const line = await at.line(day(6), -4400, 'Told no number');
+          const free = await at.line(day(7), -4400, 'Free one');
+          const bill = await w.bill(
+            await w.supplier('Shop told no number'),
+            'Told no number',
+            '44',
+            day(6),
+          );
+          await w.f.write(COMPANY, day(6), [
+            ['6000', 'D', 4400],
+            [at.code, 'C', 4400],
+          ]);
+          const by = await w.entryOf();
+          assert.match(await w.matchEntries(line, [by]), /is matched/u);
+          assert.equal(
+            await put('buyer', BILL, bill, line),
+            'bank.paperNotNow',
+            'the act told a holder a number',
+          );
+          const ask = {
+            paper: { entityId: `${NS}:entity.${BILL}`, recordId: bill },
+          };
+          const mine = (await looked('buyer', ask))!;
+          assert.equal(mine.booked, null, 'the ledger told a holder a number');
+          assert.deepEqual(
+            [line, free].map(
+              (one) => mine.lines!.find(({ lineId }) => lineId === one)?.twice,
+            ),
+            ['no', null],
+            'the ledger told a holder a number',
+          );
+          const tie = w.press(BILL, 'tieToLine', bill, { actor: 'buyer' });
+          const number = /entry \d|in the books/iu;
+          assert.doesNotMatch((await tie.open()).text, number);
+          const refused = await tie.review({ line });
+          assert.match(
+            refused.text,
+            /This line cannot take this paper now\. Ask who matches the bank/u,
+          );
+          assert.doesNotMatch(refused.text, number);
+          const { review, done } = await w.agreed(tie, { line: free });
+          assert.doesNotMatch(review.text, number);
+          assert.match(done.text, /is on its line/u);
+          // Who matches the bank reads both.
+          assert.equal(
+            await put('manager', BILL, bill, line),
+            `bank.countsTwice: ${by} ${await w.entryOf(bill)}`,
+          );
+        },
+      );
+      await t.test(
         'a line with a paper in the books is not booked by something else',
         async () => {
           const { line, bill } = await twice('Paper first');
@@ -288,6 +571,37 @@ test(
             await w.match(line, ['-44.00']),
             /one purchase would be there twice/u,
           );
+        },
+      );
+
+      // Last: a tick that was given once is a right that `holds` gives again.
+      await t.test(
+        'who only prepares the month matches lines, and does not say whose an account is',
+        async () => {
+          const at = await card(null);
+          await at.line(day(6), -600, 'By the tick');
+          const record = await w.held('By the tick', ben);
+          const args = {
+            act: 'sayHolder',
+            bankAccountId: accountOf(at.code),
+            entityId: `${NS}:entity.${HELD}`,
+            recordId: record,
+            relationId: KEPT_BY,
+            personId: ben,
+            fromDay: day(1),
+          };
+          await w.g.holds('buyer', COMPANY, [RECONCILE], ['prepares_month']);
+          try {
+            assert.equal(await told('buyer', 'By the tick'), 1);
+            assert.equal(
+              await sayer('buyer', args),
+              'ledger.unavailable',
+              'the tick said whose lines they are',
+            );
+          } finally {
+            await holds();
+          }
+          assert.equal(await sayer('manager', args), 'done');
         },
       );
     });

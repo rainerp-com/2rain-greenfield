@@ -85,7 +85,7 @@ const BUTTONS = [
   [BILL, 'tieToLine'],
 ] as const;
 
-export const cardDesign = () => {
+export const cardDesign = (more: readonly Json[] = []) => {
   const buttons = Object.fromEntries(
     BUTTONS.map(([on, kind]) => [
       `${on} ${kind}`,
@@ -115,7 +115,7 @@ export const cardDesign = () => {
     match: onRow(LINES, 'matchLine'),
     back: onRow(STATEMENTS, 'takeStatementBack'),
   };
-  return { types, buttons, lists, rows };
+  return { types: [...types, ...more], buttons, lists, rows };
 };
 export const LINES = `${NS}:surface.custom_bank_lines_list`;
 const STATEMENTS = `${NS}:surface.custom_statements_and_balances_list`;
@@ -125,12 +125,14 @@ export async function withCards(
   slug: string,
   run: (w: Awaited<ReturnType<typeof cards>>) => Promise<void>,
   more: Parameters<typeof withMonthlyBooks>[3] = {},
+  /** Record types that a test adds to those here. */
+  added: readonly Json[] = [],
 ) {
-  const { buttons, lists, rows } = cardDesign();
+  const { types: all, buttons, lists, rows } = cardDesign(added);
   await withMonthlyBooks(
     slug,
     [
-      ...types,
+      ...all,
       ...Object.values(buttons).map(({ button }) => button),
       ...lists,
       ...(Object.values(rows) as unknown as Json[]),
@@ -387,8 +389,12 @@ async function cards(
   };
   const mainOf = (html: string) =>
     visibleText(/<main[\s\S]*<\/main>/u.exec(html)?.[0] ?? html);
-  /** Reads the match of a line with the entries of these amounts. */
-  const toMatch = async (line: string, amounts: readonly string[]) => {
+  /** Reads the match of a line with the entries of these amounts, or numbers. */
+  const toMatch = async (
+    line: string,
+    wanted: readonly string[],
+    by: 'amount' | 'number' = 'amount',
+  ) => {
     const [at, { actionId }] = [await pathOf(LINES), rows.match];
     const open = await http.open(at, actionId, line);
     const boxes = [
@@ -396,13 +402,15 @@ async function cards(
         /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
       ),
     ];
-    const ticks = amounts.map((amount) => {
+    const ticks = wanted.map((one) => {
       const box = boxes.find(([label]) =>
-        visibleText(label).trim().endsWith(` ${amount}`),
+        by === 'amount'
+          ? visibleText(label).trim().endsWith(` ${one}`)
+          : visibleText(label).includes(` Entry ${one},`),
       );
       assert.ok(
         box,
-        `${amount} is not offered: ${mainOf(open.html).slice(0, 900)}`,
+        `${one} is not offered: ${mainOf(open.html).slice(0, 900)}`,
       );
       return [box[1]!, '1'];
     });
@@ -422,6 +430,47 @@ async function cards(
   };
   const match = async (line: string, amounts: readonly string[]) =>
     (await toMatch(line, amounts)).yes();
+  const matchEntries = async (line: string, numbers: readonly string[]) =>
+    (await toMatch(line, numbers, 'number')).yes();
+  /** Makes an issued document void. */
+  const voided = (type: string, recordId: string) =>
+    g.done(`${type}_action_void`, {
+      recordId,
+      expectedRevision: 2,
+      arguments: {},
+    });
+  /** Pays a bill whole from this account; the payment is told. */
+  const paid = async (
+    shop: string,
+    bill: string,
+    amount: string,
+    day: string,
+    from: string,
+  ) => {
+    const PAID = 'custom_office_payment';
+    const own = (local: string) => `${NS}:field.${PAID}_${local}`;
+    const payment = randomUUID();
+    await g.done(`${PAID}_create`, {
+      recordId: payment,
+      legalEntityId: COMPANY,
+      values: {
+        [own('name')]: 'Paid',
+        [own('currency')]: 'CAD',
+        [own('document_date')]: day,
+        [own('amount')]: amount,
+      },
+      relations: { [`${NS}:relation.${PAID}_supplier`]: shop },
+    });
+    await w.issue(PAID, payment, w.accounts.get(`${COMPANY} ${from}`));
+    await g.done('custom_office_allocation_create', {
+      recordId: payment,
+      expectedRevision: 2,
+      arguments: {
+        lines: [{ applicationId: randomUUID(), target: bill, amount }],
+      },
+    });
+    return payment;
+  };
   /** Takes back the statement whose lines are of this account. */
   const takeBack = async (code: string) => {
     const at = await pathOf(STATEMENTS);
@@ -479,6 +528,88 @@ async function cards(
       client.release();
     }
   };
+  /** An account of its own that takes lines, without a file. */
+  const lined = async (
+    code: string,
+    kind: string,
+    company: string = COMPANY,
+  ) => {
+    const id = await account(code, kind, `Account ${code}`, company);
+    await w.asOwner(
+      `INSERT INTO platform.bank_statement_accounts (tenant_id,environment_id,company_id,account_id,principal_id)
+         SELECT p.tenant_id,p.environment_id,$1,$2,gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$3`,
+      [company, id, w.releaseId],
+    );
+    return id;
+  };
+  /** Lines of one file on an account, in cents, with the number each has. */
+  const lines = async (
+    code: string,
+    rows: readonly (readonly [
+      day: string,
+      amount: number,
+      words: string,
+      number?: string,
+    ])[],
+    company: string = COMPANY,
+  ) => {
+    const found = await w.asOwner<{ id: string; place: number }>(
+      `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
+           first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
+         SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','card.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),
+             (SELECT min((r->>0)::date) FROM jsonb_array_elements($3::jsonb) r),(SELECT max((r->>0)::date) FROM jsonb_array_elements($3::jsonb) r),
+             false,jsonb_array_length($3::jsonb),0,gen_random_uuid(),gen_random_uuid()
+           FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
+       INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words,bank_number)
+         SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,r.n,(r.v->>0)::date,(r.v->>1)::bigint,r.v->>2,r.v->>3
+           FROM i, jsonb_array_elements($3::jsonb) WITH ORDINALITY r(v,n) RETURNING line_id AS id, place`,
+      [
+        company,
+        w.accounts.get(`${company} ${code}`),
+        JSON.stringify(rows),
+        w.releaseId,
+      ],
+    );
+    return found.sort((a, b) => a.place - b.place).map(({ id }) => id);
+  };
+  /** Puts a record on a line, or takes it off, as this person at the ledger
+   * itself: `done`, or what is refused. */
+  const put = async (
+    actor: string,
+    type: string,
+    record: string,
+    line: string,
+    act: 'tied' | 'off' = 'tied',
+    company: string = COMPANY,
+  ) =>
+    asked(actor, 'SELECT platform.bank_paper_apply($1,$2,$3,$4,$5,$6,$7)', [
+      company,
+      w.releaseId,
+      await fence(),
+      `${NS}:operation.${type}_update`,
+      record,
+      JSON.stringify({ act, lineId: line }),
+      randomUUID(),
+    ]).then(
+      () => 'done',
+      (error: unknown) => (error as Error).message,
+    );
+  const fence = async () =>
+    (
+      await w.asOwner<{ fence: string }>(
+        'SELECT fence::text AS fence FROM platform.active_release_pointers WHERE release_id=$1',
+        [w.releaseId],
+      )
+    )[0]!.fence;
+  /** The number of the newest entry of a record, or of the whole company. */
+  const entryOf = async (record: string | null = null) =>
+    (
+      await w.asOwner<{ n: string }>(
+        `SELECT entry_number::text AS n FROM platform.ledger_entries
+          WHERE company_id = $1 AND ($2::uuid IS NULL OR record_id = $2) ORDER BY entry_number DESC LIMIT 1`,
+        [COMPANY, record],
+      )
+    )[0]!.n;
   /** The key of a line, by its words. */
   const lineOf = async (words: string) => {
     const row = (await papers()).find(
@@ -491,9 +622,17 @@ async function cards(
     ...w,
     match,
     toMatch,
+    matchEntries,
+    voided,
+    paid,
     takeBack,
     asked,
     lineOf,
+    lined,
+    lines,
+    put,
+    fence,
+    entryOf,
     g,
     f,
     press,

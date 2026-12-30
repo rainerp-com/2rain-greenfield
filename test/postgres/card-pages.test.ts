@@ -220,6 +220,47 @@ test(
           );
         },
       );
+
+      await t.test(
+        'a card that is handed back is held by nobody from that day; the older days stay, and it is taken back',
+        async () => {
+          const whose = async (words: string) =>
+            (await w.said())
+              .find((one) => one.startsWith(words))!
+              .split(' | ')[2];
+          const say = w.press(HELD, 'sayHolder', mine);
+          const { review, done } = await w.agreed(say, {
+            account: idOf('2150'),
+            link: 'nobody',
+            from: day(12),
+          });
+          assert.match(review.text, /Held by\s*Nobody/u);
+          assert.match(review.text, /Lines of those days so far\s*2/u);
+          assert.match(done.text, /It is said/u);
+          assert.deepEqual(
+            (await w.said('buyer')).map((one) => one.split(' ')[0]),
+            ['Rope'],
+          );
+          assert.deepEqual(
+            [await whose('Rope'), await whose('Paint')],
+            ['Ben Okafor', '-'],
+          );
+          const back = w.press(HELD, 'unsayHolder', mine);
+          const open = await back.open();
+          assert.match(open.text, /held by nobody from/u);
+          const [, nobody] =
+            /<option value="([^"]+)"[^>]*>[^<]*held by nobody/u.exec(
+              open.html,
+            ) ??
+            /value="([^"]+)"[^>]*>[^<]*held by nobody/u.exec(open.html) ??
+            [];
+          assert.ok(nobody, open.html.slice(0, 2000));
+          const read = await w.agreed(back, { held: nobody });
+          assert.match(read.review.text, /go back to who held the account/u);
+          assert.equal((await w.said('buyer')).length, 3);
+          assert.equal(await whose('Paint'), 'Ben Okafor');
+        },
+      );
     });
   },
 );

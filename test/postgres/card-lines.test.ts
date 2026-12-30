@@ -346,6 +346,17 @@ test(
             `the list: ${times.map((ms) => String(Math.round(ms))).join(', ')} ms`,
           );
           assert.ok(Math.min(...times) < 1000, String(times));
+          // A press may match 500 lines: what each asks of its papers is found by keys.
+          const from = performance.now();
+          const [asked] = await w.asOwner<{ n: string }>(
+            `SELECT count(p.paper_id)::text AS n FROM (SELECT line_id FROM platform.bank_lines WHERE words LIKE 'Busy %' ORDER BY place DESC LIMIT 500) l
+               LEFT JOIN LATERAL north_star_internal.bank_papers($1,$2,l.line_id,NULL) p ON true`,
+            [w.releaseId, COMPANY],
+          );
+          const each = performance.now() - from;
+          s.diagnostic(`500 lines one by one: ${String(Math.round(each))} ms`);
+          assert.equal(asked!.n, '0');
+          assert.ok(each < 5000, String(each));
         },
       );
     });

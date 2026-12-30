@@ -205,7 +205,75 @@ test(
               assert.equal((await files()).length, was);
             },
           );
-          assert.equal(read, 5);
+          const waits = () =>
+            page.evaluate(
+              () =>
+                new Promise<number>((resolve, reject) => {
+                  const open = indexedDB.open('northstar-fill-files', 1);
+                  open.onerror = () => reject(open.error!);
+                  open.onsuccess = () => {
+                    const all = open.result
+                      .transaction('files')
+                      .objectStore('files')
+                      .count();
+                    all.onsuccess = () => {
+                      open.result.close();
+                      resolve(all.result);
+                    };
+                  };
+                }),
+            );
+          const actor = (value: string) =>
+            context.addCookies([
+              { name: 'northstar-demo-actor', value, url: w.app.baseUrl },
+            ]);
+          await t.test(
+            'two people on one phone: the photo of the first is not put on a record of the second, and is thrown away',
+            async () => {
+              const was = (await files()).length;
+              await photograph('of-the-first.png');
+              assert.equal(await waits(), 1);
+              await actor('buyer');
+              await page.goto(form);
+              await page.locator('[data-fill-photo]').waitFor();
+              await page
+                .locator(`[name="value:${NS}:field.${SLIP}_name"]`)
+                .fill('Of the second');
+              await save();
+              await page.waitForLoadState('networkidle');
+              assert.equal(await kept.count(), 0);
+              assert.equal((await files()).length, was);
+              assert.equal(await waits(), 0);
+              await actor('manager');
+            },
+          );
+          await t.test('whoever signs out leaves no photo behind', async () => {
+            await photograph('left-behind.png');
+            assert.equal(await waits(), 1);
+            const left: string[] = [];
+            await page.route('**/auth/signout', async (route) => {
+              left.push(route.request().postData() ?? '');
+              await route.fulfill({
+                contentType: 'text/html',
+                body: '<main>Signed out</main>',
+              });
+            });
+            // The form of the real sign-in; the test's own people have none.
+            await page.evaluate(() => {
+              document
+                .querySelector('main')!
+                .insertAdjacentHTML(
+                  'beforeend',
+                  '<form method="post" action="/auth/signout"><button name="everywhere" value="true">Sign out everywhere</button></form>',
+                );
+            });
+            await page.getByText('Sign out everywhere').click();
+            await page.getByText('Signed out').waitFor();
+            assert.deepEqual(left, ['everywhere=true']);
+            await page.goto(form);
+            assert.equal(await waits(), 0);
+          });
+          assert.equal(read, 7);
           assert.deepEqual(faults, []);
         } finally {
           await browser.close();
