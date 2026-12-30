@@ -196,7 +196,11 @@ test('the site does not start on or below a domain that passkeys belong to', () 
       name: 'SiteRefusal',
     });
   // Started by hand it takes no login that is not its own, and does not say it.
-  siteSettings({ ...given, SITE_VISITOR_DATABASE_URL: 'x' });
+  siteSettings({
+    ...given,
+    SITE_VISITOR_DATABASE_URL: 'x',
+    SITE_GUEST_DATABASE_URL: 'x',
+  });
   for (const other of ['STAFF_RUNTIME_DATABASE_URL', 'PGPASSWORD', 'PGUSER'])
     assert.throws(
       () => siteSettings({ ...given, [other]: 'hunter2' }),
@@ -855,7 +859,9 @@ test('the process of the site loads what is on this list and nothing else', () =
   assert.deepEqual(loadedBy('apps/api/src/site-main.ts'), [
     'apps/api/src/client-address.ts',
     'apps/api/src/database-settings.ts',
+    'apps/api/src/same-origin.ts',
     'apps/api/src/site-address.ts',
+    'apps/api/src/site-guest.ts',
     'apps/api/src/site-http.ts',
     'apps/api/src/site-limits.ts',
     'apps/api/src/site-main.ts',

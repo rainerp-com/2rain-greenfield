@@ -52,7 +52,13 @@ test('each staff service process receives only its own database credentials', ()
         PATH: '/bin',
       }),
     ).sort(),
-    ['PATH', 'SITE_ORIGIN', 'SITE_VISITOR_DATABASE_URL', 'STAFF_RP_ID'],
+    [
+      'PATH',
+      'SITE_GUEST_DATABASE_URL',
+      'SITE_ORIGIN',
+      'SITE_VISITOR_DATABASE_URL',
+      'STAFF_RP_ID',
+    ],
   );
   const erp = serviceEnvironment('erp', all);
   assert.equal(erp.STAFF_PUBLISHING_DATABASE_URL, undefined);
@@ -99,6 +105,7 @@ test('staff services refuses the worker beside an internet-facing service unless
   assert.doesNotThrow(() =>
     assertSeparateWorkerAccount(staffServices('site'), {
       SITE_VISITOR_DATABASE_URL: 'postgresql://visitor@db/x',
+      SITE_GUEST_DATABASE_URL: 'postgresql://guest@db/x',
     }),
   );
   for (const [settings, there] of [
@@ -195,17 +202,19 @@ test('staff services refuses any privileged database setting beside an internet-
       DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
     }),
   );
-  // OUTSIDE-1: the site has its own login alone, and a file of its own that
+  // OUTSIDE-1: the site has its own two logins alone, one that reads and one
+  // that keeps baskets, and a file of its own that
   // loads nothing of the application for staff.
   assert.deepEqual(
     Object.keys(
       serviceEnvironment('site', {
         SITE_VISITOR_DATABASE_URL: 'x',
+        SITE_GUEST_DATABASE_URL: 'x',
         STAFF_RUNTIME_DATABASE_URL: 'y',
         STAFF_IDENTITY_DATABASE_URL: 'z',
       }),
     ),
-    ['SITE_VISITOR_DATABASE_URL'],
+    ['SITE_VISITOR_DATABASE_URL', 'SITE_GUEST_DATABASE_URL'],
   );
   assert.match(serviceEntry('site'), /\/site-main\.ts$/u);
   assert.match(serviceEntry('contact'), /\/staff-main\.ts$/u);

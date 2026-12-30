@@ -149,7 +149,7 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   assert.equal(said!.amountsThatGoOut, 'Sell price in “What we rent”');
   assert.equal(
     said!.whatTheYesDoesNotCover,
-    'what people and the company’s own code write, the order of parts, the look, by which of the shown fields people order, narrow or search them, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
+    'what people and the company’s own code write, the order of parts, the look, by which of the shown fields people order, narrow or search them, whether people may keep them in a basket, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
   );
   assert.doesNotMatch(JSON.stringify(said), /Worth of jobs|Purchase/u);
   await w.apply(await w.issue(w.ana, door));
@@ -1117,6 +1117,7 @@ test('each login may run its own few functions of the door, and touch no table',
       'north_star_visitor_sessions outside_records',
       'north_star_visitor_sessions outside_sessions_end',
       'north_star_visitor_sessions outside_site',
+      'north_star_workflow_worker outside_guests_empty',
       'north_star_workflow_worker outside_picture_due',
       'north_star_workflow_worker outside_picture_gone',
       'north_star_workflow_worker outside_picture_keep',

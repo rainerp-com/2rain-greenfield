@@ -194,7 +194,7 @@ test('a rush that lasts leaves the database to the staff: one question at a time
   assert.equal(await six(0), 1);
 });
 
-test('beside whoever asks all they may in a rush that lasts, another who asks once in two seconds gets their answer', async (t) => {
+test('beside whoever asks all they may in a rush that lasts, also as a hundred guests of one address, another who asks once in two seconds gets their answer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const STEP = 100;
   const MINUTES = 2;
@@ -203,8 +203,8 @@ test('beside whoever asks all they may in a rush that lasts, another who asks on
   /** How many of what the visitor asked were answered, and the most questions
    * that ran at once. */
   const beside = async (
-    asked: 'page' | 'picture',
-    who: 'address' | 'network',
+    asked: 'basket' | 'page' | 'picture',
+    who: 'address' | 'guests' | 'network',
     takes: number,
     atOnce: boolean,
   ) => {
@@ -217,14 +217,23 @@ test('beside whoever asks all they may in a rush that lasts, another who asks on
     const running = new Set<{ until: number; leave: () => void }>();
     let most = 0;
     let got = 0;
-    const ask = (address: string, ms: number, count = 0) =>
-      void gate.enter(asked, address).then((leave) => {
+    const ask = (
+      address: string,
+      ms: number,
+      count = 0,
+      guest: string | null = null,
+    ) =>
+      void gate.enter(asked, address, guest).then((leave) => {
         if (!leave) return;
         got += count;
         running.add({ until: time + ms, leave });
         most = Math.max(most, running.size);
       });
-    const aMinute = SITE_LIMITS[asked][who];
+    // What is asked of a basket counts for the address as well.
+    const aMinute =
+      who === 'guests' && asked !== 'basket'
+        ? SITE_LIMITS[asked].guests
+        : SITE_LIMITS[asked][who === 'guests' ? 'address' : who];
     const each = (aMinute * STEP) / SITE_LIMITS.minuteMs;
     let due = 0;
     let n = 0;
@@ -234,10 +243,12 @@ test('beside whoever asks all they may in a rush that lasts, another who asks on
       for (; due >= 1; due -= 1) {
         n += 1;
         ask(
-          who === 'address'
+          who !== 'network'
             ? '192.0.2.7'
             : `2001:db8:1:${(n % 300).toString(16)}::1`,
           takes,
+          0,
+          who === 'guests' ? `guest ${String(n % 100)}` : null,
         );
       }
       if (time % 2_000 === 0) ask('198.51.100.9', 200, 1);
@@ -254,8 +265,8 @@ test('beside whoever asks all they may in a rush that lasts, another who asks on
     for (const { leave } of running) leave();
     return { got, most };
   };
-  for (const asked of ['page', 'picture'] as const)
-    for (const who of ['network', 'address'] as const)
+  for (const asked of ['page', 'picture', 'basket'] as const)
+    for (const who of ['network', 'address', 'guests'] as const)
       for (const takes of [200, 2_000])
         for (const atOnce of [false, true]) {
           const { got, most } = await beside(asked, who, takes, atOnce);
@@ -267,6 +278,111 @@ test('beside whoever asks all they may in a rush that lasts, another who asks on
           );
           assert.equal(most, 1, what);
         }
+});
+
+test('a guest is counted as themselves, all of one address together within a bound, and in the basket for the address too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = siteGate();
+  const { page, basket } = SITE_LIMITS;
+  const through = async (
+    many: number,
+    guest: (n: number) => string | null,
+    asked: 'basket' | 'page' = 'page',
+    address = '192.0.2.7',
+  ) => {
+    let went = 0;
+    for (let n = 0; n < many; n += 1) {
+      const leave = await gate.enter(asked, address, guest(n));
+      leave?.();
+      if (leave) went += 1;
+    }
+    return went;
+  };
+  // Behind an address that others have used up a guest still looks round.
+  assert.equal(await through(page.address + 9, () => null), page.address);
+  assert.equal(await through(page.guest + 9, () => 'one'), page.guest);
+  // And whoever makes many of them gets no more than all of them may.
+  assert.equal(
+    await through(page.guests + 9, (n) => `more ${String(n % 90)}`),
+    page.guests - page.guest,
+  );
+  assert.equal(
+    await through(basket.guest + 9, () => 'one', 'basket'),
+    basket.guest,
+  );
+  assert.equal(
+    await through(basket.address + 9, (n) => `more ${String(n)}`, 'basket'),
+    basket.address - basket.guest,
+  );
+  assert.equal(await through(1, () => null, 'basket', '192.0.2.8'), 1);
+});
+
+test('no rush of visitors shuts the basket, and no basket the pages', async () => {
+  let time = 0;
+  const gate = siteGate(
+    { ...SITE_LIMITS, waitMs: 20, rushMs: 0, lasting: 0 },
+    () => time,
+  );
+  const kinds = ['page', 'picture', 'basket'] as const;
+  for (const full of kinds) {
+    // One runs and every place to wait for it is taken.
+    const first = (await gate.enter(full, '192.0.2.1'))!;
+    const waiting = Array.from({ length: SITE_LIMITS[full].waiting }, (_, n) =>
+      gate.enter(full, `198.51.100.${String(n)}`),
+    );
+    for (const other of kinds.filter((one) => one !== full)) {
+      const leave = await gate.enter(other, '203.0.113.7');
+      assert.ok(leave, `${full} shuts ${other}`);
+      leave();
+    }
+    time += 1;
+    first();
+    for (const one of waiting) (await one)?.();
+  }
+});
+
+test('an address and a network begin so many guests an hour, and a few cannot use up the day of all', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = siteGate();
+  const { address, network, hourMs, day } = SITE_LIMITS.begun;
+  const through = (many: number, from: (n: number) => string) =>
+    Array.from({ length: many }, (_, n) => gate.begin(from(n))).filter(Boolean)
+      .length;
+  assert.equal(
+    through(address + 9, () => '192.0.2.7'),
+    address,
+  );
+  assert.equal(
+    through(network + 9, (n) => `2001:db8:1:${n.toString(16)}::1`),
+    network,
+  );
+  // One that was not made after all is not counted.
+  const undo = gate.begin('192.0.2.8')!;
+  undo();
+  assert.equal(
+    through(address + 9, () => '192.0.2.8'),
+    address,
+  );
+  // Half of the day is used up by many: from then on a tenth of its own each.
+  const each = (n: number) => `10.0.${String(n >> 8)}.${String(n & 255)}`;
+  const before = 2 * address + network;
+  assert.equal(through(day / 2 - before, each), day / 2 - before);
+  assert.equal(
+    through(9, () => '203.0.113.1'),
+    address / 10,
+  );
+  assert.equal(
+    through(20, (n) => `2001:db8:2:${n.toString(16)}::1`),
+    network / 10,
+  );
+  assert.equal(
+    through(day, (n) => `10.1.${String(n >> 8)}.${String(n & 255)}`),
+    day / 2 - address / 10 - network / 10,
+  );
+  t.mock.timers.tick(hourMs);
+  assert.equal(gate.begin('203.0.113.9'), null);
+  t.mock.timers.tick(23 * hourMs);
+  assert.ok(gate.begin('203.0.113.9'));
 });
 
 test('no more than so many addresses are kept, and none after its minute', async (t) => {

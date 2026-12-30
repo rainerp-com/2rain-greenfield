@@ -373,6 +373,54 @@ test('people outside look further by what a view shows and by nothing else', () 
   );
 });
 
+test('people may keep records of a view for everyone, which changes nothing an owner signed', () => {
+  const kept = { ...machines, basket: 'yes' };
+  const design = made(onTheSite, kept);
+  assert.equal(outsideViewsOf(design)[0]!.basket, true);
+  assert.match(
+    outsideViewSentences(made(onTheSite, machines), design)[0]!,
+    /; people may keep these in a basket\. Before: /u,
+  );
+  const page = (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'Page',
+    parts: [`cards ${viewId(now, 'What we rent')}`],
+  });
+  const [with_, without] = [
+    made(onTheSite, kept, page),
+    made(onTheSite, machines, page),
+  ];
+  const noted = (of: Json) =>
+    Object.entries(outsideNoteOf(of, NO_FORMER_COSTS).everyone);
+  const digests = (of: Json) =>
+    noted(of).map(([key, { digest }]) => [key, digest]);
+  assert.ok(digests(with_).length > 3);
+  assert.deepEqual(digests(with_), digests(without));
+  assert.equal(noted(with_).filter(([, one]) => one.basket).length, 1);
+  assert.match(
+    refused((now: Json) => ({ ...jobs(now), basket: 'yes' })),
+    /A basket is for what everyone sees/u,
+  );
+  const again = (now: Json) => ({
+    ...machines,
+    view: viewId(now, 'What we rent'),
+  });
+  assert.match(
+    refused(onTheSite, kept, (now: Json) => ({ ...again(now), basket: 'yes' })),
+    /exactly this already/u,
+  );
+  // Taken off by saving the view without it; the form starts from what stands.
+  assert.equal(
+    outsideViewsOf(made(onTheSite, kept, again))[0]!.basket,
+    undefined,
+  );
+  assert.equal(
+    outsideViewOffers(design).find(({ now }) => now)!.now!.basket,
+    true,
+  );
+});
+
 test('how people look further changes nothing an owner signed, and the form offers what fits', () => {
   const plain = made(onTheSite, sizes, { ...machines, fields: looking.fields });
   const page = (now: Json) => ({

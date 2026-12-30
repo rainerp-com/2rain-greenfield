@@ -6,7 +6,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NOT_HERE, SHORTLY, TOO_MANY } from '../../apps/api/src/site-pages.js';
+import {
+  EMPTIED,
+  NOT_HERE,
+  NOT_KEPT,
+  notDonePage,
+  SHORTLY,
+  TOO_MANY,
+  UNSURE,
+} from '../../apps/api/src/site-pages.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import {
   displayFieldValue,
@@ -886,7 +894,7 @@ test('only the band for staff says that something is left out, and why', () => {
 test('the words of the platform stand in one list for each language, and none is missing', () => {
   assert.deepEqual(Object.keys(OUTSIDE_WORDS), [...OUTSIDE_LANGUAGES]);
   for (const language of OUTSIDE_LANGUAGES) {
-    const words = OUTSIDE_WORDS[language];
+    const words = { ...OUTSIDE_WORDS[language] };
     assert.deepEqual(Object.keys(words).sort(), [...OUTSIDE_WORD_KEYS].sort());
     for (const [key, word] of Object.entries(words))
       assert.ok(word.trim(), `${language} has no word for ${key}`);
@@ -944,7 +952,21 @@ test('the words of the platform stand in one list for each language, and none is
         records('cards', 'whose'),
         looked,
         { ...looked, records: [] },
-        { kind: 'record', values: rows[0]! },
+        { ...records('table', rows), keep: ['4'] } as OutsideShown,
+        { kind: 'record', values: rows[0]!, keep: null },
+        {
+          kind: 'basket',
+          guest: true,
+          again: false,
+          days: 4,
+          lines: [
+            { values: rows[0]!, press: '4', many: 5 },
+            { values: null, press: '4', many: 5 },
+          ],
+        },
+        { kind: 'basket', guest: true, again: false, days: 4, lines: [] },
+        { kind: 'basket', guest: false, again: true, days: 4, lines: [] },
+        { kind: 'press', to: '/4', held: [['5', '6']] },
         { kind: 'lines', title: '3', lines: [], more: false },
         { kind: 'lines', title: '3', lines: 'unread', more: true },
         { kind: 'lines', title: '3', lines: rows, more: true },
@@ -956,14 +978,27 @@ test('the words of the platform stand in one list for each language, and none is
       ...body.matchAll(/>([^<]+)</gu),
       ...body.matchAll(/ (?:alt|aria-label|title)="([^"]*)"/gu),
     ].map(([, text]) => text!);
+    words.keptFor = words.keptFor.replace('{days}', '4');
     const ours = new Set<string>(Object.values(words));
+    // A button says its own word and what it is of.
+    const isOurs = (text: string) =>
+      text.split(': ').every((one) => ours.has(one) || /^\d+$/u.test(one));
     assert.deepEqual(
-      read.filter((text) => !ours.has(text) && !/^\d+$/u.test(text)),
+      read.filter((text) => !isOurs(text)),
       [],
     );
     // And each of them is read somewhere, there or on a page of the site that
     // stands in memory.
-    for (const page of [NOT_HERE, SHORTLY, TOO_MANY])
+    for (const page of [
+      NOT_HERE,
+      SHORTLY,
+      TOO_MANY,
+      EMPTIED,
+      UNSURE,
+      NOT_KEPT.full,
+      NOT_KEPT.gone,
+      notDonePage({ to: '/', held: [] }),
+    ])
       read.push(/<h1>([^<]+)<\/h1>/u.exec(page)![1]!);
     assert.deepEqual(
       Object.values(words).filter((word) => !read.includes(word)),
