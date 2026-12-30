@@ -37,8 +37,14 @@ export type Want =
     }
   /** There is at least one such record. */
   | { readonly kind: 'some' }
+  /** There is no such record that still counts. */
+  | { readonly kind: 'none' }
   /** A condition on the record's own values holds (`config-condition.ts`). */
-  | { readonly kind: 'holds'; readonly predicate: unknown; readonly strict: boolean }
+  | {
+      readonly kind: 'holds';
+      readonly predicate: unknown;
+      readonly strict: boolean;
+    }
   /** One of these acts was done, whatever record it is pressed on: something
    * that stands open is settled. How much is left hangs on stored values. */
   | { readonly kind: 'settled'; readonly by: readonly string[] }
@@ -95,6 +101,11 @@ export interface Act {
   /** The stages it can be done in; absent: in all of them. */
   readonly from?: readonly string[];
   readonly to?: string;
+  /** The platform offers it on every record, and nobody asked for it: that it
+   * is not possible somewhere is said by `can` alone, and is no finding. */
+  readonly unasked?: true;
+  /** It takes this act back, so it is there only where that one was done. */
+  readonly after?: string;
   /** It ends the record's work without finishing it. */
   readonly cancels?: true;
   /** The boxes the person is shown in this act. */
@@ -177,7 +188,8 @@ const blocks = new Map<string, ConfigBlock>();
 export function registerConfigBlock(one: ConfigBlock): ConfigBlock {
   if (blocks.has(one.block))
     throw new Error(`Block ${one.block} states itself twice`);
-  if (!one.reads.length) throw new Error(`Block ${one.block} is written nowhere`);
+  if (!one.reads.length)
+    throw new Error(`Block ${one.block} is written nowhere`);
   blocks.set(one.block, one);
   return one;
 }

@@ -1,0 +1,560 @@
+/**
+ * CONFIG-1: a design on PostgreSQL with people who really hold its roles, and a
+ * script that does what the check calls possible, as the person it names. The
+ * script reads the check's own statements and nothing else: it knows no type,
+ * field or kind of block by name. Where the check is wrong, the application
+ * refuses here.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+import pg from 'pg';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { digest } from '../../apps/api/src/staff-protocol.js';
+import type {
+  Act,
+  Need,
+} from '../../packages/canonical-model/src/config-contract.js';
+import type { ConfigReport } from '../../packages/canonical-model/src/config-check.js';
+import { PostgresCurrentPolicyGateway } from '../../packages/postgres-provider/src/current-policy.js';
+import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import { PostgresRequestRuntimeViewService } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY, worldOver, type AgentWorld } from '../agent/agent-world.js';
+import type { Row } from './company-rule-fixture.js';
+import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { withStaffOwner } from './staff-role-assignment.js';
+
+export type Run = <T>(
+  work: (view: RequestRuntimeView) => Promise<T>,
+) => Promise<T>;
+export interface ConfigWorld {
+  readonly pool: pg.Pool;
+  readonly world: AgentWorld;
+  readonly runtime: Awaited<
+    ReturnType<typeof startComposedApplication>
+  >['runtime'];
+  /** The owner's seat, and somebody for each role, by the check's own words. */
+  readonly people: ReadonlyMap<string, Run>;
+  /** A second person with the same role, for a yes that another one gives. */
+  readonly second: ReadonlyMap<string, Run>;
+  /** Takes the role from the person who has it. */
+  readonly take: (who: string) => Promise<void>;
+}
+
+export async function withConfigWorld(
+  name: string,
+  design: Row,
+  compiled: unknown,
+  work: (world: ConfigWorld) => Promise<void>,
+): Promise<void> {
+  await withEphemeralPostgres(
+    name,
+    async ({ connection, pool }) => {
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
+      const app = await startComposedApplication({
+        compiledApplication: compiled as never,
+        databaseUrl,
+        tenantSlug: name,
+        port: 0,
+      });
+      const runtimePool = new pg.Pool({
+        ...connection,
+        max: 6,
+        user: 'north_star_runtime',
+      });
+      try {
+        const { runtime } = app;
+        const world = worldOver(runtime, String(connection.database));
+        const { tenantId, environmentId } = await runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) => ({
+            tenantId: view.tenantId as string,
+            environmentId: view.environmentId as string,
+          }),
+        );
+        await withStaffOwner(
+          pool,
+          connection,
+          { tenantId, environmentId },
+          async ({ erpHandle, account, give, take }) => {
+            const views = new PostgresRequestRuntimeViewService(runtimePool);
+            const policy = new PostgresCurrentPolicyGateway(runtimePool, []);
+            const ownerEntry = new AuthenticatedRequestRuntimeEntryAdapter(
+              staffRequestEntry(runtimePool, () => ({
+                tenantId,
+                environmentId,
+                digest: digest(erpHandle),
+                foreground: true,
+              })),
+              views,
+              policy,
+            );
+            const people = new Map<string, Run>([
+              ['the owner', (run) => ownerEntry.run({}, run)],
+            ]);
+            const second = new Map<string, Run>();
+            const principals = new Map<string, string>();
+            for (const { label } of design.staffRoles as { label: string }[]) {
+              const words = `somebody with the role “${label}”`;
+              for (const [of, who] of [
+                [people, `${label} One`],
+                [second, `${label} Two`],
+              ] as const) {
+                const principalId = await account(who);
+                await give(principalId, label);
+                if (of === people) principals.set(words, principalId);
+                const entry = new AuthenticatedRequestRuntimeEntryAdapter(
+                  new AuthenticatedRequestEntryAdapter(async () => ({
+                    tenantId: tenantId as never,
+                    environmentId: environmentId as never,
+                    principalId: principalId as never,
+                  })),
+                  views,
+                  policy,
+                );
+                of.set(words, (run) => entry.run({}, run));
+              }
+            }
+            await work({
+              pool,
+              world,
+              runtime,
+              people,
+              second,
+              take: (who) => take(principals.get(who)!),
+            });
+          },
+        );
+      } finally {
+        await runtimePool.end();
+        await app.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+}
+
+export interface Tried {
+  readonly act: string;
+  readonly stage: string | null;
+  readonly who: string;
+  readonly said: string;
+}
+const isDone = (said: string) => said === 'succeeded';
+type Values = Record<string, ImmutableJsonValue>;
+
+/** Does acts of the check on real records, as the people it names. */
+export class ConfigDriver {
+  #count = 0;
+  /** Of the last record written: an archived one is read by nobody. */
+  revision = 1;
+  readonly #fields: ReadonlyMap<string, Row>;
+  readonly #relations: ReadonlyMap<string, Row>;
+  readonly #acts: ReadonlyMap<string, ConfigReport['can'][number]>;
+  /** What was made with a link to a record: by that record and link. */
+  readonly #linking = new Map<string, { type: string; recordId: string }[]>();
+  /** The record each link of a made record leads to. */
+  readonly #links = new Map<string, string>();
+  constructor(
+    readonly at: ConfigWorld,
+    readonly design: Row,
+    readonly report: ConfigReport,
+  ) {
+    const by = (section: string, key: string) =>
+      new Map(
+        ((design[section] as Row[] | undefined) ?? []).map((row) => [
+          String(row[key]),
+          row,
+        ]),
+      );
+    this.#fields = by('fields', 'fieldId');
+    this.#relations = by('relations', 'relationId');
+    this.#acts = new Map(report.can.map((one) => [one.act.actId, one]));
+  }
+  target(value: unknown): string {
+    return String((value as { targetId?: string } | undefined)?.targetId ?? '');
+  }
+  /** A value of the field's own type; `asked` where a condition wants one. */
+  value(fieldId: string, asked?: string): ImmutableJsonValue | undefined {
+    if (asked === 'empty') return undefined;
+    const type = this.#fields.get(fieldId)?.fieldType as Row;
+    switch (type.kind) {
+      case 'textFieldType':
+        return asked ?? `Word ${String((this.#count += 1))}`;
+      case 'enumFieldType':
+        return (
+          asked ?? String((type.options as { optionId: string }[])[0]!.optionId)
+        );
+      case 'booleanFieldType':
+        return asked === undefined ? true : asked === 'true';
+      case 'dateFieldType':
+        return asked ?? '2026-12-01';
+      case 'integerFieldType':
+      case 'exactDecimalFieldType':
+        return asked ?? '3';
+      default:
+        return undefined;
+    }
+  }
+  local(entityId: string): string {
+    return entityId.split(':entity.')[1]!;
+  }
+  async stage(entityId: string, recordId: string): Promise<string | null> {
+    const { values } = await this.at.world.read(this.local(entityId), recordId);
+    const key = Object.keys(values).find((one) =>
+      one.includes(':derived_state_field.'),
+    );
+    return key ? String(values[key]) : null;
+  }
+  /** One press, reviewed and confirmed where the page would ask for it. */
+  async invoke(
+    who: Run,
+    operationId: string,
+    input: Values,
+    reviewed: boolean,
+  ): Promise<string> {
+    const { runtime } = this.at;
+    return who(async (view) => {
+      const issue = () =>
+        runtime.operationMediation.issueInvocation(view, 'UI', COMPANY);
+      const definition = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((one) => one.operationId === operationId);
+      assert.ok(definition, `the application has no ${operationId}`);
+      let given: ImmutableJsonValue = input;
+      let grant: string | null = null;
+      if (reviewed) {
+        const made = await runtime.operationGateway.prepareMoveReview(
+          view,
+          issue(),
+          operationId,
+          String(input.recordId),
+          COMPANY,
+        );
+        if (!made.input) return `review: ${JSON.stringify(made.review)}`;
+        given = made.input;
+        grant = made.grant ?? null;
+      } else if (definition.confirmation === 'humanRequired')
+        grant = runtime.operationMediation.issueConfirmationGrant(
+          view,
+          operationId,
+          input,
+        );
+      const { outcome, readBack } = await runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: given,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: grant,
+        },
+        issue(),
+      );
+      this.revision = readBack?.revision ?? this.revision;
+      return String(outcome);
+    }).catch((error: unknown) => {
+      const { code, cause, details } = error as {
+        code?: string;
+        cause?: Error;
+        details?: unknown;
+      };
+      return `${String(code)}: ${(error as Error).message}${details ? ` ${JSON.stringify(details)}` : ''}${cause ? ` (${cause.message})` : ''}`;
+    });
+  }
+  /** A record of the type that stands in this stage, made and moved by acts. */
+  async standing(
+    entityId: string,
+    stage: string | null,
+    linked: Readonly<Record<string, string>> = {},
+  ): Promise<string> {
+    const make = this.#maker(entityId);
+    const recordId = await this.make(make, this.owner(), linked);
+    if (stage === null) return recordId;
+    const first = await this.stage(entityId, recordId);
+    if (first === null || first === stage) return recordId;
+    for (const act of this.#way(entityId, first, stage)) {
+      const said = await this.perform(act, recordId, 'the owner');
+      assert.ok(isDone(said), `on the way to ${stage}: ${act.label}: ${said}`);
+    }
+    return recordId;
+  }
+  owner(): Run {
+    return this.at.people.get('the owner')!;
+  }
+  #maker(entityId: string): Act {
+    const found = [...this.#acts.values()].find(
+      ({ act }) => act.makes && act.entityId === entityId,
+    );
+    assert.ok(found, `the check names nobody who makes a ${entityId}`);
+    return found.act;
+  }
+  #way(entityId: string, from: string, to: string): readonly Act[] {
+    const came = new Map<string, Act | null>([[from, null]]);
+    for (const [at] of came)
+      for (const { act, stages } of this.#acts.values())
+        if (
+          act.entityId === entityId &&
+          act.to &&
+          stages.includes(at) &&
+          !came.has(act.to)
+        )
+          came.set(act.to, act);
+    const way: Act[] = [];
+    for (let at = to; at !== from;) {
+      const act = came.get(at);
+      assert.ok(act, `the check knows no way to ${to}`);
+      way.unshift(act);
+      at = act.from![0]!;
+    }
+    return way;
+  }
+  async make(
+    act: Act,
+    who: Run,
+    linked: Readonly<Record<string, string>> = {},
+    says?: (said: string) => void,
+  ): Promise<string> {
+    const recordId = randomUUID();
+    const values: Values = {};
+    const relations: Values = {};
+    const asked = this.#acts.get(act.actId)?.with.get(null) ?? {};
+    for (const { id, marked } of act.shows) {
+      const relation = this.#relations.get(id);
+      if (relation) {
+        if (linked[id]) relations[id] = linked[id];
+        else if (marked)
+          relations[id] = await this.standing(
+            this.target(relation.targetEntity),
+            null,
+          );
+        continue;
+      }
+      const value = this.value(id, asked[id]);
+      if (value !== undefined) values[id] = value;
+    }
+    const said = await this.invoke(
+      who,
+      act.actId,
+      { recordId, legalEntityId: COMPANY, values, relations },
+      false,
+    );
+    if (isDone(said))
+      for (const [relationId, other] of Object.entries(relations)) {
+        const key = `${relationId} ${String(other)}`;
+        this.#linking.set(key, [
+          ...(this.#linking.get(key) ?? []),
+          { type: act.entityId, recordId },
+        ]);
+        this.#links.set(`${relationId} of ${recordId}`, String(other));
+      }
+    if (says) says(said);
+    else assert.ok(isDone(said), `${act.label}: ${said}`);
+    return recordId;
+  }
+  /** Brings about what a need asks for, by other acts of the check. */
+  async #meet(need: Need, recordId: string, entityId: string): Promise<void> {
+    const { want, where } = need;
+    if (where.at === 'linked' && want.kind === 'stage') {
+      const other = this.#links.get(`${where.relationId} of ${recordId}`);
+      if (!other) return;
+      const type = this.target(
+        this.#relations.get(where.relationId)!.targetEntity,
+      );
+      const now = await this.stage(type, other);
+      if (want.stateIds.includes(now!)) return;
+      for (const act of this.#way(type, now!, want.stateIds[0]!)) {
+        const said = await this.perform(act, other, 'the owner');
+        assert.ok(isDone(said), `${act.label}: ${said}`);
+      }
+      return;
+    }
+    if (where.at !== 'here') return;
+    const relation = this.#relations.get(where.relationId)!;
+    const type = this.target(relation.sourceEntity);
+    if (want.kind === 'none') {
+      const archive = [...this.#acts.values()].find(
+        ({ act }) => act.entityId === type && /_archive$/u.test(act.actId),
+      )?.act;
+      for (const one of this.#linking.get(`${where.relationId} ${recordId}`) ??
+        []) {
+        const said = await this.perform(archive!, one.recordId, 'the owner');
+        assert.ok(isDone(said), `${archive!.label}: ${said}`);
+      }
+      return;
+    }
+    const linked = { [where.relationId]: recordId };
+    if (want.kind === 'stage')
+      await this.standing(type, want.stateIds[0]!, linked);
+    else if (want.kind === 'some' || want.kind === 'answer') {
+      const maker = this.#maker(type);
+      const line = await this.make(maker, this.owner(), linked);
+      if (want.kind === 'answer') {
+        const edit = [...this.#acts.values()].find(
+          ({ act }) =>
+            act.entityId === type &&
+            !act.makes &&
+            act.shows.some(({ id }) => id === want.id),
+        )!.act;
+        const { revision } = await this.at.world.read(this.local(type), line);
+        const said = await this.invoke(
+          this.owner(),
+          edit.actId,
+          {
+            recordId: line,
+            expectedRevision: revision,
+            patch: { [want.id]: want.values[0]! },
+          },
+          false,
+        );
+        assert.ok(isDone(said), `${edit.label}: ${said}`);
+      }
+    }
+  }
+  /** What the steps of an act move has to stand where they begin. */
+  async #steps(act: Act, recordId: string): Promise<void> {
+    for (const step of act.also ?? []) {
+      if (step.where.at !== 'linked') continue;
+      const other = this.#acts.get(step.actId)?.act;
+      if (!other?.from) continue;
+      await this.#meet(
+        {
+          block: 'step',
+          says: '',
+          where: step.where,
+          want: { kind: 'stage', stateIds: other.from },
+          otherwise: 'refuse',
+          cure: '',
+        },
+        recordId,
+        act.entityId,
+      );
+    }
+  }
+  /** One act on one record, as the person with these words. */
+  async perform(act: Act, recordId: string, words: string): Promise<string> {
+    const who = this.at.people.get(words)!;
+    for (const need of act.needs)
+      if (need.otherwise === 'refuse')
+        await this.#meet(need, recordId, act.entityId);
+    await this.#steps(act, recordId);
+    const read = () => this.at.world.read(this.local(act.entityId), recordId);
+    const input = async (): Promise<Values> => ({
+      recordId,
+      expectedRevision: (await read()).revision,
+    });
+    const yes = act.needs.find((need) => need.want.kind === 'yes');
+    if (yes?.want.kind === 'yes') {
+      const { recordApprovals } = this.at.runtime;
+      const given = await input();
+      const asked = await who((view) =>
+        recordApprovals.submit(view, act.actId, given, COMPANY),
+      );
+      const { permissionId } = yes.want;
+      const decides = this.#mayDecide(permissionId, words);
+      const said = await decides((view) =>
+        recordApprovals.decide(view, asked, 'APPROVED', 'I looked at it'),
+      );
+      if (said !== 'decided') return `decide: ${said}`;
+      return this.invoke(who, act.actId, await input(), false);
+    }
+    const editing = act.shows.length > 0 && !act.to;
+    if (editing) {
+      const patch: Values = {};
+      const asked = this.#acts.get(act.actId)?.with;
+      const example = asked ? [...asked.values()][0] : undefined;
+      for (const { id } of act.shows) {
+        if (this.#relations.has(id)) continue;
+        const value = this.value(id, example?.[id]);
+        if (value !== undefined) patch[id] = value;
+      }
+      return this.invoke(who, act.actId, { ...(await input()), patch }, false);
+    }
+    return this.invoke(
+      who,
+      act.actId,
+      await input(),
+      act.to !== undefined && act.also !== undefined,
+    );
+  }
+  #mayDecide(permissionId: string, asker: string): Run {
+    for (const role of this.design.staffRoles as {
+      label: string;
+      applicationPermissions: 'all' | string[];
+    }[]) {
+      const words = `somebody with the role “${role.label}”`;
+      if (
+        role.applicationPermissions !== 'all' &&
+        role.applicationPermissions.includes(permissionId)
+      )
+        return (words === asker ? this.at.second : this.at.people).get(words)!;
+    }
+    return asker === 'the owner'
+      ? [...this.at.people.values()][1]!
+      : this.owner();
+  }
+
+  /** Every act the check calls possible on these types, in every stage it
+   * names, by everybody it names; what the application said to each. */
+  async everything(entityIds: readonly string[]): Promise<readonly Tried[]> {
+    const tried: Tried[] = [];
+    for (const { act, stages, by } of this.#acts.values()) {
+      if (!entityIds.includes(act.entityId) || act.by.kind === 'step') continue;
+      for (const stage of stages)
+        for (const who of by) {
+          let said = '';
+          try {
+            if (act.makes)
+              await this.make(act, this.at.people.get(who)!, {}, (one) => {
+                said = one;
+              });
+            else {
+              const recordId = await this.standing(
+                act.entityId,
+                stage === '*' ? null : stage,
+              );
+              const restoring = act.actId.endsWith('_restore');
+              if (restoring) {
+                const archive = this.#acts.get(
+                  act.actId.replace(/_restore$/u, '_archive'),
+                )!.act;
+                const gone = await this.perform(archive, recordId, 'the owner');
+                assert.ok(isDone(gone), `Archive: ${gone}`);
+              }
+              said = restoring
+                ? await this.invoke(
+                    this.at.people.get(who)!,
+                    act.actId,
+                    { recordId, expectedRevision: this.revision },
+                    false,
+                  )
+                : await this.perform(act, recordId, who);
+              if (isDone(said) && act.to)
+                assert.equal(
+                  await this.stage(act.entityId, recordId),
+                  act.to,
+                  'it went elsewhere',
+                );
+            }
+          } catch (error) {
+            said = `could not be tried: ${(error as Error).message.slice(0, 500)}`;
+          }
+          tried.push({ act: act.actId, stage, who, said });
+        }
+    }
+    return tried;
+  }
+}
+export const refused = (tried: readonly Tried[]) =>
+  tried.filter(({ said }) => !isDone(said));

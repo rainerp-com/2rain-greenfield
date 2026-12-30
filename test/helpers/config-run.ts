@@ -39,7 +39,13 @@ for (const [hash, called] of names) {
     ].join(' | ');
     kinds.set(key, (kinds.get(key) ?? new Set()).add(hash));
   }
-  all.push({ hash, called, ...report, can: report.can.length, types: Object.fromEntries(report.types) });
+  all.push({
+    hash,
+    called,
+    ...report,
+    can: report.can.length,
+    types: Object.fromEntries(report.types),
+  });
 }
 if (out) writeFileSync(out, JSON.stringify(all, null, 1));
 times.sort((a, b) => a - b);

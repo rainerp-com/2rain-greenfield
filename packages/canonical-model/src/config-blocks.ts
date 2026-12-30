@@ -60,18 +60,26 @@ const machineOf = (design: unknown, entityId: string) =>
 const parentOf = (design: unknown, entityId: string) =>
   live(design, 'relations').find(
     (r) =>
-      r.ownership === 'parentScopedChild' && target(r.sourceEntity) === entityId,
+      r.ownership === 'parentScopedChild' &&
+      target(r.sourceEntity) === entityId,
   );
 const person = (op: Json, narrowed: readonly Json[], more: string[] = []) => ({
   kind: 'person' as const,
-  permissionIds: [
-    ...new Set([target(op.permission), ...more].filter(Boolean)),
-  ],
+  permissionIds: [...new Set([target(op.permission), ...more].filter(Boolean))],
   notRoles: narrowed
     .filter((one) => one.operationId === op.operationId && !one.own)
     .map((one) => String(one.roleKey)),
 });
 const narrowings = (design: unknown) => rows(design, 'operationRoleNarrowings');
+
+const archiveOf = (design: unknown, entityId: string) =>
+  String(
+    live(design, 'operations').find(
+      (op) =>
+        effectOf(op).kind === 'archiveRecordEffect' &&
+        target(effectOf(op).entity) === entityId,
+    )?.operationId,
+  );
 
 /** Values no person types: worked out, numbered, looked up or moved. */
 function keptFields(design: unknown): ReadonlyMap<string, string> {
@@ -246,7 +254,23 @@ registerConfigBlock({
             effectOf(one).kind === 'updateRecordEffect' &&
             target(effectOf(one).entity) === over,
         );
-      if ((making || editing) && head && headUpdate?.precondition) {
+      const archiving = kind === 'archiveRecordEffect';
+      // `restrict`: whatever links to it keeps it, its own lines too.
+      if (archiving)
+        for (const r of live(design, 'relations'))
+          if (
+            target(r.targetEntity) === entityId &&
+            r.archiveBehavior === 'restrict'
+          )
+            needs.push({
+              block: 'record',
+              says: `no ${labelOf(design, target(r.sourceEntity))} may still link to it`,
+              where: { at: 'here', relationId: String(r.relationId) },
+              want: { kind: 'none' },
+              otherwise: 'refuse',
+              cure: 'Let what links to it be archived first.',
+            });
+      if (head && headUpdate?.precondition) {
         const stateField = stateFieldIdOf(head);
         const open = rows(head, 'states')
           .map((s) => String(s.stateId))
@@ -276,6 +300,10 @@ registerConfigBlock({
         entityId,
         by: person(op, narrowed),
         ...(making ? { makes: true as const } : {}),
+        ...(making || editing ? {} : { unasked: true as const }),
+        ...(kind === 'restoreRecordEffect'
+          ? { after: archiveOf(design, entityId) }
+          : {}),
         ...(from ? { from } : {}),
         shows: boxes,
         fills: making
@@ -358,7 +386,11 @@ registerConfigBlock({
       for (const t of rows(machine, 'transitions')) {
         const id = String(t.transitionId);
         const ops = by.get(id) ?? [];
-        if (!ops.length) {
+        // Its own action was taken off: nobody and nothing does it any more.
+        const off = rows(design, 'operations').some(
+          (op) => !active(op) && target(effectOf(op).transition) === id,
+        );
+        if (!ops.length && !off) {
           // Something moves it, or the stage would not be there: it helps.
           acts.push({
             actId: id,
@@ -386,7 +418,9 @@ registerConfigBlock({
         for (const op of ops) {
           const own = effectOf(op).kind === 'transitionStateEffect';
           acts.push({
-            actId: own ? String(op.operationId) : `${String(op.operationId)} ${id}`,
+            actId: own
+              ? String(op.operationId)
+              : `${String(op.operationId)} ${id}`,
             block: 'stage',
             label: String(t.label),
             entityId,
@@ -504,9 +538,7 @@ registerConfigBlock({
         label,
         entityId: of,
         by: person(op, narrowed),
-        ...(state
-          ? { from: [String(state.from)], to: String(state.to) }
-          : {}),
+        ...(state ? { from: [String(state.from)], to: String(state.to) } : {}),
         shows: [],
         fills: [],
         needs: [],
@@ -564,7 +596,9 @@ const operationsWith = (
   design: unknown,
   test: (op: Json) => boolean,
 ): string[] =>
-  live(design, 'operations').filter(test).map((op) => String(op.operationId));
+  live(design, 'operations')
+    .filter(test)
+    .map((op) => String(op.operationId));
 const stageNames = (design: unknown, stateIds: readonly string[]) =>
   stateIds
     .map((id) =>
@@ -882,8 +916,9 @@ export function alsoOf(
   const merged = mergedSteps(design);
   return new Map(
     eachMove(design, (machine, t, actIds) => {
-      const own = rows(merged, 'stateMachines')
-        .find((m) => m.machineId === machine.machineId)!;
+      const own = rows(merged, 'stateMachines').find(
+        (m) => m.machineId === machine.machineId,
+      )!;
       const move = rows(own, 'transitions').find(
         (one) => one.transitionId === t.transitionId,
       );

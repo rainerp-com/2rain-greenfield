@@ -16,11 +16,7 @@
  * stored values, on an engine's inside or on code is "not known", and "not
  * known" is never good.
  */
-import {
-  alsoOf,
-  ASKS_NOTHING,
-  waitsFound,
-} from './config-blocks.js';
+import { alsoOf, ASKS_NOTHING, waitsFound } from './config-blocks.js';
 import {
   conditionsCan,
   operandKeyOf,
@@ -40,7 +36,13 @@ import {
   type Want,
 } from './config-contract.js';
 import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
-import { active, rows, stateFieldIdOf, target, type Json } from './record-fact.js';
+import {
+  active,
+  rows,
+  stateFieldIdOf,
+  target,
+  type Json,
+} from './record-fact.js';
 import { OWNER_SEAT_ROLE } from './time-clock.js';
 
 export type Question =
@@ -86,6 +88,9 @@ export interface PossibleAct {
   readonly act: Act;
   readonly stages: readonly (string | null)[];
   readonly by: readonly string[];
+  /** Values with which its conditions hold, by stage and field, where it has
+   * any: an example, taken from the cases that were walked. */
+  readonly with: ReadonlyMap<string | null, Readonly<Record<string, string>>>;
 }
 /** Work one design may cost, counted and never timed: past it, "not known". */
 export const MAX_CONFIG_WORK = 20_000_000;
@@ -99,7 +104,10 @@ interface Said {
   readonly question: Question;
   readonly why: string;
   /** Records of types it waits for, to follow a ring. */
-  readonly waitsFor?: readonly { entityId: string; stateIds: readonly string[] }[];
+  readonly waitsFor?: readonly {
+    entityId: string;
+    stateIds: readonly string[];
+  }[];
 }
 const YES: Said = { can: 'yes', question: 'open', why: '' };
 
@@ -328,7 +336,8 @@ class Walk {
     ]);
     for (const act of whole.acts.values()) {
       if (act.makes) this.#add(this.#makers, act.entityId, act);
-      for (const type of act.alsoMakes ?? []) this.#add(this.#makers, type, act);
+      for (const type of act.alsoMakes ?? [])
+        this.#add(this.#makers, type, act);
       for (const { id } of act.shows) this.#add(this.#givers, id, act);
     }
   }
@@ -344,8 +353,7 @@ class Walk {
   name(id: string): string {
     const link = this.#relations.get(id);
     return (
-      this.#labels.get(id) ??
-      (link ? this.name(target(link.targetEntity)) : id)
+      this.#labels.get(id) ?? (link ? this.name(target(link.targetEntity)) : id)
     );
   }
   first(entityId: string): string {
@@ -373,6 +381,7 @@ class Walk {
         for (const stage of from) {
           if (can.has(stage)) continue;
           if (stage !== null && !this.at(act.entityId).has(stage)) continue;
+          if (act.after && !this.possible.get(act.after)?.has(stage)) continue;
           if (!this.free && this.stoppedAt(act, stage).length) continue;
           can.add(stage);
           this.possible.set(act.actId, can);
@@ -491,7 +500,9 @@ class Walk {
           ? YES
           : {
               can: 'no',
-              question: acts.some((one) => this.rights.whoDoes(one)?.length === 0)
+              question: acts.some(
+                (one) => this.rights.whoDoes(one)?.length === 0,
+              )
                 ? 'who'
                 : 'order',
               why: `“${acts[0]!.label}” would settle that, and nobody can ever do it.`,
@@ -507,6 +518,8 @@ class Walk {
         if (where.at !== 'own') return this.#elsewhere(where, want);
         return this.#given(act, stage, want.id, everyWay);
       }
+      case 'none':
+        return this.#gone(act, stage, where);
       case 'some':
       case 'stage':
       case 'answer':
@@ -569,7 +582,8 @@ class Walk {
       if (giver.makes) begins ||= this.can(giver) || this.free;
       else
         for (const at of giver.from ?? this.at(act.entityId))
-          if (this.free || this.possible.get(giver.actId)?.has(at)) open.add(at);
+          if (this.free || this.possible.get(giver.actId)?.has(at))
+            open.add(at);
     const filledBy = [...(this.#makers.get(act.entityId) ?? [])];
     if (open.has(stage)) return YES;
     if (!begins && !open.size)
@@ -587,7 +601,8 @@ class Walk {
         !maker.fills.includes(id),
     );
     if (!everyWay)
-      return begins || [...open].some((at) => this.#leads(act.entityId, at, stage))
+      return begins ||
+        [...open].some((at) => this.#leads(act.entityId, at, stage))
         ? YES
         : this.#tooLate(act, id, stage, open);
     if (begins && !without) return YES;
@@ -596,7 +611,12 @@ class Walk {
       return YES;
     return this.#tooLate(act, id, stage, open);
   }
-  #tooLate(act: Act, id: string, stage: string, open: ReadonlySet<string>): Said {
+  #tooLate(
+    act: Act,
+    id: string,
+    stage: string,
+    open: ReadonlySet<string>,
+  ): Said {
     return {
       can: 'no',
       question: 'when',
@@ -687,19 +707,31 @@ class Walk {
           question: 'what',
           why: `${words} has none of the asked stages any more.`,
         };
-      return want.stateIds.some((s) => stands.has(s))
-        ? YES
-        : {
-            can: 'no',
-            question: 'when',
-            why: `No ${words} ever gets to ${want.stateIds.map((s) => this.name(s)).join(' or ')}.`,
-            waitsFor: [{ entityId, stateIds: want.stateIds }],
-          };
+      if (want.stateIds.some((s) => stands.has(s))) return YES;
+      // A record that links to none passes, so its type goes on; one that does
+      // link is asked about below, on every way (`everyWay`).
+      if (
+        where.at === 'linked' &&
+        relation.required !== true &&
+        !this.free &&
+        !everyWay
+      )
+        return YES;
+      return {
+        can: 'no',
+        question: 'when',
+        why: `No ${words} ever gets to ${want.stateIds.map((s) => this.name(s)).join(' or ')}.`,
+        waitsFor: [{ entityId, stateIds: want.stateIds }],
+      };
     }
     if (want.kind === 'answer' || want.kind === 'filled') {
       const field = want.id;
       const machine = this.#machines.get(entityId);
-      if (machine && stateFieldIdOf(machine) === field && want.kind === 'answer')
+      if (
+        machine &&
+        stateFieldIdOf(machine) === field &&
+        want.kind === 'answer'
+      )
         return want.values.some((v) => stands.has(v))
           ? YES
           : {
@@ -741,6 +773,33 @@ class Walk {
           };
     }
     return YES;
+  }
+  /** Whether whatever links here can be archived while this record stands so. */
+  #gone(act: Act, stage: string | null, where: Need['where']): Said {
+    if (where.at === 'own') return YES;
+    const relation = this.#relations.get(where.relationId);
+    if (!relation) return YES;
+    const entityId = target(relation.sourceEntity);
+    if (!this.at(entityId).size || this.given(entityId)) return YES;
+    const archive = (this.whole.of.get(entityId) ?? []).find(
+      (one) =>
+        one.needs.some(({ want }) => want.kind === 'none') || one.unasked,
+    );
+    const held = archive?.needs.some(
+      ({ where: at, want }) =>
+        at.at === 'linked' &&
+        at.relationId === where.relationId &&
+        want.kind === 'stage' &&
+        stage !== null &&
+        !want.stateIds.includes(stage),
+    );
+    return archive && !held
+      ? YES
+      : {
+          can: 'no',
+          question: 'when',
+          why: `A ${this.name(entityId)} that links to it can no longer be taken away.`,
+        };
   }
   /** Whether lines can still be added or filled in, or could on every way. */
   #linesOpen(
@@ -815,9 +874,7 @@ class Walk {
     if (operand.kind === 'path') {
       const [first, ...rest] = operand.relationIds as string[];
       const relation = this.#relations.get(first!);
-      const last = rest.length
-        ? this.#relations.get(rest.at(-1)!)
-        : relation;
+      const last = rest.length ? this.#relations.get(rest.at(-1)!) : relation;
       const entityId = target(last?.targetEntity);
       const linked = relation?.required !== true;
       const machine = this.#machines.get(entityId);
@@ -920,7 +977,9 @@ class Walk {
       (operand) => {
         const own = this.domain(act, stage, operand);
         const known = this.#fields.has(String(operand.fieldId));
-        return operand.kind === 'path' ? own : { ...own, filled: known || own.filled };
+        return operand.kind === 'path'
+          ? own
+          : { ...own, filled: known || own.filled };
       },
     );
     if (free.can === 'never') return 'what';
@@ -963,7 +1022,8 @@ class Walk {
   }
 }
 
-const ID = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
+const ID =
+  /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 const ID_KEYS = [
   ['entities', 'entityId'],
   ['fields', 'fieldId'],
@@ -998,7 +1058,8 @@ function goneNames(design: unknown): readonly Finding[] {
         defined.add(name.replace(':query.', ':field.'));
     }
   }
-  const KIND = /:(entity|field|relation|operation|query|permission|state|transition)\./u;
+  const KIND =
+    /:(entity|field|relation|operation|query|permission|state|transition)\./u;
   const own = new Set(
     [...alive.keys()].map((id) => id.slice(0, id.indexOf(':'))),
   );
@@ -1156,7 +1217,12 @@ function walked(
     findings.push(one);
   };
   const follows = new Map<string, string[]>();
-  const later: { act: Act; stage: string | null; said: Said; need: Need | null }[] = [];
+  const later: {
+    act: Act;
+    stage: string | null;
+    said: Said;
+    need: Need | null;
+  }[] = [];
 
   for (const act of whole.acts.values()) {
     const stages = act.makes
@@ -1167,8 +1233,8 @@ function walked(
     for (const stage of stages) {
       const stands = stage === null || real.at(act.entityId).has(stage);
       const primary =
-        act.by.kind === 'step' ? [] : free.stoppedAt(act, stage);
-      if (act.by.kind === 'step') continue;
+        act.by.kind === 'step' || act.unasked ? [] : free.stoppedAt(act, stage);
+      if (act.by.kind === 'step' || act.unasked) continue;
       asked += act.needs.length + 1;
       held += act.needs.length + 1;
       for (const { need, said } of primary) {
@@ -1205,6 +1271,14 @@ function walked(
               : `Let “${act.label}” ask for it itself, or make it a must.`,
           });
         const said = real.meets(act, stage, need, true);
+        // What another record waits for is that record's own fault, or a ring.
+        if (said.can === 'no' && said.waitsFor?.length) {
+          follows.set(act.entityId, [
+            ...(follows.get(act.entityId) ?? []),
+            act.label,
+          ]);
+          continue;
+        }
         if (stands && said.can === 'no' && said.question === 'when') {
           held -= 1;
           add({
@@ -1352,7 +1426,6 @@ function walked(
     }
   }
   for (const wait of waitsFound(design)) {
-    if ([...seen].some((key) => key.includes('|order|'))) break;
     add({
       answer: 'doesNotHold',
       question: 'order',
@@ -1409,6 +1482,16 @@ function walked(
         act,
         stages: [...stages],
         by: (rights.whoDoes(act) ?? []).map(({ name }) => name),
+        with: new Map(
+          real.conditionsOf(act).length
+            ? [...stages].flatMap((stage) => {
+                const said = real.ask(act, stage, real.conditionsOf(act));
+                return said.can !== 'tooMany' && said.example
+                  ? [[stage, said.example] as const]
+                  : [];
+              })
+            : [],
+        ),
       };
     }),
   };

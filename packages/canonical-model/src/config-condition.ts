@@ -155,9 +155,10 @@ function casesOf(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
   switch (kind) {
     case 'boolean':
       return [
-        ...cases.map(
-          (): ResolvedOperand => ({ status: 'absent', of: 'boolean' }),
-        ),
+        ...cases.map((): ResolvedOperand => ({
+          status: 'absent',
+          of: 'boolean',
+        })),
         filled({ kind, value: true }),
         filled({ kind, value: false }),
       ];
@@ -189,7 +190,10 @@ function casesOf(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
     case 'decimal': {
       // Whole coefficients at the finest scale: one step to each side is the
       // nearest value there is, so nothing lies between two cases unseen.
-      const typed = literals as Extract<ValidationScalar, { kind: 'decimal' }>[];
+      const typed = literals as Extract<
+        ValidationScalar,
+        { kind: 'decimal' }
+      >[];
       const [first] = typed;
       if (
         typed.some(
@@ -208,7 +212,10 @@ function casesOf(leaf: Leaf, domain: ValueDomain): ResolvedOperand[] | null {
         for (const by of [-1n, 0n, 1n]) all.add(value + by);
       }
       const text = (value: bigint) => {
-        const size = String(value < 0n ? -value : value).padStart(scale + 1, '0');
+        const size = String(value < 0n ? -value : value).padStart(
+          scale + 1,
+          '0',
+        );
         const whole = size.slice(0, size.length - scale);
         const fraction = scale ? `.${size.slice(size.length - scale)}` : '';
         return `${value < 0n ? '-' : ''}${whole}${fraction}`;
