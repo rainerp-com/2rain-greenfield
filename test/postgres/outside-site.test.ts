@@ -9,13 +9,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
-import pg from 'pg';
-
 import {
   siteAddresses,
   readSiteKeys,
 } from '../../apps/api/src/site-address.js';
 import { writeSiteHost } from '../../apps/api/src/site-host.js';
+import { sitePool } from '../../apps/api/src/site-main.js';
 import { dateTimeComponentId } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   loadMigrations,
@@ -636,73 +635,66 @@ siteTest(
 test('how long a page, a record and a picture take, one at a time and six at once', async (t) => {
   const { pool, connection } = await database;
   const w = await siteWorld(pool, connection);
-  const site = await (async () => {
+  let site: Awaited<ReturnType<typeof startedSite>> | undefined;
+  try {
     const door = await w.open();
     const { job } = await filled(w);
     for (let n = 0; n < 30; n += 1)
       await w.machine({ [NAME]: `M ${String(n)}` });
-    const started = await startedSite(connection, w.number);
-    return { ...started, door, job };
-  })();
-  try {
-    const work = (await site.get(`/${WORK}`)).text;
-    const of = async (ask: () => Promise<unknown>, atOnce: number) => {
-      const times: number[] = [];
-      for (let round = 0; round < Math.ceil(60 / atOnce); round += 1)
-        await Promise.all(
-          Array.from({ length: atOnce }, async () => {
-            const from = performance.now();
-            await ask();
-            times.push(performance.now() - from);
-          }),
+    const measured = async (what: string, ask: () => Promise<unknown>) => {
+      for (const atOnce of [1, 6]) {
+        const times: number[] = [];
+        for (let round = 0; round < Math.ceil(60 / atOnce); round += 1)
+          await Promise.all(
+            Array.from({ length: atOnce }, async () => {
+              const from = performance.now();
+              await ask();
+              times.push(performance.now() - from);
+            }),
+          );
+        times.sort((a, b) => a - b);
+        const [middle, most] = [0.5, 0.95].map((part) =>
+          times[Math.floor(times.length * part)]!.toFixed(1),
         );
-      times.sort((a, b) => a - b);
-      return [0.5, 0.95].map(
-        (part) => +times[Math.floor(times.length * part)]!.toFixed(1),
-      );
+        t.diagnostic(
+          `${what}, ${String(atOnce)} at once: ${middle!}, ${most!} ms`,
+        );
+      }
     };
-    const read = new pg.Pool({
-      ...connection,
-      user: 'north_star_visitor',
-      max: 1,
-    });
-    const asks = {
-      'page in the database': () =>
-        read.query('SELECT platform.outside_page($1,$2)', [WEST, WORK]),
-      'site in the database': () =>
-        read.query('SELECT platform.outside_site($1,$2)', [WEST, w.number]),
-      'records in the database': () =>
-        read.query('SELECT platform.outside_records($1,$2,NULL)', [
-          site.door,
-          RENT,
-        ]),
-      'picture in the database': () =>
-        read.query('SELECT platform.outside_picture($1,$2,$3,$4)', [
-          site.door,
-          ALL_VIEW,
-          site.job,
-          RESULT.name,
-        ]),
-    };
-    for (const [what, ask] of Object.entries(asks))
-      t.diagnostic(`${what}: ${JSON.stringify(await of(ask, 1))} ms`);
-    await read.end();
+    // By the five connections that the site has.
+    const read = sitePool({ ...connection, user: 'north_star_visitor' });
+    try {
+      for (const [what, sql, values] of [
+        ['site', 'outside_site($1,$2)', [WEST, w.number]],
+        ['page', 'outside_page($1,$2)', [WEST, WORK]],
+        ['records', 'outside_records($1,$2,NULL)', [door, RENT]],
+        ['record', 'outside_record($1,$2,$3)', [door, ALL_VIEW, job]],
+        [
+          'picture',
+          'outside_picture($1,$2,$3,$4)',
+          [door, ALL_VIEW, job, RESULT.name],
+        ],
+      ] as const)
+        await measured(`${what} in the database`, () =>
+          read.query(`SELECT platform.${sql}`, [...values]),
+        );
+    } finally {
+      await read.end();
+    }
+    const started = await startedSite(connection, w.number);
+    site = started;
+    const work = (await started.get(`/${WORK}`)).text;
     for (const [what, path] of Object.entries({
       'first page': '/',
       'page with three views': `/${WORK}`,
       record: linksIn(work, 'r')[0]!,
       picture: linksIn(work, 'p')[0]!,
     }))
-      for (const atOnce of [1, 6]) {
-        const [middle, most] = await of(async () => {
-          assert.equal((await site.get(path)).status, 200);
-        }, atOnce);
-        t.diagnostic(
-          `${what} from the site, ${String(atOnce)} at once: ${String(middle)}, ${String(most)} ms`,
-        );
-      }
+      await measured(`${what} from the site`, async () => {
+        assert.equal((await started.get(path)).status, 200);
+      });
   } finally {
-    await site.stop();
+    await site?.stop();
     await w.close(w.ana);
     await w.end();
   }

@@ -120,6 +120,11 @@ const ALONE: Listed = {
     'The administrative login, when an application is installed.',
   ],
   'apps/api/src/staff-main.ts': [3, 'When the host starts.'],
+  'apps/api/src/site-host.ts': [2, 'The installer’s command.'],
+  'apps/api/src/site-main.ts': [
+    3,
+    'The visitor’s login, which reads by its own functions and writes nothing.',
+  ],
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
   'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],
