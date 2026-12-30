@@ -125,8 +125,8 @@ does this come to" are about nothing that is saved, and none of the four catalog
 Wired straight from a page to booking they would be a private wire. One of the four is widened by a question
 with declared inputs, answer and rights, and staff pages use the same entry.
 
-**Answered in `OUTSIDE-1-PRICE.md`** (design, not built; its first piece waits for batch 283): `engine-sources`
-is widened by a source that is given something. *Found while building slice 3, to be judged by the design read of slice 4:* such a question may need no new
+**Answered in `OUTSIDE-1-PRICE.md` and decided in `OUTSIDE-1-SITE.md`, section 7:** `engine-sources`
+is widened by a source that is given something; staff pages and the site use that one entry. *Found while building slice 3, judged there and not taken:* such a question may need no new
 kind of entry. "Is it free" is already a query of the release on any type that can be booked, with declared
 inputs, answer and right (`booking.availability`, `booking-availability.ts`), and staff pages ask it. Its
 answer says how much is left; outside only yes or no may leave. "What does this come to" can be a second
@@ -217,7 +217,7 @@ back a view that shows it, and going live does not ask again. Slice 5 must ask a
 | **3** | Pages made of parts, by hand or by the assistant, seen inside the application (built) | no |
 | 4 | The price of a basket on given days, first for staff. Critical (money); the catalogue question first | no, unless it needs a new grant |
 | 5 | The window, the two logins, opening and closing | **yes: new access** |
-| 6 | The public site: pages, pictures, requests, "Make the order" | **yes: strangers** |
+| 6 | The public site: pages, pictures, requests, "Make the order" (design: `OUTSIDE-1-SITE.md`) | **yes: strangers** |
 | 7 | The portal: standing sign-in, own records, waiting for you | **yes: standing sign-in** |
 | 8 | Paying with Stripe | **yes: provider, customer's own press** |
 | 9 | Chat, then calls | **yes: provider, cost** |
@@ -246,8 +246,8 @@ for the store. Migrations start at 4 or 5; a number is taken at the join.
      email is known is not told. A person of the company decides that somebody new is a customer it has already.
    - Limits for each guest, address and company; a guest account nobody used for 30 days is emptied. A guest holds no
      stock and makes no booking (2).
-   - **Open, before slice 6:** proving an email needs the mail connection; until then checkout can make a passkey only.
-     Some people have no device for a passkey, so a code by email should stand beside it.
+   - **Proving an email** needs the mail connection; a code by email then stands beside the passkey, for people whose device has
+     none. What works until then: `OUTSIDE-1-SITE.md`, section 10.
 
 7. **What checkout asks differs from company to company, and from one customer to the next** (added the same day: "id
    verification (maybe through stripe) credit card or picture or insurance etc, key is flexibility"). Slice 6:
@@ -264,7 +264,8 @@ for the store. Migrations start at 4 or 5; a number is taken at the join.
      record and is not asked for each order.
    - **Missing, each a new fact in `record-fact.ts`, so every step of every type can ask it, staff's too:** the need
      met on a *linked* record (the customer's insurance); still valid until a day (the last day of the hire);
-     identity checked; a card kept; an amount or part paid; looked at and accepted by a person.
+     identity checked; a card kept; an amount or part paid; looked at and accepted by a person. *Read since:* one new fact answers
+     all but the payment, for which `billsPaid` knows a share already and is widened (`OUTSIDE-1-SITE.md`, section 9).
    - **Outside services sit behind the fact, not in the page.** "Identity checked" is met by Stripe, by another
      service, or by a person who looked at the paper. "Card kept" comes with Stripe (slice 8). Until a service is
      connected, the company chooses the way by hand.
@@ -280,7 +281,7 @@ moment a real site of a real company opens. Building behind a closed door needs 
 ## 9. Not decided here
 
 Several contacts of one customer with different rights, deposits, the terms a buyer accepts and the privacy
-notice (all before slice 6).
+notice: a recommended standard for each now stands in `OUTSIDE-1-SITE.md`, section 13.
 
 Web addresses of a company's own (a hosting step), several languages, search engines, delivery costs,
 discount codes, returns by the customer, selling several companies on one site.

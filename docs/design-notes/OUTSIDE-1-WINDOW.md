@@ -162,8 +162,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
 - **The worker looks in small steps:** one door and at most 500 files, one company and at most 500 copies, then a rest of ten times as long. A picture that is hidden is out of reach at once, with the commit; the row of its copy is taken away
   later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times). While many copies are being made that takes some 20 to 30 minutes, and longer with more open doors and copies in the whole installation. Whoever builds a real erasing of
   files must take the copy away in the same commit (`platform.outside_pictures`).
-- **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
-  most.
+- **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. For everyone's pages a browser
+  keeps it five minutes at most, then asks again. **For customers' pages nothing is kept (`no-store`)**: the session is not in the address, so the next person at the same computer would see it (`OUTSIDE-1-SITE.md`, section 4).
 - **For customers (`0399`, `OUTSIDE-1-WHOLE`).** `customer_picture` goes through the same window: session, access and customer first, then the record by the one reader, the copy, the record once more, and all of the first again. The worker makes a copy only for a record
   whose link names a customer for whom somebody is let in at that company, whatever sessions there are: nobody could ask for another, so it reads no such file, and the copy goes when nobody is left. Until somebody is let in, the preview therefore says "Not made yet".
 

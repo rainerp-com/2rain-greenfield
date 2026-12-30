@@ -45,7 +45,7 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 - **How it finds the site.** New table `outside_sites`: host, tenant, environment, company, language. An installer's command writes it. `outside_site(host, restore number)` gives the company's name, language, look, the first page and one of `open`, `shortly`,
   `none`; `outside_page(host, address)` gives title and parts of a page, from the plan (`outside_out`), never from the design. An unknown host gets an empty answer. The restore number is asked here, for the three functions of today are not given one.
 - **What it may never load or call:** the staff application, its gateways, the runtime or reading logins, a key file but its own, company code, any address outside. A test walks its imports and compares them with a closed list. A page loads nothing from
-  elsewhere: `default-src 'none'`, and `'self'` for styles, fonts, pictures, script and forms; no frame, no referrer, `nosniff` (as `secureResponse`, `api/staff-protocol.ts`). Every page works **without script**; one small script may make it quicker.
+  elsewhere: `default-src 'none'`, and `'self'` for styles, fonts, pictures, script and forms; no frame, no referrer, `nosniff` (as `secureResponse`, `api/staff-protocol.ts`). Every page works **without script**, a passkey alone needs one; one small script may make the rest quicker.
 
 | Away | A visitor meets | Nobody loses |
 |---|---|---|
@@ -56,7 +56,7 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 | The scanner | No place for files is offered; a step that needs one says "Ask us" | |
 
 **The same component.** `web/outside-page.ts` is cut in two: `outside-parts.ts` draws a page from words alone (kinds of parts, look, language), without preview, script or reader; the preview puts its band around it. Both are held to one set of made-up answers.
-**The difference.** The preview reads with staff's rights and prints the ID of a choice this release does not know (`web/surface-runtime.ts:19932`). The visitor's reader leaves such a value out in the database (0409:128, 0412:359). So the site turns the answers of
+**The difference.** The preview reads with staff's rights and prints the ID of a choice this release does not know (`web/field-value-format.ts:359`). The visitor's reader leaves such a value out in the database (0409:127, 0412:359). So the site turns the answers of
 `outside_records` into words by its own small function, never by the staff's `displayFieldValue`; what it has no word for is left out with its label. The preview then says "Not shown outside: this choice is not known". A control plants an unknown choice, stage and unit.
 
 **Looking further.** The view says by which shown field it is ordered and by which shown choice or yes-or-no people may narrow it, and gives a search in its shown texts. The page gets "More", a link. The reader changes for it: a migration.
@@ -65,7 +65,7 @@ four digits and a line = `db/migrations`. A sentence with a file and a line was 
 
 - **An address** holds the record enciphered: `HMAC(key1, host, view, record)` cut to 16 bytes, then the record's ID by AES-256 in counter mode with those 16 bytes as its start; reading it back checks the first half. So the same record keeps the same address, a
   changed one is nothing, and one of another view or host is nothing. Before it stands the number of the key. Also `after` goes this way. Everything needed is in Node's own `crypto`. *Not tried.*
-- **An address opens nothing.** Each read asks again whether the record is shown. The key only keeps the ID to ourselves (it can be a digest of an imported row, `pp/record-file-import.ts:363`). A lost key is changed; it lets nobody in.
+- **An address opens nothing.** Each read asks again whether the record is shown. The key only keeps the ID to ourselves (that of an imported record is a digest of its row, `OUTSIDE-1-WINDOW.md`, section 3). A lost key is changed; it lets nobody in.
 - **The key** is a file on the server of the site, 32 random bytes, never in the database or a backup. **To change it:** the new one writes, the old one still reads for 90 days and leads to the new address; then old addresses are "not here".
 
 | After a backup is put back, with a new restore number | |
@@ -110,7 +110,7 @@ settings (`clientAddress`, `api/staff-protocol.ts:135`), never from a header a v
 
 ## 6. Guests
 
-- **Begins** with the first thing somebody **keeps**: a line, dates, an answer in a form. Looking and asking make none. (A talk with the assistant will be one more, slice 9.)
+- **Begins** with the first thing somebody **keeps**: a line, dates, an answer in a form. Looking makes none; asking whether something is free keeps the dates, so it makes one. (A talk with the assistant will be one more, slice 9.)
 - **What it is:** a random key of 256 bits in a cookie (`__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days) and one row in `outside_guests` with only its digest, company, restore number and last visit. What was begun stands in `outside_begun`: which form, its
   answers, its lines, a revision; at most 50 lines and 64 KB. No price is taken from the browser, ever.
 - **`north_star_guest`**, a new login without a table: `guest_begin`, `guest_keep`, `guest_kept`, `guest_empty`, later `guest_file` and `guest_hand_over`. Each takes host and key and finds company and guest itself. The visitor's login stays one that never writes.
@@ -148,7 +148,7 @@ knows its arguments, which is a private wire, and a price as a second query woul
   step sends it; how many days it is kept; what stands on the page after sending. Beside it three kinds of part for a page (`cm/page-parts.ts`): `form`, `dates`, `basket`. **The basket is the lines of a form that was not sent yet,** so no engine knows a shop: a form without
   lines asks for a visit. The door signs forms as it signs views; any difference waits for a new passkey.
 - **What sends it.** The desk, in one transaction: ask the door, the guest and the limits; make the record and its lines through **the ordinary gateway**, so numbers, rules and starting values are as for a person; then do the one step the form names, with all it needs (section 9); write
-  the mark that it was sent. Something is missing: all of it is undone, and the page says what. The compiler refuses a form whose step books, posts, sends, approves or moves another record, and a type with an amount that a stranger could fill in.
+  the mark that it was sent. Something is missing: all of it is undone, and the page says what. The compiler refuses a form whose step books, posts, sends, approves or moves another record, and one with a field for an amount.
 - **Who wrote it:** the site, kind `SERVICE`, as an app in DOOR-1. The database lets this login write only a record of a type that an open door names, in its first stage, and that one step. This is DOOR-1's one writing function (`program_act_write`) and its guard, widened by "for an open door".
   DOOR-1 lets an app do no step alone; here the owner's passkey over the form is the yes to this one step. **So this waits for DOOR-1.**
 - **Sent once:** the page carries a key made when checkout began; one key makes one request, the same key with other content is refused, and what was begun can be sent once, also from two windows. A lost answer: the same press reads the first answer.
@@ -181,7 +181,7 @@ holds both to one answer. Checkout draws text, number, choice, date, file, line 
 So one new fact, one widened and one new kind answer six wishes, on every type and for staff. For a new customer the link is empty: then the paper is not there, and checkout asks for it on the request.
 
 **Files from a stranger** (only at checkout, after a name):
-- JPEG, PNG or PDF, known by what is in them and not by their name (`validateDocumentContent`, `pp/document-content.ts:66`); 10 MB each, 5 for a request. No scanner, no place for files. They wait beside what was begun, in room of their own, and become files of the record in the commit that sends it.
+- JPEG, PNG or PDF, known by what is in them and not by their name (`validateDocumentContent`, `pp/document-content.ts:56`); 10 MB each, 5 for a request. No scanner, no place for files. They wait beside what was begun, in room of their own, and become files of the record in the commit that sends it.
   What is not sent goes after 24 hours.
 - **Who opens them:** whoever may open files of that type; staff see our small copy and download the rest, marked "Sent by somebody outside". The sender sees the name only, never the file again: a stolen cookie opens no paper.
 - **When they go:** the days on the files field, by the erasing of question 8. A field that a company marks "identity paper" cannot stand on a form before that exists.
@@ -189,7 +189,7 @@ So one new fact, one widened and one new kind answer six wishes, on every type a
 ## 10. Sign-up at checkout
 
 - **What reuses what exists:** the contacts' address and its passkeys (`api/contact-identity.ts`), the restore number, `outside_accesses` and `outside_sessions` (0412:24-60). **What cannot:** `contact_accounts` needs a contact record (0116:15-23), and a stranger has none.
-- **So a new table `outside_people`:** a person known by a passkey, or by an email that was proven, of one company, with no link to any record. They see the site, what they began and what they sent, nothing else. It is no contact account and opens no customer's page.
+- **So a new table `outside_people`:** a person known by a passkey, or by an email that was proven, of one company, with no link to any record. They see the site, what they began and what they sent, nothing else, until 30 days after their last visit or a new restore number. It is no contact account and opens no customer's page.
 - **Passkey:** made on the contacts' address, never on the site, which only leads there and back with the code of section 6. **Code by email:** 8 digits, 10 minutes, five tries, good only in the browser that asked, kept as a keyed digest. It may send a request and look; paying, approving and signing always want a passkey.
 - **What waits:** the code and the confirmation wait for MAIL-1 on main, its slice 3 and question 6. **Without them:** the passkey, or name and phone marked "Not proven" (question 7).
 - **Nobody learns whether an email is known:** the page always says "If this address can get mail, a code is on its way", in the same time, for a known, unknown and stopped address, and staff alone read "This email is also on another record" on the request.
@@ -219,13 +219,13 @@ It is `documentGenerations` with `create`, an ordinary button on any type, widen
 | Point | Recommended standard | How a company changes it |
 |---|---|---|
 | Several contacts of one customer | Each is let in by staff and sees what the pages for customers show, but **no amounts and no sending** until ticked. Two yes-or-no fields on the contact: "Sees prices and bills", "May order" | "Show outside" and "Ask outside" may name a yes-or-no field of the contact; its own fields and as many as it wants (slice 7) |
-| Deposits | None to send a request. Asked at a later step, by hand first, as held money of the company's own kind (`declareHeldMoney`), and given back by the act that exists | `billsPaid` on any step, with a "when" |
+| Deposits | None to send a request. Asked at a later step and written down by hand first, as held money of the record (`cm/held-for.ts`), which `billsPaid` can count already | `billsPaid` on any step, with a "when" |
 | Terms the buyer accepts | No box until the company wrote terms. Then one box, never ticked beforehand, beside "Send"; the request keeps **the very words** agreed to, their digest and the moment. A new text asks anew | `wordsAgreed` on any step of any type, staff's too; the words are a text of the design |
 | Privacy notice | A page of `words` that we ship filled in with what the platform itself does (the basket's cookie for 30 days, days a request is kept, who reads it), linked under every form. One cookie, needed for the basket; no counting of visitors, so no cookie banner | The page is the company's to change. We give no legal advice, and the first opening says that the company answers for it |
 
 ## 14. Accessibility, phones, languages, loading time
 
-- **Accessibility:** WCAG 2.2 AA, as plan 8.4 says for the application. Every page by keyboard and without script; each error stands at its field and is said aloud; targets of 44 points; nothing told by colour alone. A picture is named by the record.
+- **Accessibility:** WCAG 2.2 AA, as plan 8.4 says for the application. Every page by keyboard; each error stands at its field and is said aloud; targets of 44 points; nothing told by colour alone. A picture is named by the record.
 - **Languages:** one language for each site (`outside_sites`). The company writes its own words. Ours, about sixty, stand in one closed list for each language in code (as ADR-0048), with a test that none is missing; amounts, dates and `lang` follow it. First English, then one more to prove it. Several languages of one site stay out (`OUTSIDE-1.md`, section 9).
 - **Loading, on a phone** (360 points wide, 1.6 Mbit/s, 150 ms there and back, processor four times slower), a page of 24 cards with pictures: the largest thing in view stands within **2.5 s**, everything before the pictures weighs at most **150 KB**, nothing jumps (layout shift under 0.1), a press answers within 200 ms, the server within **300 ms**
   in 95 of 100 calls with six at once. *Read:* the database takes 21 to 93 ms of that (`OUTSIDE-1-WHOLE.md`, Times). *Not tried:* all else.
