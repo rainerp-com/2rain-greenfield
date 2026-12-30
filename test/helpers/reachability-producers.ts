@@ -659,6 +659,7 @@ export const reachabilityProducers = [
     'test/unit/surface-assets.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/charge-speed-credits.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

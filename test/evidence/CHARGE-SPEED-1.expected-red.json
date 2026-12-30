@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "packet": "CHARGE-SPEED-1",
+  "entries": [
+    {
+      "name": "cs1-keys-of-its-own-row",
+      "claim": "What the rows of a page ask together is handed to each row for its own keys alone (silent harm: a credit, a draft or an invoice of one record counted on another).",
+      "file": "packages/postgres-provider/src/charge-page.ts",
+      "original": "            sets[k]!.flatMap((key) =>",
+      "replacement": "            sets.flat().flatMap((key) =>",
+      "test": {
+        "files": ["test/unit/charge-speed-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/charge-speed-credits.test.ts",
+          "name": "CHARGE-SPEED-1: a credit without a line is told to the row whose invoice it was used on",
+          "expected": "a row is told of a credit of another"
+        }
+      ]
+    },
+    {
+      "name": "cs1-invoices-of-its-own-record",
+      "claim": "Of the invoice lines read for a whole page a record counts its own alone (silent harm: what is billed on one record said to be too much on another).",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "              (asked[k]!.own.includes(row.line) ||",
+      "replacement": "              (keys.length > 0 ||",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "plain: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "due: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "finished: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "any stage: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
+          "expected": ", on the page"
+        }
+      ]
+    }
+  ]
+}
