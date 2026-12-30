@@ -1157,8 +1157,21 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       names.match(/\bd\.changes\b[^\n]*/gu),
       names.match(/AND c->>'fieldId'[^\n]*/gu),
     ],
-    [['d.changes) c'], ["AND c->>'fieldId' = ANY($6::text[])"]],
+    [
+      ['d.changes) c', 'd.changes) c'],
+      [
+        "AND c->>'fieldId' = ANY($6::text[])",
+        "AND c->>'fieldId' = $5 AND c #>> '{oldState,value}' = ANY($6::text[])`,",
+      ],
+    ],
     'a paper reads a change document’s values elsewhere',
+  );
+  // PARTNER-CODES-1: and which records named one of the asked ones by one link,
+  // on the day of the paper: their IDs, and no value.
+  assert.match(
+    names,
+    /`SELECT DISTINCT d\.record_id AS record\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'the records that named a thing return something of a change document',
   );
   assert.match(
     names,
