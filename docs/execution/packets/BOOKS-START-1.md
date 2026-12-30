@@ -1,6 +1,6 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4, read at d713bc26d7: REVISE, and cured since, which nobody has read yet; slices 2 to 4 are the design below)
+Status: BUILT (slice 1 of 4, CODE FINAL again: read at d713bc26d7, REVISE, all of it cured since; the cures wait for their read; slices 2 to 4 are the design below)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 6d55fb11a6. What is said of the code was read in it.
 
