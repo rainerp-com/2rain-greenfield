@@ -336,7 +336,7 @@ test(
                   )
                   .sort();
               assert.deepEqual(await sets(), ['1 W-2', '2 W-2']);
-              // The yard on hold (LOT-TRACE-1): nothing of it makes a set.
+              // The yard on hold (LOT-TRACE-1): neither frame nor wheel of it is free.
               const principal = await w.app.runtime.entry.run(
                 MANAGER_COOKIE,
                 (view) => Promise.resolve(view.principalId),
@@ -348,7 +348,7 @@ test(
                 principal,
               });
               await holds.hold({ place: yard });
-              assert.deepEqual(await sets(), ['0 W-2', '2 W-2']);
+              assert.deepEqual(await sets(), ['0 F-2', '2 W-2']);
               await holds.release();
               assert.deepEqual(await sets(), ['1 W-2', '2 W-2']);
             },
