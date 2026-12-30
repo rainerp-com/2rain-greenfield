@@ -39,7 +39,12 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 **Not walked in a test:** several papers of one line in USD, and a supplier's bill from a line in USD; the reader worked both out by hand.
 **Still not bound:** of a single use of a payment, its gain or loss: no rate of a day is in it, but if somebody pays a part in between it may differ by that part's share.
 
-RAN_HERE
+**What ran on this round's code**
+- PostgreSQL, each green in its last run: all files of this part (`currency-*`, `home-currency`), all six of `bank-match*`, `bank-reconciliation` and `-product`, `bank-lines-pages`, `money-to-bank`, `books-parts`, three of `books-gaps-*`, `opening-bills`, `open-item-carry-in`, `file-import`, `posting-rule-*`, `ticked-moves`, `board-policy`, `bulk-jobs`, `when-paid-cases` and `-ways`, `ledger-document-post`, `result-marks-*`, `repeating-journals`, `booking-edges-check`.
+- Four files of the assistant, some 90 unit files that touch a changed file, all of `test/architecture` but `test-lock-observability`; both type checks 0 (`--noEmit`), lint 0, `check-expected-red.sh` (8,805 entries), the snapshot of the schema made anew.
+- **Controls, red as they say and put back:** the six new ones (`currency-line-compares-behind-the-locks`, `currency-own-money-compares-behind-the-locks`, `currency-act-compares-behind-the-locks`, `currency-opening-bill-binds-its-rate`, `currency-rule-binds-its-worth`, `currency-worth-asks-the-operation`), five older ones of this packet at a changed line, and four of other packets beside one. The controls of the migrations were not all run again: only two functions of 0416 and one of 0417 changed, and those that stand on their changed lines ran.
+- **Red, and not from this round:** `bulk-agent` 3 and 4 (red at 2d6e5ffdf0 too: "no operation purchase_order_create"), and what stands below under "Red here, not of this lane".
+- **Not run:** the browser by hand, and `test-lock-observability` (it needs a user who is not root).
 **Next:** nothing; this lane stops. Everything stays closed.
 
 ## The round before (after the first read of both halves)

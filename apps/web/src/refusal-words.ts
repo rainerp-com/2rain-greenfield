@@ -468,6 +468,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'An amount that this step posts is below 0. Correct it first.',
   'postingRule.recordPosted':
     'This record is posted. Take its reverse step before you change it.',
+  'postingRule.worthChanged':
+    'What this is worth in the currency of the books changed since you read it, so nothing was booked. Open it again and read the new figure.',
+  'postingRule.worthUnread':
+    'This step books an amount in another currency, and nobody read its rate yet. Open the record, press the step there and read it first. Nothing was booked.',
   'postingRule.roleUnmapped':
     'This company has no account for a part of this posting. Ask your bookkeeper to add it.',
 
