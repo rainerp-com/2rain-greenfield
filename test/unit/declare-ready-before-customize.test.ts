@@ -140,7 +140,7 @@ test('a tab or a list that a step waits for is not taken away under it', () => {
 
 test('no step is offered that does not ask, and none that could lock a company out', () => {
   const offered = readyBeforeKind.builder.fields!.find(
-    ({ name }) => name === 'press',
+    ({ name }) => name === 'step',
   )!.options!(offers.find(({ why }) => !why)!);
   const ids = offered.map(({ value }) => value);
   assert.ok(ids.includes(`${NS}:operation.${FIRE}`));
@@ -195,7 +195,7 @@ test('the form and the assistant propose the same member', async () => {
   const at = offers.findIndex(({ view }) => view === tab);
   assert.ok(at >= 0, 'the list is not offered');
   const input = customization.changeKindFormInput(readyBeforeKind, offers[at], {
-    press: `${NS}:operation.${FIRE}`,
+    step: `${NS}:operation.${FIRE}`,
     link,
     who: choreColumn('has_it'),
     due: choreColumn('until'),

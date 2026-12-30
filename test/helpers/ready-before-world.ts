@@ -92,7 +92,7 @@ export const readyBefore = (
   more: Json = {},
 ): Json => ({
   kind: 'declareReadyBefore',
-  press: `${NS}:operation.${press}`,
+  step: `${NS}:operation.${press}`,
   list,
   ...(view && { view }),
   ...more,

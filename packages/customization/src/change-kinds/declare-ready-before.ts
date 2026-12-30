@@ -45,7 +45,7 @@ export interface ReadyBeforeOffer {
 export const ReadyBeforePatch = z.strictObject({
   kind: z.literal('declareReadyBefore'),
   /** The press that waits: an action or an act, by its operation. */
-  press: draftId,
+  step: draftId,
   list: draftId,
   view: draftId.optional(),
   /** A day of the list: only rows up to the day of the press. */
@@ -288,21 +288,21 @@ export const readyBeforeKind = defineChangeKind({
     code: 'CUSTOMIZE_READY_BEFORE_INVALID',
     repairable: true,
     rules: [
-      'declareReadyBefore names a press (the ID of an action a person confirms on a record of one company, or of closing or reopening the books), a listed list and its view. until, link, who and due are listed for that list; link only where it leads to the type of the record the press is on. Lists listed with why cannot be used. The same press and list again changes the check; remove "yes" takes it off. It is refused when it changes nothing, for a move the system or a customer makes, and for more than 12 lists before one press.',
+      'declareReadyBefore names a step (the ID of an action a person confirms on a record of one company, or of closing or reopening the books), a listed list and its view. until, link, who and due are listed for that list; link only where it leads to the type of the record the press is on. Lists listed with why cannot be used. The same press and list again changes the check; remove "yes" takes it off. It is refused when it changes nothing, for a move the system or a customer makes, and for more than 12 lists before one press.',
     ],
   },
   // The step that waits: it goes with the type of its record.
-  replayEntity: (patch) => patch.press,
+  replayEntity: (patch) => patch.step,
   targets: { key: 'readyBeforeOffers', offers: readyBeforeOffers },
   apply: (authored, patch) => applyReadyBefore(authored, patch),
   drafter: {
     input: ReadyBeforePatch,
     guidance:
-      'Hold a step back until a list is empty. "Do not close the month while a bill is not posted", "a job cannot be finished while it has open tasks": press is what waits, list and view the saved list that must be empty. Draft the list first when there is none; what a person has to do is a record type of the company with a list "Not done yet". until, a day of the list, counts only rows up to the day of the press (for closing the books: the month\'s last day). link counts only rows that name the record of the press; without it all rows of the company count, so for a step of one record give it. who and due are told beside each open row. past "yes", only when asked for, lets the person go past open rows with a reason that is kept. It makes no list, sends nothing and gives nobody a right.',
+      'Hold a step back until a list is empty. "Do not close the month while a bill is not posted", "a job cannot be finished while it has open tasks": step is what waits, list and view the saved list that must be empty. Draft the list first when there is none; what a person has to do is a record type of the company with a list "Not done yet". until, a day of the list, counts only rows up to the day of the press (for closing the books: the month\'s last day). link counts only rows that name the record of the press; without it all rows of the company count, so for a step of one record give it. who and due are told beside each open row. past "yes", only when asked for, lets the person go past open rows with a reason that is kept. It makes no list, sends nothing and gives nobody a right.',
     examples: [
       {
         kind: 'declareReadyBefore',
-        press: 'northstar.app:operation.custom_example_finish',
+        step: 'northstar.app:operation.custom_example_finish',
         list: 'northstar.app:surface.custom_example_tasks_list',
         view: 'northstar.app:list_view.custom_example_tasks_open',
         link: 'northstar.app:relation.custom_example_tasks_example',
@@ -313,7 +313,7 @@ export const readyBeforeKind = defineChangeKind({
     reviewLabel: () => 'Ready before: a step waits until a list is empty',
     fields: [
       {
-        name: 'press',
+        name: 'step',
         label: 'What waits',
         control: 'select',
         required: true,

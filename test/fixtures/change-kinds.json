@@ -4892,7 +4892,7 @@
   "declareReadyBefore": {
     "change": {
       "kind": "declareReadyBefore",
-      "press": "northstar.app:operation.custom_assembly_action_start",
+      "step": "northstar.app:operation.custom_assembly_action_start",
       "list": "northstar.app:surface.custom_assembly_list"
     },
     "writes": {

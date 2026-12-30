@@ -2252,7 +2252,7 @@ const cases = {
     conflict: retiredAssembly,
     change: {
       kind: 'declareReadyBefore',
-      press: id('operation.custom_assembly_action_start'),
+      step: id('operation.custom_assembly_action_start'),
       list: id('surface.custom_assembly_list'),
     },
     code: 'RETIRED_TARGET',
