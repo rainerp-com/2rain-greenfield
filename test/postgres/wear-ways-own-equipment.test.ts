@@ -97,6 +97,7 @@ test(
             async () => {
               await choose({ wearWay: 'straightLine', wearHalfFirst: 'yes' });
               const { text } = await w.read('becomeEquipment', first, said);
+              await w.agreed('becomeEquipment', first, said);
               assert.match(
                 text,
                 /with the wear above: The same amount each month, half in the first financial year/u,
@@ -107,7 +108,6 @@ test(
                 ),
                 text.slice(0, 1500),
               );
-              await w.agreed('becomeEquipment', first, said);
               assert.deepEqual(await terms(first), {
                 way: 'straightLine',
                 rate: null,
