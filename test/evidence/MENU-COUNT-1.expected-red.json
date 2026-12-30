@@ -8,7 +8,9 @@
       "file": "apps/web/src/menu-count.ts",
       "original": "      view.entryPolicyVersion,\n",
       "replacement": "",
-      "test": { "files": ["test/unit/menu-count-memory.test.ts"] },
+      "test": {
+        "files": ["test/unit/menu-count-memory.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/menu-count-memory.test.ts",
@@ -23,12 +25,19 @@
       "file": "apps/web/src/menu-count.ts",
       "original": "      session,\n      company,\n      view.release.contentHash,\n",
       "replacement": "      session,\n      view.release.contentHash,\n",
-      "test": { "files": ["test/unit/menu-count-memory.test.ts"] },
+      "test": {
+        "files": ["test/unit/menu-count-memory.test.ts"]
+      },
       "kills": [
         {
           "file": "test/unit/menu-count-memory.test.ts",
           "name": "another person, sign-in, company, design or right finds nothing, and coming back neither",
           "expected": "company"
+        },
+        {
+          "file": "test/unit/menu-count-memory.test.ts",
+          "name": "whoever goes from page to page keeps their place: what is counted is joined, finished and kept",
+          "expected": "joined by another sign-in or company"
         }
       ]
     }

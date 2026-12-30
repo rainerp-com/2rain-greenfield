@@ -146,6 +146,7 @@ test('whoever goes from page to page keeps their place: what is counted is joine
   assert.deepEqual(
     others.map((one) => one.times()),
     [1, 1],
+    'joined by another sign-in or company',
   );
   // After a press it is stopped once no page waits for it, and not joined.
   assert.equal(own.gone(), false, 'the next page finds nothing kept');
