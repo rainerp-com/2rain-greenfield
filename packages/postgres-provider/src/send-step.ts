@@ -5,7 +5,7 @@
  * asked of one person of the company (0412). It knows no page, no record type
  * and no role by name.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import {
   wayFor,
@@ -17,6 +17,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { withActReceipt } from './act-receipt.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type {
@@ -25,6 +26,7 @@ import type {
   StepRefused,
   StepThing,
 } from './step-engines.js';
+import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 export interface Colleague {
   readonly personId: string;
@@ -39,59 +41,70 @@ interface Message {
 }
 type Stands = 'now' | 'earlier' | 'gone' | 'closed' | 'none';
 
+interface Told {
+  readonly stands: Stands;
+  readonly people?: readonly Colleague[];
+}
+const tellOn = async (
+  client: PoolClient,
+  company: string,
+  key: string | null,
+  to: string | null,
+  said: object,
+): Promise<Told> =>
+  (
+    await client.query<{ told: Told }>(
+      'SELECT platform.person_tell($1,$2,$3,$4) AS told',
+      [company, key, to, JSON.stringify(said)],
+    )
+  ).rows[0]!.told;
+/** One message, in the transaction of whoever calls. */
+export const tellPerson = async (
+  client: PoolClient,
+  company: string,
+  key: string,
+  { to, words, about, chat }: Message,
+): Promise<Stands> =>
+  (
+    await tellOn(client, company, key, to.personId, {
+      words,
+      ...(about && { recordType: about.entityId, recordId: about.recordId }),
+      ...(chat && { chat }),
+    })
+  ).stands;
+
 /** The messages of the signed-in person; the database says who that is. */
 export function personTells(
   pool: Pool,
   view: RequestRuntimeView,
   company: string,
 ) {
-  const tell = async (key: string | null, to: string | null, said: object) => {
-    const rows = await withTrustedRequestTransaction(
+  const on = <T>(work: (client: PoolClient) => Promise<T>) =>
+    withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
-      async (client) =>
-        (
-          await client.query<{
-            told: {
-              readonly stands: Stands;
-              readonly people?: readonly Colleague[];
-            };
-          }>('SELECT platform.person_tell($1,$2,$3,$4) AS told', [
-            company,
-            key,
-            to,
-            JSON.stringify(said),
-          ])
-        ).rows,
+      work,
       'read committed',
     );
-    return rows[0]!.told;
-  };
   return {
     /** Whom this person can write to here; null: messages are not open, or this
      * person does not work here. */
     async colleagues(who = ''): Promise<readonly Colleague[] | null> {
       try {
-        return (await tell(null, null, { who })).people ?? null;
+        const { people } = await on((client) =>
+          tellOn(client, company, null, null, { who }),
+        );
+        return people ?? null;
       } catch (error) {
         if ((error as { code?: unknown }).code === '42501') return null;
         throw error;
       }
     },
-    /** Whether the message of this key went. */
+    /** Whether the message of this key went, for whoever sent it, also where
+     * they do not work here any more. */
     went: async (key: string) =>
-      (await tell(key, null, {})).stands === 'earlier',
-    send: async (key: string, { to, words, about, chat }: Message) =>
-      (
-        await tell(key, to.personId, {
-          words,
-          ...(about && {
-            recordType: about.entityId,
-            recordId: about.recordId,
-          }),
-          ...(chat && { chat }),
-        })
-      ).stands,
+      (await on((client) => tellOn(client, company, key, null, {}))).stands ===
+      'earlier',
   };
 }
 
@@ -102,20 +115,24 @@ const GOT = (name: string) =>
 interface WayHalf {
   /** What follows from the yes, in words. */
   follows(to: Colleague): readonly string[];
+  /** Sends it in this transaction, in which its proof stands as well. */
   send(
-    view: RequestRuntimeView,
+    client: PoolClient,
     company: string,
     key: string,
     message: Message,
-  ): Promise<{ readonly says: readonly string[] } | StepRefused>;
+  ): Promise<StepRefused | null>;
+  readonly says: (to: Colleague) => readonly string[];
 }
 
 export function sendEngine({
   pool,
   queryGateway,
+  actorIssuer,
 }: {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  readonly actorIssuer: TrustedActorEnvelopeIssuer;
 }): StepEngine {
   const halves: Readonly<Record<SendWayId, WayHalf>> = {
     inProgram: {
@@ -123,15 +140,13 @@ export function sendEngine({
         `It stands in the list of what is asked of ${name} until they mark it as read. They get no signal: they see it when they open that list.`,
         'It cannot be taken back.',
       ],
-      async send(view, company, key, message) {
-        const stands = await personTells(pool, view, company).send(
-          key,
-          message,
-        );
+      async send(client, company, key, message) {
+        const stands = await tellPerson(client, company, key, message);
         return stands === 'now' || stands === 'earlier'
-          ? { says: [GOT(message.to.name)] }
+          ? null
           : refused(stands === 'gone' ? 'gone' : 'closed');
       },
+      says: ({ name }) => [GOT(name)],
     },
   };
   const way: SendWay = wayFor('colleague', 'words')!;
@@ -238,6 +253,16 @@ export function sendEngine({
         about,
         chat: byAi?.chat ?? null,
       };
+      const agreed = {
+        to: own.personId,
+        name: own.name,
+        words,
+        about: about && {
+          entityId: about.entityId,
+          recordId: about.recordId,
+        },
+        way: way.id,
+      };
       return {
         kind: 'review',
         parts: [
@@ -253,16 +278,7 @@ export function sendEngine({
           },
           { kind: 'follows', sentences: half.follows(own) },
         ],
-        agreed: {
-          to: own.personId,
-          name: own.name,
-          words,
-          about: about && {
-            entityId: about.entityId,
-            recordId: about.recordId,
-          },
-          way: way.id,
-        },
+        agreed,
         locks: null,
         deed: {
           kinds: [way.leaves ? 'outwardSend' : 'askPerson'],
@@ -270,8 +286,16 @@ export function sendEngine({
           hears: [{ personId: own.personId, name: own.name, words }],
         },
         run: async ({ requestKey }) => {
-          const sent = await half.send(view, company, requestKey, message);
-          return 'kind' in sent ? sent : { kind: 'done', says: sent.says };
+          const no = await withActReceipt(
+            { pool, actorIssuer },
+            view,
+            {
+              ...{ kind: 'send', company, about, people: 1, agreed },
+              ...{ key: requestKey, byAi: byAi !== undefined },
+            },
+            (client) => half.send(client, company, requestKey, message),
+          );
+          return no ?? { kind: 'done', says: half.says(own) };
         },
       };
     },

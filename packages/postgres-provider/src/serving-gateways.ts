@@ -1238,7 +1238,7 @@ export function composeServingGateways(
     answerAskEngine(runtimePool, queryGateway),
     // AI-SEND-1: the local demo only, as the list the messages stand in.
     ...(options.localDemoIdentity
-      ? [sendEngine({ pool: runtimePool, queryGateway })]
+      ? [sendEngine({ pool: runtimePool, queryGateway, actorIssuer })]
       : []),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),

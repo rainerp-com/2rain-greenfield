@@ -121,6 +121,7 @@ import {
 import { capabilityChildren } from '../../domain/src/app/capability-children.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
+import { catalogueActId } from '../../canonical-model/src/step-catalog.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
@@ -5420,7 +5421,7 @@ const manyOf = ({ bulk, act }: PlanStep): number =>
 /** What stands for an operation where the step is an act of the catalogue. */
 const actOperation = ({ asked, label }: PlannedAct) =>
   ({
-    operationId: `northstar.steps:act.${asked.act}`,
+    operationId: catalogueActId(asked.act),
     label,
     lifecycle: 'active',
     confirmation: 'none',

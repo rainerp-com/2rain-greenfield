@@ -42,8 +42,9 @@ CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF asked_of,told_
   EXECUTE FUNCTION north_star_internal.standing_never_a_person('asked_of','told_by');
 
 -- One message of the signed-in person into the list of one colleague of the same company, once for each `tell`.
--- `person` NULL writes nothing: it says whether this person's message of that key went, and who there is to write to, by
--- name (`who`: a part of a name, or an ID), at most 50, as `agent_run_people` says it to the AI of the same person.
+-- `person` NULL writes nothing: with a key it says whether this person's message of that key went, and nothing else;
+-- without one, who there is to write to, by name (`who`: a part of a name, or an ID), at most 50, as `agent_run_people`
+-- says it to the AI of the same person.
 -- `chat`: an AI wrote it. That is no word of the caller: it holds only under the key of a writing step that the worker
 -- began in that very chat of theirs, and that has not ended (0408: only the worker writes `stepBegan`).
 CREATE FUNCTION platform.person_tell(c uuid,tell uuid,person uuid,said jsonb) RETURNS jsonb
@@ -51,13 +52,16 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id(); who uuid;
   q platform.workflow_proposals; h platform.agent_runs; step platform.agent_run_events; k text; body jsonb; BEGIN
   IF north_star_internal.person_asks_closed() THEN RETURN '{"stands":"closed"}'; END IF;
+  -- Whether a message went is said to whoever sent it, also when they have left since: a step that was begun has to end.
+  IF tell IS NOT NULL AND person IS NULL THEN
+    IF session_user<>'north_star_runtime' OR coalesce(current_setting('north_star.ai_issuance_id',true),'')<>''
+      OR coalesce(current_setting('north_star.standing_authority_id',true),'')<>'' THEN RAISE EXCEPTION 'agent.unavailable' USING ERRCODE='42501'; END IF;
+    RETURN jsonb_build_object('stands',CASE WHEN EXISTS (SELECT FROM platform.workflow_proposals x WHERE (x.tenant_id,x.environment_id,x.proposal_id,x.asked_by,x.told_by,x.company_id)
+      =(tn,en,tell,'tells',nullif(current_setting('north_star.principal_id',true),'')::uuid,c)) THEN 'earlier' ELSE 'none' END); END IF;
   -- A person of this company; never an AI, an automation, a robot or somebody for one. The worker gets NULL there.
   who:=north_star_internal.agent_caller(c);
   IF who IS NULL OR (tell IS NULL AND person IS NOT NULL) OR NOT north_star_internal.person_works_in(tn,en,c,who) THEN RAISE EXCEPTION 'agent.unavailable' USING ERRCODE='42501'; END IF;
-  PERFORM north_star_internal.agent_may_lock();
-  SELECT * INTO q FROM platform.workflow_proposals x WHERE (x.tenant_id,x.environment_id,x.proposal_id)=(tn,en,tell);
   IF person IS NULL THEN
-    IF (q.asked_by,q.told_by,q.company_id)=('tells',who,c) THEN RETURN '{"stands":"earlier"}'; END IF;
     RETURN jsonb_build_object('stands','none','people',coalesce((
       SELECT jsonb_agg(jsonb_build_object('personId',f.principal_id,'name',f.display_name) ORDER BY f.display_name,f.principal_id)
       FROM (SELECT s.principal_id,s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id,s.environment_id)=(tn,en)
@@ -65,6 +69,8 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
           AND north_star_internal.person_askable(tn,en,c,s.principal_id)
         ORDER BY s.principal_id::text IS DISTINCT FROM said->>'who',lower(s.display_name)<>lower(btrim(coalesce(said->>'who',''))),
           s.display_name,s.principal_id LIMIT 50) f),'[]')); END IF;
+  PERFORM north_star_internal.agent_may_lock();
+  SELECT * INTO q FROM platform.workflow_proposals x WHERE (x.tenant_id,x.environment_id,x.proposal_id)=(tn,en,tell);
   body:=jsonb_build_object('words',btrim(said->>'words',E' \t\r\n'))||CASE WHEN said->>'chat' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('chat',(said->>'chat')::uuid) END;
   IF q.proposal_id IS NULL THEN
     IF body->>'chat' IS NOT NULL THEN

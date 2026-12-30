@@ -25,6 +25,7 @@ import {
   type RunState,
 } from '../../packages/operations-agent/src/run-state.js';
 import type { StepActs } from '../../packages/operations-agent/src/step-acts.js';
+import { catalogueActId } from '../../packages/canonical-model/src/step-catalog.js';
 import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import {
   AgentRunsOfPerson,
@@ -34,7 +35,11 @@ import {
 import { AgentLimitsOfPerson } from '../../packages/postgres-provider/src/agent-limits.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { personAsks } from '../../packages/postgres-provider/src/person-asks.js';
-import { personTells } from '../../packages/postgres-provider/src/send-step.js';
+import {
+  personTells,
+  tellPerson,
+} from '../../packages/postgres-provider/src/send-step.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
 import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
@@ -256,13 +261,39 @@ test(
           company = COMPANY,
         ) =>
           as(actor, (view) =>
-            personTells(pages, view, company).send(key, {
-              to: { personId: to, name: '' },
-              words: said,
-              about: null,
-              chat,
-            }),
+            withTrustedRequestTransaction(
+              pages,
+              trustedContextForRequestRuntimeView(view),
+              (client) =>
+                tellPerson(client, company, key, {
+                  to: { personId: to, name: '' },
+                  words: said,
+                  about: null,
+                  chat,
+                }),
+            ),
           );
+        /** The ordinary receipts of messages: all, or that of one. */
+        const receipts = async (key: string | null = null) =>
+          (
+            await w.pool.query<{
+              readonly key: string;
+              readonly by: string;
+              readonly channel: string;
+              readonly about: { recordTypeId: string; recordId: string } | null;
+              readonly all: string;
+            }>(
+              `SELECT r.idempotency_key::text AS key,r.principal_id::text AS by,i.channel,r.mutation_result AS about,
+                 concat_ws(' ',to_jsonb(r)::text,to_jsonb(i)::text,to_jsonb(d)::text,to_jsonb(e)::text,to_jsonb(o)::text) AS all
+                 FROM platform.semantic_operation_receipts r
+                 JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+                 JOIN platform.trust_business_change_documents d ON d.change_document_id=r.change_document_id
+                 JOIN platform.trust_domain_events e ON e.domain_event_id=r.domain_event_id
+                 JOIN platform.trust_outbox o ON o.outbox_id=r.outbox_id
+                WHERE r.action_id=$1 AND ($2::uuid IS NULL OR r.idempotency_key=$2) ORDER BY r.recorded_at`,
+              [catalogueActId('send'), key],
+            )
+          ).rows;
         /** One statement of a login that says who it is by itself, as Ana. */
         const raw = async (
           pool: typeof pages,
@@ -321,6 +352,26 @@ test(
                     },
                   ],
                 );
+                // Its proof is the receipt that every act of the AI leaves: by
+                // whom, about which record, and to one person. It says neither
+                // the words nor to whom.
+                const [message] = await told('The pump');
+                const [proof, ...others] = await receipts(message!.id);
+                assert.ok(proof && others.length === 0);
+                assert.deepEqual(
+                  [proof.by, proof.channel, proof.about],
+                  [
+                    people[ANA],
+                    'AGENT',
+                    {
+                      recordTypeId: `${N}entity.${MOORINGS}`,
+                      recordId: made.mooring,
+                    },
+                  ],
+                );
+                assert.match(proof.all, /"people"/u);
+                for (const kept of ['pump', BEN, people[BEN]!])
+                  assert.ok(!proof.all.includes(kept), kept);
                 // Whoever the AI works for reads what went out for them.
                 const [card] = (await cards(runId)).filter(
                   ({ type }) => type === 'asked',
@@ -386,6 +437,8 @@ test(
                 1,
                 `killed at moment ${String(moment)}: ${(await answersOf(runId)).join(' / ')}`,
               );
+              const [{ id }] = (await told(text)) as [{ id: string }];
+              assert.equal((await receipts(id)).length, 1, 'and one proof');
               const [card, ...more] = (await cards(runId)).filter(
                 ({ type }) => type === 'asked',
               );
@@ -397,6 +450,45 @@ test(
               }
             }
           });
+
+          await t.test(
+            'stopped between the message and its proof: neither is there',
+            async () => {
+              // The connection ends when the message is written and its receipt
+              // is not yet.
+              await w.pool.query(
+                `CREATE FUNCTION pg_temp_cut() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+                   PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$;
+                 CREATE TRIGGER cut BEFORE INSERT ON platform.trust_action_invocations FOR EACH ROW
+                   WHEN (NEW.action_id='${catalogueActId('send')}') EXECUTE FUNCTION pg_temp_cut()`,
+              );
+              const before = (await receipts()).length;
+              const app = process();
+              try {
+                const { runId } = await talk(plan(tell(BEN, 'Cut off')));
+                assert.deepEqual(await told('Cut off'), []);
+                assert.equal((await receipts()).length, before);
+                await w.pool.query(
+                  'DROP TRIGGER cut ON platform.trust_action_invocations; DROP FUNCTION pg_temp_cut()',
+                );
+                // The AI heard that it did not go, and may do it again.
+                assert.ok(
+                  !(await cards(runId)).some(({ type }) => type === 'asked'),
+                );
+                await say(runId, plan(tell(BEN, 'Cut off')));
+                await until(
+                  runId,
+                  async (run) =>
+                    rests(run) && (await answersOf(runId)).length > 1,
+                );
+                const [message, ...more] = await told('Cut off');
+                assert.ok(message && more.length === 0);
+                assert.equal((await receipts(message.id)).length, 1);
+              } finally {
+                await app.close();
+              }
+            },
+          );
 
           await t.test('read, once, by whom it was sent to alone', async () => {
             const key = randomUUID();
@@ -847,6 +939,129 @@ test(
               await app.close();
             }
           });
+          await t.test(
+            'her last role goes after the message was written: its step still ends',
+            async () => {
+              const runId = await begin(
+                plan(tell(BEN, 'Written before she left')),
+                LONG_AGO,
+              );
+              let dead = false;
+              const { run } = runtime.stepActs!;
+              const first = process({
+                store: new Proxy<RunStore>(
+                  new AgentRunWorker(working, scope, randomUUID(), LONG_AGO),
+                  {
+                    get(target, name) {
+                      const value = Reflect.get(
+                        target,
+                        name,
+                        target,
+                      ) as unknown;
+                      if (typeof value !== 'function') return value;
+                      return (...of: unknown[]) =>
+                        dead
+                          ? name === 'claim'
+                            ? Promise.resolve(null)
+                            : Promise.reject(new Error('killed'))
+                          : (value as (...of: unknown[]) => unknown).apply(
+                              target,
+                              of,
+                            );
+                    },
+                  },
+                ),
+                runtime: {
+                  ...runtime,
+                  stepActs: {
+                    ...runtime.stepActs!,
+                    async run(...of: Parameters<typeof run>) {
+                      await run(...of);
+                      dead = true;
+                      throw new Error('killed');
+                    },
+                  },
+                },
+                onTrouble: () => undefined,
+              });
+              await until(runId, () => dead).finally(() => first.close());
+              const [message] = await told('Written before');
+              const roles = (value: string) =>
+                w.pool.query(
+                  `UPDATE platform.current_policy_memberships SET revoked_at=${value} WHERE principal_id=$1 AND membership_id=ANY($2::uuid[])`,
+                  [people[ANA], held],
+                );
+              const held = (
+                await w.pool.query<{ id: string }>(
+                  'SELECT membership_id::text AS id FROM platform.current_policy_memberships WHERE principal_id=$1 AND revoked_at IS NULL',
+                  [people[ANA]],
+                )
+              ).rows.map(({ id }) => id);
+              await roles('now()');
+              const kinds = async () =>
+                (
+                  await w.pool.query<{ kind: string; found: string | null }>(
+                    "SELECT kind,data->>'found' AS found FROM platform.agent_run_events WHERE run_id=$1 ORDER BY seq",
+                    [runId],
+                  )
+                ).rows;
+              const second = process();
+              try {
+                // The look answers whoever sent it, and nobody else.
+                const look = (as_: string, key = message!.id) =>
+                  raw(
+                    pages,
+                    { principal_id: as_ },
+                    `SELECT platform.person_tell('${COMPANY}','${key}',NULL,'{}')::text AS it`,
+                  );
+                assert.equal(await look(people[ANA]!), '{"stands": "earlier"}');
+                for (const [who, key] of [
+                  [people[BEN]!, message!.id],
+                  [people[ANA]!, randomUUID()],
+                ] as const)
+                  assert.equal(await look(who, key), '{"stands": "none"}');
+                // Nothing else is open to her.
+                await assert.rejects(
+                  raw(
+                    pages,
+                    {},
+                    `SELECT platform.person_tell('${COMPANY}',NULL,NULL,'{}')::text AS it`,
+                  ),
+                  /agent\.unavailable/u,
+                );
+                // The worker finds that it went, and the chat goes to its rest.
+                for (let tries = 0; ; tries += 1) {
+                  const all = await kinds();
+                  const at = all.findIndex(({ kind }) => kind === 'lookedUp');
+                  if (
+                    at >= 0 &&
+                    all.slice(at).some(({ kind }) => kind === 'released')
+                  ) {
+                    assert.equal(all[at]!.found, 'done');
+                    break;
+                  }
+                  assert.ok(
+                    tries < 1500,
+                    JSON.stringify([all, troubles.map(String)]),
+                  );
+                  await new Promise((done) => setTimeout(done, 10));
+                }
+                assert.deepEqual(troubles, []);
+              } finally {
+                await second.close();
+                await roles('NULL');
+              }
+              assert.equal((await told('Written before')).length, 1);
+              assert.equal((await receipts(message!.id)).length, 1);
+              // Back again, she reads in her chat what went out for her.
+              assert.deepEqual(
+                (await cards(runId)).flatMap(({ type, text }) =>
+                  type === 'asked' ? [text] : [],
+                ),
+                ['Written before she left'],
+              );
+            },
+          );
           await t.test(
             'behind the real sign-in none of it is open',
             async () => {

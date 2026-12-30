@@ -3977,6 +3977,11 @@ export function buttonEntry(kind: string): StepButtonEntry | null {
     : null;
 }
 
+/** AI-SEND-1: what stands for an operation where an entry was done by itself: in
+ * a plan, in a limit and on its receipt. */
+export const catalogueActId = (kind: string): string =>
+  `northstar.steps:act.${kind.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
+
 export interface OfferedStep {
   readonly entry: StepButtonEntry;
   readonly offer: StepOffer;
