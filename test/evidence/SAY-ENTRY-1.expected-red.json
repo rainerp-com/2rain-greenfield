@@ -296,6 +296,16 @@
           "file": "test/postgres/say-entry-spread.test.ts",
           "name": "nor a bill with months beside such journals",
           "expected": "planId"
+        },
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "the lines of one bill count together",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "what cannot be read is not taken for away",
+          "expected": "planId"
         }
       ]
     },
