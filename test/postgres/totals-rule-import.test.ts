@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 120 s)
+// postgres-suite: postgres-903 (estimate 120 s)
 /**
  * TOTALS-RULE-1 on PostgreSQL: rows of a file take from a record, too. Each row
  * is judged by itself: the check names the one that takes too much, and the

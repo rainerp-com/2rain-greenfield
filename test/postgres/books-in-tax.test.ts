@@ -1,4 +1,4 @@
-// postgres-suite: postgres-876 (estimate 60 s)
+// postgres-suite: postgres-230 (estimate 60 s)
 /**
  * BOOKS-IN-1: a list of entries for journals whose lines have a place for the
  * sales tax they are about. What names its tax is posted under it, and what does

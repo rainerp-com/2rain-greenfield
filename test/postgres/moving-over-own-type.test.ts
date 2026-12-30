@@ -1,4 +1,4 @@
-// postgres-suite: postgres-883 (estimate 150 s)
+// postgres-suite: postgres-902 (estimate 150 s)
 /**
  * BOOKS-IN-1, part 2: balances and an old month on a journal type that this test
  * makes: the notes of a harbour, with words of its own for its two sides and its
@@ -41,7 +41,10 @@ function harbourNotes(authored: Json): void {
           .filter((one) => JSON.stringify(one).includes('bookkeeping_draft'))
           .map((one) => {
             const made = own(one);
-            return 'entityId' in made && 'storage' in made
+            // Some lists of a design name pages by their id alone.
+            return typeof made === 'object' &&
+              'entityId' in made &&
+              'storage' in made
               ? {
                   ...made,
                   companyOwnership: 'entityOwned',

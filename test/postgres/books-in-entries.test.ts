@@ -1,4 +1,4 @@
-// postgres-suite: postgres-864 (estimate 120 s)
+// postgres-suite: postgres-902 (estimate 120 s)
 /**
  * BOOKS-IN-1, part 1: a list of entries with their lines goes into the books in
  * one yes. The wrong ones are named with row and reason, the rest are posted, and

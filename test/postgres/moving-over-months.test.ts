@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 240 s)
+// postgres-suite: postgres-895 (estimate 240 s)
 /**
  * BOOKS-IN-1, part 2: the old books of the year in which these start, month by
  * month. Twelve months whose trial balance at each month end is the one of the
@@ -305,11 +305,16 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
         "SELECT entry_id AS month FROM platform.ledger_entries WHERE company_id=$1 AND reason_code='opening.history' ORDER BY entry_number LIMIT 1",
         [COMPANY],
       )) as [{ month: string }];
+      // The amount at home is worked out by the table itself (CURRENCY-1).
+      const [{ columns }] = (await w.asOwner<{ columns: string }>(
+        `SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum) AS columns FROM pg_attribute
+          WHERE attrelid='platform.ledger_lines'::regclass AND attnum>0 AND NOT attisdropped AND attgenerated=''`,
+      )) as [{ columns: string }];
 
       await assert.rejects(
         w.asOwner(
           `WITH x AS (INSERT INTO platform.ledger_entries SELECT (jsonb_populate_record(x,jsonb_build_object('entry_id',gen_random_uuid(),'entry_number',900001,'operation_receipt_id',gen_random_uuid(),'record_id',gen_random_uuid()))).* FROM platform.ledger_entries x WHERE x.entry_id=$1 RETURNING *)
-             INSERT INTO platform.ledger_lines SELECT (jsonb_populate_record(l,jsonb_build_object('entry_id',x.entry_id))).* FROM platform.ledger_lines l,x WHERE l.entry_id=$1`,
+             INSERT INTO platform.ledger_lines (${columns}) SELECT ${columns} FROM (SELECT (jsonb_populate_record(l,jsonb_build_object('entry_id',x.entry_id))).* FROM platform.ledger_lines l,x WHERE l.entry_id=$1) made`,
           [month],
         ),
         /historyUnpaired/u,
