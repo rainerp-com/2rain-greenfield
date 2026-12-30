@@ -214,13 +214,7 @@ test('the form and the assistant write the same layout, and the form opens it ag
 });
 
 test('what such a layout cannot be is refused in words', () => {
-  const {
-    kind: _,
-    schemaVersion: __,
-    previousRevisionId: ___,
-    ...rest
-  } = layout();
-  const revision = rest as unknown as DocumentTemplateRevision;
+  const revision = layout() as unknown as DocumentTemplateRevision;
   const whole = normalized(design as never) as unknown as PaperDefinition;
   const said = (more: Partial<DocumentTemplateRevision>) =>
     rowPaperRefusal(whole, { ...revision, ...more });
