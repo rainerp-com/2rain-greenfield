@@ -59,7 +59,7 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 - A test for kept amounts was empty after a busier test before it: its control found that.
 
 ## The read of slices 1 and 2 (REVISE at 7abb20d37d), cured
-- **Must 1, a to f:** each in `books-ease-written` with a person who may not see the list and with what stands on none of it: a thing bought before 600 others, a thing that goes, a cheque of a month that is finished, a month 30 back, account 1,050, an older deposit, an older step.
+- **Must 1, a to f:** each in `books-ease-written` with a person who may not see the list and with what stands on none of it: a thing bought before 600 others, a thing that goes, a cheque of a month that is finished, a month 30 back, account 1,050, an older deposit, an older step. Two have one half only: the older deposit has no person without the list, and the things that go have no bound to be longer than. More than 500 rows to tick are proved on the made-up engine (`ask-from-list`).
 - **Must 2:** there too: two open statements, then another file under the same line number.
 - **Must 3:** `supplier-credit` takes the name from the catalogue. `role-shared-parties` was green and stays as it was: it stands on the design `use-orders-design`, whose button keeps its old name, "Match statement lines".
 - Shoulds: all taken. A closing says "not known here" where it is not known; the free box of matching stays while a line has more entries; a currency is compared; the right in the other company is asked once for each company; no currency for who may not see amounts; each list is read once for a look; Enter goes on.
