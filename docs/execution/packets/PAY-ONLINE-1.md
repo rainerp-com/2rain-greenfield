@@ -2,10 +2,15 @@
 
 Status: BUILDING (design read at 21e42c27c1: REVISE, three musts and twenty rulings, all written in here; no second design read)
 CI tier: pull request
-Branch `packet/PAY-ONLINE-1` from packet/BANK-MATCH-1 at 1f70cd21c3. Critical: money, and a door to the internet. Migration 0442 (provisional). Everything closed.
+Branch `packet/PAY-ONLINE-1` from packet/BANK-MATCH-1 at 1f70cd21c3. Critical: money, and a door to the internet. One migration, 0414 here (0442 was named; the stream refuses a gap; BANK-MATCH-1's slice 2 has a 0414 too, whoever joins renumbers). Everything closed.
 
 **A company adds this by** making a connection of the kind "takes payments" and placing "Pay online" on a paper or page of its choice, **sees then** who paid what, the fee and the payout, **and without it** no paper speaks of paying online.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The button block, lists over a source, the fields of a printed or emailed paper, the connection of 0150. Yes, on types it made itself. No page, no new kind of change, no name of a service, a card or a paper in program or page.
+
+## Where this stands (30 December)
+**Built and green (1a, first half):** the contract with two made-up services; migration 0414: links, payments, the wall of M1, the listener's three functions, the worker's two, ending a connection; 0117 taken out whole, its page in the shell too.
+**Ran:** `online-payments` 17 cases, `connection-core`, `staff-decision-registry`, unit `payment-service` 13; both type checks; the touched architecture tests on Node 22.22.2. Red here and not from here: `repository-hygiene`, the one on a lock (this sandbox has no docker), as BANK-MATCH-1 says.
+**Next:** the act "Pay online" and "End the link", the connection's own acts, the list of payments, "Link to pay" as a value of the paper; then controls. **1b, 2 and 3 wait for BANK-MATCH-1's slice 2.**
 
 ## For the owner's list: nothing below is taken as given
 1. **One address open to the internet, new:** where a payment service tells us that something was paid. Signed messages only, always the same answer, shows nothing; a program of its own. *Closed: no program is started, there is no address.*
@@ -89,3 +94,14 @@ The deposit form leaves online payments out: "comes with a payout". Payments wit
 **Tests, on a made-up type** ("Berth fee") beside an invoice: 500.00 and 485.20; 200.00 and the rest later; a payout of three with one fee on one line; a return before and after its payout; every row of section 4; two people booking one message; a second company; a company that added nothing has the same screens to the byte; added, changed and taken off in Customize, by hand and by the assistant. **Controls:** paid and unbooked refuses a second request; a well-signed message the service does not confirm is never offered; signature, once only by message and by payment, amount above what is left, company, void without a return, told fee off by a cent, the key of another connection.
 **Slices:** (1a) contract, declarations, stand-ins, listener, worker, asking and ending a link, 0117 taken out; (1b) booking by a person; (2) payout and fee; (3) what comes back. **1b, 2 and 3 wait for BANK-MATCH-1's slice 2 to be accepted** (looked for on `claude/review-BANK-MATCH-1-*`); nothing of it is copied before.
 **Left out:** booking by itself, a return withdrawn as a kind of its own, the event "a payment waits", an extra day for an old key, paying several papers at once, a customer's page of ours, saved cards, paying again by itself, the real service, giving money back from here.
+
+## 10. Functions, as built
+| Login | Functions | In plain words |
+|---|---|---|
+| `north_star_runtime` | `pay_connection_add`, `pay_connection_end` (right to configure connections, as 0150) | fill in a connection, a draft until the owner's signed yes; end it |
+| | `pay_link_review`, `pay_link_open`, `pay_link_end` (right `payment_ask`, the paper's own read, the company) | what can be asked, asking, ending |
+| `north_star_pay_listener` | `pay_listen_key`, `pay_message_put`, `pay_message_refused` | the key of one address; keep a message; count a false one |
+| `north_star_connector_worker` | `pay_work_next`, `pay_work_told` | one question to the service, one answer, under a ticket used once |
+
+**Narrower:** `connection_secret_read` no longer gives the worker the signing key. **Three tables no login reaches:** `pay_links`, `pay_payments`, `pay_knocks`; the messages lie in `connection_inbox`. **Two columns more** on `connections`.
+**Decided here:** a connection ended knowingly while the service was away: its open link counts until its last day, for nobody can be asked any more. More than 240 messages a minute: "come again". A trial or another account on the page: it is closed at once and its address is never shown.

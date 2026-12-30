@@ -68,6 +68,7 @@ for (const declared of [NORTH_PAY, SOUTH_MONEY]) {
         account: there.account,
         trial: false,
         fee: '1480',
+        page: declared.payment.page === undefined ? null : page.reference,
       },
     ]);
     assert.deepEqual(await service.payment(made.id), found?.payments[0]);

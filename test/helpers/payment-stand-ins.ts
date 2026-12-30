@@ -200,6 +200,7 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
     account: 'shop',
     trial: { place: 'world', trial: 'practice', real: 'real' },
     fee: 'kept',
+    page: 'linkNo',
   },
 };
 
@@ -278,6 +279,7 @@ export class StandInService implements ConnectorTransport {
         }
       : {
           moneyNo: one.id,
+          linkNo: one.page,
           is: { taken: 'IN', pending: 'ON_ITS_WAY', failed: 'NOT_TAKEN' }[
             one.state
           ],

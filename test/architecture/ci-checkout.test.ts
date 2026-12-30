@@ -202,7 +202,6 @@ test('a test that reads an older commit asks for it first', () => {
     'test/helpers/archived-runtime-process.ts',
     'test/helpers/reports-preceding-release.ts',
     'test/postgres/dispatch-window.test.ts',
-    'test/postgres/hosted-card-collection.test.ts',
     'test/postgres/request-runtime-view.test.ts',
     'test/postgres/stock-tracking-upgrade.test.ts',
   ]);

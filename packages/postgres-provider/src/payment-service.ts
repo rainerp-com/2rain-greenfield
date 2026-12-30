@@ -112,6 +112,8 @@ export interface PaymentServiceDeclaration {
     readonly account: Place;
     readonly trial: PaymentFlag;
     readonly fee?: Place;
+    /** The page it was paid on, where a payment says it. */
+    readonly page?: Place;
   };
 }
 export interface PaymentFlag {
@@ -408,6 +410,7 @@ export interface PaymentTaken {
   readonly account: string;
   readonly trial: boolean;
   readonly fee: string | null;
+  readonly page: string | null;
 }
 export interface PaymentPage {
   readonly reference: string;
@@ -522,6 +525,7 @@ export function paymentService(options: {
     const currency = currencyOf(at(document, payment.currency), 'pay.answer');
     const state = at(document, payment.state);
     const fee = payment.fee && at(document, payment.fee);
+    const page = payment.page && at(document, payment.page);
     return {
       reference: referenceOf(
         service,
@@ -549,6 +553,10 @@ export function paymentService(options: {
         fee === undefined || fee === null
           ? null
           : minorOf(fee, service.amount, places(currency)).toString(),
+      page:
+        page === undefined || page === null
+          ? null
+          : referenceOf(service, page, 'pay.answer'),
     };
   };
   const addressOf = (value: unknown): string => {

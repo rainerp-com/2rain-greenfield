@@ -35,8 +35,7 @@ test('staff decision registry', async (t) => {
         'north_star_runtime',
         'north_star_workflow_worker',
         'north_star_identity',
-        'north_star_card_verifier',
-        'north_star_card_settlement',
+        'north_star_pay_listener',
       ]) {
         await t.test(role + ' cannot register a decision', async () => {
           const login = new pg.Client({ ...connection, user: role });
@@ -182,8 +181,6 @@ test('staff decision registry', async (t) => {
             ['revoke', ['revoke']],
             ['reviewer', ['appoint', 'remove']],
             ['approver', ['appoint', 'remove']],
-            ['cardCollection', ['collect']],
-            ['cardMerchant', ['enable']],
             ['connectionActivate', ['activate']],
             ['fixture', ['accept', 'decline']],
             ['fixture-either', ['accept', 'decline']],

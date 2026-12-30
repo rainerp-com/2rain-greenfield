@@ -826,10 +826,6 @@ const DECLARED_NO_REAL_PATH_DRIVER: Readonly<
     'Requires a staff session, an author grant and a conflicting field name on the composed record. The catalog shell has no staff gateway.',
   FIELD_PREVIEW_STALE:
     'Requires a second staff request against a changed record revision or generation. The catalog shell serves a fixed view without the preview gateway.',
-  CARD_DEBT_CHANGED:
-    'test/postgres/hosted-card-collection.test.ts submits Collect with a stale invoice revision and checks the rendered code and refresh instruction.',
-  CARD_COLLECTION_PENDING:
-    'test/postgres/hosted-card-collection.test.ts submits a second collection for a reserved invoice and checks the rendered code and direction to open the existing collection.',
   COMPOSITION_BUSY:
     'Requires two concurrent confirmations of one process-local task. The generic census observes text; this file does not own that concurrency fixture.',
   COMPOSITION_CHILD_EMPTY:

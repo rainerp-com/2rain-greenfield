@@ -137,7 +137,7 @@ const HISTORY: Answers = {
     document_email_events document_email_queue document_email_signatures
     document_emails`),
   'its document is asked: while it is not finished it blocks': words(`
-    card_collections progress_allocations signature_obligations
+    pay_links progress_allocations signature_obligations
     signature_outcomes`),
   'what a credit note took back of a bill line; both are documents that are asked':
     words(`
@@ -191,7 +191,7 @@ const UNUSED: Answers = {
 const NO_RECORD = [
   ...words(
     `
-    analysis_operator_controls card_guard_registry
+    analysis_operator_controls
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
@@ -221,15 +221,14 @@ const NO_RECORD = [
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
-    business_calendars capability_engine_grants card_delivery_attempts
-    card_inbox card_merchants card_reviews card_settlements
+    business_calendars capability_engine_grants
     communication_participant_channels connection_inbox
     connection_inbox_conflicts connection_mapping_confirmations
     connection_mappings connection_runs connection_secret_slots
     connections connections_history cost_ways consent_text_revisions
     contact_ceremonies contact_credentials contact_decision_challenges
     contact_realms contact_sessions contact_submissions
-    contact_upload_stages current_policy_epochs current_policy_memberships
+    contact_upload_stages pay_knocks pay_payments current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
     custody_grant_uses customer_statement_lines customization_patches
     customization_upgrade_refusals customization_upgrades dated_factors
