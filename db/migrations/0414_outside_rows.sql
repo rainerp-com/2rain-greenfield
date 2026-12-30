@@ -441,6 +441,211 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code) = (t, e, company, i.account_id, i.currency_code)
             AND x.accounting_date <= i.closing_day) b ON i.closing_day IS NOT NULL
       WHERE (i.tenant_id, i.environment_id, i.company_id, i.state) = (t, e, company, 'stands'); END $$;
+-- From 0412: one act more, a person's answer to rows that wait.
+CREATE OR REPLACE FUNCTION platform.bank_apply_statement(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  args jsonb := input->'arguments'; head record; reconciliation uuid; bank uuid; currency text; first date; last date;
+  opening bigint; closing bigint; lines jsonb; prior platform.bank_reconciliations; digest text;
+  came uuid; held integer; before_lines boolean; did jsonb; BEGIN
+  SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_statement',
+    'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
+    policy_version, input, ARRAY['reconciliationId','bankAccountId','currency','periodStart','periodEnd',
+      'openingBalance','closingBalance','lines','late','act','way','fileName','fileSha256','closingDay','says','layout',
+      'expectedPlan','importId','reason','takes','answer','rows']);
+  -- BANK-LINES-1: a statement that comes in by itself, one that is taken back, and an
+  -- account that is said to have statement lines.
+  IF args ? 'act' THEN
+    args := north_star_internal.bank_resolve(head.company, input->'arguments', 'lines');
+    IF args->>'act' = 'bringIn' THEN did := north_star_internal.bank_bring_in(head.company, args, head.invocation);
+    ELSIF args->>'act' = 'takeBack' THEN did := north_star_internal.bank_take_back(head.company, args, head.invocation);
+    ELSIF args->>'act' = 'nameAccount' THEN did := north_star_internal.bank_name_account(head.company, args);
+    ELSIF args->>'act' = 'answerRows' THEN did := north_star_internal.bank_rows_answer(head.company, args, head.invocation);
+    ELSE RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+    RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+      'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(did))); END IF;
+  IF args - ARRAY['reconciliationId','bankAccountId','currency','periodStart','periodEnd','openingBalance','closingBalance','lines','late'] <> '{}'
+    OR coalesce(jsonb_typeof(args->'late'), 'array') <> 'array' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  -- Without lines it stands on what came in for its days.
+  args := jsonb_build_object('lines', '[]'::jsonb) || args;
+  input := jsonb_set(input, '{arguments}', args);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'statement');
+  reconciliation := north_star_internal.bank_uuid(args->'reconciliationId');
+  bank := north_star_internal.bank_uuid(args->'bankAccountId');
+  lines := args->'lines';
+  IF jsonb_typeof(args->'currency') IS DISTINCT FROM 'string'
+     OR NOT EXISTS (SELECT FROM platform.ledger_currencies c WHERE c.currency_code = args->>'currency')
+     OR jsonb_typeof(args->'periodStart') IS DISTINCT FROM 'string' OR jsonb_typeof(args->'periodEnd') IS DISTINCT FROM 'string'
+     OR jsonb_typeof(lines) IS DISTINCT FROM 'array' OR jsonb_array_length(lines) > 2000
+     OR EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE jsonb_typeof(l) IS DISTINCT FROM 'object'
+       OR l - 'date' - 'amount' - 'description' <> '{}' OR jsonb_typeof(l->'date') IS DISTINCT FROM 'string'
+       OR jsonb_typeof(l->'description') IS DISTINCT FROM 'string' OR char_length(l->>'description') > 500) THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  currency := args->>'currency';
+  first := north_star_internal.bank_civil_date(args->>'periodStart');
+  last := north_star_internal.bank_civil_date(args->>'periodEnd');
+  opening := north_star_internal.bank_minor(args->'openingBalance');
+  closing := north_star_internal.bank_minor(args->'closingBalance');
+  IF first IS NULL OR last IS NULL OR last < first THEN RAISE EXCEPTION 'bank.periodInvalid'; END IF;
+  IF EXISTS (SELECT FROM jsonb_array_elements(lines) l
+      WHERE north_star_internal.bank_minor(l->'amount') = 0
+        OR north_star_internal.bank_civil_date(l->>'date') IS NULL
+        OR north_star_internal.bank_civil_date(l->>'date') NOT BETWEEN first AND last) THEN
+    RAISE EXCEPTION 'bank.statementLineInvalid'; END IF;
+  IF EXISTS (SELECT FROM platform.bank_reconciliations x
+      WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, reconciliation)) THEN
+    RAISE EXCEPTION 'bank.reconciliationExists'; END IF;
+  PERFORM north_star_internal.bank_account(head.company, bank);
+  PERFORM north_star_internal.bank_account_lock(head.company, bank, false);
+  IF NOT north_star_internal.bank_takes_lines(head.company, bank) THEN RAISE EXCEPTION 'bank.accountTakesNoLines'; END IF;
+  IF EXISTS (SELECT FROM platform.bank_reconciliations x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.bank_account_id, x.currency_code)
+        = (t, e, head.company, bank, currency) AND x.state = 'open') THEN
+    RAISE EXCEPTION 'bank.reconciliationOpen'; END IF;
+  SELECT * INTO prior FROM platform.bank_reconciliations r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
+      = (t, e, head.company, bank, currency) AND r.state = 'completed'
+    ORDER BY r.period_end DESC LIMIT 1;
+  IF FOUND AND first <= prior.period_end THEN RAISE EXCEPTION 'bank.periodOverlaps: %', prior.period_end; END IF;
+  IF FOUND AND opening <> prior.closing_balance THEN RAISE EXCEPTION 'bank.openingMismatch: %', prior.closing_balance; END IF;
+  -- Lines of days that are finished, which came after: a person says which of them this
+  -- statement shows, or that it shows none.
+  IF NOT args ? 'late' AND EXISTS (SELECT FROM north_star_internal.bank_late_lines(head.company, bank, currency)) THEN
+    RAISE EXCEPTION 'bank.lateLines: %', (SELECT count(*) FROM north_star_internal.bank_late_lines(head.company, bank, currency)); END IF;
+  IF EXISTS (SELECT FROM jsonb_array_elements_text(coalesce(args->'late', '[]')) x
+      WHERE x NOT IN (SELECT l.line_id::text FROM north_star_internal.bank_late_lines(head.company, bank, currency) l)) THEN
+    RAISE EXCEPTION 'bank.lateLineRefused'; END IF;
+  digest := encode(sha256(convert_to(lines::text, 'UTF8')), 'hex');
+  INSERT INTO platform.bank_reconciliations (tenant_id, environment_id, company_id, reconciliation_id, bank_account_id,
+      currency_code, period_start, period_end, opening_balance, closing_balance, statement_digest, state)
+    VALUES (t, e, head.company, reconciliation, bank, currency, first, last, opening, closing, digest, 'open');
+  -- What was typed or pasted comes in first, counted beside what stands: a statement
+  -- shows its days whole, and its balances say whether that was right.
+  before_lines := jsonb_array_length(coalesce(args->'late', '[]')) > 0 OR EXISTS (SELECT FROM platform.bank_lines l
+    WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code) = (t, e, head.company, bank, currency)
+      AND l.live AND l.day BETWEEN first AND last);
+  came := north_star_internal.bank_keep(head.company, bank, currency, lines, first, last, true,
+    '{"again": "same", "changed": "other", "missing": "stays"}', jsonb_build_object('way', 'statement', 'reconciliationId', reconciliation), opening, closing, last, head.invocation);
+  INSERT INTO platform.bank_statement_lines (tenant_id, environment_id, company_id, reconciliation_id, line_number,
+      statement_date, amount, description, line_id)
+    SELECT t, e, head.company, reconciliation, row_number() OVER (ORDER BY CASE WHEN before_lines THEN l.day END, i.recorded_at, l.place),
+      l.day, l.amount, l.words, l.line_id
+      FROM platform.bank_lines l JOIN platform.bank_imports i ON (i.tenant_id, i.environment_id, i.import_id)
+        = (l.tenant_id, l.environment_id, l.import_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code) = (t, e, head.company, bank, currency)
+        AND l.live AND (l.day BETWEEN first AND last OR coalesce(args->'late', '[]') ? l.line_id::text);
+  GET DIAGNOSTICS held = ROW_COUNT;
+  IF closing - opening <> (SELECT coalesce(sum(s.amount), 0) FROM platform.bank_statement_lines s
+      WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, reconciliation)) THEN
+    RAISE EXCEPTION 'bank.statementDoesNotAddUp: %', closing - opening - (SELECT coalesce(sum(s.amount), 0)
+      FROM platform.bank_statement_lines s WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, reconciliation)); END IF;
+  PERFORM north_star_internal.bank_event(head.company, reconciliation, 'statement', NULL,
+    jsonb_build_object('lines', held, 'digest', digest, 'importId', came), head.invocation);
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+    'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
+      'reconciliation', 'old', NULL, 'new', jsonb_build_object('reconciliationId', reconciliation, 'state', 'open',
+        'lines', held, 'revision', 1))))); END $$;
+-- From 0412: what is read before that answer, and what a connection brought is called so.
+CREATE OR REPLACE FUNCTION platform.bank_lines_review(company uuid, released uuid, pinned_fence bigint, arguments jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  args jsonb; c record; plan jsonb; i platform.bank_imports; BEGIN
+  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN RETURN NULL; END IF;
+  IF jsonb_typeof(arguments) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  IF arguments ? 'outsideRow' THEN RETURN north_star_internal.bank_rows_told(company, arguments->>'outsideRow'); END IF;
+  IF arguments ? 'importId' THEN
+    SELECT * INTO i FROM platform.bank_imports x WHERE (x.tenant_id, x.environment_id, x.company_id, x.import_id::text)
+      = (t, e, company, arguments->>'importId');
+    IF NOT FOUND THEN RETURN jsonb_build_object('refused', 'bank.importUnavailable'); END IF;
+    RETURN jsonb_build_object('state', i.state, 'fileName', CASE WHEN i.way = 'connection' THEN north_star_internal.bank_import_name(i) ELSE i.file_name END, 'way', i.way, 'currency', i.currency_code,
+      'firstDay', to_char(i.first_day, 'YYYY-MM-DD'), 'lastDay', to_char(i.last_day, 'YYYY-MM-DD'), 'ofReconciliation', i.reconciliation_id IS NOT NULL,
+      'ofConnection', EXISTS (SELECT FROM platform.outside_feeds f WHERE f.connection_id = i.connection_id AND f.ended_at IS NULL),
+      'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a
+        WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, i.account_id)),
+      'minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = i.currency_code),
+      'lines', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id) AND l.live),
+      'total', (SELECT coalesce(sum(l.amount), 0)::text FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id) AND l.live),
+      'bound', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id)
+        AND l.live AND north_star_internal.bank_line_bound(l.line_id)),
+      -- What stands up again, and which later ones showed the same days: they brought none of
+      -- these lines, so they have to come in again.
+      'back', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.gone_import_id) = (t, e, i.import_id)),
+      'again', north_star_internal.bank_counted_since(i.import_id),
+      -- A later one that brought such a line again: that one goes first.
+      'cameAgain', north_star_internal.bank_came_again(i.import_id)); END IF;
+  -- Before a reconciliation is discarded: how many typed lines go with it, and what came later
+  -- and counted them as here.
+  IF arguments ? 'discard' THEN
+    <<open>> BEGIN args := north_star_internal.bank_resolve(company, arguments->'discard', 'discard');
+    EXCEPTION WHEN raise_exception THEN RETURN jsonb_build_object('refused', split_part(SQLERRM, ':', 1)); END open;
+    RETURN (SELECT jsonb_build_object('lines', (SELECT count(*) FROM platform.bank_lines l
+          WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, x.import_id) AND l.live),
+        'again', north_star_internal.bank_counted_since(x.import_id))
+      FROM platform.bank_imports x WHERE (x.tenant_id, x.environment_id, x.company_id, x.reconciliation_id::text)
+        = (t, e, company, args->>'reconciliationId')); END IF;
+  IF arguments ? 'start' THEN
+    args := north_star_internal.bank_resolve(company, arguments->'start', 'lines');
+    RETURN (SELECT jsonb_build_object('minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = args->>'currency'),
+        'finishedThrough', to_char(p.period_end, 'YYYY-MM-DD'), 'closing', p.closing_balance::text,
+        'lines', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id::text, l.currency_code)
+            = (t, e, company, args->>'bankAccountId', args->>'currency') AND l.live AND l.day BETWEEN d.first AND d.last),
+        'total', (SELECT coalesce(sum(l.amount), 0)::text FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id::text, l.currency_code)
+            = (t, e, company, args->>'bankAccountId', args->>'currency') AND l.live AND l.day BETWEEN d.first AND d.last),
+        'late', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', l.line_id, 'day', to_char(l.day, 'YYYY-MM-DD'), 'amount', l.amount::text,
+            'words', l.words) ORDER BY l.day, l.line_id), '[]') FROM north_star_internal.bank_late_lines(company, north_star_internal.bank_uuid(args->'bankAccountId'), args->>'currency') l))
+      FROM (SELECT north_star_internal.bank_civil_date(args->>'periodStart') AS first, north_star_internal.bank_civil_date(args->>'periodEnd') AS last) d
+      LEFT JOIN LATERAL (SELECT r.period_end, r.closing_balance FROM platform.bank_reconciliations r
+        WHERE (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id::text, r.currency_code, r.state)
+          = (t, e, company, args->>'bankAccountId', args->>'currency', 'completed') ORDER BY r.period_end DESC LIMIT 1) p ON true); END IF;
+  IF NOT arguments ? 'lines' THEN
+    RETURN jsonb_build_object('currencies', (SELECT jsonb_object_agg(u.currency_code, u.minor_unit) FROM platform.ledger_currencies u),
+      'mayName', north_star_internal.ledger_may(company, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank'),
+      'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', a.account_id, 'code', a.account_code, 'label', a.label,
+          'owes', k.normal_balance = 'C', 'has', north_star_internal.bank_has_lines(company, a.account_id),
+          'takes', north_star_internal.bank_takes_lines(company, a.account_id), 'layout', s.layout,
+          'holds', (SELECT coalesce(jsonb_agg(DISTINCT b.currency_code), '[]') FROM platform.ledger_balances b
+            WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, a.account_id)),
+          'lastDay', (SELECT to_char(max(m.last_day), 'YYYY-MM-DD') FROM platform.bank_imports m
+            WHERE (m.tenant_id, m.environment_id, m.company_id, m.account_id, m.state) = (t, e, company, a.account_id, 'stands')))
+          ORDER BY a.account_code), '[]')
+        FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
+        LEFT JOIN platform.bank_statement_accounts s ON (s.tenant_id, s.environment_id, s.company_id, s.account_id)
+          = (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+        WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
+          AND (north_star_internal.bank_has_lines(company, a.account_id) OR north_star_internal.bank_may_have_lines(company, a.account_id)))); END IF;
+  <<found>> BEGIN
+    args := north_star_internal.bank_resolve(company, arguments, 'lines');
+    SELECT * INTO c FROM north_star_internal.bank_came(company, args);
+    PERFORM north_star_internal.bank_account(company, c.account);
+    IF NOT north_star_internal.bank_takes_lines(company, c.account) THEN RAISE EXCEPTION 'bank.accountTakesNoLines'; END IF;
+  EXCEPTION WHEN raise_exception THEN
+    RETURN jsonb_build_object('refused', split_part(SQLERRM, ':', 1))
+      || CASE WHEN position(':' IN SQLERRM) > 0
+           THEN jsonb_build_object('detail', btrim(substr(SQLERRM, position(':' IN SQLERRM) + 1))) ELSE '{}' END; END found;
+  SELECT jsonb_agg(to_jsonb(p) ORDER BY p.n NULLS LAST, p.line_id) INTO plan
+    FROM north_star_internal.bank_lines_plan(company, c.account, c.currency, c.lines, c.first, c.last, false, args->'says', NULL) p;
+  SELECT x.* INTO i FROM platform.bank_imports x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id, x.currency_code, x.file_sha256, x.state)
+    = (t, e, company, c.account, c.currency, args->>'fileSha256', 'stands') ORDER BY x.recorded_at DESC LIMIT 1;
+  RETURN jsonb_build_object('minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = c.currency),
+    'firstDay', to_char(c.first, 'YYYY-MM-DD'), 'lastDay', to_char(c.last, 'YYYY-MM-DD'),
+    'expectedPlan', north_star_internal.bank_plan_token(company, args, (SELECT jsonb_agg(jsonb_build_array(p->'n', p->'verdict', p->'line_id', p->'late')
+      ORDER BY x) FROM jsonb_array_elements(plan) WITH ORDINALITY AS y(p, x))),
+    -- The very same file came in before: only told.
+    'cameBefore', CASE WHEN i.import_id IS NOT NULL THEN jsonb_build_object('name', i.file_name,
+      'day', to_char(north_star_internal.ledger_business_day(company, i.recorded_at), 'YYYY-MM-DD')) END,
+    'late', (SELECT count(*) FROM jsonb_array_elements(plan) p WHERE (p->>'late')::boolean),
+    -- Of each kind how many, what they come to, and the first of them: fifty, or two hundred
+    -- of what is asked, for each has its own tick. Beside a line that stands, that one.
+    'found', (SELECT jsonb_object_agg(g.verdict, jsonb_build_object('count', g.many, 'total', g.total, 'lines', g.some)) FROM (
+      SELECT q.verdict, count(*) AS many, sum(q.amount)::text AS total, jsonb_agg(jsonb_build_object('line', q.n, 'lineId', q.line_id, 'day', to_char(q.day, 'YYYY-MM-DD'),
+            'amount', q.amount::text, 'words', q.words) || CASE WHEN l.line_id IS NULL OR q.verdict = 'here' OR q.n IS NULL THEN '{}' ELSE jsonb_build_object('stands',
+            jsonb_build_object('day', to_char(l.day, 'YYYY-MM-DD'), 'amount', l.amount::text, 'words', l.words)) END ORDER BY q.n, q.day, q.line_id)
+          FILTER (WHERE q.nth <= CASE WHEN q.verdict LIKE 'ask%' THEN 200 ELSE 50 END) AS some
+        FROM (SELECT p.*, row_number() OVER (PARTITION BY p.verdict ORDER BY p.n, p.day, p.line_id) AS nth FROM jsonb_to_recordset(plan)
+            AS p(n integer, day date, amount bigint, words text, verdict text, line_id uuid)) q
+        LEFT JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, q.line_id)
+        GROUP BY q.verdict) g)); END $$;
 
 -- ---------------------------------------------------------------------------
 -- The bank as a taker of rows.
@@ -492,23 +697,22 @@ CREATE TRIGGER bank_lines_rows_move AFTER INSERT ON platform.bank_lines FOR EACH
 CREATE INDEX bank_lines_replacing ON platform.bank_lines (tenant_id, environment_id, replaces) WHERE replaces IS NOT NULL;
 
 -- Keeps what a connection's rows make of the lines: `work` [{number, act, line, made}], act
--- `new` (made comes in), `changed` (made stands for line), `gone` (line goes). The caller
+-- `new` (made comes in), `changed` (made stands for line), `gone` (line goes). `x` is the asking that brought them; none, where a person answers. The caller
 -- holds the account and has asked every wall; two of them stand on the tables as well.
-CREATE FUNCTION north_star_internal.bank_rows_write(f platform.outside_feeds, asking uuid, work jsonb, who uuid) RETURNS void
+CREATE FUNCTION north_star_internal.bank_rows_write(f platform.outside_feeds, x platform.outside_fetches, invocation uuid, work jsonb, who uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE x platform.outside_fetches; made uuid := gen_random_uuid(); reason text; BEGIN
+DECLARE made uuid := gen_random_uuid(); reason text; BEGIN
   IF jsonb_array_length(work) = 0 THEN RETURN; END IF;
-  SELECT * INTO x FROM platform.outside_fetches y WHERE (y.tenant_id, y.environment_id, y.fetch_id) = (f.tenant_id, f.environment_id, asking);
   -- Its days are those the service showed whole, never the first and last of its rows.
   INSERT INTO platform.bank_imports (tenant_id, environment_id, company_id, import_id, account_id, currency_code, way, connection_id,
       first_day, last_day, whole, closing_balance, closing_day, lines_came, lines_here, principal_id, invocation_id)
     SELECT f.tenant_id, f.environment_id, f.company_id, made, f.account_id, f.currency_code, 'connection', f.connection_id,
       x.whole_first, x.whole_last, x.whole_first IS NOT NULL, x.balance, CASE WHEN x.balance IS NOT NULL THEN
         north_star_internal.business_day(f.tenant_id, f.environment_id, f.company_id, clock_timestamp()) END,
-      (SELECT count(*) FROM jsonb_array_elements(work) w WHERE w->>'act' <> 'gone'), 0, who, asking;
+      (SELECT count(*) FROM jsonb_array_elements(work) w WHERE w->>'act' <> 'gone'), 0, who, invocation;
   FOREACH reason IN ARRAY ARRAY['changed', 'gone'] LOOP
     UPDATE platform.bank_lines l SET live = false, gone_reason = reason, gone_import_id = made, gone_principal_id = who,
-        gone_invocation_id = asking, gone_at = clock_timestamp()
+        gone_invocation_id = invocation, gone_at = clock_timestamp()
       WHERE (l.tenant_id, l.environment_id) = (f.tenant_id, f.environment_id)
         AND l.line_id IN (SELECT (w->>'line')::uuid FROM jsonb_array_elements(work) w WHERE w->>'act' = reason); END LOOP;
   INSERT INTO platform.bank_lines (tenant_id, environment_id, company_id, line_id, account_id, currency_code, import_id, place, day, amount,
@@ -597,7 +801,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       may_be = CASE h->>'verdict' WHEN 'here' THEN NULL ELSE (h->>'line')::uuid END
     FROM jsonb_array_elements(found) h
     WHERE (r.tenant_id, r.environment_id, r.connection_id, r.number) = (t, e, connection, h->>'number') AND h->>'verdict' <> 'new';
-  PERFORM north_star_internal.bank_rows_write(f, asking, (SELECT coalesce(jsonb_agg(w), '[]') FROM (
+  PERFORM north_star_internal.bank_rows_write(f, x, asking, (SELECT coalesce(jsonb_agg(w), '[]') FROM (
       SELECT m AS w FROM jsonb_array_elements(moving) m WHERE m->>'act' IN ('changed', 'gone') AND m->>'why' IS NULL
       UNION ALL SELECT jsonb_build_object('number', h->>'number', 'act', 'new', 'made', gen_random_uuid())
         FROM jsonb_array_elements(found) h WHERE h->>'verdict' = 'new') q), f.made_by);
@@ -606,6 +810,73 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       stand = CASE WHEN r.state <> 'settled' THEN r.state WHEN r.amount = 0 THEN 'none' ELSE 'early' END
     FROM jsonb_array_elements(moving) m
     WHERE (r.tenant_id, r.environment_id, r.connection_id, r.number) = (t, e, connection, m->>'number') AND m->>'act' = 'gone' AND m->>'why' IS NULL; END $$;
+
+-- What a person says of rows that wait: `same` (it is the line that is here), `other` (it is
+-- a line of its own), `take` (what the service says now counts), `leave` (it stays as it
+-- is, by name). Each row is named with the form that was read; another form is refused.
+CREATE FUNCTION north_star_internal.bank_rows_answer(company uuid, args jsonb, invocation uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  who uuid := north_star_internal.connection_principal(); f platform.outside_feeds; r platform.outside_rows; l platform.bank_lines; none platform.outside_fetches;
+  answer text := args->>'answer'; one jsonb; work jsonb := '[]'; act text; many integer := 0; BEGIN
+  IF args - ARRAY['act','answer','rows'] <> '{}' OR coalesce(answer, '') NOT IN ('same','other','take','leave') OR jsonb_typeof(args->'rows') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  IF jsonb_array_length(args->'rows') NOT BETWEEN 1 AND 200 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  SELECT y.* INTO f FROM platform.outside_rows x JOIN platform.outside_feeds y ON y.connection_id = x.connection_id
+    WHERE (x.tenant_id, x.environment_id, x.company_id, x.row_id) = (t, e, company, north_star_internal.bank_uuid(args#>'{rows,0,rowId}')) AND y.source_id = 'northstar.bank:source.lines';
+  IF NOT FOUND THEN RAISE EXCEPTION 'bank.rowUnavailable'; END IF;
+  PERFORM north_star_internal.bank_account_lock(company, f.account_id, false);
+  PERFORM FROM platform.connections c WHERE c.connection_id = f.connection_id FOR UPDATE;
+  IF answer IN ('other','take') THEN PERFORM north_star_internal.bank_account(company, f.account_id); END IF;
+  FOR one IN SELECT x FROM jsonb_array_elements(args->'rows') x ORDER BY x->>'rowId' LOOP
+    SELECT * INTO r FROM platform.outside_rows x WHERE (x.tenant_id, x.environment_id, x.connection_id, x.row_id) = (t, e, f.connection_id, north_star_internal.bank_uuid(one->'rowId')) FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.rowUnavailable'; END IF;
+    IF r.stand <> 'waits' OR r.why = 'new' OR r.version::text IS DISTINCT FROM one->>'version' OR EXISTS (SELECT FROM jsonb_array_elements(work) w WHERE w->>'number' = r.number) THEN
+      RAISE EXCEPTION 'bank.rowsChanged'; END IF;
+    many := many + 1;
+    IF answer = 'leave' THEN
+      UPDATE platform.outside_rows x SET stand = 'left', why = NULL, may_be = NULL, left_by = who, left_at = clock_timestamp() WHERE x.row_id = r.row_id; CONTINUE; END IF;
+    SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.line_id) = (t, e, CASE WHEN answer = 'same' THEN r.may_be ELSE r.stands_on END) AND x.live;
+    IF answer = 'same' THEN
+      IF r.why NOT IN ('alike','changed') THEN RAISE EXCEPTION 'bank.rowAnswer'; END IF;
+      -- The line has to be there, and to be nobody else's of this connection.
+      IF l.line_id IS NULL OR EXISTS (SELECT FROM platform.outside_rows x WHERE (x.connection_id, x.stands_on) = (f.connection_id, l.line_id)) THEN RAISE EXCEPTION 'bank.rowsChanged'; END IF;
+      UPDATE platform.outside_rows x SET stand = 'stands', why = NULL, stands_on = l.line_id, may_be = NULL WHERE x.row_id = r.row_id;
+      IF (r.day, r.amount) = (l.day, l.amount) THEN CONTINUE; END IF;
+      act := 'changed';
+    ELSIF answer = 'other' THEN
+      IF r.why NOT IN ('alike','changed','gone','ahead') OR l.line_id IS NOT NULL THEN RAISE EXCEPTION 'bank.rowAnswer'; END IF;
+      act := 'new';
+    ELSE
+      IF l.line_id IS NULL OR r.why NOT IN ('held','closed','many','file','ahead') THEN RAISE EXCEPTION 'bank.rowAnswer'; END IF;
+      act := CASE WHEN r.state <> 'settled' OR r.amount = 0 OR r.day < f.first_day THEN 'gone' ELSE 'changed' END; END IF;
+    -- What nobody changes from outside, a person does not change in passing either.
+    IF act <> 'new' THEN
+      IF north_star_internal.bank_line_bound(l.line_id) THEN RAISE EXCEPTION 'bank.lineBound'; END IF;
+      IF north_star_internal.bank_day_closed(company, f.account_id, f.currency_code, l.day) OR act = 'changed' AND north_star_internal.bank_day_closed(company, f.account_id, f.currency_code, r.day) THEN
+        RAISE EXCEPTION 'bank.dayClosed'; END IF; END IF;
+    work := work || jsonb_build_object('number', r.number, 'act', act, 'line', l.line_id, 'made', gen_random_uuid()); END LOOP;
+  PERFORM north_star_internal.bank_rows_write(f, none, invocation, work, who);
+  UPDATE platform.outside_rows x SET stands_on = NULL, why = NULL, stand = CASE WHEN x.state <> 'settled' THEN x.state WHEN x.amount = 0 THEN 'none' ELSE 'early' END
+    FROM jsonb_array_elements(work) w WHERE w->>'act' = 'gone' AND (x.tenant_id, x.environment_id, x.connection_id, x.number) = (t, e, f.connection_id, w->>'number');
+  RETURN jsonb_build_object('fact', 'rowsAnswered', 'old', NULL, 'new', jsonb_build_object('answer', answer, 'rows', many, 'connectionId', f.connection_id)); END $$;
+
+-- What is read before that yes: the row, and those that wait for the same reason.
+CREATE FUNCTION north_star_internal.bank_rows_told(company uuid, row_key text) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('account', a.account_code || ' ' || a.label, 'currency', f.currency_code, 'minorUnit', u.minor_unit, 'why', r.why, 'stand', r.stand,
+      'rows', (SELECT coalesce(jsonb_agg(q.told ORDER BY q.first DESC, q.day, q.row_id), '[]') FROM (
+        SELECT x.row_id = r.row_id AS first, x.day, x.row_id, jsonb_build_object('rowId', x.row_id, 'version', x.version, 'day', to_char(x.day, 'YYYY-MM-DD'), 'amount', x.amount::text, 'words', x.words,
+            'goes', x.state <> 'settled', 'here', CASE WHEN l.line_id IS NOT NULL THEN jsonb_build_object('day', to_char(l.day, 'YYYY-MM-DD'), 'amount', l.amount::text, 'words', l.words) END) AS told
+          FROM platform.outside_rows x LEFT JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (x.tenant_id, x.environment_id, coalesce(x.stands_on, x.may_be)) AND l.live
+          WHERE (x.tenant_id, x.environment_id, x.connection_id, x.stand, x.why) = (r.tenant_id, r.environment_id, r.connection_id, 'waits', r.why) OR x.row_id = r.row_id
+          ORDER BY 1 DESC, 2, 3 LIMIT 200) q))
+    FROM platform.outside_rows r JOIN platform.outside_feeds f ON f.connection_id = r.connection_id
+    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (r.tenant_id, r.environment_id, r.company_id, f.account_id)
+    JOIN platform.ledger_currencies u ON u.currency_code = f.currency_code
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.row_id::text) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2)
+      AND f.source_id = 'northstar.bank:source.lines'
+$$;
 
 -- ---------------------------------------------------------------------------
 -- The rows process: what is due, one ticket, one answer.
@@ -912,6 +1183,27 @@ DECLARE f platform.outside_feeds := north_star_internal.outside_mine(company, co
   IF f.asked_at > clock_timestamp() - interval '10 minutes' THEN RAISE EXCEPTION 'outside.askedJustNow'; END IF;
   UPDATE platform.outside_feeds x SET next_at = clock_timestamp() WHERE x.connection_id = f.connection_id; END $$;
 
+-- What the page before the yes reads: the services, what they can fill, and the one it is
+-- about. NULL for who may not.
+CREATE FUNCTION platform.outside_review(company uuid, connection uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); p uuid := north_star_internal.connection_principal(); BEGIN
+  IF company IS NULL OR NOT coalesce(north_star_internal.standing_is_owner(t, e, p), false) OR NOT north_star_internal.connection_company_live(company) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'services', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.connector_id, 'label', s.label, 'money', s.brings = 'money', 'source', k.source_id, 'keyEnds', s.key_ends) ORDER BY s.label, s.connector_id), '[]')
+      FROM platform.outside_services s JOIN platform.outside_takers k ON k.brings = s.brings WHERE north_star_internal.outside_person(company, k.source_id, p)),
+    'accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.account_id, 'code', a.account_code, 'label', a.label) ORDER BY a.account_code), '[]') FROM platform.ledger_accounts a
+      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active AND EXISTS (SELECT FROM platform.outside_takers k WHERE k.brings = 'money'
+        AND north_star_internal.outside_person(company, k.source_id, p) AND north_star_internal.outside_call(k.ready_function, company, a.account_id) IS NULL)),
+    'currencies', (SELECT jsonb_agg(u.currency_code ORDER BY u.currency_code) FROM platform.ledger_currencies u),
+    'today', to_char(north_star_internal.business_day(t, e, company, clock_timestamp()), 'YYYY-MM-DD'),
+    'feed', (SELECT jsonb_build_object('label', f.label, 'service', s.label, 'account', f.account_there, 'fills', a.account_code || ' ' || a.label, 'ended', f.ended_at IS NOT NULL,
+          'why', f.broken_why, 'keyLeft', f.key_left_since IS NOT NULL, 'keyEnds', s.key_ends, 'keyVersion', (SELECT coalesce(max(v.version), 0) FROM platform.connection_secret_slots v WHERE (v.connection_id, v.slot) = (f.connection_id, 'key')),
+          'waits', (SELECT count(*) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id AND r.stand = 'waits'))
+        FROM platform.outside_feeds f JOIN platform.outside_services s ON s.connector_id = f.connector_id
+        LEFT JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, f.account_id)
+        WHERE (f.tenant_id, f.environment_id, f.company_id, f.connection_id) = (t, e, company, connection))); END $$;
+
 -- ---------------------------------------------------------------------------
 -- The two lists.
 -- ---------------------------------------------------------------------------
@@ -970,11 +1262,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 DO $access$ DECLARE routine regprocedure; BEGIN
   FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid
     WHERE n.nspname IN ('north_star_internal','platform') AND (left(p.proname,8) = 'outside_' OR left(p.proname,11) = 'connection_'
-      OR p.proname IN ('bank_rows_hold','bank_rows_ready','bank_rows_write','bank_rows_take','bank_day_closed','bank_lines_rows_follow')) LOOP
+      OR p.proname IN ('bank_rows_hold','bank_rows_ready','bank_rows_write','bank_rows_take','bank_rows_answer','bank_rows_told','bank_day_closed','bank_lines_rows_follow')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.outside_due(), platform.outside_begin(uuid), platform.outside_answer(uuid,jsonb),
   platform.connection_secret_read(uuid,uuid,text) TO north_star_rows_worker;
 GRANT EXECUTE ON FUNCTION platform.outside_put(uuid,uuid,jsonb,text,bytea,bytea), platform.outside_key(uuid,uuid,integer,text,bytea,bytea),
-  platform.outside_end(uuid,uuid), platform.outside_key_gone(uuid,uuid), platform.outside_ask_now(uuid,uuid) TO north_star_runtime;
+  platform.outside_end(uuid,uuid), platform.outside_key_gone(uuid,uuid), platform.outside_ask_now(uuid,uuid),
+  platform.outside_review(uuid,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.outside_source_feeds(uuid,uuid,bigint,boolean),
   north_star_internal.outside_source_rows(uuid,uuid,bigint,boolean) TO north_star_module_runtime;

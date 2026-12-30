@@ -146,7 +146,8 @@ export interface OutsideRowsOptions {
   readonly keyring: SecretKeyringStatus;
   readonly adapters: readonly RowsInAdapter[];
   /** Only the tests have one. */
-  readonly transport?: (keys: SecretResolver) => ConnectorTransport;
+  readonly transport?:
+    ((keys: SecretResolver) => ConnectorTransport) | undefined;
   readonly report?: (line: string) => void;
 }
 

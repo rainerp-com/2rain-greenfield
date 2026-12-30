@@ -228,6 +228,90 @@ test('the walls of a connection', { timeout: 600_000 }, async (t) => {
     );
 
     await t.test(
+      'a person answers what waits: the same line, another one, what the service says now, or it stays',
+      async () => {
+        const c = await books(w, 'ANSWER');
+        await c.file([
+          line(dayOf(9), -4_500, 'POS 881'),
+          line(dayOf(8), -700, 'POS 882'),
+          line(dayOf(7), 100, 'By file'),
+        ]);
+        c.service.put(
+          move('a1', 9, -4_500, 'Paint shop'),
+          move('a2', 8, -700, 'Other shop'),
+          move('a3', 7, 100, 'By file'),
+          move('a4', 6, 200, 'Its own'),
+        );
+        const feed = await c.connect();
+        await w.pass();
+        const named = async (words: string) =>
+          (
+            await w.pool.query<{ rowId: string; version: number }>(
+              'SELECT row_id AS "rowId", version FROM platform.outside_rows WHERE company_id = $1 AND words = $2',
+              [c.id, words],
+            )
+          ).rows;
+        const answer = async (
+          words: string,
+          said: string,
+          rows?: readonly object[],
+        ) =>
+          (
+            await c.step('statement', {
+              act: 'answerRows',
+              answer: said,
+              rows: rows ?? (await named(words)),
+            })
+          ).said;
+        assert.equal((await c.stand()).length, 4);
+        assert.equal(
+          await answer('Paint shop', 'same', [
+            { ...(await named('Paint shop'))[0], version: 9 },
+          ]),
+          'bank.rowsChanged',
+        );
+        assert.equal(await answer('Paint shop', 'take'), 'bank.rowAnswer');
+        assert.equal(await answer('Paint shop', 'same'), 'done');
+        assert.equal((await c.stand()).length, 4);
+        assert.equal(await answer('Other shop', 'other'), 'done');
+        assert.equal((await c.stand()).length, 5);
+        assert.equal(await answer('Other shop', 'other'), 'bank.rowsChanged');
+        // Their word lasts: the same rows again ask nothing.
+        await w.pass(feed);
+        assert.ok((await c.rows()).every((one) => one.endsWith('stands')));
+        c.service.put(move('a3', 7, 150, 'By file'));
+        c.service.takeBack('a1');
+        await w.pass(feed);
+        assert.equal((await c.stand()).length, 5);
+        assert.equal(await answer('By file', 'take'), 'done');
+        assert.ok((await c.stand()).includes(`${dayOf(7)} 1.50 By file`));
+        assert.equal(await answer('Paint shop', 'leave'), 'done');
+        assert.ok((await c.stand()).includes(`${dayOf(9)} -45.00 POS 881`));
+        await w.pass(feed);
+        assert.ok((await c.rows()).includes('Paint shop: left'));
+        // Somebody of another company, or without the right, answers nothing.
+        const stranger = await w.person(
+          [RECONCILE],
+          (await books(w, 'A-2')).id,
+        );
+        c.service.put(move('a3', 7, 160, 'By file'));
+        c.service.takeBack('a2');
+        await w.pass(feed);
+        assert.match(
+          (
+            await w.step(stranger, 'statement', c.id, {
+              act: 'answerRows',
+              answer: 'leave',
+              rows: await named('Paint shop'),
+            })
+          ).said,
+          /ledger\.unavailable/u,
+        );
+        assert.deepEqual(await w.lost(), []);
+      },
+    );
+
+    await t.test(
       'M2: a coming-in claims only the days that were shown whole',
       async () => {
         const c = await books(w, 'M2');
