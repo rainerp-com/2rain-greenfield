@@ -7,10 +7,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { listsTold } from '../../packages/canonical-model/src/engine-sources.js';
 import { TOGETHER_COLUMNS } from '../../packages/canonical-model/src/together-sources.js';
 import { today, withOwnBills } from '../helpers/own-company-bills-world.js';
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
-import { placesType, togetherReport } from '../helpers/together-designs.js';
+import {
+  PLACES,
+  placesType,
+  togetherReport,
+} from '../helpers/together-designs.js';
 import { harbour } from '../helpers/together-world.js';
 
 type Json = Record<string, unknown>;
@@ -35,6 +40,8 @@ const FILTERED = togetherReport(design, 'balance_together', {
   'keep0.answers': 'Money',
 });
 
+/** The engine whose every list is taken away in turn below. */
+const ALL_OF_THEM = ['northstar.together'];
 /** What the shipped application calls its first company. */
 const HOME = 'Default legal entity';
 const ASSETS = 'Current assets';
@@ -213,6 +220,35 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
             'Not known',
           ],
         ]);
+      });
+      await t.test('without any one list it rests on, no figure', async () => {
+        const away = await w.as(async (view) => {
+          const { queries } = view.projections.query.payload as {
+            queries: { queryId: string; permissionId: string }[];
+          };
+          const lists = view
+            .engines!.sources.filter(({ provider }) =>
+              ALL_OF_THEM.includes(provider),
+            )
+            .flatMap(({ parts }) => parts!.flatMap((p) => listsTold(p.rests)));
+          return [
+            ...new Set([
+              ...lists.map(
+                (id) => queries.find((q) => q.queryId === id)!.permissionId,
+              ),
+              `northstar.app:permission.${PLACES}_read`,
+            ]),
+          ];
+        });
+        assert.ok(away.length > 1, away.join());
+        for (const permission of away)
+          await w.without(permission, async () => {
+            for (const report of [INCOME, BALANCE, LINES, DIFFERS]) {
+              const { rows, text } = await h.read(report);
+              assert.deepEqual(rows, [], permission);
+              assert.doesNotMatch(text, /\d\.\d\d/u, permission);
+            }
+          });
       });
       await t.test(
         'who may read two of three gets the two, and never the name of the third',

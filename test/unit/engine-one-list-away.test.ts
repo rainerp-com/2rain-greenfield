@@ -33,6 +33,11 @@ const named = (holds: string) =>
 /** A day or a period, or the company's own lists: only a report asks for them.
  * `everyColumnToldTruly` takes each right away from a report on every source. */
 const REPORTS = ['northstar.ledger', 'northstar.records'];
+/** A period, and a list that the design has to have: `together-reports` takes
+ * every list away from a report on each of its sources. */
+const REPORTS_OF_THEIR_OWN = texts
+  .flatMap((text) => /const ALL_OF_THEM = \[([^\]]+)\]/u.exec(text)?.[1] ?? [])
+  .flatMap((all) => [...all.matchAll(/'([^']+)'/gu)].map(([, key]) => key!));
 
 test('every engine that lets others list something is read without one list, each in turn', () => {
   const ofOneRecord = globSync('packages/canonical-model/src/*-source.ts')
@@ -62,6 +67,7 @@ test('every engine that lets others list something is read without one list, eac
       (key) =>
         !asked.includes(key) &&
         !REPORTS.includes(key) &&
+        !REPORTS_OF_THEIR_OWN.includes(key) &&
         !ofOneRecord.includes(key),
     ),
     [],
