@@ -333,7 +333,7 @@
         {
           "file": "test/postgres/ready-set-changed.test.ts",
           "name": "who lacks the right to what was done reads none of it",
-          "expected": "readySet"
+          "expected": "fewer rights than before: yes"
         }
       ]
     }

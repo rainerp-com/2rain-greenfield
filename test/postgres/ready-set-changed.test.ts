@@ -148,7 +148,7 @@ test(
                     ],
                   ),
                   /readySet\.notAllowed/u,
-                  verb,
+                  `fewer rights than before: ${verb}`,
                 );
             },
           );
