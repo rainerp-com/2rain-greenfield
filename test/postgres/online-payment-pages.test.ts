@@ -15,6 +15,8 @@ import {
 import {
   PAY,
   PAY_SOURCE,
+  PAYOUT,
+  PAYOUTS_SOURCE,
 } from '../../packages/canonical-model/src/online-payment-types.js';
 import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
@@ -47,6 +49,7 @@ import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { MOORING } from '../helpers/write-off-designs.js';
 
 const LIST = `${NS}:surface.custom_payments_online_list`;
+const PAYOUTS = `${NS}:surface.custom_payouts_list`;
 const press = (
   design: readonly Json[],
   surface: string,
@@ -69,6 +72,7 @@ test('nothing of it is there for a design no paper of which can be paid so', () 
   const found = engineCatalogue(booksAuthored([]));
   assert.deepEqual(found.problems, []);
   assert.equal(found.sources.has(PAY_SOURCE), false);
+  assert.equal(found.sources.has(PAYOUTS_SOURCE), false);
   const own = engineCatalogue(booksAuthored(harbour()));
   assert.deepEqual(own.problems, []);
   assert.equal(own.sources.has(PAY_SOURCE), true);
@@ -85,7 +89,13 @@ test(
   'a company asks for payments online by its own buttons',
   { timeout: 500_000 },
   async (t) => {
-    const lists = [readyList(PAY_SOURCE)(booksAuthored(harbour()) as never)];
+    const lists: Json[] = [];
+    for (const source of [PAY_SOURCE, PAYOUTS_SOURCE])
+      lists.push(
+        readyList(source)(
+          booksAuthored([...harbour(), ...lists]) as never,
+        ) as Json,
+      );
     /** The two figures as columns of the list of its own invoices. */
     const view = {
       kind: 'saveListView',
@@ -130,12 +140,12 @@ test(
           );
           return `/?${new URLSearchParams({ surface: LIST, [scope]: COMPANY }).toString()}`;
         };
-        const rows = () =>
+        const rows = (list = LIST) =>
           w.app.runtime.entry.run({ headers: cookie }, (view) =>
             readSourceView(
               w.app.runtime.queryGateway,
               view as never,
-              LIST,
+              list,
               'All',
               COMPANY,
             ),
@@ -356,6 +366,84 @@ test(
         });
 
         await t.test(
+          'the list of payouts says what arrives, what it is made of and what is in the way',
+          async () => {
+            const page = [...at.there.pages.values()][0]!;
+            const paid = [...at.there.payments.values()].find(
+              (one) => one.page === page.id,
+            )!;
+            const loose = Object.assign(
+              at.there.payWithoutPage(80000n, 'CAD'),
+              {
+                fee: 2320n,
+              },
+            );
+            at.there.payOut([paid, loose], [{ kind: 'charge', gross: -500n }]);
+            at.there.payOut([at.there.payWithoutPage(10000n, 'CAD')], [], {
+              net: 9000n,
+            });
+            // One the service pays out, and does not know when it is asked for it.
+            const lost = at.there.payWithoutPage(700n, 'CAD');
+            at.there.payOut([lost]);
+            at.there.payments.delete(lost.id);
+            await w.wait(1);
+            await w.work(at.there);
+            const shown = [
+              PAYOUT.net,
+              PAYOUT.payments,
+              PAYOUT.fees,
+              PAYOUT.charges,
+              PAYOUT.many,
+              PAYOUT.stands,
+              PAYOUT.why,
+            ];
+            const waits = 'Paid out, waits to be brought to the bank';
+            assert.deepEqual(
+              (await rows(PAYOUTS)).rows
+                .map(({ text: said }) => shown.map((one) => said[one] ?? null))
+                .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+              [
+                [
+                  '7.00 CAD',
+                  '7.00 CAD',
+                  '0.00 CAD',
+                  '0.00 CAD',
+                  '1',
+                  waits,
+                  'The service has not confirmed a payment in it yet',
+                ],
+                [
+                  '90.00 CAD',
+                  '100.00 CAD',
+                  '0.00 CAD',
+                  '0.00 CAD',
+                  '1',
+                  waits,
+                  'What the service says arrives is not what its parts come to',
+                ],
+                [
+                  '965.70 CAD',
+                  '1,000.00 CAD',
+                  '29.30 CAD',
+                  '-5.00 CAD',
+                  '2',
+                  waits,
+                  'Its payments are not booked yet',
+                ],
+              ].sort((a, b) => a[0]!.localeCompare(b[0]!)),
+            );
+            const [mine] = (await rows()).rows.filter(
+              ({ recordId, text: said }) =>
+                recordId === paper && said[PAY.amount] === '200.00 CAD',
+            );
+            assert.equal(
+              String(mine!.values[PAY.paidOut]).slice(0, 10),
+              new Date().toISOString().slice(0, 10),
+            );
+          },
+        );
+
+        await t.test(
           'ten thousand payments are listed in a few seconds',
           async () => {
             const client = await w.pool.connect();
@@ -371,12 +459,21 @@ test(
                  SELECT l.tenant_id,l.environment_id,l.company_id,l.connection_id,l.link_id,'payment',l.link_id::text,'confirmed',now(),l.amount,l.currency,now(),false,NULL FROM l`,
                 [paper],
               );
+              // All of them paid out, a hundred at a time.
+              await client.query(
+                `WITH y AS (SELECT p.*, 1 + (row_number() OVER (ORDER BY p.payment_id) - 1) / 100 AS g FROM platform.pay_payments p WHERE p.reference = p.link_id::text),
+                 o AS (INSERT INTO platform.pay_payouts (tenant_id,environment_id,company_id,connection_id,reference,state,net,currency,sent_at,trial,digest,next_at)
+                   SELECT y.tenant_id,y.environment_id,y.company_id,y.connection_id,'many-'||y.g,'sent',sum(y.amount),'CAD',now(),false,'x',NULL FROM y GROUP BY 1,2,3,4,y.g RETURNING *)
+                 INSERT INTO platform.pay_payout_parts (tenant_id,environment_id,company_id,payout_id,part,connection_id,kind,reference,gross,fee)
+                   SELECT o.tenant_id,o.environment_id,o.company_id,o.payout_id,row_number() OVER (PARTITION BY y.g),o.connection_id,'payment',y.reference,y.amount,0
+                     FROM y JOIN o ON o.reference = 'many-'||y.g`,
+              );
             } finally {
               await client.query("SET session_replication_role = 'origin'");
               client.release();
             }
             await w.pool.query(
-              'ANALYZE platform.pay_links, platform.pay_payments',
+              'ANALYZE platform.pay_links, platform.pay_payments, platform.pay_payouts, platform.pay_payout_parts',
             );
             const began = performance.now();
             const { total } = await rows();
@@ -384,6 +481,11 @@ test(
             assert.ok(total >= 10_000, String(total));
             t.diagnostic(`10,000 payments listed in ${took.toFixed(0)} ms`);
             assert.ok(took < 8_000, `it took ${took.toFixed(0)} ms`);
+            const again = performance.now();
+            assert.equal((await rows(PAYOUTS)).total, 103);
+            const payouts = performance.now() - again;
+            t.diagnostic(`their payouts listed in ${payouts.toFixed(0)} ms`);
+            assert.ok(payouts < 8_000, `it took ${payouts.toFixed(0)} ms`);
           },
         );
 

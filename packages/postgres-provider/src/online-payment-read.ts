@@ -10,6 +10,8 @@ import {
 import {
   PAY,
   PAY_PROVIDER,
+  PAYOUT,
+  PAYOUTS_SOURCE,
 } from '../../canonical-model/src/online-payment-types.js';
 import {
   registerEngineSourceReader,
@@ -34,20 +36,52 @@ const COLUMNS = {
   page: PAY.page,
   waits_for: PAY.waitsFor,
   service: PAY.service,
+  paid_out_at: PAY.paidOut,
+} as const;
+const PAYOUT_COLUMNS = {
+  reference: PAYOUT.reference,
+  sent_at: PAYOUT.sent,
+  net: PAYOUT.net,
+  payments: PAYOUT.payments,
+  returned: PAYOUT.returned,
+  fees: PAYOUT.fees,
+  charges: PAYOUT.charges,
+  many: PAYOUT.many,
+  currency: PAYOUT.currency,
+  stands: PAYOUT.stands,
+  why: PAYOUT.why,
+  service: PAYOUT.service,
 } as const;
 const SHOWN =
-  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service';
+  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service, p.paid_out_at';
 
 registerEngineSourceReader({
   provider: PAY_PROVIDER,
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
     const { release, pointer } = at.view;
     const gate = [at.companies[0]!.company, release.releaseId, pointer.fence];
+    const engine =
+      sourceId === PAYOUTS_SOURCE
+        ? 'pay_source_payouts'
+        : 'pay_source_payments';
     const { rows } = await at.client.query(
-      'SELECT FROM north_star_internal.pay_source_payments($1, $2, $3, true)',
+      `SELECT FROM north_star_internal.${engine}($1, $2, $3, true)`,
       gate,
     );
     if (!rows.length) return { kind: 'refused' };
+    if (sourceId === PAYOUTS_SOURCE)
+      return partIds.length
+        ? {
+            kind: 'statement',
+            text: `SELECT p.row_id, ${Object.keys(PAYOUT_COLUMNS)
+              .map((name) => `p.${name}`)
+              .join(', ')}
+              FROM north_star_internal.pay_source_payouts($1, $2, $3, false) p
+             WHERE ($4::text[] IS NULL OR p.row_id = ANY($4::text[]))`,
+            values: [...gate, only?.rowIds ?? null],
+            columns: PAYOUT_COLUMNS,
+          }
+        : { kind: 'rows', rows: [] };
     const values: unknown[] = [...gate];
     const bind = (value: unknown) => `$${String(values.push(value))}`;
     const types = typedRecords(at, sourceId, partIds, PAY_PROVIDER, values);

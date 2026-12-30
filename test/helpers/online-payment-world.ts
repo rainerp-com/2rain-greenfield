@@ -243,23 +243,28 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
         companyName: () => Promise.resolve('Harbour Works'),
       });
       if (one === null) return said;
-      said.push(one);
+      // The days' round of its payouts is nobody's answer.
+      if (one !== 'payouts') said.push(one);
     }
     return assert.fail(`the worker finds no end: ${said.join(', ')}`);
   };
-  /** As if this many days had passed since anything was asked. */
-  const wait = async (days: number) => {
+  /** As if this many days had passed since anything was asked, of this connection or all. */
+  const wait = async (days: number, of: Connected | null = null) => {
     const client = await w.pool.connect();
     try {
       await client.query("SET session_replication_role = 'replica'");
-      for (const table of ['pay_links', 'pay_payments'])
+      for (const table of ['pay_links', 'pay_payments', 'pay_payouts'])
         await client.query(
-          `UPDATE platform.${table} SET next_at = next_at - $1 * interval '1 day' WHERE next_at IS NOT NULL`,
-          [days],
+          `UPDATE platform.${table} SET next_at = next_at - $1 * interval '1 day' WHERE next_at IS NOT NULL AND ($2::uuid IS NULL OR connection_id = $2)`,
+          [days, of?.id ?? null],
         );
       await client.query(
-        "UPDATE platform.pay_links SET open_until = open_until - $1 * interval '1 day'",
-        [days],
+        "UPDATE platform.pay_knocks SET payouts_next_at = payouts_next_at - $1 * interval '1 day' WHERE $2::uuid IS NULL OR connection_id = $2",
+        [days, of?.id ?? null],
+      );
+      await client.query(
+        "UPDATE platform.pay_links SET open_until = open_until - $1 * interval '1 day' WHERE $2::uuid IS NULL OR connection_id = $2",
+        [days, of?.id ?? null],
       );
     } finally {
       await client.query("SET session_replication_role = 'origin'");
@@ -395,9 +400,27 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       'SELECT link_id, state, about, reference, amount::text, currency, trial, differs, trouble FROM platform.pay_payments ORDER BY heard_at, payment_id',
     );
 
+  /** What the service paid out, each part as `kind gross fee`. */
+  const payouts = (of: Connected) =>
+    w.asOwner<{
+      reference: string;
+      state: string;
+      net: string | null;
+      currency: string | null;
+      trial: boolean | null;
+      differs: string | null;
+      parts: string[];
+    }>(
+      `SELECT o.reference, o.state, o.net::text, o.currency, o.trial, o.differs,
+          ARRAY(SELECT concat_ws(' ', r.kind, r.gross, r.fee) FROM platform.pay_payout_parts r WHERE r.payout_id = o.payout_id ORDER BY r.part) AS parts
+        FROM platform.pay_payouts o WHERE o.connection_id = $1 ORDER BY o.heard_at, o.payout_id`,
+      [of.id],
+    );
+
   return {
     ...w,
     g,
+    payouts,
     asPerson,
     mayAsk,
     named,

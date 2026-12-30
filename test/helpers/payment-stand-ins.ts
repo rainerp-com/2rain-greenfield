@@ -48,6 +48,8 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
       search: call('api.north-pay.test', 'GET', '/v1/pages'),
       page: call('api.north-pay.test', 'GET', '/v1/pages/{id}'),
       payment: call('api.north-pay.test', 'GET', '/v1/payments/{id}'),
+      payouts: call('api.north-pay.test', 'GET', '/v1/payouts'),
+      payout: call('api.north-pay.test', 'GET', '/v1/payouts/{id}'),
       expire: call(
         'api.north-pay.test',
         'POST',
@@ -100,6 +102,8 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
     page: { operation: 'page', path: { id: '$reference' } },
     payment: { operation: 'payment', path: { id: '$reference' } },
     end: { operation: 'expire', path: { id: '$reference' }, body: {} },
+    payouts: { operation: 'payouts', query: { created_after: '$since' } },
+    payout: { operation: 'payout', path: { id: '$reference' } },
   },
   page: {
     found: 'data.0',
@@ -122,6 +126,33 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
     trial: { place: 'livemode', trial: false, real: true },
     fee: 'fee',
   },
+  payout: {
+    listed: 'data',
+    more: 'has_more',
+    reference: 'id',
+    state: 'status',
+    states: { paid: 'sent', in_transit: 'pending', failed: 'failed' },
+    net: 'amount',
+    currency: 'currency',
+    at: 'arrival',
+    account: 'account',
+    trial: { place: 'livemode', trial: false, real: true },
+    parts: 'transactions',
+    part: {
+      kind: 'type',
+      kinds: {
+        charge: 'payment',
+        refund: 'return',
+        dispute: 'return',
+        service_fee: 'charge',
+        reserve: 'held',
+      },
+      reference: 'source',
+      of: 'charge',
+      gross: 'amount',
+      fee: 'fee',
+    },
+  },
 };
 
 /** Decimals, ISO moments, JSON, flat names, the time in a header of its own. */
@@ -136,6 +167,8 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
       byOrder: call('connect.south-money.test', 'GET', '/orders/{order}'),
       link: call('connect.south-money.test', 'GET', '/links/{link}'),
       money: call('connect.south-money.test', 'GET', '/money/{money}'),
+      settlements: call('connect.south-money.test', 'GET', '/settled'),
+      settlement: call('connect.south-money.test', 'GET', '/settled/{no}'),
       cancel: call('connect.south-money.test', 'POST', '/links/{link}/cancel'),
     },
   },
@@ -179,6 +212,8 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
     page: { operation: 'link', path: { link: '$reference' } },
     payment: { operation: 'money', path: { money: '$reference' } },
     end: { operation: 'cancel', path: { link: '$reference' }, body: {} },
+    payouts: { operation: 'settlements', query: { from: '$since' } },
+    payout: { operation: 'settlement', path: { no: '$reference' } },
   },
   page: {
     found: '',
@@ -202,6 +237,26 @@ export const SOUTH_MONEY: PaymentServiceDeclaration = {
     fee: 'kept',
     page: 'linkNo',
   },
+  payout: {
+    listed: '',
+    reference: 'settledNo',
+    state: 'is',
+    states: { OUT: 'sent', PREPARING: 'pending', STOPPED: 'failed' },
+    net: 'arrives',
+    currency: 'coin',
+    at: 'when',
+    account: 'shop',
+    trial: { place: 'world', trial: 'practice', real: 'real' },
+    parts: 'made.of',
+    part: {
+      kind: 'what',
+      kinds: { IN: 'payment', BACK: 'return', COST: 'charge', KEPT: 'held' },
+      reference: 'no',
+      of: 'ofMoney',
+      gross: 'sum',
+      fee: 'kept',
+    },
+  },
 };
 
 export interface StandInPayment {
@@ -212,6 +267,21 @@ export interface StandInPayment {
   fee: bigint | null;
   at: Date;
   state: 'taken' | 'pending' | 'failed';
+}
+export interface StandInPayout {
+  readonly id: string;
+  net: bigint;
+  currency: string;
+  at: Date;
+  state: 'sent' | 'pending' | 'failed';
+  readonly parts: {
+    kind: 'payment' | 'return' | 'charge' | 'held' | 'other';
+    readonly id: string;
+    readonly of: string | null;
+    /** As this service writes it: what it takes off is below zero. */
+    gross: bigint;
+    fee: bigint;
+  }[];
 }
 export interface StandInPage {
   readonly id: string;
@@ -232,6 +302,7 @@ export class StandInService implements ConnectorTransport {
   readonly kind = 'recorded' as const;
   readonly pages = new Map<string, StandInPage>();
   readonly payments = new Map<string, StandInPayment>();
+  readonly payouts = new Map<string, StandInPayout>();
   /** Every call that came, by its operation. */
   readonly asked: string[] = [];
   /** It cannot be reached. */
@@ -253,7 +324,7 @@ export class StandInService implements ConnectorTransport {
   get #north() {
     return this.service.transport.connectorId === 'north-pay';
   }
-  #newId(kind: 'pg' | 'py'): string {
+  #newId(kind: 'pg' | 'py' | 'po' | 'rf'): string {
     const random = randomBytes(8).toString('hex');
     return this.#north
       ? `${kind}_${random}`
@@ -313,6 +384,65 @@ export class StandInService implements ConnectorTransport {
           shop: this.account,
           world: this.trial ? 'practice' : 'real',
           money: made,
+        };
+  }
+  #payoutAs(one: StandInPayout): object {
+    const places = placesOf(one.currency)!;
+    const said = (minor: bigint) =>
+      minor < 0n
+        ? `-${amountFor(-minor, 'decimal', places)}`
+        : amountFor(minor, 'decimal', places);
+    return this.#north
+      ? {
+          id: one.id,
+          status: { sent: 'paid', pending: 'in_transit', failed: 'failed' }[
+            one.state
+          ],
+          amount: Number(one.net),
+          currency: one.currency.toLowerCase(),
+          arrival: Math.floor(one.at.getTime() / 1000),
+          account: this.account,
+          livemode: !this.trial,
+          transactions: one.parts.map((part) => ({
+            type: {
+              payment: 'charge',
+              return: 'refund',
+              charge: 'service_fee',
+              held: 'reserve',
+              other: 'adjustment',
+            }[part.kind],
+            source: part.id,
+            charge: part.of,
+            amount: Number(part.gross),
+            fee: Number(part.fee),
+          })),
+        }
+      : {
+          settledNo: one.id,
+          is: { sent: 'OUT', pending: 'PREPARING', failed: 'STOPPED' }[
+            one.state
+          ],
+          arrives: said(one.net),
+          coin: one.currency,
+          when: one.at.toISOString(),
+          shop: this.account,
+          world: this.trial ? 'practice' : 'real',
+          made: {
+            of: one.parts.map((part) => ({
+              what: {
+                payment: 'IN',
+                return: 'BACK',
+                charge: 'COST',
+                held: 'KEPT',
+                other: 'SOMETHING',
+              }[part.kind],
+              no: part.id,
+              ofMoney: part.of,
+              // This one writes every sum without a sign.
+              sum: said(part.gross < 0n ? -part.gross : part.gross),
+              kept: said(part.fee),
+            })),
+          },
         };
   }
   /** A page whose day has come is closed there by itself. */
@@ -412,6 +542,21 @@ export class StandInService implements ConnectorTransport {
           page.state = 'closed';
         return answer(this.#pageAs(page));
       }
+      case 'payouts':
+      case 'settlements': {
+        const from = this.#north
+          ? Number(built.url.searchParams.get('created_after')) * 1000
+          : Date.parse(built.url.searchParams.get('from') ?? '');
+        const list = [...this.payouts.values()]
+          .filter(({ at }) => at.getTime() >= from)
+          .map((one) => this.#payoutAs(one));
+        return answer(this.#north ? { data: list, has_more: false } : list);
+      }
+      case 'payout':
+      case 'settlement': {
+        const payout = this.payouts.get(known);
+        return payout ? answer(this.#payoutAs(payout)) : none();
+      }
       default: {
         const payment = this.payments.get(known);
         return payment ? answer(this.#paymentAs(payment)) : none();
@@ -451,6 +596,46 @@ export class StandInService implements ConnectorTransport {
       state: 'taken',
     };
     this.payments.set(made.id, made);
+    return made;
+  }
+  /** Pays out these payments, less their fees, and whatever else it says. */
+  payOut(
+    payments: readonly StandInPayment[],
+    more: readonly {
+      readonly kind: 'return' | 'charge' | 'held' | 'other';
+      readonly of?: string;
+      readonly gross: bigint;
+      readonly fee?: bigint;
+    }[] = [],
+    options: { readonly net?: bigint; readonly currency?: string } = {},
+  ): StandInPayout {
+    const parts: StandInPayout['parts'] = [
+      ...payments.map((one) => ({
+        kind: 'payment' as const,
+        id: one.id,
+        of: null,
+        gross: one.amount,
+        fee: one.fee ?? 0n,
+      })),
+      ...more.map(({ kind, of = null, gross, fee = 0n }) => ({
+        kind,
+        id: this.#newId('rf'),
+        of,
+        gross,
+        fee,
+      })),
+    ];
+    const made: StandInPayout = {
+      id: this.#newId('po'),
+      net:
+        options.net ??
+        parts.reduce((sum, one) => sum + one.gross - one.fee, 0n),
+      currency: options.currency ?? payments[0]?.currency ?? 'CAD',
+      at: new Date(this.now()),
+      state: 'sent',
+      parts,
+    };
+    this.payouts.set(made.id, made);
     return made;
   }
   /** The message about a payment, signed as this service signs. */

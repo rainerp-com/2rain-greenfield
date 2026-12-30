@@ -80,6 +80,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_target_sources: AMOUNTS,
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
+  pay_links:
+    'where a paper can be paid online: asked for only on a paper that stands in the books, whose undo its posting answers',
   personal_inbox: 'a notice to a person about something that is asked',
   record_codes:
     'the name of a record on a label: it stays on it, also on one that was removed, until a person takes it off',

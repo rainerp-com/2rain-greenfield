@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 398,
+  "expectedTableCount": 400,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -2409,6 +2409,18 @@
     {
       "schema": "platform",
       "table": "pay_payments",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_payout_parts",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "pay_payouts",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     }

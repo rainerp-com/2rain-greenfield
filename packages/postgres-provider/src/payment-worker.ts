@@ -41,7 +41,15 @@ interface Scope {
 }
 interface Ticket {
   readonly ticket: string;
-  readonly do: 'open' | 'again' | 'page' | 'end' | 'strange' | 'payment';
+  readonly do:
+    | 'open'
+    | 'again'
+    | 'page'
+    | 'end'
+    | 'strange'
+    | 'payment'
+    | 'payout'
+    | 'payouts';
   readonly connector: string;
   readonly connection: string;
   readonly company: string;
@@ -51,6 +59,7 @@ interface Ticket {
   readonly currency?: string;
   readonly paper?: string;
   readonly until?: string;
+  readonly since?: string;
   readonly closing?: boolean;
   readonly places: Readonly<Record<string, number>>;
 }
@@ -137,6 +146,12 @@ export async function payOnce(options: {
         break;
       case 'payment':
         said = { payment: await service.payment(job.reference!) };
+        break;
+      case 'payout':
+        said = { payout: await service.payout(job.reference!) };
+        break;
+      case 'payouts':
+        said = { payouts: await service.payouts(job.since!) };
         break;
       default:
         said = { page: await service.page(job.reference!) };

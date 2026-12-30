@@ -196,6 +196,62 @@
           "expected": "strictly equal"
         }
       ]
+    },
+    {
+      "name": "pay-payout-adds-up",
+      "claim": "Wrong books: a payout whose parts do not come to what arrives waits for a person; without it a fee nobody told of is brought to the bank.",
+      "file": "db/migrations/0414_online_payments.sql",
+      "original": "<> (said->>'net')::bigint THEN 'sum'",
+      "replacement": "IS NULL THEN 'sum'",
+      "test": {
+        "files": ["test/postgres/online-payments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "a payout that does not add up, or holds what nobody knows, waits",
+          "expected": "differs"
+        }
+      ]
+    },
+    {
+      "name": "pay-payout-parts-once",
+      "claim": "Counted twice: a payment in two payouts waits for a person; without it the same money is brought to the bank twice.",
+      "file": "db/migrations/0414_online_payments.sql",
+      "original": "OR bool_or(q.value->>'kind' = 'payment' AND EXISTS (",
+      "replacement": "OR bool_or(false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/online-payments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "a payout that does not add up, or holds what nobody knows, waits",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pay-payout-first-word",
+      "claim": "Changed behind the books: when the service says another payout than it confirmed, a person is told; without it nobody sees it.",
+      "file": "db/migrations/0414_online_payments.sql",
+      "original": "x.digest <> now_digest THEN",
+      "replacement": "false THEN",
+      "test": {
+        "files": ["test/postgres/online-payments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "north-pay: three payments and their fees in one payout, asked for every day, kept once",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "south-money: three payments and their fees in one payout, asked for every day, kept once",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

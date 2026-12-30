@@ -22,6 +22,23 @@
 -- ---------------------------------------------------------------------------
 -- 0117 goes.
 -- ---------------------------------------------------------------------------
+-- A kind of decision that is no more keeps its row, for the decisions that name it, and is
+-- retired: nobody is offered it and nobody can ask for it.
+ALTER TABLE platform.staff_decision_kinds ADD COLUMN retired boolean NOT NULL DEFAULT false;
+GRANT SELECT (retired) ON platform.staff_decision_kinds TO north_star_identity;
+UPDATE platform.staff_decision_kinds SET retired = true, choices_reader = NULL WHERE kind IN ('cardMerchant','cardCollection');
+CREATE OR REPLACE FUNCTION north_star_internal.staff_decision_registration(requested text,answer text,company uuid,target_count integer)
+RETURNS platform.staff_decision_kinds LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE registration platform.staff_decision_kinds; BEGIN
+  SELECT * INTO registration FROM platform.staff_decision_kinds k WHERE k.kind=requested AND NOT k.retired FOR SHARE;
+  IF NOT FOUND OR (registration.company_mode='required' AND company IS NULL)
+    OR (registration.company_mode='none' AND company IS NOT NULL)
+    OR target_count > registration.max_targets
+    OR (answer IS NULL AND cardinality(registration.outcomes) <> 1)
+    OR (answer IS NOT NULL AND NOT (answer=ANY(registration.outcomes)))
+    THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  RETURN registration; END $$;
+
 DO $$ DECLARE f regprocedure; tab text; BEGIN
   IF EXISTS (SELECT FROM platform.card_merchants) OR EXISTS (SELECT FROM platform.card_collections)
      OR EXISTS (SELECT FROM platform.card_inbox) THEN RAISE EXCEPTION 'pay.cardRowsStand'; END IF;
@@ -29,7 +46,6 @@ DO $$ DECLARE f regprocedure; tab text; BEGIN
     EXECUTE format('DROP TRIGGER IF EXISTS card_funded_receipt ON north_star_module.%I', tab); END LOOP;
   DROP TRIGGER card_funding_guard ON platform.open_item_approval_grants;
   DROP TRIGGER card_install_guards ON platform.release_activation_verification_receipts;
-  DELETE FROM platform.staff_decision_kinds WHERE kind IN ('cardMerchant','cardCollection');
   -- Functions that take or return a row of a table go with their table.
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname IN ('platform','north_star_internal') AND left(p.proname, 5) = 'card_' LOOP
@@ -131,11 +147,57 @@ CREATE TABLE platform.pay_knocks (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   minute timestamptz NOT NULL, in_minute integer NOT NULL DEFAULT 0,
   refused bigint NOT NULL DEFAULT 0, last_refused_at timestamptz, last_kept_at timestamptz,
+  -- The other way round: once a day the service is asked which payouts it made.
+  payouts_from timestamptz, payouts_next_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  payouts_tries integer NOT NULL DEFAULT 0, payouts_trouble text CHECK (payouts_trouble IN ('away','refused','answer')),
+  payouts_ticket uuid UNIQUE, payouts_lease timestamptz,
+  CHECK ((payouts_ticket IS NULL) = (payouts_lease IS NULL)),
   PRIMARY KEY (tenant_id, environment_id, company_id, connection_id),
   FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
 );
+-- What the service sent to the bank at once, and every part of it as the service says it.
+CREATE TABLE platform.pay_payouts (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  payout_id uuid NOT NULL DEFAULT gen_random_uuid(), connection_id uuid NOT NULL,
+  reference text NOT NULL CHECK (length(reference) BETWEEN 1 AND 200),
+  heard_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- heard: not said to be sent yet. sent: the service said so itself, with all its parts.
+  state text NOT NULL DEFAULT 'heard' CHECK (state IN ('heard','sent','failed')),
+  -- Below zero where the service takes money back.
+  net bigint, currency text CHECK (currency ~ '^[A-Z]{3}$'), sent_at timestamptz, trial boolean,
+  -- The whole answer, to know another one by.
+  digest text,
+  differs text CHECK (differs IN ('account','currency','other','held','sum','again','later')),
+  trouble text CHECK (trouble IN ('away','refused','answer','notKnown')),
+  tries integer NOT NULL DEFAULT 0 CHECK (tries >= 0),
+  next_at timestamptz DEFAULT clock_timestamp(),
+  ticket uuid UNIQUE, lease_until timestamptz,
+  PRIMARY KEY (tenant_id, environment_id, company_id, payout_id), UNIQUE (payout_id),
+  CONSTRAINT pay_payouts_once UNIQUE (connection_id, reference),
+  CHECK (state <> 'sent' OR (net IS NOT NULL AND currency IS NOT NULL AND sent_at IS NOT NULL AND trial IS NOT NULL AND digest IS NOT NULL)),
+  CHECK ((ticket IS NULL) = (lease_until IS NULL)),
+  FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
+);
+CREATE INDEX pay_payouts_due ON platform.pay_payouts (tenant_id, environment_id, next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX pay_payouts_listed ON platform.pay_payouts (tenant_id, environment_id, company_id, heard_at DESC);
+
+CREATE TABLE platform.pay_payout_parts (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
+  payout_id uuid NOT NULL, part integer NOT NULL CHECK (part BETWEEN 1 AND 5000), connection_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('payment','return','charge','held','other')),
+  reference text NOT NULL CHECK (length(reference) BETWEEN 1 AND 200),
+  -- The payment a return is of.
+  of_payment text CHECK (length(of_payment) BETWEEN 1 AND 200),
+  -- Before the fee; a payment above zero, what is taken off below. The fee is what the service kept of it.
+  gross bigint NOT NULL, fee bigint NOT NULL,
+  PRIMARY KEY (tenant_id, environment_id, company_id, payout_id, part),
+  CHECK (kind <> 'payment' OR gross > 0), CHECK (kind NOT IN ('return','charge','held') OR gross <= 0),
+  FOREIGN KEY (tenant_id, environment_id, company_id, payout_id) REFERENCES platform.pay_payouts
+);
+CREATE INDEX pay_payout_parts_payment ON platform.pay_payout_parts (connection_id, reference) WHERE kind = 'payment';
+
 DO $$ DECLARE tab text; BEGIN
-  FOREACH tab IN ARRAY ARRAY['pay_links','pay_payments','pay_knocks'] LOOP
+  FOREACH tab IN ARRAY ARRAY['pay_links','pay_payments','pay_knocks','pay_payouts','pay_payout_parts'] LOOP
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY', tab);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY', tab);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC, north_star_runtime, north_star_module_runtime,
@@ -144,7 +206,7 @@ DO $$ DECLARE tab text; BEGIN
 -- What was asked and what the service confirmed never changes, and nothing is taken away.
 CREATE FUNCTION north_star_internal.pay_rows_stand() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF TG_OP <> 'UPDATE' THEN RAISE EXCEPTION 'pay.rowsStand'; END IF;
+  IF TG_OP <> 'UPDATE' OR TG_TABLE_NAME = 'pay_payout_parts' THEN RAISE EXCEPTION 'pay.rowsStand'; END IF;
   IF TG_TABLE_NAME = 'pay_links' THEN
     IF (to_jsonb(NEW) - ARRAY['state','reference','page','settled_at','end_why','end_by','end_at','trouble','tries','next_at','ticket','ticket_does','lease_until'])
          IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['state','reference','page','settled_at','end_why','end_by','end_at','trouble','tries','next_at','ticket','ticket_does','lease_until'])
@@ -154,6 +216,12 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
        OR (OLD.state, NEW.state) NOT IN (('waiting','waiting'),('waiting','open'),('waiting','closed'),('waiting','paid'),('open','open'),
          ('open','closed'),('open','paid'),('closed','closed'),('closed','paid'),('paid','paid')) THEN
       RAISE EXCEPTION 'pay.rowsStand'; END IF;
+  ELSIF TG_TABLE_NAME = 'pay_payouts' THEN
+    IF (to_jsonb(NEW) - ARRAY['state','net','currency','sent_at','trial','digest','differs','trouble','tries','next_at','ticket','lease_until'])
+         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['state','net','currency','sent_at','trial','digest','differs','trouble','tries','next_at','ticket','lease_until'])
+       OR (OLD.state = 'sent' AND (NEW.state, NEW.net, NEW.currency, NEW.sent_at, NEW.trial, NEW.digest)
+         IS DISTINCT FROM (OLD.state, OLD.net, OLD.currency, OLD.sent_at, OLD.trial, OLD.digest))
+       OR (OLD.differs IS NOT NULL AND NEW.differs IS DISTINCT FROM OLD.differs) THEN RAISE EXCEPTION 'pay.rowsStand'; END IF;
   ELSIF (to_jsonb(NEW) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until'])
        IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['link_id','said_amount','said_currency','state','confirmed_at','amount','currency','paid_at','fee','trial','differs','trouble','tries','next_at','ticket','lease_until'])
      OR (OLD.link_id IS NOT NULL AND NEW.link_id IS DISTINCT FROM OLD.link_id)
@@ -165,6 +233,14 @@ CREATE TRIGGER pay_links_stand BEFORE UPDATE OR DELETE ON platform.pay_links
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_rows_stand();
 CREATE TRIGGER pay_payments_stand BEFORE UPDATE OR DELETE ON platform.pay_payments
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_rows_stand();
+CREATE TRIGGER pay_payouts_stand BEFORE UPDATE OR DELETE ON platform.pay_payouts
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_rows_stand();
+CREATE TRIGGER pay_payout_parts_stand BEFORE UPDATE OR DELETE ON platform.pay_payout_parts
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_rows_stand();
+CREATE TRIGGER pay_payouts_no_truncate BEFORE TRUNCATE ON platform.pay_payouts
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.pay_rows_stand();
+CREATE TRIGGER pay_payout_parts_no_truncate BEFORE TRUNCATE ON platform.pay_payout_parts
+  FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.pay_rows_stand();
 CREATE TRIGGER pay_links_no_truncate BEFORE TRUNCATE ON platform.pay_links
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.pay_rows_stand();
 CREATE TRIGGER pay_payments_no_truncate BEFORE TRUNCATE ON platform.pay_payments
@@ -433,7 +509,7 @@ LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
 -- the reader joins each paper as its own list does.
 CREATE FUNCTION north_star_internal.pay_source_payments(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, link text, entity text, record uuid, paper text, amount numeric, fee numeric, currency text, stands text, why text,
-  asked_at timestamptz, open_until timestamptz, paid_at timestamptz, page text, waits_for text, service text)
+  asked_at timestamptz, open_until timestamptz, paid_at timestamptz, page text, waits_for text, service text, paid_out_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -450,19 +526,23 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, $1) AND p.state <> 'none'),
       now AS MATERIALIZED (SELECT x.entity_id, o.* FROM (SELECT z.entity_id, array_agg(DISTINCT z.record_id) AS records FROM came z WHERE z.link_id IS NOT NULL GROUP BY 1) x
         CROSS JOIN LATERAL north_star_internal.pay_papers_now(north_star_internal.pay_shape($2, x.entity_id), $1, x.records) o),
+      paid_out AS MATERIALIZED (SELECT DISTINCT ON (r.connection_id, r.reference) r.connection_id, r.reference, r.fee, o.sent_at FROM platform.pay_payout_parts r
+        JOIN platform.pay_payouts o USING (payout_id) WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, $1) AND r.kind = 'payment'
+        ORDER BY r.connection_id, r.reference, o.sent_at),
       person AS MATERIALIZED (SELECT x.asked_by, north_star_internal.pay_person_may($1, x.asked_by) AS may FROM (SELECT DISTINCT z.asked_by FROM came z WHERE z.asked_by IS NOT NULL) x)
     SELECT z.payment_id::text, z.link_id::text, z.entity_id, z.record_id, z.called, round(coalesce(z.amount, z.said_amount, z.wanted) / 10::numeric ^ u.minor_unit, u.minor_unit),
-        round(z.fee / 10::numeric ^ u.minor_unit, u.minor_unit), coalesce(z.currency, z.said_currency, z.wanted_in),
+        round(coalesce(z.fee, o2.fee) / 10::numeric ^ u.minor_unit, u.minor_unit), coalesce(z.currency, z.said_currency, z.wanted_in),
         CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' ELSE 'waits' END,
         CASE WHEN z.trial OR z.state = 'heard' THEN NULL WHEN z.differs IS NOT NULL THEN z.differs WHEN z.link_id IS NULL THEN 'unknown'
           WHEN z.nth > 1 THEN 'twice' WHEN (z.amount, z.currency) IS DISTINCT FROM (z.wanted, z.wanted_in) THEN 'amount'
           WHEN o.is_open IS NOT TRUE OR o.party IS DISTINCT FROM z.party_id THEN 'notOpen' WHEN o.remains < z.amount THEN 'less' END,
-        z.asked_at, NULL::timestamptz, z.paid_at, NULL::text, a.display_name, c.account_ref
+        z.asked_at, NULL::timestamptz, z.paid_at, NULL::text, a.display_name, c.account_ref, o2.sent_at
       FROM came z JOIN platform.connections c ON c.connection_id = z.connection_id
       LEFT JOIN now o ON (o.entity_id, o.record) = (z.entity_id, z.record_id)
       LEFT JOIN person w ON w.asked_by = z.asked_by
       LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (t, e, CASE WHEN w.may THEN z.asked_by ELSE c.created_by END)
       LEFT JOIN platform.ledger_currencies u ON u.currency_code = coalesce(z.currency, z.said_currency, z.wanted_in)
+      LEFT JOIN paid_out o2 ON z.about = 'payment' AND (o2.connection_id, o2.reference) = (z.connection_id, z.reference)
     UNION ALL
     -- Open to the end of a day: said as that day.
     SELECT k.link_id::text, k.link_id::text, k.entity_id, k.record_id, k.paper, round(k.amount / 10::numeric ^ u.minor_unit, u.minor_unit), NULL::numeric, k.currency,
@@ -470,11 +550,46 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           WHEN k.state = 'waiting' THEN 'preparing' ELSE 'open' END,
         CASE WHEN k.trouble IS NOT NULL AND k.state <> 'closed' THEN k.trouble WHEN k.trouble = 'refused' THEN 'refused' ELSE k.end_why END,
         k.asked_at, k.open_until - interval '1 second', NULL::timestamptz,
-        CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref
+        CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref, NULL::timestamptz
       FROM platform.pay_links k JOIN platform.connections c ON c.connection_id = k.connection_id
       JOIN platform.ledger_currencies u ON u.currency_code = k.currency
       WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, $1)
         AND NOT EXISTS (SELECT FROM platform.pay_payments p WHERE p.link_id = k.link_id AND p.state <> 'none'); END $$;
+
+-- The payouts, each with what its parts come to. `why` says what a person has to look at; the
+-- first thing that keeps it from the bank.
+CREATE FUNCTION north_star_internal.pay_source_payouts(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
+RETURNS TABLE (row_id text, reference text, net numeric, payments numeric, returned numeric, fees numeric, charges numeric, many bigint, currency text,
+  stands text, why text, sent_at timestamptz, service text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))
+     OR NOT north_star_internal.pay_may_ask(company, NULL) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN
+    row_id := 'may'; RETURN NEXT; RETURN; END IF;
+  RETURN QUERY
+    WITH parts AS MATERIALIZED (SELECT r.payout_id, coalesce(sum(r.gross) FILTER (WHERE r.kind = 'payment'), 0) AS payments,
+          coalesce(sum(r.gross) FILTER (WHERE r.kind = 'return'), 0) AS returned, sum(r.fee) AS fees,
+          coalesce(sum(r.gross) FILTER (WHERE r.kind = 'charge'), 0) AS charges, count(*) FILTER (WHERE r.kind = 'payment') AS many,
+          coalesce(bool_or(y.state IS DISTINCT FROM 'confirmed') FILTER (WHERE r.kind = 'payment' OR r.of_payment IS NOT NULL), false) AS unsaid,
+          coalesce(bool_or((y.amount, y.currency) IS DISTINCT FROM (r.gross, o.currency)) FILTER (WHERE r.kind = 'payment'), false) AS another
+        FROM platform.pay_payout_parts r JOIN platform.pay_payouts o USING (payout_id)
+        LEFT JOIN platform.pay_payments y ON (y.connection_id, y.about, y.reference)
+          = (r.connection_id, 'payment', CASE r.kind WHEN 'payment' THEN r.reference ELSE r.of_payment END)
+        WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, $1) GROUP BY 1)
+    SELECT o.payout_id::text, o.reference, round(o.net / u.one, u.minor_unit), round(p.payments / u.one, u.minor_unit), round(p.returned / u.one, u.minor_unit),
+        round(p.fees / u.one, u.minor_unit), round(p.charges / u.one, u.minor_unit), p.many, o.currency,
+        CASE WHEN o.trial THEN 'trial' WHEN o.state = 'sent' THEN 'waits' ELSE o.state END,
+        CASE WHEN o.trial THEN NULL WHEN o.state <> 'sent' THEN o.trouble WHEN o.differs IS NOT NULL THEN o.differs
+          WHEN p.unsaid THEN 'unsaid' WHEN p.another THEN 'another' WHEN p.many > 0 THEN 'notBooked' END,
+        o.sent_at, c.account_ref
+      FROM platform.pay_payouts o JOIN platform.connections c ON c.connection_id = o.connection_id
+      LEFT JOIN parts p ON p.payout_id = o.payout_id
+      LEFT JOIN (SELECT k.currency_code, k.minor_unit::integer AS minor_unit, 10::numeric ^ k.minor_unit AS one FROM platform.ledger_currencies k) u ON u.currency_code = o.currency
+      WHERE (o.tenant_id, o.environment_id, o.company_id) = (t, e, $1); END $$;
 
 -- Beside each paper of a type, for whoever reads that paper: where it can be paid now, and what
 -- came and waits to be booked.
@@ -584,7 +699,9 @@ DECLARE c platform.connections; earlier platform.connection_inbox; k platform.pa
       VALUES (c.tenant_id, c.environment_id, c.company_id, earlier.inbox_id, digest) ON CONFLICT DO NOTHING;
     IF NOT FOUND THEN RETURN 'kept'; END IF;
     twice := true; END IF;
-  -- Payouts are asked for in the days' round; a message nobody knows does nothing.
+  -- Which payouts there are is asked for now, not tomorrow; a message nobody knows does nothing.
+  IF said->>'kind' = 'payout' THEN
+    UPDATE platform.pay_knocks n SET payouts_next_at = least(n.payouts_next_at, clock_timestamp()) WHERE n.connection_id = c.connection_id; END IF;
   IF said->>'kind' IN ('payout','other') THEN RETURN 'kept'; END IF;
   IF said->>'about' = 'page' THEN
     UPDATE platform.pay_links x SET next_at = least(x.next_at, clock_timestamp())
@@ -631,7 +748,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION platform.pay_work_next() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  k platform.pay_links; y platform.pay_payments; c platform.connections; does text; one uuid := gen_random_uuid(); BEGIN
+  k platform.pay_links; y platform.pay_payments; o platform.pay_payouts; n platform.pay_knocks; c platform.connections; does text; one uuid := gen_random_uuid(); BEGIN
   IF session_user <> 'north_star_connector_worker' OR t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
   PERFORM north_star_internal.pay_links_outdated();
   LOOP
@@ -654,15 +771,43 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'key', k.link_id, 'reference', k.reference, 'amount', k.amount::text, 'currency', k.currency, 'paper', k.paper,
       'until', to_char(k.open_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'closing', k.end_why IS NOT NULL OR c.status <> 'active',
       'places', north_star_internal.pay_places()); END LOOP;
-  SELECT x.* INTO y FROM platform.pay_payments x JOIN platform.connections o USING (tenant_id, environment_id, company_id, connection_id)
+  SELECT x.* INTO y FROM platform.pay_payments x JOIN platform.connections v USING (tenant_id, environment_id, company_id, connection_id)
     WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.next_at <= clock_timestamp()
-      AND (x.lease_until IS NULL OR x.lease_until < clock_timestamp()) AND o.status IN ('active','paused')
+      AND (x.lease_until IS NULL OR x.lease_until < clock_timestamp()) AND v.status IN ('active','paused')
     ORDER BY x.next_at, x.payment_id FOR UPDATE OF x SKIP LOCKED LIMIT 1;
+  IF FOUND THEN
+    SELECT * INTO STRICT c FROM platform.connections x WHERE x.connection_id = y.connection_id;
+    UPDATE platform.pay_payments x SET ticket = one, lease_until = clock_timestamp() + interval '2 minutes', tries = x.tries + 1 WHERE x.payment_id = y.payment_id;
+    RETURN jsonb_build_object('ticket', one, 'do', CASE y.about WHEN 'page' THEN 'strange' ELSE 'payment' END, 'connector', c.connector_id,
+      'connection', c.connection_id, 'company', c.company_id, 'reference', y.reference, 'places', north_star_internal.pay_places()); END IF;
+
+  SELECT x.* INTO o FROM platform.pay_payouts x JOIN platform.connections v USING (tenant_id, environment_id, company_id, connection_id)
+    WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.next_at <= clock_timestamp()
+      AND (x.lease_until IS NULL OR x.lease_until < clock_timestamp()) AND v.status IN ('active','paused')
+    ORDER BY x.next_at, x.payout_id FOR UPDATE OF x SKIP LOCKED LIMIT 1;
+  IF FOUND THEN
+    SELECT * INTO STRICT c FROM platform.connections x WHERE x.connection_id = o.connection_id;
+    UPDATE platform.pay_payouts x SET ticket = one, lease_until = clock_timestamp() + interval '2 minutes', tries = x.tries + 1 WHERE x.payout_id = o.payout_id;
+    RETURN jsonb_build_object('ticket', one, 'do', 'payout', 'connector', c.connector_id,
+      'connection', c.connection_id, 'company', c.company_id, 'reference', o.reference, 'places', north_star_internal.pay_places()); END IF;
+
+  -- The days' round. The last week is asked for again each time: a payout may be told late.
+  INSERT INTO platform.pay_knocks (tenant_id, environment_id, company_id, connection_id, minute)
+    SELECT v.tenant_id, v.environment_id, v.company_id, v.connection_id, date_trunc('minute', clock_timestamp()) FROM platform.connections v
+      WHERE (v.tenant_id, v.environment_id) = (t, e) AND v.takes_payments_in IS NOT NULL AND v.status = 'active'
+        AND NOT EXISTS (SELECT FROM platform.pay_knocks x WHERE x.connection_id = v.connection_id)
+    ON CONFLICT DO NOTHING;
+  SELECT x.* INTO n FROM platform.pay_knocks x JOIN platform.connections v USING (tenant_id, environment_id, company_id, connection_id)
+    WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.payouts_next_at <= clock_timestamp()
+      AND (x.payouts_lease IS NULL OR x.payouts_lease < clock_timestamp()) AND v.status IN ('active','paused')
+    ORDER BY x.payouts_next_at, x.connection_id FOR UPDATE OF x SKIP LOCKED LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT * INTO STRICT c FROM platform.connections x WHERE x.connection_id = y.connection_id;
-  UPDATE platform.pay_payments x SET ticket = one, lease_until = clock_timestamp() + interval '2 minutes', tries = x.tries + 1 WHERE x.payment_id = y.payment_id;
-  RETURN jsonb_build_object('ticket', one, 'do', CASE y.about WHEN 'page' THEN 'strange' ELSE 'payment' END, 'connector', c.connector_id,
-    'connection', c.connection_id, 'company', c.company_id, 'reference', y.reference, 'places', north_star_internal.pay_places()); END $$;
+  SELECT * INTO STRICT c FROM platform.connections x WHERE x.connection_id = n.connection_id;
+  UPDATE platform.pay_knocks x SET payouts_ticket = one, payouts_lease = clock_timestamp() + interval '2 minutes', payouts_tries = x.payouts_tries + 1
+    WHERE x.connection_id = n.connection_id;
+  RETURN jsonb_build_object('ticket', one, 'do', 'payouts', 'connector', c.connector_id, 'connection', c.connection_id, 'company', c.company_id,
+    'since', to_char((coalesce(n.payouts_from, c.created_at) - interval '7 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'places', north_star_internal.pay_places()); END $$;
 
 -- One payment as the service itself says it. The first word it confirms stands; another word
 -- later is shown to a person and changes nothing.
@@ -700,14 +845,48 @@ DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; BEGIN
       WHERE x.payment_id = y.payment_id; END IF;
   RETURN said->>'state'; END $$;
 
+-- One payout as the service itself says it, once it is sent. Its parts are kept as they are
+-- said; a payment nobody told of yet is asked for by itself. Another answer later is shown to a
+-- person and changes nothing. The caller holds the connection, so two payouts are never read at once.
+CREATE FUNCTION north_star_internal.pay_payout_put(c platform.connections, o platform.pay_payouts, said jsonb) RETURNS text
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE wrong text; now_digest text := md5(said::text); BEGIN
+  IF o.state = 'sent' OR said->>'state' <> 'sent' THEN
+    UPDATE platform.pay_payouts x SET trouble = NULL, ticket = NULL, lease_until = NULL,
+        state = CASE WHEN x.state = 'sent' THEN x.state WHEN said->>'state' = 'failed' THEN 'failed' ELSE 'heard' END,
+        differs = CASE WHEN x.state = 'sent' AND x.digest <> now_digest THEN coalesce(x.differs, 'later') ELSE x.differs END,
+        next_at = CASE WHEN x.state <> 'sent' AND said->>'state' = 'pending' THEN clock_timestamp() + interval '6 hours' END WHERE x.payout_id = o.payout_id;
+    RETURN said->>'state'; END IF;
+  SELECT CASE WHEN said->>'account' IS DISTINCT FROM c.account_ref THEN 'account' WHEN NOT (said->>'currency' = ANY (c.takes_payments_in)) THEN 'currency'
+      WHEN bool_or(q.value->>'kind' = 'other') THEN 'other' WHEN bool_or(q.value->>'kind' = 'held') THEN 'held'
+      WHEN coalesce(sum((q.value->>'gross')::bigint - (q.value->>'fee')::bigint), 0) <> (said->>'net')::bigint THEN 'sum'
+      WHEN count(*) FILTER (WHERE q.value->>'kind' = 'payment') <> count(DISTINCT q.value->>'reference') FILTER (WHERE q.value->>'kind' = 'payment')
+        OR bool_or(q.value->>'kind' = 'payment' AND EXISTS (SELECT FROM platform.pay_payout_parts r
+          WHERE r.connection_id = c.connection_id AND r.kind = 'payment' AND r.reference = q.value->>'reference')) THEN 'again' END
+    INTO wrong FROM jsonb_array_elements(said->'parts') q;
+  UPDATE platform.pay_payouts x SET state = 'sent', net = (said->>'net')::bigint, currency = said->>'currency', sent_at = (said->>'at')::timestamptz,
+      trial = (said->>'trial')::boolean, digest = now_digest, differs = wrong, trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL WHERE x.payout_id = o.payout_id;
+  INSERT INTO platform.pay_payout_parts (tenant_id, environment_id, company_id, payout_id, part, connection_id, kind, reference, of_payment, gross, fee)
+    SELECT c.tenant_id, c.environment_id, c.company_id, o.payout_id, q.ordinality, c.connection_id, q.value->>'kind', q.value->>'reference', q.value->>'of',
+        (q.value->>'gross')::bigint, (q.value->>'fee')::bigint FROM jsonb_array_elements(said->'parts') WITH ORDINALITY q;
+  -- What is of another account is nothing of this company's.
+  IF wrong IS DISTINCT FROM 'account' THEN
+    INSERT INTO platform.pay_payments (tenant_id, environment_id, company_id, connection_id, about, reference)
+      SELECT DISTINCT c.tenant_id, c.environment_id, c.company_id, c.connection_id, 'payment', w.name FROM jsonb_array_elements(said->'parts') q
+        CROSS JOIN LATERAL (SELECT CASE q.value->>'kind' WHEN 'payment' THEN q.value->>'reference' ELSE q.value->>'of' END AS name) w
+        WHERE w.name IS NOT NULL ORDER BY w.name ON CONFLICT (connection_id, about, reference) DO NOTHING; END IF;
+  RETURN 'sent'; END $$;
+
 -- What the service answered, under the ticket of that one question; a ticket is used once.
 --   {"trouble": "away" | "refused" | "answer"}   nothing was learnt
 --   {"page": {...} | null}                       what became of a page; null: not known there
 --   {"payment": {...} | null}
+--   {"payout": {...} | null}
+--   {"payouts": ["reference", ...]}              every one since the day that was asked for
 CREATE FUNCTION platform.pay_work_told(ticket_used uuid, said jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  k platform.pay_links; y platform.pay_payments; c platform.connections; one jsonb; seen jsonb := said->'page'; took boolean := false;
+  k platform.pay_links; y platform.pay_payments; o platform.pay_payouts; n platform.pay_knocks; c platform.connections; one jsonb; seen jsonb := said->'page'; took boolean := false;
   does text; wrong boolean; next_state text; said_now text; coming boolean := false; BEGIN
   IF session_user <> 'north_star_connector_worker' OR t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
   SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.ticket) = (t, e, ticket_used) FOR UPDATE;
@@ -728,9 +907,36 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE x.payment_id = y.payment_id;
     RETURN 'later'; END IF;
 
-  -- The connection before its links, as whoever ends it takes them.
-  SELECT x.* INTO c FROM platform.connections x JOIN platform.pay_links o ON o.connection_id = x.connection_id
-    WHERE (o.tenant_id, o.environment_id, o.ticket) = (t, e, ticket_used) FOR UPDATE OF x;
+  -- The connection before its links and payouts, as whoever ends it takes them.
+  SELECT x.* INTO c FROM platform.connections x JOIN platform.pay_payouts v ON v.connection_id = x.connection_id
+    WHERE (v.tenant_id, v.environment_id, v.ticket) = (t, e, ticket_used) FOR UPDATE OF x;
+  SELECT * INTO o FROM platform.pay_payouts x WHERE (x.tenant_id, x.environment_id, x.ticket) = (t, e, ticket_used) FOR UPDATE;
+  IF FOUND THEN
+    IF jsonb_typeof(said->'payout') = 'object' THEN
+      IF said#>>'{payout,reference}' IS DISTINCT FROM o.reference THEN RAISE EXCEPTION 'pay.answer'; END IF;
+      RETURN north_star_internal.pay_payout_put(c, o, said->'payout'); END IF;
+    UPDATE platform.pay_payouts x SET ticket = NULL, lease_until = NULL, trouble = coalesce(said->>'trouble', 'notKnown'),
+        next_at = CASE WHEN said->>'trouble' IS NULL THEN clock_timestamp() + interval '1 day' ELSE north_star_internal.pay_later(x.tries) END
+      WHERE x.payout_id = o.payout_id;
+    RETURN 'later'; END IF;
+  PERFORM FROM platform.connections x JOIN platform.pay_knocks v ON v.connection_id = x.connection_id
+    WHERE (v.tenant_id, v.environment_id, v.payouts_ticket) = (t, e, ticket_used) FOR SHARE OF x;
+  SELECT * INTO n FROM platform.pay_knocks x WHERE (x.tenant_id, x.environment_id, x.payouts_ticket) = (t, e, ticket_used) FOR UPDATE;
+  IF FOUND THEN
+    IF jsonb_typeof(said->'payouts') = 'array' THEN
+      -- One that is known already is read once more: the bank may have sent it back.
+      INSERT INTO platform.pay_payouts AS x (tenant_id, environment_id, company_id, connection_id, reference)
+        SELECT DISTINCT n.tenant_id, n.environment_id, n.company_id, n.connection_id, q FROM jsonb_array_elements_text(said->'payouts') q ORDER BY q
+        ON CONFLICT (connection_id, reference) DO UPDATE SET next_at = clock_timestamp();
+      UPDATE platform.pay_knocks x SET payouts_from = clock_timestamp(), payouts_next_at = clock_timestamp() + interval '1 day', payouts_tries = 0,
+        payouts_trouble = NULL, payouts_ticket = NULL, payouts_lease = NULL WHERE x.connection_id = n.connection_id;
+    ELSE
+      UPDATE platform.pay_knocks x SET payouts_next_at = north_star_internal.pay_later(x.payouts_tries), payouts_trouble = coalesce(said->>'trouble', 'answer'),
+        payouts_ticket = NULL, payouts_lease = NULL WHERE x.connection_id = n.connection_id; END IF;
+    RETURN 'payouts'; END IF;
+
+  SELECT x.* INTO c FROM platform.connections x JOIN platform.pay_links v ON v.connection_id = x.connection_id
+    WHERE (v.tenant_id, v.environment_id, v.ticket) = (t, e, ticket_used) FOR UPDATE OF x;
   SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.ticket) = (t, e, ticket_used) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'pay.ticketGone'; END IF;
   does := k.ticket_does;
@@ -781,7 +987,7 @@ DO $$ DECLARE f regprocedure; BEGIN
 GRANT EXECUTE ON FUNCTION platform.pay_connection_add(uuid,text,integer,text,text[]), platform.pay_connection_end(uuid,uuid,bigint,boolean),
   platform.pay_link_review(uuid,text,uuid), platform.pay_link_open(uuid,text,uuid,bigint,uuid,bigint,timestamptz,uuid,uuid,uuid,bigint),
   platform.pay_link_end(uuid,uuid), platform.pay_link_did(uuid,uuid), platform.pay_link_told(uuid,uuid) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.pay_source_payments(uuid,uuid,bigint,boolean),
+GRANT EXECUTE ON FUNCTION north_star_internal.pay_source_payments(uuid,uuid,bigint,boolean), north_star_internal.pay_source_payouts(uuid,uuid,bigint,boolean),
   north_star_internal.pay_source_papers(uuid,text) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.pay_listen_key(uuid), platform.pay_message_refused(uuid), platform.pay_message_put(uuid,text,text,text,jsonb)
   TO north_star_pay_listener;

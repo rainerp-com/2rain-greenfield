@@ -172,6 +172,69 @@ for (const declared of [NORTH_PAY, SOUTH_MONEY]) {
       );
   });
 
+  void test(`${name}: a payout is told whole, part by part, to the cent`, async () => {
+    const there = stand();
+    const service = asService(there);
+    const paid = [
+      [50000n, 1480n],
+      [20000n, 610n],
+      [80000n, 2320n],
+    ].map(([amount, fee]) => {
+      const one = there.payWithoutPage(amount!, 'CAD');
+      one.fee = fee!;
+      return one;
+    });
+    const made = there.payOut(paid);
+    assert.deepEqual(await service.payouts('2027-05-01T00:00:00Z'), [made.id]);
+    assert.deepEqual(await service.payouts('2027-05-04T00:00:00Z'), []);
+    const told = await service.payout(made.id);
+    assert.equal(told?.net, '145590');
+    assert.deepEqual(
+      told?.parts.map(({ kind, reference, gross, fee }) => [
+        kind,
+        reference,
+        gross,
+        fee,
+      ]),
+      [
+        ['payment', paid[0]!.id, '50000', '1480'],
+        ['payment', paid[1]!.id, '20000', '610'],
+        ['payment', paid[2]!.id, '80000', '2320'],
+      ],
+    );
+    // More given back than paid, a charge of no payment, and a word nobody knows.
+    const back = there.payOut(
+      [paid[1]!],
+      [
+        { kind: 'return', of: paid[0]!.id, gross: -50000n, fee: 1500n },
+        { kind: 'charge', gross: -1000n },
+        { kind: 'other', gross: 5n },
+      ],
+    );
+    const odd = await service.payout(back.id);
+    assert.equal(
+      odd?.net,
+      (20000n - 610n - 50000n - 1500n - 1000n + 5n).toString(),
+    );
+    assert.deepEqual(
+      odd?.parts.map(({ kind, of, gross }) => [kind, of, gross]),
+      [
+        ['payment', null, '20000'],
+        ['return', paid[0]!.id, '-50000'],
+        ['charge', null, '-1000'],
+        ['other', null, '5'],
+      ],
+    );
+    assert.equal(await service.payout(paid[0]!.id), null);
+    if (declared.payout.more !== undefined) {
+      there.twist = (_, answer) => ({ ...(answer as object), has_more: true });
+      await assert.rejects(
+        service.payouts('2027-05-01T00:00:00Z'),
+        code('pay.answer'),
+      );
+    }
+  });
+
   void test(`${name}: an answer against the contract is no answer`, async () => {
     const there = stand();
     const service = asService(there);

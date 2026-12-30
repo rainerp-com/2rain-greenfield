@@ -23,6 +23,44 @@ export const PAY = {
   page: `${P}:column.link`,
   waitsFor: `${P}:column.waits_for`,
   service: `${P}:column.account_there`,
+  paidOut: `${P}:column.paid_out_on`,
+} as const;
+export const PAYOUTS_SOURCE = `${P}:source.payouts`;
+export const PAYOUT = {
+  reference: `${P}:column.payout`,
+  net: `${P}:column.arrives`,
+  payments: `${P}:column.payments_in_it`,
+  returned: `${P}:column.given_back`,
+  fees: `${P}:column.fees`,
+  charges: `${P}:column.charges`,
+  many: `${P}:column.how_many`,
+  currency: `${P}:column.payout_currency`,
+  stands: `${P}:column.payout_stands`,
+  why: `${P}:column.payout_why`,
+  sent: `${P}:column.sent_on`,
+  service: `${P}:column.payout_account`,
+} as const;
+export const PAYOUT_STANDS = {
+  heard: 'On its way, or not confirmed yet',
+  waits: 'Paid out, waits to be brought to the bank',
+  failed: 'It did not go through',
+  trial: 'A trial, no money',
+} as const;
+export const PAYOUT_WHY = {
+  account: 'It is of another account than this connection',
+  currency: 'It is in a currency this connection does not pay out',
+  other: 'It holds something nobody here knows the meaning of',
+  held: 'The service holds a part of it back',
+  sum: 'What the service says arrives is not what its parts come to',
+  again: 'A payment in it was paid out before',
+  later: 'The service says something else now than when it confirmed this',
+  unsaid: 'The service has not confirmed a payment in it yet',
+  another: 'A payment in it has another amount than the service confirmed',
+  notBooked: 'Its payments are not booked yet',
+  away: 'The service cannot be reached',
+  refused: 'The service refused to say',
+  answer: 'The service answered something that makes no sense',
+  notKnown: 'The service does not know it',
 } as const;
 /** How a link or a payment stands, in the words of the list. */
 export const PAY_STANDS = {

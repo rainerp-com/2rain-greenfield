@@ -228,7 +228,7 @@ const NO_RECORD = [
     connections connections_history cost_ways consent_text_revisions
     contact_ceremonies contact_credentials contact_decision_challenges
     contact_realms contact_sessions contact_submissions
-    contact_upload_stages pay_knocks pay_payments current_policy_epochs current_policy_memberships
+    contact_upload_stages pay_knocks pay_payments pay_payouts pay_payout_parts current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
     custody_grant_uses customer_statement_lines customization_patches
     customization_upgrade_refusals customization_upgrades dated_factors

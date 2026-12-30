@@ -322,12 +322,12 @@ test(
           assert.equal(await say(at.there.tell(invented), 'x'), 'refused');
           const [knocks] = await w.asOwner<{
             refused: string;
-            at_other: string | null;
+            at_other: string;
           }>(
-            'SELECT refused::text, (SELECT refused::text FROM platform.pay_knocks WHERE connection_id=$2) AS at_other FROM platform.pay_knocks WHERE connection_id=$1',
+            'SELECT refused::text, coalesce((SELECT refused::text FROM platform.pay_knocks WHERE connection_id=$2), 0::text) AS at_other FROM platform.pay_knocks WHERE connection_id=$1',
             [at.id, other.id],
           );
-          assert.deepEqual(knocks, { refused: '3', at_other: null });
+          assert.deepEqual(knocks, { refused: '3', at_other: '0' });
           // Well signed, and the service knows nothing of it: it is never offered.
           assert.equal(await say(), 'kept');
           await w.work(at.there);
@@ -559,6 +559,196 @@ test(
         },
       );
 
+      for (const declared of [NORTH_PAY, SOUTH_MONEY])
+        await t.test(
+          `${declared.transport.connectorId}: three payments and their fees in one payout, asked for every day, kept once`,
+          async () => {
+            const at = await w.connect(new StandInService(declared));
+            const paid = (
+              [
+                [50000n, 1480n],
+                [20000n, 610n],
+                [80000n, 2320n],
+              ] as const
+            ).map(([amount, fee]) =>
+              Object.assign(at.there.payWithoutPage(amount, 'CAD'), { fee }),
+            );
+            const made = at.there.payOut(paid);
+            // No message came: the days' round finds it, and its payments by it.
+            await w.work(at.there);
+            const [one, ...others] = await w.payouts(at);
+            assert.deepEqual(others, []);
+            assert.deepEqual(one, {
+              reference: made.id,
+              state: 'sent',
+              net: '145590',
+              currency: 'CAD',
+              trial: false,
+              differs: null,
+              parts: [
+                'payment 50000 1480',
+                'payment 20000 610',
+                'payment 80000 2320',
+              ],
+            });
+            const known = async () =>
+              (await w.payments())
+                .filter(({ reference }) =>
+                  paid.some(({ id }) => id === reference),
+                )
+                .map(({ state, amount }) => [state, amount]);
+            const all = [
+              ['confirmed', '50000'],
+              ['confirmed', '20000'],
+              ['confirmed', '80000'],
+            ];
+            assert.deepEqual((await known()).sort(), all.sort());
+            // Every day it is read again, and it stays one.
+            at.there.asked.length = 0;
+            await w.wait(1, at);
+            await w.work(at.there);
+            assert.equal(at.there.asked.length, 2, at.there.asked.join());
+            assert.deepEqual(await w.payouts(at), [one]);
+            assert.deepEqual((await known()).sort(), all.sort());
+            // Then the service says something else: the first word stands, a person looks.
+            made.parts[0]!.fee += 1n;
+            made.net -= 1n;
+            await w.wait(1, at);
+            await w.work(at.there);
+            assert.deepEqual(await w.payouts(at), [
+              { ...one, differs: 'later' },
+            ]);
+          },
+        );
+
+      await t.test(
+        'a payout that does not add up, or holds what nobody knows, waits',
+        async () => {
+          const said = async (
+            make: (at: Connected) => void,
+            expected: Readonly<Record<string, unknown>>,
+          ) => {
+            const at = await w.connect();
+            make(at);
+            await w.work(at.there);
+            const [one] = await w.payouts(at);
+            for (const [name, value] of Object.entries(expected))
+              assert.equal(one![name as keyof typeof one], value, name);
+            return at;
+          };
+          const one = (at: Connected, amount = 50000n, currency = 'CAD') =>
+            Object.assign(at.there.payWithoutPage(amount, currency), {
+              fee: 1480n,
+            });
+          await said((at) => at.there.payOut([one(at)], [], { net: 48521n }), {
+            differs: 'sum',
+            net: '48521',
+          });
+          await said(
+            (at) =>
+              at.there.payOut([one(at)], [{ kind: 'held', gross: -5000n }]),
+            { differs: 'held', net: '43520' },
+          );
+          await said(
+            (at) =>
+              at.there.payOut([one(at)], [{ kind: 'other', gross: 700n }]),
+            { differs: 'other', net: '49220' },
+          );
+          await said((at) => at.there.payOut([one(at, 50000n, 'USD')]), {
+            differs: 'currency',
+          });
+          // A return greater than what was paid, and a monthly charge: money goes back.
+          await said(
+            (at) => {
+              const gone = one(at);
+              at.there.payOut(
+                [one(at, 20000n)],
+                [
+                  { kind: 'return', of: gone.id, gross: -50000n },
+                  { kind: 'charge', gross: -900n },
+                ],
+              );
+            },
+            { differs: null, net: '-32380', state: 'sent' },
+          );
+          await said(
+            (at) => {
+              at.there.payOut([one(at)]);
+              at.there.trial = true;
+            },
+            { trial: true, state: 'sent' },
+          );
+          // Of another account: nothing in it is asked for here.
+          const before = (await w.payments()).length;
+          await said(
+            (at) => {
+              at.there.payOut([one(at)]);
+              at.there.account = 'acct-of-somebody';
+            },
+            { differs: 'account' },
+          );
+          assert.equal((await w.payments()).length, before);
+
+          // One payment in two payouts.
+          const twice = await w.connect();
+          const paid = one(twice);
+          twice.there.payOut([paid]);
+          await w.work(twice.there);
+          twice.there.payOut([paid]);
+          await w.wait(1, twice);
+          await w.work(twice.there);
+          assert.deepEqual(
+            (await w.payouts(twice)).map(({ differs }) => differs),
+            [null, 'again'],
+          );
+        },
+      );
+
+      await t.test(
+        'a payout on its way is asked again, and a message only makes it sooner',
+        async () => {
+          const at = await w.connect();
+          await w.work(at.there);
+          const made = at.there.payOut([at.there.payWithoutPage(3000n, 'CAD')]);
+          made.state = 'pending';
+          await w.work(at.there);
+          assert.deepEqual(await w.payouts(at), []);
+          assert.equal(
+            await w.tell(
+              at,
+              at.there.tell(
+                { id: made.id, page: null, amount: made.net, currency: 'CAD' },
+                { what: 'payout.paid' },
+              ),
+            ),
+            'kept',
+          );
+          await w.work(at.there);
+          const states = async () =>
+            (await w.payouts(at)).map(({ state, parts }) => [
+              state,
+              parts.length,
+            ]);
+          assert.deepEqual(await states(), [['heard', 0]]);
+          made.state = 'sent';
+          await w.wait(1, at);
+          await w.work(at.there);
+          assert.deepEqual(await states(), [['sent', 1]]);
+          // The service is away for the round: it is asked again later, and nothing is lost.
+          at.there.away = true;
+          await w.wait(1, at);
+          await w.work(at.there);
+          at.there.away = false;
+          at.there.payOut([at.there.payWithoutPage(4000n, 'CAD')]);
+          await w.wait(1, at);
+          await w.work(at.there);
+          assert.deepEqual(await states(), [
+            ['sent', 1],
+            ['sent', 1],
+          ]);
+        },
+      );
+
       await t.test(
         'another company sees and gets nothing, whatever it names',
         async () => {
@@ -595,6 +785,8 @@ test(
               'pay_links',
               'pay_payments',
               'pay_knocks',
+              'pay_payouts',
+              'pay_payout_parts',
               'connection_secret_slots',
             ])
               assert.match(
@@ -661,6 +853,10 @@ test(
             'DELETE FROM platform.pay_links',
             "UPDATE platform.pay_payments SET amount = 1 WHERE state = 'confirmed'",
             'DELETE FROM platform.pay_payments',
+            "UPDATE platform.pay_payouts SET net = net + 1 WHERE state = 'sent'",
+            'DELETE FROM platform.pay_payouts',
+            'UPDATE platform.pay_payout_parts SET fee = 0',
+            'DELETE FROM platform.pay_payout_parts',
             "UPDATE platform.connections SET takes_payments_in = '{USD}' WHERE takes_payments_in IS NOT NULL",
           ])
             await assert.rejects(

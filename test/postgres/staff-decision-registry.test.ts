@@ -193,6 +193,17 @@ test('staff decision registry', async (t) => {
           review({ kind: 'unregistered' }),
           StaffAccessRefused,
         );
+        // PAY-ONLINE-1: a retired kind keeps its row and answers like an unknown one.
+        for (const kind of ['cardMerchant', 'cardCollection']) {
+          await assert.rejects(review({ kind }), StaffAccessRefused);
+          await assert.rejects(
+            pool.query(
+              "SELECT north_star_internal.staff_decision_registration($1,NULL,'00000000-0000-4000-8000-000000000001',1)",
+              [kind],
+            ),
+            /decision scope refused/u,
+          );
+        }
         await assert.rejects(review({ outcome: 'unregistered' }), refused);
         await assert.rejects(review({ outcome: undefined }), refused);
         await assert.rejects(review({ company: null }), refused);

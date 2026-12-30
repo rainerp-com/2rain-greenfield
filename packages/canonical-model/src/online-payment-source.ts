@@ -3,6 +3,7 @@
  * online by what it is made of: customers owe on its papers, and a payment that waits to be
  * brought to the bank can be used on them. No type, service or page is named. It declares
  *   - a source: every link that was asked for, and every payment that was heard of;
+ *   - a source: every payout of the service, and what its parts come to;
  *   - two figures beside each paper: the link where it can be paid now, and what came
  *     online and waits to be booked, so that a list or a reminder can go by it.
  */
@@ -24,6 +25,10 @@ import {
   PAY_SOURCE,
   PAY_STANDS,
   PAY_WHY,
+  PAYOUT,
+  PAYOUT_STANDS,
+  PAYOUT_WHY,
+  PAYOUTS_SOURCE,
   paidOnlineTypes,
 } from './online-payment-types.js';
 
@@ -50,14 +55,19 @@ const moment = (columnId: string, label: string): EngineColumnDeclaration => ({
   value: { kind: 'instant' },
   empty: true,
 });
-const money = (columnId: string, label: string): EngineColumnDeclaration => ({
+const money = (
+  columnId: string,
+  label: string,
+  currency: string = PAY.currency,
+): EngineColumnDeclaration => ({
   columnId,
   label,
-  value: { kind: 'money', currency: { columnId: PAY.currency } },
+  value: { kind: 'money', currency: { columnId: currency } },
   empty: true,
   adds: true,
 });
 const LIMIT = 20_000;
+const PAYOUTS_PART = `${P}:part.payouts`;
 
 registerEngineSourceProvider({
   provider: P,
@@ -107,6 +117,7 @@ registerEngineSourceProvider({
           text(PAY.page, 'Link to pay'),
           text(PAY.waitsFor, 'Waits for'),
           text(PAY.service, 'Account there'),
+          moment(PAY.paidOut, 'Paid out on'),
         ],
         standsFor: { columnId: PAY.record },
         parts: [
@@ -132,6 +143,74 @@ registerEngineSourceProvider({
           {
             label: 'Payments online',
             views: [{ label: 'All', columns: shown }],
+          },
+        ],
+      },
+      {
+        sourceId: PAYOUTS_SOURCE,
+        label: 'Payouts',
+        row: 'One payout: what the service sent to the bank at once.',
+        explains:
+          'What arrives is the payments in it, less what was given back, the fees and the charges, each as the service says it. If that does not agree, the row says so.',
+        columns: [
+          text(PAYOUT.reference, 'Payout'),
+          moment(PAYOUT.sent, 'Sent on'),
+          money(PAYOUT.net, 'Arrives at the bank', PAYOUT.currency),
+          money(PAYOUT.payments, 'Payments in it', PAYOUT.currency),
+          money(PAYOUT.returned, 'Given back', PAYOUT.currency),
+          money(PAYOUT.fees, 'Fees', PAYOUT.currency),
+          money(PAYOUT.charges, 'Other charges', PAYOUT.currency),
+          {
+            columnId: PAYOUT.many,
+            label: 'How many payments',
+            value: { kind: 'count', unit: 'payments' },
+            empty: true,
+          },
+          text(PAYOUT.currency, 'Currency'),
+          {
+            columnId: PAYOUT.stands,
+            label: 'Stands',
+            value: choice(PAYOUT_STANDS),
+          },
+          {
+            columnId: PAYOUT.why,
+            label: 'Why',
+            value: choice(PAYOUT_WHY),
+            empty: true,
+          },
+          text(PAYOUT.service, 'Account there'),
+        ],
+        parts: [
+          {
+            partId: PAYOUTS_PART,
+            label: 'Payouts',
+            rests: { queryIds: [types[0]!.queryId], fieldIds: [] },
+          },
+        ],
+        speaksOf: 'now',
+        companies: 'one',
+        judged: true,
+        order: [{ columnId: PAYOUT.sent, direction: 'descending' }],
+        limits: { rows: LIMIT },
+        ready: [
+          {
+            label: 'Payouts',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  PAYOUT.reference,
+                  PAYOUT.sent,
+                  PAYOUT.net,
+                  PAYOUT.payments,
+                  PAYOUT.returned,
+                  PAYOUT.fees,
+                  PAYOUT.charges,
+                  PAYOUT.stands,
+                  PAYOUT.why,
+                ],
+              },
+            ],
           },
         ],
       },

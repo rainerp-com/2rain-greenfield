@@ -42,6 +42,8 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   // Machines that call this application, and workers.
   'connector-secrets.ts': 'connector worker',
   'connector-transport.ts': 'connector worker',
+  'payment-listener.ts': 'the door a payment service knocks at',
+  'payment-service.ts': 'the same door, and the connector worker',
   'inventory-reconciliation-service.ts': 'operator command',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
