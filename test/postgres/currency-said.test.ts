@@ -186,18 +186,21 @@ test(
           );
           // Somebody corrects the rate between the page and the press.
           await rate(day, '1.36');
-          const late = await seen.yes();
-          assert.equal(
-            await entries(),
-            before,
-            'posted at a rate nobody was shown',
-          );
-          assert.match(
-            late.text,
-            /changed/iu,
-            `nobody is told that the rate changed: ${late.text.slice(0, 600)}`,
-          );
-          await rate(day, '1.35');
+          try {
+            const late = await seen.yes();
+            assert.equal(
+              await entries(),
+              before,
+              'posted at a rate nobody was shown',
+            );
+            assert.match(
+              late.text,
+              /changed/iu,
+              `nobody is told that the rate changed: ${late.text.slice(0, 600)}`,
+            );
+          } finally {
+            await rate(day, '1.35');
+          }
           const again = await post(loan);
           await again.yes();
           assert.equal(
@@ -287,9 +290,12 @@ test(
           );
           const before = await entries();
           await rate(day, '1.34');
-          await at.yes(review);
-          assert.equal(await entries(), before, 'booked at another rate');
-          await rate(day, '1.35');
+          try {
+            await at.yes(review);
+            assert.equal(await entries(), before, 'booked at another rate');
+          } finally {
+            await rate(day, '1.35');
+          }
           await at.yes(await at.review(asked));
           assert.equal(await last(), 'USD: 1025D10000=13500 1020C10000=13500');
         },
