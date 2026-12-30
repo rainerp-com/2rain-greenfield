@@ -35,7 +35,7 @@ How to work
 | TAX-BOXES-1 | the two-sided code with its page and tests, the shared files, the record | CODE FINAL TAX-BOXES-1 |
 | COUNT-SPEED-1 | the runs and measurements the record and the five musts ask for | CODE FINAL COUNT-SPEED-1 |
 | CHARGE-SPEED-1 | every test on the new code is still to run: the figures must be the same to the cent, old beside new | CODE FINAL CHARGE-SPEED-1 |
-| FIRST-GUESS-1 | merge packet/CHOICE-MEMORY-1 when it says CODE FINAL CHOICE-MEMORY-1 LAST (look every 15 minutes), then the final gates | CODE FINAL FIRST-GUESS-1 |
+| FIRST-GUESS-1 | read at a3d296e27f: REVISE, one must. Read whole: branch claude/review-FIRST-GUESS-1-code, file reviews/FIRST-GUESS-1-code.md. Cure it with one shared question for the memory and the guess, its test and its control; take shoulds 1 to 8, 10 and 11 (12 belongs to the opening, 9 stays as it is); merge the accepted head of packet/BOOKS-EXAM-1 (9a29082750). Everything stays closed. Then stop | CODE FINAL FIRST-GUESS-1 AGAIN |
 | TOGETHER-1 | the last gates of slice 1, then go on with slice 2 without waiting | CODE FINAL TOGETHER-1 SLICE 1, then CODE FINAL TOGETHER-1 |
 | AI-SEND-1 | the newest note FOR THE LANE on your branch, nothing more | CODE FINAL AI-SEND-1 LAST |
 | OUTSIDE-1-A8 | the newest note FOR THE LANE on your branch: the one must with its cure, and the five shoulds | CODE FINAL OUTSIDE-1-A8 AGAIN |
