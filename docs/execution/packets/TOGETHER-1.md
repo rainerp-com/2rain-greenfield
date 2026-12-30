@@ -1,25 +1,27 @@
 # TOGETHER-1: several companies as one
 
-Status: BUILDING (slice 1 is built and its gates are green in the lane; slice 2 is being built)
+Status: BUILDING (slice 2 is built and green in the lane; the musts of the read of slice 1 come first)
 CI tier: pull request
 Branch `packet/TOGETHER-1` from b4d5630f7b. Critical: money and company separation. Slice 1 is the brief's 1 to 4, slice 2 its 5. Invented names and amounts only.
 
-## Where this stands: slice 1 is closed
-The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1-design`; sections 3, 4 and 6 follow it now.
-- **Green on PostgreSQL:** `together-reports` 8 cases (new: without any one list the sources rest on, no figure), `-papers` 4, `-split` 6; `many-makers` 4 files, `ready-lines`, `stage-bills-*` 6 files; the 18 older files of the record before this one were not run again.
-- **Green besides:** types, lint, format; every unit, compiler, walkthrough and integration file. Six ran out of time or memory beside others and are green alone.
-- **Architecture:** green but for `matrix pre-lock guard` (3), `matrix lock and legacy-process waits`, and two of `test-lock-observability`: they need Docker, or a user that is not root. `preflight` ran out of time here.
-- **Controls, all red and restored:** all `t1-`, `ir1-owed-taken-out`, `ir1-fee-taken-out`, `b282-unread-is-not-nothing`, `b282-linked-papers-taken-out`.
-- **Speed:** 3 companies with 10,000 entries each, with a comparison: 1.5 s. No limit raised.
-- **Known limits:** the assistant can name a list only once it stands in the design. Changing the set-up and taking it off through the assistant has no test of its own. No browser was run; the pages are read as the server sends them.
-- **Next:** slice 2 with must 5; one reading function, on the owner's list first.
+## For the owner's list: rights, functions, tables
+**Slice 1: nothing new.** It asks what is there: `platform.ledger_companies_together` (0380), `intercompany_bill_between` and `_pairs` (0385), `ledger_source_lines` (0387).
+**Slice 2: one function that only reads,** provisional 0408 (the brief's 0434: numbers must follow each other on this base; the join renumbers). No table, role, permission or posting rule; everything stays closed.
+| Function | Login | What it asks inside | In one sentence |
+|---|---|---|---|
+| `platform.ledger_together_goods` | `north_star_runtime`, as 0380 | the statements of EVERY company named (0380's gate), then both papers of each pair (`intercompany_pair_may`), then in each company the right to what goods cost (`stock_cost_right`) | It gives the program the papers two own companies made for each other and how the goods in them moved, so that what one earned from the other is not counted; a person who lacks one of these rights gets nothing of it |
+
+## Where this stands
+Slice 1 closed at `CODE FINAL TOGETHER-1 SLICE 1`; its runs stand in that commit's record. The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1-design`.
+- **Slice 2, green on PostgreSQL:** `together-goods` 10 cases through the app's own actions (ordered, received, taken out, billed, added to stock, half sold on, half sold back) on an order type made up in Customize; `together-papers` 4, `-reports` 8, `-split` 6, `companies-together` and `-rights`, `own-company-bills` 4 files, `source-rights-everywhere`, five that read open accounts. `check:schema` passes.
+- **Unit:** `goods-between` 29: the plan's figures and every case of must 5. Types, lint, the unit files that name a changed module, and architecture but for what needs Docker or a user that is not root.
+- **Controls, red and restored on the last code:** seven `t2-`, four `t1-`, `ir1-fee-taken-out`; the other older ones on slice 1.
+- **Not run:** the whole unit suite on slice 2, a browser, the full run. A third own company, moved on at cost, made into something else, sent back and earlier times are proved on the arithmetic, not through the app.
+- **Known limits:** the assistant can name a list only once it stands in the design; changing the set-up and taking it off through the assistant has no test of its own.
 
 **A company adds this by** making a list of its own (account number, shared line) and a report in Customize that reads "Several companies as one" and names that list; **sees then** one income statement and one balance sheet of its companies, what was taken out and what could not be; **and without it** no screen, list or question says anything of it.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The report block over a source of `engine-sources.ts`, an own record type for the shared lines, and the button that makes a bill of a record's lines. Yes, all in Customize, on record types no code names. No page, no new block, no new kind of change.
-
-## For the owner's list: rights, functions, tables
-**None new in slice 1**: no table, SQL function, grant, login, role, permission or migration (0434 is not used). The engine asks what is there: `platform.ledger_companies_together` (0380), `intercompany_bill_between` and `_pairs` (0385), `ledger_source_lines` (0387). Slice 2 needs one function that only reads; its row stands under slice 2.
 
 ## 1. The sources (`companies: 'several'`, provider `northstar.together`)
 | Source | One row | Time |
@@ -28,23 +30,16 @@ The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1
 | Posted lines of several companies | one posted line, with company, shared line, day and entry number | period |
 | What does not match between the companies | two companies, what each says, the difference, why, the two papers | period, at its last day |
 
-- **Columns of the first:** statement, group (in the order of a statement), shared line, company, account number, account, what it is, currency, and three amounts that add up: **In the companies**, **Taken out between them**, **Together**. Income and assets stand above zero, costs, debts and equity below: the income statement ends at the result, the balance sheet at 0.00. That 0.00 is the proof that it balances.
-- **What it is:** own books / differs between two companies. A third answer, "difference from other currencies", is kept for CURRENCY-1 in ONE place, `currencyDifference()`; it gives no row today.
-- **Way down:** the second source, a report beside the first: the same shared line and company, then each entry by its number. The compared period is the block's own.
-- **Ready-made reports** (data, as in `ready-source-reports.ts`): income statement together, balance sheet together, entries behind them, what does not match. A company opens and changes them.
-- **Widened for every source:** `companies: 'several'` was declared and read by nobody. The block now asks every right of the source in EACH company and gives the engine only the companies that passed. A column a person may not see in one of them is kept in all.
+- **Columns of the first:** statement, group (in the order of a statement), shared line, company, account number, account, what it is, currency, and three amounts that add up: **In the companies**, **Taken out between them**, **Together**. Income and assets stand above zero, costs, debts and equity below: the income statement ends at the result, the balance sheet at 0.00. That 0.00 is the proof that it balances. **What it is:** own books / differs between two companies. A third answer, "difference from other currencies", is kept for CURRENCY-1 in ONE place, `currencyDifference()`; it gives no row today.
+- **Way down:** the second source, a report beside the first: the same shared line and company, then each entry by its number. The compared period is the block's own. **Ready-made reports** (data, as in `ready-source-reports.ts`): income statement together, balance sheet together, entries behind them, what does not match. A company opens and changes them. **Widened for every source:** `companies: 'several'` was declared and read by nobody. The block now asks every right of the source in EACH company and gives the engine only the companies that passed. A column a person may not see in one of them is kept in all.
 
 ## 2. The shared lines
-- A list of the company's own: any own record type, one per company, no stages, with a **required** text field for the account number and a **required** text or choice field for the line. Forms, rows from a file and the assistant fill it as any list.
-- The report says once which list it uses, by the choice CASH-BASIS-1 made (`chooses`): "Accounts stand on the lines of: Account lines (Account, Line)". No default; a report without it says so in words. Two reports may use two lists: two ways to group.
-- **An account without a line is named:** "No shared line: 6100 Rent of the shop", a line of its own under its group, with its amount. One that stands on two lines counts as without a line and both are said. A line that names no account of the books is said too.
-- One shared line keeps income and costs apart: the group follows the kind of the account, never the name of the line.
+- A list of the company's own: any own record type, one per company, no stages, with a **required** text field for the account number and a **required** text or choice field for the line. Forms, rows from a file and the assistant fill it as any list. The report says once which list it uses, by the choice CASH-BASIS-1 made (`chooses`): "Accounts stand on the lines of: Account lines (Account, Line)". No default; a report without it says so in words. Two reports may use two lists: two ways to group.
+- **An account without a line is named:** "No shared line: 6100 Rent of the shop", a line of its own under its group, with its amount. One that stands on two lines counts as without a line and both are said. A line that names no account of the books is said too. One shared line keeps income and costs apart: the group follows the kind of the account, never the name of the line.
 
 ## 3. Who is in it, and who sees it
-- **A company is in it when its list holds a row.** That list is read only where this person passed every right: the statements, the entries, and the whole list with both its fields. Of any other company nothing is looked up, not even whether it has rows.
-- **"Not everything is shown to you" goes by the rights alone:** it stands whenever the tenant has a live company in which this person lacks one of them, in the list or not, or sees only a part of its list. The page is the same to the letter whether that company has rows or none. No name, number or amount.
-- A company this person may read, with books and without a row, is named: "Not in it, because none of its accounts stands on a shared line: X."
-- Fewer than two left: refused in words. **A company of somebody else can never be put in:** companies come from the rows of this tenant, never from a request, and the database refuses any other.
+- **A company is in it when its list holds a row.** That list is read only where this person passed every right: the statements, the entries, and the whole list with both its fields. Of any other company nothing is looked up, not even whether it has rows. **"Not everything is shown to you" goes by the rights alone:** it stands whenever the tenant has a live company in which this person lacks one of them, in the list or not, or sees only a part of its list. The page is the same to the letter whether that company has rows or none. No name, number or amount.
+- A company this person may read, with books and without a row, is named: "Not in it, because none of its accounts stands on a shared line: X." Fewer than two left: refused in words. **A company of somebody else can never be put in:** companies come from the rows of this tenant, never from a request, and the database refuses any other.
 - **Two currencies: refused before any figure,** with each readable company and its currencies. Nothing is converted.
 
 ## 4. What cannot be taken out
@@ -57,37 +52,33 @@ Each stays in the figures and is a row of the third source. **The engine says it
 | papers and books disagree, or stand on several accounts | the amounts, and why nothing was taken out |
 | papers this person may not read whole | "could not be read", never 0.00 |
 | two companies that set no accounts for each other | said once for the pair |
-| what one billed the other in the time shown | slice 1: "North billed South 1,000.00 …. This income, its cost and any gain still in the goods are not taken out" |
-| an invoice from which no bill was made | slice 1: one standing sentence that these are not known here |
+| income and cost that do not go out | the paper, both amounts, and why (section 6) |
+| an issued invoice from which no bill stands | its number and amount |
 
 ## 5. One bill over several companies
 Blocks make it for one other company per bill today (`declareDocumentGeneration`, target `bill`, customer from a link of the bill). For B **and** C it cannot. Widened, for every record with lines: **the customer may come from a link on the billed LINE.** One press reads the lines, leaves out those without a customer, and makes one DRAFT invoice for each customer. All of them or none, in one transaction.
-- Then the ways that are there: a person issues each invoice (its own yes), "Make the bill at the other company" (0385) makes the draft there, a person issues that. Nothing is posted by the split.
-- **Once:** the supply key per line and its consume-once stand as they are; a line billed to B is not billed again when its link is changed to C. A voided invoice frees its lines, as today.
-- **A share of a line:** the percentage typed at the press, as today; the rest of that line stays with the same customer. A line for B and C is entered as two lines. Said on the form.
-- **Tax:** untouched. A taxed invoice, or a registration in either company, is refused by 0383 and 0385, in their words.
+- Then the ways that are there: a person issues each invoice (its own yes), "Make the bill at the other company" (0385) makes the draft there, a person issues that. Nothing is posted by the split. **Once:** the supply key per line and its consume-once stand as they are; a line billed to B is not billed again when its link is changed to C. A voided invoice frees its lines, as today.
+- **A share of a line:** the percentage typed at the press, as today; the rest of that line stays with the same customer. A line for B and C is entered as two lines. Said on the form. **Tax:** untouched. A taxed invoice, or a registration in either company, is refused by 0383 and 0385, in their words.
 - The paying company keeps the whole cost and has the invoices as income; slice 2 takes both out. Whether such income should lower the cost instead is the accountant's question.
 
-## 6. Slice 2: income, costs and goods between the companies (design, by must 5)
-**What is there to tie goods to papers.** Selling side: a bill of what was taken holds the slip line of each of its lines. Buying side: a bill made by 0385 cannot clear an arrival (its lines may only copy links shared by all companies), so the one stored tie is **"Add cost to stock" from that bill**. No such tie on one of the sides: named, not guessed.
-1. **Income and cost of linked papers** go out together, by the day of each, when both are booked by the last day. Is one of the two outside the time shown, both stay and it is said.
-2. **Goods.** The gain is what the bill put into the buyer's stock less what the goods cost the seller. It stands in that item's stock and moves by the moving average the books use; the last piece takes the last cents.
-3. **It travels.** A movement whose other side is a cost lowers that cost. One that is itself a sale to an own company takes its part along, so goods had from a third own company or sold back count at what the first one paid.
-4. **What cannot follow the goods** (made into something else, moved to an account that is no cost) has a line of its own in the result: "Gain between own companies that could not be taken out". Sales are taken out all the same, the stock is too high by that amount and is said to be.
-5. **Returns.** Returned on both sides for the same quantity: that part of the sale is not taken out on either side, because its halves cancel, and it is named. On one side only: nothing of that line is taken out, and it is named.
-6. **Earlier periods.** Stock is lowered by the gain still in it on the last day; a period's cost changes only by what left in it; the rest is a line in equity, "Gain between own companies still in the goods".
-7. **An own company this person may not read** gets neither taken out nor told: only the sentence of section 3.
-One function that only reads, provisional 0434; its row stands above for the owner.
+## 6. Slice 2: income, costs and goods between the companies
+`goods-between.ts` works it out in whole cents; 0408 only gives the facts, in the same snapshot as the statements.
+**What ties goods to papers.** Selling side: a bill of what was taken names the slip line of each of its lines. Buying side: a bill made by 0385 **cannot clear an arrival** (it may only copy links that all companies share), so the one stored tie is "Add cost to stock" from that bill: goods arrive at 0.00, the bill is their cost. Without such a tie: named, never guessed.
+1. **Income and cost of linked papers** go out together, whole or not at all. Is a half outside the time shown, both stay and it is said.
+2. **The gain** is what the bill put into the buyer's stock less what the goods cost the seller. It stands in the stock of that item and moves by the moving average of the books; the last piece takes the last cents.
+3. **It travels.** A movement whose other side is a cost lowers that cost. A sale to an own company, or a move at cost, takes its part along: goods from a third own company, or sold back, count at what the first one paid. Each company's book runs in its own order; a circle that no order explains is named.
+4. **What cannot follow the goods** (made into something else, onto an account that is no cost) is a line in the result, "Gain between own companies that could not be taken out". Sales are out all the same.
+5. **Sent back** on both sides alike: that part of the sale stays on both, where its halves cancel, and it is named. On one side only: nothing of the paper is taken out, and it is named.
+6. **Earlier times:** stock is lowered by the gain still in it on the last day; a time's cost changes only by what left in it; equity has the line "Gain between own companies still in the goods".
+7. **An own company this person may not read** is neither taken out nor told. **Too much to be read in time:** the statement stays, and says that nothing between them is out.
+**Left out, and named where it can be known:** goods sent and not billed yet (a slip names no own company); an invoice typed by hand or billed by the whole line (no slip line); a cost added to the seller's goods after they were sold; equipment sold between them. In a later month a credit for goods sent back shows in that month's sales.
 
 ## 7. Once-only, two at once, undo, a changed design
-- The reports write nothing. One report is one statement of the database for the books; the papers are read right after, and are taken out only where they agree with the books (0380's rule), so a posting in between is said, not counted.
-- The split locks each supply key as one bill does; two presses at once: the second reads that it is billed.
-- The list or one of its fields is taken out of the design: the report says that its list is gone and shows nothing. Removing the report leaves list and rows.
+- The reports write nothing. The books and the goods are read in one snapshot; the papers are read right after, and are taken out only where they agree with the books (0380's rule), so a posting in between is said, not counted. The split locks each supply key as one bill does; two presses at once: the second reads that it is billed. The list or one of its fields is taken out of the design: the report says that its list is gone and shows nothing. Removing the report leaves list and rows.
 
 ## 8. Costs and limits
-2 to 50 companies, 500 lines a statement, the block's own time: above it a refusal in words, never a part. INTERCO-REPORT-1 measured 3 companies with 50,000 entries each as refused through the 2-second limit; no limit is raised here. The rights are asked once for each company of the tenant.
+2 to 50 companies, 500 lines a statement, the block's own time: above it a refusal in words, never a part. INTERCO-REPORT-1 measured 3 companies with 50,000 entries each as refused through the 2-second limit; no limit is raised here. Three with 10,000 each and a comparison: 1.5 s; 2,000 pairs of papers with 15,000 movements of their goods: 1.7 s more. The rights are asked once for each company of the tenant.
 **Left out:** minority shares, ownership in percent, converting currencies, entries made only for the combined statement.
 
-## 9. Tests, on made-up types (Berth, Harbour), and controls
-Different accounts and trade between two companies: one income statement and one balance sheet that ends at 0.00; 12.50 named; an account without a line named; two of three read, the third neither named nor counted; a company of another tenant refused; two currencies refused; a company that did not add it sees nothing; changed and taken off again, by hand and through the assistant; the split over B and C, pressed twice, and at once by two.
-Controls (money, separation, once-only): right asked in every company · third company not told · difference not hidden · account without a line not dropped · two currencies refused · line billed once · one draft per customer.
+## 9. Test it yourself
+In Customize: a list of your own with a required account number and a required line; the ready reports "together" that name it. Buy goods for 600.00 in one company, take them out for an order of the other at 1,000.00, bill what was taken, make the bill there, receive the goods there at 0.00, issue the bill and press "Add cost to stock". The combined income statement shows sales of 0.00, the balance sheet stock of 600.00 and 0.00 at its end. Sell half for 650.00: sales 650.00, cost 300.00, stock 300.00.

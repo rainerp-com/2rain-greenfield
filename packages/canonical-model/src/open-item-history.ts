@@ -313,30 +313,6 @@ export function paidAheadAt(
     });
 }
 
-/** TOGETHER-1: what these papers came to within some days, by currency: a paper
- * counts on its own day, and one that was withdrawn is taken off on that day. */
-export function billedOf(
-  history: OpenItemHistory,
-  since: string,
-  through: string,
-  records: ReadonlySet<string>,
-): ReadonlyMap<string, string> {
-  const within = (day: string | null) =>
-    day !== null && day >= since && day <= through;
-  const sums = new Map<string, bigint>();
-  for (const { recordId, currency, total, from, withdrawn } of history.items) {
-    if (!records.has(recordId) || currency === null) continue;
-    const net = (within(from) ? total : 0n) - (within(withdrawn) ? total : 0n);
-    if (net) sums.set(currency, (sums.get(currency) ?? 0n) + net);
-  }
-  return new Map(
-    [...sums].map(([currency, sum]) => [
-      currency,
-      renderDecimal(sum, history.scale),
-    ]),
-  );
-}
-
 /** TOGETHER-1: what each of these papers alone had open at the end of a day, by
  * its record; one that did not stand that day is not in it. */
 export function openPapersOf(
@@ -703,8 +679,6 @@ export type OpenAccountsAnswer =
       readonly paidAhead?: readonly PaidAhead[];
       /** TOGETHER-1: each of the papers that were asked for, by its record. */
       readonly openPapers?: ReturnType<typeof openPapersOf>;
-      /** What they came to since the day that was asked for. */
-      readonly billed?: ReturnType<typeof billedOf>;
       /** INTERCO-BILL-1: of the papers that were asked for alone. */
       readonly open?: readonly {
         readonly currency: string;

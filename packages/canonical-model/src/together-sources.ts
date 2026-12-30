@@ -90,14 +90,20 @@ export const TOGETHER_GROUP_OF: Readonly<
 export const TOGETHER_WHAT = {
   own: 'From the books of a company',
   differs: 'Differs between two companies',
+  goods: 'Gain on goods between the companies',
 } as const;
 export const TOGETHER_WHY = {
   owed: 'They do not say the same of what one owes the other',
   papers: 'An invoice and its bill are not open for the same',
   no_bill:
     'The linked bill of this invoice is not booked, or not open any more',
-  billed:
-    'Billed in this time: income, cost and any gain in the goods still count',
+  halves:
+    'Not taken out: invoice and bill do not come to the same in this time',
+  untied: 'Not taken out: the goods are not tied to both papers',
+  cost: 'Not taken out: what the goods cost may not be read',
+  returned: 'Not taken out: sent back or credited on one side only',
+  back: 'Sent back on both sides: its halves cancel, so neither is taken out',
+  unbilled: 'No bill that stands was made from this invoice',
   no_invoice: 'The invoice of this bill is not open any more',
   books: 'Nothing taken out: papers and books do not agree',
   accounts: 'Nothing taken out: it stands on more than one account',

@@ -1137,8 +1137,6 @@ export function ownCompanyBills(
       seller: string,
       buyer: string,
       day: string,
-      /** TOGETHER-1: the first day of the time whose bills are told too. */
-      since?: string,
     ): Promise<
       | readonly {
           readonly currency: string;
@@ -1151,9 +1149,6 @@ export function ownCompanyBills(
           /** TOGETHER-1: the invoices and their bills that were not open for the
            * same that day. */
           readonly papers: readonly LinkedPapers[];
-          /** What the invoices, and the bills, came to since the first day. */
-          readonly billedBySeller: string;
-          readonly billedToBuyer: string;
         }[]
       | null
     > {
@@ -1167,10 +1162,9 @@ export function ownCompanyBills(
       const until = async (
         request: Omit<Parameters<OpenAccountsGateway['read']>[1], 'day'>,
       ) => {
-        const from = since !== undefined && { since };
-        const answer = await accounts.read(view, { ...request, ...from, day });
+        const answer = await accounts.read(view, { ...request, day });
         return answer.kind === 'futureDay'
-          ? accounts.read(view, { ...request, ...from })
+          ? accounts.read(view, request)
           : answer;
       };
       const [receivable, payable] = await Promise.all([
@@ -1215,15 +1209,7 @@ export function ownCompanyBills(
                 },
               ];
         });
-      const billed = ({ billed: sums }: typeof receivable, currency: string) =>
-        sums?.get(currency) ?? '0';
-      return [
-        ...new Set([
-          ...[...to, ...by].map((r) => r.currency),
-          ...(receivable.billed?.keys() ?? []),
-          ...(payable.billed?.keys() ?? []),
-        ]),
-      ]
+      return [...new Set([...to, ...by].map((r) => r.currency))]
         .sort()
         .map((currency) => ({
           currency,
@@ -1232,8 +1218,6 @@ export function ownCompanyBills(
           sellerBooks: books(receivable, currency),
           buyerBooks: books(payable, currency),
           papers: papersIn(currency),
-          billedBySeller: billed(receivable, currency),
-          billedToBuyer: billed(payable, currency),
         }));
     },
 

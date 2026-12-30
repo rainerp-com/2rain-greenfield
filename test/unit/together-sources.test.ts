@@ -11,10 +11,7 @@ import {
   engineSourceIndex,
   engineCatalogue,
 } from '../../packages/canonical-model/src/engine-sources.js';
-import {
-  billedOf,
-  openPapersOf,
-} from '../../packages/canonical-model/src/open-item-history.js';
+import { openPapersOf } from '../../packages/canonical-model/src/open-item-history.js';
 import {
   sharedLineLists,
   TOGETHER_LINES_SOURCE,
@@ -93,7 +90,7 @@ void test('its sources are well formed, and a report names its list once', () =>
   );
 });
 
-void test('papers of a time: a withdrawn one is taken off on its day', () => {
+void test('what papers had open on a day: a withdrawn one until its day', () => {
   const item = (recordId: string, total: bigint, from: string, gone?: string) =>
     ({
       key: `t/${recordId}`,
@@ -120,14 +117,6 @@ void test('papers of a time: a withdrawn one is taken off on its day', () => {
     ],
   };
   const both = new Set(['a', 'b']);
-  assert.deepEqual(
-    [...billedOf(history, '2026-03-01', '2026-03-31', both)],
-    [['CAD', '264.00']],
-  );
-  assert.deepEqual(
-    [...billedOf(history, '2026-02-01', '2026-02-28', both)],
-    [['CAD', '50.00']],
-  );
   assert.deepEqual(
     [...openPapersOf(history, '2026-03-04', both).values()].map(
       ({ number, amount }) => [number, amount],

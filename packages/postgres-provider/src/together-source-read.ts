@@ -254,9 +254,38 @@ function balanceRows(answer: CompaniesTogether, members: Members): SourceRow[] {
         [C.out]: one.signed,
         [C.together]: one.signed,
       })),
+    ...goodsRows(answer),
     ...currencyDifference(),
   ];
 }
+
+/** Two lines that no company has: what the goods still hold of a gain is not
+ * equity yet, and what could not follow them is said where the result is. */
+const goodsRows = ({ goods, currency }: CompaniesTogether): SourceRow[] =>
+  (
+    [
+      ['income', 'd_other_income', GAIN_LOST, goods?.lost],
+      ['balance', 'j_equity', GAIN_HELD, goods?.held],
+    ] as const
+  ).flatMap(([statement, group, line, amount]) =>
+    amount === undefined || sumOf(amount, amount) === amount
+      ? []
+      : [
+          {
+            [C.statement]: statement,
+            [C.group]: group,
+            [C.line]: line,
+            [C.company]: 'Between them',
+            [C.what]: 'goods',
+            [C.currency]: currency,
+            [C.own]: sumOf(amount, negated(amount)),
+            [C.out]: amount,
+            [C.together]: amount,
+          },
+        ],
+  );
+const GAIN_LOST = 'Gain between own companies that could not be taken out';
+const GAIN_HELD = 'Gain between own companies still in the goods';
 
 const smaller = (one: string, other: string) =>
   sumOf(one, negated(other)).startsWith('-') ? one : other;
@@ -306,13 +335,6 @@ function differenceRows(
         ),
       );
       return [
-        ...(one.billed
-          ? [
-              row(seller, buyer, 'billed', one.billed, {
-                [C.twice]: smaller(...one.billed),
-              }),
-            ]
-          : []),
         ...papers,
         // A credit of one side lowers what is owed and names no paper.
         ...(one.difference !== null && !papers.length
@@ -328,6 +350,16 @@ function differenceRows(
           : []),
       ];
     }),
+    ...(answer.goods?.left ?? []).map((one) =>
+      row(one.seller, one.buyer, one.why, undefined, {
+        [C.currency]: currency,
+        [C.firstPaper]: one.number,
+        [C.secondPaper]: one.billNumber,
+        [C.firstSays]: one.sold,
+        [C.secondSays]: one.bought,
+        [C.twice]: one.bought === null ? null : smaller(one.sold, one.bought),
+      }),
+    ),
     ...answer.unset.map(([one, other]) => row(one, other, 'unset')),
   ];
 }
@@ -354,28 +386,52 @@ function differenceWords(
         return [
           `What ${second} owes ${first} by invoice could not be read whole, so nothing of it is taken out.`,
         ];
-      const billed = one.billed
-        ? [
-            `${first} billed ${second} ${one.billed[0]}${unit} from ${answer.from} through ${day}. This income, its cost and any gain still in the goods are not taken out.`,
-          ]
-        : [];
       if (one.taken === null)
         return [
-          ...billed,
           `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: nothing is taken out, because ${one.why === 'books' ? 'papers and books do not agree' : 'it stands on more than one account'}.`,
         ];
       return one.difference === null
-        ? billed
+        ? []
         : [
-            ...billed,
             `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: ${one.difference} differs on ${day}.`,
           ];
     }),
+    ...goodsWords(answer, names),
   ];
   return firstOf(
     all,
     'a report over “What does not match between the companies” names them.',
   );
+}
+const LEFT_BECAUSE = {
+  halves: 'the two do not come to the same in this time',
+  untied: 'the goods are not tied to both papers',
+  cost: 'what the goods cost may not be read',
+  returned: 'something was sent back or credited on one side only',
+  back: 'it was sent back on both sides, where its two halves cancel',
+} as const;
+function goodsWords(
+  { goods, currency, from, through }: CompaniesTogether,
+  names: Members['names'],
+): string[] {
+  if (!goods)
+    return [
+      'There is too much between these companies to be worked out here: what they billed each other still counts on both sides, and so does any gain in the goods.',
+    ];
+  const unit = currency === null ? '' : ` ${currency}`;
+  return [
+    ...goods.left.map((one) => {
+      const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];
+      return one.why === 'unbilled'
+        ? `${first} billed ${second} ${one.sold}${unit} with ${one.number}, and no bill that stands was made from it there.`
+        : `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought!} a cost of ${second}, because ${LEFT_BECAUSE[one.why]}.`;
+    }),
+    ...(sumOf(goods.lost, goods.lost) === goods.lost
+      ? []
+      : [
+          `${GAIN_LOST}: ${goods.lost}${unit}. The goods went into something else, and what stands there is too high by it.`,
+        ]),
+  ];
 }
 const firstOf = (all: readonly string[], rest: string): string[] =>
   all.length > MOST_SAID
@@ -407,7 +463,6 @@ function figureWords(answer: CompaniesTogether, members: Members): string[] {
       'their lines begin with “No shared line”.',
     ),
     ...differenceWords(answer, members),
-    'Invoices to each other from which no bill was made are not known here.',
   ];
 }
 

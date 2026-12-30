@@ -3,17 +3,13 @@
  * TOGETHER-1 on PostgreSQL: papers between own companies in the statements of
  * several companies as one. An invoice and the bill made from it are taken out
  * while they agree; one that does not is told with both numbers; and what still
- * counts twice is told with its amount. Two currencies are refused in words.
+ * does not come to the same is told with its amount. Two currencies are refused in words.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
-import {
-  BILL,
-  today,
-  withOwnBills,
-} from '../helpers/own-company-bills-world.js';
+import { BILL, withOwnBills } from '../helpers/own-company-bills-world.js';
 import { placesType, togetherReport } from '../helpers/together-designs.js';
 import { harbour } from '../helpers/together-world.js';
 
@@ -77,7 +73,7 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
           );
           const [first, second] = (await h.read(DIFFERS)).rows;
           assert.deepEqual(first?.slice(2, 3), [
-            'Billed in this time: income, cost and any gain in the goods still count',
+            'Not taken out: invoice and bill do not come to the same in this time',
           ]);
           assert.match(String(second?.[2]), /linked bill .* not booked/u);
           assert.match(String(second?.[3]), /\d/u);
@@ -111,12 +107,8 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
           );
           assert.equal(rows.at(-1)?.at(-1), '0.00 CAD');
           assert.doesNotMatch(text, /differs on/u);
-          assert.ok(
-            text.includes(
-              `${HOME} billed ${AWAY} 314.00 CAD from ${today().slice(0, 4)}-01-01 through ${today()}. This income, its cost and any gain still in the goods are not taken out.`,
-            ),
-          );
-          assert.match(text, /from which no bill was made are not known here/u);
+          // The income of the one and the cost of the other are out too.
+          assert.doesNotMatch(text, /stays an income|no bill that stands/u);
         },
       );
 
@@ -127,6 +119,8 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
             text,
             /could not be read whole, so nothing of it is taken out/u,
           );
+          // No number of a paper that is not theirs to read, and no word of it.
+          assert.doesNotMatch(text, /INV-|stays an income/u);
           assert.deepEqual(
             (await owed()).map((row) => row[4]),
             ['0.00 CAD', '0.00 CAD'],
