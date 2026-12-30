@@ -50,6 +50,7 @@ import {
   tells,
   type Asked,
   type FactAnswer,
+  holdsStill,
 } from './record-facts.js';
 
 type PartsOut = Extract<
@@ -57,13 +58,10 @@ type PartsOut = Extract<
   { kind: 'partsBack' | 'partsBilled' }
 >;
 
-export async function partsOutFact({
-  client,
-  storage,
-  given,
-  condition,
-  names,
-}: Asked<PartsOut>): Promise<FactAnswer | null> {
+export async function partsOutFact(
+  asked: Asked<PartsOut>,
+): Promise<FactAnswer | null> {
+  const { client, storage, given, condition, names } = asked;
   const { view, company, recordId } = given;
   if (company === null)
     throw new Error('a record with stock lines has a company');
@@ -81,7 +79,7 @@ export async function partsOutFact({
   const target = storage as unknown as StorageTargetPayloadV1;
   const at = new LineStockStorage(target);
   const machines = lineStockMachines(catalog, takeOperationId, binding);
-  if (condition.otherwise === 'refuse') {
+  if (holdsStill(asked)) {
     const slip = at.entity(machines.slip.entityId);
     try {
       await client.query(

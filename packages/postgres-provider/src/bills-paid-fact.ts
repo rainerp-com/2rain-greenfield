@@ -36,6 +36,7 @@ import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
   asRuntime,
   hidden,
+  holdsStill,
   tells,
   type Asked,
   type FactAnswer,
@@ -236,7 +237,7 @@ const heldSaid = (one: { readonly label: string; readonly funds: bigint }) => ({
 export async function billsPaidAnswer(
   asked: Asked<CompiledBillsPaid>,
   within = false,
-  hold = asked.condition.otherwise === 'refuse',
+  hold = holdsStill(asked),
 ): Promise<CreditAnswer | null> {
   const { given, condition: rule, names } = asked;
   const { subject } = given;

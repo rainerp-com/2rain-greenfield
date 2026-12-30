@@ -1,3 +1,4 @@
+import type { StepNeeds } from '../../canonical-model/src/step-needs.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -996,6 +997,16 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string;
   }): Promise<string | null>;
+  /** OUTSIDE-1-A2: read-only; what these actions ask of this record and how
+   * each thing stands, as this person may be told; null: they may not read it. */
+  whatIsNeeded?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definitions: readonly RegisteredTransitionOperationDefinition[];
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<readonly StepNeeds[] | null>;
   /** GOING-OUT-1: read-only; the bills of this record that are in draft or
    * still owe, by what this person may read; none where they may not. */
   previewUnpaid?(request: {
@@ -3610,6 +3621,39 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       entityId,
       recordId,
+    });
+  }
+
+  /**
+   * OUTSIDE-1-A2: what these actions of one record's type still need, for the
+   * page of that record. It tells how things stand and offers no action: who
+   * may press is asked at the press. Null: this person may not be told.
+   */
+  async whatIsNeeded(
+    view: IssuedRequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    operationIds: readonly string[],
+    company: string | null,
+  ): Promise<readonly StepNeeds[] | null> {
+    assertRequestRuntimeView(view);
+    const { entityId, recordId } = record;
+    const definitions = readPinnedOperationCatalog(view).filter(
+      (one): one is RegisteredTransitionOperationDefinition =>
+        one.lifecycle === 'active' &&
+        one.effect.kind === 'transitionStateEffect' &&
+        one.effect.entity.targetId === entityId &&
+        operationIds.includes(one.operationId),
+    );
+    if (!definitions.length) return [];
+    if (!this.executor?.whatIsNeeded || !(await this.#mayTouch(view, [record])))
+      return null;
+    return this.executor.whatIsNeeded({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definitions,
+      entityId,
+      recordId,
+      company,
     });
   }
 
