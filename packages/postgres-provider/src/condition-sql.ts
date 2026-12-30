@@ -75,7 +75,7 @@ export function needsDays(
   if (asksToday(condition)) return true;
   const walk = (one: Condition): boolean => {
     if (one.kind === 'required') return false;
-    if (one.kind === 'not') return walk(one.term);
+    if (one.kind === 'not' || one.kind === 'someLine') return walk(one.term);
     if (one.kind !== 'comparison') return one.terms.some(walk);
     return [one.left, one.right].some(
       (side) =>
@@ -184,6 +184,8 @@ export function conditionSql(
         return `(${comparison(one)})`;
       case 'not':
         return `(NOT ${walk(one.term)})`;
+      case 'someLine':
+        return refuse('a list is not kept by the lines of its records');
       default:
         return `(${one.terms.map(walk).join(one.kind === 'all' ? ' AND ' : ' OR ')})`;
     }

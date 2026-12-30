@@ -98,6 +98,7 @@ import { givesTimeBack } from '../../canonical-model/src/document-generation-sch
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
+  guardAskedLines,
   guardMoveRuleSentence,
   ruledActions,
   moveConditionLines,
@@ -3065,6 +3066,8 @@ export function renderReleaseDiff(input: {
           `Removes the save check “${rule.message}” from ${entityLabel(from, rule.targetId)}.`,
       );
   }
+  // OUTSIDE-1-A1: a rule on an action that is asked of other records now.
+  lines.push(...guardAskedLines(from, to));
   // SIGNED-MOVE-1 (review B1): where records stop or start being editable.
   lines.push(...editLimitChanges(from as never, to as never));
   // Correct time says for itself that the owner's seat does not give it.

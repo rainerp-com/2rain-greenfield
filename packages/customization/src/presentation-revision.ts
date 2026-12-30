@@ -400,6 +400,7 @@ function lookCondition(
       case 'required':
         return one;
       case 'not':
+      case 'someLine':
         return { ...one, term: walk(one.term, each) };
       case 'all':
       case 'any':

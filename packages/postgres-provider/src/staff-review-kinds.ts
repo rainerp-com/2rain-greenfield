@@ -354,6 +354,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
+      // OUTSIDE-1-A1: of which records an action asks something at all.
+      'askedWhen',
       'nobodyHas',
       'stockLeaves',
     ],

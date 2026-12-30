@@ -16,6 +16,17 @@
  * prefix and only then names the blocking record (note §2.5, A8).
  */
 import {
+  askedProblem,
+  askedWhenValues,
+  AskedWhenSchema,
+  compiledAskedWhen,
+} from '../../canonical-model/src/asked-when.js';
+import {
+  conditionWords,
+  type Condition,
+  type ConditionValue,
+} from '../../canonical-model/src/condition.js';
+import {
   mergedSteps,
   stepsOfMove,
 } from '../../canonical-model/src/merged-steps.js';
@@ -205,6 +216,10 @@ export const GuardMovePatch = z.strictObject({
   otherwise: z.enum(['refuse', 'warn']).optional(),
   /** The owner's own sentence; replaces the default (note §2.5). */
   message: z.string().trim().min(1).max(240).optional(),
+  /** OUTSIDE-1-A1: it is asked only while this holds, or cannot be told. Of a
+   * thing the action asks already it says anew of which records; null: again
+   * of every one. */
+  askedWhen: AskedWhenSchema.nullable().optional(),
 });
 export type GuardMovePatch = z.infer<typeof GuardMovePatch>;
 
@@ -380,6 +395,10 @@ export interface GuardMoveTarget extends RecordFactOffers {
   /** GOING-OUT-1: a button or a price rule bills a customer from it. */
   readonly billsPaid?: BillsPaidOffer;
   readonly linkedLifecycles: readonly GuardMoveLink[];
+  /** OUTSIDE-1-A1: what "asked only when" can go by, and whether each record
+   * has a company, whose day it then is. */
+  readonly askedBy?: readonly ConditionValue[];
+  readonly askedByDay?: true;
   /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
   readonly facts?: FactOffers;
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
@@ -634,6 +653,10 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
               : {}),
             ...(billsPaid ? { billsPaid } : {}),
             linkedLifecycles: links,
+            askedBy: askedWhenValues(source, entityId),
+            ...(entity.companyOwnership === 'entityOwned'
+              ? { askedByDay: true as const }
+              : {}),
             ...facts,
             ...(asked && asksMore(asked) ? { facts: asked } : {}),
             ...(files.length ? { files } : {}),
@@ -647,14 +670,140 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
 const invalid = (message: string) =>
   refusal('CUSTOMIZE_GUARD_MOVE_INVALID', message);
 
+type Requirement = Omit<GuardMovePatch, 'askedWhen'>;
+/** Something an action asks: a condition on it, or a guard rule. */
+type AskedThing = Row & { askedWhen?: Condition };
+/** What stands on the actions of a type, each under what it is: of which
+ * records it is asked is no part of that, nor are its name and its words. */
+function askedThings(source: Source, entityId: string) {
+  const found = new Map<string, AskedThing[]>();
+  const add = (key: unknown, one: Row) => {
+    const name = JSON.stringify(key);
+    found.set(name, [...(found.get(name) ?? []), one]);
+  };
+  const machine = activeMachine(source, entityId);
+  for (const move of (machine?.transitions ?? []) as Row[])
+    for (const one of (move.conditions ?? []) as Row[]) {
+      const { askedWhen: _of, ...asks } = one;
+      add([move.transitionId, asks], one);
+    }
+  for (const rule of source.formulaRules ?? [])
+    if (
+      rule.targetId === entityId &&
+      String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`)
+    )
+      add([rule.boundOperationIds, rule.predicate], rule);
+  return found;
+}
+
+/** The same design with nothing asked on the actions of a type. */
+function askingNothing(authored: Json, entityId: string): Json {
+  const bare = structuredClone(authored);
+  const source = bare as unknown as { formulaRules?: Row[] } & Source;
+  for (const move of (activeMachine(source, entityId)?.transitions ??
+    []) as Row[])
+    delete move.conditions;
+  source.formulaRules = (source.formulaRules ?? []).filter(
+    (rule) =>
+      rule.targetId !== entityId ||
+      !String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`),
+  );
+  return bare;
+}
+
+/**
+ * OUTSIDE-1-A1: the same requirement, asked only of some records. What it is
+ * has one writer (`applyRequirement`): here it is written into a design that
+ * asks nothing, which tells what it adds. Does all of that stand already, only
+ * of which records is said anew.
+ */
+export function applyGuardMove(
+  authored: Json,
+  { askedWhen, ...patch }: GuardMovePatch,
+): Outcome | null {
+  if (askedWhen === undefined) return applyRequirement(authored, patch);
+  const source = authored as unknown as Source;
+  const bare = askingNothing(authored, patch.entity);
+  const refused = applyRequirement(bare, patch);
+  if (refused) return refused;
+  const adds = [
+    ...askedThings(bare as unknown as Source, patch.entity),
+  ].flatMap(([key, [one]]) =>
+    // The text for a reason belongs to who lets a record through.
+    one!.kind === 'textGiven' &&
+    patch.requires.kind !== 'textGiven' &&
+    patch.requires.kind !== 'numberGiven'
+      ? []
+      : one!.otherwise === 'warn' && patch.otherwise !== 'warn'
+        ? []
+        : [key],
+  );
+  const before = askedThings(source, patch.entity);
+  const type = entityLabel(source, patch.entity);
+  if (!adds.every((key) => before.has(key))) {
+    if (askedWhen === null)
+      return invalid(
+        `“${patch.action}” on ${type} does not ask this, so there is nothing to ask of every record again.`,
+      );
+    const wrong = applyRequirement(authored, patch);
+    if (wrong) return wrong;
+  }
+  const now = askedThings(source, patch.entity);
+  let changed = false;
+  for (const key of adds)
+    for (const one of now.get(key) ?? []) {
+      if (
+        JSON.stringify(one.askedWhen) === JSON.stringify(askedWhen ?? undefined)
+      )
+        continue;
+      changed = true;
+      if (askedWhen === null) {
+        delete one.askedWhen;
+        continue;
+      }
+      one.askedWhen = structuredClone(askedWhen);
+      const loose =
+        'ruleId' in one
+          ? askedRefusal(source, patch.entity, askedWhen)
+          : askedProblem(
+              source,
+              patch.entity,
+              one as unknown as MoveConditionDefinition,
+            );
+      if (loose) return invalid(loose);
+    }
+  return changed
+    ? null
+    : invalid(
+        askedWhen === null
+          ? `“${patch.action}” on ${type} asks this of every record already.`
+          : `“${patch.action}” on ${type} asks this of exactly these records already.`,
+      );
+}
+const askedRefusal = (
+  source: Source,
+  entityId: string,
+  when: Condition,
+): string | null => {
+  const made = compiledAskedWhen(source, entityId, when);
+  return 'rule' in made ? made.rule : null;
+};
+
+/** What the approver reads of which records it is asked; nothing: of all. */
+export const askedWords = (
+  source: unknown,
+  entityId: string,
+  { askedWhen }: { readonly askedWhen?: Condition | undefined },
+): string =>
+  askedWhen
+    ? ` It is asked only when ${conditionWords(askedWhen, askedWhenValues(source, entityId))}. Where that cannot be told, it is asked.`
+    : '';
+
 /**
  * Apply (note §2.2, §2.3): resolve the labels, refuse in one sentence, and add
  * the compiled guard. The X3 binder still admits or refuses it at compile.
  */
-export function applyGuardMove(
-  authored: Json,
-  patch: GuardMovePatch,
-): Outcome | null {
+function applyRequirement(authored: Json, patch: Requirement): Outcome | null {
   const source = authored as unknown as Source;
   const typeLabel = entityLabel(source, patch.entity);
   const entity = source.entities.find(
@@ -933,7 +1082,7 @@ export function applyGuardMove(
 /** A guard whose whole predicate is "this place of the record is filled". */
 function addFieldGuard(
   authored: Json,
-  patch: GuardMovePatch,
+  patch: Requirement,
   action: string,
   boundOperationIds: readonly string[],
   field: string,
@@ -959,7 +1108,7 @@ function addFieldGuard(
 /** Adds one TRUE-only guard under the next free derived rule ID. */
 function addGuardRule(
   authored: Json,
-  patch: GuardMovePatch,
+  patch: Requirement,
   action: string,
   rule: {
     readonly boundOperationIds: readonly string[];
@@ -1006,7 +1155,7 @@ function addGuardRule(
  */
 function applySignedMove(
   authored: Json,
-  patch: GuardMovePatch,
+  patch: Requirement,
   field: string,
   move: {
     readonly typeLabel: string;
@@ -1392,7 +1541,10 @@ function stillBookable(
 }
 
 /** The sentence the form, the assistant and the approver read. */
-export function moveConditionSentence(
+export const moveConditionSentence = (
+  ...of: Parameters<typeof wholeConditionSentence>
+): string => wholeConditionSentence(...of) + askedWords(of[0], of[1], of[3]);
+function wholeConditionSentence(
   source: Source,
   entityId: string,
   actions: readonly string[],
@@ -1492,6 +1644,36 @@ export function moveConditionSentence(
   ].join(' ');
 }
 
+/** Of which records it was asked until now, where that changes. */
+const askedChange = (
+  source: unknown,
+  entityId: string,
+  was: { readonly askedWhen?: Condition | undefined },
+  now: { readonly askedWhen?: Condition | undefined },
+): string =>
+  JSON.stringify(was.askedWhen) === JSON.stringify(now.askedWhen)
+    ? ''
+    : was.askedWhen
+      ? ` Until now it was asked only when ${conditionWords(was.askedWhen, askedWhenValues(source, entityId))}${now.askedWhen ? '' : '; now it is asked of every record'}.`
+      : ' Until now it was asked of every record.';
+
+/** The guard rules of which the records they are asked of change (render.ts). */
+export function guardAskedLines(from: unknown, to: unknown): string[] {
+  return ((to as Source).formulaRules ?? []).flatMap((rule) => {
+    const was = ((from as Source).formulaRules ?? []).find(
+      ({ ruleId }) => ruleId === rule.ruleId,
+    );
+    const change = was
+      ? askedChange(from, String(rule.targetId), was, rule)
+      : '';
+    return change
+      ? [
+          `${guardMoveRuleSentence(to as Source, rule as never) ?? String(rule.message)}${change}`,
+        ]
+      : [];
+  });
+}
+
 /** FACTS-1: said to the approver, never left out. */
 export const MUTUAL_WAIT_UNCHECKED =
   'Not checked: whether actions of these record types could wait for each other for good. There are too many rules and linked steps between them to follow. Try each action once with two open records before you rely on it.';
@@ -1576,6 +1758,27 @@ export function moveConditionLines(from: Source, to: Source): string[] {
     waits(from) !== waits(to) && mutualWaitUnchecked(to)
       ? [MUTUAL_WAIT_UNCHECKED]
       : [];
+  /** OUTSIDE-1-A1: the same thing, asked of other records before. */
+  const asIt = (key: string) => {
+    const [of, end, { askedWhen: _of, ...asks }] = JSON.parse(key) as [
+      string,
+      string,
+      Row,
+    ];
+    return JSON.stringify([of, end, asks]);
+  };
+  const askedBefore = new Map(
+    [...before].map(([key, one]) => [asIt(key), one]),
+  );
+  const wasAsked = (
+    key: string,
+    one: { condition: MoveConditionDefinition },
+  ) => {
+    const was = before.has(key) ? undefined : askedBefore.get(asIt(key));
+    return was
+      ? askedChange(from, was.entityId, was.condition, one.condition)
+      : '';
+  };
   const lines = [...listed(to)].flatMap(([key, one]) =>
     said(before.get(key)) === said(one) &&
     roundabout(from, one, key) === roundabout(to, one, key)
@@ -1587,7 +1790,9 @@ export function moveConditionLines(from: Source, to: Source): string[] {
             one.actions,
             one.condition,
             one.itself,
-          ) + roundabout(to, one, key),
+          ) +
+            wasAsked(key, one) +
+            roundabout(to, one, key),
         ],
   );
   return [...lines, ...unchecked];
@@ -1660,12 +1865,19 @@ export function signedGuardRemovedSentence(
 
 /** The preview of a compiled guard this member wrote (render.ts). */
 export function guardMoveRuleSentence(
+  ...of: Parameters<typeof wholeGuardSentence>
+): string | null {
+  const said = wholeGuardSentence(...of);
+  return said === null ? null : said + askedWords(of[0], of[1].targetId, of[1]);
+}
+function wholeGuardSentence(
   definition: Source,
   rule: {
     ruleId: string;
     targetId: string;
     boundOperationIds: readonly string[];
     predicate: unknown;
+    askedWhen?: Condition | undefined;
   },
 ): string | null {
   const shape = linkedInGuardShape(rule);

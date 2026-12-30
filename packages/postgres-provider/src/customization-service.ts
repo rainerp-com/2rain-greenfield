@@ -12,6 +12,7 @@ import {
   emptiedBy,
   emptiedNote,
 } from './credit-limit-zero.js';
+import { askedOfLastSentence } from './asked-of-last.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import {
   leadWithVerificationSentence,
@@ -8567,6 +8568,8 @@ export class PostgresCustomizationService {
     active: ActiveState,
     patch: CustomizationPatch,
   ): Promise<string | null> {
+    if (patch.kind === 'guardMove' && patch.askedWhen)
+      return this.#askedOfLast(context, active, patch);
     if (
       !(patch.kind === 'changeSet' ? patch.patches : [patch]).some(
         ({ kind }) => kind === 'requireApproval',
@@ -8580,6 +8583,42 @@ export class PostgresCustomizationService {
       this.connection.runtimePool,
       context,
       (client) => issuedBeforeSentence(client, context, live, patch),
+    );
+  }
+
+  /** OUTSIDE-1-A1: of how many records it would be asked. Somebody signed in
+   * may not read all it goes by, and a count would tell it: they get none. */
+  async #askedOfLast(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<string | null> {
+    if (isStaffRequest(context)) return null;
+    const live = await this.#live(context, active);
+    const definition = parseNormalizedApplicationPackageJson(
+      live.normalizedDefinitionBytes,
+    );
+    const query = projectionBinding(
+      live.compiled,
+      PROJECTION_FAMILY_IDS.queryCatalog,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        askedOfLastSentence(
+          client,
+          context,
+          {
+            definition,
+            storage: projectionBinding(
+              live.compiled,
+              PROJECTION_FAMILY_IDS.storageTarget,
+            ).payload as StorageTargetPayloadV1,
+            view: { projections: { query } } as never,
+          },
+          patch,
+        ),
     );
   }
 

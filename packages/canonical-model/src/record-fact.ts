@@ -849,7 +849,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : condition.stockLeaves && !condition.nobodyHas
           ? 'how the stock leaves is said only beside "nothing has it"'
           : null,
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, { askedWhen: _of, ...c }) => c,
     // Each booking's own record type decides whether its record is named.
     reads: (c, entityId, catalogs) => [
       ...(catalogs.operations as readonly Json[]).flatMap((operation) => {
@@ -950,7 +950,7 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       isClockedType(revision, entityId)
         ? null
         : 'only a record type people clock in on can wait for the clocks',
-    compile: (_revision, _entityId, c) => ({ ...c }),
+    compile: (_revision, _entityId, { askedWhen: _of, ...c }) => c,
     reads: (_c, entityId, catalogs) => clocksRead(entityId, catalogs),
   },
   /** Nothing its slips took is still out. */

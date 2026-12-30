@@ -154,6 +154,8 @@ function rowOf(source: EngineSourceDeclaration, one: Condition): Typed | null {
         ? answersIn(source, [one], operator)
         : null;
     }
+    case 'someLine':
+      return null;
     default: {
       const none = answersIn(source, one.terms, 'notEqual');
       if (none) return none;

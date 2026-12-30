@@ -25,7 +25,11 @@ import {
   lineStockMachines,
   LineStockStorage,
 } from './line-stock-guard.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  totalsOf,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { rulesAsked } from './asked-when-read.js';
 
 interface OutRule {
   readonly stateFieldId: string;
@@ -158,6 +162,16 @@ async function askRules(
     if (!row) return null;
     if (row.state && condition.atOut!.letThroughStateIds.includes(row.state))
       continue;
+    // OUTSIDE-1-A1: what the action asks only of some records, this does too.
+    const { asked } = await rulesAsked(
+      client,
+      storage,
+      { entityId, company },
+      recordId,
+      [condition],
+      totalsOf(client, storage, view, entityId, company),
+    );
+    if (!asked.length) continue;
     const answer = await billsPaidAnswer(
       {
         client,
