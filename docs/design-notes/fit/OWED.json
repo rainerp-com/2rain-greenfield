@@ -1,0 +1,845 @@
+{
+ "lane": "OWED",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "owed.core",
+   "name": "Invoices, and whether they are paid",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem"
+   ],
+   "engines": [
+    "open-item",
+    "settlement"
+   ],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "New invoice",
+     "words": "Name, required beside the customer and the number",
+     "at": "packages/customization/src/linked-document-draft.ts:1496",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 1
+    },
+    {
+     "kind": "form",
+     "page": "New invoice",
+     "words": "Currency, required and empty",
+     "at": "packages/customization/src/linked-document-draft.ts:1497",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 2
+    },
+    {
+     "kind": "form",
+     "page": "New invoice",
+     "words": "Document date, empty, not marked as needed; Issue refuses later",
+     "at": "packages/customization/src/linked-document-draft.ts:1499",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 3
+    },
+    {
+     "kind": "record page",
+     "page": "Invoice",
+     "words": "Subtotal, Total, Applied, Balance: four figures for one amount",
+     "at": "packages/customization/src/linked-document-draft.ts:1501",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 4
+    },
+    {
+     "kind": "record page",
+     "page": "Invoice and payment",
+     "words": "Draft, Open, Partially settled, Settled, Void: a ladder of five steps",
+     "at": "packages/customization/src/linked-document-draft.ts:1512",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 5
+    },
+    {
+     "kind": "button",
+     "page": "Draft invoice",
+     "words": "Void, offered on a draft that was never issued",
+     "at": "packages/customization/src/linked-document-draft.ts:1517",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 6
+    },
+    {
+     "kind": "menu",
+     "page": "Menu of the signed-in person",
+     "words": "Who owes us: a page of ours that no company can change; the link asks what the design has, not what the person may see",
+     "at": "apps/web/src/surface-runtime.ts:23122",
+     "keptAwayBy": "only with data",
+     "proof": "READ",
+     "leak": 7
+    },
+    {
+     "kind": "Customize",
+     "page": "New record with lines",
+     "words": "A new record type can bring a customer invoice only if its lines take stock; there is no form for a plain invoice",
+     "at": "packages/customization/src/linked-document-draft.ts:653",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": 8
+    },
+    {
+     "kind": "list",
+     "page": "Lists over a source",
+     "words": "Not paid to us yet",
+     "at": "packages/canonical-model/src/open-document-source.ts:366",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "It is the core.",
+   "takeOff": "Issued papers stay. The kind of paper, its side and its number series are fixed once declared; a company stops by retiring the record type.",
+   "oneWay": true
+  },
+  {
+   "id": "owed.payments",
+   "name": "Payments kept as papers of their own",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Customer payment, a second record type for one sum of money",
+     "at": "packages/customization/src/linked-document-draft.ts:1820",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 9
+    },
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Payment use, a third record type with a page where nothing can be made",
+     "at": "packages/customization/src/linked-document-draft.ts:1917",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 10
+    },
+    {
+     "kind": "button",
+     "page": "Payment page",
+     "words": "Show open balances, choose, Review payment, Confirm payment application",
+     "at": "apps/web/src/surface-runtime.ts:17358",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "ready-made set",
+     "page": "Buy, stock and sell goods",
+     "words": "Customer payment uses",
+     "at": "packages/domain/src/starters/distribution.ts:90",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Today it is not possible to begin without it. As proposed the engine keeps each payment from the first day, so the list is whole when it is added.",
+   "takeOff": "The list and pages go; the payments and their uses stay and still count.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.bills",
+   "name": "Bills from suppliers",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "Customize",
+     "page": "Bills and payments",
+     "words": "Five names and prefixes to make up before the first bill",
+     "at": "apps/web/src/component-registry.ts:5467",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu of the signed-in person",
+     "words": "What we owe",
+     "at": "apps/web/src/open-accounts.ts:39",
+     "keptAwayBy": "left out when we compile",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "only some people",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Nothing older changes. Bills from before are typed in, or brought in as open bills once there are books.",
+   "takeOff": "Refuse while one is still open; then the pages go and the papers stay.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.due",
+   "name": "When it is due, and who is late",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareDueTerms"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Who owes us",
+     "words": "Not yet due, 1-30, 31-60, 61-90, over 90 days late: always nothing, because the made invoice has no due date",
+     "at": "apps/web/src/component-registry.ts:11473",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 11
+    },
+    {
+     "kind": "column",
+     "page": "Who owes us",
+     "words": "No due date: every invoice stands here",
+     "at": "apps/web/src/component-registry.ts:11488",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 12
+    },
+    {
+     "kind": "form",
+     "page": "New customer",
+     "words": "Payment terms, which nothing reads; the part makes its own field “Days to pay” beside it",
+     "at": "packages/domain/src/party/definition.ts:284",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 13
+    },
+    {
+     "kind": "form",
+     "page": "Customer and invoice",
+     "words": "Days to pay, Due at the end of the next month, Due date",
+     "at": "packages/customization/src/due-terms-offers.ts:34",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Papers issued before keep no date; the page then shows them as “No due date” for good.",
+   "takeOff": "`remove` takes it off and keeps every date.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.reminders",
+   "name": "Reminders",
+   "core": false,
+   "needs": [
+    "owed.due",
+    "paper.email"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "list",
+     "page": "Reminders to send",
+     "words": "Reminders to send, Send a reminder",
+     "at": "packages/canonical-model/src/reminder-source.ts:170",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Works for every open paper that has a due date.",
+   "takeOff": "Leave the days out of the email of that paper; what was sent stays in the history.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.sent",
+   "name": "Which papers you sent",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "Issued invoice",
+     "words": "Sent. Not sent yet. The app does not send it for you.",
+     "at": "apps/web/src/surface-runtime.ts:6672",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 14
+    },
+    {
+     "kind": "record page",
+     "page": "Payment received from a customer",
+     "words": "The same words, on money that came in and that nobody sends",
+     "at": "packages/canonical-model/src/issued-paper.ts:36",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 15
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Papers from before say “not recorded”, never “not sent”.",
+   "takeOff": "`sending: notMarked` exists, but only while the type is declared.",
+   "oneWay": true
+  },
+  {
+   "id": "owed.credits",
+   "name": "Credit notes",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "Credit note",
+     "words": "Invoice, Invoice line, Quantity",
+     "at": "packages/customization/src/linked-document-draft.ts:1550",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Works for invoices issued before it was added. After the books began, not for one issued before them.",
+   "takeOff": "Refuse while a credit still has something left to use.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.refunds",
+   "name": "Money paid back",
+   "core": false,
+   "needs": [
+    "owed.payments",
+    "owed.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "refusal",
+     "page": "Refund",
+     "words": "This has to be posted in the books in the same step, and it was not.",
+     "at": "packages/postgres-provider/src/open-item-capability-executor.ts:4094",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Refused while the company has no books.",
+   "takeOff": "Paid-back papers stay.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.held",
+   "name": "Deposits held for a record",
+   "core": false,
+   "needs": [
+    "owed.payments",
+    "owed.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareHeldMoney",
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "refusal",
+     "page": "Deposit",
+     "words": "This has to be posted in the books in the same step: no deposit without books",
+     "at": "packages/postgres-provider/src/open-item-capability-executor.ts:3237",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "Customize",
+     "page": "Held money and the price",
+     "words": "a part of the price, never more than it",
+     "at": "packages/customization/src/change-kinds/declare-held-money.ts:95",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "never",
+   "C": "later",
+   "D": "missing",
+   "E": "later",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "For a company without books: not possible at all.",
+   "takeOff": "Refuse while money is held; the rule “part of the price” is a switch that can be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.ahead",
+   "name": "Money paid to a supplier in advance",
+   "core": false,
+   "needs": [
+    "owed.bills",
+    "owed.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "What we owe",
+     "words": "Paid in advance",
+     "at": "apps/web/src/component-registry.ts:11531",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "As deposits: only with books.",
+   "takeOff": "Refuse while something is still paid ahead.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.never",
+   "name": "What will never be paid",
+   "core": false,
+   "needs": [
+    "owed.credits",
+    "owed.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItem",
+    "declareOpenItemApplication"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Issued invoice",
+     "words": "Write off what is left",
+     "at": "packages/canonical-model/src/step-catalog.ts:3268",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Works for posted invoices only. One with sales tax is refused.",
+   "takeOff": "Take the button off; the credits stay.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.statement",
+   "name": "Account statement of a customer",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Statement",
+     "words": "Statement, to print from the browser",
+     "at": "apps/web/src/component-registry.ts:11636",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "paper",
+     "page": "Customer statement as a file or an email",
+     "words": "A customer statement template can only be revised, and no company has one",
+     "at": "packages/customization/src/document-template-draft.ts:856",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Everything ever issued is in it.",
+   "takeOff": "Nothing to keep.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.run",
+   "name": "Pay several at once",
+   "core": false,
+   "needs": [
+    "owed.payments"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Over ticked bills",
+     "words": "Pay: one payment for each supplier; suppliers only, money received has no such button",
+     "at": "packages/canonical-model/src/settling-document.ts:55",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Works for every open bill.",
+   "takeOff": "Take the button off.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.opening",
+   "name": "What was open on the day you begin",
+   "core": false,
+   "needs": [
+    "owed.books"
+   ],
+   "notBeside": [],
+   "kinds": [
+    "declareOpenItemCarryIn"
+   ],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Page of the list",
+     "words": "Open bills at the start day",
+     "at": "packages/canonical-model/src/open-item-row-step.ts:73",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "needs",
+   "addLater": "Takes only papers typed for it. A paper the company issued here before its books is refused.",
+   "takeOff": "The page can be taken off; the action stays on the type.",
+   "oneWay": true
+  },
+  {
+   "id": "owed.books",
+   "name": "What is owed, in the books",
+   "core": false,
+   "needs": [
+    "owed.core",
+    "books.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "confirm step",
+     "page": "Confirm Issue",
+     "words": "Account map 0. Books have not started. No journal entry.",
+     "at": "packages/postgres-provider/src/open-item-capability-executor.ts:3238",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 16
+    },
+    {
+     "kind": "page",
+     "page": "Who owes us",
+     "words": "Compared with the ledger. Not compared with the ledger: this company has not started its books.",
+     "at": "apps/web/src/component-registry.ts:11573",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": 17
+    },
+    {
+     "kind": "Customize",
+     "page": "Every invoice, bill and payment",
+     "words": "Always made with a rule for the books; a payment cannot be made for a paper without one",
+     "at": "packages/customization/src/linked-document-draft.ts:1735",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": 18
+    },
+    {
+     "kind": "refusal",
+     "page": "Payment on an older invoice",
+     "words": "That document is from before the books started and was never brought in.",
+     "at": "apps/web/src/refusal-words.ts:532",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "One-way and broken today: invoices issued before the books can afterwards not be paid by new money, voided or brought in.",
+   "takeOff": "Books are never taken off once something is posted.",
+   "oneWay": true
+  },
+  {
+   "id": "owed.online",
+   "name": "Customers pay online",
+   "core": false,
+   "needs": [
+    "owed.core"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "design language",
+     "page": "None",
+     "words": "cardCollections can be read, and no change can add it",
+     "at": "packages/canonical-model/src/open-item-schema.ts:314",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Is being built (PAY-ONLINE-1).",
+   "takeOff": "See PAY-ONLINE-1.",
+   "oneWay": false
+  },
+  {
+   "id": "owed.instalments",
+   "name": "Due in several parts",
+   "core": false,
+   "needs": [
+    "owed.due"
+   ],
+   "notBeside": [],
+   "kinds": [],
+   "engines": [
+    "open-item"
+   ],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "None",
+     "words": "A paper has one due date",
+     "at": "packages/canonical-model/src/open-item-schema.ts:32",
+     "keptAwayBy": "left out when we compile",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "missing",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Does not exist.",
+   "takeOff": "Does not exist.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 18,
+ "handedOver": [
+  {
+   "lane": "TRADE",
+   "what": "Credit limit, credit hold, default salesperson, ship-to and the credit buttons on every customer",
+   "at": "packages/domain/src/party/definition.ts:339"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "Currency asked on every paper of a company with one currency; default tax code on every customer",
+   "at": "packages/customization/src/linked-document-draft.ts:1497"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The drafter reads the lines of all kinds of change of this lane, whatever the company has",
+   "at": "packages/customization/src/ai-draft.ts:2071"
+  },
+  {
+   "lane": "FLOW",
+   "what": "A button whose move starts from another stage is still offered (Void on a draft)",
+   "at": "packages/customization/src/linked-document-draft.ts:1517"
+  },
+  {
+   "lane": "BOOKS",
+   "what": "The day the books start, and how older papers enter them",
+   "at": "packages/postgres-provider/src/open-item-capability-executor.ts:941"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "“Who owes us” and “What we owe” are pages of ours in the menu of the person, not lists a company can change; “its trust evidence is linked” after each save",
+   "at": "apps/web/src/surface-runtime.ts:23122"
+  }
+ ],
+ "notChecked": [
+  "Import of invoices from a file in a company without books",
+  "Phone pages",
+  "How the assistant answers a real question about unpaid invoices",
+  "Refund and money paid in advance without books: read, not run (the deposit was run; the same check refuses all three)",
+  "Speed with more than a few papers",
+  "The pages at the real sign-in; everything was run on the demo sign-in"
+ ]
+}
