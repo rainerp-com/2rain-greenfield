@@ -732,6 +732,10 @@ function scanForBypass(
     'apps/web/src/figure-text.ts',
     'apps/web/src/customize-source-beside.ts',
     'apps/web/src/customize-source-inputs.ts',
+    // EXPLAIN-1: what changed, on that same page, and its part of the form; the
+    // same.
+    'apps/web/src/source-explain.ts',
+    'apps/web/src/customize-source-explain.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;

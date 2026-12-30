@@ -54,6 +54,7 @@ const BY_HAND: Readonly<Record<string, readonly [number, string]>> = {
   ],
   'request-context.ts held_read': [1, READS],
   'schedules.ts schedule_advance': [1, JOBS],
+  'source-explain-run.ts what_changed': [1, READS],
   'step-postings.ts step_booking': [1, READS],
   'workflow-consumer.ts condition_row': [2, JOBS],
   'workflow-consumer.ts date_firing': [2, JOBS],

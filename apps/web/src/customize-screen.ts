@@ -11807,7 +11807,7 @@ export function renderChangeKindForm(
     ? `<p><a href="${h(seen)}">See it as it stands now</a></p>`
     : '';
   const read = descriptor.builder.note?.(offer);
-  const note = read ? `<p data-offer-note>${h(read)}</p>` : '';
+  const note = read ? `<div data-offer-note><p>${h(read)}</p></div>` : '';
   return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${see}${note}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
