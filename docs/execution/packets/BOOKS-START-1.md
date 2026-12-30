@@ -1,28 +1,40 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built BUT FOR THE TAXES, which wait for pages nobody could open here, and with one difference from the design: see "Slice 2"; slices 3 and 4 are the design below)
+Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built without tax rows, on purpose, was read at 1372572d47, and its three musts are cured; slices 3 and 4 are the design below)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
 
 ## Slice 2, as it is built
-**Two things for the owner to decide or open**
-1. **The taxes are not built.** The design lets a rate be shown only with the address of its official page and the day it was read. This session may not reach www.canada.ca or www2.gov.bc.ca (the network settings refuse them), so no page was read and none was made up. Without a row there is nothing to propose or confirm. As before, no tax is charged that nobody entered: a person enters it on the page "Sales tax". Needed: these hosts allowed (and those of the other provinces), or somebody who reads the pages.
-2. **Two yeses, not one.** The parts and the set come by the ordinary approval of a change in Customize; the first day and the accounts by the one yes of the set. The design wanted the change of the design inside that yes. A release is approved, compiled and published outside the transaction of a step and leaves no receipt under its key, so it could be neither rehearsed nor found again after a lost answer.
+**FOR THE OWNER: three changes are LIVE in the real sign-in from the day of the join, and need your yes before it.** The page of the sets and the change that makes one are closed there. "Set books start" and "Put account" are not: whoever may set up the books uses them there today. Before, all three were refused:
+1. They can move the first day of the books while nothing stands but openings that were taken back whole.
+2. They can take the first day off in that state, by sending the task without a day (its form there refuses an empty day, the task itself does not).
+3. They can switch an account off while the company has no first day.
+
+**No tax rows, on purpose.** Rates come from the accountant. The set proposes none, and no tax is charged that nobody entered: a person enters it on the page "Sales tax".
+
+**Two yeses, not one.** The parts and the set come by the ordinary approval of a change in Customize; the first day and the accounts by the one yes of the set. A release is approved and published outside the transaction of a step and leaves no receipt under its key, so it could be neither rehearsed nor found again after a lost answer.
 
 **What a company does.** Customize, "Books for a small shop", step "Books" (it brings the set too). Today: "The books of this company have not begun yet. Start them?" It says the first day and where it is, and saves: the accounts of that place stand there, to change, untick or add to. One yes. `books-start-clicks` does it from nothing to the first invoice (99.99) and the first bank line (4.50), each account by hand.
 
-**New for the owner, beside slice 1 (all closed in the real sign-in)**
-| Function | Login | In plain words |
-|---|---|---|
-| `published_start_rows` (new) | north_star_module_runtime, reads | The accounts this program proposes for a place; the same for everybody, only for who is signed in |
-| `ledger_start_stands` (new) | same, reads | For who may set up these books: the first day, and which papers were issued while there was none. No amount, no name |
-| `ledger_set_books_start`, `ledger_apply_books_start` (said anew) | callers as before | The first day may move or be taken off while nothing stands but openings that came to nothing on every single day, nothing is closed and no bank statement is begun; never off once stock is kept in the books, never moved once stock moved |
-| `ledger_apply_account_put` (said anew) | as before | An account can be switched OFF without a first day; all else still wants one |
-| `ready_set_keep` (said anew) | as before | Over a yes of which all is done it begins anew |
+**New for the owner, beside slice 1**
+| Function | Login | In the real sign-in | In plain words |
+|---|---|---|---|
+| `published_start_rows` (new) | north_star_module_runtime, reads | closed: nobody can make a list over an engine's rows there yet (`staffMakesLists`) | The accounts this program proposes for a place; the same for everybody, only for who is signed in |
+| `ledger_start_stands` (new) | same, reads | closed, the same | For who may set up these books: the first day, and which papers were issued while there was none and are in no books still. No amount, no name |
+| `ledger_set_books_start`, `ledger_apply_books_start` (said anew) | callers as before | **LIVE** (1 and 2 above) | The first day may move or be taken off while nothing stands but openings that came to nothing on every single day, no paper that was carried in stands, nothing is closed and no bank statement is begun; never off once stock is kept in the books, never moved once stock moved |
+| `ledger_apply_account_put` (said anew) | as before | **LIVE** (3 above) | An account can be switched OFF without a first day; all else still wants one |
+| `ready_set_keep`, `ready_set_go` (said anew) | as before | closed | Over a yes of which all is done it begins anew; what was begun and of which nothing is done can be put away, by a person with every right |
 
 No new right, role, login or table.
+
+**The read of slice 2, cured**
+1. *The first day stays while a paper that was carried in stands*, also when two of them come to 0 together. Test in `open-item-carry-in`: an invoice and a credit of 100.00, the day stays; both voided, it moves. The refusal says so in words.
+2. *"Go on" asks what holds the set back* as long as nothing of the yes stands. Test in `books-start-clicks`: a yes cut off before its first step, one paper issued, "Go on" is refused and there is no first day.
+3. *The owner's table*, above.
+
+**Shoulds:** (1) said in 0408: a bank statement begun in the same moment is not seen, nothing is booked by it and it can be discarded; to lock there would say one more live function anew. (2) Revisions go on counting from run to run, so no old page fits a newer run, for "Begin again" and for every other button. (3) "Put this away" on what was begun and of which nothing is done, also after a yes that did nothing; the run before it is there again and can be taken back. (4) A paper that was brought into the books since is not listed any more. (5) *Nothing to change:* `customer_credit` ("Credit of customers") stands in the set already, and its 33 kinds are the 33 of the ledger. The sentence stays too: the database can adopt such a paper, but the program has no act for it (its carry-in only makes new ones), and it could only be done after the books began. (6) Controls for switching on without a first day, a closed month and a statement; not for stock, `once` and the savepoint.
 
 **General, for every set**
 - **Rows from a list** (`from`): a question proposes the rows of an engine's list, by another answer. Changed by hand they stay; another place brings its own.
@@ -77,9 +89,14 @@ No new right, role, login or table.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-The read of slice 2. The taxes when the pages can be read: page and day on `tax_starter_rates`, "Confirm proposed taxes" over `tax_review` and `tax_confirm`, the source "Taxes not confirmed yet", the sentence of a refused invoice. Then slice 3 (BOOKS-IN-1 part 2).
+The owner's yes to the three live changes, before the join. Slice 3 waits for BOOKS-IN-1 part 2. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` (`triedInRehearsal` with `takenSavepoint`, the migration number, `CLASSIFIED`, the pins).
 
 ## Gates
+**Of the cures of slice 2**
+- **PostgreSQL, green:** `open-item-carry-in` (12 parts, 1 new), `books-start-clicks` (9, 1 new), `ready-set-clicks` (15, 1 new), `-first-day`, `-people`, `-back`, `-changed`, `-page-gone`, `ledger-books-by-hand`, `ledger-journal-core`, `delegated-ledger`, `staff-books-start`, `application-grants`, `engine-grants-explicit`, `migrations`.
+- **Types and lint clean**; `db/schema.snapshot.json` made anew; 57 unit and architecture files, 1132 of 1137 parts green. Four of the five reds need a real Docker, as before. The fifth, `preflight`, was a fault of slice 2: its three new optional parts of a set had no coverage decision. They have one, and it is green (11 of 11).
+- **Controls, red and restored:** six new ones (the day over a carried paper; "Go on" over issued papers; switched on without books; the day over a closed month; over a statement; what is done put away) and eight older ones whose code or cases moved (four of this packet, `ledger-put-books-started`, `ledger-books-start-locked`, and of OO-1 `oo-1-pre-seal-void` and `oo-1-pre-seal-release`).
+- **Not checked:** the whole PostgreSQL suite, the other controls of OO-1, the pages in a browser, two people at the same moment on the first day, a first day taken off by the task in the real sign-in. Node 22.22.2.
 **Of slice 2**
 - **PostgreSQL, green:** `books-start-clicks` (7 parts, new), `ready-set-first-day` (2 tests, new), `ready-set-back`, `-changed`, `-clicks` (3 parts more), `-people`, `-page-gone`; `ledger-books-by-hand`, `ledger-journal-core`, `ledger-close`, `delegated-ledger`, `tax-settings`, `sales-tax-clicks`, `bank-reconciliation-product`, `role-shared-month`, `books-parts-three`, `books-parts-wall`, `staff-books-start`, `staff-open-kinds`, `starter-install`, `application-grants`, `engine-grants-explicit`, `migrations`.
 - **Types and lint clean**; 48 unit and architecture files these lines touch are green but for the four cases below that need a real Docker. The pins of words in `company-rule` were red since slice 1: compared as text with 15749a4f5b, only this packet's own words differ, and they are taken again.
