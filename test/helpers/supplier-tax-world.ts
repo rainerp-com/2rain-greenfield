@@ -18,12 +18,15 @@ export const TAX_H = 'tax-h';
 export const TAX_N = 'tax-n';
 /** A tax whose own name holds a comma and a semicolon. */
 export const TAX_C = 'tax-c';
+/** TAX-BOXES-1: a tax the company owes itself on what it buys. */
+export const TAX_S = 'tax-s';
 const TAXES = {
   [TAX_A]: ['Tax A', 'place-1', '10', '100'],
   [TAX_B]: ['Tax B', 'place-1', '4', '0'],
   [TAX_H]: ['Tax H', 'place-1', '10', '50'],
   [TAX_N]: ['Tax N', 'place-2', '10', '100'],
   [TAX_C]: ['Tax C, special; part 2', 'place-1', '10', '100'],
+  [TAX_S]: ['Tax S', 'place-1', '5', '40'],
 } as const;
 
 export async function supplierTaxes(
@@ -66,6 +69,7 @@ export async function supplierTaxes(
             jurisdictionId: TAXES[id][1],
             ratePercent: rates[id] ?? TAXES[id][2],
             recoverablePercent: claimed[id] ?? TAXES[id][3],
+            ...(id === TAX_S && { ownedByUs: true }),
           })),
         },
       }),

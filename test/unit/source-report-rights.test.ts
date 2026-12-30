@@ -60,6 +60,7 @@ void test('every list a source rests on is asked whole', () => {
     'northstar.records',
     'northstar.stock',
     'northstar.stockworth',
+    'northstar.taxbooks',
     'northstar.unposted',
   ]);
 });

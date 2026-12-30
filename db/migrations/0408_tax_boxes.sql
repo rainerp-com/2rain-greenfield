@@ -1079,7 +1079,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       LEFT JOIN platform.tax_registrations r ON (r.tenant_id, r.environment_id, r.registration_id) = (t, e, c.registration_id)
       WHERE (c.tenant_id, c.environment_id, c.assessment_id) = (t, e, a.assessment_id) AND NOT c.self_assessed)); END $$;
 
--- 0318's text; a tax the company owes itself is on both sides of the tie and in the tax to pay; the purchase under it is no sale.
+-- 0318's text; a tax the company owes itself is on both sides of the tie and a figure of its own (`owed`), never tax on sales.
 CREATE OR REPLACE FUNCTION platform.tax_report_page(company uuid, released uuid, pinned_fence bigint, epoch text,
   since_day date, through_day date, ask jsonb, first_row integer, page_size integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -1161,6 +1161,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.document_tax_assessments a ON (a.tenant_id,a.environment_id,a.assessment_id)=(t,e,v.assessment_id)
       JOIN platform.ledger_currencies u USING (currency_code)
       LIMIT most+1
+  ), bought AS MATERIALIZED (
+    -- The entries of what was bought: tax to pay in one of them is owed by the company itself.
+    SELECT DISTINCT entry_id FROM assessed WHERE direction='input' AND entry_id IS NOT NULL
   ), stored AS MATERIALIZED (
     SELECT d.*,1::bigint AS n,k.component_id AS tax_id,sides.collects,
       d.sign*power(10::numeric,d.minor_unit)*CASE WHEN sides.collects THEN k.tax ELSE k.recoverable END AS booked_tax,
@@ -1201,6 +1204,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       coalesce(b.source_type_id,s.document_entity_id) AS source_type_id,coalesce(b.record_id,s.record_id) AS record_id,
       coalesce(b.reason_code,s.reason) AS reason_code,coalesce(b.currency_code,s.currency_code) AS currency_code,
       coalesce(b.tax_id,s.tax_id) AS tax_id,coalesce(b.collects,s.collects) AS collects,b.account_id,
+      coalesce(b.collects,s.collects) AND (coalesce(s.direction='input',false) OR coalesce(b.entry_id IN (SELECT entry_id FROM bought),false)) AS owed,
       coalesce(s.booked_tax,0) AS stored,coalesce(b.amount,0) AS amount,s.assessment_id IS NOT NULL AS evidence
       FROM booked b FULL JOIN stored s ON (s.entry_id,s.tax_id,s.collects,s.n)=(b.entry_id,b.tax_id,b.collects,b.n)
   ), wrong AS (
@@ -1212,12 +1216,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     SELECT currency_code,day,source_type_id,record_id,sum(stored) AS stored,
       row_number() OVER (ORDER BY day,source_type_id COLLATE "C",record_id) AS n FROM wrong WHERE why='noEntry' AND day<books GROUP BY 1,2,3,4
   ), taxes AS (
-    SELECT currency_code,tax_id,sum(taxed) AS taxed,sum(collected) AS collected,sum(claimed) AS claimed,sum(unclaimed) AS unclaimed,sum(by_hand) AS by_hand FROM (
-      SELECT currency_code,tax_id,CASE WHEN collects THEN base ELSE 0 END AS taxed,0 AS collected,0 AS claimed,
+    SELECT currency_code,tax_id,sum(taxed) AS taxed,sum(collected) AS collected,sum(owed) AS owed,sum(claimed) AS claimed,sum(unclaimed) AS unclaimed,sum(by_hand) AS by_hand FROM (
+      SELECT currency_code,tax_id,CASE WHEN collects THEN base ELSE 0 END AS taxed,0 AS collected,0 AS owed,0 AS claimed,
         CASE WHEN collects THEN 0 ELSE unclaimed END AS unclaimed,0 AS by_hand FROM stored WHERE entry_id IS NOT NULL
-      UNION ALL SELECT currency_code,tax_id,0,CASE WHEN collects THEN amount ELSE 0 END,CASE WHEN collects THEN 0 ELSE amount END,0,0
-        FROM lines WHERE origin='bills'
-      UNION ALL SELECT currency_code,tax_id,0,0,0,0,CASE WHEN collects THEN -amount ELSE amount END FROM lines WHERE by_hand) f GROUP BY 1,2
+      UNION ALL SELECT currency_code,tax_id,0,CASE WHEN collects AND b.entry_id IS NULL THEN amount ELSE 0 END,
+        CASE WHEN collects AND b.entry_id IS NOT NULL THEN amount ELSE 0 END,CASE WHEN collects THEN 0 ELSE amount END,0,0
+        FROM lines LEFT JOIN bought b USING (entry_id) WHERE origin='bills'
+      UNION ALL SELECT currency_code,tax_id,0,0,0,0,0,CASE WHEN collects THEN -amount ELSE amount END FROM lines WHERE by_hand) f GROUP BY 1,2
   ), nets AS (
     SELECT currency_code,sum(net) AS net,sum(bare) AS bare,count(DISTINCT (document_entity_id,record_id)) FILTER (WHERE bare IS NOT NULL) AS bare_count FROM (
       SELECT currency_code,net,NULL::numeric AS bare,document_entity_id,record_id FROM sales
@@ -1242,7 +1247,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         SELECT currency_code,entry_number,day,document_entity_id,record_id,reason,net AS part FROM sales
         UNION ALL SELECT currency_code,entry_number,day,document_entity_id,record_id,reason,-base FROM stored WHERE collects AND entry_id IS NOT NULL AND tax_id=ask->>'tax') u
         GROUP BY currency_code,entry_number,day,document_entity_id,record_id,reason
-      UNION ALL SELECT 'collected',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND collects
+      UNION ALL SELECT 'collected',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND collects AND entry_id NOT IN (SELECT entry_id FROM bought)
+      UNION ALL SELECT 'owed',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND collects AND entry_id IN (SELECT entry_id FROM bought)
       UNION ALL SELECT 'claimed',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,amount FROM lines WHERE origin='bills' AND NOT collects
       UNION ALL SELECT 'difference',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,CASE WHEN collects THEN amount ELSE -amount END FROM lines WHERE origin='bills'
       UNION ALL SELECT 'claimedByHand',currency_code,tax_id,NULL,entry_number,day,source_type_id,record_id,reason_code,origin,CASE WHEN collects THEN -amount ELSE amount END FROM lines WHERE by_hand
@@ -1271,8 +1277,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'sales',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',currency_code,'all',trim_scale(net+coalesce(bare,0))::text,'sold',trim_scale(net)::text,
         'bare',trim_scale(coalesce(bare,0))::text,'bareCount',bare_count) ORDER BY currency_code COLLATE "C"),'[]') FROM nets),
     'taxes',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',x.currency_code,'tax',x.tax_id,'label',c.label,'place',p.label,
-        'taxed',trim_scale(x.taxed)::text,'untaxed',trim_scale(coalesce(n.net,0)-x.taxed)::text,'collected',x.collected::text,'claimed',x.claimed::text,
-        'difference',(x.collected-x.claimed)::text,'unclaimed',trim_scale(x.unclaimed)::text,'claimedByHand',x.by_hand::text)
+        'taxed',trim_scale(x.taxed)::text,'untaxed',trim_scale(coalesce(n.net,0)-x.taxed)::text,'collected',x.collected::text,'owed',x.owed::text,'claimed',x.claimed::text,
+        'difference',(x.collected+x.owed-x.claimed)::text,'unclaimed',trim_scale(x.unclaimed)::text,'claimedByHand',x.by_hand::text)
         ORDER BY x.currency_code COLLATE "C",x.tax_id IS NULL,c.label COLLATE "C",x.tax_id COLLATE "C"),'[]')
       FROM taxes x LEFT JOIN nets n USING (currency_code)
       LEFT JOIN platform.tax_components c ON (c.tenant_id,c.environment_id,c.component_id)=(t,e,x.tax_id)
@@ -1288,7 +1294,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           north_star_internal.ledger_visible_source(t,e,company,f.source_type_id,f.record_id,1,storage,queries) AS visible FROM early f WHERE f.n<=50) y),
     'brokenCount',(SELECT count(*) FROM broken),
     'broken',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',l.currency_code,'why',l.why,'day',l.day,'entry',l.entry_number::text,
-        'void',coalesce(l.reason_code='openItem.void',false),'tax',l.tax_id,'label',c.label,'account',a.account_code,'collects',l.collects,'stored',trim_scale(l.stored)::text,
+        'void',coalesce(l.reason_code='openItem.void',false),'tax',l.tax_id,'label',c.label,'account',a.account_code,'collects',l.collects,'owed',l.owed,'stored',trim_scale(l.stored)::text,
         'booked',l.amount::text,'type',l.visible->>'source_type_id','record',l.visible->>'record_id') ORDER BY l.n),'[]')
       FROM listed_named l LEFT JOIN platform.tax_components c ON (c.tenant_id,c.environment_id,c.component_id)=(t,e,l.tax_id)
       LEFT JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,l.account_id)))

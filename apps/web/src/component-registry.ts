@@ -203,7 +203,6 @@ import {
   openedNote,
   originWords,
   TAX_ACCOUNT_COLUMNS,
-  TAX_COLUMNS,
   TAX_COUNTING,
   TAX_FIGURE_WORDS,
   TAX_HAND_NOTE,
@@ -211,6 +210,7 @@ import {
   TAX_REPORT_REFUSALS,
   TAX_REPORT_TITLE,
   TAX_SALES_ROWS,
+  taxColumns,
   taxReportName,
   taxReportHref,
   unpostedWords,
@@ -11808,18 +11808,21 @@ export function taxReportBody(
           const sales = report.sales.find((row) => row.currency === currency);
           return `<section class="print-section" data-tax-currency="${code}"><h2>${code}</h2>${
             taxes.length
-              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...TAX_COLUMNS.map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
+              ? `<div class="print-table"><table data-tax-table="taxes"><thead><tr>${heads(['Tax', 'Place', ...taxColumns(report).map((c) => TAX_FIGURE_WORDS[c])], 2)}</tr></thead><tbody>${taxes
                   .map(
                     (row) =>
-                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${TAX_COLUMNS.map(
-                        (figure) =>
+                      `<tr><th scope="row">${escapeHtml(taxReportName(row))}</th><td>${escapeHtml(row.place ?? '')}</td>${taxColumns(
+                        report,
+                      )
+                        .map((figure) =>
                           amount(row[figure], {
                             figure,
                             currency,
                             tax: row.tax,
                             account: null,
                           }),
-                      ).join('')}</tr>`,
+                        )
+                        .join('')}</tr>`,
                   )
                   .join(
                     '',
