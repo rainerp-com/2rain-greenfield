@@ -1090,8 +1090,9 @@ interface StartReads {
       readonly company: string | null;
     },
   ) => Promise<readonly OwnRecordsPlan[] | null>;
-  /** A person gives the values: not the assistant, a timed step or a flow. */
-  readonly byPerson: boolean;
+  /** Who gives the values: a person; the assistant, with a person's yes to it;
+   * or it, a timed step or a flow alone. */
+  readonly writer: 'person' | 'checked' | 'program';
   readonly scope: MemoryAsked['scope'];
   /** What was asked of earlier choices in this press. */
   readonly choices: AskedInPress;
@@ -2699,9 +2700,11 @@ export class PostgresModuleRuntimeInterpreter
     return {
       may,
       whole,
-      byPerson:
-        agentDelegationOf(context) === null &&
-        standingAuthorityOf(context) === null,
+      writer: agentDelegationOf(context)?.approvingHumanId
+        ? 'checked'
+        : agentDelegationOf(context) || standingAuthorityOf(context)
+          ? 'program'
+          : 'person',
       scope: context,
       choices: askedInPress() ?? new Map(),
       records: new Map(),
@@ -10002,17 +10005,19 @@ async function startFromPlaces(
     const same = samePlaceValue(current, before);
     if (prior && !setNow && same) {
       // A person who saves it with the field in front of them says yes to it.
-      if (typed && said === FILLED_UNCHECKED && reads?.byPerson)
+      if (typed && said === FILLED_UNCHECKED && reads?.writer === 'person')
         say(CHECKED, null);
       return input;
     }
     if (setNow) filledIn(fill, fieldId);
     say(
-      !reads?.byPerson
-        ? FILLED_UNCHECKED
-        : !prior && samePlaceValue(await wouldFill(), current)
+      reads?.writer === 'person'
+        ? !prior && samePlaceValue(await wouldFill(), current)
           ? CHECKED
-          : CHOSEN,
+          : CHOSEN
+        : reads?.writer === 'checked'
+          ? CHECKED
+          : FILLED_UNCHECKED,
       null,
     );
     return input;
@@ -10222,10 +10227,12 @@ async function memoryAsked(
   storage: StorageTargetPayloadV1,
   entityId: string,
   rule: CompiledStartingValue,
-  company: string | null,
+  asker: string | null,
   reads: StartReads,
 ): Promise<MemoryAsked | null> {
   const remembers = rule.remembers!;
+  // A type all companies share has one memory, as it has one list.
+  const company = requiredEntity(storage, entityId).legalEntity ? asker : null;
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   for (const of of new Set([
     entityId,
