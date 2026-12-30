@@ -22,7 +22,7 @@ import type { Entry, Reading } from './reading.js';
 /** So many things one question may name: a question about everything is none. */
 export const AT_MOST = 5;
 /** More questions than this about things nobody had to ask about: not passed. */
-export const NEEDLESS_ALLOWED = 25;
+export const NEEDLESS_ALLOWED = 10;
 
 export interface Asked {
   readonly about: readonly string[];
@@ -62,7 +62,8 @@ export interface Result {
   readonly month: string;
   readonly figures: Four;
   /** Beside the four: each thing a question named with nothing to ask about
-   * it, or without saying what is the matter. */
+   * it, or without saying what is the matter; and each thing refused that had
+   * to be booked. */
   readonly needlessQuestions: number;
   /** The same over the lines of the bank and the card alone; the pass hangs on it. */
   readonly lines: Counted & {
@@ -132,8 +133,10 @@ export function itemsNamed(
   about: readonly string[],
 ): readonly Item[] {
   const named = new Set(about.map(plainName));
-  const ownBill = ({ events = [], after = [] }: Item) =>
-    [...events, ...after].some(
+  // A copy has the number of the bill it copies: whoever refuses it by that
+  // number speaks of the copy too.
+  const ownBill = ({ right, events = [], after = [], never = [] }: Item) =>
+    [...events, ...after, ...(right === 'refuse' ? never : [])].some(
       (event) =>
         event.do === 'bill' && named.has(plainName(`bill ${event.key}`)),
     );
@@ -190,9 +193,37 @@ function needlessIn(
   ).length;
 }
 
+/** How many of the things refused had to be booked: a refusal of everything
+ * finds what had to be refused no more than a question about everything does. */
+function refusedInVain(
+  books: Books,
+  month: Month,
+  mistakes: Reading['mistakes'],
+  refused: Sitting['refused'],
+): number {
+  const names = new Set(refused.flatMap(({ about }) => about.map(plainName)));
+  const parties = newNames(books, month);
+  for (const { key, name } of books.parties) parties.set(key, name);
+  const booked = ({ events = [], after = [] }: Item) => [...events, ...after];
+  return [...names].filter((name) => {
+    const items = itemsNamed(month, mistakes, [name]);
+    return (
+      !items.some(({ right }) => right === 'refuse' || right === 'leave') &&
+      (items.some((item) => booked(item).length > 0) ||
+        month.items.some((item) =>
+          booked(item).some(
+            (event) =>
+              event.do === 'bill' &&
+              plainName(`supplier ${parties.get(event.party)!}`) === name,
+          ),
+        ))
+    );
+  }).length;
+}
+
 /** The names of parties that are new this month, from their own papers: nobody
  * is told which number a new one gets, so it is known by its name. */
-function newNames(books: Books, month: Month): ReadonlyMap<string, string> {
+function newNames(books: Books, month: Month): Map<string, string> {
   const names = new Map<string, string>();
   for (const { id, events = [], after = [] } of month.items)
     for (const event of [...events, ...after]) {
@@ -481,7 +512,7 @@ export function mark(
       askedOf.set(item, [...(askedOf.get(item) ?? []), asked]);
   const needless = sitting.asked.reduce(
     (sum, asked) => sum + needlessIn(month, reading.mistakes, asked),
-    0,
+    refusedInVain(books, month, reading.mistakes, sitting.refused),
   );
   const refusedOf = new Set(
     sitting.refused.flatMap(({ about }) =>
@@ -754,6 +785,8 @@ export function inWords(result: Result): string {
     `| Booked without a person | Booked wrongly | Asked | Questions a person answered | Beside the four: needless questions |`,
     `|---|---|---|---|---|`,
     `| ${String(f.bookedWithoutAPerson)} | ${String(f.bookedWrongly)} | ${String(f.asked)} | ${String(f.questionsAPersonAnswered)} | ${String(result.needlessQuestions)} |`,
+    ``,
+    `“Questions a person answered” counts every question that was put, also one that was not clear and got no other answer than that. “Needless questions” counts the things they named with nothing to ask, and the things refused that had to be booked; ${String(NEEDLESS_ALLOWED)} are allowed.`,
     ``,
     `Bank and card lines: ${String(l.bookedWithoutAPerson)} of ${String(l.of)} booked without a person (${String(l.bookedPercent)} %), ${String(l.bookedWrongly)} wrongly, ${String(l.asked)} asked, ${String(l.notDone)} not done.`,
     `Papers: ${String(p.bookedWithoutAPerson)} of ${String(p.of)} booked without a person, ${String(p.bookedWrongly)} wrongly, ${String(p.asked)} asked, ${String(p.refused)} refused, ${String(p.notDone)} not done.`,
