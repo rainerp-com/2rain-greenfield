@@ -1,6 +1,6 @@
 # BATCH-290 — lines, totals, copies, papers and lists
 
-Status: BUILDING (all pieces are in; the last seven database files run)
+Status: BUILDING (joined and green in the lane; one read of the join is owed, then the full run and the owner's yes to FIRST-STOCK-1)
 CI tier: pull request
 Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
 
@@ -67,7 +67,7 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 
 ## Checked in the lane (no GitHub run was started)
 - Both type projects by their exit code, eslint and prettier on every changed file, boundaries, shipped and demo release, lineage, `new-document-names`, regen and shards, controls, both schema pictures (410 migrations), `git diff --check`.
-- Of the 87 PostgreSQL files that the pieces add or change 82 are green, five still run; and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again.
+- All 87 PostgreSQL files that the pieces add or change, and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again.
 - Left to GitHub: `repository-hygiene` and `dependency-boundaries` (three cases) want a real Docker, `test-lock-observability` a user who is not root. Not run here: the PostgreSQL files that share only a helper with the pieces.
 - Eleven controls run red and restored: four of the join (`b290-…`), the three older ones of TOTALS-RULE-1, two that follow the joined text, two of FIRST-STOCK-1.
 - Found by a run and not by a type: an import lost in the join kept every list that offers a file import from opening. The lane's type check had counted lines and not the exit code; it goes by that now.
