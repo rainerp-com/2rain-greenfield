@@ -22,6 +22,11 @@ const DUE: Readonly<
   },
 };
 
+/** Whether what is due by that source can be told: every source that a part
+ * names in `clock.due` needs a reader above (`placed-things.test.ts`). */
+export const tellsWhatIsDue = (sourceId: string): boolean =>
+  Object.hasOwn(DUE, sourceId);
+
 export async function partClockSentence(
   client: PoolClient,
   patch: CustomizationPatch,

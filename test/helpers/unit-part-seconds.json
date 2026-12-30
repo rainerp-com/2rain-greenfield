@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BOOKS-PARTS-1's two new files: the same.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -168,6 +168,7 @@
     "test/unit/declare-cost-plan-customize.test.ts": 10,
     "test/unit/declare-document-email-customize.test.ts": 22,
     "test/unit/declare-due-terms-customize.test.ts": 10,
+    "test/unit/declare-engine-part-customize.test.ts": 9,
     "test/unit/declare-far-dates-customize.test.ts": 9,
     "test/unit/declare-file-import-customize.test.ts": 9,
     "test/unit/declare-follower-customize.test.ts": 34,
@@ -391,6 +392,7 @@
     "test/unit/pause-rent-customize.test.ts": 51,
     "test/unit/pick-sheet.test.ts": 7,
     "test/unit/picture.test.ts": 1,
+    "test/unit/placed-things.test.ts": 8,
     "test/unit/plan-dates.test.ts": 9,
     "test/unit/posted-freeze.test.ts": 15,
     "test/unit/postgres-failure-log.test.ts": 7,
