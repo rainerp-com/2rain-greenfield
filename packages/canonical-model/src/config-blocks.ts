@@ -8,14 +8,15 @@
  * check then answers "not known": the inside of an engine, a company's own code
  * without a ring (`code-ring.ts`).
  */
+import './config-blocks-shown.js';
 import {
-  asksNothing,
   notKnownYet,
   OWN,
   registerConfigBlock,
   type Act,
   type ActRight,
   type Approver,
+  type ConfigBlock,
   type Nature,
   type Need,
   type Statement,
@@ -231,16 +232,101 @@ registerConfigBlock({
       none: 'No change takes a record type or a box off a live design.',
     },
   },
-  reads: [
-    'entities',
-    'fields',
-    'relations',
-    'operations',
-    'surfaces',
-    'createOnlyFields',
-    'operations.effect',
-    'operations.precondition',
-  ],
+  reads: {
+    entities: 'entityId label lifecycle=active|retired',
+    fields: `fieldId entity@ref label lifecycle=active|retired
+      presence=optional|required defaultValue numbering
+      fieldType(kind=addressFieldType|booleanFieldType|dateFieldType|dateTimeFieldType|enumFieldType|exactDecimalFieldType|integerFieldType|moneyFieldType|quantityFieldType|textFieldType|timeFieldType
+        maximumLength options(optionId label lifecycle=active|retired))`,
+    relations: `relationId sourceEntity@ref targetEntity@ref required
+      lifecycle=active|retired ownership=parentScopedChild|reference
+      archiveBehavior=restrict|retainReference`,
+    operations: `operationId label lifecycle=active|retired permission@ref
+      readBack@ref tier=o0|o1 confirmation=none|humanRequired precondition@guard
+      effect:createRecordEffect(entity@ref) effect:updateRecordEffect(entity@ref)
+      effect:archiveRecordEffect(entity@ref) effect:restoreRecordEffect(entity@ref)`,
+    queries: `queryId permission@ref sourceEntity@ref legalEntityScope
+      queryType=aggregate|get|list|resolve|search tier=q0|q1|q2 readModel
+      lifecycle=active|retired`,
+    surfaces: 'dataSource@ref lifecycle=active|retired form(omit)',
+    createOnlyFields: 'fieldId',
+    logicalFields: 'fieldId allowedValues lifecycle',
+  },
+  quiet: {
+    'where it stands and is kept': {
+      entities: `kind=entityDefinition orderKey module@ref storage@ref
+        companyOwnership=entityOwned|tenantShared
+        companyAccessIndex=scopeRecordId/v1`,
+      fields: `kind=fieldDefinition orderKey fieldType(options(kind=enumOption orderKey))
+        storageEvolution(kind=backfillEvolution
+          residualReadSemantics=coalesceAtRead|declaredDefault|requiresCompleteness)`,
+      relations: `kind=relationDefinition orderKey cardinality=manyToOne
+        foreignKeyActions(onDelete=restrict onUpdate=restrict)
+        joinEligibility=none|query`,
+      operations: 'kind=operationDefinition module@ref stagedChangeWriter@ref',
+      createOnlyFields: 'entityId',
+      logicalFields: `entityId unitLabel
+        logicalType=currencyCode|decimal|longText|money|quantity|text`,
+    },
+    'how a value is written and shown': {
+      fields: `businessKey=none classification=confidential|internal|public|restricted
+        collation=binary|unicodeCaseInsensitive reportable searchable
+        defaultSemantics=coalesceAtRead|declaredDefault|none|nullable
+        defaultValue(kind=booleanValue|dateTimeValue|dateValue|exactDecimalValue|integerValue|moneyValue|quantityValue|textValue|timeValue
+          value baseUnit@ref currencyCode=CAD|USD minorUnit)
+        numbering(kind=documentSequence sequenceId start prefix minimumDigits
+          scope=legalEntity|tenant)
+        fieldType(baseUnit@ref calendar=iso8601 currencyCode=CAD|USD minorUnit
+          precision=millisecond|second representation=canonicalString scale
+          timezoneSemantics=calendarDate|localWallTime|offsetDateTime|utcInstant)`,
+      entities: `reportSource(version=report-source/v1
+        amounts(fieldId currency(kind=fixed|stored codes=CAD|EUR|USD
+          currencyCode=CAD|USD fieldId via))
+        dates(basis=civilDate|instant fieldId))`,
+    },
+    'the assistant lets a person read it first': {
+      entities: 'requiresAssistantConfirmation',
+      fields: 'requiresAssistantConfirmation',
+    },
+    'a read: who may read is a right, and that is read': {
+      queries: `kind=queryDefinition module@ref exportMaximumResultCount
+        maximumResultCount listSumFields filter@guard
+        aggregate(kind=queryAggregateSelection field@ref operator=sum selectionId)
+        generationSource(relation lines(relation quantity(fieldId itemFieldId
+          unit(fieldId itemBaseUnitFieldId))))
+        legalEntityScope(kind=queryLegalEntityScope
+          cardinality=exactlyOne|nonEmptySet
+          operand(kind=queryParameterReference parameterId))
+        parameters(kind=queryParameterDefinition orderKey parameterId)
+        readModel(binding capability@ref queries(*(kind=queryReference targetId required))
+          resultFields(*))
+        resolveMatchKeys(kind=resolveMatchKey authority=advisory|identifier
+          field@ref matchKeyId orderKey)
+        selections(kind=querySelection field@ref orderKey selectionId)`,
+    },
+  },
+  open: {
+    'entities.accountLinkTarget': 'which records a login may be tied to',
+    'fields.businessKey=tenantEnvironmentCaseInsensitiveUnique':
+      'no two records may say the same: who changes it then, and where',
+    'fields.businessKey.scope':
+      'no two records may say the same: who changes it then, and where',
+    'fields.numbering.assignOn': 'the number is empty until that action',
+    'fields.numbering.onMoves':
+      'the number is empty until one of those actions',
+    'fields.numbering.earlier': 'what stands before it without a number',
+    'fields.numbering.notCounted': 'which records get no number',
+    'fields.tellsFieldId': 'who does not see that other value',
+    'relations.recipientScope': 'which company’s records can be chosen',
+    'createOnlyFields.keepsSaved': 'what an edit may still do to it',
+    'operations.effect.keeps.afterArchive':
+      'a link that stays when its record is archived',
+    'operations.effect.gatedWrites': 'which value an engine writes there',
+    'operations.orderAction': 'engine: what an order asks for',
+    'operations.stockBinding': 'engine: accounts and values of a stock move',
+    'operations.custody': 'engine: who has it, and how much',
+    'operations.generationTarget': 'engine: what a made document takes over',
+  },
   states: (design): Statement => {
     const kept = keptFields(design);
     const narrowed = narrowings(design);
@@ -454,8 +540,23 @@ registerConfigBlock({
 registerConfigBlock({
   block: 'link later',
   nature: { ...PLAIN, givesRight: true, ...SAME('declareLinkLater') },
-  reads: ['relations'],
+  reads: {
+    operations: 'effect:setRelationEffect(entity@ref relationId later)',
+  },
   states: (design): Statement => ({
+    open: live(design, 'operations').flatMap((op) => {
+      const effect = effectOf(op);
+      return effect.kind === 'setRelationEffect' && effect.later !== true
+        ? [
+            {
+              block: 'link later',
+              entityId: target(effect.entity),
+              subject: String(op.operationId),
+              why: `Something sets “${fieldLabel(design, String(effect.relationId))}” by itself; when, is stated by no declaration.`,
+            },
+          ]
+        : [];
+    }),
     acts: live(design, 'operations').flatMap((op): Act[] => {
       const effect = effectOf(op);
       if (effect.kind !== 'setRelationEffect' || effect.later !== true)
@@ -515,6 +616,32 @@ registerConfigBlock({
   }),
 });
 
+/** A number that an action gives is empty until then. That is not known only
+ * where something asks for it; nobody else ever notices. */
+function lateNumbers(design: unknown): NonNullable<Statement['open']> {
+  const late = live(design, 'fields').filter(({ numbering }) => {
+    const { assignOn, onMoves } = (numbering ?? {}) as Json;
+    return assignOn !== undefined || onMoves !== undefined;
+  });
+  if (!late.length) return [];
+  const asks = JSON.stringify([
+    ...['formulaRules', 'documentGenerations', 'logicBlocks'].map((section) =>
+      live(design, section),
+    ),
+    live(design, 'stateMachines').flatMap((machine) =>
+      rows(machine, 'transitions').map((t) => [t.conditions, t.approval]),
+    ),
+  ]);
+  return late
+    .filter(({ fieldId }) => asks.includes(`"${String(fieldId)}"`))
+    .map((field) => ({
+      block: 'filler',
+      entityId: target(field.entity),
+      subject: String(field.fieldId),
+      why: `“${String(field.label)}” is empty until an action gives the number, and something asks for it.`,
+    }));
+}
+
 /** Values that start by themselves, are worked out, numbered or looked up. */
 registerConfigBlock({
   block: 'filler',
@@ -529,19 +656,50 @@ registerConfigBlock({
       but: 'a value that is worked out',
     },
   },
-  reads: [
-    'rollups',
-    'derivedTotals',
-    'derivedDecimals',
-    'calculatedDisplayFields',
-    'resolvedValues',
-    'quantityEntries',
-    'dateTimeFields',
-    'logicalFields',
-    'fields.numbering',
-    'fields.defaultValue',
-  ],
+  reads: {
+    fields: 'numbering(assignOn(transitionId) onMoves)',
+    rollups: 'fieldId lifecycle',
+    derivedTotals: 'fieldId lifecycle',
+    derivedDecimals: 'fieldId lifecycle',
+    calculatedDisplayFields: 'fieldId lifecycle',
+    resolvedValues:
+      'fieldId entityId referenceValueFieldId basisFieldId lifecycle',
+  },
+  quiet: {
+    'it is worked out, and asks nobody': {
+      rollups: `label entityId relationId aggregandFieldId filter@condition
+        materialize=onRead|stored maximumLines operator=count|max|min|sum scale
+        source(kind=booking|made|timeEntries count=days|months|weeks entityId slotId)
+        window(fieldId from(fieldId inclusive shift(amount unit=days|hours|minutes))
+          to(fieldId inclusive shift(amount unit=days|hours|minutes)))`,
+      derivedTotals: `label entityId expression@expression absentAs(fieldId value)
+        gives=date|text|yesNo precision scale typed
+        rounding=halfAwayFromZero`,
+      derivedDecimals: `entityId expression@expression absentAs(fieldId value)
+        typed rounding=halfAwayFromZero|halfEven
+        pricing(amountOffFieldId noChargeFieldId percentOffFieldId)`,
+      calculatedDisplayFields: `kind=calculatedDisplayField label entityId
+        displaySinks(kind=list|record surfaceId)
+        resultType(currency=CAD|USD precision scale unit)
+        expression(kind=decimalArithmetic operator=add|multiply|subtract
+          left(kind=decimalLiteral|field fieldId value
+            decimalType(currency=CAD|USD precision scale unit))
+          right(kind=decimalLiteral|field fieldId value
+            decimalType(currency=CAD|USD precision scale unit)))`,
+    },
+    'how a moment is written': {
+      dateTimeFields: `entityId fieldId logicalType=dateTime
+        zoneSource(kind=companyBusinessCalendar|perRecordIana version=v1)`,
+    },
+  },
+  open: {
+    resolvedValues: 'a value that is looked up: what helps when none is found',
+    quantityEntries:
+      'a unit that is changed into another: what if none is known',
+    'derivedDecimals.keepsSaved': 'when it is worked out again',
+  },
   states: (design): Statement => ({
+    open: lateNumbers(design),
     keeps: live(design, 'resolvedValues')
       .filter((one) => one.fieldId !== undefined)
       .flatMap((one) =>
@@ -583,7 +741,30 @@ registerConfigBlock({
       none: 'No change takes a stage or an action off a live design.',
     },
   },
-  reads: ['stateMachines', 'stateMachines.transitions.argumentFields'],
+  reads: {
+    stateMachines: `machineId entity@ref initialState@ref lifecycle=active|retired
+      stateField(fieldId) states(stateId label terminal)
+      transitions(transitionId label fromState@ref toState@ref meaning=cancels
+        argumentFields@ref approval(argumentFields@ref))`,
+    operations: `effect:transitionStateEffect(transition@ref)
+      effect:registeredCapabilityEffect(transitions@ref)`,
+    openItems: `entityId issue(operationId transitionId)
+      void(operationId transitionId) states(open partiallySettled settled)
+      numberFieldId subtotalFieldId totalFieldId appliedFieldId balanceFieldId
+      lifecycle`,
+    openItemApplications: 'applyOperationId lifecycle',
+  },
+  quiet: {
+    'where it stands and is kept': {
+      stateMachines: `kind=stateMachineDefinition
+        stateField(kind=derivedStateField valueKind=stateId)
+        states(kind=stateDefinition orderKey)
+        transitions(kind=transitionDefinition orderKey)`,
+    },
+    'said again by the action itself, and read there': {
+      stateMachines: 'states(editing=locked) transitions(permission@ref)',
+    },
+  },
   states: (design): Statement => {
     const by = movers(design);
     const narrowed = narrowings(design);
@@ -725,7 +906,18 @@ registerConfigBlock({
     changed: { none: 'Each engine is changed by changes of its own.' },
     takenOff: { none: 'Each engine is taken off by changes of its own.' },
   },
-  reads: ENGINE_KEYS.map((key) => `operations.${key}`),
+  reads: {
+    operations: 'effect:registeredCapabilityEffect(entity@ref capability@ref)',
+    documentGenerations: 'operationId',
+  },
+  open: {
+    ...Object.fromEntries(
+      ENGINE_KEYS.map((key) => [
+        `operations.${key}`,
+        'engine: what it asks for inside',
+      ]),
+    ),
+  },
   states: (design): Statement => {
     const narrowed = narrowings(design);
     const acts: Act[] = [];
@@ -840,8 +1032,20 @@ const stageNames = (design: unknown, stateIds: readonly string[]) =>
     .join(' or ');
 const linkTo = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.targetEntity);
+const optionLabel = (design: unknown, optionId: string) =>
+  String(
+    live(design, 'fields')
+      .flatMap((field) => rows(field.fieldType, 'options'))
+      .find((one) => one.optionId === optionId)?.label ?? optionId,
+  );
+const changedLater = (design: unknown, relationId: string) =>
+  live(design, 'operations').some(
+    (op) =>
+      effectOf(op).kind === 'setRelationEffect' &&
+      effectOf(op).relationId === relationId,
+  );
 export const CONDITION_ASKS: {
-  readonly [K in Kind]: (design: unknown, entityId: string, c: Of<K>) => Asks;
+  readonly [K in Kind]?: (design: unknown, entityId: string, c: Of<K>) => Asks;
 } = {
   linkedIn: (design, _entityId, c) => ({
     where: { at: 'linked', relationId: c.relationId },
@@ -967,16 +1171,28 @@ export const CONDITION_ASKS: {
   }),
   linkedActive: (design, _entityId, c) => ({
     where: { at: 'linked', relationId: c.relationId },
-    want: { kind: 'some' },
-    says: `the linked ${labelOf(design, linkTo(design, c.relationId))} has to be there still`,
+    want: c.line
+      ? {
+          kind: 'line',
+          relationId: c.line.relationId,
+          answers: c.line.answers,
+        }
+      : { kind: 'some' },
+    says: c.line
+      ? `the linked ${labelOf(design, linkTo(design, c.relationId))} needs a line with ${c.line.answers.map(({ fieldId, value }) => `“${optionLabel(design, value)}” in “${fieldLabel(design, fieldId)}”`).join(' and ')}`
+      : `the linked ${labelOf(design, linkTo(design, c.relationId))} has to be there still`,
     cure: 'Let another record be chosen, or let the rule only warn.',
   }),
   linksAgree: (design, _entityId, c) => ({
     where: OWN,
-    want: {
-      kind: 'changed',
-      values: [c.ownRelationId, c.relationId, c.theirRelationId],
-    },
+    // Asked at every save too, and theirs is fixed: they agree for good.
+    want:
+      c.saves && !changedLater(design, c.theirRelationId)
+        ? { kind: 'filled', value: c.ownRelationId, asked: false }
+        : {
+            kind: 'changed',
+            values: [c.ownRelationId, c.relationId, c.theirRelationId],
+          },
     says: `“${fieldLabel(design, c.ownRelationId)}” has to be the one that “${fieldLabel(design, c.relationId)}” names`,
     cure: 'Let one of the links be changed in that stage, or let the rule only warn.',
   }),
@@ -1008,9 +1224,45 @@ export const CONDITION_ASKS: {
     cure: 'Add the record that uses a payment for a bill.',
   }),
 };
+/** The keys each of them reads. */
+const CONDITION_READS: { readonly [K in Kind]?: string } = {
+  linkedIn: 'relationId stateIds',
+  linkedHereIn: 'relationId throughLines stateIds whenNone=allow',
+  linesIn: 'relationId fieldId values whenFieldId whenNone=allow',
+  ...{
+    hasLine: 'relationId',
+    textGiven: 'fieldId',
+    countedInFull: 'measureId',
+  },
+  linkedActive: 'relationId line(relationId answers(fieldId value))',
+  linksAgree: 'relationId theirRelationId ownRelationId saves',
+  noOther: 'fieldIds relationIds',
+  creditLimit: 'relationId limitFieldId amount(fieldId)',
+  ...{ notBooked: '', partsTaken: '', partsBack: '', partsBilled: '' },
+  ...{ clocksStopped: '', billsPaid: '' },
+};
+const CONDITIONS = 'stateMachines.transitions.conditions';
+const CONDITION_REST: Pick<ConfigBlock, 'quiet' | 'open'> = {
+  quiet: {
+    'which others count: it is looked at as if one did': {
+      [`${CONDITIONS}:noOther`]: 'stateIds',
+      [`${CONDITIONS}:creditLimit`]: 'agreedStateIds amount(relationId)',
+    },
+  },
+  open: {
+    [`${CONDITIONS}:linesIn.stays`]: 'it holds the lines there afterwards',
+    [`${CONDITIONS}:linkedHereIn.stays`]:
+      'it holds the others there afterwards',
+    [`${CONDITIONS}:notBooked.nobodyHas`]: 'engine: who has it now',
+    [`${CONDITIONS}:notBooked.stockLeaves`]: 'engine: how its stock leaves',
+    [`${CONDITIONS}:billsPaid.share`]: 'how much of a bill is enough',
+    [`${CONDITIONS}:billsPaid.held`]: 'engine: which held money counts',
+    [`${CONDITIONS}:billsPaid.atOut`]: 'engine: it is asked again later',
+  },
+};
 /** Which of them stop something for money or stock; a new one has to say. */
 const CONDITION_LOOKS_AT: {
-  readonly [K in Kind]: Partial<Pick<Nature, 'money' | 'stock'>>;
+  readonly [K in Kind]?: Partial<Pick<Nature, 'money' | 'stock'>>;
 } = {
   ...{ linkedIn: {}, linkedHereIn: {}, linesIn: {}, hasLine: {} },
   ...{ textGiven: {}, linkedActive: {}, linksAgree: {}, noOther: {} },
@@ -1027,13 +1279,16 @@ for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
       changed: { none: 'No change alters a condition of a live action.' },
       takenOff: { none: 'No change takes a condition off a live action.' },
     },
-    reads: [`stateMachines.transitions.conditions.${kind}`],
+    reads: {
+      [`stateMachines.transitions.conditions:${kind}`]: `otherwise=refuse|warn ${CONDITION_READS[kind]}`,
+    },
+    ...CONDITION_REST,
     states: (design): Statement => ({
       needs: eachMove(design, (machine, t, actIds) =>
         rows(t, 'conditions')
           .filter((c) => c.kind === kind)
           .flatMap((c) => {
-            const { over, ...asks } = CONDITION_ASKS[kind](
+            const { over, ...asks } = CONDITION_ASKS[kind]!(
               design,
               target(machine.entity),
               c as never,
@@ -1063,6 +1318,85 @@ for (const kind of Object.keys(CONDITION_ASKS) as Kind[])
     }),
   });
 
+/** A record that stays as it is while the one it links to stands so
+ * (`kept-records.ts`). */
+registerConfigBlock({
+  block: 'kept while',
+  nature: { ...PLAIN, ...SAME('declareKeptWhile') },
+  reads: {
+    operations: `effect:archiveRecordEffect(entity@ref keeps(whileLinked(
+      relationId linkedStateIds stateIds transitionIds)))`,
+  },
+  states: (design): Statement => {
+    const needs: NonNullable<Statement['needs']>[number][] = [];
+    const open: NonNullable<Statement['open']>[number][] = [];
+    for (const op of live(design, 'operations'))
+      for (const kept of rows(effectOf(op).keeps, 'whileLinked')) {
+        const entityId = target(effectOf(op).entity);
+        const relationId = String(kept.relationId);
+        const linked = linkTo(design, relationId);
+        const [inside, linkedIn, named] = [
+          kept.stateIds as string[],
+          kept.linkedStateIds as string[],
+          (kept.transitionIds as string[] | undefined) ?? [],
+        ];
+        const stateIds = rows(machineOf(design, linked), 'states')
+          .map((one) => String(one.stateId))
+          .filter((one) => !linkedIn.includes(one));
+        const moves = rows(machineOf(design, entityId), 'transitions');
+        const crosses = (t: Json) =>
+          inside.includes(target(t.fromState)) !==
+          inside.includes(target(t.toState));
+        const need = (more: Partial<Need> = {}): Need => ({
+          block: 'kept while',
+          says: `it stays as it is while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}`,
+          where: { at: 'linked', relationId },
+          want: { kind: 'stage', stateIds },
+          otherwise: 'refuse',
+          cure: 'Name the action as one that may change it there, or let it be done before.',
+          ...more,
+        });
+        for (const t of moves)
+          if (crosses(t) && !named.includes(String(t.transitionId)))
+            for (const actId of actsOfMove(design, String(t.transitionId)))
+              needs.push({ actId, need: need() });
+        // An action that lets a record in from outside lets a new one in too.
+        const lets = moves.some(
+          (t) =>
+            named.includes(String(t.transitionId)) &&
+            inside.includes(target(t.toState)) &&
+            crosses(t),
+        );
+        for (const one of live(design, 'operations')) {
+          const { kind } = effectOf(one) as { kind: string };
+          if (target(effectOf(one).entity) !== entityId) continue;
+          if (kind === 'createRecordEffect' && !lets)
+            needs.push({ actId: String(one.operationId), need: need() });
+          else if (
+            ['updateRecordEffect', 'archiveRecordEffect'].includes(kind) ||
+            (kind === 'setRelationEffect' && effectOf(one).later === true)
+          )
+            needs.push({
+              actId: String(one.operationId),
+              need: need({ whileIn: inside }),
+            });
+        }
+        for (const line of live(design, 'relations'))
+          if (
+            line.ownership === 'parentScopedChild' &&
+            target(line.targetEntity) === entityId
+          )
+            open.push({
+              block: 'kept while',
+              entityId: target(line.sourceEntity),
+              subject: `${target(line.sourceEntity)} ${relationId}`,
+              why: `The lines of ${labelOf(design, entityId)} are held with it while the linked ${labelOf(design, linked)} is ${stageNames(design, linkedIn)}; which figures may still change there is not followed.`,
+            });
+      }
+    return { needs, open };
+  },
+});
+
 /** A check of the owner's own, at a save or before an action. */
 registerConfigBlock({
   block: 'rule',
@@ -1071,7 +1405,18 @@ registerConfigBlock({
     changed: { none: 'No change alters a check of a live design.' },
     takenOff: { none: 'No change takes a check off a live design.' },
   },
-  reads: ['formulaRules'],
+  reads: {
+    formulaRules: `message boundOperationIds predicate@condition effect=refuse
+      lifecycle`,
+  },
+  quiet: {
+    'where the message stands, and how the check was tried': {
+      formulaRules: `kind=validationRule ruleId targetId fieldAnchors
+        absence(kind=validationThreeValued)
+        trigger(kind=afterDefaultsOrChangedFields)
+        existingRecords=grandfather examples(passes(*) refused(*))`,
+    },
+  },
   states: (design): Statement => {
     const moves = new Set(
       live(design, 'operations')
@@ -1110,6 +1455,10 @@ const stepsOf = (approval: Json): readonly Approver[] => {
   const own = [
     ...(approval.lines ? [(approval.lines as Json).approver as Approver] : []),
     ...rows(approval, 'steps').map((one) => one.approver as Approver),
+    ...rows(approval.inOrder, 'steps').map((one) => ({
+      ...(one.approver as Approver),
+      ...(one.when === undefined ? {} : { when: one.when }),
+    })),
   ];
   if (own.length) return own;
   return [(approval.approver as Approver | undefined) ?? { kind: 'anybody' }];
@@ -1118,7 +1467,33 @@ const stepsOf = (approval: Json): readonly Approver[] => {
 registerConfigBlock({
   block: 'approval',
   nature: { ...PLAIN, givesRight: true, ...SAME('requireApproval') },
-  reads: ['stateMachines.transitions.approval', 'operations.changeApproval'],
+  reads: {
+    stateMachines: `transitions(approval(decider@ref requesterMayDecide
+      approver(kind=role roleKey) steps(approver(kind=owner|role roleKey))
+      lines(approver(kind=owner|role roleKey))
+      inOrder(severalByOne steps(when@condition
+        approver(kind=owner|role roleKey)))))`,
+    operations: `changeApproval(decider@ref requesterMayDecide whileIn@ref
+      approver(kind=role roleKey))`,
+  },
+  quiet: {
+    'how it is written down': {
+      stateMachines: 'transitions(approval(kind=moveApproval))',
+      operations: 'changeApproval(kind=changeApproval)',
+    },
+    'when a step is asked: each is looked at as if it were': {
+      stateMachines: `transitions(approval(steps(above)
+        inOrder(steps(onlyWhatItReads withPrevious))))`,
+    },
+  },
+  open: {
+    'stateMachines.transitions.approval.amount':
+      'which total the steps go by, and who fills it in',
+    'stateMachines.transitions.approval.lines.checks':
+      'what a line is compared with, and what if that is empty',
+    'stateMachines.transitions.approval.lines.relationId':
+      'which lines are compared',
+  },
   states: (design): Statement => {
     const need = (approval: Json, label: string): Need => ({
       block: 'approval',
@@ -1129,11 +1504,43 @@ registerConfigBlock({
         permissionId: target(approval.decider),
         steps: stepsOf(approval),
         alone: approval.requesterMayDecide === true,
+        ...((approval.inOrder as Json | undefined)?.severalByOne === true
+          ? { severalByOne: true as const }
+          : {}),
       },
       otherwise: 'refuse',
       cure: 'Give the right to approve to a role that somebody else holds, name another approver, or let whoever asks approve as well.',
     });
+    /** A change in a stage where the plain edit is closed is proposed. */
+    const proposed = live(design, 'operations').flatMap((op): Act[] => {
+      if (!op.changeApproval) return [];
+      const entityId = target(effectOf(op).entity);
+      const machine = machineOf(design, entityId);
+      const from = rows(op.changeApproval, 'whileIn')
+        .map(target)
+        .filter(
+          (one) =>
+            machine &&
+            op.precondition &&
+            guardRefusesState(op.precondition, stateFieldIdOf(machine), one),
+        );
+      return from.length
+        ? [
+            {
+              actId: `propose ${String(op.operationId)}`,
+              block: 'approval',
+              label: `Change ${labelOf(design, entityId)}`,
+              entityId,
+              by: person(design, op, narrowings(design)),
+              from,
+              ...{ shows: [], fills: [] },
+              needs: [need(op.changeApproval as Json, 'Changes')],
+            },
+          ]
+        : [];
+    });
     return {
+      acts: proposed,
       needs: [
         ...eachMove(design, (_machine, t, actIds) =>
           t.approval
@@ -1143,14 +1550,15 @@ registerConfigBlock({
               }))
             : [],
         ),
-        // Edits that need a yes only in some stages stand open: there a change
-        // is proposed, so an edit of its own is another act of that stage.
         ...live(design, 'operations').flatMap((op) =>
           op.changeApproval
             ? [
                 {
                   actId: String(op.operationId),
-                  need: need(op.changeApproval as Json, 'Changes'),
+                  need: {
+                    ...need(op.changeApproval as Json, 'Changes'),
+                    whileIn: rows(op.changeApproval, 'whileIn').map(target),
+                  },
                 },
               ]
             : [],
@@ -1160,6 +1568,22 @@ registerConfigBlock({
   },
 });
 
+/** A step, on an action or in a rule of the company. */
+const STEP_READS = `operationId operationKind=action|move relationId
+  whenLinkEmpty=stop whenRefused=goOn madeBy setField(fieldId value:fixed(value))`;
+const STEP_QUIET = `kind=linkedStep stepId time=confirmation
+  setField(value:today() value:field(fieldId))`;
+const stepsOpen = (place: string) =>
+  Object.fromEntries(
+    Object.entries({
+      addLine: 'engine: which values of a booking the new line takes over',
+      booked: 'engine: it acts on what the record has booked',
+      keeps: 'engine: who has the other one afterwards',
+      onDay: 'on which day an engine books it',
+      undoes: 'it takes an earlier press back',
+      whenNothing: 'engine: when there is nothing to do',
+    }).map(([key, why]) => [`${place}.${key}`, why]),
+  );
 /** What an action does as well, its own steps and those a rule may ask for. */
 registerConfigBlock({
   block: 'linked step',
@@ -1167,7 +1591,17 @@ registerConfigBlock({
     ...{ money: true, stock: true, givesRight: true },
     ...SAME('addLinkedStep'),
   },
-  reads: ['stateMachines.transitions.linkedSteps'],
+  reads: {
+    stateMachines: `transitions(linkedSteps(${STEP_READS}))`,
+  },
+  quiet: {
+    'when it is done, and where it stands': {
+      stateMachines: `transitions(linkedSteps(${STEP_QUIET}))`,
+    },
+  },
+  open: {
+    ...stepsOpen('stateMachines.transitions.linkedSteps'),
+  },
   states: (design): Statement => {
     const merged = mergedSteps(design);
     const made = new Set(
@@ -1224,7 +1658,14 @@ export function alsoOf(
                     ? { at: 'linked' as const, relationId: step.relationId }
                     : OWN,
                   ...(step.rule ? { ifSaid: step.rule.logicBlockId } : {}),
-                  ...(step.setField ? { sets: step.setField.fieldId } : {}),
+                  ...(step.setField
+                    ? {
+                        sets: step.setField.fieldId,
+                        ...(step.setField.value.kind === 'fixed'
+                          ? { to: step.setField.value.value }
+                          : {}),
+                      }
+                    : {}),
                   ...(step.whenRefused === 'goOn' || step.rule || step.madeBy
                     ? { mayStay: true as const }
                     : {}),
@@ -1238,21 +1679,21 @@ export function alsoOf(
 registerConfigBlock({
   block: 'step over a link',
   nature: { ...PLAIN, ...SAME('addLinkedStep') },
-  reads: ['stateMachines.transitions.linkedSteps.whenLinkEmpty'],
+  reads: {
+    stateMachines: 'transitions(linkedSteps(relationId whenLinkEmpty=stop))',
+  },
   states: (design): Statement => ({
-    // A rule may answer no, so its step asks for the link only sometimes.
     needs: eachMove(mergedSteps(design), (_machine, t, actIds) =>
       stepsOfMove(mergedSteps(design), t)
-        .filter(
-          (step) =>
-            step.relationId && step.whenLinkEmpty === 'stop' && !step.rule,
-        )
+        .filter((step) => step.relationId && step.whenLinkEmpty === 'stop')
         .flatMap((step) =>
           actIds.map((actId) => ({
             actId,
             need: {
               block: 'step over a link',
-              says: `“${fieldLabel(design, String(step.relationId))}” has to be filled in, because the action also does something there`,
+              says: `“${fieldLabel(design, String(step.relationId))}” has to be filled in, because ${step.rule ? 'a rule of the company may do' : 'the action also does'} something there`,
+              // A rule may answer no: that is never the same as “never asks”.
+              ...(step.rule ? { sometimes: true as const } : {}),
               where: OWN,
               want: {
                 kind: 'filled' as const,
@@ -1278,7 +1719,33 @@ registerConfigBlock({
     },
     takenOff: { none: 'No change takes a button off a live design.' },
   },
-  reads: ['documentGenerations'],
+  reads: {
+    documentGenerations: `operationId label lifecycle sourceEntityId gateStateIds
+      gateWhen(facts(kind=choice|field|link|yes field link is=empty|filled options))
+      target:create(entityId backLinkRelationId header(from to) stampFieldIds
+        mark(fieldId optionId) perLinked(relationId stateIds) perLine(relationId)
+        lines(fromRelationId toRelationId map(from to)))
+      target(entityId documentEntityId)`,
+  },
+  quiet: {
+    'its words, and how often it may be pressed': {
+      documentGenerations: `gateWhen(message)
+        target:create(repeat=eachPress|once)`,
+    },
+  },
+  open: {
+    ...Object.fromEntries(
+      [
+        ...['bill', 'collect', 'correctedTime', 'credit', 'moveLines'],
+        ...['takeBack', 'unusedTime'],
+      ].map((kind) => [
+        `documentGenerations.target:${kind}`,
+        'engine: what a document of the books, of hours or of stock needs',
+      ]),
+    ),
+    'documentGenerations.rules': 'what is asked of the figures it takes over',
+    'documentGenerations.readyStateIds': 'when what it takes over is ready',
+  },
   states: (design): Statement => {
     const narrowed = narrowings(design);
     const acts: Act[] = [];
@@ -1339,6 +1806,11 @@ registerConfigBlock({
         each && entityOfValue(design, id) === eachOf
           ? { at: 'here', relationId: String(each.relationId), none: 'meets' }
           : OWN;
+      const lined = goal.kind === 'create' ? (goal.lines as Json) : undefined;
+      const linesTo = target(
+        rowOf(design, 'relations', 'relationId', String(lined?.toRelationId))
+          ?.sourceEntity,
+      );
       const required = (id: string) =>
         rowOf(design, 'fields', 'fieldId', id)?.presence === 'required' ||
         rowOf(design, 'relations', 'relationId', id)?.required === true;
@@ -1394,6 +1866,42 @@ registerConfigBlock({
               otherwise: 'refuse' as const,
               cure: `Let “${fieldLabel(design, String(pair.from))}” be filled in while the button is there, or make it optional on ${labelOf(design, makes)}.`,
             })),
+          // And so for each line it copies.
+          ...rows(lined, 'map')
+            .filter((pair) => required(String(pair.to)))
+            .map((pair) => ({
+              block: 'button',
+              says: `“${fieldLabel(design, String(pair.from))}” has to be filled in on every line, because each new ${labelOf(design, linesTo)} needs it`,
+              where: {
+                at: 'here' as const,
+                relationId: String(lined!.fromRelationId),
+                none: 'meets' as const,
+              },
+              want: { kind: 'filled' as const, value: String(pair.from) },
+              otherwise: 'refuse' as const,
+              cure: `Make “${fieldLabel(design, String(pair.from))}” a must on those lines, or optional on ${labelOf(design, linesTo)}.`,
+            })),
+          // One is made for each that stands so: some have to get there.
+          ...(each && Array.isArray(each.stateIds) && each.stateIds.length
+            ? [
+                {
+                  block: 'button',
+                  says: `it makes one for each ${labelOf(design, eachOf ?? '')} that is ${stageNames(design, each.stateIds as string[])}`,
+                  where: {
+                    at: 'here' as const,
+                    relationId: String(each.relationId),
+                    none: 'meets' as const,
+                  },
+                  want: {
+                    kind: 'stage' as const,
+                    stateIds: each.stateIds as string[],
+                    one: true as const,
+                  },
+                  otherwise: 'refuse' as const,
+                  cure: 'Choose a stage those records get to.',
+                },
+              ]
+            : []),
         ],
         ...(makes
           ? {
@@ -1426,9 +1934,35 @@ registerConfigBlock({
                             : []),
                         ],
                         ...(each ? { each: String(each.relationId) } : {}),
+                        ...(typeof goal.backLinkRelationId === 'string' && !each
+                          ? { back: goal.backLinkRelationId }
+                          : {}),
                       }
                     : {}),
                 },
+                ...(linesTo
+                  ? [
+                      {
+                        entityId: linesTo,
+                        copies: rows(lined, 'map').map((pair) => ({
+                          to: String(pair.to),
+                          from: String(pair.from),
+                        })),
+                        // The new record, and the number of the line.
+                        gives: [
+                          { to: String(lined!.toRelationId) },
+                          ...live(design, 'fields')
+                            .filter(
+                              (one) =>
+                                target(one.entity) === linesTo &&
+                                String(one.fieldId).endsWith('_line_number'),
+                            )
+                            .map((one) => ({ to: String(one.fieldId) })),
+                        ],
+                        each: String(lined!.fromRelationId),
+                      },
+                    ]
+                  : []),
               ],
             }
           : {}),
@@ -1452,7 +1986,32 @@ registerConfigBlock({
     ...{ money: true, stock: true, givesRight: true },
     ...SAME('saveWorkflow'),
   },
-  reads: ['workflows'],
+  reads: {
+    workflows: `workflowId grants(operations proposes)
+      trigger:recordCreated(recordTypeId)
+      trigger:recordTransitioned(recordTypeId toStateId)`,
+  },
+  quiet: {
+    'what it may read, and its code by its number': {
+      workflows: 'bodyDigest grants(queries reads)',
+    },
+    'it only starts it less often: it is looked at as if it always did': {
+      workflows: `trigger:recordCreated(triggerVersion=v1)
+        trigger:recordTransitioned(fromStateId triggerVersion=v1)`,
+    },
+  },
+  open: {
+    ...Object.fromEntries(
+      [
+        ...['clock', 'conditionOnRecord', 'engineFactChanged'],
+        'scheduledOnField',
+      ].map((kind) => [
+        `workflows.trigger:${kind}`,
+        'what starts it, and whether what it does starts it again',
+      ]),
+    ),
+    'workflows.trigger=goodsReceiptPosted': 'engine: what starts it',
+  },
   states: (design): Statement => ({
     runs: rows(design, 'workflows').map((one) => {
       const trigger = one.trigger as Json | string;
@@ -1501,7 +2060,19 @@ registerConfigBlock({
     givesRight: true,
     ...SAME('declareDocumentEmail'),
   },
-  reads: ['documentEmails'],
+  reads: {
+    documentEmails: `entityId templateId customerRelationId
+      final(operationId stateIds)`,
+    openItems: `entityId issue(operationId) states(open partiallySettled settled)`,
+  },
+  quiet: {
+    'what the paper and its reminders say': {
+      documentEmails: 'subject words reminders(days subject words)',
+    },
+  },
+  open: {
+    'documentEmails.addressFieldId': 'who fills in the address it goes to',
+  },
   states: (design): Statement => ({
     acts: rows(design, 'documentEmails').map((one): Act => {
       const entityId = String(one.entityId);
@@ -1558,8 +2129,45 @@ registerConfigBlock({
     changed: { by: ['saveLogicBlock'] },
     takenOff: { by: ['removeCompanyRule', 'saveLogicBlock'] },
   },
-  // `codeRings`: what programs state, until the piece RING gives it a place.
-  reads: ['logicBlocks', 'codeRings'],
+  reads: {
+    logicBlocks: `logicBlockId label
+      inputs(key optional type=boolean|date|integer|rows|text) outputs(key type)
+      uses(entityId inputs(port fieldId link=filled)
+        sets(port fieldId decimals when=always|whenEmpty)
+        proposes(transitionId position steps(port step(${STEP_READS}))))`,
+    // What programs state, until the piece RING gives it a place.
+    codeRings: `logicBlockId answers(*(kind=between|oneOf|yesNo least most places values))
+      refuses(reason says helps:act(actId) helps:change(fieldIds))`,
+  },
+  quiet: {
+    'what the program is, and how it was tried': {
+      logicBlocks: `description body compiled(executable)
+        examples(label input(*) output(*))
+        inputs(label columns(key label optional type=boolean|date|integer|text))
+        outputs(label type=boolean|date|integer|picture|rows|text
+          columns(key label optional type=boolean|date|integer|text))`,
+    },
+    'where it refuses: its ring says what helps, or it is not known': {
+      logicBlocks: 'uses(guards(port message))',
+    },
+    'when it is done, and where it stands': {
+      logicBlocks: `uses(proposes(steps(step(${STEP_QUIET}))))`,
+    },
+    'it draws a picture, and changes nothing': {
+      logicBlocks: `draws(surfaceId viewId rows today
+        columns(columnId decimals hidden port)
+        height(narrow=large|long|medium|small|veryLong
+          wide=large|long|medium|small|veryLong))`,
+    },
+  },
+  open: {
+    ...stepsOpen('logicBlocks.uses.proposes.steps.step'),
+    'logicBlocks.looksUp':
+      'what it finds elsewhere, and what if that is nothing',
+    'logicBlocks.uses.inputs.decimals': 'a number it may not be able to read',
+    'logicBlocks.uses.sets.minimum': 'what if its answer is under this',
+    'logicBlocks.uses.sets.maximum': 'what if its answer is over this',
+  },
   states: (design): Statement => {
     const needs: NonNullable<Statement['needs']>[number][] = [];
     const keeps: NonNullable<Statement['keeps']>[number][] = [];
@@ -1681,7 +2289,9 @@ registerConfigBlock({
     changed: { none: 'It is no block of its own.' },
     takenOff: { none: 'It is no block of its own.' },
   },
-  reads: ['stateMachines.transitions.conditions'],
+  reads: {
+    stateMachines: 'transitions(conditions(kind relationId stateIds))',
+  },
   states: (design): Statement => ({
     open:
       knownConditions(design) && mutualWaitUnchecked(design)
@@ -1711,61 +2321,43 @@ registerConfigBlock({
       none: 'No change takes a role off a live design; it is taken from people.',
     },
   },
-  reads: ['permissions', 'staffRoles', 'operationRoleNarrowings', 'modules'],
+  reads: {
+    permissions: 'permissionId lifecycle=active|retired byNameOnly',
+    staffRoles: 'roleKey label applicationPermissions',
+    operationRoleNarrowings: 'operationId roleKey own',
+  },
+  quiet: {
+    'its name and its place': {
+      permissions: `kind=permissionDefinition label resource@ref
+        action=archive|create|read|restore|transition|update`,
+      modules: `kind=moduleDefinition moduleId label icon orderKey
+        lifecycle=active|retired ownerPackageId
+        composition(kind=compositionSeam status=unsupported)`,
+    },
+    'rights on pages of ours, which no action of the design takes': {
+      staffRoles: `manageStaff
+        choices=addFiles|addParties|customers|holdStock|items|locations|makePapers|openFiles|ownResult|prepareMonth|releaseStock|reportFigures|sendPapers|takeStock`,
+    },
+  },
+  open: {
+    'staffRoles.sharedNames': 'which records of all companies it may change',
+  },
   states: () => ({}),
 });
 
-const shows = (by: readonly string[], off: Nature['takenOff']): Nature => ({
-  ...PLAIN,
-  changed: { by },
-  takenOff: off,
+/** A rule of all clocks: only a type that has a clock can meet it. */
+notKnownYet('timeClockRules', 'engine: what a clock asks for', {
+  touches: (design) => [
+    ...new Set(
+      live(design, 'operations').flatMap((op) => {
+        const clock = op.timeClock as Json | undefined;
+        return [clock?.entityId, clock?.workerEntityId].filter(
+          (id): id is string => typeof id === 'string',
+        );
+      }),
+    ),
+  ],
 });
-const STAYS = { none: 'No change takes it off a live design.' } as const;
-for (const [place, because, nature] of [
-  [
-    'menuCounts',
-    'shows a number beside an entry of the menu, of what the person may read',
-    shows(['declareMenuCount'], { by: ['declareMenuCount'] }),
-  ],
-  ['companyLook', 'colours', shows(['declareCompanyLook'], STAYS)],
-  [
-    'firstPages',
-    'which page a role sees first',
-    shows(['declareFirstPage'], { by: ['declareFirstPage'] }),
-  ],
-  ['groupedReports', 'shows figures', shows(['addReportRevision'], STAYS)],
-  [
-    'recordCodes',
-    'shows a code',
-    shows(['declareRecordCodes'], { by: ['declareRecordCodes'] }),
-  ],
-  [
-    'farDates',
-    'warns about a date',
-    shows(['declareFarDates'], { by: ['declareFarDates'] }),
-  ],
-  [
-    'changeHistories',
-    'shows what changed',
-    shows(['declareChangeHistory'], { by: ['declareChangeHistory'] }),
-  ],
-  [
-    'newBeside',
-    'a second way to an act that states itself',
-    shows(['declareNewBeside'], { by: ['declareNewBeside'] }),
-  ],
-  [
-    'documentTemplateRevisions',
-    'how a paper looks',
-    shows(['addDocumentTemplateRevision'], { by: ['retireDocumentTemplate'] }),
-  ],
-  [
-    'documentTemplatePointers',
-    'which paper is in use',
-    shows(['addDocumentTemplateRevision'], { by: ['retireDocumentTemplate'] }),
-  ],
-] as const)
-  asksNothing(place, because, nature);
 
 /**
  * Places nobody has stated yet, each with what it would take. The check says
@@ -1806,7 +2398,6 @@ for (const [place, because] of [
   ['recordFollowers', 'a record that moves when another one does'],
   ['roleReads', 'what a role does not see, and so cannot fill in'],
   ['stepDeadlines', 'by when a stage has to be done'],
-  ['timeClockRules', 'engine: what a clock asks for'],
   ['cardCollections', 'cards that gather records; nobody has tried it'],
   ['documentMatches', 'engine: which papers have to agree, and by how much'],
   ['mapPlacements', 'where a map stands; nobody has tried it'],
@@ -1815,22 +2406,3 @@ for (const [place, because] of [
   ['formulaRules.taken', 'a total that other records may not take more of'],
 ] as const)
   notKnownYet(place, because);
-
-/** Parts of a design that are no kind of block: how it is written down, where it
- * is kept, and what reads it. */
-export const NO_BLOCK: Readonly<Record<string, string>> = {
-  assertions: 'tests of the release',
-  catalogPricing: 'which list a price is read from',
-  capabilityRequirements: 'which engines the release needs',
-  documentCategories: 'names of kinds of files',
-  hashAlgorithm: 'how it is written down',
-  impactAnalyses: 'what a release changed',
-  kind: 'how it is written down',
-  languageVersion: 'how it is written down',
-  normalizationProfileVersion: 'how it is written down',
-  canonicalizationProfileVersion: 'how it is written down',
-  package: 'its name',
-  schemaVersion: 'how it is written down',
-  queries: 'reads; who may read is a right',
-  storageMappings: 'where it is kept',
-};

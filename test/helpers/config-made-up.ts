@@ -222,6 +222,8 @@ export const MADE_UP: readonly MadeUp[] = [
         'voyage',
         ['Planned', 'Under way', 'Sail'],
         ['Under way', 'Home', 'Come home'],
+        // Its permit may be over before it sails.
+        ['Planned', 'Off', 'Call off'],
       ),
       waits('voyage', 'Sail', {
         kind: 'linkedIn',

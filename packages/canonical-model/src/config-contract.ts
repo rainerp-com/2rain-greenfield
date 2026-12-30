@@ -11,6 +11,7 @@
  */
 import type { ActContract } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
+import { keyTree, type KeyNode, type Keys } from './config-keys.js';
 
 // ------------------------------------------------------------------ values
 
@@ -130,7 +131,12 @@ export type Want =
       readonly asked?: false;
     }
   /** The record stands in one of these stages. */
-  | { readonly kind: 'stage'; readonly stateIds: readonly string[] }
+  | {
+      readonly kind: 'stage';
+      readonly stateIds: readonly string[];
+      /** One such record is enough; the others may stand where they like. */
+      readonly one?: true;
+    }
   /** A field holds one of these answers. */
   | {
       readonly kind: 'answer';
@@ -139,13 +145,20 @@ export type Want =
     }
   /** There is at least one such record. */
   | { readonly kind: 'some' }
+  /** One of its lines, over this link of theirs, has all of these answers. */
+  | {
+      readonly kind: 'line';
+      readonly relationId: string;
+      readonly answers: readonly {
+        readonly fieldId: string;
+        readonly value: string;
+      }[];
+    }
   /** One of these values of the record can still be changed where it stands:
    * nothing else helps when two records, or two links, do not go together. */
   | { readonly kind: 'changed'; readonly values: readonly string[] }
   /** What is given for this value is taken from nobody here. */
   | { readonly kind: 'refused'; readonly value: string }
-  /** Somebody holds this right. */
-  | { readonly kind: 'right'; readonly permissionId: string }
   /** It is wrong in itself, whatever anybody does. */
   | { readonly kind: 'never'; readonly why: string }
   /** There is no such record that still counts. */
@@ -168,13 +181,19 @@ export type Want =
       readonly steps: readonly Approver[];
       /** Whoever asks may say yes as well. */
       readonly alone: boolean;
+      /** One person may give more than one of them. */
+      readonly severalByOne?: true;
     }
   /** It cannot be decided from the design. Never shown as good. */
   | { readonly kind: 'open'; readonly why: string };
-export type Approver =
+export type Approver = (
   | { readonly kind: 'anybody' }
   | { readonly kind: 'role'; readonly roleKey: string }
-  | { readonly kind: 'owner' };
+  | { readonly kind: 'owner' }
+) & {
+  /** Asked unless this plainly does not hold; absent: always. */
+  readonly when?: unknown;
+};
 
 export interface Need {
   /** The kind of block that asks, and in its own words what for. */
@@ -184,6 +203,10 @@ export interface Need {
   readonly want: Want;
   /** `warn`: a person may go on without it, so it never stops anything. */
   readonly otherwise: 'refuse' | 'warn';
+  /** Asked only while the act's own record stands in one of these. */
+  readonly whileIn?: readonly string[];
+  /** Asked only when a program says so: it may, and it may not. */
+  readonly sometimes?: true;
   /** The code of the refusal, where it comes from inside an engine. */
   readonly refusal?: string;
   /** What the owner can do about it, a whole sentence. */
@@ -242,8 +265,9 @@ export interface Act {
     /** A program answers whether it is done: a yes it can never carry out is
      * an answer without a way on. Its name. */
     readonly ifSaid?: string;
-    /** It only writes this value there. */
+    /** It only writes this value there, and which one where that is known. */
     readonly sets?: string;
+    readonly to?: string | boolean;
   }[];
   /** It makes records of these types too. */
   readonly alsoMakes?: readonly Makes[];
@@ -262,6 +286,8 @@ export interface Makes {
   /** One is made for each record that links here over this: a copy may come from
    * there too. */
   readonly each?: string;
+  /** Its own link to the record that was pressed. */
+  readonly back?: string;
 }
 
 /** What an engine asks inside the act, tied to the record in front of it. The
@@ -372,39 +398,49 @@ export const UNSAID: Nature = Object.freeze({
 export interface ConfigBlock {
   /** Its own name, for the registry and the findings alone. */
   readonly block: string;
-  /** Where in a design it is written: `section` or `section.key`. */
-  readonly reads: readonly string[];
+  /** Every key of a design it reads, all the way down (`config-keys.ts`). A
+   * test holds this against what `states` really reads. */
+  readonly reads: Keys;
+  /** By the reason, the keys beside those that ask nobody for anything. It is a
+   * claim: where nobody is sure, the key is left out, or stands in `open`. */
+  readonly quiet?: Readonly<Record<string, Keys>>;
+  /** What it cannot state yet, by its place, and why: every type that such a
+   * part names is “not known”. */
+  readonly open?: Keys;
+  /** The types its open places are about, where those name none themselves. */
+  readonly touches?: (design: unknown) => readonly string[];
   readonly nature?: Nature;
-  /** It cannot state yet what it asks, and why. Every design that has it is
-   * “not known”; this is the honest line a new kind may begin with. */
-  readonly notKnown?: string;
-  /** Why nothing it holds is ever asked of anybody. */
-  readonly asksNothing?: string;
   readonly states: (design: unknown) => Statement;
 }
 const blocks = new Map<string, ConfigBlock>();
+let tree: KeyNode | undefined;
 /** A kind of block calls it once, beside its definition, when it loads. */
 export function registerConfigBlock(one: ConfigBlock): ConfigBlock {
   if (blocks.has(one.block))
     throw new Error(`Block ${one.block} states itself twice`);
-  if (!one.reads.length)
+  if (![one.reads, one.quiet, one.open].some((all) => all && placed(all)))
     throw new Error(`Block ${one.block} is written nowhere`);
   blocks.set(one.block, one);
+  tree = undefined;
   return one;
 }
+const placed = (all: object) => Object.keys(all).length > 0;
 export const configBlocks = (): readonly ConfigBlock[] => [...blocks.values()];
+/** Every key that is named, by whichever block. */
+export const namedKeys = (): KeyNode => (tree ??= keyTree(configBlocks()));
 export const natureOf = (one: ConfigBlock): Nature => one.nature ?? UNSAID;
 /** A kind that shows, names or arranges, and asks nobody for anything: said by
- * somebody's decision, with the reason. */
+ * somebody's decision, with the reason and every key it has. */
 export const asksNothing = (
   place: string,
   because: string,
+  keys: string,
   nature: Nature,
 ): ConfigBlock =>
   registerConfigBlock({
     block: place,
-    reads: [place],
-    asksNothing: because,
+    reads: {},
+    quiet: { [because]: { [place]: keys } },
     nature,
     states: () => ({}),
   });
@@ -412,17 +448,20 @@ export const asksNothing = (
 export const notKnownYet = (
   place: string,
   because: string,
-  nature?: Nature,
+  more: Pick<ConfigBlock, 'nature' | 'touches'> = {},
 ): ConfigBlock =>
   registerConfigBlock({
+    ...more,
     block: place,
-    reads: [place],
-    notKnown: because,
-    ...(nature ? { nature } : {}),
+    reads: {},
+    open: { [place]: because },
     states: () => ({}),
   });
 /** For a test that brings a block of its own. */
-export const dropConfigBlock = (block: string): boolean => blocks.delete(block);
+export const dropConfigBlock = (block: string): boolean => {
+  tree = undefined;
+  return blocks.delete(block);
+};
 
 /** Who works here: each person, by the roles they hold and in which companies. */
 export interface Person {

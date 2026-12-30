@@ -1095,19 +1095,6 @@ export function demand(
   if (missing(given)) refuseMissing(contract, need.said as Needed, need.by);
 }
 
-/** What has to be there before the choices can be answered. */
-export function demandFirst(
-  contract: ActContract,
-  given: BehaviorValues,
-): void {
-  for (const { after } of contract.choices) {
-    if (after === undefined || !missing(given[after])) continue;
-    for (const b of contract.always)
-      for (const need of b.needs ?? [])
-        if (need.value === after) refuseMissing(contract, need, b.label);
-  }
-}
-
 /**
  * What the act goes on with: what was put into the boxes, and what is filled in.
  * A box there is not takes nothing: what is sent for it all the same is refused by
