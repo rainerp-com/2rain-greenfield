@@ -1,9 +1,9 @@
 # BOOKS-READ-1: what the assistant reads is whole
 
-Status: PAUSED (built; the runs named below are still owed; by the owner's order)
-CI tier: pending
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pull request
 
-Branch `packet/BOOKS-READ-1` from `packet/BOOKS-HANDS-1`; merged: `packet/BOOKS-ASK-1` 1573646655 (CODE FINAL AGAIN) and `packet/BOOKS-HANDS-1` 8920fabe39. Design read: `claude/review-BOOKS-READ-1-design`; its four musts and seven rulings are built. No migration, no grant, no block, no page. A company adds nothing for this and sees nothing new.
+Branch `packet/BOOKS-READ-1` from `packet/BOOKS-HANDS-1`; merged: `packet/BOOKS-ASK-1` 1573646655 (CODE FINAL AGAIN) and `packet/BOOKS-HANDS-1` e012b682fb (CODE FINAL AGAIN, accepted; since 8920fabe32 only its record and two controls). Design read: `claude/review-BOOKS-READ-1-design`; its four musts and seven rulings are built. No migration, no grant, no block, no page. A company adds nothing for this and sees nothing new.
 
 **RULE ZERO.** Which blocks make this? None is new: the five tools of the assistant read the same lists and reports as a person. Each rule goes by the kind of answer, never by a type, a page or the books. The proof stands on barges, harbours, punts and piers, which only the tests make.
 
@@ -47,14 +47,12 @@ System prompt 4,600 letters, before and after. Tools 5,181, now 5,180; with jobs
 ## Controls (`test/evidence/BOOKS-READ-1.expected-red.json`)
 `rd1-moved-rows`, `rd1-view-wider`, `rd1-name-later`, `rd1-name-to-colleague`, `rd1-books-for-all`: each red for its declared reason, and restored.
 
-## Paused: where it stands
-- **Done and tested on the merged tree:** the six `books-read*` and `books-hands-choices` files, `business-map`, `source-ask`, `agent-run-talk`, `agent-run-state`, both type projects, 46 of 47 architecture files tried (`refusal-words` after its cure), `check-expected-red`, `regen-shared`.
-- **Tested before the last merge of BOOKS-HANDS-1:** the five controls; `books-ask*`, `books-proof*`, `books-hands`, `-walk`; `agent-*`, `ai-employee`, `company-budget*`, `by-name-narrows-holders`, `booking-edges-moves`, `count-books-costs`; 14 unit, integration and assistant files.
-- **Written and not tested:** nothing. **Tested on an older state only:** `own-result-doors`, before BOOKS-ASK-1's cures came in.
-- **Red for want of history (this clone is shallow):** `address-connector`, `calendar-view`, `customization-display`, `-inspection`, `-validation-literal`, `-validation-record-button`. They read older commits; what they say of this change is not known.
-- **Not finished:** architecture `preflight` was stopped after 200 s without a result.
-- **Not run:** `customization-world`, `dispatch-exact-set-serving`, `document-sends`, `document-templates`, `job-gaps-276-rights`, `labour-cost`, `ledger-report-reads`, `ledger-statements`, `line-prices-exact`, `money-asks-void`, `open-item-issue-confirmation`, `person-ask`, `price-lists`, `priced-supply`, `result-report*`, `role-line`, `role-reads`, `sell-home`, `side-page-clicks`, `staff-chat*`, `statement-groups`, `when-paid-real`, `workflow-consumer`.
-- **Next step:** merge `packet/BOOKS-HANDS-1` e012b682f8 (CODE FINAL AGAIN, not in here), run the list above, the ledger and `person-ask` files first, and `own-result-doors` again; set the status to BUILT; end with CODE FINAL BOOKS-READ-1.
+## What ran
+- **On the head with e012b682fb, 30 December, full history:** the 28 PostgreSQL files that were owed (`person-ask`, the ledger, `result-report*`, `staff-chat*`, `workflow-consumer`, `customization-world` and the others of that list), `own-result-doors` again, the six that had been red for want of history, architecture `preflight`, six unit files of the same names: all green. One case of `document-templates` skips itself (it needs `pnpm build`; CI builds). Types of the PostgreSQL project, eslint on the touched file, `check-expected-red`, `regen-shared --check`: green.
+- **One red, cured in the test:** three cases of `person-ask`. Its made-up model sent `companyIds`, which the host gives itself; that was dropped in silence before and is refused now, so nothing was read and there was nothing to warn a colleague of. The two calls no longer send it; no expectation changed; 17 of 17.
+- **Run again on this head, because BOOKS-HANDS-1's code came in after their last run:** the five controls, each red for its declared reason and restored; and 39 files: `books-ask*`, `books-proof*`, `books-hands`, `-walk`, `agent-*`, `ai-*`, `bulk-*`, `company-budget*`, `by-name-narrows-holders`, `booking-edges-moves`, `count-books-costs`, `address-authority`, three `customization-*` that ask the assistant, and the agent, unit, integration and architecture files that touch the session: all green.
+- **Not run again, for only a record and two controls came in since:** the six `books-read*` files beyond what the controls ran, `books-hands-choices`, `business-map`, `source-ask`, `agent-run-talk`, `agent-run-state`, the type project of the rest, the other architecture files.
+- **Not checked:** the PostgreSQL files that have nothing to do with the assistant; the full CI run covers them.
 
 ## Notes for whoever joins
 - `books-ask` and `books-ask-rights`: three expectations follow the ruling on unknown words. `books-hands-walk`: 16 acts stay with a person, because BOOKS-ASK-1 added "Take it back".
