@@ -1,0 +1,70 @@
+VERDICT: ACCEPT WITH CHANGES
+
+One independent read of `docs/design-notes/fit/WHOLE.md` and `PARTS.json` at e51f88839e (`origin/claude/fit-whole`), against main 412a72fd20 and `packet/BOOKS-PARTS-1` at 47254d6ee0. `READ` = I opened that code. `RAN` = I ran a command or a script over the files. I started no application and no project test. Names and numbers in the stories are invented.
+
+**In short.** Widening the one register is right, and RULE ZERO holds. But section A contradicts itself in four places (musts 1 to 4): built as written, a company meets parts it never added, and a hold stops people who can no longer see it. These are cures of the text, before PARTS-1 and PARTS-2 begin. In step 1, COMPANY-2 (must 7) and PROBES-OUT-1 (must 8) need a cure before they start. CLOCK-OUT-1 can start tomorrow.
+
+## Musts
+
+### 1. "No row at all means every company has it" opens parts nobody added (A.4 rule 1 against A.5; READ)
+- **Where.** A.4 rule 1. The table it replaces says the opposite: `0306_shop_stock.sql:5-7, 83-89` (no row is no), and so does `stock_tracking_enabled` in `0244_stock_tracking_switch.sql`.
+- **It contradicts A.5:** "until the start act is done the part has no `begun` row, so the only thing to be seen of it is Finish adding". By rule 1 no row means that everybody has it, start day or not.
+- **Story.** Tidewater Kites is one company and never switched batches on. The upgrade places every part (A.9) and there is no row to carry over. `part_here(lots, Tidewater, any item)` answers yes, and the next receipt asks for a batch number for all 60 items. In the same way "cost from Monday" is there on Friday, before anybody has said a cost.
+- **Second fault: two requests at once.** Ana adds Harbour Kites while Ben gives Tidewater the credit limit. Ana's transaction sees no row and writes none. Ben's sees one company and writes one row. Harbour has no row, and nobody was asked. No lock is named.
+- **Smallest cure.** One meaning: no row is not there, also for a customer with one company. The release switch writes the rows for the companies that are there, in its own transaction; it does so for the credit limit already (`release-activation-service.ts:1016`, `beginCreditLimits`). A part with `begins` gets its row from the start act alone. For a width with an item, a row without an item never means "all items". Adding a company and writing a first row take one lock for the environment.
+
+### 2. A part put away goes on stopping people, unseen (A.3 against A.4 and A.5; READ)
+- **Where.** A.3: an engine "never asks whether a part is there: it reads a value or `without`", and "reads its own columns as now". A.5: "a part that is put away stops working", and what was typed stays in the column. Both cannot hold.
+- **Code.** `withoutUnplaced` retires operations, queries and pages (`packages/compiler/src/unplaced.ts`, `LISTS`), never a condition inside an operation that stays. `creditLimitRules` (`credit-exposure.ts:50`) finds the rule there, and `readCustomerLimit` reads limit and hold from the column. The built-in Confirm reads both with no rule at all (`settlement-capability-executor.ts:1751`).
+- **Story.** Harbour Kites puts the limit away; Birch Hall is on hold. The boxes and "Release credit hold" are gone. The next order says "This customer is on credit hold", and no button can release it.
+- **The order makes it certain.** CONTACT-PARTS-1 (step 3) takes the boxes away; ENDS-1 (step 4), which ends the rule, comes later.
+- **Smallest cure.** Two sentences in A.3. A part that only fills in a value: the engine reads the value or `without`. A part that stops or changes an act: the compiler takes its condition out of the release (width: customer), or the act asks `part_here` under its lock (company, item). The part names those conditions in a field. Until ENDS-1 is there, CONTACT-PARTS-1 leaves limit and hold on the page wherever a value stands or a rule reads them.
+
+### 3. "Ending" has nobody who writes it and nowhere to stand (A.5, A.4 rule 3; READ)
+- **Where.** The states stand in `part_rows`, but 121 of the 154 parts (48 for the customer, 73 held by their own declaration) have no row by A.4. For those the design knows only "placed" or "not placed", and what is not placed is retired at the next release, with its last button.
+- **Nobody writes `ended`.** Rule 3 allows a row only from the act that begins or ends the part. The last return is an ordinary press of the booking engine. "Then its buttons are gone" would also need a new release, and a release needs a person's yes.
+- **Story.** Noor ends lending with two stands out. If the ID leaves the design, "Take back" is retired and two stands never come in. If it stays, "Lend" goes on working. And between the count ("nothing open: ended at once") and the switch, Kim lends a third.
+- **Smallest cure.** Every ending is a row, whatever the width. The part says which of its acts START something and which FINISH; while it is ending the gateway refuses the first and lets the second through, in the act's transaction. `open` is counted again under the lock of the release switch. `ended` is not written but worked out: ending, and `open` is empty. The buttons leave with the next release anybody publishes; until then they say "this has ended".
+
+### 4. The width "own company" hides boxes, but 23 of its 29 parts are buttons, menus and pages (A.4; RAN, READ)
+- **Where.** A.4 has rows read "as more hidden fields in the place that hides fields from roles". `serving-gateways.ts:655` is only the reading of approval requests. The press road refuses a hidden FIELD in the input and nothing else (`semantic-operation-gateway.ts:8616`). An operation, query, page or menu place cannot be taken away for one company there.
+- **Counted from `PARTS.json`:** 23 of the 29 bring a button, menu, page or report, among them books, bank, stock, counts, cost and sales tax.
+- **Story.** Tidewater adds its books. Harbour, in the same release, gets the menu "Books", and Kim, who has the right for all companies, closes a month in Harbour, which keeps its books elsewhere.
+- **Smallest cure.** Rows close operations, queries and pages by their IDs as well as fields. The press asks in the company of the record, in the act's transaction; the menu and the page ask once for a request. PARTS-2 needs `semantic-operation-gateway.ts` and the query gateway in its files, and, for its own test with a limit, `credit-limit-fact.ts`, `credit-limit-kept.ts` and `settlement-capability-executor.ts`.
+
+### 5. "Written by the engine" has no engine on the ordinary roads (A.3, `filled`; PARTS-1, ITEM-PARTS-1; READ)
+- **Where.** An item is saved by the ordinary create, and no engine takes part. Its number, name and unit are required (RAN over `app.authored.json`). `module-runtime-interpreter.ts:18839` refuses a row without them, whatever the operation asks. A value for a box that was taken out is refused too (`MODULE_FIELD_UNSUPPORTED`, `:31690`).
+- **Story.** Kiln House takes the unit away. The form asks a name and a price, and "New item" is refused. Its file import, its own button and its nightly workflow, which still send "piece", are refused for the opposite reason, at night, with nobody there.
+- **Smallest cure.** One place fills: the interpreter's create, which form, import, button, assistant and workflow all pass. The release carries the filler of each such field. A stored button, import or workflow that names the field is on the plan's list as rules and papers are. PARTS-1 gets `module-runtime-interpreter.ts` and `record-file-import.ts`.
+
+### 6. Batches in one company: twelve readers of the item's mode are in no packet (hard case 1, RESTATE-1; READ, RAN)
+- **Where.** The mode is ONE field on the item all companies share. The kernel refuses a movement without a number wherever the item is posted (`inventory-posting-service.ts:6488, 6595`) and compares the mode with any one movement of ANY company (`:6548`). The packets name the kernel, `inventory-write-invariants.ts`, `record-merge-carry.ts` and `stock-tracking-screens.ts`.
+- **Not named:** `document-stock-custody.ts:341`, `fulfillment-lifecycle.ts:992`, `incoming-numbers.ts:37`, `opened-records.ts:1153`, `direct-delivery.ts:191`, `line-put-back.ts:490`, `line-stock-draft.ts:385, 1102`, `line-stock-hold.ts:337`, `press-steps.ts:753`, `stock-numbers-read.ts:333`, `surface-runtime.ts:4514` (web).
+- **Story.** From Monday Rose candle goes by batch in Tidewater. In Harbour the kernel is cured, yet a receipt is refused: "This item goes into stock with a lot number; 1 line has none."
+- **Two cases have no rule.** A candle sold on Friday comes back on Tuesday: its slip has no number. A count was opened on Friday for 14 without numbers.
+- **Smallest cure.** One function answers the mode for company, item and day, and all of these ask it. Add two rules: what left before the day asks for its number when it comes back, and an open count of that item is named and must be posted or dropped before the start. RESTATE-1 gets the files.
+
+### 7. Adding a company is an ordinary save, so nothing sets the company up (COMPANY-2, A.4 rule 2; READ)
+- **Where.** `legal_entity_create` is a plain create with no confirmation (RAN over `app.authored.json`): form, import and assistant all reach it. COMPANY-2 names `composed-application-runtime.ts`, which is the start of the server. `provision_inventory_scope` is taken from everybody (`0015:504-526`) and is called there by the installer's login.
+- **Story.** Ana adds Harbour Kites by a file. No step "add a company" ran: no stock row, no clock, no part rows. By rule 2 the credit limit is then not there, and Harbour sells to Birch Hall over its limit without a word.
+- **Smallest cure.** The set-up hangs on the write itself, for every road: one database function, called in the transaction of the create, which writes stock, clock and part rows and asks who may make a company. The plain create is refused without it. Add the interpreter to the packet, and say what a company is told whose parts nobody has chosen yet.
+
+### 8. PROBES-OUT-1 rests on a login that is not used there (door 12; READ)
+- **Where.** The risk line says "only the verifier's own login may mark one, in the transaction that makes it". The check writes with the ordinary runtime login: `composed-application-runtime.ts:1138` and `customization-service.ts:6684` both hand over `runtimePool`. The separate verifier login has another connection, so it cannot be in that transaction.
+- **Story.** The builder gives the runtime login the right to write the table. From then on a fault, or a stolen session, can mark invoice INV-000212, and it is gone from every list "always, also with Show archived".
+- **Smallest cure.** A database function marks only a record made in this same transaction, under a release that has never been live and has no admission, and never one that has been changed by somebody else (`verification-leftovers.ts` has that proof). Whoever may read the history can still find a marked record.
+
+### 9. The upgrade gives every company every new part (A.9; READ)
+- **Where.** "An upgrade places every part that is new in the register, in every design that is there."
+- **Two different things are called new.** An old page that a part now takes in must be placed, or it is lost. A part we have only just built was never there, and placing it breaks the owner's rule of 23 December for every company that exists.
+- **The proof does not see it.** It asks only whether something was lost. It also compares only operations, queries and pages (`placed-things.ts`, `DECLARED`, `unplacedIn`), so a BOX that is lost passes as well.
+- **Story.** In March we ship "Customers pay online". Noor, there since January, finds it on every invoice.
+- **Smallest cure.** Place a part only where the live release has something active that the part names. The proof compares both ways and counts fields too: nothing gone, nothing new.
+
+## Shoulds
+**Point 1, the mechanism**
+- Say again what comes back: "added again, all of it stands there again" also puts 3 customers on hold again. The plan of adding should read the same numbers as the plan of taking off.
+- `credit_limit_begin` empties a 0 once, for good (`0302_credit_limit_closed.sql:84-112`). So "a 0 typed before becomes empty, once" is untrue at the second adding: a 0 means "nothing on credit" then.
+- A.2 keeps a ticked right although its part is gone; A.5 says rights never come back by themselves. `applyEnginePart` writes no right, so a role has the act again on the day the part returns. Name the packet that takes the ticks away.
+- Say what happens to `part_rows` when a release is rolled back.
+- 73 parts need a mark in the design for the upgrade; the design itself says NOT CHECKED. Settle it before PARTS-1 is given out, not in it.
