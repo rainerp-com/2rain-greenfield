@@ -6,11 +6,15 @@
  */
 import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
 import { roleSees } from '../../canonical-model/src/role-reads.js';
-import { programSharedReadPermissionId } from '../../canonical-model/src/program-rights.js';
+import {
+  programAskPermissionId,
+  programSharedReadPermissionId,
+} from '../../canonical-model/src/program-rights.js';
 import {
   PROGRAM_REFUSALS,
   type ProgramRefusal,
 } from '../../runtime/src/program-call.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { EngineReadAt, EngineRelation } from './engine-source-reads.js';
 import {
   columnsNotGiven,
@@ -30,7 +34,9 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
   notHere:
     'There is no such list, or this app was not given it. The answer does not say which.',
   needsAPerson:
-    'The act is not in what this app does by itself, or not with these fields, or the record is not in its first stage any more. A person of the company does it.',
+    'The act is not in what this app does by itself, or not with these fields, or the record is not in its first stage any more. Send the same to “/ask”: a person of the company then reads it and says yes or no.',
+  nobodyMay:
+    'No person of the company has the right to this act. Tell the owner.',
   changed:
     'The “revision” you sent is older than the record. Read the record again, look whether your change still fits, and send it with a new “key”.',
   unknown:
@@ -45,6 +51,8 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
     'More than 2 calls at once or 120 in a minute, or 3 at once for all apps of the company. Wait as many seconds as “Retry-After” says.',
   tooManyToday:
     'The owner says how many changes a day this app may make by itself. Nothing was done. The day is that of the company.',
+  tooManyAsks:
+    'At most 100 questions of one app and 200 of all apps of a company wait at a time, and an app asks at most 100 times in 24 hours. Take back what is not needed any more.',
   failed: 'It went wrong on our side, and nothing was done. Try again later.',
   notNow:
     'The design is just being changed, or it is too busy. Try again in a moment.',
@@ -196,6 +204,116 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       ];
     });
   };
+  const catalog = parsePinnedOperationCatalog(
+    at.view.projections.operation.payload,
+  );
+  /** The acts it may ask a person for: every one of its role, also one that it
+   * does by itself, for the fields that it does not write alone. */
+  const asksOf = (app: AppSigned, hidden: ReadonlySet<string>) => {
+    const held = new Set(app.pairs.map(([permission]) => permission));
+    const rows = catalog.flatMap((operation) => {
+      const { operationId, permissionId, effect, inputContract } = operation;
+      if (
+        operation.lifecycle !== 'active' ||
+        !held.has(programAskPermissionId(permissionId))
+      )
+        return [];
+      const makes = effect.kind === 'createRecordEffect';
+      const writes = makes || effect.kind === 'updateRecordEffect';
+      const assigned = new Set(
+        inputContract?.assignedFields?.map(({ fieldId }) => fieldId),
+      );
+      const closed = writes
+        ? fieldsClosed(design, app.fields, effect.entity.targetId)
+        : new Set<string>();
+      const own = (writes ? (inputContract?.fields ?? []) : []).filter(
+        ({ fieldId }) =>
+          !assigned.has(fieldId) &&
+          !closed.has(fieldId) &&
+          !hidden.has(fieldId),
+      );
+      const links = makes ? (inputContract?.relationInputs ?? []) : [];
+      const must = own.filter(({ required }) => required);
+      const example = {
+        act: operationId,
+        key: 'your-own-word-for-this-question-0001',
+        ...(!makes && { record: '(its id)', revision: 1 }),
+        ...(writes && {
+          values: Object.fromEntries(
+            (makes && must.length ? must : own.slice(0, 1)).map(
+              ({ fieldId }) => [
+                fieldId,
+                sample(fields.get(fieldId)?.fieldType),
+              ],
+            ),
+          ),
+        }),
+        ...(links.some(({ required }) => required) && {
+          links: Object.fromEntries(
+            links
+              .filter(({ required }) => required)
+              .map(({ relationId }) => [relationId, '(an id)']),
+          ),
+        }),
+        says: 'Why you ask, in at most 300 signs.',
+      };
+      return [
+        {
+          rowId: `${app.connection_id}:ask:${operationId}`,
+          values: {
+            [KIT.app]: app.name,
+            [KIT.list]: `Ask a person: ${
+              design.permissions.find(
+                (one) => one.permissionId === permissionId,
+              )?.label ?? operationId
+            }`,
+            [KIT.address]: `POST /v1/${app.connection_id}/ask`,
+            [KIT.send]: `Authorization: Bearer (the key)\n${JSON.stringify(example)}\nNo answer? Send the same again, with the same "key": it is asked once.`,
+            [KIT.gives]: [
+              'You read back: ask (its id), stands',
+              ...(own.length ? ['You may send:'] : []),
+              ...own.map(
+                ({ fieldId, required }) =>
+                  `${fields.get(fieldId)?.label ?? fieldId}: ${fieldId}${required && makes ? ' (always)' : ''}`,
+              ),
+              ...links.map(
+                ({ relationId, required }) =>
+                  `${relationId}${required ? ' (always)' : ''}`,
+              ),
+            ].join('\n'),
+            [KIT.notGiven]: null,
+          },
+        },
+      ];
+    });
+    if (!rows.length) return [];
+    const call = (part: string, list: string, send: string, gives: string) => ({
+      rowId: `${app.connection_id}:${part}`,
+      values: {
+        [KIT.app]: app.name,
+        [KIT.list]: list,
+        [KIT.address]: `POST /v1/${app.connection_id}/${part}`,
+        [KIT.send]: `Authorization: Bearer (the key)\n${send}`,
+        [KIT.gives]: gives,
+        [KIT.notGiven]: null,
+      },
+    });
+    return [
+      ...rows,
+      call(
+        'asks',
+        'Asked: how it stands',
+        '{}\nFor one alone: {"ask":"(its id)"}',
+        'asks: ask, act, stands (waits, done, declined, withdrawn, lapsed), record (what was made or changed), asked, until\nThe 200 newest. Who answered, and why not, is not told.',
+      ),
+      call(
+        'withdraw',
+        'Asked: take it back',
+        '{"ask":"(its id)","key":"your-own-word-for-taking-back-0001"}',
+        'ask, stands. What was answered before stays answered.',
+      ),
+    ];
+  };
   return {
     kind: 'rows',
     rows: apps.flatMap((app) => {
@@ -243,7 +361,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
           },
         ];
       });
-      return [...lists, ...actsOf(app)];
+      return [...lists, ...actsOf(app), ...asksOf(app, new Set(hidden))];
     }),
   };
 }

@@ -312,7 +312,7 @@
       "name": "daily-step-audited-writes-only",
       "claim": "A run commits no write that inserts no audit row.",
       "file": "packages/postgres-provider/src/request-context.ts",
-      "original": "  if (written.length > 0)\n    throw new UnauditedRunWriteError(",
+      "original": "  if (written.some((name) => !ownEvidence.has(name)))\n    throw new UnauditedRunWriteError(",
       "replacement": "  if (written.length < 0)\n    throw new UnauditedRunWriteError(",
       "test": {
         "files": ["test/postgres/daily-step.test.ts"],

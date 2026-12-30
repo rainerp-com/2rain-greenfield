@@ -31,14 +31,19 @@ export const PROGRAM_REFUSALS = {
   fromABrowser: [403, 'This address does not answer a web page.'],
   /** Not ticked, another company's, or not there. */
   notHere: [404, 'Nothing here that this app may use.'],
+  /** Asked for, and no person of the company has the right to it. */
+  nobodyMay: [
+    409,
+    'Nobody in this company may do this, so there is no one to ask.',
+  ],
   /** Nobody but a person does it, on this record as it is now. */
   needsAPerson: [409, 'This needs a person’s yes. Ask for it instead.'],
-  /** The revision it named is not the one that is there. */
   /** The answer was lost on the way: it may be done, and it may not. */
   unknown: [
     503,
     'We do not know whether this was done. Send the same again with the same key.',
   ],
+  /** The revision it named is not the one that is there. */
   changed: [409, 'Somebody changed this record. Read it again.'],
   sameKey: [
     409,
@@ -56,7 +61,21 @@ export const PROGRAM_REFUSALS = {
     429,
     'This app did as many changes today as the owner allows by itself. Send it again tomorrow, or ask for it.',
   ],
+  tooManyAsks: [
+    429,
+    'Too much that apps ask for waits already, or this app asked too often today. Wait for the answers.',
+  ],
   failed: [500, 'This did not work. Try again later.'],
   notNow: [503, 'No answer now. Try again later.'],
 } as const satisfies Readonly<Record<string, readonly [number, string]>>;
 export type ProgramRefusal = keyof typeof PROGRAM_REFUSALS;
+
+/** What a call ends in, after the address of its app. Of one that writes, an answer
+ * that was lost on the way leaves it unknown whether that was done. */
+export const PROGRAM_WRITES: ReadonlySet<string> = new Set([
+  'do',
+  'ask',
+  'withdraw',
+]);
+export const programPart = (path: string | undefined): string =>
+  path?.split('/').at(-1) ?? '';

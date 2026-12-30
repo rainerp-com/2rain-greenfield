@@ -253,6 +253,17 @@ export class UnauditedRunWriteError extends Error {
 }
 
 const AUDIT_TABLE = 'platform.trust_action_invocations';
+/**
+ * DOOR-2: a question that an app puts to a person changes no record, and its row
+ * is its own evidence: which app, which act, when. Only the functions of 0404 that
+ * hold the app's live call write it, and the mark of that call. For an app alone;
+ * together with any other table it needs its audit row as before.
+ */
+const QUESTION_TABLES: ReadonlySet<string> = new Set([
+  'platform.connection_calls',
+  'platform.workflow_proposals',
+]);
+const NO_TABLES: ReadonlySet<string> = new Set();
 
 /**
  * Rows this session wrote, by table, whoever's rights it wrote them with. The
@@ -274,6 +285,7 @@ async function rowsWritten(
 async function refuseUnauditedRunWrite(
   client: PoolClient,
   before: ReadonlyMap<string, number>,
+  ownEvidence: ReadonlySet<string>,
 ): Promise<void> {
   // The usual answers without reading every table: it wrote nothing at all, or
   // its accepted write is on record (0255 `standing_write_recorded`).
@@ -293,7 +305,7 @@ async function refuseUnauditedRunWrite(
         name !== AUDIT_TABLE && count > (before.get(name) ?? 0),
     )
     .map(([name]) => name);
-  if (written.length > 0)
+  if (written.some((name) => !ownEvidence.has(name)))
     throw new UnauditedRunWriteError(
       `scheduled work wrote without an audit row: ${written.sort().join(', ')}`,
     );
@@ -309,16 +321,16 @@ export async function runWriteCheck(
   context: TrustedRequestContext,
 ): Promise<(() => Promise<void>) | null> {
   // DOOR-1: a program is held to its audit row as a run is.
-  const audited = ruleByActor(context, {
-    person: () => false,
+  const ownEvidence = ruleByActor(context, {
+    person: () => null,
     // Its writes go through the gateways and its row is guarded in 0156.
-    aiEmployee: () => false,
-    scheduledRun: () => true,
-    program: () => true,
+    aiEmployee: () => null,
+    scheduledRun: () => NO_TABLES,
+    program: () => QUESTION_TABLES,
   });
-  if (!audited) return null;
+  if (!ownEvidence) return null;
   const before = await rowsWritten(client);
-  return () => refuseUnauditedRunWrite(client, before);
+  return () => refuseUnauditedRunWrite(client, before, ownEvidence);
 }
 
 async function runTrustedTransaction<T>(

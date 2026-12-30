@@ -584,6 +584,9 @@ test('a program reads one list through the door, and nothing else', async (t) =>
                 'stand',
                 'write',
               ].map((name) => `runs program_act_${name}`),
+              'runs program_ask_open',
+              'runs program_ask_withdraw',
+              'runs program_asks',
               'runs program_fields_signed',
               'runs program_scope',
               'runs program_signed_now',
@@ -798,6 +801,18 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           program_act_write: {
             asks: /program_act_now\(\)/u,
             run: "platform.program_act_write(gen_random_uuid(),NULL,'{}')",
+          },
+          program_ask_open: {
+            asks: /program_asking\(\)/u,
+            run: "platform.program_ask_open('a',gen_random_uuid(),NULL,NULL,'{}','{}',NULL)",
+          },
+          program_ask_withdraw: {
+            asks: /program_asking\(\)/u,
+            run: 'platform.program_ask_withdraw(gen_random_uuid(),gen_random_uuid())',
+          },
+          program_asks: {
+            asks: /program_scope\(\)/u,
+            run: 'platform.program_asks(NULL)',
           },
           program_fields_signed: {
             asks: /program_scope\(\)/u,
@@ -1061,7 +1076,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
     );
 
     await t.test(
-      'the answering login writes five tables of the platform and no other, whatever function it runs',
+      'the answering login writes five tables of the platform, a question to a person, and nothing else, whatever function it runs',
       () =>
         world.asMember(async () => {
           const open = {
@@ -1073,6 +1088,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'its one act of a call, by functions alone',
             'platform.connection_act_days':
               'how many it did on a day, the same way',
+            // And platform.workflow_proposals, which keeps its guard: open only in
+            // the call that asks (program-app-ask.test.ts).
           };
           const { rows: bare } = await pool.query<{ name: string }>(
             `SELECT c.oid::regclass::text AS name FROM pg_class c
@@ -1507,6 +1524,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'north_star_internal.inventory_business_period':
               'its own scope: names it',
             'north_star_internal.is_not_a_person': 'names it',
+            'north_star_internal.program_ask_answerable':
+              'for the pages’ login alone: only a person answers',
             'north_star_internal.program_call': 'for it alone',
             'north_star_internal.program_guard_tables': 'refuses it',
             'north_star_internal.program_row_allowed': 'names it',

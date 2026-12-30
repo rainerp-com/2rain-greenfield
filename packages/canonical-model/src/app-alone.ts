@@ -158,19 +158,13 @@ const AFTER_A_PRESS: ReadonlySet<string> = new Set([
 ]);
 
 /** The permissions of the acts an app may ask a person for: what one yes does
- * whole, on a record of one company. The same acts as a workflow may prepare,
- * and making a record. */
+ * whole. The same acts as a workflow may prepare, and making a record; also of a
+ * list that all companies share (contacts, items), which an app never does alone. */
 export function askableActs(design: unknown): ReadonlySet<string> {
   const queries = rowsOf(design, 'queries');
-  const types = (shared: boolean) =>
-    new Set(
-      queries.flatMap(({ legalEntityScope, sourceEntity }) =>
-        (legalEntityScope === undefined) === shared
-          ? [target(sourceEntity)]
-          : [],
-      ),
-    );
-  const [shared, scoped] = [types(true), types(false)];
+  const listed = new Set(
+    queries.map(({ sourceEntity }) => target(sourceEntity)),
+  );
   const readBack = new Map(
     queries.map(({ queryId, sourceEntity }) => [
       String(queryId),
@@ -192,7 +186,7 @@ export function askableActs(design: unknown): ReadonlySet<string> {
             (effect.kind !== 'updateRecordEffect' ||
               operation.confirmation === 'none') &&
             proposalProblem(design, String(operation.operationId)) === null;
-      return may && type && scoped.has(type) && !shared.has(type)
+      return may && type && listed.has(type)
         ? [target(operation.permission)]
         : [];
     }),

@@ -15,6 +15,8 @@ import {
   PROGRAM_ANSWER_BYTES,
   PROGRAM_CALL_BYTES,
   PROGRAM_REFUSALS,
+  PROGRAM_WRITES,
+  programPart,
   programRequestDigest,
   type ProgramRefusal,
 } from '../../../packages/runtime/src/program-call.js';
@@ -38,7 +40,7 @@ export interface ProgramDoorOptions {
 }
 
 const ADDRESS =
-  /^\/v1\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(?:list|do)$/u;
+  /^\/v1\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(?:list|do|ask|asks|withdraw)$/u;
 /** `Bearer` and 32 bytes as base64url. */
 const KEY = /^Bearer ([A-Za-z0-9_-]{43})$/u;
 const PASS = /^[0-9a-f]{64}$/u;
@@ -221,7 +223,10 @@ export function createProgramDoor(options: ProgramDoorOptions): Server {
     ).catch(() => null);
     // An act that was handed on may be done, whatever became of the answer.
     if (!answered)
-      return sendRefusal(response, path.endsWith('/do') ? 'unknown' : 'notNow');
+      return sendRefusal(
+        response,
+        PROGRAM_WRITES.has(programPart(path)) ? 'unknown' : 'notNow',
+      );
     sendJson(
       response,
       answered.status,

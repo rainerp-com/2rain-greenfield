@@ -85,6 +85,8 @@ export const CALL_REFUSED = {
   off: 'The app is turned off, or its key ended',
   tooMany: 'More calls at once than an app may make',
   tooManyToday: 'More changes in one day than you allowed it',
+  tooManyAsks:
+    'More questions to people than an app may have open or ask in a day',
   tooLarge: 'It sent more than a call may hold',
   origin: 'It came from the page of a browser',
   malformed: 'It asked in a form that is not understood',
@@ -332,7 +334,7 @@ registerEngineSourceProvider({
         ...base,
         sourceId: PROGRAM_SOURCES.kit,
         label: 'What apps can ask',
-        row: 'One list that one app may ask, or one act that it does by itself, with an example of the call.',
+        row: 'One list that one app may ask, or one act that it does by itself or asks a person for, with an example of the call.',
         explains:
           'For the programmer of an app. It follows your design and what you signed, so it is always as it is now. Only the owner sees it.',
         columns: [

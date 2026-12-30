@@ -168,7 +168,7 @@ export function saveStaffRole(
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
     );
   // DOOR-2: a role for an app reads, and names acts that one yes of a person
-  // does whole on a record of one company.
+  // does whole.
   if (role.choices?.includes('app')) {
     if (role.sharedNames)
       return refusal(
@@ -189,7 +189,7 @@ export function saveStaffRole(
         permissions.find(({ permissionId }) => permissionId === other) ?? {};
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `An app cannot be given “${String(label)}”. It can make a record, change its fields or move it to another stage, of a list that belongs to one company; everything else a person does in 2rain.`,
+        `An app cannot be given “${String(label)}”. It can make a record, change its fields or move it to another stage; everything else a person does in 2rain.`,
       );
     }
   }

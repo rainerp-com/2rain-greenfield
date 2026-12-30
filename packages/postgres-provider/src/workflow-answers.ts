@@ -128,6 +128,16 @@ export interface FlowProposalShown {
   /** Nobody of the company may do it: told, without its words, to who may stop
    * a run, who may answer it with no. */
   readonly nobody?: true;
+  /** DOOR-2: an app of the company asks it, not a workflow. */
+  readonly app?: FlowApp;
+  /** The record is one that the yes would make. */
+  readonly isNew?: true;
+}
+export interface FlowApp {
+  readonly name: string;
+  readonly madeBy: string;
+  /** Its own words: none, or they may not be told to this person. */
+  readonly words: 'none' | 'told' | 'withheld';
 }
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
@@ -226,6 +236,24 @@ interface Row {
       }[];
     } | null;
   }[];
+  readonly app?: { readonly name: string; readonly madeBy: string };
+  readonly isNew?: true;
+}
+/** What an app asks, as the database gives it. */
+interface AskRow extends Omit<
+  Row,
+  'run_id' | 'workflow_id' | 'record_id' | 'plan' | 'reads' | 'app'
+> {
+  readonly record_id: string | null;
+  readonly app_input: {
+    readonly values: Values;
+    readonly links: Readonly<Record<string, string>>;
+  };
+  readonly app_says: string | null;
+  readonly app_seen: Row['plan']['seen'];
+  readonly release_id: string;
+  readonly app: string;
+  readonly made_by: string;
 }
 
 /** One step of a run as this person may be told of it. */
@@ -330,6 +358,34 @@ class Unseen extends Error {}
 
 /** The most rows one look goes over; more is told as more, never as all. */
 export const FLOW_ROWS = 500;
+
+/** The types of the records that an app named in what it asks. */
+const typesNamed = (row: Row): readonly string[] => [
+  ...new Set([
+    row.record_type,
+    ...row.plan.seen.map(({ recordTypeId }) => recordTypeId),
+  ]),
+];
+/** What a yes to a new record is bound to: every value but its number and a
+ * moment that nobody asked for, which come out anew at each press. */
+function sameAgain(
+  { inputContract }: RegisteredOperationDefinition,
+  row: Row,
+  values: Values,
+): Values {
+  const given = row.plan.input.values as Values;
+  const anew = new Set([
+    ...(inputContract?.assignedFields ?? []).map(({ fieldId }) => fieldId),
+    ...(inputContract?.fields ?? []).flatMap(({ fieldId, fieldKind }) =>
+      fieldKind === 'dateTimeFieldType' && !Object.hasOwn(given, fieldId)
+        ? [fieldId]
+        : [],
+    ),
+  ]);
+  return Object.fromEntries(
+    Object.entries(values).filter(([fieldId]) => !anew.has(fieldId)),
+  );
+}
 
 const definitionOf = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -528,7 +584,12 @@ function flowReads({
       },
     };
   };
-  return { recordFor, hostOf };
+  /** The read of one record of a type; '' answers no question with yes. */
+  const recordQueryId = (view: RequestRuntimeView, type: string) =>
+    recordQuery(view, type)?.queryId ?? '';
+  const sharedByAll = (view: RequestRuntimeView, type: string) =>
+    !recordQuery(view, type)?.legalEntityScope;
+  return { recordFor, hostOf, recordQueryId, sharedByAll };
 }
 
 /** The half of a step a workflow does itself that asks what of it a person may
@@ -559,7 +620,7 @@ export function createWorkflowAnswers(options: {
   readonly mayReadThen: MayReadThen;
 }) {
   const { pool, operations, mediation } = options;
-  const { recordFor, hostOf } = flowReads(options);
+  const { recordFor, hostOf, recordQueryId, sharedByAll } = flowReads(options);
 
   /** One call of the database as this person. */
   const call = <T extends object>(
@@ -574,6 +635,62 @@ export function createWorkflowAnswers(options: {
       'read committed',
     );
 
+  /** What an app asks, as a proposal that rests on what it named and on no
+   * run. What it would do is the input of the act's own form, for the record that
+   * the yes would make or change. An act that is not there any more: none. */
+  const askOf = (view: RequestRuntimeView, row: AskRow): Row[] => {
+    const definition = definitionOf(view, row.act);
+    if (!definition) return [];
+    const { kind } = definition.effect;
+    const { values, links } = row.app_input;
+    const recordId = row.record_id ?? row.proposal_id;
+    return [
+      {
+        ...row,
+        run_id: '',
+        workflow_id: row.app,
+        record_id: recordId,
+        reads: [],
+        plan: {
+          release: row.release_id,
+          says: row.app_says ?? '',
+          seen: row.app_seen,
+          input: {
+            recordId,
+            ...(kind === 'createRecordEffect' && {
+              ...(definition.inputContract?.closedArgumentKeys.includes(
+                'legalEntityId',
+              ) && { legalEntityId: row.company_id }),
+              values: values as ImmutableJsonValue,
+              relations: links as ImmutableJsonValue,
+            }),
+            ...(kind === 'updateRecordEffect' && {
+              patch: values as ImmutableJsonValue,
+            }),
+          },
+        },
+        app: { name: row.app, madeBy: row.made_by },
+        ...(row.record_id === null && { isNew: true as const }),
+      },
+    ];
+  };
+  const asksOf = async (
+    view: RequestRuntimeView,
+    only: Parameters<typeof rowsOf>[1],
+    most: number,
+  ) =>
+    (
+      await call<AskRow>(
+        view,
+        'SELECT * FROM platform.program_ask_rows($1,$2,$3,$4)',
+        [
+          only.proposal ?? null,
+          only.company ?? null,
+          only.record ?? null,
+          most,
+        ],
+      )
+    ).flatMap((row) => askOf(view, row));
   const rowsOf = (
     view: RequestRuntimeView,
     only: {
@@ -643,6 +760,10 @@ export function createWorkflowAnswers(options: {
     company: row.company_id,
     proposedAt: row.proposed_at.toISOString(),
     says: null,
+    ...(row.app && {
+      app: { ...row.app, words: row.plan.says ? 'withheld' : 'none' },
+    }),
+    ...(row.isNew && { isNew: true as const }),
   });
 
   /** Null: nothing is told of it, not even that it is there. */
@@ -657,22 +778,48 @@ export function createWorkflowAnswers(options: {
       (await operations.previewTaskEligibility(
         own,
         [row.act],
-        row.company_id,
+        // Of a list that all companies share: by whoever may change it for all.
+        row.app && sharedByAll(view, row.record_type) ? null : row.company_id,
       )) !== 'eligible' ||
-      !(await operations.mayTouchRecord(own, row.record_type, row.record_id))
+      (!row.isNew &&
+        !(await operations.mayTouchRecord(own, row.record_type, row.record_id)))
     )
       return null;
-    const told = await mayBeTold(view, hostOf(known), {
+    const host = hostOf(known);
+    const asked = {
       ...row,
       input: row.plan.input,
       release_id: row.plan.release,
-    });
-    return (
-      told && {
+    };
+    const told = await mayBeTold(view, host, asked);
+    if (!told) return null;
+    const plain = plainly(row);
+    if (!row.app)
+      return {
         rests: told.rests,
-        shown: { ...plainly(row), says: told.rests ? row.plan.says : null },
-      }
-    );
+        shown: { ...plain, says: told.rests ? row.plan.says : null },
+      };
+    // The app may have read more of these types than this person may, and could
+    // say it: then its words are kept, and the act is judged without them.
+    const words =
+      told.rests &&
+      row.plan.says !== '' &&
+      (await host.mayReadRests(view, {
+        ...asked,
+        reads: typesNamed(row).map((type) => ({
+          call: { id: recordQueryId(view, type) },
+        })),
+      }));
+    return {
+      rests: told.rests,
+      shown: {
+        ...plain,
+        ...(words && {
+          says: row.plan.says,
+          app: { ...plain.app!, words: 'told' as const },
+        }),
+      },
+    };
   };
 
   const changesOf = (was: Values, becomes: Values): FlowFieldChange[] =>
@@ -707,10 +854,12 @@ export function createWorkflowAnswers(options: {
     const own = view as OwnView;
     const definition = definitionOf(view, row.act);
     const at = { recordTypeId: row.record_type, recordId: row.record_id };
-    const before = await recordFor(view, at, row.company_id);
-    if (!definition || !before)
+    const before = row.isNew ? null : await recordFor(view, at, row.company_id);
+    if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
-    const input = inputOf(definition, row, before.revision);
+    const input = before
+      ? inputOf(definition, row, before.revision)
+      : row.plan.input;
     const result = await operations.invoke(
       own,
       {
@@ -728,6 +877,16 @@ export function createWorkflowAnswers(options: {
     if (result.outcome !== 'succeeded')
       throw new SemanticOperationPolicyDeniedError(row.act, own);
     const after = await recordFor(view, at, row.company_id);
+    if (!before) {
+      if (!after) throw new Unseen();
+      return {
+        does: {
+          changes: [],
+          makes: [{ ...at, values: after.values as Values }],
+        } satisfies FlowDoes,
+        agreed: [null, sameAgain(definition, row, after.values as Values)],
+      };
+    }
     const storage = await storageOf(pool, view);
     const drafted =
       definition.effect.kind === 'registeredCapabilityEffect'
@@ -870,11 +1029,14 @@ export function createWorkflowAnswers(options: {
     );
 
   const one = async (view: RequestRuntimeView, proposalId: string) => {
-    const [row] = await rowsOf(view, { proposal: proposalId }, 1);
+    const row =
+      (await rowsOf(view, { proposal: proposalId }, 1))[0] ??
+      (await asksOf(view, { proposal: proposalId }, 1))[0];
     if (!row) return null;
     const told = await toldOf(view, row);
     if (told) return { row, ...told };
     return row.status === 'open' &&
+      !row.app &&
       (await unanswerable(view, row.company_id)).has(row.proposal_id)
       ? { row, rests: false, shown: { ...plainly(row), nobody: true as const } }
       : null;
@@ -957,10 +1119,15 @@ export function createWorkflowAnswers(options: {
         else if (nobody.has(row.proposal_id))
           rows.push({ ...plainly(row), nobody: true });
       }
+      const asks = await asksOf(view, only, FLOW_ROWS + 1);
+      for (const row of asks.slice(0, FLOW_ROWS)) {
+        const told = await toldOf(view, row, known);
+        if (told) rows.push(told.shown);
+      }
       rows.push(...(await asked.open(view, only)));
       return {
         rows: rows.sort((a, b) => (a.proposedAt < b.proposedAt ? -1 : 1)),
-        more: found.length > FLOW_ROWS,
+        more: found.length > FLOW_ROWS || asks.length > FLOW_ROWS,
       };
     },
 

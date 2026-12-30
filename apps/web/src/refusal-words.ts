@@ -1457,6 +1457,18 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Only a person can confirm this or give a right. Sign in and do it there.',
   'program.notAPerson': 'A program cannot stand here. Choose a person.',
   'program.notCalling': 'The call of this program is over. Let it ask again.',
+  'program.asks':
+    'The app cannot do this by itself now. It has to ask a person.',
+  'program.tooManyToday':
+    'The app did as many changes today as you allow it by itself.',
+  'program.beyondTheAct':
+    'The app tried to write more than you signed. Nothing was saved.',
+  'program.namesAJoinedRecord':
+    'This record was joined with another one, so an app cannot name it.',
+  'program.falseHistory':
+    'What the app told of its change is not what it did. Nothing was saved.',
+  'program.actNotWhole':
+    'The app did not finish its change in time. Nothing was saved.',
   'program.roleForApps':
     'This role is for an app. Give the person another role.',
   'program.otherCompany':

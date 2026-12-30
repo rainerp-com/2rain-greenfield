@@ -306,17 +306,21 @@ test('a type that all companies share is never changed from outside', () => {
   assert.equal(act(design, 'update'), undefined);
 });
 
-test('an app asks for what one yes does whole, of lists of one company', () => {
+test('an app asks for what one yes does whole', () => {
   const asks = askableActs(
     normalizeApplicationPackage(structuredClone(shipped) as never),
   );
   const may = (name: string) => asks.has(`${NS}permission.${name}`);
-  for (const yes of ['sales_order_create', 'purchase_order_release'])
-    assert.ok(may(yes), yes);
-  // Shared by all companies; a posting; an archive; opening a closed month.
-  for (const no of [
+  // Also of what all companies share, which it never does alone.
+  for (const yes of [
+    'sales_order_create',
+    'purchase_order_release',
     'item_update',
     'party_create',
+  ])
+    assert.ok(may(yes), yes);
+  // A posting; an archive; opening a closed month.
+  for (const no of [
     'customer_invoice_post',
     'sales_order_archive',
     'reopen_period',

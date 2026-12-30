@@ -105,6 +105,8 @@ export interface ChangeDocument {
   readonly actorKind: string;
   readonly actorId: string;
   readonly humanId: string | null;
+  /** The app that did it, or that asked for it. */
+  readonly app?: { readonly name: string; readonly alone: boolean };
   /** The release it was made in. */
   readonly releaseId: string;
   /** A stock posting: `state` is then a word of its own, or of `stage`. */
@@ -171,6 +173,8 @@ function author(
   document: ChangeDocument,
   names: ReadonlyMap<string, Named>,
 ): ChangeAuthor {
+  const { app } = document;
+  if (app?.alone) return { kind: 'app', name: app.name };
   if (document.channel === 'WORKFLOW' || document.channel === 'SYSTEM')
     return { kind: 'automatic' };
   const human =
@@ -185,6 +189,7 @@ function author(
       ...(document.channel === 'AGENT' || document.actorKind === 'AGENT'
         ? { assistant: true as const }
         : {}),
+      ...(app && { askedBy: app.name }),
     };
   return { kind: document.actorKind === 'AGENT' ? 'assistant' : 'automatic' };
 }
@@ -1149,6 +1154,14 @@ function recordChangesReads(options: ChangesReadOptions) {
             shownRows.filter((one) => one.recordId === recordId),
             new Set(types.map((one) => one.entityId)),
           );
+          const apps = new Map(
+            (
+              await client.query<{ id: string; name: string; alone: boolean }>(
+                'SELECT document_id::text AS id, app AS name, alone FROM platform.program_asked_for($1)',
+                [shownRows.map(({ id }) => id)],
+              )
+            ).rows.map(({ id, name, alone }) => [id, { name, alone }] as const),
+          );
           const documents = shownRows.map((row): ChangeDocument => {
             const type = types.find((one) => one.entityId === row.entityId)!;
             const posting = postingOf(
@@ -1162,6 +1175,7 @@ function recordChangesReads(options: ChangesReadOptions) {
               at: row.at.toISOString(),
               ...(posting && { posting }),
               ...(told.has(row.id) && { press: told.get(row.id)! }),
+              ...(apps.has(row.id) && { app: apps.get(row.id)! }),
             };
           });
           const older = rows.length > limit;

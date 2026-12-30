@@ -1193,10 +1193,9 @@ const appText = (
 const answersWorkflows =
   (sourceId: string, of: 'acted' | 'started') =>
   ({ part }: DesignIndex): readonly StepOffer[] => {
-    const workflows = part('workflows');
-    if (!workflows.length) return [];
     const types = flowTypes({
-      workflows,
+      workflows: part('workflows'),
+      staffRoles: part('staffRoles'),
       operations: part('operations'),
       queries: part('queries'),
     })[of];
@@ -1219,7 +1218,7 @@ const WORKFLOW_REFUSALS = {
     'It rests on something that is not shown to you, so you cannot answer it. Ask somebody who may see all of it.',
   gone: 'A record it rests on is archived or gone. Nothing was done.',
   refused: 'The act cannot be done now. Nothing was done.',
-  closed: 'Answering a workflow is not open in this company yet.',
+  closed: 'Answering a workflow or an app is not open in this company yet.',
 } as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -2140,13 +2139,13 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say yes',
-      does: 'It does what a workflow of yours has prepared: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
+      does: 'It does what a workflow of yours has prepared or an app of yours asks for: the person reads the act’s own review, with its figures as they are now, and does it by their own press and with their own rights. It is a press, not an approval.',
       asks: [],
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
       reads: [
-        'which workflow has prepared it, and what it says',
+        'which workflow has prepared it or which app asks, and what it says',
         'what changed since then, where the person may read it',
         'what the act does, worked out now',
       ],
@@ -2164,7 +2163,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Say no',
-      does: 'It tells the workflow no. Nothing is done, and the workflow goes on with that answer.',
+      does: 'It says no to the workflow or the app that asks. Nothing is done, and a workflow goes on with that answer.',
       asks: [
         {
           id: 'reason',
@@ -2178,7 +2177,9 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       rightsByRow: true,
       offered: { byDesign: answersWorkflows(WORKFLOW_OPEN_SOURCE, 'acted') },
       keys: 'derived',
-      reads: ['which workflow has prepared it, and what it says'],
+      reads: [
+        'which workflow has prepared it or which app asks, and what it says',
+      ],
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it answered and changes nothing.',
       undo: 'Do the act by hand on its record.',

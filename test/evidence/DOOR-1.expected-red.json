@@ -330,7 +330,7 @@
       "kills": [
         {
           "file": "test/postgres/program-door.test.ts",
-          "name": "the answering login writes five tables of the platform and no other, whatever function it runs",
+          "name": "the answering login writes five tables of the platform, a question to a person, and nothing else, whatever function it runs",
           "expected": "platform.document_tolerances"
         }
       ]
@@ -1413,6 +1413,142 @@
           "file": "test/postgres/program-app-told.test.ts",
           "name": "a day far above its ordinary one is told, with Pause beside it",
           "expected": "Cannot read properties of undefined"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-assistant-says-yes",
+      "claim": "Only a person by hand says yes to an app, never an assistant or a scheduled run.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '') <> '' THEN RETURN 'refused'",
+      "replacement": "false THEN RETURN 'refused'",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "whoever may not do it is told nothing",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-ask-outlives-its-app",
+      "claim": "What an app asked is over when it is turned off, also when it is on again.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "SET status = 'lapsed', reason = 'app-off' WHERE q.connection_id = connection AND q.status = 'open'",
+      "replacement": "SET status = 'lapsed', reason = 'app-off' WHERE q.connection_id = connection AND q.status = 'open' AND false",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an ask lapses with what it rests on",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-another-act-by-now",
+      "claim": "An ask for an act that became another one lapses.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "      WHEN acts.contract IS DISTINCT FROM asks.contract_digest THEN 'contract-changed'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an ask lapses with what it rests on",
+          "expected": "Expected values to be strictly equal|The input did not match|falsy value"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-list-it-may-not-read",
+      "claim": "A record of a list that the app may not read is not named in an ask.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "NOT EXISTS (SELECT FROM north_star_internal.program_type(one.of_type, there.shared)) THEN RETURN '{\"how\": \"notHere\"}'",
+      "replacement": "false THEN RETURN '{\"how\": \"notHere\"}'",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an order and its line: the number anew, the price as it is at the yes",
+          "expected": "200 !== 404"
+        }
+      ]
+    },
+    {
+      "name": "door-2-asks-without-end",
+      "claim": "Neither too many questions wait, nor are asked in a day.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "THEN RETURN '{\"how\": \"tooManyAsks\"}'",
+      "replacement": "AND false THEN RETURN '{\"how\": \"tooManyAsks\"}'",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "no more than wait and are asked in a day",
+          "expected": "200 !== 429"
+        }
+      ]
+    },
+    {
+      "name": "door-2-other-content-same-key",
+      "claim": "A key that was used for another question is told, and asks nothing.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "IS DISTINCT FROM (operation, wanted) OR q.record_id IS DISTINCT FROM record OR q.app_says IS DISTINCT FROM says",
+      "replacement": "IS DISTINCT FROM (operation, wanted) OR q.record_id IS DISTINCT FROM record",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "a key stands for one question",
+          "expected": "200 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-question-opens-the-table",
+      "claim": "The answering login writes a question in the call that asks, and else nothing of that table.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " AND c.asks_xid = pg_current_xact_id_if_assigned()) THEN RETURN NULL",
+      "replacement": ") THEN RETURN NULL",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "the login itself asks once for a call, and answers nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-yes-to-what-was-not-read",
+      "claim": "What a yes would make is what the person read, or it is not made.",
+      "file": "packages/postgres-provider/src/workflow-answers.ts",
+      "original": "        agreed: [null, sameAgain(definition, row, after.values as Values)],",
+      "replacement": "        agreed: [null],",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an order and its line: the number anew, the price as it is at the yes",
+          "expected": "'done' !== 'waits'"
         }
       ]
     }
