@@ -479,6 +479,8 @@ export type EngineGivenAsk = StepAsk & {
  * there is stands in the one list of `engineQuestions`, a row for each; nothing
  * else can be asked. It answers yes or no for each line and can say neither. No
  * number, name or reason belongs to an answer: what an engine counted stays with it.
+ * OUTSIDE-1-B2: one with `amount` answers an amount of money for each line instead,
+ * and why there is none. That too an engine names by a key; the words stand here.
  */
 export interface EngineQuestionDeclaration {
   readonly questionId: string;
@@ -497,11 +499,29 @@ export interface EngineQuestionDeclaration {
   /** The ask of a line, a quantity, that says how many: empty is one. Lines that
    * differ in nothing else are one question about them all together. */
   readonly howMany?: string;
+  /** It answers amounts. Each line is asked for itself then: two of one kind are
+   * two amounts, which are added. */
+  readonly amount?: {
+    /** What every amount is, said beside it: “before tax”. */
+    readonly beside: string;
+    /** Why there is none, by key: a sentence that tells no name and no figure. */
+    readonly whys: Readonly<Record<string, string>>;
+    /** What is so of an amount, by key. */
+    readonly also: Readonly<Record<string, string>>;
+  };
   /** What a person must be allowed before it is on their page at all. Every
    * record that is named is asked about beside it. */
   readonly rests: EngineRests;
 }
 export type EngineAnswer = 'yes' | 'no';
+export type EngineAmountAnswer =
+  | {
+      /** Exact, with two decimals; a real nothing is 0.00. */
+      readonly amount: string;
+      readonly currency: string;
+      readonly also?: readonly string[];
+    }
+  | { readonly why: string };
 
 /** A source by its name alone, before its columns are worked out. */
 export interface EngineSourceName {

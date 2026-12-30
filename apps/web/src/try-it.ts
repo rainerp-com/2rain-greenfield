@@ -2,7 +2,8 @@
  * OUTSIDE-1-B1, “Try it”: a question on a page of the company's own. It draws
  * what is asked by the kind of each ask, and one sentence of the company for
  * each line. It knows no engine and no question; how many there are, and why it
- * cannot be told, never reached this file.
+ * cannot be told, never reached this file. Of a question of amounts the words
+ * of an answer are its amount, with the catalogue's sentence for it beside.
  *
  * The form is sent as an address (GET): asking changes nothing, so the page can
  * be read again, reloaded and gone back to.
@@ -124,11 +125,11 @@ export function tryItPart(
     ? `<div role="status" data-try-said>${said.once.length ? `<p>${h(words(said.once))}</p>` : ''}<ul>${said.lines
         .map(
           (line) =>
-            `<li data-try-answer><strong>${h(line.words)}</strong> <span>${h(words(line.asked))}</span></li>`,
+            `<li data-try-answer><strong>${h(line.words)}</strong> <span>${h(words(line.asked))}</span>${line.beside ? `<p data-try-beside>${h(line.beside)}</p>` : ''}</li>`,
         )
         .join(
           '',
-        )}</ul><p>Asked at <time datetime="${h(said.at)}">${h(wallTime(said.at, said.zone))}${said.zone ? '' : ' UTC'}</time>.</p></div>`
+        )}</ul>${said.total ? `<p data-try-total><strong>${h(said.total)}</strong></p>` : ''}<p>Asked at <time datetime="${h(said.at)}">${h(wallTime(said.at, said.zone))}${said.zone ? '' : ' UTC'}</time>.</p></div>`
     : '';
   return `<section class="panel own-try" data-own-try data-own-place="${h(place)}" data-first-page-part="${h(page.key)}" aria-labelledby="${h(place)}-title"><h2 id="${h(place)}-title">${h(part.title ?? shown.label)}</h2><p>${h(shown.about)}</p><form method="get" action="/">${along}${askFields(once + search + lines, true)}<p class="ask-actions"><button class="primary-action" name="${h(prefix + PRESS)}" value="${ASK}">Ask</button></p></form>${answer}</section>`;
 }

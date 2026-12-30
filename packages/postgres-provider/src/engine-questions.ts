@@ -14,12 +14,17 @@
  *    it was is not told beside it. A number, a name or a reason that an engine
  *    gives instead reads “cannot be said”. Of what was typed wrong it names the
  *    box alone; the sentence there is the catalogue's.
- * 4. Nothing is written, held or booked.
+ * 4. OUTSIDE-1-B2: a question of amounts is answered with an amount and its
+ *    currency, and nothing else of what an engine gives: a reason or a note it
+ *    names by a key, and the sentence is the catalogue's. No amount is a refusal,
+ *    never a nothing, and then there is no total.
+ * 5. Nothing is written, held or booked.
  */
 import type { Pool } from 'pg';
 
 import { wallTimeInstant } from '../../canonical-model/src/date-maths.js';
 import { compareDecimal } from '../../canonical-model/src/document-generation.js';
+import { moneyText } from '../../canonical-model/src/money-text.js';
 import type {
   EngineGivenAsk,
   ProvidedQuestion,
@@ -69,7 +74,11 @@ export interface QuestionShown {
     readonly lines: readonly {
       readonly asked: readonly QuestionAsked[];
       readonly words: string;
+      /** Of an amount: why there is none, or what is so of it. */
+      readonly beside?: string;
     }[];
+    /** Of several amounts: what they come to together, or why that is not told. */
+    readonly total?: string;
   };
 }
 export interface QuestionAsked {
@@ -214,7 +223,7 @@ export function engineQuestionsGateway(options: {
       string,
       { line: Record<string, string>; howMany: string; at: number[] }
     >();
-    const { howMany } = question;
+    const { howMany, amount } = question;
     for (const at of filled) {
       const of = (id: string) => valueOf(idIn(at, id));
       if (!mayAsk || !readable(each.asks, of)) continue;
@@ -223,7 +232,8 @@ export function engineQuestionsGateway(options: {
           one.id === howMany ? [] : [[one.id, given(one, of(one.id))]],
         ),
       );
-      const key = JSON.stringify(line).toLowerCase();
+      // Two amounts are two, each rounded for itself, and never one for both.
+      const key = amount ? String(at) : JSON.stringify(line).toLowerCase();
       const many = plainDecimal((howMany && of(howMany)) || '1');
       const group = groups.get(key);
       groups.set(key, {
@@ -246,6 +256,7 @@ export function engineQuestionsGateway(options: {
           ...group.line,
           ...(howMany && { [howMany]: group.howMany }),
         })),
+        zone: zone!,
       };
       const answered = await engineSourceReader(question.provider).answer!(
         { view, company, pool, queryGateway },
@@ -281,16 +292,32 @@ export function engineQuestionsGateway(options: {
         },
       ];
     };
+    const priced = filled.map((at) =>
+      amount ? amountOf(answersAt.get(at)) : null,
+    );
+    const total =
+      amount && filled.length > 1 ? totalOf(priced, amount.beside) : null;
     return {
       ...form,
       said: {
         at: new Date().toISOString(),
         zone,
         once: once.flatMap((one) => words(one, one.id)),
-        lines: filled.map((at) => ({
-          asked: each.asks.flatMap((one) => words(one, idIn(at, one.id))),
-          words: sentenceOf(part, answersAt.get(at)),
-        })),
+        lines: filled.map((at, i) => {
+          const asked = each.asks.flatMap((one) =>
+            words(one, idIn(at, one.id)),
+          );
+          const given = answersAt.get(at);
+          if (!amount) return { asked, words: sentenceOf(part, given) };
+          const price = priced[i];
+          const beside = besideOf(amount, given);
+          return {
+            asked,
+            words: price ? amountWords(price, amount.beside) : part.says.unsure,
+            ...(beside && { beside }),
+          };
+        }),
+        ...(total && { total }),
       },
     };
   };
@@ -300,6 +327,53 @@ export function engineQuestionsGateway(options: {
  * Whatever it is but yes and no is not told, and not that it gave something. */
 const sentenceOf = ({ says }: TryPart, given: unknown): string =>
   given === 'yes' || given === 'no' ? says[given] : says.unsure;
+
+interface Amount {
+  readonly amount: string;
+  readonly currency: string;
+}
+/** An amount and its currency, each written as one or not one at all. */
+function amountOf(given: unknown): Amount | null {
+  const { amount, currency } = (given ?? {}) as Partial<
+    Record<keyof Amount, unknown>
+  >;
+  return typeof amount === 'string' &&
+    /^\d{1,130}\.\d{2}$/u.test(amount) &&
+    typeof currency === 'string' &&
+    /^[A-Z]{3}$/u.test(currency)
+    ? { amount, currency }
+    : null;
+}
+const amountWords = ({ amount, currency }: Amount, beside: string) =>
+  `${currency} ${moneyText(amount)} ${beside}`;
+type Amounts = NonNullable<ProvidedQuestion['amount']>;
+/** The catalogue's sentences for the keys an engine names; any other key says
+ * nothing, and not that it said something. */
+function besideOf({ whys, also }: Amounts, given: unknown): string {
+  const { why, also: so } = (given ?? {}) as {
+    readonly why?: unknown;
+    readonly also?: unknown;
+  };
+  const said = (of: Readonly<Record<string, string>>, key: unknown) =>
+    typeof key === 'string' && Object.hasOwn(of, key) ? [of[key]!] : [];
+  return (
+    amountOf(given)
+      ? (Array.isArray(so) ? so : []).flatMap((key) => said(also, key))
+      : said(whys, why)
+  ).join(' ');
+}
+/** Only of amounts that are all there and in one currency. */
+function totalOf(priced: readonly (Amount | null)[], beside: string): string {
+  const without = priced.filter((one) => one === null).length;
+  if (without)
+    return `There is no total, because ${without === 1 ? 'one line has' : `${String(without)} lines have`} no amount.`;
+  const all = priced as readonly Amount[];
+  const { currency } = all[0]!;
+  if (all.some((one) => one.currency !== currency))
+    return 'There is no total, because the amounts are in two currencies.';
+  const amount = all.reduce((sum, one) => addDecimal(sum, one.amount), '0.00');
+  return `Total: ${amountWords({ amount, currency }, beside)}`;
+}
 
 /** 1.50 is 1.5, and 1.0 is 1. */
 const plainDecimal = (value: string): string =>

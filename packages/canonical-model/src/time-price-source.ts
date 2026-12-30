@@ -12,6 +12,7 @@ import {
 import { active, rows, target, type Json } from './record-fact.js';
 import { companyListOf } from './step-deadline.js';
 import { RUNNING_CHARGE_PAGE_LIMIT } from './surface-list.js';
+import { timeQuestions } from './time-price-question.js';
 
 const P = 'northstar.timeprice';
 export const TIME_PRICE_PROVIDER = P;
@@ -59,6 +60,7 @@ function pricedTypes(revision: unknown) {
 
 registerEngineSourceProvider({
   provider: P,
+  questions: timeQuestions,
   figures: (revision) =>
     pricedTypes(revision).flatMap((entityId): EngineFigureDeclaration[] => {
       const listId = companyListOf(revision, entityId);

@@ -94,6 +94,7 @@ import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
 import './booking-free-read.js';
+import './time-price-question-read.js';
 import './outside-doors-read.js';
 import { engineQuestionsGateway } from './engine-questions.js';
 import './find-read.js';
