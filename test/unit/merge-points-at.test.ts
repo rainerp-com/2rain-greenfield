@@ -464,6 +464,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'outsideViews',
       'package',
       'permissions',
+      'placedThings',
       'postingRules',
       'quantityEntries',
       'queries',

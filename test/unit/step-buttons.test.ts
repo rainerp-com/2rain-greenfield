@@ -47,6 +47,7 @@ import {
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
 import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -597,6 +598,7 @@ const GOOD: Readonly<Record<string, string>> = {
   minute: '2026-05-04T08:00',
   yesNo: 'yes',
   choice: 'gate',
+  several: 'gate',
   record: RECORD,
   company: COMPANY,
 };
@@ -2485,7 +2487,13 @@ test('every entry says truly what it does, compared with what its operations and
     if (entry.family === 'booking') assert.ok(says('books'), entry.kind);
     const button = buttonEntry(entry.kind);
     if (!button) continue;
-    const engines = sources.filter((text) => text.includes(`'${entry.kind}'`));
+    // The acts on a company as a whole share one half, which names none.
+    const act = booksAct(entry.kind);
+    const engines = sources.filter((text) =>
+      act
+        ? text.includes('function companyActEngines')
+        : text.includes(`'${entry.kind}'`),
+    );
     assert.equal(engines.length, 1, `${entry.kind} has one engine file`);
     for (const [effect, reaches] of REACHES)
       if (reaches.test(engines[0]!))

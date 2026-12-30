@@ -19,6 +19,7 @@ import {
 } from '../../packages/canonical-model/src/source-list.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
 } from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -497,6 +498,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CUSTOMER_LINK_READ_SURFACE_READER,
     // LINK-SET-LATER S3, in the family of operations.
     LINK_LATER_OPERATION_READER,
+    // BOOKS-PARTS-1, in the family of pages.
+    FULL_PAGE_SURFACE_READER,
     // REPORT-OPENS-1, in the family of pages.
     REPORT_PAPERS_SURFACE_READER,
     BOOKING_MOMENTS_OPERATION_READER,

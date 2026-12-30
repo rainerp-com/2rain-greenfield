@@ -1,3 +1,8 @@
+import {
+  buttonNamed,
+  whereButton,
+} from '../../canonical-model/src/button-words.js';
+
 export type InventoryPostingErrorCode =
   | 'CREDIT_CURRENCY_MISMATCH'
   | 'CREDIT_EXPOSURE_UNSTATED'
@@ -116,8 +121,7 @@ export class InventoryPostingError extends Error {
 
 /** Names no account, amount, person or record: it is shown to anyone who may
  * press the action. */
-export const STOCK_ACTION_NOT_ENABLED_SENTENCE =
-  'Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to open the company page and use Set up stock accounting.';
+export const STOCK_ACTION_NOT_ENABLED_SENTENCE = `Stock accounting is not switched on for this action, so nothing was moved or posted. Ask the person who sets up stock accounts to use ${buttonNamed('setUpStockBooks')}. ${whereButton('setUpStockBooks')}`;
 
 /** MERGE-RECORDS-1: names no record, for the same reason, and no way out that
  * this company would refuse. */

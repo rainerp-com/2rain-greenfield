@@ -366,6 +366,7 @@ export const reachabilityProducers = [
     'test/unit/declare-menu-count-customize.test.ts',
     'test/unit/agent-run-rights.test.ts',
     'test/unit/agent-task-list.test.ts',
+    'test/unit/declare-engine-part-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -498,6 +499,7 @@ export const reachabilityProducers = [
     'test/unit/formula-before-after.test.ts',
     'test/unit/menu-count-memory.test.ts',
     'test/unit/file-rows.test.ts',
+    'test/unit/placed-things.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

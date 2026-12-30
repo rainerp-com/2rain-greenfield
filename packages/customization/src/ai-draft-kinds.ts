@@ -1429,7 +1429,7 @@ export const CHANGE_SET_SELECTIONS = {
         }),
       }),
     guidance:
-      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel, goesTo?}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts on the company page), and is then reconciled against the bank statement. For a way of paying that lands in the bank by itself (a transfer), add goesTo: "bank": that receipt type debits the bank account and never waits for a deposit. Nothing is posted or deposited by drafting it.',
+      'To record customer payments that are later deposited to the bank, draft {kind: "changeSet", selection: {kind: "customerReceipt", target, label, prefix, applicationLabel, goesTo?}} with no patches: target is a listed customer invoice record type ID, label and prefix name the receipt type and its number prefix, applicationLabel the type that applies a receipt to an invoice. A receipt credits the receivable and debits undeposited funds; the money reaches the bank account only when a person deposits it (Deposit receipts), and is then reconciled against the bank statement. For a way of paying that lands in the bank by itself (a transfer), add goesTo: "bank": that receipt type debits the bank account and never waits for a deposit. Nothing is posted or deposited by drafting it.',
   },
   /** OWNER-PURCHASE-2: the credit note the Customize form builds. */
   creditNote: {

@@ -23,6 +23,9 @@ const result = spawnSync(
   [
     '--import',
     'tsx',
+    // BOOKS-PARTS-1: on a company that keeps its books here.
+    '--import',
+    './test/helpers/use-books-design.ts',
     '--test',
     '--test-concurrency=1',
     '--test-reporter=./test/helpers/node-test-evidence-reporter.mjs',

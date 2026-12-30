@@ -234,13 +234,13 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         const text = pageText(shown.html);
         assert.match(text, /North Yard/u);
         for (const label of [
-          'Recognize revenue',
+          'Book the months that are due',
           'Start bank reconciliation',
           'Match statement lines',
         ])
           assert.ok(text.includes(label), label);
         for (const label of [
-          'Reverse last recognition',
+          'Take back the last months booked',
           'Complete bank reconciliation',
           'Reopen bank reconciliation',
           'Discard bank reconciliation',
@@ -402,11 +402,7 @@ test('a role books the due costs and prepares the bank of its own company', asyn
           closing: statement.closingBalance,
           csv: statement.statementCsv,
         });
-        assert.match(
-          started.done,
-          /COMPOSITION_COMPLETE/u,
-          started.done || started.review,
-        );
+        assert.match(started.done, /Done: /u, started.done || started.review);
         // What she is shown to choose from, and by nobody of the other company.
         const review = (company: string) =>
           w.trusted(async (client) => {
@@ -437,11 +433,7 @@ test('a role books the due costs and prepares the bank of its own company', asyn
             .map((entry, n) => `${String(n + 1)}=${entry}`)
             .join(', '),
         });
-        assert.match(
-          matched.done,
-          /COMPOSITION_COMPLETE/u,
-          matched.done || matched.review,
-        );
+        assert.match(matched.done, /Done: /u, matched.done || matched.review);
         assert.equal(await matches(), 9);
         assert.equal(
           await bank(PRIYA, 'match', { bankAccountId: '1010', unmatch: '3' }),

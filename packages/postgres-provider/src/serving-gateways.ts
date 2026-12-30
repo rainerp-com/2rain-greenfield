@@ -170,6 +170,7 @@ import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
+import { companyActEngines } from './company-act-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
@@ -1419,6 +1420,7 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...companyActEngines({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);

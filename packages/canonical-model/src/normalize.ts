@@ -731,6 +731,11 @@ function normalizeParsed(
           ),
         ),
       }),
+    // BOOKS-PARTS-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.placedThings && {
+        placedThings: [...authored.placedThings].sort(compareCodeUnits),
+      }),
     // INTERCO-BILL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.ownCompanyBills && {

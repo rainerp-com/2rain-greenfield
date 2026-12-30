@@ -201,6 +201,8 @@ export interface StepRefused {
   readonly reason: string;
   /** The engine's own more exact sentence. */
   readonly sentence?: string;
+  /** The books' own name for why: a page that has words for it says those. */
+  readonly named?: string;
   /** Where to put it right. */
   readonly wayOut?: StepRecord;
   /** Everything that stands in the way, where it is more than a sentence. */
@@ -529,6 +531,7 @@ export type StepAnswer =
       readonly kind: 'refused';
       readonly reason: string;
       readonly sentence: string;
+      readonly named?: string;
       readonly wayOut?: StepRecord;
       readonly parts?: readonly StepPart[];
       /** What was done before it was stopped, and stays. */
@@ -710,6 +713,10 @@ export function wrongAnswer(
       return UUID.test(value) || (scanned && scannedThing(value))
         ? null
         : `Choose “${label}” from the list.`;
+    case 'several':
+      return value.length <= 20_000
+        ? null
+        : `Tick fewer of “${label}”: do it in parts.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -903,7 +910,7 @@ export function createStepButtonGateway(options: {
 
   const refused = (
     button: Button,
-    { reason, sentence, wayOut, parts }: Omit<StepRefused, 'kind'>,
+    { reason, sentence, named, wayOut, parts }: Omit<StepRefused, 'kind'>,
     before?: readonly string[],
   ): StepAnswer => {
     const { refusals } = button.entry.button;
@@ -916,6 +923,7 @@ export function createStepButtonGateway(options: {
           ? 'notFound'
           : reason,
       sentence: sentence ?? refusals[reason] ?? BUTTON_REFUSALS.unavailable,
+      ...(named && { named }),
       ...(wayOut && { wayOut }),
       ...(parts?.length && { parts }),
       ...(before?.length && { before }),
@@ -1282,11 +1290,13 @@ export function createStepButtonGateway(options: {
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
-      ...(['choice', 'record', 'company'].includes(ask.type) && {
+      ...(['choice', 'several', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
       ...(asking.of?.[key] && { of: asking.of[key] }),
       ...(ask.private && { private: true as const }),
+      // A text may be typed all the same: these are what it is likely to be.
+      ...(ask.type === 'text' && choices?.length && { choices }),
     });
     return {
       kind: 'ask',

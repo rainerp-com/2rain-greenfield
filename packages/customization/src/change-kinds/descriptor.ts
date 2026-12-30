@@ -169,6 +169,9 @@ export interface ChangeKindDescriptor<
     patch: PatchOf<K>,
     design: Json,
   ) => BroughtActs | readonly BroughtActs[] | null;
+  /** BOOKS-PARTS-1: what it does to the design before it, written into the
+   * change while it is drafted and only copied ever after. */
+  readonly writes?: (patch: PatchOf<K>, before: Json) => PatchOf<K>;
   readonly refusal: {
     readonly code: C;
     /** May the AI drafter repair a draft refused under this code? */

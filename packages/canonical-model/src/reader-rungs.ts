@@ -115,6 +115,7 @@ import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
 import { NEW_BESIDE_SURFACE_READER } from './new-beside.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
+import { PLACED_THINGS_AGENT_READER } from './placed-things.js';
 import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
 import { TICK_ACTIONS_OPERATION_READER } from './tick-actions.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
@@ -474,6 +475,7 @@ import {
 } from './progress.js';
 import {
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
   POPUP_READER,
 } from './popup-actions.js';
@@ -649,6 +651,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   MAP_VIEW_READER,
   OPEN_ITEM_ACCOUNT_SURFACE_READER,
   ENGINE_ACTION_SURFACE_READER,
+  FULL_PAGE_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
   POPUP_READER,
   PRESENTATION_READER,
@@ -929,6 +932,7 @@ export const QUERY_READER_RUNGS = rungTable({
 /** agent-discovery reader rungs. */
 export const AGENT_READER_RUNGS = rungTable({
   REVERSIBILITY_AGENT_READER,
+  PLACED_THINGS_AGENT_READER,
 });
 
 function highest(rungs: Readonly<Record<string, number>>): number {

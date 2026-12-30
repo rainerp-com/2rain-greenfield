@@ -90,5 +90,6 @@
   "unNarrowPermission",
   "declareCostLines",
   "declarePartnerCodes",
-  "declareNewBeside"
+  "declareNewBeside",
+  "declareEnginePart"
 ]

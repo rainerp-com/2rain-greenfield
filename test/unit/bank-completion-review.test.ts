@@ -65,7 +65,7 @@ test('the review names each outstanding item, 50 to a page, every page reachable
   const first = shownItems(many, 2, 'CAD');
   assert.ok(
     first.startsWith(
-      `${String(SHOWN_ITEMS + 3)} outstanding items (page 1 of 2, items 1 to ${String(SHOWN_ITEMS)}; Edit inputs and type page 2 for the next): entry 1 `,
+      `${String(SHOWN_ITEMS + 3)} outstanding items (page 1 of 2, items 1 to ${String(SHOWN_ITEMS)}; page 2 names the next): entry 1 `,
     ),
     first,
   );

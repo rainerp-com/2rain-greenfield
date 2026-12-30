@@ -2822,5 +2822,45 @@
         ]
       }
     ]
+  },
+  {
+    "id": "small-shop",
+    "label": "Books for a small shop",
+    "description": "Accounts, journals, statements and closing, and a bank account checked against its statement.",
+    "on": "legal_entity",
+    "steps": [
+      {
+        "id": "books",
+        "kind": "parts",
+        "about": "Where the books begin: the first day, the accounts, journals and statements, and closing a month.",
+        "name": "Books",
+        "needs": [],
+        "parts": [
+          {
+            "form": "enginePart",
+            "part": "northstar.ledger:part.books",
+            "on": {
+              "type": "legal_entity"
+            }
+          }
+        ]
+      },
+      {
+        "id": "bank",
+        "kind": "parts",
+        "about": "Deposits, and a bank account checked against its statement.",
+        "name": "Bank",
+        "needs": [],
+        "parts": [
+          {
+            "form": "enginePart",
+            "part": "northstar.ledger:part.bank",
+            "on": {
+              "type": "legal_entity"
+            }
+          }
+        ]
+      }
+    ]
   }
 ]

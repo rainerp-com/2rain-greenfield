@@ -45,6 +45,7 @@ export const BUTTON_LINK_LIMIT = 4_000;
  * a password, a key or a token is `false`, whatever it is called. */
 const MAY_STAND: Readonly<Record<StepAskType, boolean>> = {
   choice: true,
+  several: true,
   record: true,
   company: true,
   quantity: true,

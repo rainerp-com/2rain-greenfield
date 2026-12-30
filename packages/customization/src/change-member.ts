@@ -158,6 +158,7 @@ const KIND_EFFECTS: Readonly<
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
   declareMonthlyBooks: NONE,
+  declareEnginePart: NONE,
   declareOwnCompanyBills: NONE,
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
@@ -280,6 +281,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareJournalTax: 'Names the tax of a journal line',
   declareResultMark: 'Keeps income and costs apart by a list of your own',
   declareMonthlyBooks: 'Adds a part to the monthly books',
+  declareEnginePart: 'Adds a part to a page, or takes it off',
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',

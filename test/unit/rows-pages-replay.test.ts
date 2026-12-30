@@ -122,7 +122,8 @@ const oneMore = (asks: StepAsk[]) => {
 
 test('a change recorded before there were such pages writes the bytes it wrote then', () => {
   // Taken at 8ff7509bbb, where none of this was there; again on the application
-  // without built-in orders, after both had proved the same on the one before.
+  // without built-in orders, and on the one whose books are parts: each time
+  // after the program had proved the same on the application before.
   assert.deepEqual(
     {
       budget: bytes(authoredWith([budgetType(), isBudget])),

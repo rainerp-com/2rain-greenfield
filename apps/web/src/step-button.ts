@@ -35,10 +35,13 @@ import {
   type LinkTurn,
 } from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
+import { refusalSentence } from './plain-refusals.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
 const SEARCH = 'find:';
+/** Between a question and one of the things ticked for it. */
+const TICKED = '@';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
@@ -88,14 +91,25 @@ export function readStepSubmission(
   const named = (prefix: string) =>
     Object.fromEntries(
       Object.entries(submission).flatMap(([name, value]) =>
-        name.startsWith(prefix) ? [[name.slice(prefix.length), value]] : [],
+        name.startsWith(prefix) && !name.includes(TICKED)
+          ? [[name.slice(prefix.length), value]]
+          : [],
       ),
     );
+  // Each tick is a box of its own; the answer is what was ticked.
+  const ticked: Record<string, string> = {};
+  for (const [name, value] of Object.entries(submission)) {
+    const [id, one] = name.startsWith(ANSWER)
+      ? name.slice(ANSWER.length).split(TICKED)
+      : [];
+    if (id && one && value)
+      ticked[id] = ticked[id] ? `${ticked[id]}, ${one}` : one;
+  }
   return {
     actionId,
     rowId: stepRow || null,
     step,
-    answers: named(ANSWER),
+    answers: { ...named(ANSWER), ...ticked },
     search: named(SEARCH),
     linked: named(LINKED),
     yes: {
@@ -190,6 +204,8 @@ const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
     case 'company':
     case 'record':
       return 'middle';
+    case 'several':
+      return 'wide';
   }
 };
 /** A longer text is written on several lines. */
@@ -224,6 +240,15 @@ function control(
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+    case 'several': {
+      const now = new Set(ask.value.split(',').map((one) => one.trim()));
+      return (ask.choices ?? [])
+        .map(
+          ({ id, label }) =>
+            `<label><input type="checkbox" name="${h(`${ANSWER}${ask.id}${TICKED}${id}`)}" value="yes"${now.has(id) ? ' checked' : ''}> ${h(label)}</label>`,
+        )
+        .join('');
+    }
     case 'yesNo':
       return `<select ${name}><option value="">Choose</option>${options([
         { id: 'yes', label: 'Yes' },
@@ -239,10 +264,11 @@ function control(
     case 'text': {
       if ((ask.maximumLength ?? 0) > ONE_LINE)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
-      return plain(
+      const list = `offers-${ask.id}`;
+      return `${plain(
         '',
-        `${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
-      );
+        `${ask.choices?.length ? `list="${h(list)}" ` : ''}${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${ask.takes ? 'data-scan-input autocomplete="off" ' : ''}`,
+      )}${ask.choices?.length ? `<datalist id="${h(list)}">${options(ask.choices)}</datalist>` : ''}`;
     }
   }
 }
@@ -325,7 +351,7 @@ export function stepPage(
   switch (answer.kind) {
     case 'refused':
       return whole(
-        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h((answer.named && refusalSentence(new Error(answer.named))) || answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
           answer.reason === 'notAllowed' || answer.reason === 'notFound'
             ? ''
             : form(
@@ -413,6 +439,8 @@ export function stepPage(
       };
       const drawnAsk = (ask: StepAskShown) => {
         const { box, under } = field(ask);
+        if (ask.type === 'several')
+          return `<fieldset class="form-field" data-step-several id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend>${box}${under}</fieldset>`;
         return askField({
           id: domId(ask.id),
           label: ask.label,

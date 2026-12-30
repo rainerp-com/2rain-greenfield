@@ -354,18 +354,18 @@ test('compiled navigation stays flat within budget and groups mounted modules be
   // Workspace owners and setup lists are in navigation; contextual document,
   // fulfillment, line and lookup surfaces remain reachable in their documents
   // and by record/deep link.
-  assert.equal(navigationSurfaceIds(grouped.entries).length, 18);
+  // The journals are of the books, which a company adds (BOOKS-PARTS-1).
+  assert.equal(navigationSurfaceIds(grouped.entries).length, 17);
   // Few enough modules now that none needs the overflow entry.
   assert.deepEqual(
     grouped.entries.map((entry) => entry.label),
-    ['Stock', 'Contacts', 'Catalog', 'Locations', 'Books'],
+    ['Stock', 'Contacts', 'Catalog', 'Locations'],
   );
   assert.deepEqual(compact.navigationEntryIds, [
     'northstar.app:module.inventory',
     'northstar.app:module.party',
     'northstar.app:module.catalog',
     'northstar.app:module.location',
-    'northstar.app:module.bookkeeping_books',
   ]);
   assert.deepEqual(
     navigationRuleIds(

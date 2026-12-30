@@ -263,19 +263,18 @@ const openItems = (view: RequestRuntimeView) =>
         ? [operation.openItem]
         : [],
   );
-/** What the application asks for its own ledger reports: permission and type. */
+/** What the application asks for its own ledger reports: permission and type. The
+ * right is the same whether or not one of them is placed on a page. */
 const ledgerInquiries = (view: RequestRuntimeView) =>
   (
     view.projections.query.payload as unknown as {
       readonly queries: readonly {
         readonly permissionId: string;
         readonly sourceEntityId: string;
-        readonly lifecycle: string;
         readonly readModel?: { readonly binding: string };
       }[];
     }
   ).queries.flatMap((query) =>
-    query.lifecycle === 'active' &&
     query.readModel?.binding === JOURNAL_INQUIRY_BINDING
       ? [[query.permissionId, query.sourceEntityId] as const]
       : [],

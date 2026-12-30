@@ -202,6 +202,8 @@ export const BLOCKS = {
       'addMapPlacement',
       'addMapViewRevision',
       'addPopupActionRevision',
+      // BOOKS-PARTS-1: the buttons of an engine that belong together, in one press.
+      'declareEnginePart',
       'addPresentationRevision',
       'addBoardViewRevision',
       'addCalendarViewRevision',

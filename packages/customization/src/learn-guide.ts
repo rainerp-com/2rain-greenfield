@@ -31,6 +31,11 @@ import {
   type CompileSuccess,
 } from '@north-star/compiler';
 
+import {
+  placedThingsOf,
+  unplacedIn,
+  withoutClosed,
+} from '../../canonical-model/src/placed-things.js';
 import { hashBytes } from '../../compiler/src/hash.js';
 import {
   engineGrantsForDefinition,
@@ -199,6 +204,29 @@ export function guideDefinitionOf(
   return parsed;
 }
 
+/** BOOKS-PARTS-1: the same without what the release does not have, because no
+ * page of the company has it: nobody is taught a thing that is not there. */
+const shown = new WeakMap<Uint8Array, GuideDefinition>();
+function shownDefinitionOf(release: CompiledCustomization): GuideDefinition {
+  const cached = shown.get(release.normalizedDefinitionBytes);
+  if (cached) return cached;
+  const design = guideDefinitionOf(release);
+  const catalogues = placedThingsOf(design)
+    ? (release.compiled as CompileSuccess).bundle.artifacts.flatMap(
+        ({ artifactKind, domainTag, canonicalBytes }) =>
+          artifactKind === 'projectionChunk' &&
+          /\.(?:operation-catalog|query-catalog|surface-manifest)$/u.test(
+            domainTag,
+          )
+            ? [JSON.parse(new TextDecoder().decode(canonicalBytes)) as unknown]
+            : [],
+      )
+    : [];
+  const found = withoutClosed(design, unplacedIn(design, catalogues));
+  shown.set(release.normalizedDefinitionBytes, found);
+  return found;
+}
+
 /** The role keys a release declares, in code-unit order. */
 export function guideRoleKeys(release: CompiledCustomization): string[] {
   return (guideDefinitionOf(release).staffRoles ?? [])
@@ -329,7 +357,7 @@ export function operationNarrowedFor(
   roleKey: string,
   operationId: string,
 ): boolean {
-  const definition = guideDefinitionOf(release);
+  const definition = shownDefinitionOf(release);
   const operation = (definition.operations ?? []).find(
     (candidate) => candidate.operationId === operationId,
   );
@@ -354,7 +382,7 @@ function capabilitiesOf(
 ): Capabilities | null {
   const role = staffRoleGrants(release, roleKey);
   if (!role) return null;
-  const definition = guideDefinitionOf(release);
+  const definition = shownDefinitionOf(release);
   const granted = new Set(role.grants.map(([permission]) => permission));
   // LABOUR-COST-2: seeing pay rates is not reading the record type.
   const payRates = payRatePermissionIds(definition);
@@ -420,7 +448,7 @@ export function buildRoleGuide(input: {
   const role = staffRoleGrants(release, roleKey);
   const capabilities = capabilitiesOf(release, roleKey);
   if (!role || !capabilities) return null;
-  const definition = guideDefinitionOf(release);
+  const definition = shownDefinitionOf(release);
   const entityLabel = labels(definition.entities, 'entityId');
   const tasks = capabilities.operations
     .map((operation) =>
@@ -619,8 +647,8 @@ function changesFor(
   if (!predecessor) return { firstRelease: true, lines: [] };
   const before = new Set(guideOperationIds(predecessor, roleKey));
   const after = new Set(guideOperationIds(release, roleKey));
-  const now = guideDefinitionOf(release);
-  const then = guideDefinitionOf(predecessor);
+  const now = shownDefinitionOf(release);
+  const then = shownDefinitionOf(predecessor);
   const lines: string[] = [];
   for (const id of [...after].filter((id) => !before.has(id)).sort(byCodeUnit))
     lines.push(`You can now: ${operationWords(now, id)}.`);
@@ -661,7 +689,7 @@ function visibleSubjects(
 ): string[] {
   const capabilities = capabilitiesOf(release, roleKey);
   if (!capabilities) return [];
-  const definition = guideDefinitionOf(release);
+  const definition = shownDefinitionOf(release);
   return [
     ...capabilities.readableEntities,
     ...definition.fields
@@ -997,7 +1025,7 @@ export function openRoleGuide(input: {
   readonly locale?: string;
 }): RoleGuideOutcome {
   const { release, predecessor, audience, roleKey } = input;
-  const definition = guideDefinitionOf(release);
+  const definition = shownDefinitionOf(release);
   const roles = (definition.staffRoles ?? [])
     .filter((role) => guideVisibleTo(release, role.roleKey, audience))
     .map((role) => ({ roleKey: role.roleKey, label: role.label }))

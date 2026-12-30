@@ -89,6 +89,10 @@ const ARGUMENTS = ['bankAccountId', 'currency', 'outstanding'] as const;
 /** At most this many items are named one by one; the rest are counted. */
 export const SHOWN_ITEMS = 50;
 
+/** Said on a button, which shows every page, and on a Task, which asks for one. */
+const ITEMS_CHANGED =
+  'The outstanding items changed while they were being reviewed, so the pages would mix two different lists. Start the review again.';
+
 const refused = (message: string): TaskInputReview => ({
   kind: 'refused',
   message,
@@ -144,7 +148,7 @@ export function shownItems(
   const where =
     pages === 1
       ? ''
-      : ` (page ${String(page)} of ${String(pages)}, items ${String(first + 1)} to ${String(first + named.length)}${page < pages ? `; Edit inputs and type page ${String(page + 1)} for the next` : ''})`;
+      : ` (page ${String(page)} of ${String(pages)}, items ${String(first + 1)} to ${String(first + named.length)}${page < pages ? `; page ${String(page + 1)} names the next` : ''})`;
   return `${String(items.length)} outstanding ${items.length === 1 ? 'item' : 'items'}${where}: ${named.join('; ')}`;
 }
 
@@ -479,9 +483,16 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       const shownPage = requestedPage(
         pageInput ? inputs[pageInput] : undefined,
       );
+      const token = String(review.reviewToken ?? '');
+      const carriedReference = (inputs[reviewInput] ?? '').trim();
       if (shownPage === null || shownPage > itemPages(items.length))
         return refused(
-          `There ${itemPages(items.length) === 1 ? 'is 1 page' : `are ${String(itemPages(items.length))} pages`} of outstanding items (${String(items.length)} items, ${String(SHOWN_ITEMS)} per page). Type a page from 1 to ${String(itemPages(items.length))}.`,
+          // The list grew shorter since page 1: that is what there is to say.
+          shownPage !== null &&
+            carriedReference !== '' &&
+            carriedReference !== token
+            ? ITEMS_CHANGED
+            : `There ${itemPages(items.length) === 1 ? 'is 1 page' : `are ${String(itemPages(items.length))} pages`} of outstanding items (${String(items.length)} items, ${String(SHOWN_ITEMS)} per page). Type a page from 1 to ${String(itemPages(items.length))}.`,
         );
       // Review fix L4 (ruling D): no Confirm when the month cannot complete
       // yet; the items stay reviewable page by page. BATCH-247A (review N1):
@@ -497,16 +508,12 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       // Review fix L1 (ruling C): every page of one review comes from the
       // same items. Page 1 starts a review; a later page must carry the
       // reference of the page before it (kept through Edit inputs).
-      const token = String(review.reviewToken ?? '');
-      const carriedReference = (inputs[reviewInput] ?? '').trim();
       if (shownPage > 1 && carriedReference === '')
         return refused(
           'Open page 1 first: every page of one review must come from the same outstanding items.',
         );
       if (shownPage > 1 && carriedReference !== token)
-        return refused(
-          'The outstanding items changed since the page you saw, so this page would mix two different lists. Type page 1 to start the review again.',
-        );
+        return refused(ITEMS_CHANGED);
       const count = String(review.outstandingItems ?? items.length);
       const total = bankDecimal(review.outstanding ?? 0, minorUnit);
       const typedCount = (inputs[countInput] ?? '').trim();

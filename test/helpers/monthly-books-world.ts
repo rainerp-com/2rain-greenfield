@@ -85,12 +85,17 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
-  more: Pick<
+  {
+    authored = booksAuthored(chain),
+    ...more
+  }: Pick<
     ComposedApplicationServerOptions,
     'assistantModel' | 'assistantRunsAtOnce'
-  > = {},
+  > & {
+    /** The same company on another base, as it is before its changes. */
+    authored?: ReturnType<typeof booksAuthored>;
+  } = {},
 ) {
-  const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
     authored as never,
     customPermissionBindings(authored),
@@ -255,9 +260,9 @@ async function worldOf(
   };
 
   return {
+    databaseUrl,
     app,
     pool,
-    databaseUrl,
     world,
     tenantId,
     environmentId,

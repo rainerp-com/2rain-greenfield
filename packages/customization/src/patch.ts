@@ -62,6 +62,7 @@ import { RecordCopyPatch } from './change-kinds/declare-record-copy.js';
 import { TakenLimitPatch } from './change-kinds/declare-taken-limit.js';
 import { NewBesidePatch } from './change-kinds/declare-new-beside.js';
 import { MenuCountPatch } from './change-kinds/declare-menu-count.js';
+import { EnginePartPatch } from './change-kinds/declare-engine-part.js';
 import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
@@ -1148,6 +1149,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   RecordCopyPatch,
   TakenLimitPatch,
   NewBesidePatch,
+  EnginePartPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

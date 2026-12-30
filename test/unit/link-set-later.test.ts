@@ -266,6 +266,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // DEMAND-1: the one plan that comes true is archived with the press that takes
     // its numbers over: its revision and the figures are those the person read.
     'packages/postgres-provider/src/expected-plans.ts',
+    // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
+    // review showed, inside the run of the person's own yes, spent at once.
+    'packages/postgres-provider/src/company-act-step.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.

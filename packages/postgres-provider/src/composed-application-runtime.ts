@@ -1,6 +1,8 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
+import { actsThatGoSentence } from '../../customization/src/acts-that-go.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
+import { unplacedIn } from '../../canonical-model/src/placed-things.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -154,6 +156,7 @@ import { loadMigrations, runMigrations } from './migrations.js';
 import { type ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { PostgresModuleStorageMaterializer } from './module-storage-materializer.js';
+import { recordUpgradeRefusal } from './upgrade-refusal.js';
 import { releaseFromBeforeSentence } from './release-from-before.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
 import { PostgresReleaseApprovalService } from './release-approval-service.js';
@@ -676,7 +679,7 @@ export async function createComposedApplicationRuntime(
     }
     let customizationUpgrade: UpgradePreparation | null = selected.diagnostic;
     if (selected.prepareReplay) {
-      const { PostgresCustomizationService, recordUpgradeRefusal } =
+      const { PostgresCustomizationService } =
         await import('./customization-service.js');
       try {
         customizationUpgrade = options.customization
@@ -1359,6 +1362,11 @@ async function selectBootRelease(
         const target = releaseLineage[targetIndex]!;
         const targetIdentity = lineage[targetIndex]!;
         const transition = assertExactCompiledTransition(source, target);
+        // BOOKS-PARTS-1: a company that has the buttons keeps this version.
+        const goes = freshInstall
+          ? null
+          : actsThatGoSentence(designOf(source), designOf(target));
+        if (goes) throw new Error(goes);
         await assertExactSwapTriggerEnabled(admin);
         const generationId = minted(randomUUID());
         const preparationId = minted(randomUUID());
@@ -1536,8 +1544,7 @@ async function selectBootRelease(
     };
   } catch (error) {
     if (error instanceof UnsupportedReleaseRuntimeCapabilityError) throw error;
-    const { recordUpgradeRefusal, stockUnitsOut } =
-      await import('./customization-service.js');
+    const { stockUnitsOut } = await import('./customization-service.js');
     if (!previous || options.releaseSelection?.kind === 'rollback')
       throw stockUnitsOut(error, 'roll back again.') ?? error;
     // UNIT-STOCK-2: a unit that is out keeps the old release live; say so.
@@ -1556,12 +1563,14 @@ async function selectBootRelease(
       message: unitsOut
         ? `${unitsOut.message} The verified release is still live.`
         : ((nextDesign &&
-            releaseFromBeforeSentence(
-              parseNormalizedApplicationPackageJson(
-                serving.normalizedDefinitionBytes,
-              ),
+            (releaseFromBeforeSentence(
+              designOf(serving),
               parseNormalizedApplicationPackageJson(nextDesign),
-            )) ??
+            ) ??
+              actsThatGoSentence(
+                designOf(serving),
+                parseNormalizedApplicationPackageJson(nextDesign),
+              ))) ??
           'The proposed platform release could not be activated. The verified release is still live.'),
     };
     const diagnostic =
@@ -1582,6 +1591,11 @@ async function selectBootRelease(
     };
   }
 }
+
+const designOf = ({
+  normalizedDefinitionBytes,
+}: Pick<ParsedRelease, 'normalizedDefinitionBytes'>) =>
+  parseNormalizedApplicationPackageJson(normalizedDefinitionBytes);
 
 function servingReleaseFromParsed(
   releaseId: MintedUuid,
@@ -2548,12 +2562,16 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
   const definition = parseNormalizedApplicationPackageJson(
     release.normalizedDefinitionBytes,
   );
-  const actions = definition.operations.filter(
-    (op) => op.lifecycle === 'active',
-  );
-  if (!actions.length) return;
+  // BOOKS-PARTS-1: what no page of the company has is not in its release.
   const payload = (family: string) =>
     projectionPayload(release.compiled, family);
+  const unplaced = unplacedIn(definition, [
+    payload(PROJECTION_FAMILY_IDS.operationCatalog),
+  ]);
+  const actions = definition.operations.filter(
+    (op) => op.lifecycle === 'active' && !unplaced.has(op.operationId),
+  );
+  if (!actions.length) return;
   const profile = payload(PROJECTION_FAMILY_IDS.agentDiscovery) as {
     operations: { operationId: string; readBackQueryId: string }[];
     queries: { queryId: string }[];

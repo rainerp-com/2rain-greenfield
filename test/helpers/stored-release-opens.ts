@@ -231,6 +231,8 @@ function poolOf(file: SerializedRelease): { pool: Pool; registered: boolean } {
 /** Why the registration or the loader refuses this release; null: it opens. */
 export async function refusedToOpen(
   file: SerializedRelease,
+  /** What the program learns between the day it is stored and today. */
+  later: () => void = () => undefined,
 ): Promise<string | null> {
   const context = await trustedContext({
     environmentId: ENVIRONMENT,
@@ -256,6 +258,7 @@ export async function refusedToOpen(
   } catch (error) {
     if (!held.registered) return said(error);
   }
+  later();
   try {
     await new PostgresRequestRuntimeViewService(held.pool).load(context);
     return null;

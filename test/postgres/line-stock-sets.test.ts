@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 240 s)
+// postgres-suite: postgres-889 (estimate 240 s)
 /**
  * SETS-1 on PostgreSQL, on record types no code names: one line sold at one
  * price stands for a set, and its parts leave the stock. 5 sets of 1 frame and

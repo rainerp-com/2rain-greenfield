@@ -162,6 +162,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBuyingOrders',
   'declareMonthlyBooks',
   'declareOwnCompanyBills',
+  // BOOKS-PARTS-1: a part of an engine on a page.
+  'declareEnginePart',
   'declareOrderedCost',
   'declareOutsideView',
   'declareOutsidePage',

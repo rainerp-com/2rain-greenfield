@@ -4,8 +4,10 @@ import {
   sharedRecordFieldIds,
   sharedRecordRelationIds,
   tickedFieldsOf,
+  pressTickOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
+import { unplacedThings } from '../../canonical-model/src/placed-things.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -60,9 +62,25 @@ const ownKinds = (definition: unknown): readonly string[] =>
 export const offeredRoleChoices = (
   definition: unknown,
 ): readonly RoleChoice[] =>
-  ROLE_CHOICE_ORDER.filter(
-    (choice) => choice !== 'ownResult' || ownKinds(definition).length > 0,
+  ROLE_CHOICE_ORDER.filter((choice) =>
+    choice === 'ownResult'
+      ? ownKinds(definition).length > 0
+      : choice !== 'prepareMonth' || preparesMonth(definition),
   );
+/** BOOKS-PARTS-1: a page has something this box is for, or a role ticked it. */
+const preparesMonth = (definition: unknown): boolean => {
+  const closed = unplacedThings(definition);
+  return (
+    rows(definition, 'operations').some(
+      ({ operationId }) =>
+        pressTickOf({ operationId: String(operationId) }) === 'prepareMonth' &&
+        !closed.has(String(operationId)),
+    ) ||
+    rows(definition, 'staffRoles').some(({ choices }) =>
+      (choices as readonly string[] | undefined)?.includes('prepareMonth'),
+    )
+  );
+};
 
 /** ROLE-SHARED-1: said on the form of every right that names no company. */
 export const IDLE_RIGHTS_SENTENCE =

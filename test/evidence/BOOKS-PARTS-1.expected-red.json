@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "packet": "BOOKS-PARTS-1",
+  "entries": [
+    {
+      "name": "bp1-unplaced-act-pressed",
+      "claim": "An act of a part that the design did not place cannot be pressed, by a crafted request or by the assistant. The mutant closes nothing.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "  if (!placed) return new Set();\n",
+      "replacement": "  if (!placed || placed.length < 999) return new Set();\n",
+      "test": {
+        "files": ["test/postgres/books-parts-wall.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts-wall.test.ts",
+          "name": "nothing else of the books is there, whoever asks",
+          "expected": "bookkeeping_fixed_asset_accounts by UI"
+        },
+        {
+          "file": "test/postgres/books-parts-wall.test.ts",
+          "name": "nor in what the assistant is offered",
+          "expected": "bookkeeping_"
+        }
+      ]
+    },
+    {
+      "name": "bp1-released-though-unplaced",
+      "claim": "A release that kept something its design did not place is refused when it is first stored. The mutant does not look.",
+      "file": "packages/compiler/src/unplaced.ts",
+      "original": "      (one) => closed.has(String(one[idOf])) && one.lifecycle !== 'retired',\n",
+      "replacement": "      (one) => closed.has(String(one[idOf])) && one.lifecycle === 'none',\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "UNPLACED_THING_RELEASED"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "what a release retired is told by the release, and compared as declared",
+          "expected": "what is not placed is not seen"
+        }
+      ]
+    },
+    {
+      "name": "bp1-button-gives-a-right",
+      "claim": "A button of the books gives nobody a right: who may not do the act in that company does not see it and is refused. The mutant lets everybody in.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "        ? 'tick'\n        : null;\n",
+      "replacement": "        ? 'tick'\n        : 'own';\n",
+      "test": {
+        "files": ["test/postgres/books-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts.test.ts",
+          "name": "a button gives nobody a right",
+          "expected": "New account"
+        }
+      ]
+    },
+    {
+      "name": "bp1-one-form-twice",
+      "claim": "One form does its act once. The mutant gives every press a key of its own.",
+      "file": "packages/postgres-provider/src/company-act-step.ts",
+      "original": "idempotencyKey: requestKey,\n",
+      "replacement": "idempotencyKey: globalThis.crypto.randomUUID(),\n",
+      "test": {
+        "files": ["test/postgres/books-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts.test.ts",
+          "name": "an account, once for one form",
+          "expected": "done already"
+        }
+      ]
+    },
+    {
+      "name": "bp1-closes-an-ordinary-edit",
+      "claim": "An act that is not placed closes only the engine's own operation. The mutant closes the ordinary edit of a type with it.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "        if (own.has(id) && !used(id)) closed.add(id);\n",
+      "replacement": "        if (own.size && used) closed.add(id);\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "the ordinary edit is gone"
+        }
+      ]
+    },
+    {
+      "name": "bp1-closes-a-list-over-a-source",
+      "claim": "A list over a source stands without the type its query is of. The mutant takes it for a page of that type.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "      active(one) &&\n      !hasSource(one.list as ListOf) &&\n      of.has(",
+      "replacement": "      active(one) &&\n      of.has(",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a list over the lines of the bank stands without the journals its source rests on",
+          "expected": "Not matched with the bank"
+        }
+      ]
+    },
+    {
+      "name": "bp1-later-part-stops-a-release",
+      "claim": "A stored release is told by itself what it retired. The mutant takes nothing for retired there.",
+      "file": "packages/canonical-model/src/placed-things.ts",
+      "original": "          one.lifecycle === 'retired' && declared.has(String(one[idOf]))\n",
+      "replacement": "          one.lifecycle === 'none' && declared.has(String(one[idOf]))\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "what a release retired is told by the release, and compared as declared",
+          "expected": "a.b:operation.kept"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a new release that leaves out a page no part closes is not stored",
+          "expected": "PLACED_THING_RETIRED"
+        }
+      ]
+    },
+    {
+      "name": "bp1-left-out-and-nobody-notices",
+      "claim": "A new release may leave out only what a part closes. The mutant stores one that left out another page.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "            (id) => !unplaced.has(id),\n",
+      "replacement": "            (id) => id === '' && !unplaced.has(id),\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a new release that leaves out a page no part closes is not stored",
+          "expected": "PLACED_THING_RETIRED"
+        }
+      ]
+    },
+    {
+      "name": "bp1-upgrade-takes-the-buttons",
+      "claim": "A new version that no longer brings the acts a company has as Tasks of a page is not taken before the company placed them: no button is lost by an upgrade. The mutant takes it.",
+      "file": "packages/customization/src/acts-that-go.ts",
+      "original": "  if (!gone.length) return null;\n",
+      "replacement": "  if (gone.length < 999) return null;\n",
+      "test": {
+        "files": ["test/postgres/books-parts-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-as-it-was: no button is lost, and the new version is taken after a yes",
+          "expected": "So that no button is lost"
+        },
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-changed: no button is lost, and the new version is taken after a yes",
+          "expected": "So that no button is lost"
+        }
+      ]
+    }
+  ]
+}

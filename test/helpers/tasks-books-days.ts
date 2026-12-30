@@ -1078,7 +1078,7 @@ export async function monthEnd(t: TestContext, w: TasksWorld, shop: Shop) {
     await openStockDifferences(w.pool);
     await assert.rejects(
       post(first),
-      /has no account for stock differences yet, so nothing was posted and stock did not change\. On the company page, use Put account to add one of the kind stock_differences, for example 5200 Stock differences\./u,
+      /has no account for stock differences yet, so nothing was posted and stock did not change\. Use “Put account” to add one of the kind stock_differences, for example 5200 Stock differences\./u,
     );
     await o.account('5200', 'stock_differences', 'Stock differences');
     // Omar counts; the yes is Nora's.

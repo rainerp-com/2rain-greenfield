@@ -1,5 +1,9 @@
 import { formulaFields } from './formula-fields.js';
 import { formulaText, parseFormula } from './formula-text.js';
+import {
+  enginePartLines,
+  laterWords,
+} from './change-kinds/declare-engine-part.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
@@ -359,11 +363,18 @@ const buttonInputs = (option: PopupOption) =>
   }));
 
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
+  const parts = targets.enginePartOffers ?? [];
   return [
     "You turn a business person's request for a change to their ERP into exactly one typed change.",
     `Answer ONLY by calling the ${DRAFT_CUSTOMIZATION_TOOL} tool, exactly once. Never answer in text.`,
     'The kinds and their exact keys are in the tool description. Use only the IDs listed below, or the predictable ID of a record type created earlier in the same change set.',
     '',
+    ...(parts.length
+      ? [
+          'Ready parts (declareEnginePart; part and page exactly as listed, show true to add, false to take off):',
+          ...enginePartLines(parts),
+        ]
+      : []),
     ...(targets.customerCreditRefunds?.length
       ? [
           'Customer credits that can be refunded in cash (changeSet selection customerCreditRefund; credit is the credit ID):',
@@ -2317,6 +2328,8 @@ function draftContext(
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
+      ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')
         ? {}
@@ -3533,6 +3546,8 @@ function assumedWords(input: unknown): readonly string[] {
   const patches = (input as { patches?: unknown } | null)?.patches;
   const members: unknown[] =
     kindOf(input) === 'changeSet' && Array.isArray(patches) ? patches : [input];
+  const later = members.flatMap(laterWords);
+  if (later.length) return later;
   return members.some((member) => {
     const req = member as Record<string, unknown> | null;
     return (
