@@ -180,15 +180,18 @@ test(
                 ],
               );
           };
-          await fill(rows[0]!.left - 10);
-          await assert.rejects(
-            press(from),
-            /there is no more room for files in this business\. Nothing was made/u,
-          );
-          assert.equal((await quillons(from.recordId)).length, 0);
-          await w.pool.query(
-            "DELETE FROM platform.document_blobs WHERE owner_scope='shared'",
-          );
+          try {
+            await fill(rows[0]!.left - 10);
+            await assert.rejects(
+              press(from),
+              /there is no more room for files in this business\. Nothing was made/u,
+            );
+            assert.equal((await quillons(from.recordId)).length, 0);
+          } finally {
+            await w.pool.query(
+              "DELETE FROM platform.document_blobs WHERE owner_scope='shared'",
+            );
+          }
           assert.equal((await press(from)).outcome, 'succeeded');
         });
 
