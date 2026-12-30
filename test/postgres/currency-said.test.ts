@@ -1007,7 +1007,11 @@ test(
               const mine = acts[action === fee ? 0 : 1]!;
               const other = acts[action === fee ? 1 : 0]!;
               assert.ok(await told(mine));
-              await assert.rejects(told(other), /ledger\.unavailable/u);
+              await assert.rejects(
+                told(other),
+                /ledger\.unavailable/u,
+                'the right to one act opens the figure of another',
+              );
               await assert.rejects(
                 told('bookkeeping_bank_reopen'),
                 /ledger\.unavailable/u,
@@ -1234,8 +1238,8 @@ test(
               const late = await as((view) =>
                 answers.yes(view, proposalId, seen.digest),
               );
-              assert.equal(late?.status, 'changed');
               assert.equal(await entries(), at, 'booked at a rate nobody read');
+              assert.equal(late?.status, 'changed');
             } finally {
               await rate(day, '1.35');
             }

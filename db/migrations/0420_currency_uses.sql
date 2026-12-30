@@ -530,6 +530,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   op jsonb; rule jsonb; storage jsonb; header jsonb; child jsonb; parent text; doc record; leg jsonb; amount numeric; debits numeric := 0; credits numeric := 0; minor smallint; BEGIN
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
     RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  -- Home money first: where nobody has set up a second currency there is nothing to read, and no design to
+  -- open for it; the entry itself refuses what is not in the money of the books. For one company it is asked
+  -- as soon as its record is known, below.
+  IF NOT EXISTS (SELECT FROM platform.currency_setups k WHERE (k.tenant_id, k.environment_id) = (t, e)) THEN RETURN NULL; END IF;
   SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
     'northstar.compiler:projection-family.operation-catalog')->'operations') o WHERE o->>'operationId' = operation AND o->>'lifecycle' = 'active';
   SELECT r INTO rule FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
