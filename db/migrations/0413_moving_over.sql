@@ -398,11 +398,12 @@ DO $$ DECLARE one record; said text; BEGIN
       -- press: what it moved, on its own last day, and the exact opposite, on the day before the books start.
       ('north_star_internal', 'ledger_write_entry', $a$  reverses uuid; planned boolean; BEGIN$a$,
         $a$  reverses uuid; planned boolean; old boolean := kind = 'opening' AND coalesce(provenance->>'reasonCode', '') LIKE 'opening.history%'; BEGIN$a$),
-      ('north_star_internal', 'ledger_write_entry', $a$  IF NOT planned OR (planned IS NULL AND current_setting('north_star.ledger_entry_written', true) = 'yes') THEN$a$,
-        $a$  -- BOOKS-IN-1: a month of old books is two entries of one press: beside the first only its own exact opposite stands.
-  IF NOT planned OR (planned IS NULL AND current_setting('north_star.ledger_entry_written', true) = 'yes' AND NOT (old
-      AND provenance->>'reasonCode' IN ('opening.historyOut', 'opening.historyBackOut') AND EXISTS (SELECT FROM platform.ledger_entries x
-        WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_id, x.operation_receipt_id::text) = (t, e, company, original_entry, provenance->>'operationReceiptId')))) THEN$a$),
+      ('north_star_internal', 'ledger_write_entry', $a$  planned := north_star_internal.ledger_entry_planned(company, kind, lines, provenance, original_entry);$a$,
+        $a$  planned := north_star_internal.ledger_entry_planned(company, kind, lines, provenance, original_entry);
+  -- BOOKS-IN-1: a month of old books is two entries of one press: beside the first only its own exact opposite stands.
+  IF planned IS NULL AND old AND provenance->>'reasonCode' IN ('opening.historyOut', 'opening.historyBackOut') AND EXISTS (SELECT FROM platform.ledger_entries x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.entry_id, x.operation_receipt_id::text) = (t, e, company, original_entry, provenance->>'operationReceiptId'))
+    THEN planned := true; END IF;$a$),
       ('north_star_internal', 'ledger_write_entry', $a$            = (t,e,original_entry,company,'opening','openItem.carryIn',provenance->>'sourceTypeId',(provenance->>'recordId')::uuid))))$a$,
         $a$            = (t,e,original_entry,company,'opening','openItem.carryIn',provenance->>'sourceTypeId',(provenance->>'recordId')::uuid)))
         -- BOOKS-IN-1: and the exact opposite of balances that were brought in, by the same journal.
@@ -424,17 +425,21 @@ DO $$ DECLARE one record; said text; BEGIN
         $a$  ELSIF provenance->>'reasonCode' IN ('openItem.void','openItem.carryInVoid','postingRule.reverse','opening.balancesBack',
         'opening.historyOut','opening.historyBack','opening.historyBackOut') OR kind = 'reversal'
       OR (provenance->>'reasonCode' IN ('openItem.carryIn','opening.balances','opening.history') AND kind IS DISTINCT FROM 'opening') THEN$a$),
-      ('north_star_internal', 'ledger_write_entry', $a$  IF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN$a$,
-        $a$  -- BOOKS-IN-1: but a month of old books, which stands on its own last day, before that day.
-  IF old AND provenance->>'reasonCode' IN ('opening.history', 'opening.historyBack') THEN
-    IF entry_day >= date_trunc('month', period.books_start - 1)::date OR entry_day IS DISTINCT FROM (date_trunc('month', entry_day) + interval '1 month - 1 day')::date
-      THEN RAISE EXCEPTION 'ledger.historyDateRefused'; END IF;
-  ELSIF kind = 'opening' AND entry_day IS DISTINCT FROM period.books_start - 1 THEN$a$),
-      ('north_star_internal', 'ledger_write_entry', $a$      IF acct.control_subledger_id IS NOT NULL AND NOT (kind = 'opening'$a$,
-        $a$      -- BOOKS-IN-1: old books by month have every account, as its own list had it; their opposite takes it out again.
-      IF acct.control_subledger_id IS NOT NULL AND NOT old AND NOT (kind = 'opening'$a$),
-      ('north_star_internal', 'ledger_write_entry', $a$  IF EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d$a$,
-        $a$  IF NOT old AND EXISTS (SELECT FROM jsonb_array_elements(accepted) l JOIN platform.ledger_origin_accounts d$a$),
+      ('north_star_internal', 'ledger_write_entry', $a$    RAISE EXCEPTION 'ledger.openingDateRefused: %', period.books_start - 1; END IF;$a$,
+        $a$    -- BOOKS-IN-1: but a month of old books, which stands on its own last day, before that day.
+    IF NOT (old AND provenance->>'reasonCode' IN ('opening.history', 'opening.historyBack') AND entry_day < date_trunc('month', period.books_start - 1)::date
+        AND entry_day = (date_trunc('month', entry_day) + interval '1 month - 1 day')::date) THEN
+    RAISE EXCEPTION 'ledger.openingDateRefused: %', period.books_start - 1; END IF; END IF;$a$),
+      ('north_star_internal', 'ledger_write_entry', $a$            ('northstar.ledger:role.payable','northstar.ledger:subledger.supplier'))) THEN
+        RAISE EXCEPTION 'ledger.controlRoleRefused'; END IF;
+      IF kind = 'opening' AND acct$a$,
+        $a$            ('northstar.ledger:role.payable','northstar.ledger:subledger.supplier'))
+          -- BOOKS-IN-1: old books by month have every account, as its own list had it; their opposite takes it out again.
+          OR old) THEN
+        RAISE EXCEPTION 'ledger.controlRoleRefused'; END IF;
+      IF kind = 'opening' AND acct$a$),
+      ('north_star_internal', 'ledger_write_entry', $a$      ON (d.tenant_id,d.environment_id,d.company_id,d.account_id)=(t,e,company,(l->>'accountId')::uuid))$a$,
+        $a$      ON NOT old AND (d.tenant_id,d.environment_id,d.company_id,d.account_id)=(t,e,company,(l->>'accountId')::uuid))$a$),
       -- Balances that were brought in are no cost of a machine: the register cannot take what is worn already, and would
       -- write it off again.
       ('north_star_internal', 'fixed_asset_entry_stands', $a$     OR (coalesce(x.reason_code, '') LIKE 'stock.%'$a$,
@@ -443,8 +448,8 @@ DO $$ DECLARE one record; said text; BEGIN
      OR (coalesce(x.reason_code, '') LIKE 'stock.%'$a$),
       -- The page of open papers also says whether balances were held against them, and what is left on "opening balances"
       -- since, which is told only to who may read the books.
-      ('platform', 'opening_bills_read', $a$      WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND i.released_at IS NULL),'[]')); END$a$,
-        $a$      WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND i.released_at IS NULL),'[]'),
+      ('platform', 'opening_bills_read', $a$i.released_at IS NULL),'[]')); END$a$,
+        $a$i.released_at IS NULL),'[]'),
     'balances',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',x.currency_code,'entryNumber',x.entry_number,'left',
         CASE WHEN north_star_internal.ledger_may(c,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal')
           THEN (SELECT o.amount FROM north_star_internal.ledger_opening_left(c) o WHERE o.currency_code=x.currency_code) END) ORDER BY x.currency_code),'[]')
