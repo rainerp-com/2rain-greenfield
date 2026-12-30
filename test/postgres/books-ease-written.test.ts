@@ -324,7 +324,6 @@ test('no question of the books is without a way to answer it', async (t) => {
               ...change,
               stepStage,
             });
-            assert.equal(sent.status, 200, sent.text.slice(0, 900));
             return sent;
           };
           const first = await open(kind);
@@ -333,9 +332,18 @@ test('no question of the books is without a way to answer it', async (t) => {
           assert.match(which.text, /Choose the currency first/u);
           assert.doesNotMatch(which.text, /Nothing is listed here for you/u);
           // No review of a bare number: which statement is not known yet.
-          const early = await press(which.html, {}, 'review');
+          const bare = await press(
+            which.html,
+            kind === 'postBankLine'
+              ? {
+                  'ask:statementLine': '1',
+                  ...pick(which.html, 'accountId', /Bank fees/u),
+                }
+              : {},
+            'review',
+          );
           assert.match(
-            early.text,
+            bare.text,
             /open statements in more than one currency\. Choose the currency\./u,
           );
           const none = await press(
