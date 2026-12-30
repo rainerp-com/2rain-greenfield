@@ -4088,17 +4088,26 @@ export function documentTemplatePromptLines(
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'
                     ? `linked records ${block.relationId} [${block.columns.map(placeToken).join(', ')}]${block.order ? ` by ${block.order.fieldId} ${block.order.direction}` : ''}${block.sum ? ` sum ${block.sum.fieldId}` : ''}${block.leaveOut ? ` without stages ${block.leaveOut.join(' ')}` : ''}${block.lines ? ` with ${block.lines.relationId} [${block.lines.columns.map(placeToken).join(', ')}] under each` : ''}`
-                    : block.kind === 'code'
-                      ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
-                      : `${block.kind} ${JSON.stringify(block.text)}`,
+                    : block.kind === 'row'
+                      ? `the figures of the row, ${JSON.stringify(block.label)}`
+                      : block.kind === 'company'
+                        ? `company field ${block.fieldId}`
+                        : block.kind === 'code'
+                          ? `the code as ${block.draw === 'bars' ? 'bars' : block.draw === 'link' ? 'a QR code with an address' : 'a QR code'}`
+                          : `${block.kind} ${JSON.stringify(block.text)}`,
           )
           .join('; ');
         return `  Template ${revision.templateId} ${JSON.stringify(revision.label)} (${revision.documentKind}${linked ? ', published by customer links: change in Customize' : ''}): ${layout}`;
       }),
     ]),
   ];
+  // One list: a paper of any type prints the same company.
+  const company = listed.find((one) => one.company)?.company;
   return [
     ...targetsLines,
+    ...(company
+      ? [`Company fields, for documentKind reportRow only: ${fields(company)}`]
+      : []),
     ...(links.size
       ? [
           `A paper may print a field of a linked record: write link>field, or link>link>field, where a header field or a column is asked for; never an amount. The fields are those listed with the record type the link leads to. Links: ${[...links].map(([relation, query]) => `${relation} → ${query}`).join(', ')}`,

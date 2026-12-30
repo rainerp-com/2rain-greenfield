@@ -10,6 +10,7 @@ import {
   isLabelSize,
   labelSizeWords,
 } from '../../canonical-model/src/label-paper.js';
+import { isRowPaper } from '../../canonical-model/src/row-papers.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type {
   ButtonLook,
@@ -1914,6 +1915,10 @@ export function renderReleaseDiff(input: {
       lines.push(
         'A label is made each time somebody prints it, by whoever may make or preview papers and may open the record. It is not kept with the record, sent or signed.',
       );
+    if (isRowPaper(revision))
+      lines.push(
+        'Papers by this layout are made by a report that names it, one for each of its rows, with the rights of the person who presses. They keep what stood there, are found on that report, and are not files of the record. They cannot be sent, signed or shown to a customer by a link.',
+      );
     if (printsLinkedRecords(revision))
       lines.push(
         'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
@@ -1957,6 +1962,14 @@ export function renderReleaseDiff(input: {
           isLinkedPlace(block)
             ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
             : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+        );
+      } else if (block.kind === 'row') {
+        lines.push(
+          `Shows the figures of the row by the names its report gives them, and what the report divides them by as a table “${block.label}”.`,
+        );
+      } else if (block.kind === 'company') {
+        lines.push(
+          `Shows “${block.label}”, the field “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) of your company.`,
         );
       } else if (block.kind === 'worked') {
         lines.push(

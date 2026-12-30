@@ -65,6 +65,8 @@ export const UNDER_TABLES = 6;
 export const LEFT_OUT_STAGES = 6;
 /** The word before a sum when nobody chose another. */
 export const DEFAULT_SUM_LABEL = 'Total';
+/** YEAR-SLIPS-1: over the further columns of a report on its paper. */
+export const ROW_LABEL = 'In detail';
 
 /** The order a table of records starts with: its line number, or its first
  * printed column; a paper never prints them in no order at all. */
@@ -91,10 +93,12 @@ export function canReviseTemplateInForm(
     heading: 0,
     text: 1,
     code: 2,
-    field: 3,
-    table: 4,
-    linkedTable: 5,
-    worked: 6,
+    company: 3,
+    field: 4,
+    table: 5,
+    row: 5,
+    linkedTable: 6,
+    worked: 7,
   } as const;
   const rankOf = (index: number) =>
     revision.layout[index]!.kind === 'field' &&
@@ -144,10 +148,13 @@ export function canReviseTemplateInForm(
         (block.kind !== 'field' &&
           block.kind !== 'worked' &&
           block.kind !== 'code' &&
+          block.kind !== 'company' &&
           block.kind === revision.layout[index - 1]!.kind))
     )
       return false;
     if (block.kind === 'code') return target.codes === true;
+    if (block.kind === 'company')
+      return hasField(target.company, block.fieldId);
     if (block.kind === 'field') return hasPlace(header, block);
     if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
     if (block.kind === 'linkedTable') {
@@ -205,11 +212,12 @@ export function templatePatchFromForm(
     throw new Error(unsupportedTemplateLayout);
   const label = (form.label ?? '').trim();
   const [headerQueryId, numberField] = (form.identity ?? '').split('/');
-  // `query/` with nothing after it says a contract has no number.
+  // `query/` with nothing after it says it has no number.
   const kind = previous?.documentKind ?? form.documentKind;
 
   const identityFieldId =
-    kind === 'label' || (numberField === '' && kind === 'contract')
+    kind === 'label' ||
+    (numberField === '' && (kind === 'contract' || kind === 'reportRow'))
       ? null
       : numberField!;
   const header = target.queries.find(
@@ -263,6 +271,9 @@ export function templatePatchFromForm(
     };
   };
   const headerLabel = labelled(previousFields);
+  const companyLabel = labelled(
+    previous?.layout.filter((block) => block.kind === 'company'),
+  );
   const layout: DocumentTemplateRevision['layout'] = [
     { kind: 'heading', text: form.heading ?? '' },
     ...(form.body?.trim() ? [{ kind: 'text' as const, text: form.body }] : []),
@@ -274,6 +285,15 @@ export function templatePatchFromForm(
           'These records have no codes to scan. Turn those on first, then print them.',
         );
       return [{ kind: 'code' as const, draw }];
+    }),
+    // YEAR-SLIPS-1: fields of the company, on a layout for a row of a report.
+    ...selected('company_').map((fieldId) => {
+      const field = findField(target.company ?? [], fieldId);
+      return {
+        kind: 'company' as const,
+        fieldId: field.fieldId,
+        label: companyLabel(field),
+      };
     }),
     ...selected('field_').map((entry) => {
       const field = fromHeader(entry);
@@ -322,6 +342,8 @@ export function templatePatchFromForm(
         : null,
     });
   }
+  if (kind === 'reportRow')
+    layout.push({ kind: 'row', label: form.rowLabel?.trim() || ROW_LABEL });
   layout.push(...linkedTableFromForm(form, target, previous, labelled));
   const workedLabel = labelled(
     previous?.layout.filter((block) => block.kind === 'worked'),
@@ -342,7 +364,10 @@ export function templatePatchFromForm(
   }
   // Refused here, not when somebody presses Generate PDF on a live record.
   for (const name of layout.flatMap((block) =>
-    block.kind === 'field' || block.kind === 'worked'
+    block.kind === 'field' ||
+    block.kind === 'worked' ||
+    block.kind === 'row' ||
+    block.kind === 'company'
       ? [block.label]
       : block.kind === 'table' || block.kind === 'linkedTable'
         ? [
@@ -621,10 +646,11 @@ export const TemplateEditSchema = z.strictObject({
       'contract',
       'customerStatement',
       'label',
+      'reportRow',
     ])
     .optional()
     .describe(
-      'Required when creating; a revision keeps its kind. label: a sticker of its own small size, with a heading, a text, a few fields and the code to scan',
+      'Required when creating; a revision keeps its kind. label: a sticker of its own small size, with a heading, a text, a few fields and the code to scan. reportRow: for each row of a report whose papers.layout names it, without a table and with or without a number; the figures come from the report',
     ),
   query: id
     .optional()
@@ -706,6 +732,18 @@ export const TemplateEditSchema = z.strictObject({
     .describe(
       'Printed under the tables, in order: listed header fields and worked-out figures (replaces the list)',
     ),
+  companyFields: ids
+    .optional()
+    .describe(
+      'reportRow only: listed fields of the company itself, in order (replaces the list)',
+    ),
+  rowLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe('reportRow only: the name over the further columns'),
   currencyField: id.nullable().optional(),
   format: z
     .strictObject({
@@ -782,7 +820,9 @@ export function draftDocumentTemplate(
   } else if (
     !edit.label ||
     !edit.documentKind ||
-    (edit.identityField === undefined && edit.documentKind !== 'label')
+    (edit.identityField === undefined &&
+      edit.documentKind !== 'label' &&
+      edit.documentKind !== 'reportRow')
   )
     throw new Error(
       'A new template needs a label, a document kind and the issued number field.',
@@ -878,7 +918,10 @@ export function draftDocumentTemplate(
   // Fields after the tables are the ones printed under them.
   const under = (previous?.layout ?? []).findIndex(
     ({ kind }) =>
-      kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+      kind === 'table' ||
+      kind === 'row' ||
+      kind === 'linkedTable' ||
+      kind === 'worked',
   );
   const above = under < 0 ? previous?.layout : previous?.layout.slice(0, under);
   let headerFields =
@@ -923,6 +966,16 @@ export function draftDocumentTemplate(
   headerFields.forEach((fieldId, index) => {
     form[`field_${index}`] = at(fieldId);
   });
+  (
+    edit.companyFields ??
+    (previous?.layout ?? []).flatMap((b) =>
+      b.kind === 'company' ? [b.fieldId] : [],
+    )
+  ).forEach((fieldId, index) => {
+    form[`company_${index}`] = fieldId;
+  });
+  if ((previous?.documentKind ?? edit.documentKind) === 'reportRow')
+    form.rowLabel = edit.rowLabel ?? block('row')?.label ?? ROW_LABEL;
   const currency =
     edit.currencyField === undefined
       ? (previous?.currencyFieldId ?? null)

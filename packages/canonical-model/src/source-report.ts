@@ -121,6 +121,20 @@ export const SourceReportChoicesSchema = z.strictObject({
     })
     .optional(),
   compare: z.enum(['before', 'yearBefore']).optional(),
+  /** YEAR-SLIPS-1: a paper for each record of the first column, by a layout of
+   * the company. The further columns are a table on that record's paper. */
+  papers: z
+    .strictObject({
+      layout: canonicalId,
+      /** No paper where this figure is below the amount. */
+      least: z
+        .strictObject({
+          figure: z.number().int().min(0).max(5),
+          amount: z.string().regex(/^-?\d{1,20}(?:\.\d{1,6})?$/u),
+        })
+        .optional(),
+    })
+    .optional(),
   /** The time that is shown first; absent: this month up to today. */
   opens: z.enum(['today', 'thisYear']).optional(),
   csv: z.boolean(),
@@ -295,6 +309,15 @@ export function sourceReportMisfit(
     return `“${source.label}” says what is there now: there is no other time to set beside it.`;
   if (choices.opens && !hasPeriod(source, choices))
     return `“${source.label}” says what is there now: no time is chosen for it.`;
+  if (choices.papers) {
+    const first = rows.kind === 'by' ? rows.columns[0]!.columnId : undefined;
+    if (columns.get(first ?? '')?.value.kind !== 'record')
+      return 'A paper for each row needs a list whose first column is a record: a customer, an item, any record of your own.';
+    if (choices.compare)
+      return 'A paper is made of one period. Take the other period away from this report, or make a second report for the papers.';
+    if (choices.papers.least && !choices.figures[choices.papers.least.figure])
+      return 'Say of which figure of this report a paper is left out when it is small.';
+  }
   if (choices.balance) {
     const stood =
       source.speaksOf === 'period' && source.stoodAt !== undefined

@@ -254,6 +254,11 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'via',
       'kind=code',
       'documentKind=label',
+      // YEAR-SLIPS-1: a layout for the rows of a report, its figures and
+      // fields of the company.
+      'documentKind=reportRow',
+      'kind=row',
+      'kind=company',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],

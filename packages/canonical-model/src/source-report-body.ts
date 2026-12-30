@@ -18,6 +18,12 @@ import {
   type SourceReportChoices,
 } from './source-report.js';
 import { conditionColumns } from './source-condition.js';
+import {
+  paperColumn,
+  rowPaperLayoutProblem,
+  rowPaperLayouts,
+  type RowPaperLayout,
+} from './row-papers.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -41,12 +47,28 @@ export function resolveSourceReport(
   sources: EngineSourceIndex,
   host: ReportBodyV5['source'],
   choices: SourceReportChoices,
+  /** The layouts in use that are for a row of a report. */
+  layouts: readonly RowPaperLayout[],
 ): ReportBodyV5 | string {
   return (
     sourceReportProblem(choices, (id) => sources.of(id)) ??
+    layoutProblem(layouts, sources, choices) ??
     ReportBodyV5Schema.parse(bodyOf(host, choices))
   );
 }
+const layoutProblem = (
+  layouts: readonly RowPaperLayout[],
+  sources: EngineSourceIndex,
+  choices: SourceReportChoices,
+) => {
+  if (!choices.papers) return null;
+  const source = sources.of(choices.sourceId);
+  return rowPaperLayoutProblem(
+    layouts,
+    choices,
+    source && paperColumn(source, choices)?.value.typeIds,
+  );
+};
 /** The body holds the choices and nothing that was read for them. */
 const bodyOf = (
   host: ReportBodyV5['source'],
@@ -82,9 +104,13 @@ export function sourceReportBindingProblem(
   )
     return body.source.queryId;
   // No engine is asked: what its source is today does not matter here.
-  return sources.ofCompany(body.engine.sourceId)
-    ? sourceReportProblem(body.engine, (id) => sources.of(id))
-    : null;
+  return (
+    (sources.ofCompany(body.engine.sourceId)
+      ? sourceReportProblem(body.engine, (id) => sources.of(id))
+      : null) ??
+    // The layout is the company's own, whoever the rows come from.
+    layoutProblem(rowPaperLayouts(definition), sources, body.engine)
+  );
 }
 
 /** The columns a report uses, and those their figures cannot do without. */

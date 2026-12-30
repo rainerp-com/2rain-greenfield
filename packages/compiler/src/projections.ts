@@ -1,4 +1,9 @@
 import {
+  isRowPaper,
+  makesRowPapers,
+  ROW_PAPER_SURFACE_READER,
+} from '../../canonical-model/src/row-papers.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -1005,6 +1010,9 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => makesSourceChoice(s.report?.body))
         ? SOURCE_CHOICE_SURFACE_READER
         : 0,
+      surfaces.some((s) => makesRowPapers(s.report?.body))
+        ? ROW_PAPER_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1205,6 +1213,10 @@ export function lowerBaseProjectionPayloads(
               // SCAN-1: nor a code on a paper, nor a label.
               documents.templates?.revisions.some(printsCodes)
                 ? PAPER_CODE_SURFACE_READER
+                : 0,
+              // YEAR-SLIPS-1: nor a layout for the rows of a report.
+              documents.templates?.revisions.some(isRowPaper)
+                ? ROW_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

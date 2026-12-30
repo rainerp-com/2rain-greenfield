@@ -25,6 +25,7 @@ import {
   unsaidChoice,
   type SourceReportChoices,
 } from '../../../packages/canonical-model/src/source-report.js';
+import type { RowPaperLayout } from '../../../packages/canonical-model/src/row-papers.js';
 import {
   answersThereAre,
   conditionColumns,
@@ -170,6 +171,8 @@ export function sourceReportEditor(
     readonly choices: SourceReportChoices | undefined;
     readonly reportId?: string;
     readonly revisionId?: string;
+    /** YEAR-SLIPS-1: the layouts in use for rows of a report. */
+    readonly layouts?: readonly RowPaperLayout[];
   },
 ): string {
   const { choices } = start;
@@ -292,7 +295,49 @@ ${goneWords(source, choices)}${(source.chooses ?? [])
           'This month',
         )}</p>`
       : ''
-  }${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+  }${papersPart(source, start.layouts ?? [], choices)}${tick('csv', 'Allow audited CSV', choices?.csv ?? true)}<button class="primary-action" name="status" value="active">Draft report</button>${start.reportId ? `${COPY_REPORT}<button class="secondary-action" name="status" value="retired">Draft retirement</button>` : ''}</form>`;
+}
+
+/** YEAR-SLIPS-1: a paper for each record the first column names. It is offered
+ * where a column names records, and says where a layout is made. */
+function papersPart(
+  source: EngineSource,
+  layouts: readonly RowPaperLayout[],
+  choices: SourceReportChoices | undefined,
+): string {
+  const types = new Set(
+    source.columns.flatMap(({ value }) =>
+      value.kind === 'record' ? value.typeIds : [],
+    ),
+  );
+  if (!types.size) return '';
+  const papers = choices?.papers;
+  const offered = layouts.filter(({ entityId }) => types.has(entityId));
+  return `<fieldset class="panel" data-row-papers><legend>A paper for each row</legend>${select(
+    'papersLayout',
+    'Layout',
+    offered.map((one) => [one.templateId, one.label] as const),
+    papers?.layout ?? '',
+    'No papers',
+  )}${select(
+    'papersFigure',
+    'No paper where',
+    Array.from(
+      { length: FIGURES },
+      (_, i) =>
+        [
+          String(i),
+          choices?.figures[i]?.label ?? `Figure ${String(i + 1)}`,
+        ] as const,
+    ),
+    String(papers?.least?.figure ?? 0),
+  )}${text('papersLeast', 'is below (empty: every row gets one)', papers?.least?.amount ?? '')}<small class="form-hint">${h(
+    `The first column then names a record, such as “… the record itself”. Whoever may add files makes the papers with a button on the report.${
+      offered.length
+        ? ''
+        : ' There is no layout yet: under Document templates choose the record type, then “New layout for the rows of a report”.'
+    }`,
+  )}</small></fieldset>`;
 }
 
 type Form = Readonly<Record<string, string>>;
@@ -446,8 +491,26 @@ export function sourceReportChoices(
     ...(form.day && { day: form.day }),
     ...(form.compare && { compare: form.compare }),
     ...(form.opens && { opens: form.opens }),
+    ...(form.papersLayout && {
+      papers: {
+        layout: form.papersLayout,
+        ...(form.papersLeast?.trim() && {
+          least: {
+            figure: Number(form.papersFigure ?? 0),
+            amount: form.papersLeast.trim(),
+          },
+        }),
+      },
+    }),
     csv: form.csv !== undefined,
   });
+  if (
+    !parsed.success &&
+    parsed.error.issues.some(({ path }) => path[0] === 'papers')
+  )
+    throw new Error(
+      'A paper for each row: write the amount below which none is made as a number, such as 500.00.',
+    );
   if (!parsed.success)
     throw new Error(
       form.rows === 'lines' && !lines.length

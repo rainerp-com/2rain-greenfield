@@ -17,6 +17,10 @@ import {
   type CompanyQuerySourceOffer,
 } from '../../canonical-model/src/company-query.js';
 import { isLabel } from '../../canonical-model/src/label-paper.js';
+import {
+  companyPlaces,
+  isRowPaper,
+} from '../../canonical-model/src/row-papers.js';
 import { recordCodesOf } from '../../canonical-model/src/record-codes.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
@@ -365,6 +369,8 @@ export interface DocumentTemplateTarget {
     readonly worked?: readonly DocumentTemplateChoice[];
   }>;
   readonly tables: readonly DocumentTemplateTable[];
+  /** YEAR-SLIPS-1: the fields of the company, for a layout for rows of a report. */
+  readonly company?: readonly DocumentTemplateChoice[];
   /**
    * PAPERS-LINKED-1: the records that link here, one entry a link and list,
    * with what can stand under each of them.
@@ -1264,6 +1270,7 @@ export function documentOffers(
     );
   };
   const coded = new Set(recordCodesOf(definition).map((one) => one.entityId));
+  const company = companyPlaces(definition as unknown as PaperDefinition);
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -1351,6 +1358,7 @@ export function documentOffers(
               queries,
               tables,
               ...(linked.length && { linked }),
+              ...(company.length && { company }),
               templates,
               ...(coded.has(entityId) && { codes: true as const }),
               ...(linkedPublications.length ? { linkedPublications } : {}),
@@ -1382,6 +1390,7 @@ export function documentOffers(
         .filter(
           (t) =>
             !isLabel(t) &&
+            !isRowPaper(t) &&
             recordQueries.some(
               (q) => q.queryId === t.headerQueryId && q.legalEntityScope,
             ),

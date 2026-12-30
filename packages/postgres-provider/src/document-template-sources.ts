@@ -577,6 +577,9 @@ export async function materializeDocumentTemplate<
           ),
         ),
       });
+    } else if (block.kind === 'row' || block.kind === 'company') {
+      // Only a report makes a paper with these (YEAR-SLIPS-1).
+      throw unavailableBinding();
     } else if (block.kind === 'code') {
       const found = await codeOf();
       if (found === null) throw new DocumentRequestError(409, NO_CODE_TO_PRINT);

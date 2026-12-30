@@ -1,5 +1,6 @@
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
+import { isRowPaper } from '../../../packages/canonical-model/src/row-papers.js';
 import { isAddressTyped } from './address-field.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
@@ -10860,6 +10861,7 @@ export function renderDocumentSection(
       );
       if (
         !template ||
+        isRowPaper(template) ||
         !declaration?.bindings.some(
           ({ entityId, surfaceIds }) =>
             entityId === target.entityId &&

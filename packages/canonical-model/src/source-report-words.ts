@@ -151,6 +151,15 @@ export function sourceReportWords(
             : 'Sets the same period of the year before beside it.',
         ]
       : []),
+    ...(choices.papers
+      ? [
+          `Makes a paper for each ${sourceColumnLabel(source, rows.kind === 'by' ? rows.columns[0]!.columnId : '')} when somebody who may add files presses for it and says yes. A paper keeps the figures it was made with; made again after a change it is a second version that says so.${
+            choices.papers.least
+              ? ` No paper is made where ${quoted(figures[choices.papers.least.figure]?.label ?? '')} is below ${choices.papers.least.amount}; how many, and their sum, is said each time.`
+              : ''
+          }`,
+        ]
+      : []),
     choices.csv
       ? 'Can be downloaded by who may download reports.'
       : 'Cannot be downloaded.',
