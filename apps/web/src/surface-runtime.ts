@@ -58,9 +58,7 @@ import {
 } from './step-button.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
-import {
-  companyLookOf,
-} from '../../../packages/canonical-model/src/company-look.js';
+import { companyLookOf } from '../../../packages/canonical-model/src/company-look.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -227,7 +225,6 @@ import {
   type OutsideRecordsPageGateway,
   type OutsideLinked,
 } from './outside-page.js';
-import { outsideAnswerOf } from './outside-answers.js';
 import {
   outsideName,
   outsideText,
@@ -538,6 +535,7 @@ import {
   readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
+  outsideAnswerOf,
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
@@ -836,10 +834,7 @@ import {
   type RecordSignatures,
   type StatementEdition,
 } from '../../../packages/runtime/src/document-gateway.js';
-import {
-  FONT_STYLESHEET_HREF,
-  registerStaticAsset,
-} from './surface-assets.js';
+import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 import {
   askedArguments,
   askedFields,

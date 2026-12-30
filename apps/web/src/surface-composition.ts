@@ -457,6 +457,7 @@ export const reviewPairs = (
 
 export {
   displayFieldValue,
+  outsideAnswerOf,
   logicalSuffix,
   presentedField,
   valueInFile,

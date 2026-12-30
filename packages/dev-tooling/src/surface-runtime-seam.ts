@@ -670,11 +670,10 @@ function scanForBypass(
     // button, drawn by the kind of part.
     'apps/web/src/step-button.ts',
     // OUTSIDE-1: any page made of parts for people outside, its words, and the
-    // preview of it for staff with the answers that gives it.
+    // preview of it for staff.
     'apps/web/src/outside-parts.ts',
     'apps/web/src/outside-words.ts',
     'apps/web/src/outside-page.ts',
-    'apps/web/src/outside-answers.ts',
     // The attributes by which a page answers to the company's look.
     'apps/web/src/look-attributes.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only

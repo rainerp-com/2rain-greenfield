@@ -22,7 +22,7 @@
     {
       "name": "a8-unknown-choice-prints-its-id",
       "claim": "A choice or a stage that this release does not know never shows its ID on a page for people outside.",
-      "file": "apps/web/src/outside-answers.ts",
+      "file": "apps/web/src/field-value-format.ts",
       "original": "optionId === value)?.label,",
       "replacement": "optionId === value)?.label ?? value,",
       "test": {

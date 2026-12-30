@@ -11,7 +11,7 @@ import test from 'node:test';
 import ts from 'typescript';
 
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
-import { outsideAnswerOf } from '../../apps/web/src/outside-answers.js';
+import { outsideAnswerOf } from '../../apps/web/src/field-value-format.js';
 import { outsideDocument } from '../../apps/web/src/outside-page.js';
 import {
   drawOutsidePage,
