@@ -5062,6 +5062,31 @@
       "versions": []
     }
   },
+  "declareOddRule": {
+    "change": {
+      "kind": "declareOddRule",
+      "source": "northstar.app:source.records_of_custom_cask_list",
+      "label": "Filled twice",
+      "day": "northstar.app:field.custom_cask_filled_on",
+      "figure": "northstar.app:field.custom_cask_litres",
+      "right": "northstar.app:field.custom_checked_entry_mark",
+      "why": "northstar.app:field.custom_checked_entry_reason",
+      "how": "twice",
+      "by": [
+        "northstar.app:linked.relation.custom_cask_grower.to.field.custom_grower_name",
+        "northstar.app:field.custom_cask_cellar"
+      ],
+      "days": "1"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:odd.filled_twice",
+        "northstar.app:source.records_of_custom_cask_list"
+      ],
+      "types": {},
+      "versions": []
+    }
+  },
   "declareNoBillYet": {
     "change": {
       "kind": "declareNoBillYet",

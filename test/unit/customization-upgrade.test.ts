@@ -75,6 +75,12 @@ import {
 import { clockedJobs, COST_LINES } from '../helpers/made-cost-designs.js';
 import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
+import {
+  CASK,
+  CASK_RULES,
+  CASKS,
+  withCasks,
+} from '../helpers/odd-entries-design.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -777,6 +783,10 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// EXPLAIN-1: casks by litres, and the same retired.
+const casks = withCasks(base as never) as unknown as Base;
+const retiredCasks = structuredClone(casks);
+declaration(retiredCasks, 'entities', 'entityId', CASK).lifecycle = 'retired';
 // MADE-COST-1: jobs whose hours have a cost rate, and the same retired.
 const clockedBase = clockedJobs() as Base;
 const retiredClockedBase = structuredClone(clockedBase);
@@ -2371,6 +2381,14 @@ const cases = {
     change: COST_LINES,
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
+  },
+  // EXPLAIN-1: the list a rule goes over identifies it; here its type retired.
+  declareOddRule: {
+    source: casks,
+    conflict: retiredCasks,
+    change: CASK_RULES.twice,
+    code: 'RETIRED_TARGET',
+    subject: CASKS,
   },
   // DEMAND-1: a retired record type of expected numbers identifies it.
   declareExpectedNeed: {

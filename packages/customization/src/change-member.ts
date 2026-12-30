@@ -137,6 +137,8 @@ const KIND_EFFECTS: Readonly<
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
   declareRecordCodes: NONE,
+  // EXPLAIN-1: a rule only finds rows; it gives and changes nothing.
+  declareOddRule: NONE,
   // COPY-RECORD-1: whoever may add a record may start from one that is there.
   declareRecordCopy: NONE,
   // PARTNER-CODES-1: how records of a type are found, under its own rights.
@@ -309,6 +311,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareRowRule: 'Says what is made of a row of a list',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
+  declareOddRule: 'Says which entries are worth a look',
   declareRecordCopy: 'Lets a record be copied with its lines',
   declarePartnerCodes: 'Finds things by the codes of a partner',
   declareNewBeside: 'Lets a record be added from the form that links to it',

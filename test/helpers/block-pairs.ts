@@ -219,6 +219,7 @@ export const BLOCKS = {
       'declareRowRule',
       'declareFileImport',
       'declareRecordCodes',
+      'declareOddRule',
       'declarePartnerCodes',
       'declareNewBeside',
       'declareBudget',

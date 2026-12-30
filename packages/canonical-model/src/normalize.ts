@@ -874,6 +874,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // EXPLAIN-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.oddRules && {
+        oddRules: [...authored.oddRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
     // COPY-RECORD-1: emitted only when declared; what goes along is a set.
     ...(authored.languageVersion === 'v6' &&
       authored.recordCopies && {

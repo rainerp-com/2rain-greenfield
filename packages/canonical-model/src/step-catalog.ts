@@ -60,6 +60,7 @@ import {
   rowMakesListed,
 } from './row-make-ids.js';
 import { TRAIL_ACTS_SOURCE } from './ai-trail-names.js';
+import { ODD_SOURCE } from './odd-names.js';
 import { needTypes } from './buying-needs-types.js';
 import {
   expectedCreateOf,
@@ -172,6 +173,7 @@ export type StepEngineKind =
   | 'liftAiLimit'
   | 'stopBulkJob'
   | 'takeActBack'
+  | 'sayRight'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -4881,6 +4883,64 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         'A second press finds the record changed by the first one, and changes nothing.',
       undo: 'Do it again on the record, as any other change.',
       // The step itself compares the version of the record, or the books.
+      compared: 'underLocks',
+    },
+  }),
+  // EXPLAIN-1: a row that a rule calls worth a look is right: one record of the
+  // type the rule names, made by that type's own create step.
+  sayRight: engine('sayRight', ['record', 'draft'], {
+    notAStep: 'a person looks at one entry and says that it is right',
+    button: {
+      version: 1,
+      on: { row: ODD_SOURCE },
+      label: 'It is right',
+      does: 'It makes one record that says this entry is right, of the record type the rule names, with the right to make such a record. The entry leaves “Worth a look” and stands under “Said to be right”, with name and reason. The entry itself is not changed.',
+      asks: [
+        {
+          id: 'why',
+          label: 'Why it is right',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 240,
+        },
+      ],
+      offered: {
+        // The right is that of making the record; which one, the rule says.
+        byDesign: ({ part, operationsOf }) => {
+          const operationIds = [
+            ...new Set(
+              part('oddRules').flatMap(({ right }) =>
+                right
+                  ? operationsOf(
+                      String((right as Row).entityId),
+                      'createRecordEffect',
+                    ).map(({ operationId }) => String(operationId))
+                  : [],
+              ),
+            ),
+          ].sort();
+          return operationIds.length
+            ? [{ sourceId: ODD_SOURCE, operationIds, needs: 'any' }]
+            : [];
+        },
+      },
+      keys: 'form',
+      reads: ['the entry, its rule and what it was compared with'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to make the record that says so. Nothing was changed.',
+        notFound:
+          'This entry is not worth a look any more, or you may not read all its rule goes by.',
+        already: 'It was said already that this entry is right.',
+        nowhere:
+          'This rule names no record type on which it can be written down. It is said in Customize.',
+        unavailable: 'The record could not be made. Nothing was changed.',
+      },
+      again: 'A second press finds it said already and changes nothing.',
+      undo: 'Archive the record that says so; the entry is worth a look again.',
+      // The database keeps one live record for each mark in a company.
       compared: 'underLocks',
     },
   }),

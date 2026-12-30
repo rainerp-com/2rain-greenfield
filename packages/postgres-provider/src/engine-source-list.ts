@@ -101,6 +101,8 @@ export type SourceRowsOfRecord = (
     readonly recordId?: string;
     /** BANK-RULES-1: these rows alone, by their own IDs. */
     readonly rowIds?: readonly string[];
+    /** EXPLAIN-1: of so many days back, where a source goes back by its day. */
+    readonly days?: number;
     /** BANK-RULES-1: how it stood at the end of this day, for a source of a day. */
     readonly day?: string;
     /** BANK-RULES-1: the rows of these days alone, first and last with them, and
@@ -322,12 +324,14 @@ export function createSourceListReader(options: {
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
         throw new SourceListRefusal('SOURCE_LIST_CHANGED');
-      const only = by && {
-        by: {
-          columnId: by,
-          values: [`${asked.entityId!} ${asked.recordId!}`],
-        },
-      };
+      const only = by
+        ? {
+            by: {
+              columnId: by,
+              values: [`${asked.entityId!} ${asked.recordId!}`],
+            },
+          }
+        : asked.rowIds && { rowIds: asked.rowIds };
       const at = {
         view,
         company,
@@ -372,8 +376,8 @@ export function createSourceListReader(options: {
             const days = await companyDays(client, [company]);
             const today = days[0]!.day;
             reaches = source.reaches && {
-              days: source.reaches.most,
-              since: firstDay(today, source.reaches.most),
+              days: asked.days ?? source.reaches.most,
+              since: firstDay(today, asked.days ?? source.reaches.most),
             };
             const relation =
               before ??
@@ -435,8 +439,8 @@ export function createSourceListReader(options: {
               )
               .join('')}`;
             const from = `FROM (${text}) r ${
-              only
-                ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}`
+              by && only && 'by' in only
+                ? `WHERE r.${columnName(by)} = ${bind(only.by.values[0])}`
                 : asked.rowIds
                   ? `WHERE r.row_id = ANY(${bind(asked.rowIds)}::text[])`
                   : among
@@ -1149,6 +1153,15 @@ async function listRows(
       ? {
           unread: source.parts.flatMap(({ partId, label }) =>
             partIds.includes(partId) && relation.unread!.includes(partId)
+              ? [label]
+              : [],
+          ),
+        }
+      : {}),
+    ...(relation.kind === 'rows' && relation.notYet?.length
+      ? {
+          notYet: source.parts.flatMap(({ partId, label }) =>
+            partIds.includes(partId) && relation.notYet!.includes(partId)
               ? [label]
               : [],
           ),

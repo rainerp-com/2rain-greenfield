@@ -162,6 +162,7 @@ import {
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
+import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
 import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
@@ -882,6 +883,24 @@ function compileApplicationInternal(
             farProblem.entityId,
           ),
           rule: farProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // EXPLAIN-1: a rule over the company's own records, or its "it is right", that
+  // lost what it goes by; one over an engine is idle by itself instead.
+  const oddProblem = oddRulesStop(packageRevision);
+  if (oddProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.oddRules',
+            oddProblem.id,
+          ),
+          rule: oddProblem.message,
         },
       ],
       maximumDiagnostics,

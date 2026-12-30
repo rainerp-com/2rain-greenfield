@@ -20,6 +20,10 @@ import {
 } from '../../canonical-model/src/source-beside-read.js';
 import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
 import {
+  causesMeet,
+  linesOfLists,
+} from '../../canonical-model/src/source-explain.js';
+import {
   asksTime,
   hasPeriod,
   type SourceReportChoices,
@@ -45,6 +49,8 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import { withoutReadSnapshot } from './request-context.js';
+import { explainLines } from './source-explain-run.js';
+import { causesOfLists } from './source-explain-sql.js';
 import {
   besideAnswers,
   besideStatement,
@@ -154,6 +160,9 @@ export async function runBeside(
   );
   if (!ours || !other) return { kind: 'hidden' };
   const halves = [ours, other] as const;
+  // By what a line is taken apart. A name that is kept leaves that cause out,
+  // and nothing else of the report.
+  const causes = causesMeet(choices, source, theirs);
 
   const { pool, view, company, remaining, queries } = run;
   const context = trustedContextForRequestRuntimeView(view);
@@ -173,7 +182,9 @@ export async function runBeside(
         ({ source: of, choices: chosen, may }) =>
           may.partly ||
           [...may.own.values()].some((plans) => plans.length > 0) ||
-          [...usedSourceColumns(of, chosen)].some((id) => may.limited.has(id)),
+          [...usedSourceColumns(of, { ...chosen, explain: undefined })].some(
+            (id) => may.limited.has(id),
+          ),
       )
       .map(({ side }) => side),
   );
@@ -193,8 +204,13 @@ export async function runBeside(
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   // One answer for both sides (`asksOf`).
   const counting = chosenOf(choices);
-  const told = ({ source: of, choices: chosen, may, meets, hidden }: Half) => {
-    const used = new Set([...usedSourceColumns(of, chosen), ...meets]);
+  const told = (half: Half) => {
+    const { source: of, choices: chosen, may, meets, hidden, side } = half;
+    const used = new Set([
+      ...usedSourceColumns(of, chosen),
+      ...meets,
+      ...causes.flatMap((one) => one[side]),
+    ]);
     const names = opensBy(of);
     return {
       view,
@@ -330,7 +346,9 @@ export async function runBeside(
           : null;
       // A figure that is kept has no rows for this person either.
       if (open && !opened) return { kind: 'hidden' } as const;
+      const began = performance.now();
       const reading = open ? null : await besideStatement(client, input);
+      const spent = performance.now() - began;
       if (!open && !reading) return tooMuch(asks !== null || !partly.size);
       const answersOf = [];
       if (reading)
@@ -346,13 +364,42 @@ export async function runBeside(
             ),
           });
         }
+      const composed =
+        reading &&
+        composeBeside({
+          choices,
+          ours: source,
+          reading: {
+            ...reading,
+            ...(answersOf.length && { asks: answersOf }),
+          },
+          partly,
+          hidden: kept,
+        } satisfies BesideInput);
+      const explained =
+        run.figuresOnly || !composed || composed.rows.length > run.groups * 4
+          ? undefined
+          : await explainLines(client, {
+              source,
+              theirs,
+              choices,
+              lines: linesOfLists(composed),
+              // Kept on either side it would tell the one by the other.
+              kept: (_, at) =>
+                halves.some(({ side, may }) =>
+                  causes[at]![side].some(
+                    (id) => may.kept.has(id) || may.limited.has(id),
+                  ),
+                ),
+              remaining,
+              spent,
+              read: (asks) => causesOfLists(client, input, asks),
+            });
       return {
         kind: 'read',
-        reading: reading && {
-          ...reading,
-          ...(answersOf.length && { asks: answersOf }),
-        },
         opened,
+        composed,
+        explained,
         differs: asks,
         made: `${clock[0]!.made} (${now.zone})`,
         said,
@@ -362,16 +409,7 @@ export async function runBeside(
   });
   remaining();
   if (answer.kind !== 'read') return answer;
-  const { reading, opened } = answer;
-  const composed =
-    reading &&
-    composeBeside({
-      choices,
-      ours: source,
-      reading,
-      partly,
-      hidden: kept,
-    } satisfies BesideInput);
+  const { composed, opened, explained } = answer;
   if (composed && composed.rows.length > run.groups * 4)
     return tooMuch(answer.differs !== null || !partly.size);
   const oneTime =
@@ -412,5 +450,6 @@ export async function runBeside(
       ]),
     ],
     ...(answer.workedOut && { workedOut: answer.workedOut }),
+    ...(explained && { explained }),
   };
 }

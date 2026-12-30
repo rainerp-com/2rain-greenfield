@@ -133,6 +133,7 @@ export type ChangeKindTargets = {
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
       past?: DesignPast,
+      /** What the engines declare for this design, worked out once for all. */
       catalogue?: () => EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };

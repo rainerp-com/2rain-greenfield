@@ -452,6 +452,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   noBillYetRules:
     'rules: names record types; bills, words and entries of a merged supplier count for the one that stayed, `mergedParties`',
+  oddRules:
+    'names record types; what was said to be right stays with the entry it was said of',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',

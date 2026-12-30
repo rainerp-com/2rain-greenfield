@@ -13,6 +13,7 @@ import {
   ROW_FITS,
   ROW_MAKES,
 } from '../../packages/canonical-model/src/row-make-source.js';
+import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-ids.js';
 import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -20,6 +21,7 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { rowMakePages, second } from '../helpers/row-make-pages.js';
 import {
   BY_HAND,
@@ -221,6 +223,27 @@ test(
               text(html),
               /Another rule fits it too, so a person is asked: “Winch, of the items”, “Winch, of the stock”/u,
               text(html).slice(-2000),
+            );
+          },
+        );
+
+        await t.test(
+          'without any one list, each in turn: the rows and their rules tell less, and never another value',
+          async () => {
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view as never),
+                ),
+              company: COMPANY,
+              sources: ['northstar.rows:source.fits', ROW_MAKES_SOURCE],
+            });
+            assert.deepEqual(
+              [...asked].sort(),
+              ['northstar.rows:source.fits', ROW_MAKES_SOURCE].sort(),
             );
           },
         );

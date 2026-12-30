@@ -329,6 +329,9 @@ export interface EngineSourceDeclaration {
    * is done by itself. Without it two rows of one record are one box. Its rows
    * are known by a UUID. */
   readonly eachRow?: true;
+  /** EXPLAIN-1: the column, of kind `record`, that names what a row came from,
+   * where it stands for no record itself: it says what the row is called. */
+  readonly cameFrom?: EngineColumnRef;
   /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
    * record's: no column names it. */
   readonly rowOf?: string;
@@ -450,7 +453,11 @@ export interface EngineSourceDeclaration {
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
-  readonly takesBack?: EngineColumnRef;
+  readonly takesBack?: EngineColumnRef & {
+    /** EXPLAIN-1: columns in which such a row is like the one it takes back; its
+     * figure is the opposite. The books say that it does, not which one. */
+    readonly alike?: readonly string[];
+  };
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {
@@ -566,6 +573,11 @@ export function keptWithTheirUnits(
 export const NOT_ALL_SHOWN = 'Not everything is shown to you';
 /** The same where figures are added up. */
 export const NOT_ALL_COUNTED = `${NOT_ALL_SHOWN}. Something else can count here too: you may not see all it is worked out from.`;
+
+/** EXPLAIN-1: of parts whose engine keeps nothing here yet, such as books that
+ * have not started: nothing is missing, and trying again would not help. */
+export const nothingYetWords = (parts: readonly string[]): string =>
+  `There is nothing to ask here yet: ${parts.join(', ')}. What this goes by has not begun in this company.`;
 
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
@@ -690,7 +702,11 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'rests on no right';
   const kindOf = (columnId: string) =>
     columns.find((column) => column.columnId === columnId)?.value.kind;
-  if (standsFor && kindOf(standsFor.columnId) !== 'record')
+  if (
+    [standsFor, source.cameFrom].some(
+      (one) => one && kindOf(one.columnId) !== 'record',
+    )
+  )
     return 'stands for a record that no column names';
   if (source.actsWhen && kindOf(source.actsWhen.columnId) !== 'yesNo')
     return 'keeps acts from rows by a column that says neither yes nor no';

@@ -79,6 +79,7 @@ import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
+import { declaresOddRules, ODD_RULE_OPERATION_READER } from './odd-rules.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import {
   declaresNoBillYet,
@@ -918,6 +919,8 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // EXPLAIN-1: a runtime below this rung has no reader for the rows.
+  if (declaresOddRules(revision)) declared.push(ODD_RULE_OPERATION_READER);
   // COPY-RECORD-1: a runtime below this rung has no button that copies.
   if (declaresRecordCopy(revision)) declared.push(RECORD_COPY_OPERATION_READER);
   // PARTNER-CODES-1: one below this would let a code stand for two records.

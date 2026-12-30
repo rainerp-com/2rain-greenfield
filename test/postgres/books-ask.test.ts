@@ -384,7 +384,7 @@ function questions(report: string, kettles: string): readonly Question[] {
           {
             ...MAY,
             compare: { from: '2025-04-01', through: '2025-04-30' },
-            by: ['mark_shop'],
+            by: ['mark.shop'],
             figures: ['debit'],
             conditions: [
               {
@@ -417,7 +417,7 @@ function questions(report: string, kettles: string): readonly Question[] {
             figures: ['rows'],
             conditions: [
               { fieldId: 'account', is: 'equal', value: '4000 Sales' },
-              { fieldId: 'mark_shop', is: 'empty' },
+              { fieldId: 'mark.shop.title', is: 'empty' },
             ],
           },
         ],
@@ -489,7 +489,7 @@ function questions(report: string, kettles: string): readonly Question[] {
         ],
       ],
       says: ([a]) =>
-        `${a!.rows[0].Name}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
+        `${a!.rows[0]['The record itself']}, ${String(a!.whole.rows)} in all, opens ${a!.rows[0].opens.type}`,
       answer: 'Kettle 4, 1 in all, opens custom_kettle',
     },
     {
@@ -596,9 +596,9 @@ test(
             `northstar.app:permission.custom_shop_read`,
             async () => {
               for (const condition of [
-                { fieldId: 'mark_shop', is: 'equal', value: 'North' },
-                { fieldId: 'mark_shop', is: 'holds', value: 'Nor' },
-                { fieldId: 'mark_shop', is: 'filled' },
+                { fieldId: 'mark.shop.title', is: 'equal', value: 'North' },
+                { fieldId: 'mark.shop.title', is: 'holds', value: 'Nor' },
+                { fieldId: 'mark.shop.title', is: 'filled' },
               ])
                 assert.equal(
                   refusedAll(

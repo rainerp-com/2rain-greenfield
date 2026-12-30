@@ -1742,6 +1742,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SCAN-1: the same form; parity is asserted in
   // declare-record-codes-customize.test.ts.
   'declareRecordCodes',
+  // EXPLAIN-1: the same form; parity is asserted in
+  // declare-odd-rule-customize.test.ts.
+  'declareOddRule',
   // COPY-RECORD-1: the same form; parity is asserted in
   // declare-record-copy-customize.test.ts.
   'declareRecordCopy',

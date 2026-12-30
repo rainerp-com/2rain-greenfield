@@ -136,6 +136,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareRowRule',
   'declareFileImport',
   'declareRecordCodes',
+  'declareOddRule',
   'declareRecordCopy',
   'declarePartnerCodes',
   'declareNewBeside',
@@ -386,7 +387,14 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
+    // EXPLAIN-1: a report over a source may open while “say what changed” waits.
+    addReportRevision: [
+      'kind=chart',
+      'raised',
+      'booked',
+      'sourceId',
+      'explain',
+    ],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.

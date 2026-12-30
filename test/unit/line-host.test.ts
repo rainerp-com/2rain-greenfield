@@ -149,12 +149,14 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
+import { EXPLAIN_SURFACE_READER } from '../../packages/canonical-model/src/source-explain-schema.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
 import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
+import { ODD_RULE_OPERATION_READER } from '../../packages/canonical-model/src/odd-rules.js';
 import { RECORD_COPY_OPERATION_READER } from '../../packages/canonical-model/src/record-copy.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
@@ -548,6 +550,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // SCAN-1.
     RECORD_CODE_OPERATION_READER,
+    // EXPLAIN-1.
+    ODD_RULE_OPERATION_READER,
     // COPY-RECORD-1.
     RECORD_COPY_OPERATION_READER,
     // SETS-1, in the family of operations.
@@ -560,6 +564,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BESIDE_SURFACE_READER,
     // OUTSIDE-1-A5, in the family of pages.
     DOCGEN_LISTS_SURFACE_READER,
+    // EXPLAIN-1, in the family of pages.
+    EXPLAIN_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
@@ -611,8 +617,6 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESENTATION_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
-    // PAGES-1, in the family of pages.
-    OWN_PAGE_SURFACE_READER,
     FORM_PART_SURFACE_READER,
     SIDE_PAGE_SURFACE_READER,
     // MENU-COUNT-1, in the family of pages.

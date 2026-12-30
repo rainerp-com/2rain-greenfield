@@ -132,6 +132,8 @@ const STEP_EXEMPT: Exempt = {
     'answerNoBillYet sayNoBillYet',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack',
+  'the ID of the row and the reason a person typed: no amount and no day':
+    'sayRight',
   'the clock says it': 'clockIn clockOut',
   'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
     'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
@@ -211,6 +213,8 @@ const SECTION_EXEMPT: Exempt = {
     'amountMatching',
   'what a rule writes into the fields of what it makes stands in it, field by field, and is read before the yes':
     'rowRules',
+  'which entries are worth a look: it finds them and writes nothing':
+    'oddRules',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1145,7 +1149,7 @@ const CHANGE_EXEMPT: Exempt = {
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareOddRule declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'a copy writes each field from the same field of the first record':
     'declareRecordCopy',
   'an engine works it out, on a bill, in the books or in stock':

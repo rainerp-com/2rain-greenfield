@@ -7,6 +7,7 @@
  */
 import './choice-read.js';
 import './due-again-read.js';
+import './odd-source-read.js';
 import './open-documents-read.js';
 import './outside-rows-read.js';
 import './paper-read.js';

@@ -4,11 +4,6 @@
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
     "test/unit/address-connector.test.ts": 9,
-    "test/unit/agent-run-rights.test.ts": 8,
-    "test/unit/agent-run-state.test.ts": 7,
-    "test/unit/agent-run-talk.test.ts": 7,
-    "test/unit/agent-run-there.test.ts": 6,
-    "test/unit/agent-task-list.test.ts": 6,
     "test/unit/agreed-prices.test.ts": 17,
     "test/unit/ai-builder-parity.test.ts": 59,
     "test/unit/ai-coverage-reachability.test.ts": 12,
@@ -28,7 +23,6 @@
     "test/unit/approve-by-amount.test.ts": 10,
     "test/unit/approved-amount.test.ts": 11,
     "test/unit/approved-linked-step.test.ts": 12,
-    "test/unit/ask-figures.test.ts": 7,
     "test/unit/bank-completion-review.test.ts": 7,
     "test/unit/bank-deposit-review.test.ts": 7,
     "test/unit/bank-matched-customize.test.ts": 14,
@@ -349,7 +343,6 @@
     "test/unit/list-display-state.test.ts": 7,
     "test/unit/list-file.test.ts": 11,
     "test/unit/lists-meet-holds.test.ts": 53,
-    "test/unit/live-parts.test.ts": 14,
     "test/unit/location-definition.test.ts": 10,
     "test/unit/lock-order.test.ts": 7,
     "test/unit/locked-stages.test.ts": 10,
@@ -557,7 +550,6 @@
     "test/unit/shared-names.test.ts": 8,
     "test/unit/shop-several.test.ts": 14,
     "test/unit/shop-stock.test.ts": 7,
-    "test/unit/side-page.test.ts": 19,
     "test/unit/signature-receipt.test.ts": 8,
     "test/unit/signature-slot-admission.test.ts": 24,
     "test/unit/signature-slot-consent-plan.test.ts": 7,
@@ -698,6 +690,16 @@
     "test/unit/x30-capability-moves.test.ts": 9,
     "test/unit/xlsx-writer.test.ts": 7,
     "test/unit/zone-data-entries.test.ts": 39,
-    "test/unit/zone-data-guard.test.ts": 7
+    "test/unit/zone-data-guard.test.ts": 7,
+    "test/unit/agent-run-rights.test.ts": 8,
+    "test/unit/agent-run-state.test.ts": 7,
+    "test/unit/agent-run-talk.test.ts": 7,
+    "test/unit/agent-run-there.test.ts": 6,
+    "test/unit/agent-task-list.test.ts": 6,
+    "test/unit/ask-figures.test.ts": 7,
+    "test/unit/declare-odd-rule-customize.test.ts": 13,
+    "test/unit/live-parts.test.ts": 14,
+    "test/unit/side-page.test.ts": 19,
+    "test/unit/source-explain.test.ts": 7
   }
 }

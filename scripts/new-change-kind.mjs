@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  outsidePageKind,\n] as const);',
+      anchor: '  oddRuleKind,\n] as const);',
       text: null,
-      replace: `  outsidePageKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  oddRuleKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  NewBesidePatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  OddRulePatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  NewBesidePatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  OddRulePatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

@@ -130,8 +130,8 @@
       "name": "br1-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose a report on an engine’s source until it is opened by name.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],\n",
-      "replacement": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
+      "original": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'sourceId',\n      'explain',\n    ],\n",
+      "replacement": "    addReportRevision: [\n      'kind=chart',\n      'raised',\n      'booked',\n      'explain',\n    ],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },

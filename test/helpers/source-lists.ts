@@ -102,6 +102,8 @@ export async function readSourceView(
     partly: listCoverage!.partly === true,
     /** The parts that could not be read just now, by their IDs. */
     unread: listCoverage!.unread ?? [],
+    notYet: listCoverage!.notYet ?? [],
+    counts: (listCoverage!.viewCounts ?? []).map((one) => one.totalCount),
     reaches: listCoverage!.reaches,
     untold: listCoverage!.untold,
     totals: listCoverage!.totals ?? [],

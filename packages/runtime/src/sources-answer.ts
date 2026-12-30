@@ -48,6 +48,7 @@ import {
 export type { SourceTaking };
 import {
   askedSourceReport,
+  openedSourceReport,
   type SourceReport,
 } from '../../canonical-model/src/source-report-body.js';
 import {
@@ -67,6 +68,7 @@ import {
   isFigureColumn,
   reportColumns,
   ROWS_COLUMN,
+  theirChoices,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
@@ -80,6 +82,7 @@ import type {
 } from './request-runtime-view.js';
 import type { restsAsker } from './engine-rests.js';
 import { reportBodyFields, reportCollection } from './report-authorization.js';
+import { besideRows, whatChanged } from './source-answer-changes.js';
 import {
   ENDS_DISAGREE,
   sourceChoicesOf,
@@ -193,7 +196,12 @@ function sourcesInUse(
     ...(view.engines?.sources ?? []).map(({ sourceId }) => sourceId),
     ...reportsOf(view).flatMap((report) => {
       const choices = sourceChoicesOf(report);
-      return choices ? [choices.sourceId] : [];
+      return choices
+        ? [
+            choices.sourceId,
+            ...(choices.beside ? [choices.beside.sourceId] : []),
+          ]
+        : [];
     }),
   ]);
   for (const id of [...ids]) {
@@ -399,8 +407,9 @@ export async function seesWhole(
       from,
       ...asks,
     };
-  const { source, label } = found;
-  for (const { rests } of [...source.parts, ...source.columns]) {
+  const { label } = found;
+  const read = bothOf(found);
+  for (const { rests } of read.flatMap((of) => [...of.parts, ...of.columns])) {
     if (!rests) continue;
     const may = await ask(rests);
     if (
@@ -415,10 +424,9 @@ export async function seesWhole(
   // nobody else.
   return {
     label,
-    whole:
-      !source.judged &&
-      source.rows !== 'mine' &&
-      source.companies !== 'several',
+    whole: read.every(
+      (of) => !of.judged && of.rows !== 'mine' && of.companies !== 'several',
+    ),
     from,
     ...asks,
   };
@@ -456,17 +464,19 @@ export function workedOutFrom(found: Found): readonly string[] {
       ]),
     ].sort();
   }
-  const { source } = found;
+  const read = bothOf(found);
   const rests = restsTogether(
-    [...source.parts, ...source.columns].flatMap(({ rests }) => rests ?? []),
+    read
+      .flatMap((of) => [...of.parts, ...of.columns])
+      .flatMap(({ rests }) => rests ?? []),
   );
   return [
-    `source ${source.sourceId}`,
+    ...new Set(read.map((of) => `source ${of.sourceId}`)),
     // Each person's own, judged row by row, or of several companies: no right
     // to a list here says it.
-    ...(source.judged ||
-    source.rows === 'mine' ||
-    source.companies === 'several'
+    ...(read.some(
+      (of) => of.judged || of.rows === 'mine' || of.companies === 'several',
+    )
       ? ['for who asks alone']
       : []),
     ...Object.entries(rests).flatMap(([kind, all]) =>
@@ -485,9 +495,19 @@ type Found =
       readonly source: ProvidedSource;
       /** The report's own, when a report is asked. */
       readonly choices: SourceReportChoices | null;
+      /** What a report of two lists reads beside it. */
+      readonly theirs?: ProvidedSource;
       readonly report?: RegisteredReport;
     }
   | { readonly kind: 'grouped'; readonly report: RegisteredReport };
+/** What it reads: one list, or the two that stand beside each other. */
+const bothOf = ({
+  source,
+  theirs,
+}: Extract<Found, { readonly kind: 'over' }>): readonly ProvidedSource[] => [
+  source,
+  ...(theirs ? [theirs] : []),
+];
 /** What an ID or a short name stands for in the design of this company. */
 export function lookedUp(
   { view, sources }: Pick<SourceAnswerHost, 'view' | 'sources'>,
@@ -504,7 +524,8 @@ export function lookedUp(
     const choices = sourceChoicesOf(report);
     if (!choices) return { kind: 'grouped', report };
     const source = sources?.of(choices.sourceId);
-    return source
+    const theirs = choices.beside && sources?.of(choices.beside.sourceId);
+    return source && (!choices.beside || theirs)
       ? {
           kind: 'over',
           queryId: report.queryId,
@@ -512,6 +533,7 @@ export function lookedUp(
           source,
           choices,
           report,
+          ...(theirs && { theirs }),
         }
       : null;
   }
@@ -626,10 +648,24 @@ async function answerFound(
     return none(report.queryId, { kind: 'hidden' }, 'a report');
   if (found.kind === 'grouped')
     return answerGrouped(host, found.report, words, offset, most, letters);
-  const { source, choices: base, label } = found;
+  const { source, choices: base, label, theirs } = found;
   let asked: SourceAsked;
   try {
-    asked = askSource(source, words, base, { offset, most });
+    if (base?.beside && theirs) {
+      const other = Object.keys(words).filter(
+        (word) => !BESIDE_WORDS.includes(word),
+      );
+      if (other.length)
+        throw new SourceAskProblem(
+          `This report sets two lists beside each other and is read as it stands, for its days alone; it takes no ${other.join(', ')}. For more, ask ${[source, theirs].map((one) => `${JSON.stringify(one.sourceId)} (“${one.label}”)`).join(' or ')} by itself.`,
+        );
+    }
+    // The side with days of its own says which days may be asked.
+    const dated =
+      !base?.beside || !theirs || hasPeriod(source, base)
+        ? { source, base }
+        : { source: theirs, base: theirChoices(base)! };
+    asked = askSource(dated.source, words, dated.base, { offset, most });
   } catch (error) {
     if (!(error instanceof SourceAskProblem)) throw error;
     return {
@@ -642,6 +678,8 @@ async function answerFound(
       },
     };
   }
+  if (base?.beside)
+    return answerBeside(host, found, base, asked, { offset, most, letters });
   const { choices, taking, parameters } = asked;
   const run = (one: Pick<SourceAsked, 'choices' | 'taking'>) => {
     const reading = askedSourceReport(host.sources!, one.choices, one.taking);
@@ -652,6 +690,21 @@ async function answerFound(
   let answer = await run(asked);
   if (answer.kind !== 'source' && answer.kind !== 'rows')
     return none(found.queryId, answer, label);
+
+  // What changed did not fit beside the figures: asked once more by itself.
+  // Not where a start and an end stand beside them: those are of this reading.
+  if (
+    answer.kind === 'source' &&
+    !choices.balance &&
+    answer.explained?.lines.some(({ why }) => why.kind === 'tooMuch')
+  ) {
+    const reading = askedSourceReport(host.sources!, choices, taking);
+    const alone =
+      reading &&
+      (await host.run(reading, { ...parameters, changed: 'alone' }, taking));
+    // All of it from the one reading, so that the two never disagree.
+    if (alone?.kind === 'source' && alone.changedOnly) answer = alone;
+  }
 
   // A line taken apart is held against the report itself. Somebody may have
   // written in between: then both are read once more.
@@ -763,6 +816,15 @@ async function answerFound(
           ? 'exact'
           : 'nothing-there',
         ...(shown as unknown as Record<string, ImmutableJsonValue>),
+        ...whatChanged(
+          { source, choices },
+          whole.explained,
+          (part, row) =>
+            whole.parts[part]!.rows[row]!.keys.map(
+              (key) => key ?? 'Not given',
+            ).join(', '),
+          shownRows,
+        ),
         ...(balances && { balances }),
         ...(agrees !== undefined && {
           partsMakeTheLineOfTheReport: agrees,
@@ -784,6 +846,67 @@ async function answerFound(
             },
           }),
         ...(next !== undefined && { nextCursor: String(next) }),
+      },
+    };
+  });
+}
+
+/** What may be asked of a report of two lists beside its days. */
+const BESIDE_WORDS: readonly string[] = ['from', 'through', 'days', 'also'];
+/** EXPLAIN-1: such a report as its page shows it. */
+async function answerBeside(
+  host: SourceAnswerHost,
+  { queryId, label }: Extract<Found, { readonly kind: 'over' }>,
+  base: SourceReportChoices,
+  { parameters }: SourceAsked,
+  { offset, most, letters }: Omit<SourceQuestion, 'queryId' | 'words'>,
+): Promise<SourceAnswer> {
+  const report = openedSourceReport(host.sources!, base);
+  const answer = report
+    ? await host.run(report, parameters, {})
+    : ({ kind: 'hidden' } as const);
+  if (!report || answer.kind !== 'source')
+    return none(
+      queryId,
+      answer.kind === 'source' || answer.kind === 'rows'
+        ? { kind: 'hidden' }
+        : answer,
+      label,
+    );
+  const [period] = answer.times;
+  return fitted(most, letters, (shown): SourceAnswer => {
+    const { say = [], ...rows } = besideRows(report, answer, offset, shown);
+    const said = [
+      ...(answer.workedOut ? [workedOutWords(answer.workedOut)] : []),
+      ...answer.said,
+      ...(say as readonly string[]),
+    ];
+    return {
+      records: (answer.beside?.rows ?? [])
+        .slice(offset, offset + shown)
+        .flatMap(({ keys, opens }) =>
+          (opens ?? []).flatMap((record, i) =>
+            record ? [{ ...record, label: keys[i] ?? 'Not given' }] : [],
+          ),
+        )
+        .slice(0, 10),
+      content: {
+        queryId,
+        reads: label,
+        ...(period ? { time: { ...period } } : { asItIsNow: answer.today }),
+        readAt: answer.made,
+        outcome: answer.beside?.count.all ? 'exact' : 'nothing-there',
+        ...rows,
+        ...whatChanged(
+          report,
+          answer.explained,
+          (_, row) =>
+            answer
+              .beside!.rows[row]!.keys.map((key) => key ?? 'Not given')
+              .join(', '),
+          shown,
+        ),
+        ...(said.length && { sayBesideTheFigures: said }),
       },
     };
   });

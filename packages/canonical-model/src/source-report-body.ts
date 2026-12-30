@@ -23,6 +23,7 @@ import {
 import { meetingColumns, meetingsOf } from './source-beside.js';
 import { takingColumns, type SourceTaking } from './source-ask.js';
 import { conditionColumns } from './source-condition.js';
+import { causeColumns, causesMeet } from './source-explain.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -107,9 +108,10 @@ export function sourceReportBindingProblem(
 /** The columns a report uses, and those their figures cannot do without. */
 export function usedSourceColumns(
   source: ProvidedSource,
-  { keep, rows, figures, balance, day }: SourceReportChoices,
+  { keep, rows, figures, balance, day, explain }: SourceReportChoices,
 ): ReadonlySet<string> {
   const used = new Set([
+    ...(explain ? causeColumns(explain) : []),
     ...conditionColumns(keep),
     ...figures.map((one) => one.columnId),
     ...(balance?.by ?? []),
@@ -179,14 +181,21 @@ export function openedSourceReport(
   const beside = theirChoices(choices);
   const theirs = beside && sources.of(beside.sourceId);
   const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
+  const causes = theirs ? causesMeet(choices, source, theirs) : [];
   return {
     choices,
+    // A figure of two sides opens its rows: what names one is kept too, and
+    // what its rows meet the other side by.
     source: only(
       source,
       choices,
       // A figure of two sides opens its rows: what names one is kept too, and
       // what its rows meet the other side by.
-      beside && [...opensBy(source), ...meetingColumns(source, met, 'ours')],
+      beside && [
+        ...opensBy(source),
+        ...meetingColumns(source, met, 'ours'),
+        ...causes.flatMap((one) => one.ours),
+      ],
     ),
     ...(stood && { stood: only(stood, choices) }),
     ...(beside &&
@@ -194,6 +203,7 @@ export function openedSourceReport(
         theirs: only(theirs, beside, [
           ...opensBy(theirs),
           ...meetingColumns(theirs, met, 'theirs'),
+          ...causes.flatMap((one) => one.theirs),
         ]),
       }),
   };

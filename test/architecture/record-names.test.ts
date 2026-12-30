@@ -46,6 +46,9 @@ const ADMITTED: readonly {
       'match-papers.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
+      // EXPLAIN-1: what an odd entry is called, told to who may read its whole
+      // list; and who said that it is right, by the function of the history.
+      'odd-source-read.ts': 2,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,

@@ -13,6 +13,7 @@ import {
   AI_CHATS_PROVIDER,
   COMPANY_QUERY_PROVIDER,
   engineProviderKeys,
+  NO_BILL_YET_PROVIDER,
   WORK_LOG_PROVIDER,
 } from '../../packages/canonical-model/src/index.js';
 
@@ -29,6 +30,10 @@ const named = (holds: string) =>
       // A company's own queries are named by the company.
       ...(text.includes('COMPANY_QUERY_SOURCE')
         ? [COMPANY_QUERY_PROVIDER]
+        : []),
+      // ACCRUE-1: an ID takes no "_" before its colon, the key of the engine has two.
+      ...(text.includes("'northstar.nobillyet:source.")
+        ? [NO_BILL_YET_PROVIDER]
         : []),
     ]);
 

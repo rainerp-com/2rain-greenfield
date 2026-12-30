@@ -27,6 +27,11 @@ import test from 'node:test';
 
 import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
 import {
+  CASK_RULES,
+  oddList,
+  withCasks,
+} from '../helpers/odd-entries-design.js';
+import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
@@ -419,6 +424,13 @@ DESIGNS.push(
     ),
   );
 }
+/** EXPLAIN-1: casks with a rule for what is worth a look, and its list. */
+DESIGNS.push(
+  (() => {
+    const ruled = applied(withCasks(kilns as never), CASK_RULES.twice);
+    return applied(ruled, oddList(ruled as never));
+  })(),
+);
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are

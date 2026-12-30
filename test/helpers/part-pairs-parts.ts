@@ -2731,6 +2731,21 @@ part(
     take: true,
   },
 );
+part(
+  'list.oddRule',
+  'An entry booked twice is worth a look',
+  'declareOddRule',
+  {
+    kind: 'declareOddRule',
+    source: 'northstar.ledger:source.posted_lines',
+    label: 'Booked twice',
+    how: 'twice',
+    day: 'northstar.ledger:column.day',
+    figure: 'northstar.ledger:column.net',
+    by: ['northstar.ledger:column.account_number'],
+    days: '0',
+  },
+);
 part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
   kind: 'declareRecordCodes',
   entity: 'northstar.app:entity.location',

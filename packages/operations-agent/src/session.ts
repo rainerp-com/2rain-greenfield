@@ -4810,9 +4810,26 @@ export class OperationsAgentSession {
             });
             continue;
           }
-          const result = await this.#run((view) => {
+          const together = step.together;
+          const result = await this.#run(async (view) => {
             signal?.throwIfAborted();
-            return this.#makeTogether(view, pinnedCatalog(view), step);
+            const { limits, runtime } = this.#options;
+            // One act with one proof: its record and every line of it.
+            const proofId = derivedKey(planId, key, step.step);
+            await this.#proveAct(view, plan, step, proofId, {
+              recordId: together.ready.recordId,
+              looked: limits ? await limits.read() : null,
+              content: {
+                given: JSON.parse(
+                  JSON.stringify(together.request),
+                ) as ImmutableJsonValue,
+              },
+            });
+            const make = () =>
+              this.#makeTogether(view, pinnedCatalog(view), step);
+            return runtime.agentTrail
+              ? runtime.agentTrail.during(proofId, make)
+              : make();
           }, plan.approvedByPerson);
           if (result.outcome === 'not-run') notDone();
           stopped = result.outcome !== 'succeeded';
