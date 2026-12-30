@@ -19,6 +19,10 @@ import {
   conditionOfRows,
   rowsOfCondition,
 } from '../../packages/customization/src/condition-draft.js';
+import {
+  conditionIn,
+  rowsOf,
+} from '../../apps/web/src/customize-source-condition.js';
 import { dayOfMonth, hasWords } from '../helpers/condition-words-rows.js';
 import {
   all,
@@ -142,4 +146,49 @@ test('it is said, stored and drafted as every condition is', () => {
     ],
   );
   assert.deepEqual(conditionOfRows(rows.rows, rows.match, values), typed);
+});
+
+test('a report asks for them in the form it has, and reads them back', () => {
+  const source = {
+    label: 'Lines',
+    columns: [
+      {
+        columnId: 'made.up:column.words',
+        label: 'Words',
+        value: { kind: 'text' },
+      },
+      { columnId: 'made.up:column.day', label: 'Day', value: { kind: 'date' } },
+    ],
+  } as never;
+  const typed = (of: string, how: string, answers: string) => ({
+    'keep0.column': of,
+    'keep0.how': how,
+    'keep0.answers': answers,
+  });
+  const words = conditionIn(
+    source,
+    typed('made.up:column.words', 'hasWords', 'Rent, May'),
+    'keep',
+  );
+  assert.deepEqual(rowsOf(source, words)?.rows, [
+    { of: 'made.up:column.words', is: 'hasWords', answers: 'Rent, May' },
+  ]);
+  const days = conditionIn(
+    source,
+    typed('made.up:column.day', 'daysOfMonth', '1, 7'),
+    'keep',
+  );
+  assert.deepEqual(rowsOf(source, days)?.rows, [
+    { of: 'made.up:column.day', is: 'daysOfMonth', answers: '1, 7' },
+  ]);
+  for (const wrong of ['', '7, 1', 'first'])
+    assert.throws(
+      () =>
+        conditionIn(
+          source,
+          typed('made.up:column.day', 'daysOfMonth', wrong),
+          'keep',
+        ),
+      /from which day of the month to which/u,
+    );
 });

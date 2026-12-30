@@ -573,6 +573,9 @@ export function conditionProblem(
               : null;
         if (!dated(value.kind))
           return `${value.label} is not a date, so it is no day of a month.`;
+        // A form may bring what the schema never lets in.
+        if (!(one.from >= 1 && one.from <= one.to && one.to <= 31))
+          return `Say from which day of the month to which, from 1 to 31, for ${value.label}.`;
         return value.kind === 'moment' && !at.ofCompany
           ? `${at.rowLabel} belongs to every company, and each has its own day. ${value.label} cannot be compared with a day of the month.`
           : null;
