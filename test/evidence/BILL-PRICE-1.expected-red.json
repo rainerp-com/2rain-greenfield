@@ -425,6 +425,23 @@
       ]
     },
     {
+      "name": "bill-price-billed-goods-left-out",
+      "claim": "What another bill already took of an arrival is left out of what can be billed, so the second of two bills for the same goods has nothing to claim. The mutant counts nothing as taken; the look at the finished issue still refuses that bill.",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "      WHERE (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(t,e,company,r.movement_id)\n        AND s.reversal_of IS NULL AND NOT EXISTS (",
+      "replacement": "      WHERE false AND (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(t,e,company,r.movement_id)\n        AND s.reversal_of IS NULL AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/bill-price-races.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-price-races.test.ts",
+          "name": "two bills for the same goods: one of them",
+          "expected": "billClaim.reliefExceeded"
+        }
+      ]
+    },
+    {
       "name": "bill-price-finished-first",
       "claim": "A cheaper bill after the job’s cost went into finished goods is refused before the yes.",
       "file": "db/migrations/0405_tax_in_cost.sql",
