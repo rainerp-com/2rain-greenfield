@@ -8200,12 +8200,7 @@ async function submitTaskStage(
           bound?.source === 'input' ||
           bound?.source === 'selected' ||
           bound?.source === 'literal';
-        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
-        if (
-          !known &&
-          warns.some((m) => m.operationId === step.operation.targetId)
-        )
-          unlooked.add(step.operation.targetId);
+        if (!known) unlooked.add(step.operation.targetId);
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
@@ -8311,10 +8306,13 @@ async function submitTaskStage(
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
             ]
           : []),
-        ...[...unlooked].map(
-          (operationId) =>
-            `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
-        ),
+        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
+        ...[...unlooked]
+          .filter((id) => warns.some((m) => m.operationId === id))
+          .map(
+            (operationId) =>
+              `<p role="alert" data-move-unlooked>${h(MOVE_CONDITION_SENTENCES.unlooked(moves.find((m) => m.operationId === operationId)?.label ?? 'A step'))}</p>`,
+          ),
       ].join('');
       // BOOKED-STAGES-1: hours the record's own dates would leave unbilled are
       // said here, before they are recorded.

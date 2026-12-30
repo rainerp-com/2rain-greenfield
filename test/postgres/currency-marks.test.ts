@@ -53,37 +53,40 @@ test(
       await t.test('the journal says it, and keeps to it', async () => {
         const home = await (await cost('CAD', '200')).post();
         assert.equal(home.summary, `Post manual journal dated ${DAY}`);
-        // Past its page a journal in the money of the books is told of no rate: it is what it was.
-        const plain = await cost('CAD', '3');
-        await assert.rejects(
-          w.app.entry.run(
-            { headers: { cookie: 'northstar-demo-actor=manager' } },
-            (view) => {
-              const input = {
-                recordId: plain.recordId,
-                expectedRevision: 2,
-              };
-              return w.app.operationGateway.invoke(
-                view,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: POST_JOURNAL,
-                  input,
-                  idempotencyKey: randomUUID(),
-                  confirmationGrant:
-                    w.app.operationMediation.issueConfirmationGrant(
-                      view,
-                      POST_JOURNAL,
-                      input,
-                    ),
-                },
-                w.app.operationMediation.issueInvocation(view, 'UI'),
-              );
-            },
-          ),
-          /previewChanged/u,
-          'a journal in the money of the books was told of a rate',
-        );
+        // Handed to the books past its page, a journal in their own money is told of no rate:
+        // it is refused as it always was.
+        for (const [currency, why] of [
+          ['CAD', /previewChanged/u],
+          ['USD', /currencyNeedsReview: USD/u],
+        ] as const) {
+          const plain = await cost(currency, '3');
+          const [key, request] = [randomUUID(), randomUUID()];
+          const input = JSON.stringify({
+            recordId: plain.recordId,
+            expectedRevision: 2,
+          });
+          await assert.rejects(
+            w.trusted([
+              [
+                "SELECT set_config('north_star.principal_id',$1,true),set_config('north_star.creation_action',$2,true),set_config('north_star.request_id',$3,true)",
+                [w.principal, POST_JOURNAL, request],
+              ],
+              [
+                `SELECT platform.ledger_attest_approval($1,'northstar.ledger:capability.general_ledger',p.tenant_id,p.environment_id,$2,$2,p.release_id,p.fence,$3,$4,$5,'UI')
+                   FROM platform.active_release_pointers p WHERE p.tenant_id=north_star_internal.trusted_tenant_id()`,
+                [key, w.principal, POST_JOURNAL, request, input],
+              ],
+              [
+                `SELECT platform.ledger_apply_document_post($1,p.release_id,p.fence,$2,$3,'UI','northstar.current-policy/'||coalesce((SELECT policy_version::text
+                    FROM platform.current_policy_epochs e WHERE (e.tenant_id,e.environment_id)=(p.tenant_id,p.environment_id)),'0'),$4)
+                   FROM platform.active_release_pointers p WHERE p.tenant_id=north_star_internal.trusted_tenant_id()`,
+                [key, POST_JOURNAL, request, input],
+              ],
+            ]),
+            why,
+            'a journal in the money of the books was told of a rate',
+          );
+        }
         const dollars = await cost('USD', '100');
         const seen = await dollars.review();
         assert.equal(

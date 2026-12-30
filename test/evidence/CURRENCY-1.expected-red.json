@@ -811,8 +811,8 @@
       "name": "currency-worth-asks-the-right",
       "claim": "Only who may post a journal reads what an amount is worth.",
       "file": "db/migrations/0416_home_currency.sql",
-      "original": "  IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  RETURN north_star_internal.currency_worth(",
-      "replacement": "  RETURN north_star_internal.currency_worth(",
+      "original": "  IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n",
+      "replacement": "  IF operation IS NOT NULL AND NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')\n",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]
       },
@@ -913,7 +913,7 @@
       "name": "currency-matched-line-says-its-loss",
       "claim": "A line of the bank matched with a paper in dollars says before the yes what the paper gains or loses.",
       "file": "packages/postgres-provider/src/match-steps.ts",
-      "original": "            if (words) looks.push(words);\n",
+      "original": "            if (words) said.push(words);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/bank-match-papers.test.ts"]
@@ -923,6 +923,11 @@
           "file": "test/postgres/bank-match-papers.test.ts",
           "name": "CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told",
           "expected": "Loss CAD 50"
+        },
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: a rate typed after the last look books nothing: a paper with a fee, and the undo to the cent",
+          "expected": "Loss CAD 28"
         }
       ]
     },
@@ -940,6 +945,131 @@
           "file": "test/postgres/bank-match-papers.test.ts",
           "name": "CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told",
           "expected": "The line is matched"
+        }
+      ]
+    },
+    {
+      "name": "currency-worth-asks-the-operation",
+      "claim": "An operation that is named opens what an amount is worth only to who may press it.",
+      "file": "db/migrations/0416_home_currency.sql",
+      "original": "          AND north_star_internal.ledger_may(currency_worth_read.company, o->>'permissionId',\n            coalesce(o#>>'{openItem,item,entityId}', 'northstar.ledger:capability.bank'))) THEN\n",
+      "replacement": "          ) THEN\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "who may post no journal, or not take the step, is told no figure",
+          "expected": "opens it for who may not press it"
+        }
+      ]
+    },
+    {
+      "name": "currency-line-compares-behind-the-locks",
+      "claim": "A line of the bank is booked at the rate, the gain and the difference that were read, or not at all: compared in the transaction that books.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "      if (says && 'agreed' in says) requireWorthRead(says.agreed, said);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: a rate typed after the last look books nothing: a paper with a fee, and the undo to the cent",
+          "expected": "a paper was paid at a rate that nobody read"
+        },
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: a small difference beside an entry alone says its rate and is bound to it",
+          "expected": "a difference was booked at a rate that nobody read"
+        }
+      ]
+    },
+    {
+      "name": "currency-own-money-compares-behind-the-locks",
+      "claim": "Money between two own accounts, by its own act or from a line of the bank, is booked at the rate that was read, or not at all.",
+      "file": "packages/postgres-provider/src/own-money-journal.ts",
+      "original": "        requireWorthRead(\n          wordsAtHome(wanted.currency, wanted.worth),\n          wordsAtHome(wanted.currency, worth),\n        );\n",
+      "replacement": "        void worth;\n        void requireWorthRead;\n        void wordsAtHome;\n",
+      "test": {
+        "files": [
+          "test/postgres/bank-match-papers.test.ts",
+          "test/postgres/currency-said.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "money between two own accounts in dollars says it too",
+          "expected": "money was moved at a rate that nobody read"
+        },
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "CURRENCY-1: money between two own accounts in dollars, from a line, is bound to the rate that was read",
+          "expected": "own money was booked at a rate that nobody read"
+        }
+      ]
+    },
+    {
+      "name": "currency-act-compares-behind-the-locks",
+      "claim": "A fee of the bank, a deposit and an old bill are booked at the rate that was read, or not at all.",
+      "file": "packages/postgres-provider/src/worth-before-yes.ts",
+      "original": "      requireWorthRead(\n        wordsAtHome(asked.currency, read),\n        wordsAtHome(asked.currency, await worthOn(client, asked)),\n      ),\n",
+      "replacement": "      void [client, read, worthOn],\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a fee the bank took and a deposit say it too, and are booked at it alone",
+          "expected": "booked at a rate that nobody read"
+        }
+      ]
+    },
+    {
+      "name": "currency-opening-bill-binds-its-rate",
+      "claim": "An old invoice in another currency comes in at the rate its review showed, and at no other.",
+      "file": "packages/postgres-provider/src/open-item-step-engines.ts",
+      "original": "        ...(worth && { worth }),\n        operation: found.operationId,\n",
+      "replacement": "        operation: found.operationId,\n",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "one in another currency says what it is worth at home, and comes in at that alone",
+          "expected": "at a rate that nobody read"
+        }
+      ]
+    },
+    {
+      "name": "currency-rule-binds-its-worth",
+      "claim": "A step of a posting rule books at the rate that was read, on every page that asks for the yes, and not where nobody read one.",
+      "file": "packages/postgres-provider/src/record-move-after.ts",
+      "original": "      if (kind === 'post' && move.read)\n",
+      "replacement": "      if (kind === 'post' && move.read && false)\n",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a posting rule says what it books at home, and refuses in the same good words",
+          "expected": "a rule booked dollars that nobody was told of"
+        },
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "the yes to a step of a posting rule holds for the rate its page showed",
+          "expected": "a rule booked at a rate that its page did not show"
+        },
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "the same over ticked rows, on a board and through the assistant",
+          "expected": "booked from a board"
         }
       ]
     }

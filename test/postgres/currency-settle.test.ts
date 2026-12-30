@@ -278,43 +278,6 @@ test(
         },
       );
 
-      await t.test(
-        'the assistant uses no payment itself: it sends the person to the page that says the loss',
-        async () => {
-          const paid = await pay('100', paidOn);
-          const ladder = await bill('Ladder', '100');
-          const assistant = new OperationsAgentSession({
-            immediateEdits: [],
-            runtime: w.app.runtime,
-            personHeaders: { cookie: 'northstar-demo-actor=manager' },
-            companyId: COMPANY,
-            approve: () => Promise.resolve(true),
-          });
-          await assistant.call('erp_query', {
-            queryId: `${NS}:query.custom_office_payment_get`,
-            arguments: { recordId: paid },
-          });
-          const before = await count();
-          const answer = JSON.stringify(
-            await assistant.call('erp_plan', {
-              intents: [
-                {
-                  operationId: `${NS}:operation.custom_office_allocation_create`,
-                  target: paid,
-                  arguments: { target: ladder, amount: '100' },
-                },
-              ],
-            }),
-          );
-          assert.match(
-            answer,
-            /on its own page: that shows what is open and, in another currency, what is gained or lost/u,
-            answer,
-          );
-          assert.equal(await count(), before);
-        },
-      );
-
       await t.test('two halves lose the same, together', async () => {
         const twine = await bill('Twine', '1000');
         const before = await count();
@@ -1143,6 +1106,43 @@ test(
           );
           assert.equal(cost('USD'), -Number(settled[0]!.n));
           assert.equal(cost('CAD'), -5_000);
+        },
+      );
+
+      await t.test(
+        'the assistant uses no payment itself: it sends the person to the page that says the loss',
+        async () => {
+          const paid = await pay('100', today());
+          const ladder = await bill('Ladder', '100', today());
+          const assistant = new OperationsAgentSession({
+            immediateEdits: [],
+            runtime: w.app.runtime,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            companyId: COMPANY,
+            approve: () => Promise.resolve(true),
+          });
+          await assistant.call('erp_query', {
+            queryId: `${NS}:query.custom_office_payment_get`,
+            arguments: { recordId: paid },
+          });
+          const before = await count();
+          const answer = JSON.stringify(
+            await assistant.call('erp_plan', {
+              intents: [
+                {
+                  operationId: `${NS}:operation.custom_office_allocation_create`,
+                  target: paid,
+                  arguments: { target: ladder, amount: '100' },
+                },
+              ],
+            }),
+          );
+          assert.match(
+            answer,
+            /on its own page: that shows what is open and, in another currency, what is gained or lost/u,
+            answer,
+          );
+          assert.equal(await count(), before);
         },
       );
 

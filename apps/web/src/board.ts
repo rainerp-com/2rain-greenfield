@@ -567,14 +567,15 @@ export async function boardTask(
             ),
           )
         : null;
-    const held = await heldWarning(operation.operationId);
-    const warning =
-      worth === null || held?.includes(worth)
-        ? held
-        : [held, worth].filter(Boolean).join(' ');
+    const warning = await heldWarning(operation.operationId);
+    // CURRENCY-1: what the yes is bound to is said, also where it changed in between.
+    const words =
+      worth === null || warning?.includes(worth)
+        ? warning
+        : [warning, worth].filter(Boolean).join(' ');
     return task(
       `<p>${h(c.moveLabel(move))} moves ${title} from ${h(start)} to ${h(stages.find((s) => s.stateId === move.toStateId)!.label)}.</p>` +
-        (warning ? `<p role="alert" data-held-money>${h(warning)}</p>` : '') +
+        (words ? `<p role="alert" data-held-money>${h(words)}</p>` : '') +
         formStart(
           'confirm',
           reviewKey,
