@@ -17,11 +17,11 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 | PROVE-1 `0acb1b16d` | none | Tests only. |
 | COUNT-ORDER-2 `8e63ba1aa1` | none | When goods moved after they were counted, the count says which lines and takes them out with one press. |
 | PARTNER-CODES-1 `80ca2b6ce8` | none | A thing is found and printed by the number that your customer or supplier uses for it. |
-| FORMULAS-1 `dd47225639` | 0410, its lock | You type a formula as in Excel, for a value or for a rule that must be true before a record is saved. |
+| FORMULAS-1 `dd47225639` | 0415, its lock | You type a formula as in Excel, for a value or for a rule that must be true before a record is saved. |
 | NEW-BESIDE-1 `336bf17437` | none | "+ New" beside a link in a form adds the missing record without leaving the form. |
-| FIRST-STOCK-1 `ef985929f0`, with FINISH-COST-1 `725747fea4` | 0408, 0409 | A new company gives its opening stock a cost on its first day; finished goods go on after a rollback. |
+| FIRST-STOCK-1 `ef985929f0`, with FINISH-COST-1 `725747fea4` | 0413, 0414 | A new company gives its opening stock a cost on its first day; finished goods go on after a rollback. |
 
-**New functions and rights.** No role, login, table grant or EXECUTE grant is new. The inner functions of 0408 and 0409 are taken from everybody; only functions of the database itself call them. 0410 opens nothing: it closes.
+**New functions and rights.** No role, login, table grant or EXECUTE grant is new. The inner functions of 0413 and 0414 are taken from everybody; only functions of the database itself call them. 0415 opens nothing: it closes.
 **NOT approved yet, the owner is being asked:** the one right of this batch, FIRST-STOCK-1. In one sentence: until the first record type brings goods in at a cost, the owner of a company types and reads what its goods cost, and may put its stock in the books for good; after a rollback of a type by which goods came in, in any of the own companies, also if that receipt was taken back, only who could read that type sees costs. Its merge commit is the last piece and alone, so the batch can land without it.
 **Closed until a review of their own:** every new kind of change (copy, limit, partner's codes, "+ New", sets) is refused in the real sign-in, and so is what is new in a formula.
 
@@ -38,11 +38,11 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 - **Printed lines by a partner's code** (PAPERS-GAPS-1 with PARTNER-CODES-1): one test, `partner-codes-issued`.
 - **The assistant's first call** passed its limit of 16,384 bytes with four new kinds. Seven kinds say their purpose in a shorter sentence; none lost a word of its rules.
 - **A cure of BUILT-IN-OUT-1:** with the built-in orders gone no form offers a currency, so the assistant refused every one. It takes the currencies that the platform knows now, and only one that the person named (`session.ts` as in `e9552dd16f`; `agent-currency`, on a made-up type).
-- **What is new in a formula was not closed in the real sign-in,** though its record said so: its two kinds of change may be opened to a signed-in owner, and everything new came along. 0410 closes exactly that (texts, days, yes or no, a rule with a formula) until its own review; a formula that could be made before stays as it was. Asked in the database in `formula-functions`.
+- **What is new in a formula was not closed in the real sign-in,** though its record said so: its two kinds of change may be opened to a signed-in owner, and everything new came along. 0415 closes exactly that (texts, days, yes or no, a rule with a formula) until its own review; a formula that could be made before stays as it was. Asked in the database in `formula-functions`.
 - **`days` reads as in Excel now** (FORMULAS-1): `days([End], [Start])`, the end first. A formula that stands keeps its meaning and is shown in the new order; nothing we ship was typed in the old one.
 - **What a set writes** (its parts, how many for one) stands on the one list of written fields, so a figure kept from somebody is followed there too.
-- **FIRST-STOCK-1** (without it, 0410 becomes 0408, and the shipped release and the four pins of `rows-pages-replay` go back): its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0408 or 0409.
-- **Who counts as the owner of what goods cost** (`stock_cost_owner`, 0408): a release that names no read at all made everybody one, because "every read" was then empty. It makes nobody one now. No real release was like that. Asked with a robot in `standing-authority`.
+- **FIRST-STOCK-1** (without it, 0415 becomes 0413, and the shipped release and the four pins of `rows-pages-replay` go back): its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0413 or 0414.
+- **Who counts as the owner of what goods cost** (`stock_cost_owner`, 0413): a release that names no read at all made everybody one, because "every read" was then empty. It makes nobody one now. No real release was like that. Asked with a robot in `standing-authority`.
 
 ### What two pieces state in full, compared with each piece's own
 | Text | Pieces | The last one |
@@ -66,7 +66,7 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 - 500 lines written at once: 4.9 to 6.4 s to look, 5.0 to 6.0 s to press.
 
 ## Checked in the lane (no GitHub run was started)
-- Both type projects by their exit code, eslint and prettier on every changed file, boundaries, shipped and demo release, lineage, `new-document-names`, regen and shards, controls, both schema pictures (410 migrations), `git diff --check`.
+- Both type projects by their exit code, eslint and prettier on every changed file, boundaries, shipped and demo release, lineage, `new-document-names`, regen and shards, controls, both schema pictures (415 migrations), `git diff --check`.
 - All 87 PostgreSQL files that the pieces add or change, and their neighbours in counts, costs, finishing, own equipment, moves between companies, imports, papers and the closed parts. All 784 unit, compiler, integration and architecture files. Files that ran out of time beside others passed when run again.
 - Left to GitHub: `repository-hygiene` and `dependency-boundaries` (three cases) want a real Docker, `test-lock-observability` a user who is not root. Not run here: the PostgreSQL files that share only a helper with the pieces.
 - Eleven controls run red and restored: four of the join (`b290-…`), the three older ones of TOTALS-RULE-1, two that follow the joined text, two of FIRST-STOCK-1.

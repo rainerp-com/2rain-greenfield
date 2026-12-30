@@ -25,7 +25,7 @@ Branch `packet/FORMULAS-1` on `packet/BATCH-286` 0d9effdda6. No migration, no ne
 - **Small point 1**: under Limits. **Small point 2**: the patch for BULK-1 now refuses there what a calculated field refuses, in the same sentence.
 
 ## Grants
-None: no function, login, right or table is new. The sample's day is read by the function and login that the record page reads it with. The kinds that carry a formula may be opened there; what this packet adds to them is closed since batch 290 (migration 0410).
+None: no function, login, right or table is new. The sample's day is read by the function and login that the record page reads it with. The kinds that carry a formula may be opened there; what this packet adds to them is closed since batch 290 (migration 0415).
 
 ## What a company can do now
 - **Type what it knows from Excel**, in any case, with comma or semicolon between: 50 functions, the list stands under "Functions" in the form. What was typed is shown again as typed; after a rename, the names of today.
