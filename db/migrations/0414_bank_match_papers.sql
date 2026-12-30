@@ -246,8 +246,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF itself THEN
     rule := north_star_internal.bank_match_rule(released, company, l.account_id)->'itself';
     IF ticked OR NOT EXISTS (SELECT FROM platform.agent_runs r WHERE (r.tenant_id, r.environment_id, r.company_id, r.run_id::text, r.status) = (t, e, company, args#>>'{proof,run}', 'open')
+         -- Never a robot's: no run is (0408).
          AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)
-         AND NOT north_star_internal.is_not_a_person(t, e, r.owner_principal_id))
+      )
        OR rule IS NULL OR coalesce(args#>>'{proof,sure}', '') NOT IN ('exact', 'exactWithDifference')
        OR (args#>>'{proof,sure}' = 'exactWithDifference' AND NOT coalesce((rule->>'difference')::boolean, false))
        OR (SELECT max(abs(b.amount)) FROM platform.bank_lines b WHERE (b.tenant_id, b.environment_id) = (t, e)

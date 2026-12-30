@@ -1019,14 +1019,14 @@ test(
               itself: { ...itself, upTo: '497.50' },
             });
             for (const [inRun, who, why] of [
-              [run, robot, 'a robot in the run of a person'],
-              [await w.run(a, 'stopped'), undefined, 'a run that was stopped'],
-              [await w.run(b), undefined, 'a run in another company'],
               [
                 await w.run(a, 'open', randomUUID()),
                 undefined,
                 'a run of somebody else',
               ],
+              [run, robot, 'a robot in the run of a person'],
+              [await w.run(a, 'stopped'), undefined, 'a run that was stopped'],
+              [await w.run(b), undefined, 'a run in another company'],
               [randomUUID(), undefined, 'a run that is not there'],
             ] as const)
               assert.match(
