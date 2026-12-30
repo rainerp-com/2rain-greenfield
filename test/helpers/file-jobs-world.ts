@@ -98,7 +98,7 @@ export const withFileJobs = (
 ) => withShop((w) => run({ ...w, ...jobsOf(w) }), release, models);
 
 const PRESSES = /name="press" value="([^"]+)"/gu;
-function jobsOf(w: ShopWorld) {
+export function jobsOf(w: ShopWorld) {
   const at = (list: string, company?: string) =>
     w.f.app.baseUrl + w.importPath(list, company);
   const headers = (actor: Actor) => ({

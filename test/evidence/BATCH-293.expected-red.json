@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "BATCH-293",
+  "entries": [
+    {
+      "name": "b293-limit-forgets-the-lines",
+      "claim": "A limit of the company on a kind of line holds a record that the AI makes with its lines at once. The mutant tells the limits only of the record.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      ...(step.opening ? [step.opening.entityId] : []),\n      ...lines.map((one) => catalog.operationEntity(one)),\n    ];",
+      "replacement": "      ...(step.opening ? [step.opening.entityId] : []),\n    ];",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "a limit on the lines counts"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "BATCH-293: a limit on the lines counts for a record that is made with its lines",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "b293-whose-numbers-in-a-workbook",
+      "claim": "Where a person says that a column of a workbook holds our own names, a partner's code of the same letters links nothing else, and the other way round. The mutant forgets in the job what was said.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "            whose?.[at] ?? null,",
+      "replacement": "            whose ? null : null,",
+      "test": {
+        "files": ["test/postgres/partner-codes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a workbook with their numbers says the same",
+          "expected": "begin"
+        }
+      ]
+    }
+  ]
+}
