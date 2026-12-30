@@ -131,6 +131,7 @@ import { blackedOut } from './trail-black-out.js';
 import {
   amountWords,
   HOW_WORDS,
+  manyInChat,
   sumSentence,
   WHEN_WORDS,
 } from './limit-words.js';
@@ -5224,10 +5225,13 @@ export class OperationsAgentSession {
                 ? 'yes'
                 : 'alone',
             ...(looked?.length && {
-              limits: looked.map(({ how, above, when }) => ({
+              limits: looked.map(({ how, above, aboveMany, when }) => ({
                 how: HOW_WORDS[how],
                 when: WHEN_WORDS[when],
                 ...(above && { above: amountWords(above) }),
+                ...(aboveMany !== undefined && {
+                  above: manyInChat(aboveMany),
+                }),
               })),
             }),
           },

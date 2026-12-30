@@ -529,6 +529,11 @@ test(
                   await until(runId, rests);
                   return (await told('Trail three'))[0]!;
                 });
+                // Above a number: looked at, and not reached.
+                const few = await limited({ aboveMany: 3 }, async () => {
+                  await talk(plan(tell(BEN, 'Trail four')));
+                  return (await told('Trail four'))[0]!;
+                });
                 const [one, two] = [
                   (await told('Trail one'))[0]!,
                   (await told('Trail two'))[0]!,
@@ -557,6 +562,11 @@ test(
                   'a message and its proof do not stand under one key',
                 );
                 assert.match(String(row(shown.id)!.limits), /ask/iu);
+                assert.deepEqual(
+                  [row(few.id)!.under_what, row(few.id)!.limits],
+                  [alone, 'Asks first, always, above 3 in one chat'],
+                  'the proof of an act leaves out the number of a limit',
+                );
                 assert.ok(
                   hers.every(
                     ({ under_what }) =>

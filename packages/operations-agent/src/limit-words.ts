@@ -93,6 +93,9 @@ const EVERY_AMOUNT = 'Any amount';
 export const COUNTS = 'How many records, or people told or asked';
 const manyWords = (many: number): string =>
   many.toString().replace(/\B(?=(?:\d{3})+$)/gu, ',');
+/** The number of a limit, on the limit and in the proof of an act alike. */
+export const manyInChat = (many: number): string =>
+  `${manyWords(many)} in one chat`;
 
 /** "Site entry" as people say several of them within a sentence. */
 function several(label: string): string {
@@ -150,7 +153,7 @@ export function limitWords(
     above: above
       ? `${amountWords(above)} in one chat`
       : aboveMany !== undefined
-        ? `${manyWords(aboveMany)} in one chat`
+        ? manyInChat(aboveMany)
         : EVERY_AMOUNT,
     by: above
       ? amount || 'What the step itself names or books'
