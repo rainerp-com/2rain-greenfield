@@ -149,7 +149,7 @@
 - Done when: two companies with different accounts and trade between them give one income statement and one balance sheet. An amount that differs between them is named, never hidden.
 
 **BOOKS-IN-1. Entries from a file, and moving over.** *Closes L4.*
-- Build on EXCEL-IN-1: entries with lines from a file. Then the old books: accounts, open papers, balances and history by month. QuickBooks is an example of a file, not a name in code.
+- Build on EXCEL-IN-1: entries with lines from a file. Then the old books: accounts, open papers, balances and history by month. Another program's export is an example of a file, never a name in code.
 - Done when: 1,000 entries come in, 7 wrong ones are named, the rest are right, and one press takes it back. After a year of history the trial balance equals the old one for every month.
 
 **LOOK-ONLY-1. A login for the accountant.** *Closes K4.*
