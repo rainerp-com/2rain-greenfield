@@ -62,8 +62,8 @@
       "name": "t1-each-customer-its-own-lines",
       "claim": "A draft holds the lines of its own customer and no others.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "read.lines.filter((line) => line.cells.party === only);",
-      "replacement": "read.lines.filter((line) => line.cells.party !== null);",
+      "original": "          same.has(line.cells.party ?? null),\n",
+      "replacement": "          line.cells.party !== null,\n",
       "test": {
         "files": ["test/postgres/together-split.test.ts"]
       },
