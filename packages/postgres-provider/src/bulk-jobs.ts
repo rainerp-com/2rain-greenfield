@@ -52,6 +52,10 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withoutBookDigests } from '../../runtime/src/paired-press.js';
+import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
@@ -316,6 +320,12 @@ export const BULK_SAYS = {
   unread:
     'Its old value was not shown to you, so it cannot be put back from here.',
 } as const;
+
+/** AI-WARNS-1: why a job leaves a record to a person, or null. */
+const waitsFor = (review: Warned): string | null => {
+  const words = readByAPerson(review);
+  return words && [BULK_SAYS.needsAPerson, ...words].join(' ');
+};
 
 const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
   new Set<string>(inputContract?.closedArgumentKeys ?? []);
@@ -940,6 +950,9 @@ export class BulkJobs {
             one.why = BULK_SAYS.changed;
             continue;
           }
+          // AI-WARNS-1: left out with the words, so it is in no sum either.
+          one.why = waitsFor(issue.review);
+          if (one.why) continue;
           review = withoutBookDigests(issue.review.input);
           moves.push(issue.review.money ?? null);
         } catch (error) {
@@ -1755,12 +1768,8 @@ export class BulkJobs {
           job.companyId,
         );
         if (stop) return { ordinal, state: 'failed', why: stop };
-        if (warnings.length > 0)
-          return {
-            ordinal,
-            state: 'failed',
-            why: `${BULK_SAYS.needsAPerson} ${warnings.join(' ')}`,
-          };
+        const why = waitsFor({ warnings });
+        if (why) return { ordinal, state: 'failed', why };
       }
       if (requiresIssueReview(view, operationId)) {
         unread = true;
@@ -1773,6 +1782,8 @@ export class BulkJobs {
         unread = false;
         if (issue.review.input.expectedRevision !== one.revision)
           return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
+        const why = waitsFor(issue.review);
+        if (why) return { ordinal, state: 'failed', why };
         review = withoutBookDigests(issue.review.input);
         input = { ...issue.review.input } as typeof input;
         grant = issue.grant;

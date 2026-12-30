@@ -21,6 +21,8 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { PARTY_ACCOUNT } from '../helpers/bank-file-designs.js';
+import { partyAccount, warnedIssue } from '../helpers/pay-file-designs.js';
 import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
 import {
   LOST,
@@ -83,6 +85,8 @@ test(
           steps: [{ above: '500.00', approver: OWNER }],
         },
         { kind: 'declareOpenItemCarryIn', entity: type(MOORING) },
+        partyAccount(),
+        warnedIssue(LOST, 'customer'),
       ],
       async (w) => {
         const g = booksGaps(w);
@@ -540,6 +544,32 @@ test(
             await g.holds('buyer', COMPANY);
             await issued();
             assert.equal(await stands(), 'open', 'with the right it is issued');
+          },
+        );
+
+        await t.test(
+          'AI-WARNS-1: a warning on the credit note is read before the yes, and one that came since ends it',
+          async () => {
+            const one = await bill('70');
+            const calm = await at(one).review(asked);
+            assert.equal(calm.status, 200, calm.text.slice(0, 400));
+            assert.doesNotMatch(calm.text, /was changed on/u);
+            await g.done('party_update', {
+              recordId: member,
+              expectedRevision: 1,
+              patch: { [PARTY_ACCOUNT]: '00-4444444-44' },
+            });
+            const late = await at(one).yes(calm);
+            assert.notEqual(late.status, 200);
+            assert.deepEqual(await state(one), ['70', 'open']);
+            const read = await at(one).review(asked);
+            assert.match(
+              read.text,
+              /“Bank account” of .* was changed on .* You can still confirm\./u,
+              'AI-WARNS-1: written off past a warning that nobody was shown',
+            );
+            await at(one).yes(read);
+            assert.deepEqual(await state(one), ['0', 'settled']);
           },
         );
       },

@@ -1339,6 +1339,9 @@ export interface OperationReview {
   readonly summary: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /** AI-WARNS-1: what the company wants a person to read before this. Its text
+   * says it too; only `withWarnings` writes them, `readByAPerson` decides. */
+  readonly warnings?: readonly string[];
   /** REPEAT-BILL-1: the total an issue books, for a review of several. */
   readonly money?: { readonly currency: string; readonly total: string };
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so

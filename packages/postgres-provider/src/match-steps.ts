@@ -5,6 +5,7 @@
  * open, adds up what was ticked, says what becomes of the rest, and gives the ledger the
  * person's yes. It knows no bank, no card and no page.
  */
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
@@ -65,7 +66,13 @@ import { ownMoneyMatch, type MirrorTold } from './match-own-money.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
+  readByAPerson,
+  type Warned,
+} from '../../runtime/src/review-warnings.js';
+import { issueConditionsIn } from './field-changed.js';
+import {
   commitConfirmedSteps,
+  rehearseConfirmedSteps,
   withConfirmedStepRequest,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -302,6 +309,13 @@ const booksWords = (error: unknown) =>
   booksRefused(error) ??
   'Something else happened with the payment since. Look at it first. Nothing was changed.';
 
+/** AI-WARNS-1: the company wrote a warning, and nobody reads it here. */
+class WaitsForAPerson extends Error {
+  override readonly name = 'WaitsForAPerson';
+  constructor(words: readonly string[]) {
+    super(['A person has to read a warning first.', ...words].join(' '));
+  }
+}
 /** So many parts of an answer are kept beside a match: as many papers as one payment is used
  * on. The books take no longer proof than they can keep (0428). */
 const PARTS_KEPT = 100;
@@ -768,12 +782,23 @@ export function bankMatching(options: {
     shapes: readonly PayingShape[],
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
-    again?: (client: PoolClient) => Promise<void>,
-  ): Promise<void> => {
+    {
+      again,
+      read,
+      rehearsed = false,
+    }: {
+      readonly again?: (client: PoolClient) => Promise<void>;
+      /** The warnings the person read; others end it. */
+      readonly read?: readonly string[] | null;
+      readonly rehearsed?: boolean;
+    } = {},
+  ): Promise<readonly string[] | null> => {
     // What the AI does in a run is told apart from a person's press, in every entry of it.
     const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
-    return commitConfirmedSteps(pool, context, requestKey, async () => {
+    const through = rehearsed ? rehearseConfirmedSteps : commitConfirmedSteps;
+    return through(pool, context, requestKey, async () => {
+      const issued: Warned[] = [];
       const target = await storageOf(pool, view);
       const revision = await revisionOf(view, operation, company);
       if (revision === undefined) throw new TickFiguresChanged();
@@ -865,6 +890,7 @@ export function bankMatching(options: {
             // The one yes of this press covers it: no token of its own leaves.
             false,
           );
+          issued.push(review);
           await invoke(
             child,
             company,
@@ -910,6 +936,12 @@ export function bankMatching(options: {
           );
         }
       }
+      // AI-WARNS-1: nobody reads it here, so it is left to a person; and what a
+      // person did not read ends their press.
+      const words = readByAPerson(...issued);
+      if (again && words) throw new WaitsForAPerson(words);
+      if (read !== undefined && JSON.stringify(words) !== JSON.stringify(read))
+        throw new TickFiguresChanged();
       const sign = line.left.startsWith('-') ? -1n : 1n;
       await step('match', (child) =>
         matched(
@@ -938,6 +970,7 @@ export function bankMatching(options: {
           channel,
         ),
       );
+      return words;
     });
   };
   const DONE = {
@@ -1214,6 +1247,31 @@ export function bankMatching(options: {
       amount: Number(one.amount),
     }));
     const proof = proofOf(line, read, view.release.releaseId);
+    // AI-WARNS-1: what stands on the Issue of such a payment is asked of the
+    // payment itself, so the press is done and taken back. Only where the
+    // company put something there.
+    let words: readonly string[] | null = null;
+    if (
+      payments.some(({ shape }) => issueConditionsIn(view, shape.pays.entityId))
+    )
+      try {
+        words = await book(
+          view,
+          operation,
+          company,
+          line,
+          rowId,
+          chosen,
+          shapes,
+          proof,
+          randomUUID(),
+          { rehearsed: true },
+        );
+      } catch (error) {
+        const why = paymentRefused(error);
+        if (why) return why;
+        throw error;
+      }
     return {
       kind: 'review',
       parts: [
@@ -1245,6 +1303,7 @@ export function bankMatching(options: {
         {
           kind: 'follows',
           sentences: [
+            ...(words ?? []),
             ...payments.map(
               ({ party, amount, own }) =>
                 `A payment of ${money(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
@@ -1264,6 +1323,7 @@ export function bankMatching(options: {
         },
       ],
       agreed: {
+        ...(words && { warnings: words }),
         company,
         expectedRevision,
         line: {
@@ -1298,6 +1358,7 @@ export function bankMatching(options: {
               shapes,
               proof,
               requestKey,
+              { read: words },
             );
           else
             await matched(
@@ -1518,7 +1579,7 @@ export function bankMatching(options: {
           read.shapes,
           proof,
           requestKey,
-          same,
+          { again: same },
         );
       else
         await ownMoney.book(
@@ -1532,6 +1593,7 @@ export function bankMatching(options: {
           same,
         );
     } catch (error) {
+      if (error instanceof WaitsForAPerson) return error.message;
       const why = paymentRefused(error);
       if (why)
         return why.sentence ?? 'Something changed since it was looked at.';

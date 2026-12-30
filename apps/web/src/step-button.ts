@@ -269,7 +269,7 @@ function control(
       return `<span class="step-ticks">${(ask.choices ?? [])
         .map(
           (one) =>
-            `<label><input type="checkbox" name="${h(`${TICK}${ask.id}:${one.id}`)}" value="1"${ticked.has(one.id) ? ' checked' : ''}> ${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</label>`,
+            `<label><input type="checkbox" name="${h(`${TICK}${ask.id}:${one.id}`)}" value="1"${ticked.has(one.id) ? ' checked' : ''}${described}> ${h(one.detail ? `${one.label} · ${one.detail}` : one.label)}</label>`,
         )
         .join('<br>')}</span>`;
     }
