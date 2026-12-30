@@ -95,23 +95,30 @@ export function needsBeside(
     if (effect?.kind !== 'transitionStateEffect' || !input?.recordId)
       return invoke.call(this, view, request, by);
     const entityId = effect.entity.targetId;
-    const told = (
-      await this.whatIsNeeded(
-        view,
-        { entityId, recordId: input.recordId },
-        [operationId!],
-        company,
-      )
-    )?.[0];
+    const { recordId } = input;
+    const page = async () =>
+      (
+        await this.whatIsNeeded(
+          view,
+          { entityId, recordId },
+          [operationId!],
+          company,
+        )
+      )?.[0];
+    const told = await page();
     const press = await invoke.call(this, view, request, by).then(
       (result) => ({ result, refused: null }),
       (error: unknown) => ({ error, refused: refusalOf(error) }),
     );
     if (told) {
-      const wrong =
+      let wrong =
         'error' in press && press.refused === null
           ? null
           : differs(told, press.refused);
+      // Somebody changed it between the look and the refusal: the refusal wrote
+      // nothing, so the page has to say the same as it now.
+      const now = wrong !== null && press.refused !== null && (await page());
+      if (now) wrong = differs(now, press.refused);
       assert.equal(wrong, null, `OUTSIDE-1-A2 beside ${operationId!}`);
       for (const { kind, state, asked } of told.needs)
         if (asked === 'yes' && (state === 'met' || state === 'missing'))
