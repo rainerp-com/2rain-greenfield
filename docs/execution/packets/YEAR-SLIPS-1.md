@@ -1,6 +1,6 @@
 # YEAR-SLIPS-1: a paper for each row of a report
 
-Status: PAUSED (the owner's order of 30 December 2026; parts A and B are built, part C is not begun)
+Status: BUILDING part C (parts A and B are built; the rulings of the answers read hold, below)
 CI tier: pull request
 Branch `packet/YEAR-SLIPS-1` from main b4d5630f7b. A company adds this by choosing, in Customize, "A paper for each row" on a report of its own and a layout; it sees then a button that makes the papers; without it no report shows such a button.
 
@@ -9,8 +9,8 @@ Branch `packet/YEAR-SLIPS-1` from main b4d5630f7b. A company adds this by choosi
 ## New rights in the database, for the owner (part C; none is open today)
 | Function, login `north_star_runtime` | | What it asks | In a sentence |
 |---|---|---|---|
-| `report_papers_make` | writes | the signed-in person of this tenant; that company, and the right to see and add files in it; everything the figures and the printed fields rest on; the running design and the state of rights; the last set that person saw | Keeps one set of papers, whole or not at all |
-| the reading half of the source "Papers made by reports" | reads | the same, as of today, with the right to open files in place of adding them | Which papers there are, told only to who may open them |
+| `report_papers_make` | writes | the person, the company, the right to add files, the report and its list, and everything the figures and the printed words rest on, and that neither the design nor the rights changed since | Keeps one set of papers, whole or not at all |
+| the reading half of the source "Papers made by reports" (also the role `north_star_module_runtime`, if it is read there) | reads | the same, as of today, with the right to open files in place of adding them | Which papers there are, told only to who may open them |
 | `report_papers_read` | reads | the same, as of today | The words of the papers asked for, to draw them |
 
 Two tables, `report_paper_sets` and `report_papers`: no login reads or writes them directly, nothing in them is changed or deleted. Names, addresses and amounts printed on such a paper stay kept as they were, also after the record changes. No new login, no role; no right is on by default.
@@ -34,6 +34,15 @@ Two tables, `report_paper_sets` and `report_papers`: no login reads or writes th
 
 **The shoulds.** Kept with a set: its layout, the way it writes dates and amounts, language, zone, name and colours of the company. The lock takes the release and the rights, then the key. The papers of a report that is taken away stay in the source under its last name. Printing goes in parts, each a file, one after the other until all are done. One act with one look and yes; the button is the first to use it. Who made a set and when are columns of the source and stand in the audit trail. Break-it controls: the five you name. The proof against the bank adds up the lines of the bank account itself.
 
+## Rulings of the answers read (0993f167b0, claude/review-YEAR-SLIPS-1-answers); they win over the answers above
+- **1.** The 2 seconds for each statement do not hold for papers either. The 25 seconds of the yes include keeping the set, and the route gives them.
+- **2a.** Before rights are asked, every list, field, link, act and permission kept with the set must stand in the running design and be active; else "This paper shows something that is no longer in your design." **2b.** An answer with `own` or `hidden` in it is a no. **2c.** The report's list is asked always, the report's own right while the report stands, both always at making. **2d.** No papers over a source that is `judged` or `rows: 'mine'`: refused in Customize, for the assistant and at making. Nothing is made when a part is kept, when the reader says `partly` or `unread`, or when the first day lies before what the source `reaches`. **2e.** The state of rights and the release are compared, not only locked: snapshot against questions, and again in `report_papers_make`; so at listing and opening. **2f.** Who may not open the standing papers of the key gets no look: "Something on the papers made before is not shown to you. Nothing was made."
+- **3a.** A paper that says nothing is reported any more has one row, with empty figures and those words. **3b.** Opening, printing and counting go by the paper, not by the row. **3c.** One part that rests on seeing and opening files; `judged` and `ownStep`; its own step asks each different set of rights once and hands the statement only the sets that passed; no `partly`, no `untold`; itself no source for papers. **3d.** `reaches` by "made on", 400 days first, up to ten years; narrowed to one record in the statement. **3e.** What the look needs of the standing papers comes from the same reading half.
+- **4a.** `least` on a quantity whose unit stands in a column is refused. **4b.** A report with a start and an end makes no papers.
+- **5a.** Whoever asks opens one snapshot and hands it to the run; rights are asked before it, fields read through it; first and last read must have the same handle, or nothing is made. **5b.** A record the list did not give back is unread, not empty: nothing is made. **5c.** The digest holds every printed word, layout, look, key, rows left out with their sums, total and the last set seen, papers by type and ID; not the minute, the version sentence or when a program worked it out. **5d.** The look says the time of the figures.
+- **6a.** The key holds the days as worked out, and the yes carries them. **6b.** Lock and "last set seen" are of the key without the record; papers of a type the column no longer names count under "nothing any more". **6c.** What the report counts is source, `chosen`, rows, conditions, day, figures with in or out, `least`, layout, compared without names; who falls below a raised `least` stands apart; the paper says "Nothing is reported on this paper any more", never 0.00. **6d.** The same press again gives the same set back; when nothing changed, no set is written. **6e.** The last set is read after the lock, at "read committed"; a unique number met is "Look again".
+- **Shoulds.** Rows go together by the record's ID, not the group's text. The look, the yes, the list and the size of what is kept are measured at 2,000 by twelve by two. A merged record keeps its old papers under the old ID: the look then shows one "nothing any more" and one new. One long look at a time for a person.
+
 ## How it holds otherwise
 - **Second version.** A record that is as it was gives nothing new. A changed one gives version 2, which says "Version 2, made on ... It takes the place of version 1 of ...". One with nothing to report any more gets a version that says so. Version 1 stays and opens.
 - **Once.** Pressed twice: the second finds nothing changed. Something else by now: "Something changed since you looked. Nothing was made." Two at once: the second is told to look again.
@@ -53,5 +62,5 @@ Two tables, `report_paper_sets` and `report_papers`: no login reads or writes th
 - **Red:** `repository-hygiene` test 35 alone; it needs a real Docker. The full unit suite and prettier over the whole tree were not run.
 - **Not begun, C:** making, keeping, opening. A report that names a layout shows no button yet.
 - **A draft of C** from before the design read stands in history (`git show e21e5f24a5`): tables, functions, the run without page limits. It never ran whole and does not meet musts 2, 3, 5 and 6: take ideas from it, not the code.
-- **Next step:** a yes or no on "Answers to the six musts"; no note has answered them yet. Then C in this order: the run without page limits, with the fields read in its snapshot; `EngineRests` kept and asked; tables and `report_papers_make`; the source; the look and the yes; the two "done when" tests; 2,000 records.
+- **Next step:** the answers are read and C runs with the rulings above, in this order: the run without page limits, with the fields read in its snapshot; `EngineRests` kept and asked; tables and `report_papers_make`; the source; the look and the yes; the two "done when" tests; 2,000 records.
 - **For C:** reports write a unit as `UNIT_M` today; a paper needs its word. Migration number, reader and shards are provisional.
