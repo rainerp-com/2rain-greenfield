@@ -135,7 +135,7 @@ const authored = (() => {
     ].map((change) => {
       const read = parseCustomizationPatch(change);
       assert.equal(read.status, 'parsed', JSON.stringify(read));
-      return (read as { patch: never }).patch;
+      return (read as unknown as { patch: never }).patch;
     }),
   );
   assert.equal(applied.status, 'applied', JSON.stringify(applied));
@@ -294,7 +294,9 @@ test(
                 text,
                 /Share Cannot be worked out\. It divides by nothing\./u,
               );
-              [{ id: first }] = (await names(ORDER)) as [{ id: string }];
+              [{ id: first }] = (await names(ORDER)) as unknown as [
+                { id: string },
+              ];
               assert.deepEqual(
                 (await w.pieces(first)).map(([item, many]) => [item, many]),
                 [

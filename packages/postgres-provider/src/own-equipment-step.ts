@@ -95,7 +95,7 @@ interface Plan {
 
 /** Ends a rehearsal: everything it wrote is taken back with it. */
 class Rehearsed extends Error {}
-const PRESS = 'own-equipment';
+const PRESS = 'own-equipment' as const;
 const LOCK_WAIT_MILLISECONDS = 15_000;
 
 export function ownEquipmentEngines(options: {

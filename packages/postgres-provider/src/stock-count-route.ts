@@ -1233,7 +1233,10 @@ async function readStockCount(
               ? null
               : requiredUuid(line.reversalOfMovementId, 'line.reversal'),
           revision: Number(line.revision),
-          stockCountLineId: requiredUuid(idOf(line), 'line.stockCountLineId'),
+          stockCountLineId: requiredUuid(
+            line.stockCountLineId,
+            'line.stockCountLineId',
+          ),
           trackingNumber:
             line.trackingNumber === null ||
             String(line.trackingNumber).trim() === ''
