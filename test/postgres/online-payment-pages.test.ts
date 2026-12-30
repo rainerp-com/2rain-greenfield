@@ -471,6 +471,92 @@ test(
         );
 
         await t.test(
+          'somebody kept from the paper is told of the money alone, or of nothing',
+          async () => {
+            const buyer = { cookie: 'northstar-demo-actor=buyer' };
+            const page = await fetch(w.recordUrl(MOORING, paper), {
+              headers: buyer,
+            });
+            assert.doesNotMatch(await page.text(), /Pay online/u);
+            const listed = () =>
+              w.app.runtime.entry.run({ headers: buyer }, (view) =>
+                readSourceView(
+                  w.app.runtime.queryGateway,
+                  view as never,
+                  LIST,
+                  'All',
+                  COMPANY,
+                ),
+              );
+            await assert.rejects(listed());
+          },
+        );
+
+        await t.test(
+          'who may ask for payments and does not read such papers: no row, no number, no figure, no button',
+          async () => {
+            const { rows: reads } = await w.pool.query<{ p: string }>(
+              'SELECT DISTINCT permission_id AS p FROM platform.current_policy_permission_grants WHERE permission_id LIKE $1',
+              [`%.custom_${MOORING.replace('custom_', '')}%read%`],
+            );
+            assert.ok(reads.length > 0);
+            await w.g.holds(
+              'buyer',
+              null,
+              reads.map(({ p }) => p),
+            );
+            const buyer = { cookie: 'northstar-demo-actor=buyer' };
+            // The right itself is there.
+            const [may] = await w.asPerson<{ yes: boolean }>(
+              'SELECT EXISTS (SELECT FROM platform.pay_payout_review($1,$2,gen_random_uuid())) AS yes',
+              [COMPANY, w.releaseId],
+              'buyer',
+            );
+            assert.equal(may!.yes, true);
+            assert.equal(await w.review(paper, { actor: 'buyer' }), null);
+            const [number] = await w.asOwner<{ paper: string }>(
+              'SELECT paper FROM platform.pay_links WHERE record_id=$1 LIMIT 1',
+              [paper],
+            );
+            const seen: string[] = [];
+            for (const url of [
+              w.recordUrl(MOORING, paper),
+              w.listUrl(MOORING, {
+                view: `${NS}:list_view.custom_${MOORING}_list_paid_online`,
+              }),
+              `${w.app.baseUrl}${await listPath()}`,
+            ])
+              seen.push(await (await fetch(url, { headers: buyer })).text());
+            for (const html of seen) {
+              assert.ok(!html.includes(number!.paper), number!.paper);
+              assert.doesNotMatch(html, /came online on|data-button="Pay/u);
+              assert.doesNotMatch(html, new RegExp(ask.actionId, 'u'));
+            }
+            const told = await w.app.runtime.entry
+              .run({ headers: buyer }, (view) =>
+                readSourceView(
+                  w.app.runtime.queryGateway,
+                  view as never,
+                  LIST,
+                  'All',
+                  COMPANY,
+                ),
+              )
+              .then(
+                ({ rows: found }) => found.filter((one) => one.recordId),
+                () => [],
+              );
+            assert.deepEqual(told, []);
+            const fitting = await w.asPerson(
+              'SELECT * FROM platform.pay_book_fitting($1)',
+              [COMPANY],
+              'buyer',
+            );
+            assert.deepEqual(fitting, []);
+          },
+        );
+
+        await t.test(
           'ten thousand payments are listed in a few seconds',
           async () => {
             const client = await w.pool.connect();
@@ -513,28 +599,6 @@ test(
             const payouts = performance.now() - again;
             t.diagnostic(`their payouts listed in ${payouts.toFixed(0)} ms`);
             assert.ok(payouts < 8_000, `it took ${payouts.toFixed(0)} ms`);
-          },
-        );
-
-        await t.test(
-          'somebody kept from the paper is told of the money alone, or of nothing',
-          async () => {
-            const buyer = { cookie: 'northstar-demo-actor=buyer' };
-            const page = await fetch(w.recordUrl(MOORING, paper), {
-              headers: buyer,
-            });
-            assert.doesNotMatch(await page.text(), /Pay online/u);
-            await assert.rejects(
-              w.app.runtime.entry.run({ headers: buyer }, (view) =>
-                readSourceView(
-                  w.app.runtime.queryGateway,
-                  view as never,
-                  LIST,
-                  'All',
-                  COMPANY,
-                ),
-              ),
-            );
           },
         );
       },

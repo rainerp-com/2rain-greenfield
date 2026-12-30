@@ -43,8 +43,8 @@
       "name": "pay-ended-link-counts",
       "claim": "Wrong amount: a link that was ended counts until the service says it is closed; without it a second page is opened while the first can still take money.",
       "file": "db/migrations/0416_online_payments.sql",
-      "original": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') THEN 'closed' ELSE k.state END AS state",
-      "replacement": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') OR k.end_why IS NOT NULL THEN 'closed' ELSE k.state END AS state",
+      "original": "AND c.status = 'revoked') THEN 'closed' ELSE k.state END AS state",
+      "replacement": "AND c.status = 'revoked') OR k.end_why IS NOT NULL THEN 'closed' ELSE k.state END AS state",
       "test": {
         "files": ["test/postgres/online-payments.test.ts"]
       },
@@ -150,7 +150,7 @@
       "name": "pay-trial-never-shown",
       "claim": "Money that is none: a page that is a trial, or of another account, is closed and never shown.",
       "file": "db/migrations/0416_online_payments.sql",
-      "original": "    wrong := seen->>'account' IS DISTINCT FROM c.account_ref OR (seen->>'trial')::boolean;",
+      "original": "    wrong := lower(seen->>'account') IS DISTINCT FROM lower(c.account_ref) OR (seen->>'trial')::boolean;",
       "replacement": "    wrong := false;",
       "test": {
         "files": ["test/postgres/online-payments.test.ts"]
@@ -235,8 +235,8 @@
       "name": "pay-payout-first-word",
       "claim": "Changed behind the books: when the service says another payout than it confirmed, a person is told; without it nobody sees it.",
       "file": "db/migrations/0416_online_payments.sql",
-      "original": "x.digest <> now_digest THEN",
-      "replacement": "false THEN",
+      "original": "OR x.digest <> now_digest) THEN",
+      "replacement": "OR false) THEN",
       "test": {
         "files": ["test/postgres/online-payments.test.ts"]
       },
@@ -325,8 +325,8 @@
       "name": "pay-ends-after-its-payouts",
       "claim": "Money missing: a connection that is ended goes on until the money it took is paid out; without it the last payout is never heard of and its payments stay in undeposited funds.",
       "file": "db/migrations/0416_online_payments.sql",
-      "original": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM platform.pay_payments y\n    WHERE y.connection_id = $1 AND",
-      "replacement": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM platform.pay_payments y\n    WHERE false AND y.connection_id = $1 AND",
+      "original": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM mine y\n    WHERE y.state",
+      "replacement": "  SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM mine y\n    WHERE false AND y.state",
       "test": {
         "files": ["test/postgres/online-payout.test.ts"]
       },
@@ -357,6 +357,157 @@
           "file": "test/postgres/online-payments.test.ts",
           "name": "ending the connection closes its pages first, and a payment meanwhile is kept",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "pay-known-by-the-account",
+      "claim": "Counted twice: what came and was paid out is known by the account at the service, not by the connection; without it an account that is connected again brings its old payments and payouts as new ones.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "SELECT ($1).connector_id || ' ' || lower(($1).account_ref) $$;",
+      "replacement": "SELECT ($1).connection_id::text $$;",
+      "test": {
+        "files": ["test/postgres/online-account-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "north-pay: paid, booked, brought and ended; connected again nothing is new",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "south-money: paid, booked, brought and ended; connected again nothing is new",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pay-before-is-not-told",
+      "claim": "Company separation: a payment of the time before another company connected the account is nothing of that company; without it its amount and day are listed there and can be booked.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "  IF of_link IS NULL AND north_star_internal.pay_from_before(c, said) THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/online-account-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "north-pay: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pay-mixed-payout-waits",
+      "claim": "Company separation: a payout that holds a part of another company's time waits and says only that; without it its amounts are told.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "WHEN cardinality(others) > 0 THEN 'before'",
+      "replacement": "WHEN false THEN 'before'",
+      "test": {
+        "files": ["test/postgres/online-account-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "north-pay: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "x"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "x"
+        }
+      ]
+    },
+    {
+      "name": "pay-twice-is-looked-at",
+      "claim": "Wrong books: a second payment on one link waits for a person, whatever time it says; without it 'Book what came online' takes it.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "WHEN $3 > 0 THEN 'twice'",
+      "replacement": "WHEN $3 > 99 THEN 'twice'",
+      "test": {
+        "files": ["test/postgres/online-payout-odd.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout-odd.test.ts",
+          "name": "paid twice on one link, the slower one with the earlier time: a person looks at each",
+          "expected": "twice"
+        }
+      ]
+    },
+    {
+      "name": "pay-came-online-not-ticked",
+      "claim": "Credited twice: a paper that was paid online is not ticked for the money of its payout; without it the invoice is paid from the bank and the online payment is booked besides.",
+      "file": "packages/postgres-provider/src/match-papers.ts",
+      "original": "  const came = found.answers[0]?.parts.some(({ id }) => cameFor.has(id));",
+      "replacement": "  const came = cameFor.has('');",
+      "test": {
+        "files": ["test/postgres/online-payout-odd.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout-odd.test.ts",
+          "name": "an invoice that was paid online is not ticked beforehand for the money of its payout",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "pay-no-robot",
+      "claim": "Who books: a robot books nothing that came online and takes nothing back.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "  IF p IS NULL OR north_star_internal.is_not_a_person(",
+      "replacement": "  IF p IS NULL OR false AND north_star_internal.is_not_a_person(",
+      "test": {
+        "files": ["test/postgres/online-payout-odd.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout-odd.test.ts",
+          "name": "a robot without the yes of a person books nothing, takes nothing back and brings nothing",
+          "expected": "pay"
+        }
+      ]
+    },
+    {
+      "name": "pay-on-its-way-holds-the-end",
+      "claim": "Money missing: money still on its way on a page of ours holds the end of the connection; without it nobody ever hears that it came.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "FROM mine y WHERE y.state = 'heard' AND y.link_id IS NOT NULL",
+      "replacement": "FROM mine y WHERE false AND y.link_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/online-payment-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-door.test.ts",
+          "name": "money that is still on its way on a page of ours holds the end of the connection",
+          "expected": "'ended' !== 'closing'"
+        }
+      ]
+    },
+    {
+      "name": "pay-void-waits-again",
+      "claim": "Money missing: a payment that is made void by hand waits to be booked again; without it the money that came is in no book and in no list.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "  UPDATE platform.pay_payments x SET booked_entity = NULL, booked_record = NULL, booked_by = NULL, booked_at = NULL, voided_records = x.voided_records || NEW.record_id\n    WHERE (x.tenant_id",
+      "replacement": "  UPDATE platform.pay_payments x SET booked_entity = NULL, booked_record = NULL, booked_by = NULL, booked_at = NULL, voided_records = x.voided_records || NEW.record_id\n    WHERE false AND (x.tenant_id",
+      "test": {
+        "files": ["test/postgres/online-payment-book.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payment-book.test.ts",
+          "name": "a payment that is made void waits again, and is booked once more",
+          "expected": "x"
         }
       ]
     }

@@ -681,6 +681,12 @@ test(
             assert.equal(at.there.asked.length, 2, at.there.asked.join());
             assert.deepEqual(await w.payouts(at), [one]);
             assert.deepEqual((await known()).sort(), all.sort());
+            // The same parts in another order, and the day of arrival put right: it is the same payout.
+            made.parts.reverse();
+            made.at = new Date(made.at.getTime() + 3_600_000);
+            await w.wait(1, at);
+            await w.work(at.there);
+            assert.deepEqual(await w.payouts(at), [one]);
             // Then the service says something else: the first word stands, a person looks.
             made.parts[0]!.fee += 1n;
             made.net -= 1n;

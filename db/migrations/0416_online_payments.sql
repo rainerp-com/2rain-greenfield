@@ -75,8 +75,8 @@ ALTER TABLE platform.connections
 
 -- The account at the service, in whatever letters it is written: everything below is known by
 -- it, and not by the connection, which may be ended and made again. No connector has a space.
-CREATE FUNCTION north_star_internal.pay_at(connector text, account text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT $1 || ' ' || lower($2) $$;
+CREATE FUNCTION north_star_internal.pay_at(c platform.connections) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT ($1).connector_id || ' ' || lower(($1).account_ref) $$;
 
 CREATE TABLE platform.pay_links (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
@@ -227,7 +227,7 @@ CREATE INDEX pay_payout_parts_payment ON platform.pay_payout_parts (at_service, 
 -- The account is the connection's own: nobody who writes a row says it.
 CREATE FUNCTION north_star_internal.pay_at_service() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  SELECT north_star_internal.pay_at(c.connector_id, c.account_ref) INTO STRICT NEW.at_service FROM platform.connections c WHERE c.connection_id = NEW.connection_id;
+  SELECT north_star_internal.pay_at(c) INTO STRICT NEW.at_service FROM platform.connections c WHERE c.connection_id = NEW.connection_id;
   RETURN NEW; END $$;
 CREATE TRIGGER pay_links_account BEFORE INSERT ON platform.pay_links FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_at_service();
 CREATE TRIGGER pay_payments_account BEFORE INSERT ON platform.pay_payments FOR EACH ROW EXECUTE FUNCTION north_star_internal.pay_at_service();
@@ -239,7 +239,7 @@ CREATE FUNCTION north_star_internal.pay_connection_now(company uuid, at_service 
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT c.connection_id FROM platform.connections c WHERE (c.tenant_id, c.environment_id, c.company_id)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
-    AND c.takes_payments_in IS NOT NULL AND c.status <> 'draft' AND north_star_internal.pay_at(c.connector_id, c.account_ref) = $2
+    AND c.takes_payments_in IS NOT NULL AND c.status <> 'draft' AND north_star_internal.pay_at(c) = $2
     ORDER BY c.status IN ('active','paused') DESC, c.created_at DESC, c.connection_id LIMIT 1 $$;
 -- Whether the account stood in another company before this connection of it was made; and
 -- whether another company has it by now.
@@ -257,9 +257,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE FUNCTION north_star_internal.pay_known_elsewhere(c platform.connections, about text, reference text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.pay_payments y WHERE (y.tenant_id, y.environment_id, y.at_service, y.about, y.reference)
-      = (($1).tenant_id, ($1).environment_id, north_star_internal.pay_at(($1).connector_id, ($1).account_ref), $2, $3) AND y.company_id <> ($1).company_id)
+      = (($1).tenant_id, ($1).environment_id, north_star_internal.pay_at($1), $2, $3) AND y.company_id <> ($1).company_id)
     OR ($2 = 'page' AND EXISTS (SELECT FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.at_service, k.reference)
-      = (($1).tenant_id, ($1).environment_id, north_star_internal.pay_at(($1).connector_id, ($1).account_ref), $3) AND k.company_id <> ($1).company_id)) $$;
+      = (($1).tenant_id, ($1).environment_id, north_star_internal.pay_at($1), $3) AND k.company_id <> ($1).company_id)) $$;
 -- A payment as the service says it, that is of the time before: another company heard of it or
 -- of its page, or it was paid before this connection was made and this company never had it. A
 -- service may say whole seconds.
@@ -268,10 +268,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT north_star_internal.pay_known_elsewhere($1, 'payment', $2->>'reference') OR coalesce(north_star_internal.pay_known_elsewhere($1, 'page', $2->>'page'), false)
     OR ((($2->>'at')::timestamptz < date_trunc('second', ($1).created_at)) AND north_star_internal.pay_stood_elsewhere($1)
       AND NOT EXISTS (SELECT FROM platform.pay_payments y WHERE (y.tenant_id, y.environment_id, y.company_id, y.at_service, y.about, y.reference)
-        = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at(($1).connector_id, ($1).account_ref), 'payment', $2->>'reference')
+        = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at($1), 'payment', $2->>'reference')
         AND (y.state = 'confirmed' OR y.connection_id <> ($1).connection_id))
       AND NOT EXISTS (SELECT FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id, k.at_service, k.reference)
-        = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at(($1).connector_id, ($1).account_ref), $2->>'page'))) $$;
+        = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at($1), $2->>'page'))) $$;
 -- A payout that holds a part of the time before, known at once or only when the part was asked for.
 CREATE FUNCTION north_star_internal.pay_payout_before(o platform.pay_payouts) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -341,7 +341,7 @@ CREATE FUNCTION north_star_internal.pay_pages_open(c platform.connections) RETUR
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   -- Also one that was paid, and that the service was asked to close since it is still open there.
   SELECT EXISTS (SELECT FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id, k.at_service)
-      = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at(($1).connector_id, ($1).account_ref))
+      = (($1).tenant_id, ($1).environment_id, ($1).company_id, north_star_internal.pay_at($1))
     AND (k.state IN ('waiting','open') OR (k.state = 'paid' AND k.next_at IS NOT NULL))) $$;
 CREATE FUNCTION north_star_internal.pay_connection_stands() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
@@ -653,7 +653,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF only_asks THEN
     row_id := 'may'; RETURN NEXT; RETURN; END IF;
   RETURN QUERY
-    WITH conns AS MATERIALIZED (SELECT v.connection_id, v.account_ref, v.created_by, north_star_internal.pay_at(v.connector_id, v.account_ref) AS at_service,
+    WITH conns AS MATERIALIZED (SELECT v.connection_id, v.account_ref, v.created_by, north_star_internal.pay_at(v) AS at_service,
           v.status IN ('active','paused') AS live, north_star_internal.pay_stood_elsewhere(v) AS elsewhere FROM platform.connections v
         WHERE (v.tenant_id, v.environment_id, v.company_id) = (t, e, $1) AND v.takes_payments_in IS NOT NULL AND v.status <> 'draft'),
       came AS MATERIALIZED (SELECT p.*, k.entity_id, k.record_id, k.paper AS called, k.party_id, k.amount AS wanted, k.currency AS wanted_in, k.asked_at, k.asked_by,
@@ -774,9 +774,9 @@ CREATE FUNCTION north_star_internal.pay_still_out(connection uuid) RETURNS TABLE
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   -- Of the account in this company, whichever connection of it heard of the money.
   WITH mine AS MATERIALIZED (SELECT y.* FROM platform.connections c JOIN platform.pay_payments y ON (y.tenant_id, y.environment_id, y.company_id, y.at_service)
-      = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c.connector_id, c.account_ref)) WHERE c.connection_id = $1),
+      = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c)) WHERE c.connection_id = $1),
     parts AS MATERIALIZED (SELECT r.* FROM platform.connections c JOIN platform.pay_payout_parts r ON (r.tenant_id, r.environment_id, r.company_id, r.at_service)
-      = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c.connector_id, c.account_ref)) WHERE c.connection_id = $1)
+      = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c)) WHERE c.connection_id = $1)
   SELECT y.payment_id, y.reference, y.amount - y.returned, y.currency, false FROM mine y
     WHERE y.state = 'confirmed' AND NOT y.trial AND y.differs IS DISTINCT FROM 'account' AND y.returned < y.amount
       AND NOT EXISTS (SELECT FROM parts r WHERE r.reference = y.reference AND r.kind = 'payment')
@@ -819,7 +819,7 @@ DECLARE c platform.connections; BEGIN
   RETURN jsonb_build_object('stands', CASE WHEN c.status = 'revoked' THEN 'ended' WHEN c.payments_end_by IS NOT NULL THEN 'closing' ELSE c.status END, 'revision', c.revision,
     'pages', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', q.currency, 'count', q.many, 'amount', q.amount::text) ORDER BY q.currency), '[]')
       FROM (SELECT k.currency, count(*) AS many, sum(k.amount) AS amount FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id, k.at_service)
-        = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c.connector_id, c.account_ref)) AND k.state IN ('waiting','open') GROUP BY 1) q),
+        = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c)) AND k.state IN ('waiting','open') GROUP BY 1) q),
     'stays', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', q.currency, 'count', q.many, 'amount', q.amount::text) ORDER BY q.currency), '[]')
       FROM (SELECT w.currency, count(*) AS many, sum(w.amount) AS amount FROM north_star_internal.pay_still_out(c.connection_id) w WHERE NOT w.unsaid GROUP BY 1) q),
     'after', 'Once it is ended nobody here hears of money that goes back to a payer later, after a dispute for instance: look at the service, and take it back in the books by hand.',
@@ -843,7 +843,7 @@ DECLARE c platform.connections; link uuid; BEGIN
   UPDATE platform.connections x SET payments_end_by = north_star_internal.address_principal()
     WHERE x.connection_id = connection RETURNING * INTO c;
   FOR link IN SELECT k.link_id FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id, k.at_service)
-      = (c.tenant_id, c.environment_id, company, north_star_internal.pay_at(c.connector_id, c.account_ref)) AND k.state IN ('waiting','open') ORDER BY k.link_id LOOP
+      = (c.tenant_id, c.environment_id, company, north_star_internal.pay_at(c)) AND k.state IN ('waiting','open') ORDER BY k.link_id LOOP
     PERFORM north_star_internal.pay_link_stop(link, 'connection', c.payments_end_by); END LOOP;
   IF knowingly THEN PERFORM set_config('north_star.pay_ends_knowingly', connection::text, true); END IF;
   RETURN CASE WHEN north_star_internal.pay_connection_finish(c) THEN 'ended' ELSE 'closing' END; END $$;
@@ -1613,7 +1613,7 @@ DECLARE c platform.connections; earlier platform.connection_inbox; k platform.pa
   IF north_star_internal.pay_known_elsewhere(c, said->>'about', said->>'reference') THEN RETURN 'kept'; END IF;
   IF said->>'about' = 'page' THEN
     UPDATE platform.pay_links x SET next_at = least(x.next_at, clock_timestamp())
-      WHERE (x.tenant_id, x.environment_id, x.company_id, x.at_service, x.reference) = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c.connector_id, c.account_ref), said->>'reference') RETURNING * INTO k; END IF;
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.at_service, x.reference) = (c.tenant_id, c.environment_id, c.company_id, north_star_internal.pay_at(c), said->>'reference') RETURNING * INTO k; END IF;
   -- A page of ours is asked itself; what it took is written from its answer.
   IF k.link_id IS NULL THEN
     INSERT INTO platform.pay_payments AS y (tenant_id, environment_id, company_id, connection_id, about, reference, said_amount, said_currency)
@@ -1729,7 +1729,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'since', to_char((CASE WHEN north_star_internal.pay_stood_elsewhere(c) THEN greatest(c.created_at, n.payouts_from - interval '7 days')
       ELSE coalesce(n.payouts_from, (SELECT max(q.payouts_from) FROM platform.pay_knocks q JOIN platform.connections v ON v.connection_id = q.connection_id
         WHERE (v.tenant_id, v.environment_id, v.company_id) = (t, e, c.company_id) AND v.takes_payments_in IS NOT NULL
-          AND north_star_internal.pay_at(v.connector_id, v.account_ref) = north_star_internal.pay_at(c.connector_id, c.account_ref)), c.created_at) - interval '7 days' END) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+          AND north_star_internal.pay_at(v) = north_star_internal.pay_at(c)), c.created_at) - interval '7 days' END) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
     'places', north_star_internal.pay_places()); END $$;
 
 CREATE FUNCTION north_star_internal.pay_sum(returns jsonb) RETURNS bigint
@@ -1738,7 +1738,7 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT coales
 -- later is shown to a person and changes nothing.
 CREATE FUNCTION north_star_internal.pay_payment_put(c platform.connections, link platform.pay_links, said jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; back jsonb := coalesce(said->'returns', '[]'); new_back jsonb; here text := north_star_internal.pay_at(c.connector_id, c.account_ref); BEGIN
+DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; back jsonb := coalesce(said->'returns', '[]'); new_back jsonb; here text := north_star_internal.pay_at(c); BEGIN
   -- Of the time when the account stood in another company: nothing of it is kept here but that.
   IF of_link IS NULL AND north_star_internal.pay_from_before(c, said) THEN
     UPDATE platform.pay_payments x SET state = 'none', differs = 'before', said_amount = NULL, said_currency = NULL, trouble = NULL, next_at = NULL, ticket = NULL, lease_until = NULL
@@ -1790,7 +1790,7 @@ DECLARE y platform.pay_payments; of_link uuid := link.link_id; wrong text; back 
 -- person and changes nothing. The caller holds the connection, so two payouts are never read at once.
 CREATE FUNCTION north_star_internal.pay_payout_put(c platform.connections, o platform.pay_payouts, said jsonb) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE wrong text; now_digest text; here text := north_star_internal.pay_at(c.connector_id, c.account_ref); names text[]; others text[] := '{}'; BEGIN
+DECLARE wrong text; now_digest text; here text := north_star_internal.pay_at(c); names text[]; others text[] := '{}'; BEGIN
   -- What counts of it: how much, in which currency, of which account, and its parts in whatever order.
   -- Not the moment: a service may put the day of arrival right.
   now_digest := md5(jsonb_build_object('net', said->>'net', 'currency', said->>'currency', 'account', lower(said->>'account'), 'trial', said->'trial',
@@ -1894,7 +1894,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       -- One that is known already is read once more: the bank may have sent it back.
       INSERT INTO platform.pay_payouts AS x (tenant_id, environment_id, company_id, connection_id, reference)
         SELECT DISTINCT n.tenant_id, n.environment_id, n.company_id, n.connection_id, q FROM jsonb_array_elements_text(said->'payouts') q
-          WHERE NOT EXISTS (SELECT FROM platform.pay_payouts z WHERE (z.tenant_id, z.environment_id, z.at_service, z.reference, z.state) = (t, e, north_star_internal.pay_at(c.connector_id, c.account_ref), q, 'sent')
+          WHERE NOT EXISTS (SELECT FROM platform.pay_payouts z WHERE (z.tenant_id, z.environment_id, z.at_service, z.reference, z.state) = (t, e, north_star_internal.pay_at(c), q, 'sent')
             AND z.differs IS DISTINCT FROM 'before' AND z.company_id <> n.company_id) ORDER BY q
         ON CONFLICT (tenant_id, environment_id, company_id, at_service, reference) DO UPDATE SET next_at = clock_timestamp();
       UPDATE platform.pay_knocks x SET payouts_from = clock_timestamp(), payouts_next_at = clock_timestamp() + interval '1 day', payouts_tries = 0,

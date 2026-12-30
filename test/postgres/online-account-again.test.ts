@@ -322,6 +322,8 @@ test(
 
             // The other way round: it comes back to the first, whose own money it still knows.
             assert.equal(await w.end(second, true), 'ended');
+            // Let the service never have sent that one: else this money would go out twice.
+            first.there.payouts.delete(mixed.id);
             const third = await w.connect(first.there, {
               account: first.there.account,
             });

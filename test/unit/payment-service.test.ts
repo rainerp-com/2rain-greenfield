@@ -15,6 +15,7 @@ import {
   type PaymentService,
   readMessage,
 } from '../../packages/postgres-provider/src/payment-service.js';
+import { paymentServices } from '../../packages/postgres-provider/src/payment-worker.js';
 import {
   NORTH_PAY,
   placesOf,
@@ -37,6 +38,20 @@ const asked = (amount = '50000', currency = 'CAD') => ({
   words: 'Harbour Works, INV-000012',
   key: randomUUID(),
   until: new Date(NOW + 5 * 86_400_000).toISOString(),
+});
+void test('a service whose messages are about payments has to say on which page one was paid', () => {
+  assert.equal(paymentServices([NORTH_PAY, SOUTH_MONEY]).size, 2);
+  const silent = (service: typeof SOUTH_MONEY) => {
+    const { page, ...payment } = service.payment;
+    assert.ok(page === undefined || page.length > 0);
+    return { ...service, payment };
+  };
+  assert.throws(
+    () => paymentServices([silent(SOUTH_MONEY)]),
+    /south-money tells of payments and never says on which page/u,
+  );
+  // Its messages name the page: nothing is missing.
+  assert.equal(paymentServices([silent(NORTH_PAY)]).size, 1);
 });
 const code = (expected: string) => (error: unknown) =>
   error instanceof Error && error.message === expected;
