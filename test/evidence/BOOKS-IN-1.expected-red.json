@@ -23,7 +23,7 @@
       "name": "books-in-undone-is-gone",
       "claim": "An entry that was turned back is not taken for one that stands: its row comes in again. The later cases of the file start from that list and fall with it.",
       "file": "packages/postgres-provider/src/file-import-jobs.ts",
-      "original": "        if (now.kind === 'refused' && now.reason === 'already')\n          gone.add(recordId);\n",
+      "original": "        if (now.kind === 'refused' && now.reason === 'already' && !now.planned)\n          gone.add(recordId);\n",
       "replacement": "        void now;\n",
       "test": {
         "files": ["test/postgres/books-in-entries.test.ts"]
