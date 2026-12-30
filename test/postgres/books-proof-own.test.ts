@@ -107,7 +107,8 @@ test('who is kept to their own records sees the proof of those alone', async () 
     );
     const read = await list(READ, COMPANY, w.ben.actor);
     const text = JSON.stringify(read);
-    assert.match(text, /Alpha/u);
+    // His own job as it was read, with its value.
+    assert.match(text, /Name: Alpha[^"]*200/u);
     assert.match(text, /Loader/u);
     assert.doesNotMatch(
       text,

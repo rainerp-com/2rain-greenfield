@@ -120,7 +120,8 @@ async function rowsFor(
     return record === null || openable.has(record);
   });
 }
-/** Which of these records whoever looks may open today, in this company. */
+/** Which of these records whoever looks may open today, in this company, and the
+ * fields each of them shows to that person. */
 async function opened(
   {
     view,
@@ -128,8 +129,10 @@ async function opened(
     queryGateway,
   }: Pick<EngineShownAt, 'view' | 'company' | 'queryGateway'>,
   records: readonly string[],
-): Promise<ReadonlySet<string>> {
-  const may = new Set<string>();
+): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  const may = new Map<string, ReadonlySet<string>>();
+  const shows = ({ values, withheldFieldIds = [] }: SemanticRecordDto) =>
+    new Set(Object.keys(values).filter((id) => !withheldFieldIds.includes(id)));
   const byType = Map.groupBy(
     new Set(records),
     (record) => record.split(' ')[0]!,
@@ -165,20 +168,19 @@ async function opened(
           { listPortions: true, rowsAlone: true },
         )
         .catch(() => null));
-    for (const { recordId } of found?.records ?? []) {
-      may.add(`${typeId} ${recordId}`);
-      left.delete(`${typeId} ${recordId}`);
+    for (const row of found?.records ?? []) {
+      may.set(`${typeId} ${row.recordId}`, shows(row));
+      left.delete(`${typeId} ${row.recordId}`);
     }
     // A list may stand for some records only; the record itself has the say.
-    for (const record of left)
-      if (
-        await recordNow(
-          { view, company, queryGateway },
-          typeId,
-          record.split(' ')[1]!,
-        )
-      )
-        may.add(record);
+    for (const record of left) {
+      const row = await recordNow(
+        { view, company, queryGateway },
+        typeId,
+        record.split(' ')[1]!,
+      );
+      if (row) may.set(record, shows(row));
+    }
   }
   return may;
 }
@@ -514,16 +516,16 @@ async function reads(ask: EnginePrepareAsk): Promise<EngineRelation> {
     );
     recordsIn(answer).forEach(({ recordId, values }, n) => {
       const state = states.get(recordId);
+      const fields = state && openable.get(`${state.typeId} ${recordId}`);
       lines.push({
         rowId: rowIdOf(part, n),
         values: {
           ...head,
           [T.from]: state ? typeLabel(view, state.typeId) : 'Records',
           [T.figure]: state ? `Version ${state.revision}` : 'A record',
-          [T.then]:
-            state && openable.has(`${state.typeId} ${recordId}`)
-              ? recordWords(view, values, told)
-              : NOT_SHOWN,
+          [T.then]: fields
+            ? recordWords(view, values, (id) => told(id) || fields.has(id))
+            : NOT_SHOWN,
         },
       });
     });

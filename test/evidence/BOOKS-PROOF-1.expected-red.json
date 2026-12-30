@@ -40,8 +40,8 @@
       "name": "bp1-any-value",
       "claim": "A record that was read is told only to who may open it today. The mutant tells its values to whoever sees the row.",
       "file": "packages/postgres-provider/src/agent-trail-read.ts",
-      "original": "state && openable.has(`${state.typeId} ${recordId}`)",
-      "replacement": "state && openable.size >= 0",
+      "original": "const fields = state && openable.get(`${state.typeId} ${recordId}`);",
+      "replacement": "const fields =\n        openable.get(`${state?.typeId ?? ''} ${recordId}`) ??\n        new Set(Object.keys(values));",
       "test": {
         "files": ["test/postgres/books-proof-own.test.ts"]
       },
