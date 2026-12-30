@@ -44,6 +44,8 @@ const KEYS_OF_ONE_READ = 50;
 
 class Page {
   readonly #scopes = new Map<string, PendingScope>();
+  /** When each scope was first asked by any row: how far along it is. */
+  readonly #order = new Map<string, number>();
   #running = 0;
   #unstarted = 0;
   /** Runs a flush in the context the page was opened in, not a row's. */
@@ -88,6 +90,7 @@ class Page {
       waiters: new Map<string, Waiter<unknown>[]>(),
     };
     this.#scopes.set(scope, pending);
+    if (!this.#order.has(scope)) this.#order.set(scope, this.#order.size);
     const value = new Promise<V>((resolve, reject) => {
       const list = pending.waiters.get(key) ?? [];
       list.push({ row, resolve: resolve as (value: unknown) => void, reject });
@@ -100,14 +103,18 @@ class Page {
   #settle(): void {
     if (this.#running > 0 || this.#unstarted > 0 || this.#scopes.size === 0)
       return;
-    const scopes = [...this.#scopes.values()];
-    this.#scopes.clear();
-    // The parked rows run again from here: count them before any load
+    // One question at a time, the one the rows come to first: whoever is behind
+    // catches up with those that wait further on, and they ask that together.
+    // It holds up nobody: the page is one snapshot, on one connection.
+    const [name, scope] = [...this.#scopes].reduce((first, one) =>
+      this.#order.get(one[0])! < this.#order.get(first[0])! ? one : first,
+    );
+    this.#scopes.delete(name);
+    // The parked rows run again from here: count them before the load
     // settles, so no second flush starts while this one is reading.
-    for (const { waiters } of scopes)
-      for (const list of waiters.values())
-        for (const { row } of list) this.wake(row);
-    for (const scope of scopes) void this.#inPageContext(() => flush(scope));
+    for (const list of scope.waiters.values())
+      for (const { row } of list) this.wake(row);
+    void this.#inPageContext(() => flush(scope));
   }
 }
 

@@ -721,7 +721,7 @@ async function storedValuesOf(
     number,
   ],
 ): Promise<readonly (string | null)[] | undefined> {
-  const key = `${recordId} ${String(revision)}`;
+  const key = `${recordId.toLowerCase()} ${String(revision)}`;
   const found = await pageSetRead(
     `stored-values:${entity.entityId}:${company}:${columns.join()}`,
     [key],

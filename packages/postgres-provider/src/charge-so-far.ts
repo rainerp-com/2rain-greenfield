@@ -1224,29 +1224,47 @@ export function chargesSoFar(
       held += asks;
     }
     const cells: Record<string, ChargeSoFar> = {};
-    for (const [k, group] of groups.entries()) {
-      await nextTurn();
-      if (k > 0 && late()) {
+    let asking = 0;
+    /** The next group asks while the one before it is worked out. */
+    const oneAfterTheOther = async () => {
+      while (asking < groups.length) {
+        const k = asking++;
+        const group = groups[k]!;
+        await nextTurn();
+        if (k > 0 && late()) {
+          for (const { recordId } of group)
+            cells[recordId] = refusedCell(TOO_LONG_TOGETHER, 'later');
+          continue;
+        }
+        const byId = new Map(group.map((record) => [record.recordId, record]));
+        const worked = await readPageRows(
+          [...byId.keys()],
+          CONCURRENCY,
+          async (recordId) => {
+            const turn = turnOf(recordId === records[0]!.recordId);
+            try {
+              return await wholeOf(byId.get(recordId)!, turn);
+            } finally {
+              turn.done();
+            }
+          },
+        );
         for (const { recordId } of group)
-          cells[recordId] = refusedCell(TOO_LONG_TOGETHER, 'later');
-        continue;
+          cells[recordId] = worked.get(recordId)!;
       }
-      const byId = new Map(group.map((record) => [record.recordId, record]));
-      const worked = await readPageRows(
-        [...byId.keys()],
-        CONCURRENCY,
-        async (recordId) => {
-          const turn = turnOf(recordId === records[0]!.recordId);
-          try {
-            return await wholeOf(byId.get(recordId)!, turn);
-          } finally {
-            turn.done();
-          }
-        },
-      );
-      for (const { recordId } of group) cells[recordId] = worked.get(recordId)!;
-    }
-    return { status: 'read', cells };
+    };
+    // Both end before the snapshot does, also when one of them fails.
+    const ended = await Promise.allSettled([
+      oneAfterTheOther(),
+      oneAfterTheOther(),
+    ]);
+    for (const one of ended) if (one.status === 'rejected') throw one.reason;
+    return {
+      status: 'read',
+      cells: Object.fromEntries(
+        records.map(({ recordId }) => [recordId, cells[recordId]!]),
+      ),
+    };
 
     async function wholeOf(
       record: (typeof records)[number],
