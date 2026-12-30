@@ -382,8 +382,8 @@
       "name": "t2-kept-to-a-part-told-nothing",
       "claim": "Who is kept to a part of the invoices, or from a field of them, is told no number and no amount.",
       "file": "packages/postgres-provider/src/own-company-bills.ts",
-      "original": "else if (sells.has(seller) && buys.has(buyer))",
-      "replacement": "else if (sells)",
+      "original": "if (!(sells.has(seller) && buys.has(buyer)))",
+      "replacement": "if (!sells)",
       "test": {
         "files": ["test/postgres/together-credits.test.ts"]
       },
