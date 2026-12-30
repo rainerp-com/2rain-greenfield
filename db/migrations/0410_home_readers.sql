@@ -838,6 +838,53 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     ORDER BY CASE r.kind WHEN 'account' THEN 1 WHEN 'elimination' THEN 2 ELSE 3 END, r.company_id, a.account_code,
       r.counterparty; END $$;
 
+CREATE OR REPLACE FUNCTION platform.intercompany_bill_facts(released uuid, company uuid, entity text, record uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  invoice jsonb; bill jsonb; said jsonb; buyer uuid; supplier uuid; made platform.intercompany_bills; BEGIN
+  SELECT d INTO said FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d WHERE d->>'invoiceEntityId' = entity;
+  invoice := north_star_internal.intercompany_shape(released, entity);
+  bill := north_star_internal.intercompany_shape(released, said->>'billEntityId');
+  IF invoice IS NULL OR bill IS NULL OR NOT north_star_internal.intercompany_may(released, company, invoice, false) THEN RETURN NULL; END IF;
+  EXECUTE format('SELECT jsonb_build_object(''revision'', h.revision, ''party'', h.%I, ''state'', h.%I::text, ''currency'', h.%I::text,
+        ''total'', h.%I::text, ''subtotal'', h.%I::text, ''number'', h.%I::text,
+        ''lines'', (SELECT count(*) FROM north_star_module.%I l WHERE (l.tenant_id, l.environment_id, l.%I) = ($1, $2, h.record_id) AND l.archived_at IS NULL))
+      FROM north_star_module.%I h WHERE (h.tenant_id, h.environment_id, h.record_id, h.%I) = ($1, $2, $3, $4) AND h.archived_at IS NULL',
+      invoice->>'party', invoice->>'state', invoice->>'currency', invoice->>'total', invoice->>'subtotal', invoice->>'number',
+      invoice->>'lineTable', invoice->>'parent', invoice->>'table', invoice->>'company')
+    INTO said USING t, e, record, company;
+  IF said IS NULL THEN RETURN NULL; END IF;
+  SELECT p.counterparty_company_id INTO buyer FROM platform.intercompany_parties p
+    WHERE (p.tenant_id, p.environment_id, p.company_id, p.side, p.party_entity_id, p.party_record_id)
+      = (t, e, company, 'customer', invoice->>'partyEntity', (said->>'party')::uuid) AND p.ended_at IS NULL;
+  IF buyer IS NULL OR NOT north_star_internal.intercompany_may(released, buyer, bill, true) THEN RETURN NULL; END IF;
+  SELECT p.party_record_id INTO supplier FROM platform.intercompany_parties p
+    WHERE (p.tenant_id, p.environment_id, p.company_id, p.counterparty_company_id, p.side, p.party_entity_id)
+      = (t, e, buyer, company, 'supplier', bill->>'partyEntity') AND p.ended_at IS NULL;
+  SELECT * INTO made FROM platform.intercompany_bills b
+    WHERE (b.tenant_id, b.environment_id, b.invoice_record_id) = (t, e, record) AND b.replaced_at IS NULL;
+  RETURN jsonb_build_object('buyer', buyer, 'billEntity', bill->>'entity', 'supplierEntity', bill->>'partyEntity', 'supplier', supplier,
+    'revision', said->'revision', 'number', said->'number', 'currency', said->'currency', 'total', said->'total', 'lines', said->'lines',
+    'issued', coalesce(said->>'state' IN (invoice#>>'{item,states,open}', invoice#>>'{item,states,partiallySettled}', invoice#>>'{item,states,settled}'), false),
+    -- How tax applies between two own companies is not decided (companies_taxed): any registration, any assessment,
+    -- also of 0.00, or an amount beside the lines, whatever release worked it out.
+    'taxed', coalesce(north_star_internal.companies_taxed(company, buyer, entity, record),
+      CASE WHEN (said->>'total')::numeric IS DISTINCT FROM (said->>'subtotal')::numeric THEN 'document' END),
+    -- CURRENCY-1: both books are kept in the currency of the invoice. Books without one of their own
+    -- go by what they hold, as the consolidated read does (0189).
+    'otherCurrency', EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id) = (t, e) AND c.company_id IN (company, buyer)
+      AND CASE WHEN c.home_currency IS NOT NULL THEN c.home_currency IS DISTINCT FROM said->>'currency'
+        ELSE EXISTS (SELECT FROM platform.ledger_balances b WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, c.company_id)
+          AND b.currency_code IS DISTINCT FROM said->>'currency'
+          GROUP BY b.account_id, b.currency_code HAVING sum(b.debit_total - b.credit_total) <> 0) END),
+    'bill', made.bill_record_id, 'requestKey', made.request_key,
+    'standing', made.bill_record_id IS NOT NULL
+      AND NOT north_star_internal.intercompany_bill_over(north_star_internal.intercompany_shape(released, made.bill_entity_id), made.bill_record_id)); END $$;
+
 -- The two sources of the shared lists tell both: the columns of before keep the currency of the
 -- entry, and four more say it at home.
 DROP FUNCTION north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date);

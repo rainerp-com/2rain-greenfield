@@ -814,6 +814,7 @@ const suiteDefinitions = [
     ],
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
+      'test/architecture/books-readers.test.ts',
       'test/architecture/broken-build-stop.test.ts',
       'test/architecture/build-mode.test.ts',
       'test/architecture/built-in-orders-exit.test.ts',

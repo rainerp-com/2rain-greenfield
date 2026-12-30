@@ -201,6 +201,10 @@ test(
             currency: 'USD',
           });
           await said(usd.recordId, /in another currency than the books/u);
+          // An open one in dollars is no reason against one in the currency of the books.
+          const plain = await w.invoiceTo(customer);
+          assert.equal((await w.review(plain.recordId)).press?.status, 'ready');
+          await w.press(INVOICE, plain.recordId, 'action_void');
           await w.press(INVOICE, usd.recordId, 'action_void');
           // What an older release assessed: a total above its lines is tax.
           const taxed = await w.invoiceTo(customer);
