@@ -22,11 +22,11 @@ export function applyReadyBefore(
   const refuse = (sentence: string) =>
     refusal('CUSTOMIZE_READY_BEFORE_INVALID', sentence);
   const operation = list(authored, 'operations').find(
-    (one) => one.operationId === patch.press,
+    (one) => one.operationId === patch.step,
   );
-  const label = String(operation?.label ?? patch.press);
+  const label = String(operation?.label ?? patch.step);
   const all = readyBeforeOf(authored);
-  const now = all.find((one) => one.operationId === patch.press);
+  const now = all.find((one) => one.operationId === patch.step);
   const check: ReadyCheck = {
     surfaceId: patch.list,
     ...(patch.view && { viewId: patch.view }),
@@ -40,8 +40,8 @@ export function applyReadyBefore(
   const had = now?.checks.find((one) => readyKey(one) === key);
   const write = (checks: readonly ReadyCheck[]) => {
     const next: ReadyBefore[] = [
-      ...all.filter((one) => one.operationId !== patch.press),
-      ...(checks.length ? [{ operationId: patch.press, checks }] : []),
+      ...all.filter((one) => one.operationId !== patch.step),
+      ...(checks.length ? [{ operationId: patch.step, checks }] : []),
     ];
     if (next.length) authored.readyBefore = next as unknown as Json[];
     else delete authored.readyBefore;
@@ -54,10 +54,10 @@ export function applyReadyBefore(
       ? write(others)
       : refuse(`“${label}” does not wait for this list.`);
   if (!operation)
-    return refuse(`Choose a step that is in use (${patch.press}).`);
+    return refuse(`Choose a step that is in use (${patch.step}).`);
   const why = readyPressRefusal(
     authored,
-    patch.press,
+    patch.step,
     guardableMachineIds(authored as never),
   );
   if (why) return refuse(`“${label}” cannot wait for a list, because ${why}.`);
