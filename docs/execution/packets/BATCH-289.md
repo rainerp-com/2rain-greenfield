@@ -1,6 +1,6 @@
 # BATCH-289 — the pages for people outside, still closed
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-NEXT` from `packet/OUTSIDE-1-JOIN` 4898231969. The first half (door, visitor, price of time, the company's own pages, batches 286 to 288) stands in `OUTSIDE-1-JOIN.md`; this record is for the whole batch. Critical: money, outside access, company separation, migrations.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** "Outside page" and "Show outside", as Customize has them; no new block, page or engine. Proved on made-up types.
@@ -30,3 +30,36 @@ Taken away from everybody but the installer: PostgreSQL's locks by number (each 
 **What a customer could see, once opened and let in:** the same, of the records whose link names them, in the signed stages. A line that names another customer is left out: then, and when there are more than 100, they read "There are more. Ask us.", with no number. **A total still counts the lines left out**, and the terms say so. **Never:** a record, line, linked record or picture of another customer, or how many others have.
 
 **What batch 289 brought before this, one line each:** the outside pages and views in Customize, with a preview for staff · the door, which one owner opens with a passkey and any owner closes · the visitor's login and its reader · the price of agreed time on staff pages, before a hand-over · the company's own pages and its first page · one list of all that a design writes, by which costs are followed · the application without orders of its own (BUILT-IN-OUT-1) · with it batches 286, 287 and 288, whose own lists ask their own yes.
+
+## Heads in this half (merged as merges, in this order)
+`packet/OUTSIDE-1-WHOLE` `c7242cad01` · `packet/DATES-CREDIT-2` `0bcd9ac079` · `packet/OUTSIDE-1-JOIN` `2beca74c9a`, then its last head `11845b4308` (batch 288 at `ddb98f5aaf`) · main `b4d5630f7b`.
+| Place | How it was settled |
+|---|---|
+| Migrations | Door `0408`, visitor `0409`; lines, pictures, customers `0410`, `0411`, `0412`, by the repository's tool. Beside the accepted texts only comments changed: they name a migration by its name now. |
+| `outside-door.ts` | Both: lines, links, addresses and "whose" of WHOLE; the parts of a page, the list of agreed prices and the general name of the JOIN. |
+| `billing-quote.ts` | Both: a least amount is worked out only where it is asked (DATES), a cancelled record counts until it was cancelled (batch 285). **Cured:** where a cancelled record, or one never out, owes nothing, the price of time also says that nothing was added; otherwise it could not have told that price. |
+| Evidence, lists of CI, `CLASSIFIED`, table count, schema pictures | Field by field, then made anew by the tools. The three pictures of the database came out as the migrations make them. |
+| `company-rule-pins.json` | One digest is new: `declareOutsideView` reads as in WHOLE, and two purposes are shorter (below). |
+
+**Functions compared, one by one.** `0408` and `0409` are byte for byte the door of 7464f6b603 and the visitor of 9ac35638e0, so nothing had changed there that could fall out. Written whole again: in `0410` `outside_out`, `outside_door_shown`, `outside_sorted`, `outside_plan_reads`, `outside_place`, `outside_read`, `outside_decision_terms`, `outside_door_counted`; in `0411` `outside_sorted`, `outside_reads`, `outside_place`, `outside_window`, `outside_decision_terms`; in `0412` `outside_reads`, `outside_reads_beside`, `outside_read`, `outside_window`, `outside_picture_window`, `outside_which`, `outside_picture_door`, `outside_picture_places`, `outside_pictures_wanted`, `outside_said_beside`, `outside_door_counted`, `outside_sessions_end`. `theirs`, `lines ? whose` and both halves of `more` stand. Compared again after batch 288: it writes none of these names.
+**The end `program_guard_tables()`** is in no migration of this tree: that function is only on `packet/DOOR-1`. When DOOR-1 lands after this, its own call covers our tables.
+
+## What changed in the program
+- **Costs.** What a design writes is asked through `design-writes.ts`; the test that waited for it is green. Lines, links and totals asked the one rule of costs already; **pictures did not and do now**, also for what once held a cost. A number that batch 288 lets a finish count as a cost is kept from lines, links, totals and pictures as well (a test for each).
+- **Prices when dates move.** An outside page shows no price of time, so none can differ from the bill; the preview neither.
+- **Generate, for who may not read the invoices or their lines:** "never handed over", time charged again and a credit beside down time hold no amount and no number. After a press that is a step of another action, what is still to be done by hand is called that, and no longer "more is billed". What such a note says of an invoice is for its readers, whoever reads it later.
+- **The first step of the assistant** was 109 bytes over its size with the kinds of both batches. Two purposes are shorter (`declareFirstPage`, `declareCostLines`); the limit stands, with 25 bytes to spare: the next kind needs room first.
+- **`own-pages-speed`.** Old rule: a page takes no longer than its list. New rule: less than its number of parts times that list, and under 1,000 ms (eight parts) or 1,500 ms (twelve). Why: the list's own page read every record to prove its company, and ENTRY-SPEED-1 ended that (2,668 ms, now 112); the page never did so, and its lists already ask the same reader. Alone, twice: 202 and 209 ms, the fullest 231 and 246, the list 112 and 116. Statements 157 and 285 as before.
+- Two new tables have their answer in `role-shared-tables`; 17 unit files got a time of their own.
+
+## Tests (sandbox, Node 22.22.2, PostgreSQL 16)
+- **PostgreSQL, 113 files, 911 cases, green**, at most three at once: all `outside-*`, `customer-link-*`, `own-pages*`, `first-page*`, `price-of-*`, `charge-so-far*`, `cancelled-charges*`, `item-cost-hidden*`, `role-reads*`, `made-cost*`, `module-storage-*`; the dates and credit files of DATES-CREDIT-2, Generate's nearest, four of the six `starter-complete*`, `staff-worker-*`, `staff-housekeeping*`, `application-grants`, `migrations`, `trust-substrate`, `storage-payload-family`, `batch-272-direct`, `standing-authority`, and every file changed here. About half ran before main came in, which changed no program; after them only a variable's name and the two purposes moved.
+- Red once and settled: `outside-lines` (its made-up button wrote a cost by a key that no button has; claim unchanged) and `credit-ahead-by-hand` (two issues at one moment, on a busy machine; green when repeated).
+- **Unit, compiler, integration, 706 files, green**, without the pairs of blocks. **Architecture, 55 files:** 534 of 540; the six red are the known ones that need a real Docker or a user who is not root.
+- **Controls, 23, each red for its own reason and back:** the four of `BATCH-289`, five of the door, and those whose quote, function or test moved in LINES, PRICE, DATES-PRICE-1, DATES-CREDIT-1 and -2, PAUSE-RENT-1, LOST-UNIT-1B, LOST-SAYS-1, BATCH-268 (2), HIRE-CORRECT-1 (2), CANCELLED-CHARGES-1, SEVERAL-UNITS-1.
+- **Quick checks:** both parts of the types, lint whole, prettier, boundaries, language coverage, release, lineage, demo release. **By themselves at the end:** new document names, `check-expected-red.sh` (8,849), `regen-shared --check`, `ci-checkout`.
+
+## Not run here, left to GitHub by order
+The other files of billing, two starters, tax in cost, bill first and the faster lists, the older batches, `merge-running-time`, `contract-signatures`; the pairs of blocks, the full combination run, the browser specs.
+## Named, not built
+No browser cache for customers' pictures (the piece that serves the pages) · a login of its own for the pictures' clean-up · a check that ends lapsed accesses for good, before a page for customers opens.

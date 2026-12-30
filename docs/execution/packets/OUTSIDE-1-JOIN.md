@@ -1,6 +1,6 @@
 # OUTSIDE-1-JOIN — the outside pages, the door, the visitor, the price of time and the company's own pages, joined
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it is the first half of batch 289, whose record is `BATCH-289.md`. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
@@ -8,7 +8,7 @@ no password, process, page or address, and the installer's word `outsideDoor` is
 
 ## Heads in it (merged as merges, in this order)
 batch 286 `8362754479`, `5402467863`, `95b47e2644` · PAGES-1 `c563d73d57` · OUTSIDE-1-VISITOR (the door in it) `9ad58de98c`, as built `9ac35638e0` · OUTSIDE-1-PRICE `f93ef867be` · COST-FOLLOW-1 `2728ffd23e` ·
-batch 287 `e254341536` · BUILT-IN-OUT-1 `2db8f127c3` (it holds batch 287 at `1144b05546`) · **batch 288 `ddb98f5aaf`**, exactly that commit (it holds BUILT-IN-OUT-1 at `a41513f106` and CI-GATE-1). Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`. `packet/OUTSIDE-1-NEXT` takes this merge, brings the rest and does the long runs, for all of it once; so the merge is finished here and the status stays BUILDING until that branch has run.
+batch 287 `e254341536` · BUILT-IN-OUT-1 `2db8f127c3` (it holds batch 287 at `1144b05546`) · **batch 288 `ddb98f5aaf`**, exactly that commit (it holds BUILT-IN-OUT-1 at `a41513f106` and CI-GATE-1). Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`. `packet/OUTSIDE-1-NEXT` takes this merge, brings the rest and does the long runs, for all of it once; and it has run; what ran stands in `BATCH-289.md`.
 Accepted before BUILT-IN-OUT-1: `d07ddd0491` (`claude/review-OUTSIDE-1-JOIN-code-2`). What was settled and cured up to there stands in this file at that commit.
 
 ## What an owner can put on an outside page of the application as it ships
