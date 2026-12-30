@@ -758,7 +758,11 @@ test('a choice, a stage and a unit that are not known are left out with their la
       for (const word of [choice.label, stage.label, '7.50 CAD', '3 kg'])
         assert.ok(html.includes(word), `${word} is not in ${place}`);
     for (const [place, html] of Object.entries(everywhere([answers(later)]))) {
-      assert.doesNotMatch(html, /of_later|q7x|northstar|Unknown/u, place);
+      assert.doesNotMatch(
+        html,
+        /of_later|q7x|northstar|Unknown/u,
+        `an ID or a code is shown in ${place}`,
+      );
       assert.doesNotMatch(html, /Finish|Stage|Fee/u, `a label is in ${place}`);
       assert.match(html, /3 kg/u, place);
     }

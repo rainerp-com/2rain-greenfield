@@ -32,7 +32,7 @@
         {
           "file": "test/unit/outside-page.test.ts",
           "name": "a choice, a stage and a unit that are not known are left out with their label wherever records stand",
-          "expected": "of_later"
+          "expected": "an ID or a code is shown in cards"
         }
       ]
     }
