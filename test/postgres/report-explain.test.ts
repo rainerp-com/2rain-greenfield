@@ -240,6 +240,19 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
         },
       });
       assert.equal(two.whatChanged.lines[0].causes[0].cause, 'Russet');
+      // "How do you know": what it was worked out from names both lists, so
+      // whoever lost the right to one of them is not told the old figure.
+      const { rows: kept } = await f.pool.query<{ body: string }>(
+        `SELECT body::text FROM platform.agent_trail_contents WHERE body::text LIKE '%The carrier%'`,
+      );
+      assert.ok(kept.length > 0, 'the answer has no proof');
+      for (const { body } of kept)
+        for (const local of ['pressing', 'carrier_slip', 'orchard'])
+          assert.match(
+            body,
+            new RegExp(`custom_${local}_list`, 'u'),
+            'a list that a figure rests on is missing from its proof',
+          );
       const no = await ask(CARRIED, { by: ['Apple'] });
       assert.equal(no.outcome, 'refused');
       assert.match(no.reason, /sets two lists beside each other/u);
