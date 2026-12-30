@@ -16,6 +16,10 @@ import {
   markColumns,
 } from '../../packages/canonical-model/src/books-sources.js';
 import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
+import {
+  ODD,
+  ODD_SOURCE,
+} from '../../packages/canonical-model/src/odd-source.js';
 import { sourceExact } from '../../packages/canonical-model/src/source-report-read.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { opened } from '../helpers/books-proof-world.js';
@@ -79,10 +83,10 @@ const COSTS = [`${C.group}=operating`];
 /** The four kinds a company takes first, and each twice more: twelve, which do
  * not fit in the time of one statement. */
 const KINDS: readonly Json[] = [
+  { how: 'round', round: ['CAD 10 from 10'], only: COSTS },
   { how: 'twice', by: [C.code, C.party, C.job], days: '0' },
   { how: 'together', first: C.job, second: C.code, least: '3', only: COSTS },
   { how: 'side', by: [C.code], least: '5', only: COSTS },
-  { how: 'round', round: ['CAD 1000 from 5000'], only: COSTS },
 ];
 const ODD_RULES: readonly Json[] = [1, 2, 3].flatMap((n) =>
   KINDS.map((kind) => ({
@@ -102,7 +106,7 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
     async (w) => {
       const company = await w.company();
       const app = await opened(w, 'report-explain-books');
-      const { as, list } = oddReaders(app.runtime);
+      const { as } = oddReaders(app.runtime);
       const at = [...w.scope, company];
       const account = (code: string, role: string) =>
         w.pool.query(
@@ -304,16 +308,32 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
         // with: some 58,000 entries are read for each statement.
         for (let n = 0; n < 3; n += 1) {
           const start = performance.now();
-          const { rows, unread } = await list(company);
+          const found = await as('manager', (view) =>
+            app.runtime.rowsOfRecord(view, {
+              sourceId: ODD_SOURCE,
+              company,
+              days: 425,
+              most: 5_000,
+            }),
+          );
           const took = Math.round(performance.now() - start);
-          const told = new Set(rows.map(({ rule }) => rule));
+          assert.ok(found, 'the odd entries are not told');
+          const told = new Set(
+            found.rows.map(({ values }) => values[ODD.rule]),
+          );
           t.diagnostic(
-            `odd entries, 12 rules: ${String(took)} ms, ${String(unread.length)} named as not read`,
+            `odd entries, 12 rules: ${String(took)} ms, ${String(told.size)} rules with rows${found.leftOut ? ', others named' : ''}`,
           );
           assert.ok(told.size > 0, 'not one of twelve rules is told');
-          // What did not fit is named, and none of those is told in part.
-          assert.ok(unread.length < 12);
-          assert.ok(!unread.some((label) => told.has(label)));
+          // Each kind is there three times: one that is told once and not again
+          // did not fit, and then the list says that something is missing.
+          const kinds = new Set(
+            [...told].map((id) => id!.replace(/_\d$/u, '')),
+          );
+          assert.ok(
+            found.leftOut || told.size === kinds.size * 3,
+            'a rule is missing without a word',
+          );
         }
       });
       await app.close();
