@@ -88,9 +88,12 @@ export interface SqlInput {
   readonly most: number;
 }
 
-/** The parts every statement here is made of. */
-function parts({ source, now, relation, kept, day, period }: SqlInput) {
-  const values: unknown[] = [];
+/** The parts every statement here is made of. Two sides of one statement bind
+ * into the same `values`. */
+export function parts(
+  { source, now, relation, kept, day, period }: SqlInput,
+  values: unknown[] = [],
+) {
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const typed = engineRelationSql(relation, source.columns, bind);
   const raw = (id: string) =>

@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { expectedNeedKind } from './declare-expected-need.js';
 import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
 import { newBesideKind } from './declare-new-beside.js';
@@ -60,6 +61,7 @@ import { openingBillsKind } from './opening-bills.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { expectedNeedKind } from './declare-expected-need.js';
 export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
 export { newBesideKind } from './declare-new-beside.js';
@@ -158,6 +160,7 @@ export const CHANGE_KINDS = Object.freeze([
   costLinesKind,
   ownCompanyBillsKind,
   resultMarkKind,
+  expectedNeedKind,
   farDatesKind,
   recordCopyKind,
   takenLimitKind,

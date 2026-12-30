@@ -1,3 +1,4 @@
+import type { EnoughDeclaration, ItemEnough } from './enough.js';
 import { roundHalfEvenRatio } from './fixed-asset-depreciation.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
 import { withoutTrailing } from './linear-text.js';
@@ -32,6 +33,8 @@ export interface BuyingOrdersDeclaration {
   readonly unit?: string | undefined;
   readonly price?: string | undefined;
   readonly amount?: string | undefined;
+  /** BUY-ENOUGH-1: sizes, a spare amount and use, for what is made too. */
+  readonly enough?: EnoughDeclaration | undefined;
 }
 export interface BuyingOrders extends BuyingOrdersDeclaration {
   readonly flow: ItemFlowRead;
@@ -197,6 +200,12 @@ export interface BuyingFacts {
   readonly suppliers: readonly PastSupplier[];
   readonly preferredSupplierId: string | null;
   readonly leadTimeDays: number | null;
+  /** What is still to come on a day that is known, in the item's own unit. */
+  readonly comes?: readonly {
+    readonly quantity: string;
+    readonly day: string;
+  }[];
+  readonly enough?: ItemEnough;
 }
 export interface BuyingRead {
   readonly items: readonly {
@@ -233,6 +242,8 @@ export interface OrderToMake {
     readonly unit: string;
     readonly quantity: string;
     readonly price: string | null;
+    /** Its own day, where the day stands on the line. */
+    readonly expected: string | null;
   }[];
 }
 export type BuyingPress =

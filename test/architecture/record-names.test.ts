@@ -33,9 +33,14 @@ const ADMITTED: readonly {
       // into every statement, and asks each type's own read before it.
       'approval-read.ts': 1,
       'due-again-read.ts': 5,
+      // Expected numbers are for who may read all of them and what they are of;
+      // a design keeps nobody to their own records of these types.
+      'expected-read.ts': 1,
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // Many at once only for who may read the whole list, not only their own.
+      'many-record-labels.ts': 1,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
@@ -67,6 +72,8 @@ const ADMITTED: readonly {
       // The names of fields, as the design has them.
       'record-with-lines.ts': 1,
       'request-context.ts': 1,
+      // The answers of two reports, each read as that report by itself.
+      'source-beside-sql.ts': 1,
       'source-report-sql.ts': 1,
       'work-log.ts': 1,
     },
@@ -93,6 +100,10 @@ const ADMITTED: readonly {
       'docgen-time.ts': 1,
       'document-stock-custody.ts': 2,
       'going-out.ts': 1,
+      // LOT-TRACE-1: the lot or serial number of goods, never what a record is
+      // called; those names go through `readManyRecordLabels`.
+      'held-needed.ts': 1,
+      'held-words.ts': 2,
       'line-put-back.ts': 2,
       'line-stock-draft.ts': 7,
       'line-stock-guard.ts': 1,
@@ -110,7 +121,8 @@ const ADMITTED: readonly {
       // Papers and journals that are not in the books yet: only types that post.
       'standing-open-read.ts': 1,
       'stock-numbers-read.ts': 2,
-      'stock-source-read.ts': 5,
+      'stock-source-read.ts': 6,
+      'stock-trace.ts': 4,
       'structure-read.ts': 2,
       'supplied-line-words.ts': 3,
       'waiting-stock.ts': 1,

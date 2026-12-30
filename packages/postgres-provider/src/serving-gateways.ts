@@ -73,6 +73,11 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
+import {
+  serveWorkflowClocks,
+  workflowClockEngines,
+} from './workflow-clock-acts.js';
+import { createWorkflowClocks } from './workflow-clocks.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
@@ -93,6 +98,9 @@ import './notice-read.js';
 import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
+import { spareEngine } from './expected-misses.js';
+import { expectedEngine } from './expected-needs.js';
+import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './repeat-months-read.js';
@@ -125,6 +133,7 @@ import { documentMarkEngine } from './document-mark-action.js';
 import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine } from './lot-expiry-action.js';
+import { stockHoldEngines } from './stock-hold-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { copyRecordEngine } from './record-copy-action.js';
@@ -145,7 +154,10 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
-import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
+import {
+  WORKFLOW_CLOCK_PART,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
 import {
   APPROVAL_SOURCES,
@@ -265,6 +277,7 @@ import { withOwnCredit } from './own-credit-read.js';
 import { withAccountLinkState } from './account-link-read-model.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/retired-order-bindings.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
+import { unheldAtPlace } from './stock-numbers-read.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
@@ -434,7 +447,9 @@ export function composeServingGateways(
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
-    [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel(
+      unheldAtPlace(runtimePool),
+    ),
     [STATED_TOTAL_CAPABILITY]: (
       request: Parameters<SemanticQueryReadModelExecutor>[0],
     ) => {
@@ -760,6 +775,12 @@ export function composeServingGateways(
         recordId,
         ...(companyId ? { companyId } : {}),
       }),
+    stepsOf: (view, operationId, recordId, companyId) =>
+      approvals.stepsOf(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
     linesOver: (view, operationId, recordId, companyId) =>
       approvals.linesOver(view, trustedContextForRequestRuntimeView(view), {
         operationId,
@@ -768,7 +789,7 @@ export function composeServingGateways(
       }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view, except) {
+    async worklist(view, except, only) {
       return asRead(
         view,
         await approvals.worklist(
@@ -776,6 +797,7 @@ export function composeServingGateways(
           trustedContextForRequestRuntimeView(view),
           null,
           except,
+          only,
         ),
       );
     },
@@ -844,8 +866,13 @@ export function composeServingGateways(
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
-      const item = (await approvals.worklist(view, context)).find(
-        (request) => request.approvalId === approvalId,
+      // However many wait for them, one is read.
+      const [item] = await approvals.worklist(
+        view,
+        context,
+        null,
+        undefined,
+        approvalId,
       );
       if (!item) return 'notDecidable';
       // BATCH-250A (review M2, ruling): approving what you may not read
@@ -894,11 +921,13 @@ export function composeServingGateways(
         return applied.outcome;
       }
       if (decision === 'APPROVED' && item.amountHidden)
-        return item.amountUnread === 'missing'
-          ? 'amountMissing'
-          : item.amountUnread
-            ? 'amountUnavailable'
-            : 'amountReadRequired';
+        return item.amountUnread === 'otherForm'
+          ? 'stale'
+          : item.amountUnread === 'missing'
+            ? 'amountMissing'
+            : item.amountUnread
+              ? 'amountUnavailable'
+              : 'amountReadRequired';
       if (decision === 'APPROVED' && item.viewerDecidedBefore)
         return 'sameDecider';
       return approvals.decide(view, context, {
@@ -1033,7 +1062,7 @@ export function composeServingGateways(
         elsewhere: (await workflowAnswers.open(view)).rows.filter(
           (one) =>
             one.company !== company ||
-            !partIds.includes(one.record.recordTypeId),
+            !partIds.includes(one.record?.recordTypeId ?? WORKFLOW_CLOCK_PART),
         ).length,
       }),
       // The same worklist and right as the record's page asks.
@@ -1188,6 +1217,10 @@ export function composeServingGateways(
     readStep: async (view, step) =>
       (await recordApprovals.readStep!(view as never, step)) ?? null,
   });
+  const workflowClocks = serveWorkflowClocks(
+    runtimePool,
+    createWorkflowClocks(runtimePool),
+  );
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
@@ -1218,10 +1251,12 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
+    ...workflowClockEngines(workflowClocks),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
     lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    ...stockHoldEngines({ pool: runtimePool, queryGateway }),
     customerAccessEngine(documents),
     documentMarkEngine('markSent', marking),
     documentMarkEngine('takeBackSent', marking),
@@ -1290,6 +1325,9 @@ export function composeServingGateways(
       queryGateway,
       operationGateway,
     ).engines(),
+    ...[expectedEngine, spareEngine, takeOverEngine].map((engine) =>
+      engine(runtimePool, queryGateway, operationGateway, operationMediation),
+    ),
     settleRows(
       runtimePool,
       policy,

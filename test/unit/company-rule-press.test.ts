@@ -67,6 +67,7 @@ import {
   RETURNED_OP,
   type Row,
 } from '../helpers/company-rule-fixture.js';
+import '../helpers/company-code-here.js';
 
 const fields = (hireAuthored().fields as Row[]).filter(
   (field) => (field.entity as Row).targetId === HIRE,

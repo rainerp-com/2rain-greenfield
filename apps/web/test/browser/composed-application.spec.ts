@@ -28,7 +28,7 @@ import {
 import { TrustedActorEnvelopeIssuer } from '../../../../packages/postgres-provider/src/trust/trusted-actor-envelope.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../../../packages/runtime/src/list-behavior/index.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../../../packages/runtime/src/semantic-query-gateway.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 import { readCompiledRelease } from '../../scripts/compiled-release-files.js';
 
 const applicationNamespace = 'northstar.app';

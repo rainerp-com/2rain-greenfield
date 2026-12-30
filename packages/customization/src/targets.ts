@@ -49,6 +49,7 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
 import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
 import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
@@ -279,6 +280,7 @@ import type {
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { ClockViewTarget } from '../../canonical-model/src/clock-start.js';
 import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
@@ -617,6 +619,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
   readonly recordCopyOffers?: readonly RecordCopyOffer[];
   readonly takenLimitOffers?: readonly TakenLimitOffer[];
   readonly newBesideOffers?: readonly NewBesideOffer[];
@@ -778,6 +781,8 @@ export interface CustomizationTargets {
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
+  /** START-1: the saved views a clock may start one run for each record of. */
+  readonly workflowClockViewTargets?: readonly ClockViewTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -820,6 +825,7 @@ export interface CustomizationTargets {
     readonly roleKey?: string;
     readonly byAmount?: true;
     readonly byLines?: true;
+    readonly inOrder?: true;
     readonly requesterMayDecide: boolean;
   }[];
   /**
@@ -2463,6 +2469,7 @@ export function customizationTargets(
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
           ...(approval.lines !== undefined && { byLines: true as const }),
+          ...(approval.inOrder !== undefined && { inOrder: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];

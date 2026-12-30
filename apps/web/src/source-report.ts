@@ -11,7 +11,7 @@ import type {
   SourceReportPart,
   SourceReportRow,
 } from '../../../packages/canonical-model/src/source-report-read.js';
-import { hasPeriod } from '../../../packages/canonical-model/src/source-report.js';
+import { asksTime } from '../../../packages/canonical-model/src/source-report.js';
 import {
   sourceColumnLabel,
   sourceReportWords,
@@ -28,6 +28,17 @@ import {
   type SourceReportPage,
 } from '../../../packages/runtime/src/source-report.js';
 import { dayRefusal } from '../../../packages/runtime/src/report-period.js';
+import {
+  BESIDE_ASKS,
+  BESIDE_OPENS,
+  besideHtml,
+  besideInputs,
+  besideParameters,
+  openedRowsHtml,
+  type ChartHtml,
+  type RecordHref,
+} from './source-beside.js';
+import { figureText } from './figure-text.js';
 import { escapeHtml as h } from './html.js';
 
 /** NEW-YEAR-1: a box a report asks something in, with what is wrong with it
@@ -50,6 +61,16 @@ export function reportBox(
   }`;
 }
 
+/** What the engines of a report are asked for beside the time, each once. */
+const asksAlso = ({ source, theirs }: SourceReport) => [
+  ...new Map(
+    [...(source.asks ?? []), ...(theirs?.asks ?? [])].map((one) => [
+      one.askId,
+      one,
+    ]),
+  ).values(),
+];
+
 /** What the address asks of a report over an engine's source. */
 export function sourceReportParameters(
   engine: SourceReport | null,
@@ -57,15 +78,16 @@ export function sourceReportParameters(
 ): ReportRequest['parameters'] {
   if (!engine) return {};
   const names = [
-    ...(hasPeriod(engine.source, engine.choices) ? ['from', 'through'] : []),
+    ...(asksTime(engine) ? ['from', 'through'] : []),
     ...(daysAskedBy(engine.choices) === null ? [] : ['days']),
+    ...besideParameters(engine),
   ];
   const { rows } = engine.choices;
   const many = [
     ...((rows.kind === 'by' && rows.ask) || []).map(
       (_, i) => `only${String(i)}`,
     ),
-    ...(engine.source.asks?.length ? ['also'] : []),
+    ...(asksAlso(engine).length ? ['also'] : []),
   ];
   return Object.fromEntries([
     ...names.flatMap((name) => {
@@ -79,11 +101,6 @@ export function sourceReportParameters(
   ]);
 }
 
-/** "1,025.00", "7": the digits as they were read, in groups of three. */
-export const figureText = (value: string): string => {
-  const [whole = '', fraction] = value.split('.');
-  return `${whole.replace(/\B(?=(\d{3})+$)/gu, ',')}${fraction ? `.${fraction}` : ''}`;
-};
 const cell = (label: string, html: string) =>
   `<td data-label="${h(label)}">${html}</td>`;
 const table = (
@@ -112,7 +129,6 @@ function figure(one: SourceCell, withUnit: boolean): string {
   return `${said.join('<br>')}${unknown}`;
 }
 
-type RecordHref = (record: SourceRecord) => string | null;
 function partHtml(
   engine: SourceReport,
   page: SourceReportPage,
@@ -263,9 +279,11 @@ const SOURCE_REPORT_GONE =
 const REFUSED: Readonly<Record<string, string>> = {
   hidden:
     'There is nothing to show: nothing was kept here by that day, or you may not read it.',
-  days: 'Give the first and the last day, the first one not after the last, and a number of days from 0 to 3650.',
+  days: 'Give the first and the last day, the first one not after the last, and a number of days from 0 to 3650. An amount is a number such as 10 or 0.50.',
   narrow:
     'There is too much to show at once. Choose a shorter period. Nothing is shown rather than a part.',
+  narrowBeside:
+    'There is too much to show at once. Ask only for what differs, or for a shorter period. Nothing is shown rather than a part.',
   refresh: 'Results changed. Open the report again before you download it.',
 };
 export const sourceReportStatus = (kind: ReportResult['kind']): number =>
@@ -288,6 +306,8 @@ export function sourceReportHtml(
   canExport: boolean,
   /** Where a record a name stands for has its page, if it has one. */
   hrefOf: RecordHref = () => null,
+  /** The chart reports have, drawn by its one component. */
+  chartHtml: ChartHtml = (_, table) => table,
 ): string {
   // One panel, as every report: the page is a grid of such.
   const panel = (html: string) =>
@@ -296,7 +316,11 @@ export function sourceReportHtml(
   const page = answer.kind === 'source' ? answer : null;
   const kept = new URLSearchParams(url.search);
   for (const name of ['export', 'result', 'after']) kept.delete(name);
-  const asks = ['from', 'through', 'days', 'also', 'only0', 'only1', 'only2'];
+  for (const name of BESIDE_OPENS) kept.delete(name);
+  const asks = [
+    ...['from', 'through', 'days', 'also', 'only0', 'only1', 'only2'],
+    ...BESIDE_ASKS,
+  ];
   const hidden = [...kept]
     .filter(([name]) => !asks.includes(name))
     .map(
@@ -322,7 +346,7 @@ export function sourceReportHtml(
   const first = page?.times[0];
   const own = daysAskedBy(engine.choices);
   const inputs = [
-    ...(hasPeriod(engine.source, engine.choices)
+    ...(asksTime(engine)
       ? [
           input('from', 'From', 'date', first?.from ?? kept.get('from') ?? ''),
           input(
@@ -344,12 +368,13 @@ export function sourceReportHtml(
           ),
         ]),
   ];
+  inputs.push(...besideInputs(engine, kept));
   const { rows } = engine.choices;
   const asked = ((rows.kind === 'by' && rows.ask) || []).map((columnId, i) => {
     const name = `only${String(i)}`;
     const chosen = kept.getAll(name);
     const answers =
-      page?.parts
+      [...(page?.parts ?? []), ...(page?.beside ? [page.beside] : [])]
         .flatMap((part) => part.asks ?? [])
         .find((one) => one.columnId === columnId)?.answers ?? [];
     const label =
@@ -363,7 +388,7 @@ export function sourceReportHtml(
       )
       .join(' ')}</details>`;
   });
-  const also = (engine.source.asks ?? []).map(
+  const also = asksAlso(engine).map(
     ({ askId, label }) =>
       `<label><input type="checkbox" name="also" value="${h(askId)}"${kept.getAll('also').includes(askId) ? ' checked' : ''}> ${h(label)}</label>`,
   );
@@ -374,28 +399,36 @@ export function sourceReportHtml(
   if (!page && refusals) return panel(form);
   if (!page)
     return panel(
-      `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind] ?? 'View not available'))}</p>`,
+      `${form}<p role="${answer.kind === 'refresh' ? 'status' : 'alert'}">${h(answer.kind === 'refused' ? answer.why : (REFUSED[answer.kind === 'narrow' && engine.choices.beside ? 'narrowBeside' : answer.kind] ?? 'View not available'))}</p>`,
     );
+  if (page.opened)
+    return panel(openedRowsHtml(engine, page, page.opened, kept, hrefOf));
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
   const excel = new URLSearchParams(csv);
   excel.set('export', 'xlsx');
-  const empty = page.parts.every((part) =>
-    part.rows.every((row) => row.kind === 'total'),
-  );
+  const { beside } = page;
+  const empty = beside
+    ? beside.count.all === 0
+    : page.parts.every((part) =>
+        part.rows.every((row) => row.kind === 'total'),
+      );
   return panel(
     `${form}<div class="packing-document" data-source-report><h2>${h(company ? `${report.label}, ${company}` : report.label)}</h2><p>${h(
       `${page.times.length ? page.times.map((_, at) => periodWords(page, at)).join(', beside ') : `As it is on ${page.today}`}. Made ${page.made}. ${saidWith(page).join(' ')}`,
     )}</p>${
       empty
         ? '<p>There is nothing to list for this.</p>'
-        : page.parts
-            .map((part) => partHtml(engine, page, part, report.label, hrefOf))
-            .join('')
+        : beside
+          ? besideHtml(engine, beside, report.label, kept, hrefOf, chartHtml)
+          : page.parts
+              .map((part) => partHtml(engine, page, part, report.label, hrefOf))
+              .join('')
     }<details><summary>How it is made</summary><ul>${sourceReportWords(
       engine.source,
       engine.choices,
+      engine.theirs,
     )
       .map((one) => `<li>${h(one)}</li>`)
       .join('')}</ul></details></div>${

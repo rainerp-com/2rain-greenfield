@@ -117,12 +117,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     stockCost: 'reviewChanged',
     stockDifference: 'changed',
     stockFinish: 'reviewChanged',
+    stockHold: 'changed',
     stockLot: 'changed',
     supplierCredit: 'taxLinesDiffer',
     template:
       'assignmentChanged bindingChanged freshPreviewRequired predecessorChanged requestChanged sourceChanged staleRelease',
     codes:
-      'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
+      'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_PERSON_BUSY WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
   },
   right: {
     ownEquipment: 'unavailable',
@@ -152,6 +153,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
+    stockHold: 'denied',
     stockLot: 'denied',
     tax: 'unavailable',
     taskJournal: 'refused',
@@ -279,6 +281,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
     supplierCredit: 'postingRequired',
+    stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
     template: 'parentNotCreated requiresReadCommitted seedNotCreated',
     timeClock: 'evidenceMismatch historyImmutable requiresReadCommitted',
@@ -1107,6 +1110,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What is to be billed changed at this moment. Bill again.',
   SOURCE_LIST_CHANGED:
     'The application was changed while this list was read. Open the page again.',
+  // Its own words stand in its place wherever it gives them.
+  SOURCE_LIST_REFUSED:
+    'Something this list is worked out from has to be put right first.',
   SOURCE_LIST_TOO_MANY:
     'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
@@ -1270,6 +1276,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This list of parts has too many lines. Make a part of it on its own.',
   LOGIC_BLOCK_LIMIT_EXCEEDED:
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
+  LOGIC_BLOCK_NO_ROOM:
+    'Programs of a company cannot run right now. Nothing was changed. Try again in a moment.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
   'workflow.changedMeanwhile':
@@ -1486,6 +1494,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
     'This is stopped, so it does nothing now. Start it again first.',
+  'schedule.startRefused':
+    'A clock cannot start this: the live version has no such workflow, or it starts by something else.',
+  'schedule.holderGone':
+    'Whose clock this is may have none any more. Set the clock yourself, and it is yours.',
+  'schedule.stillRuns': 'The last one still runs, so this time was left out.',
   'schedule.paused': 'This is paused. Start it again before you change it.',
   'schedule.resumeRefused':
     'Only something that is paused can be started again.',
@@ -1577,6 +1590,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_ITEM_MERGED:
     'An item on it was merged into another one. Choose the item that stayed.',
   INVENTORY_LOT_EXPIRED: 'A lot is past its last day. Take another one.',
+  INVENTORY_STOCK_HELD:
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
   INVENTORY_RETURN_NOT_CARRIED:
     'These goods went out as an item that was merged into another one, and they cannot come back as that one. Enter a count instead.',
   INVENTORY_STOCK_ACCOUNTING_INCOMPLETE:
@@ -1609,10 +1624,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The reading is lower than the one before it. Correct it.',
   MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN:
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
+  MODULE_MOVE_APPROVAL_ASKED_BY_GIVER:
+    'You already approved a step of this, so you cannot be the one who asks for the others. Let somebody else ask.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
   MODULE_MOVE_APPROVAL_REASON_REQUIRED:
-    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
+    'Say why this goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PARTNER_CODE_TAKEN:
@@ -1736,6 +1753,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It cannot be ready for use before the day it becomes equipment.',
   'ownEquipment.wearDue':
     'Post its wear up to the month before this one first.',
+  'stockHold.busy':
+    'Stock is being booked right now. Nothing was held or released. Press again.',
+  'stockHold.held':
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
+  'stockHold.notOpen':
+    'Holding stock is not open for this company. Ask whoever looks after the application.',
+  'stockHold.reasonRequired': 'Say why, in 3 to 300 characters.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(
@@ -1842,7 +1866,13 @@ export function refusalWords(error: unknown): RefusalWords | null {
     at instanceof Error && depth < DEPTH;
     at = at.cause, depth += 1
   ) {
-    const carried = (at as { readonly code?: unknown }).code;
+    const { code: carried, why } = at as {
+      readonly code?: unknown;
+      readonly why?: unknown;
+    };
+    // DEMAND-1: why an engine gives no list, whole and in its own words.
+    if (carried === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+      return { code: carried, sentence: why, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,

@@ -6,7 +6,7 @@ import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 test('Customize compares a location name with its declared parent on the live form', async ({
   page,

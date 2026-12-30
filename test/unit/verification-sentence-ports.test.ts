@@ -76,10 +76,13 @@ test('every admission call in the Customize service leads a refusal of this fami
     `expected the approval's, the staff worker's and the upgrade staging's admission calls: ${calls.length}`,
   );
   for (const { index } of calls) {
-    // The call's error path: the lines up to its first `throw` of the error.
+    // The call's error path: the lines up to its first `throw` of the error, or
+    // to `sayNoRoom`, which always throws what it is given (CODE-ROOM-1).
     const after = lines.slice(index, index + 45);
     const thrown = after.findIndex((line) =>
-      /throw (leadWithVerificationSentence\(error\)|error);/u.test(line),
+      /(?:throw |return sayNoRoom\()(?:leadWithVerificationSentence\(error\)|error)\)?;/u.test(
+        line,
+      ),
     );
     assert.ok(
       thrown >= 0 &&

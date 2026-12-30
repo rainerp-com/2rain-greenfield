@@ -1,0 +1,9 @@
+# CODE-ROOM-1: lets the one service that names this profile make the namespaces
+# its rooms are built of. It hangs on no path: no other program gets it.
+# Copy to /etc/apparmor.d/erp-code-room, then: apparmor_parser -r /etc/apparmor.d/erp-code-room
+abi <abi/4.0>,
+include <tunables/global>
+
+profile erp-code-room flags=(unconfined) {
+  userns,
+}

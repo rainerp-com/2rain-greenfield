@@ -95,6 +95,7 @@ export const BLOCKS = {
       'declareBuyingOrders',
       'declareOrderedCost',
       'declareMadePlan',
+      'declareExpectedNeed',
       'declareCostPlan',
     ],
     engines: ['stock-posting'],
@@ -2282,6 +2283,8 @@ export const CHOICES = {
     engineFactChanged: ['booking+auto', 'time+auto'],
     scheduledOnField: ['record+auto', 'price+auto'],
     conditionOnRecord: ['auto+calc', 'link+auto', 'count+auto'],
+    // Once for each record that a saved view finds, or for none at all.
+    clock: ['record+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {

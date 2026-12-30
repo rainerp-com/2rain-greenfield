@@ -61,7 +61,12 @@ interface Design {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
     readonly report?: {
-      readonly body: { readonly engine?: { readonly sourceId: string } };
+      readonly body: {
+        readonly engine?: {
+          readonly sourceId: string;
+          readonly beside?: { readonly sourceId: string };
+        };
+      };
     };
   }[];
   readonly queries?: readonly {
@@ -120,9 +125,10 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     }
   // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
   for (const { lifecycle, report } of surfaces) {
-    const read = report?.body.engine?.sourceId;
-    if (read && lifecycle !== 'retired' && recordSourceList(read) === null)
-      sources.add(read);
+    const engine = lifecycle === 'retired' ? undefined : report?.body.engine;
+    for (const read of [engine?.sourceId, engine?.beside?.sourceId])
+      if (read !== undefined && recordSourceList(read) === null)
+        sources.add(read);
   }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);

@@ -660,6 +660,8 @@ const WAITING_CODES = new Set([
   // BATCH-250C fix round 1 (review J2): another change held the one storage
   // lock while this go-live ran its storage; it clears by itself.
   'MIGRATION_LOCK_TIMEOUT',
+  // CODE-ROOM-1: the room where a company's programs run did not answer.
+  'COMPANY_CODE_NO_ROOM',
 ]);
 const NODE_NETWORK_CODES = new Set([
   'ECONNREFUSED',
@@ -731,6 +733,8 @@ export function waitingReason(code: unknown): string {
     return 'Other changes were still being saved. The staff worker keeps trying.';
   if (text === 'CUSTOMIZE_ACTIVATION_UNCONFIRMED')
     return 'The switch is not confirmed yet. The staff worker keeps trying.';
+  if (text === 'COMPANY_CODE_NO_ROOM')
+    return 'Programs of a company cannot run right now, so the examples of a calculation could not be tried. The staff worker keeps trying; the approval stays usable.';
   if (text === 'MIGRATION_LOCK_TIMEOUT')
     return "Another change's stored tables were being prepared. The staff worker keeps trying; the approval stays usable.";
   return 'The database asked the staff worker to try again. It keeps trying.';

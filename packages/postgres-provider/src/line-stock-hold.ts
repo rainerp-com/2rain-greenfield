@@ -35,6 +35,7 @@
  * `lineStockHoldIdentities` on the common path, and again here, re-entrant,
  * for a line that changed in between).
  */
+import { columnOf, ownColumn, recordTable } from './record-table.js';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -60,6 +61,7 @@ import {
   stockHoldBinding,
   type StockHoldBinding,
 } from './fulfillment.js';
+import { heldOffFree } from './held-stock.js';
 import {
   freeAtIdentities,
   reservedAtIdentity,
@@ -123,6 +125,15 @@ export interface HoldColumns {
   readonly active: string;
   readonly live: readonly string[];
   readonly released: string;
+  /** What is still kept of each, in a table of its own. */
+  readonly left: {
+    readonly table: string;
+    readonly company: string;
+    readonly of: string;
+    readonly quantity: string;
+  };
+  /** The number it keeps, where the release has such a column. */
+  readonly tracking: string | null;
 }
 
 export function holdColumns(
@@ -131,6 +142,12 @@ export function holdColumns(
   const binding = stockHoldBinding(target);
   if (!binding) return null;
   const r = binding.reservation;
+  const left = binding.reservationBalance;
+  const covers = target.relations.find(
+    (one) =>
+      one.sourceEntityId === left.entityId && one.targetEntityId === r.entityId,
+  )!;
+  const tracking = ownColumn(r, 'tracking_number');
   const col = (suffix: string) => qf(fulfillmentColumn(r, suffix));
   const orderLine = holdOrderLineColumn(binding);
   return {
@@ -153,6 +170,13 @@ export function holdColumns(
       fulfillmentOption(r, 'reservation_state', s),
     ),
     released: fulfillmentOption(r, 'reservation_state', 'released'),
+    left: {
+      table: recordTable(left),
+      company: qf(left.legalEntity!.column),
+      of: qf(covers.relationColumn.physicalName),
+      quantity: qf(columnOf(left, 'remaining_quantity')),
+    },
+    tracking: tracking === null ? null : qf(tracking),
   };
 }
 
@@ -1064,7 +1088,15 @@ export async function freeAt(
     item,
     location,
   );
-  return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
+  // LOT-TRACE-1: held stock is there, and not free.
+  const unheld = await heldOffFree(client, cols.binding, company, [
+    { item, location },
+  ]);
+  return unheld(
+    item,
+    location,
+    fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved,
+  );
 }
 
 function identitiesOf(

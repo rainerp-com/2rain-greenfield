@@ -1,0 +1,22 @@
+{
+  "packet": "DEMAND-1",
+  "rationale": {
+    "unobserved": "DEMAND-1: what is likely to come (`list.expected`) and the plan a number is tried in (`list.expectedPlan`) are written only by declareExpectedNeed where a company names its numbers; no coverage sample binds them. test/unit/declare-expected-need-customize.test.ts declares them with and without their optional parts and takes them off; test/unit/expected-plan.test.ts and test/postgres/expected-need*.test.ts use them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.expected.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.eats[].not.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.every",
+    "authoredLanguage:$.surfaces[].list.expected.everything",
+    "authoredLanguage:$.surfaces[].list.expected.everything.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.high.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.low.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.name.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.past.parent.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.past.stage.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.plan.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.reason.$presence",
+    "authoredLanguage:$.surfaces[].list.expected.until.$presence",
+    "authoredLanguage:$.surfaces[].list.expectedPlan.$presence"
+  ]
+}

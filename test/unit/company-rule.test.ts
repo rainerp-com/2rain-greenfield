@@ -73,6 +73,8 @@ import {
   takeOffCleaningRule,
   type Row,
 } from '../helpers/company-rule-fixture.js';
+import '../helpers/company-code-here.js';
+import { withoutFreshIds } from '../helpers/without-fresh-ids.js';
 
 const id = (local: string) => `northstar.app:${local}`;
 const RAISE = id('operation.custom_hire_extra_charge_generate');
@@ -143,7 +145,7 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
     createHash('sha256').update(text).digest('hex');
   assert.deepEqual(
     {
-      targets: digest(JSON.stringify(targets)),
+      targets: digest(JSON.stringify(withoutFreshIds(targets))),
       prompt: digest(draftingSystemPrompt(targets)),
       schema: digest(
         JSON.stringify(

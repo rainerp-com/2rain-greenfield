@@ -1,4 +1,4 @@
-// postgres-suite: postgres-771 (estimate 90 s)
+// postgres-suite: postgres-787 (estimate 90 s)
 /**
  * OUTSIDE-1, the customer with pictures and lines (migration
  * `outside_customer`): one view that shows a customer everything at once, the

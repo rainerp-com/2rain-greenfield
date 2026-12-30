@@ -283,6 +283,23 @@ const priceReads = (
           : [prices.source.numberFieldId, prices.source.daysFieldId]),
       ];
 
+/** PRICE-LIST-ANY-1: the fields by which the price a supplier asks is found, and
+ * what is told beside it: whoever may not see one of them is told no price. */
+export const offerFields = (rule: {
+  readonly sourceFieldId: string;
+  readonly prices?: Pick<DeclaredPrices, 'source'> | undefined;
+}): readonly string[] =>
+  rule.prices?.source.kind === 'offers'
+    ? [
+        rule.sourceFieldId,
+        ...priceReads(rule.prices),
+        rule.prices.source.range.toFieldId,
+        rule.prices.source.currencyFieldId,
+        rule.prices.source.itemRelationId,
+        rule.prices.source.partyRelationId,
+      ]
+    : [];
+
 /** Every field of another record a starting value reads. */
 export function startingValueReads(rule: {
   readonly sourceFieldId: string;

@@ -4,7 +4,7 @@ import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 test('a rule drafted in Customize refuses an empty field on the live form until rollback', async ({
   page,

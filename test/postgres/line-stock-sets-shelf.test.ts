@@ -27,7 +27,12 @@ import {
   stockChange,
   wholeSetsList,
 } from '../helpers/sets-design.js';
-import { rowsOfSource, setsWorld } from '../helpers/sets-world.js';
+import {
+  MANAGER_COOKIE,
+  rowsOfSource,
+  setsWorld,
+} from '../helpers/sets-world.js';
+import { holdsBy } from '../helpers/stock-hold-world.js';
 import { comesIn } from '../helpers/tracked-documents.js';
 
 test(
@@ -321,24 +326,31 @@ test(
               );
               await comesIn(w.world, wh, yard, [['', '3']]);
               await comesIn(w.world, f, yard, [['', '9']]);
-              const rows = await rowsOfSource(
-                w.app.runtime,
-                wholeSetsList.surface,
-              );
               const at = (name: string) => `northstar.stock:column.${name}`;
-              assert.deepEqual(
-                rows
+              const sets = async () =>
+                (await rowsOfSource(w.app.runtime, wholeSetsList.surface))
                   .filter((row) => row[at('parts_list_name')] === 'Two places')
-                  .map((row) => [
-                    String(row[at('whole_sets')]),
-                    row[at('stops')],
-                  ])
-                  .sort(),
-                [
-                  ['1', 'W-2'],
-                  ['2', 'W-2'],
-                ],
+                  .map(
+                    (row) =>
+                      `${String(row[at('whole_sets')])} ${String(row[at('stops')])}`,
+                  )
+                  .sort();
+              assert.deepEqual(await sets(), ['1 W-2', '2 W-2']);
+              // The yard on hold (LOT-TRACE-1): neither frame nor wheel of it is free.
+              const principal = await w.app.runtime.entry.run(
+                MANAGER_COOKIE,
+                (view) => Promise.resolve(view.principalId),
               );
+              const { tenantId, environmentId } = w.app.runtime.identity;
+              const holds = await holdsBy(pool, {
+                tenant: tenantId,
+                environment: environmentId,
+                principal,
+              });
+              await holds.hold({ place: yard });
+              assert.deepEqual(await sets(), ['0 F-2', '2 W-2']);
+              await holds.release();
+              assert.deepEqual(await sets(), ['1 W-2', '2 W-2']);
             },
           );
 

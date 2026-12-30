@@ -22,6 +22,8 @@ import {
   type SandboxRunnerOptions,
 } from '../../customization/src/sandbox.js';
 
+import { checkAsker, compileInRoom, runExample } from './company-code-check.js';
+import { companyCodePlace } from './company-code-place.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
 
 const values = z.record(z.string(), z.json());
@@ -64,17 +66,23 @@ export async function verifyLogicBlockInSandbox(
   block: LogicBlockDefinition,
   options: SandboxRunnerOptions = {},
 ): Promise<LogicBlockCheck> {
-  const response = await runSandboxRequest(
-    'verifyLogicBlock',
-    block,
-    options,
-    { heapLimitMegabytes: 512, wallClockLimitMilliseconds: 60_000 },
-    (raw) => {
-      if (typeof raw !== 'string' || Buffer.byteLength(raw) > 1024 * 1024)
-        throw new Error('Invalid logic block check response');
-      return ResponseSchema.parse(JSON.parse(raw));
-    },
-  );
+  const response =
+    companyCodePlace() === 'here'
+      ? await runSandboxRequest(
+          'verifyLogicBlock',
+          block,
+          options,
+          {
+            heapLimitMegabytes: 512,
+            wallClockLimitMilliseconds: LOGIC_BLOCK_CHECK_MS,
+          },
+          (raw) => {
+            if (typeof raw !== 'string' || Buffer.byteLength(raw) > 1024 * 1024)
+              throw new Error('Invalid logic block check response');
+            return ResponseSchema.parse(JSON.parse(raw));
+          },
+        )
+      : await answeredByRooms(block, options.company);
   if (response.status === 'refused') return response;
   if (response.examples.length !== block.examples.length)
     throw new Error('The logic block check skipped an example');
@@ -104,6 +112,62 @@ export async function verifyLogicBlockInSandbox(
     examples,
     ...(response.executable ? { executable: response.executable } : {}),
   });
+}
+
+const LOGIC_BLOCK_CHECK_MS = 60_000;
+const Program = z.strictObject({
+  executable: z
+    .string()
+    .min(1)
+    .max(256 * 1024),
+});
+/**
+ * CODE-ROOM-1: the same answer out of rooms: one that compiles and runs nothing,
+ * then one for each run of each example, with the program that was compiled.
+ */
+async function answeredByRooms(
+  block: LogicBlockDefinition,
+  company: string | undefined,
+): Promise<z.infer<typeof ResponseSchema>> {
+  const place = companyCodePlace();
+  if (place === 'here')
+    throw new Error('No rooms where company code runs here');
+  const asker = checkAsker(company);
+  const { inputs, outputs, body } = block;
+  const compiled = await compileInRoom(
+    place,
+    asker,
+    { what: 'logicBlock', block: { inputs, outputs, body } },
+    LOGIC_BLOCK_CHECK_MS,
+    Program,
+  );
+  if ('refused' in compiled)
+    return {
+      status: 'refused',
+      code: 'LOGIC_BLOCK_COMPILE_REFUSED',
+      message: compiled.refused,
+    };
+  const { executable } = compiled;
+  const examples = [];
+  for (const example of block.examples) {
+    const given = await runExample(block, executable, example, asker);
+    examples.push({
+      label: example.label,
+      passed:
+        given.status === 'evaluated' &&
+        logicBlockExamplePassed(block, example, given.values),
+      expected: example.output as z.infer<typeof values>,
+      actual:
+        given.status === 'evaluated'
+          ? { values: given.values as z.infer<typeof values> }
+          : { code: given.code as string, message: given.message },
+    });
+  }
+  return {
+    status: examples.every(({ passed }) => passed) ? 'passed' : 'failed',
+    examples,
+    executable,
+  };
 }
 
 /** CODE-SCREEN-1: a drawing is told by what it shows, and kept to look at. */

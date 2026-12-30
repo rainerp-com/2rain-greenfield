@@ -4,6 +4,13 @@ import {
   engineTotals,
   type EngineFigurePlan,
 } from './engine-figures.js';
+import {
+  isReservation,
+  isStockBalance,
+  reservedElsewhereSql,
+  stockIsHeld,
+  unheldBalanceSql,
+} from './held-stock.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { takenUpWords } from './taken-up-words.js';
@@ -269,6 +276,7 @@ import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
+import { readStepsInOrder } from './approval-steps-read.js';
 import { listConditions } from './list-condition-sql.js';
 import {
   DEFAULT_TIME_TOTAL_SCALE,
@@ -1219,6 +1227,9 @@ export interface ModuleProviderErrorMapping {
 interface VerifiedLegalEntityReadScope {
   readonly companyListOnly?: true;
   readonly legalEntityIds: readonly string[];
+  /** LOT-TRACE-1: stock is held in one of them, so a figure of what can be used
+   * asks what. Without it the statement is the one there always was. */
+  readonly stockHeld?: true;
 }
 
 export class ModuleRuntimeInterpreterError extends Error {
@@ -12496,8 +12507,57 @@ export async function readApprovalAmount(
       }
     : {};
   const nothing: ApprovalAmountNow = { amount: null, currency: null, ...over };
+  // APPROVAL-STEPS-1: each step answers its own condition.
+  if (move?.approval.inOrder) {
+    const of = requiredEntity(storage, move.entityId);
+    return {
+      ...nothing,
+      steps: await readStepsInOrder(
+        client,
+        storage,
+        move.approval,
+        of,
+        recordId,
+        company,
+        (amount) =>
+          readDeclaredAmount(
+            client,
+            storage,
+            view,
+            of,
+            amount,
+            recordId,
+            company,
+          ),
+      ),
+    };
+  }
   if (!declared) return nothing;
-  const entity = requiredEntity(storage, move!.entityId);
+  return {
+    ...(await readDeclaredAmount(
+      client,
+      storage,
+      view,
+      requiredEntity(storage, move!.entityId),
+      declared,
+      recordId,
+      company,
+    )),
+    ...over,
+  };
+}
+
+/** One amount of a record, as an approval goes by it. */
+async function readDeclaredAmount(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  entity: StorageEntity,
+  declared: CompiledApprovalAmount,
+  recordId: string,
+  company: string | null,
+): Promise<ApprovalAmountNow> {
+  const nothing: ApprovalAmountNow = { amount: null, currency: null };
   const record = await loadRawRecord(
     client,
     entity,
@@ -12514,12 +12574,11 @@ export async function readApprovalAmount(
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
   if (declared.kind === 'field')
-    return { amount: text(record.values[declared.fieldId]), currency, ...over };
+    return { amount: text(record.values[declared.fieldId]), currency };
   if (declared.kind === 'lines' && declared.of)
     return {
       amount: await sumOfLines(client, storage, declared.of, recordId, company),
       currency,
-      ...over,
     };
   if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
@@ -12533,7 +12592,6 @@ export async function readApprovalAmount(
     return {
       amount: cents === null ? null : formatCents(cents),
       currency,
-      ...over,
     };
   }
   const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
@@ -12563,7 +12621,7 @@ export async function readApprovalAmount(
   // An amount nobody can read decides nothing.
   if (unreadTotals[declared.fieldId] === 'tooLarge')
     throw derivedTotalTooLarge(declared.fieldId);
-  return { amount: text(values[declared.fieldId]), currency, ...over };
+  return { amount: text(values[declared.fieldId]), currency };
 }
 
 /** What the live lines of a record add up to; null while one has no amount, or
@@ -20039,6 +20097,7 @@ async function setRecordLink(
           ? input.linkSet.target
           : null,
       ownValuesStay: true,
+      link: relation.relationId,
     },
   );
   const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
@@ -21186,8 +21245,16 @@ async function assertWorkflowWriteFence(
           ],
         )
         .catch((error: unknown) => {
+          const { code } = error as { code?: unknown };
+          // START-1: the account of the clock's person is being changed now.
+          if (code === 'PZ003')
+            throw failure(
+              'WORKFLOW_PERSON_BUSY',
+              'The account of the clock’s person is being changed',
+              request.definition.operationId,
+            );
           // SIGNIN-YES-1: the step's signed yes is asked again there.
-          if ((error as { code?: unknown }).code !== 'PZ002') throw error;
+          if (code !== 'PZ002') throw error;
           throw failure(
             'WORKFLOW_APPROVAL_LAPSED',
             'The approval of this workflow step no longer stands',
@@ -21480,6 +21547,24 @@ async function executeQueryOnClient(
       companyListOnly: true,
       legalEntityIds: companyListScope.legalEntityIds,
     };
+  }
+  if (
+    readScope &&
+    [
+      ...(figuresPlan?.sums ?? []),
+      ...(progressPlan?.supply?.free.plus ?? []),
+      ...(progressPlan?.supply?.free.minus ?? []),
+    ].some(({ unheld }) => unheld)
+  ) {
+    const companies = readScope.legalEntityIds;
+    const ask = () => stockIsHeld(client, companies);
+    // Once for a page: its snapshot sees no hold come or go between two figures.
+    if (
+      await (snapshot
+        ? snapshot.memo(`stock-is-held:${companies.join(',')}`, ask)
+        : ask())
+    )
+      readScope = { ...readScope, stockHeld: true };
   }
   if (definition.queryType === 'aggregate') {
     return executeAggregateQuery(
@@ -24979,6 +25064,12 @@ interface FigureSumPlan {
   readonly related: FigureRelatedPlan | null;
   /** BOM-5: the rows' own settled number, subtracted in place of related rows. */
   readonly settledColumn: string | null;
+  /** LOT-TRACE-1: it adds up stock at usable places, so held stock is none. */
+  readonly unheld?: (
+    alias: string,
+    quantity: string,
+    companies: string,
+  ) => string;
   readonly sum: 'related' | 'remaining' | 'rows';
 }
 
@@ -25463,6 +25554,22 @@ function figurePartsPlanner(
               ['exactDecimalFieldType', 'integerFieldType'],
               'a figure subtracts a compiled number column of its rows',
             ).physicalName,
+      // LOT-TRACE-1: what stands at a place of a kind that counts is there to be
+      // used, and what is reserved there is reserved of that; what is held is
+      // neither. All that stands (no such kind) counts held stock too.
+      ...(within &&
+        (isStockBalance(rows.entity) || isReservation(rows.entity)) && {
+          unheld: (alias: string, quantity: string, companies: string) =>
+            (isStockBalance(rows.entity)
+              ? unheldBalanceSql
+              : reservedElsewhereSql)(
+              storage,
+              rows.entity,
+              alias,
+              quantity,
+              companies,
+            ),
+        }),
       sum: sum.sum,
     });
   };
@@ -26026,11 +26133,21 @@ function figureTermSql(
             values,
           )
         : null;
-  return sum.sum === 'rows'
-    ? quantity!
-    : sum.sum === 'related'
-      ? related!
-      : `greatest(${quantity!} - ${related!}, 0)`;
+  const term =
+    sum.sum === 'rows'
+      ? quantity!
+      : sum.sum === 'related'
+        ? related!
+        : `greatest(${quantity!} - ${related!}, 0)`;
+  // LOT-TRACE-1: here, so that one record's sum and the one for all of them
+  // (LIST-SPEED-1) leave the same held stock out.
+  return sum.unheld && readScope?.stockHeld
+    ? sum.unheld(
+        aliases.rows,
+        term,
+        parameter(values, [...readScope.legalEntityIds]),
+      )
+    : term;
 }
 
 /** The tenant and environment every row of a list is of, for what is read of a

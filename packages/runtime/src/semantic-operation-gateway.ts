@@ -160,6 +160,16 @@ import {
   type CompiledApprovalStep,
 } from '../../canonical-model/src/approval-amount.js';
 import { CompiledApprovalLines } from '../../canonical-model/src/approval-lines.js';
+import {
+  CompiledInOrderSchema,
+  type CompiledInOrder,
+  CompiledStepOrderSchema,
+  MAX_STEPS_IN_ORDER,
+} from '../../canonical-model/src/approval-steps.js';
+import {
+  conditionReads,
+  operandKey,
+} from '../../canonical-model/src/condition.js';
 import type {
   CompiledApprovedMove,
   CompiledMoveApproval,
@@ -530,6 +540,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       /** BILL-CONTROL-1: what its lines are compared with; the first step. */
       readonly lines?: CompiledApprovalLines;
       readonly steps?: readonly CompiledApprovalStep[];
+      /** APPROVAL-STEPS-1: what the conditions of the steps read. */
+      readonly inOrder?: CompiledInOrder;
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
@@ -11303,7 +11315,7 @@ function assertCompiledApproval(
       ...(Object.hasOwn(approval, 'argumentFieldIds')
         ? ['argumentFieldIds']
         : []),
-      ...['amount', 'lines', 'steps'].filter((key) =>
+      ...['amount', 'inOrder', 'lines', 'steps'].filter((key) =>
         Object.hasOwn(approval, key),
       ),
       'deciderPermissionId',
@@ -11326,8 +11338,58 @@ function assertCompiledApproval(
   );
   if (typeof approval.requesterMayDecide !== 'boolean')
     throw invalid('a move approval states whether the requester decides');
-  if (['amount', 'lines', 'steps'].some((key) => Object.hasOwn(approval, key)))
+  if (Object.hasOwn(approval, 'inOrder')) assertStepsInOrder(approval, invalid);
+  else if (
+    ['amount', 'lines', 'steps'].some((key) => Object.hasOwn(approval, key))
+  )
     assertCompiledSteps(approval, invalid);
+}
+
+/** APPROVAL-STEPS-1: steps by conditions, closed and fully typed: every value a
+ * condition reads is declared, or the catalog is refused. */
+function assertStepsInOrder(
+  approval: Record<string, unknown>,
+  invalid: (message: string) => Error,
+): void {
+  const { inOrder, steps } = approval;
+  const known = CompiledInOrderSchema.safeParse(inOrder);
+  if (
+    !known.success ||
+    approval.approver !== undefined ||
+    approval.amount !== undefined ||
+    approval.lines !== undefined ||
+    approval.requesterMayDecide !== false ||
+    !Array.isArray(steps) ||
+    steps.length < 1 ||
+    steps.length > MAX_STEPS_IN_ORDER
+  )
+    throw invalid('an approval in steps names its steps and what they read');
+  const keys = new Set(known.data.known.map(({ key }) => key));
+  let round = 0;
+  for (const step of steps) {
+    if (!isRecord(step)) throw invalid('an approval step is malformed');
+    assertExactKeys(step, ['approver', 'order'], invalid);
+    if (isRecord(step.approver) && step.approver.kind === 'owner')
+      assertExactKeys(step.approver, ['kind'], invalid);
+    else assertCompiledApprover(step.approver, invalid);
+    const order = CompiledStepOrderSchema.safeParse(step.order);
+    if (!order.success) throw invalid('an approval step is malformed');
+    const { when, words, reads, only } = order.data;
+    const read = when
+      ? [...new Set(conditionReads(when).map(operandKey))].sort()
+      : [];
+    if (
+      (order.data.round !== round && order.data.round !== round + 1) ||
+      order.data.round < 1 ||
+      (when !== undefined) !== (words !== undefined) ||
+      (when !== undefined) !== (reads !== undefined) ||
+      (when === undefined && only !== undefined) ||
+      JSON.stringify(reads ?? []) !== JSON.stringify(read) ||
+      read.some((key) => !keys.has(key))
+    )
+      throw invalid('an approval step names its round and what it reads');
+    round = order.data.round;
+  }
 }
 
 /** APPROVE-BY-AMOUNT-1: closed and fully typed, or the catalog is refused. */

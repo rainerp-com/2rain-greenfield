@@ -116,7 +116,8 @@ export interface FlowProposalShown {
   readonly workflowId: string;
   readonly runId: string;
   readonly act: string;
-  readonly record: FlowRecordNamed;
+  /** Null: a clock began the run for no record, and it asks. */
+  readonly record: FlowRecordNamed | null;
   readonly company: string;
   readonly proposedAt: string;
   /** The workflow's own words; null: they rest on something this person may
@@ -134,7 +135,12 @@ export interface FlowDoes {
   /** The record itself: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
   /** What the act makes, with its values. */
-  readonly makes: readonly (FlowRecordNamed & { readonly values: Values })[];
+  readonly makes: readonly {
+    readonly recordTypeId: string;
+    /** Null: it does not stand yet, and nothing began it. */
+    readonly recordId: string | null;
+    readonly values: Values;
+  }[];
 }
 /** A record the proposal rests on that was saved since it was made. */
 export interface FlowMoved {
@@ -253,8 +259,23 @@ export interface FlowStep {
 export interface FlowRunTold {
   readonly runId: string;
   readonly workflowId: string;
+  /** The version it runs in. */
+  readonly releaseId: string;
   readonly company: string;
-  readonly record: FlowRecordNamed;
+  /** Null: a clock began it, and no record. */
+  readonly record: FlowRecordNamed | null;
+  /** For a run by the clock: the moment it was for, and whether it came late. */
+  readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
+  /** A record began it that this person may not open: it is said, not named. */
+  readonly kept: boolean;
+  /** It is this person's to look after. */
+  readonly mine: boolean;
+  readonly ownerName: string | null;
+  /** It failed at a step that can be tried again. */
+  readonly mayGoOn: boolean;
+  /** Whose rights it has, when they are no part of the company: it cannot go on,
+   * whoever presses. An empty name: it is not known. */
+  readonly gone: string | null;
   readonly status: string;
   readonly reason: string | null;
   readonly beganAt: string;
@@ -271,7 +292,7 @@ export interface FlowWaitingStart {
   readonly instanceId: string;
   readonly workflowId: string;
   readonly company: string;
-  readonly record: FlowRecordNamed;
+  readonly record: FlowRecordNamed | null;
   readonly dropped: boolean;
   readonly notBefore: string;
 }
@@ -283,8 +304,16 @@ interface RunRow {
   readonly status: string;
   readonly reason: string | null;
   readonly began_at: Date;
-  readonly record_type: string;
-  readonly record_id: string;
+  readonly record_type: string | null;
+  readonly record_id: string | null;
+  readonly clock_id: string | null;
+  readonly planned_at: Date | null;
+  readonly late: boolean | null;
+  readonly mine: boolean | null;
+  readonly owner_name: string | null;
+  readonly may_go_on: boolean | null;
+  readonly gone: boolean | null;
+  readonly gone_name: string | null;
   readonly waits_until: Date | null;
   readonly waits_day: string | null;
   readonly steps: readonly (Partial<
@@ -310,6 +339,13 @@ interface RunRow {
       readonly input: ImmutableJsonValue;
     })[];
 }
+const namedOf = ({
+  record_type,
+  record_id,
+}: Pick<RunRow, 'record_type' | 'record_id'>): FlowRecordNamed | null =>
+  record_type === null || record_id === null
+    ? null
+    : { recordTypeId: record_type, recordId: record_id };
 /** The steps that say more than what kind they are: words, a reason, a time. */
 const SAYS_MORE: ReadonlySet<string> = new Set([
   'propose',
@@ -455,7 +491,10 @@ function flowReads({
    * as this very record comes back to them. Its lines are theirs as it is. */
   const madeShown = async (
     view: RequestRuntimeView,
-    row: ToldRow,
+    row: ToldRow & {
+      readonly record_type: string;
+      readonly record_id: string;
+    },
     lineTypes: readonly string[],
   ) => {
     const company = row.company_id;
@@ -492,16 +531,19 @@ function flowReads({
       return said;
     };
     return {
-      mayRead: (view, row) =>
-        once(
-          `record ${row.record_type} ${row.record_id} ${row.company_id}`,
+      mayRead: async (view, row) => {
+        const { record_type: recordTypeId, record_id: recordId } = row;
+        if (recordTypeId === null || recordId === null) return row.own === true;
+        return once(
+          `record ${recordTypeId} ${recordId} ${row.company_id}`,
           async () =>
             (await recordFor(
               view,
-              { recordTypeId: row.record_type, recordId: row.record_id },
+              { recordTypeId, recordId },
               row.company_id,
             )) !== null,
-        ),
+        );
+      },
       readStep,
       written: (view, row) =>
         workflowStepReadState(view, queries as never, {
@@ -524,7 +566,13 @@ function flowReads({
             ))
           )
             return false;
-        return !row.madeLines || madeShown(view, row, row.madeLines);
+        const { record_type, record_id, madeLines } = row;
+        return (
+          !madeLines ||
+          (record_type !== null &&
+            record_id !== null &&
+            madeShown(view, { ...row, record_type, record_id }, madeLines))
+        );
       },
     };
   };
@@ -1138,6 +1186,9 @@ export function createWorkflowAnswers(options: {
         readonly company?: string;
         readonly record?: string;
         readonly run?: string;
+        /** Only those that failed, and where one's own right to read its record
+         * is missing by the workflow's name alone. */
+        readonly failed?: true;
       } = {},
     ): Promise<{
       readonly runs: readonly FlowRunTold[];
@@ -1150,12 +1201,13 @@ export function createWorkflowAnswers(options: {
         async (client) => ({
           rows: (
             await client.query<RunRow>(
-              'SELECT *, waits_day::text AS waits_day FROM platform.workflow_run_rows($1,$2,$3,$4)',
+              'SELECT *, waits_day::text AS waits_day FROM platform.workflow_run_rows($1,$2,$3,$4,$5)',
               [
                 only.company ?? null,
                 only.record ?? null,
                 only.run ?? null,
                 FLOW_ROWS + 1,
+                only.failed === true,
               ],
             )
           ).rows,
@@ -1166,14 +1218,38 @@ export function createWorkflowAnswers(options: {
           ).rows[0]!.may,
         }),
       );
+      // Too many to tell is said at once: nothing of them would be shown.
+      if (only.failed && rows.length > FLOW_ROWS)
+        return { runs: [], more: true };
       const known: Looked = new Map();
       const host = hostOf(known);
       const runs: FlowRunTold[] = [];
+      const headOf = (row: RunRow): FlowRunTold => ({
+        runId: row.run_id,
+        workflowId: row.workflow_id,
+        releaseId: row.release_id,
+        company: row.company_id,
+        record: namedOf(row),
+        kept: false,
+        clock: row.planned_at && {
+          plannedAt: row.planned_at.toISOString(),
+          late: row.late === true,
+        },
+        mine: row.mine === true,
+        ownerName: row.owner_name,
+        mayGoOn: row.may_go_on === true,
+        gone: row.gone ? (row.gone_name ?? '') : null,
+        status: row.status,
+        reason: row.reason,
+        beganAt: row.began_at.toISOString(),
+        waitsUntil: null,
+        waitsDay: null,
+        steps: [],
+        mayStop,
+        nobody: false,
+      });
       for (const row of rows.slice(0, FLOW_ROWS)) {
-        const record = {
-          recordTypeId: row.record_type,
-          recordId: row.record_id,
-        };
+        const own = mayStop || row.mine === true;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */
         const told = (step?: RunRow['steps'][number]) =>
@@ -1182,16 +1258,22 @@ export function createWorkflowAnswers(options: {
             release_id: row.release_id,
             record_type: step?.about?.recordTypeId ?? row.record_type,
             record_id: step?.about?.recordId ?? row.record_id,
+            own,
             act: step?.input ? (step.id ?? null) : null,
             input: step?.input ?? null,
             reads: [...reads],
           });
-        if (!(await told())) continue;
+        if (!(await told())) {
+          // Whose it is learns that it failed, and nothing of the record.
+          if (only.failed && own)
+            runs.push({ ...headOf(row), record: null, kept: true, steps: [] });
+          continue;
+        }
         const steps: FlowStep[] = [];
         for (const step of row.steps) {
           // A read, and the time, say nothing but their own name.
-          const own = SAYS_MORE.has(step.kind) ? await told(step) : null;
-          const shown = own?.rests === true;
+          const toldOfIt = SAYS_MORE.has(step.kind) ? await told(step) : null;
+          const shown = toldOfIt?.rests === true;
           if (step.kind === 'query' && step.id)
             reads.push({ call: { id: step.id } });
           steps.push({
@@ -1200,7 +1282,7 @@ export function createWorkflowAnswers(options: {
             kind: step.kind,
             id: step.id ?? null,
             says: shown ? (step.says ?? null) : null,
-            about: own ? (step.about ?? null) : null,
+            about: toldOfIt ? (step.about ?? null) : null,
             answer: step.answer ?? null,
             by: step.by ?? null,
             byName: step.byName ?? null,
@@ -1215,17 +1297,10 @@ export function createWorkflowAnswers(options: {
         }
         const whole = (await told())?.rests === true;
         runs.push({
-          runId: row.run_id,
-          workflowId: row.workflow_id,
-          company: row.company_id,
-          record,
-          status: row.status,
-          reason: row.reason,
-          beganAt: row.began_at.toISOString(),
+          ...headOf(row),
           waitsUntil: whole ? (row.waits_until?.toISOString() ?? null) : null,
           waitsDay: whole ? row.waits_day : null,
           steps,
-          mayStop,
           nobody: row.steps.some(
             ({ proposal }) => proposal !== undefined && nobody.has(proposal),
           ),
@@ -1244,8 +1319,8 @@ export function createWorkflowAnswers(options: {
         instance_id: string;
         workflow_id: string;
         company_id: string;
-        record_type: string;
-        record_id: string;
+        record_type: string | null;
+        record_id: string | null;
         dropped: boolean;
         not_before: Date;
       }>(view, 'SELECT * FROM platform.workflow_waiting_rows($1,$2)', [
@@ -1255,13 +1330,12 @@ export function createWorkflowAnswers(options: {
       const told: FlowWaitingStart[] = [];
       const host = hostOf();
       for (const row of rows) {
-        const record = {
-          recordTypeId: row.record_type,
-          recordId: row.record_id,
-        };
+        const record = namedOf(row);
         if (
           await mayBeTold(view, host, {
             ...row,
+            // The database gives these to who may stop a run, and to no other.
+            own: true,
             act: null,
             input: null,
             reads: [],
@@ -1298,6 +1372,21 @@ export function createWorkflowAnswers(options: {
           ).rows[0]!.again,
         'read committed',
       ),
+
+    /** What was kept of the check of the version a run runs in: names of acts and
+     * lists, and no value of anybody's. For who is told of the run. */
+    drawn: async (
+      view: RequestRuntimeView,
+      { workflowId, releaseId }: Pick<FlowRunTold, 'workflowId' | 'releaseId'>,
+    ): Promise<unknown> =>
+      (
+        await call<{ drawn: unknown }>(
+          view,
+          `SELECT drawn FROM platform.workflow_definitions
+            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)`,
+          [view.tenantId, view.environmentId, releaseId, workflowId],
+        )
+      )[0]?.drawn ?? null,
 
     /** What a record is called, as this person reads it; null: not there. */
     title: async (
@@ -1341,7 +1430,9 @@ export function createWorkflowAnswers(options: {
   const toldOfRun = async (
     view: RequestRuntimeView,
     run: string,
-  ): Promise<boolean> => (await answers.runs(view, { run })).runs.length > 0;
+  ): Promise<boolean> =>
+    (await answers.runs(view, { run })).runs.length > 0 ||
+    (await answers.runs(view, { run, failed: true })).runs.length > 0;
   byPool.set(pool, answers);
   return answers;
 }

@@ -1,3 +1,4 @@
+import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -11,7 +12,7 @@ import {
   TOTAL_RECORDS_PER_PAGE,
 } from './surface-composition.js';
 import { totalOpens } from '../../../packages/runtime/src/total-records.js';
-import { linesOverHtml } from './surface-composition.js';
+import { approvalStepsHtml, linesOverHtml } from './surface-composition.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyQueryPlan } from '../../../packages/canonical-model/src/company-query.js';
@@ -783,6 +784,7 @@ import {
   listRecordTitle,
   renderRegisteredSurfaceComponent,
   groupedReportHtml,
+  reportChartHtml,
   reportRecordsHtml,
   mergedNoticeHtml,
   myResultBody,
@@ -951,6 +953,7 @@ import {
   diagnosticEyebrow,
   messageBody,
   saidForGeneral,
+  saidHeading,
   surfaceMessage,
   type SurfaceMessageRef,
 } from './message-render.js';
@@ -3831,7 +3834,8 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       paperOf(view, registered)?.stateFieldId,
     );
-    if (url.searchParams.has('open')) {
+    // REPORT-TWO-1: a report over sources opens a figure in its own reader.
+    if (!overSource && url.searchParams.has('open')) {
       const asked = openedFigure(url);
       const opened = asked
         ? await gateways.queryGateway.invokeReportRecords(view, {
@@ -3928,6 +3932,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 { entityId: typeId, recordId },
                 reportCompany,
               ),
+            reportChartHtml,
           ),
         },
         feedback,
@@ -4417,6 +4422,28 @@ async function renderSurfaceRuntimeWithDataInContext(
           .catch(() => null);
         if (places) data = { ...data, places };
       }
+      // LOT-TRACE-1: a record whose reserved goods are held reads as covered.
+      if (
+        ofRecords &&
+        gateways.stockNumbers?.heldFor &&
+        compositionScope &&
+        data.status === 'READY' &&
+        data.records.length
+      ) {
+        const held = await gateways.stockNumbers
+          .heldFor(
+            view as never,
+            compositionScope,
+            binding.query.sourceEntityId,
+            data.records.map(({ recordId }) => recordId),
+          )
+          .catch(() => null);
+        if (held?.size)
+          data = {
+            ...data,
+            keptHeld: new Map([...held].map(([id, { short }]) => [id, short])),
+          };
+      }
       if (
         ofRecords &&
         data.status === 'READY' &&
@@ -4479,6 +4506,21 @@ async function renderSurfaceRuntimeWithDataInContext(
           compositionScope,
         );
         if (lineOf) data = { ...data, lineOf };
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        gateways.stockNumbers?.heldFor &&
+        compositionScope &&
+        !url.searchParams.has('print')
+      ) {
+        const { recordId, entityId } = data.records[0];
+        const held = await gateways.stockNumbers
+          .heldFor(view as never, compositionScope, entityId, [recordId])
+          .catch(() => null);
+        const note = held?.get(recordId)?.long;
+        if (note) data = { ...data, recordNote: note };
       }
       if (
         data.status === 'READY' &&
@@ -5047,7 +5089,9 @@ async function renderSurfaceRuntimeWithDataInContext(
     }
   } catch (error) {
     const code = queryMessageCode(error);
-    data = { code, status: 'DIAGNOSTIC' };
+    const why =
+      code === 'LIST_REFUSED' ? refusalWords(error)?.sentence : undefined;
+    data = { code, status: 'DIAGNOSTIC', ...(why && { why }) };
     if (code === 'QUERY_LEGAL_ENTITY_SCOPE_REQUIRED') {
       statusCode = 422;
     }
@@ -5836,6 +5880,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(shown.stockQuestion && {
                     stockQuestion: shown.stockQuestion,
                   }),
+                  ...(shown.stepsOpen && { stepsOpen: shown.stepsOpen }),
+                  ...(shown.stepValues && { stepValues: shown.stepValues }),
                   ...(shown.status === 'preview' && {
                     sentences: shown.sentences,
                     ...(approvalSave === undefined &&
@@ -9423,7 +9469,11 @@ async function exportDeclaredList(
       }
     }
   } catch (error) {
-    return renderApplicationDiagnostic(422, { code: queryMessageCode(error) });
+    return renderApplicationDiagnostic(
+      422,
+      { code: queryMessageCode(error) },
+      error,
+    );
   }
   const coverage = result.listCoverage;
   if (!coverage || coverage.outputMode !== 'export')
@@ -11688,9 +11738,21 @@ async function submitSurfaceRuntimeIntentInContext(
         approvalCompany,
       )
       .catch(() => undefined);
-    return over
-      ? linesOverHtml(over, 'These lines are above what they may be:')
-      : '';
+    // APPROVAL-STEPS-1: and every step, with what became of it.
+    const steps = await gateways
+      .recordApprovals!.stepsOf?.(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        approvalCompany,
+      )
+      .catch(() => undefined);
+    return (
+      (over
+        ? linesOverHtml(over, 'These lines are above what they may be:')
+        : '') +
+      (steps?.length ? approvalStepsHtml(steps, 'Who has to say yes:') : '')
+    );
   };
   /** What this person's requests for this record say, newest open one first. */
   const approvalStep = async (): Promise<{
@@ -19986,7 +20048,7 @@ export function renderApplicationDiagnostic(
 ): SurfaceRuntimeResponse {
   const said = saidForGeneral(ref, refusalWords(refusal)?.sentence);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? 'Not done' : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(said ? saidHeading(ref) : surfaceMessage(ref.code).sentence)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" role="alert" ${messageAttributes(ref)}>${messageBody(ref, diagnosticEyebrow(), 'h1', true, said)}</main></body></html>`,
     statusCode,
   });
 }
@@ -23312,6 +23374,7 @@ function renderShellSearch(
     (surface) =>
       surface.lifecycle !== 'retired' &&
       sourceOfList(view, surface.list)?.answersText &&
+      !sourceOfList(view, surface.list)?.ownWords &&
       !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
   );
   const scan = answers ? { label: answers.label } : launcher?.launcher?.scan;
@@ -23676,7 +23739,7 @@ function sharesSurfaceEntity(
   );
 }
 
-const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}`;
+const styles = `${DESIGN_TOKENS}${LEDGER_STYLES}${WORKFLOW_PICTURE_STYLES}`;
 const timelineStylesheetHref = registerStaticAsset(
   'resource-timeline',
   'css',

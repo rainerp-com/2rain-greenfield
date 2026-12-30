@@ -1,4 +1,8 @@
 import {
+  BESIDE_SURFACE_READER,
+  usesTwoSides,
+} from '../../canonical-model/src/source-beside.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -234,6 +238,16 @@ import {
   MADE_PLAN_SURFACE_READER,
   madePlanDeclared,
 } from '../../canonical-model/src/made-plan.js';
+import {
+  ENOUGH_SURFACE_READER,
+  enoughDeclared,
+} from '../../canonical-model/src/enough.js';
+import {
+  EXPECTED_PLAN_SURFACE_READER,
+  EXPECTED_SURFACE_READER,
+  keepsPlansApart,
+  expectedNumbersOf,
+} from '../../canonical-model/src/expected-design.js';
 import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
@@ -1039,6 +1053,14 @@ export function lowerBaseProjectionPayloads(
         : 0,
       surfaces.some((s) => makesSourceChoice(s.report?.body))
         ? SOURCE_CHOICE_SURFACE_READER
+        : 0,
+      // REPORT-TWO-1: an older reader strict-parses the choices of a report.
+      surfaces.some(
+        (s) =>
+          s.report?.body.version === SOURCE_REPORT_VERSION &&
+          usesTwoSides(s.report.body.engine),
+      )
+        ? BESIDE_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
@@ -3011,6 +3033,11 @@ function surfaceManifestPayload(
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
     madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
+    // BUY-ENOUGH-1: it would order in no packs and count no use.
+    enoughDeclared(original) ? ENOUGH_SURFACE_READER : 0,
+    // DEMAND-1: an older reader refuses the List's new key.
+    expectedNumbersOf(original).length ? EXPECTED_SURFACE_READER : 0,
+    keepsPlansApart(original) ? EXPECTED_PLAN_SURFACE_READER : 0,
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresOwnPages(original) ? OWN_PAGE_SURFACE_READER : 0,

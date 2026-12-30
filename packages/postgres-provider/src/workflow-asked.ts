@@ -33,9 +33,9 @@ export interface AskedRow {
   readonly workflow_id: string;
   readonly company_id: string;
   readonly act: string;
-  /** The record that started the run. */
-  readonly record_type: string;
-  readonly record_id: string;
+  /** The record that started the run; null: a clock did, for none. */
+  readonly record_type: string | null;
+  readonly record_id: string | null;
   readonly input: ImmutableJsonValue;
   readonly says: string | null;
   readonly status: 'open' | 'agreed' | 'declined';
@@ -46,9 +46,11 @@ export interface AskedRow {
  * of its run, or the run as a whole. */
 export interface ToldRow {
   readonly company_id: string;
-  /** The record it stands on: whoever may not read it is told nothing. */
-  readonly record_type: string;
-  readonly record_id: string;
+  /** The record it stands on: whoever may not read it is told nothing. Null for
+   * a run that a clock began without one: that is told to whose it is (`own`). */
+  readonly record_type: string | null;
+  readonly record_id: string | null;
+  readonly own?: boolean;
   /** What it does, as it would be done; null: it does nothing. */
   readonly act: string | null;
   readonly input: ImmutableJsonValue;
@@ -191,7 +193,12 @@ function plainValues(input: unknown, depth = 0): Values {
 
 export function createAsked<View>(host: AskedHost<View>) {
   const toldOf = async (view: View, row: AskedRow) => {
-    const told = await mayBeTold(view, host, row);
+    // The database gives a row only to who may decide it. Where no record
+    // stands behind it, that is whom it is told to.
+    const told = await mayBeTold(view, host, {
+      ...row,
+      own: row.record_id === null,
+    });
     if (!told) return null;
     const { rests, input } = told;
     const shown: FlowProposalShown = {
@@ -199,7 +206,10 @@ export function createAsked<View>(host: AskedHost<View>) {
       workflowId: row.workflow_id,
       runId: row.run_id,
       act: row.act,
-      record: { recordTypeId: row.record_type, recordId: row.record_id },
+      record:
+        row.record_type !== null && row.record_id !== null
+          ? { recordTypeId: row.record_type, recordId: row.record_id }
+          : null,
       company: row.company_id,
       proposedAt: row.asked_at.toISOString(),
       says: rests ? row.says : null,

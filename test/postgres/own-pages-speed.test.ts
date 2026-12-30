@@ -1,4 +1,4 @@
-// postgres-suite: postgres-813 (estimate 230 s)
+// postgres-suite: postgres-877 (estimate 230 s)
 /**
  * PAGES-1: what a page of four tiles, two charts and two lists costs over
  * 10,000 records, beside the list's own page, and the fullest page there can
@@ -77,9 +77,11 @@ test('own-pages-speed: a page over 10,000 records', async (t) => {
   const full = await page(FULL);
   t.diagnostic(JSON.stringify({ list, many, full }));
   // The page's own line. The list's page is not measured against it.
+  // One of them asks what is held (LOT-TRACE-1), once for all stock figures of
+  // the page: held stock is not free. They were 157 and 285 before that.
   assert.deepEqual(
     { many: many.statements, full: full.statements },
-    { many: 157, full: 285 },
+    { many: 158, full: 286 },
   );
   // The clock. When PAGES-1 was built the list's own page took 2,668 ms, for it
   // read every record to prove its company, and a whole page had to be under it.

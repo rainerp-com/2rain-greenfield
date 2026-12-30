@@ -56,7 +56,7 @@
     {
       "name": "changed-approver-current-release",
       "claim": "Rule 1: after the owner changes the approver, a request opened before the change is decided only by the approver named now, never by the earlier one (wider grant).",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, p_approver_role);",
       "replacement": "  basis := north_star_internal.move_approval_qualifies(principal, target, p_decider_excluded, target.approver_role_key);",
       "test": {
@@ -92,9 +92,9 @@
     {
       "name": "consume-while-decider-stands",
       "claim": "Rule 4: an approval moves the record only while its decider is still the named approver, or still the sole owner who may (wider grant).",
-      "file": "db/migrations/0222_named_approver.sql",
-      "original": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role)",
-      "replacement": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, NULL)",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "         ELSE north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role) END",
+      "replacement": "         ELSE north_star_internal.move_approval_stands(a, p_decider_excluded, NULL) END",
       "test": {
         "files": ["test/postgres/named-approver.test.ts"],
         "namePattern": "the approver the owner names decides on the record page"
@@ -238,9 +238,9 @@
     {
       "name": "lapsed-own-approval-is-replaceable",
       "claim": "B1: the work list asks whether the viewer may decide, not who asked, so an owner left alone can replace an approval that no longer counts (the request is otherwise dead, unsaid).",
-      "file": "db/migrations/0399_engine_rows.sql",
-      "original": "             AND viewer.basis IS DISTINCT FROM 'selfRefused'\n",
-      "replacement": "             AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM\n                   nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "     AND s.viewer IS DISTINCT FROM 'selfRefused' AND NOT s.stands)",
+      "replacement": "     AND (s.may OR s.asker IS DISTINCT FROM (SELECT id FROM me)) AND NOT s.stands)",
       "test": {
         "files": ["test/postgres/named-approver-lapse.test.ts"],
         "namePattern": "a lapsed approval is replaced on the record page"

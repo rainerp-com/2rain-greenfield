@@ -70,6 +70,9 @@ const ASKED: Answers = {
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
     stock_part_switches`),
+  'a hold on a lot, a number or a place: an item followed by number is never merged away (`trackedItems`), and a merge takes nothing out of a held place (`stock_hold_check`)':
+    words(`
+    stock_holds stock_hold_releases`),
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),
@@ -291,7 +294,8 @@ const NO_RECORD = [
     workflow_body_blobs workflow_deferred_starts workflow_definitions
     workflow_effect_outbox workflow_event_occurrences
     workflow_event_sources workflow_event_waits workflow_journal
-    workflow_pending_approvals workflow_receipt_scan_positions
+    workflow_owners workflow_pending_approvals
+    workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
     workflow_verification_evidence workflow_waits`,

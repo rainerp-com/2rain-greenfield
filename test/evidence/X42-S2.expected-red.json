@@ -247,7 +247,7 @@
     {
       "name": "x42-s2-decide-policy-hold",
       "claim": "An uncommitted approval decision holds the live policy epoch, so a revoke cannot commit between its authority check and its write.",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;\n  PERFORM north_star_internal.move_approval_hold_policy();",
       "replacement": "    RAISE EXCEPTION 'move approval decision is APPROVED or DECLINED'; END IF;",
       "test": {

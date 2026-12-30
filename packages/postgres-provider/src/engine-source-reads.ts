@@ -129,6 +129,10 @@ export type EngineRelation =
       /** It could not tell all: a part of it goes by what is not this person's
        * to see. That is said, never what. */
       readonly partly?: true;
+      /** It was read in portions before the block opened its snapshot, for as
+       * long as so many took: the block's own time starts after it, so a large
+       * company gets its whole list and no refusal. */
+      readonly ownTime?: true;
       /** The only row there is, and exactly what was typed: it may open at once. */
       readonly sure?: true;
       /** Of `partIds`, those that could not be read just now. The rows of the
@@ -147,7 +151,9 @@ export type EngineRelation =
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' }
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
-   * or its own gate says no; with `why`, in the engine's own words. */
+   * or its own gate says no; with `why`, in the engine's own words. Every block
+   * shows them as they are, and it is then no missing right: they name nothing
+   * that this person may not read. */
   | { readonly kind: 'refused'; readonly why?: string };
 
 /**

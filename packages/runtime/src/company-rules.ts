@@ -42,6 +42,8 @@ export class CompanyRuleStop extends Error {
 
 export const COMPANY_RULE_SENTENCES = Object.freeze({
   busy: 'The rule for this action is still waiting for its turn. Nothing was done. Press again in a moment.',
+  noRoom:
+    'The rule for this action cannot be worked out right now. Nothing was done. Press again in a moment.',
   changed:
     'This record was changed. Look again, then press again. Nothing was done.',
   needs: (rule: string, field: string, why: string) =>

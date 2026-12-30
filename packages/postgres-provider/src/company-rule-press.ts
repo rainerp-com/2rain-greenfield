@@ -260,7 +260,11 @@ export async function askRules(
         const evaluation = await evaluateApprovedLogicBlock(
           rule.block,
           read.readable,
-          options.execute ? { execute: options.execute } : {},
+          {
+            company: tenant,
+            patience: { leftMs: over - performance.now() },
+            ...(options.execute ? { execute: options.execute } : {}),
+          },
         ).catch(() => null);
         if (
           !evaluation ||
@@ -268,6 +272,12 @@ export async function askRules(
             evaluation.code === 'LOGIC_BLOCK_NOT_STARTED')
         )
           throw busy();
+        // CODE-ROOM-1: the server's fault, never a reason to go on without.
+        if (
+          evaluation.status === 'refused' &&
+          evaluation.code === 'LOGIC_BLOCK_NO_ROOM'
+        )
+          throw new CompanyRuleStop(COMPANY_RULE_SENTENCES.noRoom);
         if (
           evaluation.status === 'refused' &&
           evaluation.code === 'LOGIC_BLOCK_INPUT_INVALID'

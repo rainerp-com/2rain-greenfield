@@ -7,7 +7,7 @@ import type * as OrderFixture from '../../../../test/helpers/filtered-aggregates
 import {
   withEphemeralPostgres,
   LINEAGE_INSTALL_VOLUME,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 import {
   openCustomizeService,
   startComposedApplication,

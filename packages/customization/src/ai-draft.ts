@@ -77,6 +77,7 @@ import {
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { ClockViewTarget } from '../../canonical-model/src/clock-start.js';
 import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   DRAFTER_CATALOG_KINDS,
@@ -1182,7 +1183,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
           ...targets.approvedMoves.map(
             (move) =>
-              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byLines ? (move.byAmount ? 'by its lines and by amount' : 'by its lines') : move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.inOrder ? 'in steps (inOrder), each by its own condition' : move.byLines ? (move.byAmount ? 'by its lines and by amount' : 'by its lines') : move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
           ),
         ]
       : []),
@@ -1716,6 +1717,7 @@ export function workflowPromptSection(
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
   oldStart = false,
+  clockViews: readonly ClockViewTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
@@ -1726,6 +1728,7 @@ export function workflowPromptSection(
       scheduleFields,
       conditionFields,
       oldStart,
+      clockViews,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -2277,7 +2280,7 @@ function sourceReportLines(
         `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
           .map(
             ({ columnId, label, value, adds }) =>
-              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+              `${columnId} "${label}" ${value.kind}${value.kind === 'record' && value.code ? ' with code' : ''}${adds ? '+' : ''}${
                 value.kind === 'choice'
                   ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
                   : ''
@@ -2418,6 +2421,15 @@ async function draftWithKinds<T>(
               ),
           ),
           targets.workflowOldStart,
+          // Only saved views of such a type that keep to something.
+          (targets.workflowClockViewTargets ?? []).filter(({ recordTypeId }) =>
+            (targets.linkTargets ?? []).some(
+              ({ companyOwned, entityId }) =>
+                companyOwned &&
+                entityId === recordTypeId &&
+                (targets.workflowRecordTypeIds ?? []).includes(entityId),
+            ),
+          ),
         )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {

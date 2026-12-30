@@ -139,6 +139,7 @@ import {
   LogicBlockReleaseRefusal,
   releaseLogicBlockIssues,
 } from './logic-block-runtime.js';
+import { companyCodeRunsHere } from './company-code-place.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -218,6 +219,7 @@ import {
 } from './record-invoiced-read.js';
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
+import { heldWordsRead } from './held-words.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
 import { STOCK_PARTS_SHOWN } from './lot-expiry-screens.js';
@@ -460,7 +462,7 @@ export interface ComposedApplicationRuntime {
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
-  };
+  } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
@@ -555,6 +557,9 @@ export async function createComposedApplicationRuntime(
       'local demo identity and verified request authentication are mutually exclusive',
     );
   }
+  // CODE-ROOM-1: the local demo holds no customer's login. Anybody else has said
+  // where a company's programs run, or they do not run.
+  if (options.localDemoIdentity) companyCodeRunsHere();
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
@@ -904,6 +909,7 @@ export async function createComposedApplicationRuntime(
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
+        ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
@@ -2550,11 +2556,14 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
  */
 async function refuseReleaseFailingItsExamples(
   release: ParsedRelease,
+  /** Its places in the rooms are counted as this company's own. */
+  company: string,
 ): Promise<void> {
   const logicIssues = await releaseLogicBlockIssues(
     JSON.parse(
       Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
     ) as object,
+    { company },
   );
   if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
 }
@@ -2571,7 +2580,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2621,7 +2630,7 @@ export async function admitReleaseVerifiedHere(
     readonly record: (resultSetDigest: string) => Promise<void>;
   },
 ): Promise<void> {
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   const verification = new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,

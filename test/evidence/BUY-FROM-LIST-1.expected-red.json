@@ -176,8 +176,8 @@
       "name": "bfl-old-quantity-kept",
       "claim": "After “something changed” a typed quantity stands beside what is still missing (harm: a second yes orders the old need again without a word).",
       "file": "packages/postgres-provider/src/buying-needs.ts",
-      "original": "            exactUnits(own(ticked, 'quantity')) > exactUnits(row.proposed)\n",
-      "replacement": "            exactUnits(own(ticked, 'quantity')) < 0n\n",
+      "original": "              exactUnits(own(ticked, 'quantity')) >\n                exactUnits(proposedFrom(row, supplierId))\n",
+      "replacement": "              exactUnits(own(ticked, 'quantity')) < 0n\n",
       "test": {
         "files": ["test/postgres/buying-orders.test.ts"]
       },
@@ -311,7 +311,7 @@
       "name": "bfl-proposed-beside-unknown",
       "claim": "Beside a line in a unit nobody explained no quantity is told as what to order (silent harm: 0 read as “enough”, for the line was left out of the sum).",
       "file": "packages/postgres-provider/src/buying-needs.ts",
-      "original": "              [TO_ORDER.need]: row.facts.uncounted.length ? null : row.proposed,\n",
+      "original": "              [TO_ORDER.need]: notProposed(row) ? null : row.proposed,\n",
       "replacement": "              [TO_ORDER.need]: row.proposed,\n",
       "test": {
         "files": ["test/postgres/buying-orders-counting.test.ts"]

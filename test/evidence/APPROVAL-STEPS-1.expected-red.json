@@ -1,0 +1,232 @@
+{
+  "version": 1,
+  "packet": "APPROVAL-STEPS-1",
+  "entries": [
+    {
+      "name": "as-unknown-asks",
+      "claim": "A condition that cannot be told never leaves its step out (approval, money).",
+      "file": "packages/canonical-model/src/approval-steps.ts",
+      "original": "if (truth === 'false')",
+      "replacement": "if (truth !== 'true')",
+      "test": {
+        "files": ["test/unit/approval-steps.test.ts"],
+        "namePattern": "what cannot be told is asked and says why, never left out"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-steps.test.ts",
+          "name": "what cannot be told is asked and says why, never left out",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "as-change-asks-again",
+      "claim": "A change of the record ends a yes, unless the company ticked that it stays (approval).",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "at.only ? null : image.digest,",
+      "replacement": "null,",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "a yes that stays covers what its condition read, and which record it was read of",
+          "expected": "APPROVAL-STEPS-1 change"
+        }
+      ]
+    },
+    {
+      "name": "as-which-record",
+      "claim": "A yes covers which record the link names, not only the value read there (approval).",
+      "file": "packages/canonical-model/src/approval-steps.ts",
+      "original": "record ?? null,",
+      "replacement": "null,",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "a yes that stays covers what its condition read, and which record it was read of",
+          "expected": "APPROVAL-STEPS-1 record"
+        }
+      ]
+    },
+    {
+      "name": "as-one-passage",
+      "claim": "A yes that was not used ends when the stage changes and does not come back (approval).",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "FOR EACH ROW WHEN (NEW.kind = 'transitioned') EXECUTE FUNCTION north_star_internal.move_approval_passage_over();",
+      "replacement": "FOR EACH ROW WHEN (NEW.kind = 'never') EXECUTE FUNCTION north_star_internal.move_approval_passage_over();",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "an old yes does not come back with the old value after the stage changed",
+          "expected": "APPROVAL-STEPS-1 passage"
+        }
+      ]
+    },
+    {
+      "name": "as-skipped-step-held",
+      "claim": "After the action a step that was left out is not slipped past (money).",
+      "file": "packages/postgres-provider/src/approved-amount.ts",
+      "original": "({ asked, goes }) => asked && goes.some(([key]) => changed.has(key)),",
+      "replacement": "({ goes }) => goes.length < 0,",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "after the action: what a yes went by stays, and a step that was left out is not slipped past",
+          "expected": "APPROVAL-STEPS-1 skipped"
+        }
+      ]
+    },
+    {
+      "name": "as-one-person",
+      "claim": "One person does not give two steps of one record (approval).",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "           AND p_other.withdrawn_at IS NULL AND p_target.withdrawn_at IS NULL\n",
+      "replacement": "           AND false\n",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "one person gives one step",
+          "expected": "APPROVAL-STEPS-1 person"
+        },
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "where the company allows it one person gives several steps, but never of what they asked",
+          "expected": "APPROVAL-STEPS-1 asker"
+        }
+      ]
+    },
+    {
+      "name": "as-asker-by-tick",
+      "claim": "Where one person may give several steps, nobody gives one of what they asked for (approval).",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "(p_step.requested_by = p_person OR (p_step.decided_by = p_person",
+      "replacement": "((p_step.decided_by = p_person",
+      "test": {
+        "files": ["test/postgres/approval-steps-people.test.ts"],
+        "namePattern": "who gives which step, and which yes still counts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-people.test.ts",
+          "name": "where the company allows it one person gives several steps, but never of what they asked",
+          "expected": "APPROVAL-STEPS-1 asker"
+        }
+      ]
+    },
+    {
+      "name": "as-lines-kept",
+      "claim": "Steps never take the limit of the lines off in silence (money).",
+      "file": "packages/customization/src/apply/approval.ts",
+      "original": "if (patch.inOrder && approval.lines)",
+      "replacement": "if (patch.inOrder && !approval.lines)",
+      "test": {
+        "files": ["test/unit/approval-steps-form.test.ts"],
+        "namePattern": "a limit of the lines is never lost in silence when steps are put on"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-steps-form.test.ts",
+          "name": "a limit of the lines is never lost in silence when steps are put on",
+          "expected": "APPROVAL-STEPS-1 lines"
+        }
+      ]
+    },
+    {
+      "name": "as-closed-worker",
+      "claim": "Steps wait for their own name in the real sign-in, in the worker (rights).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "? ['approvalSteps' as const]",
+      "replacement": "? []",
+      "test": {
+        "files": ["test/unit/approval-steps-form.test.ts"],
+        "namePattern": "the steps wait for a name of their own in the real sign-in, and take the owner’s seat"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-steps-form.test.ts",
+          "name": "the steps wait for a name of their own in the real sign-in, and take the owner’s seat",
+          "expected": "APPROVAL-STEPS-1 closed"
+        }
+      ]
+    },
+    {
+      "name": "as-closed-sql",
+      "claim": "And in the database (rights).",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "('approvalSteps',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").inOrder')),",
+      "replacement": "('approvalSteps',false),",
+      "test": {
+        "files": ["test/postgres/approval-steps-closed.test.ts"],
+        "namePattern": "steps wait for their own yes in SQL, and a withdrawn request ends for good"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-closed.test.ts",
+          "name": "closed until it is opened by its own name",
+          "expected": "APPROVAL-STEPS-1 closed"
+        }
+      ]
+    },
+    {
+      "name": "as-withdrawn-is-final",
+      "claim": "Nothing is decided or used on a request that was withdrawn (once only).",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "  IF OLD.withdrawn_at IS NOT NULL THEN\n",
+      "replacement": "  IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/approval-steps-closed.test.ts"],
+        "namePattern": "steps wait for their own yes in SQL, and a withdrawn request ends for good"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-closed.test.ts",
+          "name": "withdrawn once, with nothing else, and never decided",
+          "expected": "APPROVAL-STEPS-1 withdrawn"
+        }
+      ]
+    },
+    {
+      "name": "as-other-form",
+      "claim": "A figure or value of a request asked in another form of the approval is told to nobody (permissions).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "!asAskedNow(found.approval, target.amountStep)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/approval-steps-changed.test.ts"],
+        "namePattern": "an approval goes from one form to the other while records stand on it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-changed.test.ts",
+          "name": "an amount asked before is told to nobody once steps are live",
+          "expected": "APPROVAL-STEPS-1 form: a stored amount"
+        },
+        {
+          "file": "test/postgres/approval-steps-changed.test.ts",
+          "name": "what a step read is told to nobody once an amount is live",
+          "expected": "APPROVAL-STEPS-1 form: what a step read"
+        }
+      ]
+    }
+  ]
+}

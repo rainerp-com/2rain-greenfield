@@ -1,3 +1,4 @@
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   trustedContextForRequestRuntimeView,
@@ -32,6 +33,13 @@ import {
   quoteFulfillmentIdentifier as q,
   stockHoldBinding,
 } from './fulfillment.js';
+import {
+  heldNumberKey,
+  heldOffFree,
+  placesAround,
+  standingHolds,
+  standingHoldsOnPage,
+} from './held-stock.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
   frozenLineStockBindings,
@@ -42,7 +50,10 @@ import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { withTrustedRequestRead } from './request-context.js';
+import {
+  withTrustedRequestRead,
+  type ReadSnapshotHandle,
+} from './request-context.js';
 
 /**
  * LOT-SERIAL-2: what the forms ask about lot and serial numbers -- how an item
@@ -56,6 +67,8 @@ export interface StockNumberOnHand {
   readonly free: string;
   /** What booking keeps it, of an asked number: "is booked for ... from ...". */
   readonly booked?: string;
+  /** LOT-TRACE-1: it is held, so nothing of it can leave. */
+  readonly held?: true;
   /** SHOP-STOCK-1: the day a lot is good to, and whether that day is over. */
   readonly expires?: string;
   readonly expired?: boolean;
@@ -67,6 +80,8 @@ export interface StockNumbersAtPlace {
   readonly total: number;
   /** Numbers here that are not free because a booking keeps them, if any. */
   readonly booked?: number;
+  /** LOT-TRACE-1: numbers here that are held, so none of them can leave. */
+  readonly held?: number;
   /** Bookings of this item could not be read: a booked number may be listed. */
   readonly bookingsUnknown?: true;
   /** SHOP-STOCK-1: how much of what is free is past its date, if any. */
@@ -80,15 +95,15 @@ const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 export function moduleRead<T>(
   pool: Pool,
   view: RequestRuntimeView,
-  read: (client: PoolClient) => Promise<T>,
+  read: (client: PoolClient, snapshot: ReadSnapshotHandle | null) => Promise<T>,
 ): Promise<T> {
   return withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client, snapshot) =>
       snapshot
-        ? read(client)
-        : withModuleRuntimeRole(client, () => read(client)),
+        ? read(client, snapshot)
+        : withModuleRuntimeRole(client, () => read(client, null)),
     MODULE_RUNTIME_READ_ROLE,
   );
 }
@@ -101,7 +116,7 @@ export async function mayReadMovements(
   company: string,
 ): Promise<boolean> {
   const movement = storage.entities.find((entity) =>
-    entity.entityId.endsWith(':entity.inventory_movement'),
+    STOCK_PART.move.is(entity.entityId),
   );
   if (!movement) return false;
   const query = registeredSemanticQueryFromPinnedView(
@@ -133,6 +148,30 @@ export async function mayReadMovements(
     throw error;
   }
 }
+
+/** LOT-TRACE-1: what is held at one place, taken off what is free there, for a
+ * reader outside the engine of stock. It names nothing of what is held. */
+export const unheldAtPlace =
+  (pool: Pool) =>
+  async (
+    view: RequestRuntimeView,
+    company: string,
+    item: string,
+    location: string,
+  ): Promise<(free: bigint) => bigint> => {
+    const binding = stockHoldBinding(await storageOf(pool, view));
+    if (!binding) return (free) => free;
+    const unheld = await moduleRead(pool, view, async (client, snapshot) =>
+      heldOffFree(
+        client,
+        binding,
+        company,
+        [{ item, location }],
+        await standingHoldsOnPage(client, snapshot, company),
+      ),
+    );
+    return (free) => unheld(item, location, free);
+  };
 
 export function stockNumbersRead(
   pool: Pool,
@@ -364,7 +403,7 @@ function onePageNumbers(
         return 'withheld';
       const binding = stockHoldBinding(storage);
       const movement = storage.entities.find((entity) =>
-        entity.entityId.endsWith(':entity.inventory_movement'),
+        STOCK_PART.move.is(entity.entityId),
       )!;
       const m = (name: string) =>
         q(fulfillmentColumn(movement, `inventory_movement_${name}`));
@@ -467,6 +506,21 @@ function onePageNumbers(
         for (const { number } of booked)
           if (free.has(number))
             free.set(number, free.get(number)! - fulfillmentQuantity('1'));
+        // LOT-TRACE-1: a held number, or any at a held place, is not free.
+        const holds = await standingHolds(client, where.company);
+        const around = holds.places.size
+          ? await placesAround(client, storage, [where.locationId])
+          : null;
+        const kept = [...(around?.values() ?? [])].some((places) =>
+          places.some((place) => holds.places.has(place)),
+        );
+        const held = new Set(
+          [...free.keys()].filter(
+            (number) =>
+              kept || holds.numbers.has(heldNumberKey(where.itemId, number)),
+          ),
+        );
+        for (const number of held) free.set(number, 0n);
         // SHOP-STOCK-1: what ends first is listed first; without a date nothing
         // changes place.
         const dates = await lotDatesOf(client, where.company, where.itemId);
@@ -492,6 +546,7 @@ function onePageNumbers(
           shelf: `${where.itemId}/${where.locationId}`.toLowerCase(),
           total: open.length,
           ...(bookedAway && { booked: bookedAway }),
+          ...(held.size && { held: held.size }),
           ...(over > 0n && { expired: fulfillmentDecimal(over) }),
           ...(unknown && { bookingsUnknown: true as const }),
           rows: [
@@ -503,6 +558,7 @@ function onePageNumbers(
             number,
             free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
             ...(keptFor.has(number) && { booked: keptFor.get(number)! }),
+            ...(held.has(number) && { held: true as const }),
             ...dates.get(number),
           })),
         };

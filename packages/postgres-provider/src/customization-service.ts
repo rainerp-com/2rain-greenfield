@@ -3,6 +3,7 @@ import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
 import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
+import { CLOCK_DUE_EVENT_TYPE } from '../../canonical-model/src/workflows.js';
 import { isNamedAct } from '../../canonical-model/src/tick-actions.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -174,6 +175,14 @@ import {
   countKey,
   withNotCounted,
 } from '../../customization/src/own-numbering.js';
+import {
+  readWorkflowTrace,
+  workflowPicture,
+  workflowTrace,
+  type WorkflowTrace,
+} from '../../canonical-model/src/workflow-picture.js';
+import type { Picture } from '../../canonical-model/src/picture.js';
+import { wordsOf } from './workflow-acts.js';
 import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
 import {
@@ -197,6 +206,7 @@ import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
+import { clockViewTargets } from '../../canonical-model/src/clock-start.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
 import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
@@ -292,6 +302,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import {
   generateWorkflowSdk,
+  linksWithoutRecord,
   workflowDraftOperationIds,
   workflowDraftProposedIds,
 } from './workflow-sdk.js';
@@ -311,6 +322,7 @@ import { readName } from '../../canonical-model/src/company-query.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { workflowAuthoringRules } from './workflow-compile.js';
 import { logicBlockCheckIssues, type LogicBlockCheck } from './logic-block.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { LogicBlockReleaseRefusal } from './logic-block-runtime.js';
 import type { LogicBlockDefinition } from '@north-star/canonical-model';
 import {
@@ -398,6 +410,8 @@ export type CustomizationRefusalCode =
   // SANDBOXED-LOGIC-1: a calculation's example failed again at approval.
   | 'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED'
   | 'CUSTOMIZE_LOGIC_BLOCK_USE_REFUSED'
+  // CODE-ROOM-1: no room for its examples; nothing was tried, so it waits.
+  | 'COMPANY_CODE_NO_ROOM'
   // ROLE-PUBLISH-SIGNED-1: a role naming a permission its author cannot delegate.
   | 'CUSTOMIZE_ROLE_NOT_DELEGABLE'
   // STAFF-DRAFTS-1: the ERP's drafting-only service reached an installer step.
@@ -1092,6 +1106,8 @@ export type DraftOutcome =
       readonly releaseRoot: string;
       readonly renderedDigest: string;
       readonly workflowReviewDigest?: string;
+      /** START-1: the workflow of this change as a picture. */
+      readonly workflowPicture?: Picture;
       readonly renderedDiff: string;
       readonly revisionId: MintedUuid;
       readonly reused: boolean;
@@ -1194,7 +1210,8 @@ export type UpgradeStaging =
   | { upgradeId: MintedUuid; status: 'prepared'; preparationId: MintedUuid }
   | {
       upgradeId: MintedUuid;
-      status: 'refused' | 'failed';
+      /** `waiting` (CODE-ROOM-1): no room for its examples, so nothing is known. */
+      status: 'refused' | 'failed' | 'waiting';
       code: string;
       message: string;
       /** Not tried again on this pass: refused before at the same live state. */
@@ -1232,6 +1249,8 @@ export type UpgradeStagingMemory = Map<
      * remembered like a refusal.
      */
     readonly transient?: number;
+    /** CODE-ROOM-1: how often in a row it waited for a room. */
+    readonly waits?: number;
   }
 >;
 
@@ -1616,11 +1635,28 @@ const STAFF_REVIEW_WAITING_REFUSALS: ReadonlySet<string> = new Set([
   'CUSTOMIZE_ACTIVATION_UNVERIFIED',
   'CUSTOMIZE_ACTIVATION_WAITING',
   'CUSTOMIZE_ACTIVATION_UNCONFIRMED',
+  'COMPANY_CODE_NO_ROOM',
 ]);
+/** CODE-ROOM-1: as the fault itself, or as it was said to a person. */
+const waitsForRoom = (error: unknown): boolean =>
+  error instanceof CompanyCodeNoRoom ||
+  (error instanceof CustomizationServiceRefusal &&
+    error.code === 'COMPANY_CODE_NO_ROOM');
+/** Said to a person in its words, not shown as a broken page. */
+function sayNoRoom(error: unknown): never {
+  if (error instanceof CompanyCodeNoRoom)
+    throw new CustomizationServiceRefusal(
+      'COMPANY_CODE_NO_ROOM',
+      error.message,
+    );
+  throw error;
+}
 function staffReviewWaits(error: unknown): boolean {
   if (error instanceof CustomizationServiceRefusal)
     return STAFF_REVIEW_WAITING_REFUSALS.has(error.code);
   if (storageLockBusy(error)) return true;
+  // CODE-ROOM-1: its examples had no room to run in.
+  if (error instanceof CompanyCodeNoRoom) return true;
   return (
     error instanceof Error && 'code' in error && String(error.code) === '55P03'
   );
@@ -2825,6 +2861,16 @@ export class PostgresCustomizationService {
                 message: error.message,
               },
             };
+          // CODE-ROOM-1: nothing was tried, so there is nothing to repair.
+          if (error instanceof CompanyCodeNoRoom)
+            return {
+              status: 'final',
+              value: {
+                status: 'invalid',
+                message: error.message,
+                issues: [error.message],
+              },
+            };
           const issues = [
             error instanceof Error ? error.message : String(error),
           ];
@@ -2981,6 +3027,7 @@ export class PostgresCustomizationService {
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
               workflowOldStart: givesOldStart(definition),
+              workflowClockViewTargets: clockViewTargets(definition),
             }
           : {}),
       },
@@ -3137,6 +3184,7 @@ export class PostgresCustomizationService {
             } | null;
             condition: { rearm: string } | null;
             bundle: Buffer;
+            drawn: unknown;
             grants: {
               queries: readonly string[];
               operations: readonly string[];
@@ -3145,7 +3193,7 @@ export class PostgresCustomizationService {
             `SELECT d.workflow_id AS "workflowId", d.event_type AS "eventType", d.record_type AS "recordType",
                   d.to_state AS "toState", d.from_state AS "fromState", d.fact_id AS "factId",
                   d.field_id AS "fieldId", d.schedule, d.condition,
-                  b.bundle, d.grants
+                  b.bundle, d.grants, d.drawn
              FROM platform.release_activation_verification_receipts AS v
              JOIN platform.release_activation_swap_receipts AS s
                USING (tenant_id, environment_id, activation_attempt_id)
@@ -3179,8 +3227,18 @@ export class PostgresCustomizationService {
       workflows.some(
         ({ eventType }) => eventType === RECEIPT_POSTED_EVENT.eventType,
       ) && !givesOldStart((await this.#targetsAndDefinition(actor)).definition);
+    const labels =
+      workflows.some(({ drawn }) => drawn) &&
+      workflowLabels(
+        parseNormalizedApplicationPackageJson(
+          (await this.#loadRelease(context, pointer.releaseId))
+            .normalizedDefinitionBytes,
+        ),
+        workflows,
+      );
     const live = workflows.map(
       ({
+        drawn,
         eventType,
         recordType,
         toState,
@@ -3195,21 +3253,30 @@ export class PostgresCustomizationService {
         ...workflow,
         ...(receiptsGone &&
           eventType === RECEIPT_POSTED_EVENT.eventType && { idle: true }),
+        ...drawnOf(
+          readWorkflowTrace(drawn),
+          labels || new Map(),
+          eventType === CLOCK_DUE_EVENT_TYPE
+            ? 'Its clock comes due.'
+            : undefined,
+        ),
         body: shownWorkflowBody(bundle),
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
-            : recordType && condition
-              ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
-              : recordType && fieldId && schedule
-                ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
-                : recordType && factId && toState
-                  ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                  : recordType && toState
-                    ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
-                    : recordType
-                      ? `Record created: ${recordType}`
-                      : eventType,
+            : eventType === CLOCK_DUE_EVENT_TYPE
+              ? 'Its clock comes due'
+              : recordType && condition
+                ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
+                : recordType && fieldId && schedule
+                  ? `${scheduleOffsetText(schedule.offset)} ${fieldId}: ${recordType}`
+                  : recordType && factId && toState
+                    ? `${factId} changed${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                    : recordType && toState
+                      ? `Record moved${fromState ? ` from ${fromState}` : ''} to ${toState}: ${recordType}`
+                      : recordType
+                        ? `Record created: ${recordType}`
+                        : eventType,
       }),
     );
     return [
@@ -3724,7 +3791,7 @@ export class PostgresCustomizationService {
     try {
       return await this.#checkLogicBlockOnce(context, parsed.data);
     } catch (error) {
-      if (error instanceof SandboxFailure)
+      if (error instanceof SandboxFailure || error instanceof CompanyCodeNoRoom)
         return {
           status: 'refused',
           code: 'LOGIC_BLOCK_COMPILE_REFUSED',
@@ -3777,7 +3844,10 @@ export class PostgresCustomizationService {
       throw new SandboxFailure('SANDBOX_REFUSED_ENVIRONMENT', LOGIC_CHECK_BUSY);
     this.#logicChecks.add(key);
     try {
-      return await verifyLogicBlockInSandbox(block, this.options.sandbox);
+      return await verifyLogicBlockInSandbox(block, {
+        ...this.options.sandbox,
+        company: context.tenantId,
+      });
     } finally {
       this.#logicChecks.delete(key);
     }
@@ -4564,6 +4634,7 @@ export class PostgresCustomizationService {
           rendered.renderedDigest,
           active.pointer,
         ),
+        ...pictureIn(workflowReview),
       }),
       revisionId: recorded.revisionId,
       reused: recorded.reused,
@@ -4740,6 +4811,13 @@ export class PostgresCustomizationService {
       try {
         check = await this.#checkLogicBlockOnce(context, change.block);
       } catch (error) {
+        // CODE-ROOM-1: not checked, so not recorded, and no fault of the code.
+        if (error instanceof CompanyCodeNoRoom)
+          return {
+            status: 'invalid',
+            message: 'The calculation could not be checked.',
+            issues: [error.message],
+          };
         if (error instanceof SandboxFailure)
           return {
             status: 'invalid',
@@ -4833,31 +4911,17 @@ export class PostgresCustomizationService {
     );
     if (verified.executable !== bundle.executable)
       throw new Error('Workflow executable does not match the pinned bundle');
-    const labels = new Map<string, string>(
-      definition.fields.map((f) => [f.fieldId, f.label]),
+    const linked = linksWithoutRecord(
+      workflow,
+      bundle.fixtures,
+      parsePinnedOperationCatalog(view.projections.operation.payload),
     );
-    for (const operation of parsePinnedOperationCatalog(
-      view.projections.operation.payload,
-    ))
-      if (operation.label) labels.set(operation.operationId, operation.label);
-    for (const { entityId, label } of definition.entities)
-      labels.set(entityId, label);
-    for (const id of workflow.grants.reads ?? [])
-      labels.set(
-        id,
-        readName(
-          definition,
-          id,
-          (catalogue.sources.get(id) ?? catalogue.figures.get(id))?.label ?? id,
-        ),
-      );
-    for (const query of definition.queries) {
-      const entity = definition.entities.find(
-        (e) => e.entityId === query.sourceEntity.targetId,
-      );
-      if (entity)
-        labels.set(query.queryId, entity.label + ' (' + query.queryType + ')');
-    }
+    if (linked) throw new Error(linked);
+    const labels = workflowLabels(
+      definition,
+      [workflow],
+      parsePinnedOperationCatalog(view.projections.operation.payload),
+    );
     const unattended = compileWorkflowUnattendedOperations(
       {
         release: { contentHash: base.compiled.releaseRoot },
@@ -4865,7 +4929,7 @@ export class PostgresCustomizationService {
       },
       workflow.grants,
     );
-    return renderWorkflowReview(
+    const review = renderWorkflowReview(
       workflow,
       bundle.body,
       verified,
@@ -4873,6 +4937,14 @@ export class PostgresCustomizationService {
       new Set(Object.keys(unattended)),
       await this.#actsOfNobody(context, view, workflow.grants.proposes ?? []),
     );
+    return {
+      ...review,
+      ...drawnOf(
+        workflowTrace(verified),
+        labels,
+        workflowStartWords(workflow.trigger, definition),
+      ),
+    };
   }
 
   /** CODE-FLOW-1: of these acts, the ones no person holds the right to. */
@@ -4985,6 +5057,7 @@ export class PostgresCustomizationService {
         binding.renderedDigest,
         active.pointer,
       ),
+      ...pictureIn(review),
     };
   }
 
@@ -6197,7 +6270,7 @@ export class PostgresCustomizationService {
     const older = await this.#olderThanLiveBase(context, live.releaseId, base);
     const results: UpgradeStaging[] = [];
     const releaseId = live.releaseId;
-    type Notice = 'soon' | 'later' | 'next' | 'never' | undefined;
+    type Notice = 'soon' | 'later' | 'next' | 'never' | 'room' | undefined;
     let unsaid: readonly [UpgradeStaging, Notice] | undefined;
     const refuse = async (refused: UpgradeStaging, notice: Notice) => {
       if (upgrades.length > 1) unsaid ??= [refused, notice];
@@ -6231,6 +6304,10 @@ export class PostgresCustomizationService {
         (held.retryAt === undefined || now() < held.retryAt) &&
         held.result.status !== 'prepared'
       ) {
+        if (held.result.status === 'waiting') {
+          results.push({ ...held.result, held: true });
+          return results;
+        }
         // Still shown to the owner (a no-op unless something cleared it).
         await refuse(held.result, held.notice);
         results.push({ ...held.result, held: true } as UpgradeStaging);
@@ -6270,6 +6347,36 @@ export class PostgresCustomizationService {
         return results;
       } catch (error) {
         const same = held?.at === at ? held : undefined;
+        if (waitsForRoom(error)) {
+          // CODE-ROOM-1: a wait and never a refusal, however long the room is
+          // away: no try is counted, and it does not wait longer each time.
+          // Another version of it waits as well. The second time in a row the
+          // owner is told that it waits, where a refused one is told.
+          const waits = (same?.waits ?? 0) + 1;
+          const waiting = {
+            upgradeId: upgrade.upgradeId,
+            status: 'waiting' as const,
+            code: 'COMPANY_CODE_NO_ROOM',
+            message: (error as Error).message,
+          };
+          options.memory?.set(upgrade.upgradeId, {
+            at,
+            result: waiting,
+            ...(same?.tries !== undefined && { tries: same.tries }),
+            waits,
+            retryAt:
+              now() + upgradeStagingRetryDelay(1, progress.storagePrepared),
+          });
+          if (waits > 1)
+            await this.#recordStagingRefusal(
+              context,
+              releaseId,
+              waiting,
+              'room',
+            );
+          results.push(waiting);
+          return results;
+        }
         if (transientStagingError(error)) {
           // M3: a condition that clears by itself is retried on the next
           // pass, up to three in a row; then it is remembered like a refusal.
@@ -6330,17 +6437,20 @@ export class PostgresCustomizationService {
     context: TrustedRequestContext,
     sourceReleaseId: MintedUuid,
     result: UpgradeStaging,
-    retry: 'soon' | 'later' | 'next' | 'never' = 'soon',
+    retry: 'soon' | 'later' | 'next' | 'never' | 'room' = 'soon',
   ) {
     if (result.status === 'prepared') return;
     await recordUpgradeRefusal(this.connection.runtimePool, context, {
       status: 'refused',
       code: result.code,
       message:
-        'This platform upgrade could not be put up for a decision, because ' +
-        result.message.replace(/\.$/u, '') +
+        (retry === 'room'
+          ? 'This platform upgrade waits and was not refused: it is tried with the programs your company wrote, and they cannot run right now'
+          : 'This platform upgrade could not be put up for a decision, because ' +
+            result.message.replace(/\.$/u, '')) +
         '. Your current release stays live. ' +
         {
+          room: 'The staff worker tries again by itself. If this stays, tell whoever installed the application that the room for these programs does not answer.',
           soon: 'The staff worker tries again by itself, waiting a little longer each time (at most 30 minutes).',
           later:
             'The staff worker prepared storage for it, so it tries again by itself in 30 minutes.',
@@ -6559,7 +6669,7 @@ export class PostgresCustomizationService {
             );
           // PUBLISH-RETRY-1: a verification cleanup refusal reaches the page
           // as a sentence that says what to do, its code kept.
-          throw leadWithVerificationSentence(error);
+          return sayNoRoom(leadWithVerificationSentence(error));
         });
       // SANDBOXED-LOGIC-1: each added or changed calculation passes every
       // example again at approval, or nothing is approved.
@@ -6568,8 +6678,8 @@ export class PostgresCustomizationService {
         parseNormalizedApplicationPackageJson(
           candidate.normalizedDefinitionBytes,
         ),
-        this.options.sandbox,
-      );
+        { ...this.options.sandbox, company: context.tenantId },
+      ).catch(sayNoRoom);
       if (logicIssues.length)
         throw new CustomizationServiceRefusal(
           'CUSTOMIZE_LOGIC_BLOCK_EXAMPLE_FAILED',
@@ -9218,6 +9328,69 @@ function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
     : diff;
   return { renderedText, renderedDigest: renderedDiffDigest(renderedText) };
 }
+
+/** What the parts of a workflow are called in a design, by their IDs. */
+function workflowLabels(
+  definition: ReturnType<typeof parseNormalizedApplicationPackageJson>,
+  workflows: readonly {
+    readonly grants: {
+      readonly queries: readonly string[];
+      readonly reads?: readonly string[] | undefined;
+    };
+  }[],
+  operations: readonly {
+    readonly operationId: string;
+    readonly label?: string;
+  }[] = definition.operations as never,
+): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>(
+    definition.fields.map((f) => [f.fieldId, f.label]),
+  );
+  for (const { operationId, label } of operations)
+    if (label) labels.set(operationId, label);
+  for (const { entityId, label } of definition.entities)
+    labels.set(entityId, label);
+  const reads = workflows.flatMap(({ grants }) => grants.reads ?? []);
+  const catalogue = reads.length ? engineCatalogue(definition) : null;
+  for (const id of reads)
+    labels.set(
+      id,
+      readName(
+        definition,
+        id,
+        (catalogue!.sources.get(id) ?? catalogue!.figures.get(id))?.label ?? id,
+      ),
+    );
+  for (const query of definition.queries) {
+    const entity = definition.entities.find(
+      (e) => e.entityId === query.sourceEntity.targetId,
+    );
+    if (entity)
+      labels.set(query.queryId, entity.label + ' (' + query.queryType + ')');
+  }
+  return labels;
+}
+
+/** Of a review: one of a workflow that is taken off has none. */
+const pictureIn = (review: {
+  readonly text: string;
+  readonly picture?: Picture;
+}) => (review.picture ? { workflowPicture: review.picture } : {});
+
+/** START-1: the picture of a workflow, where one was kept. */
+const drawnOf = (
+  trace: WorkflowTrace | null,
+  labels: ReadonlyMap<string, string>,
+  starts = 'It begins.',
+): { readonly picture?: Picture } =>
+  trace
+    ? {
+        picture: workflowPicture(trace, {
+          label: (id) => labels.get(id) ?? wordsOf(id),
+          starts,
+        }),
+      }
+    : {};
 
 function withWorkflowReview(
   diff: string,

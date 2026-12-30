@@ -274,13 +274,15 @@ export async function verifyWorkflowReplay(
   workflow: CompiledWorkflow,
   fixtures: readonly WorkflowVerificationFixture[],
   trace?: { readonly executable: string; readonly methods: readonly string[] },
+  /** CODE-ROOM-1: the customer whose workflow it is, for the rooms' places. */
+  room: Pick<WorkflowIsolateOptions, 'company'> = {},
 ) {
   const journals = [];
   const coverage: (readonly number[])[] = [];
   if (!fixtures.length)
     throw new Error('Workflow verification requires a fixture');
   for (const { event, effects } of fixtures) {
-    const first = new InMemoryWorkflowRun(workflow, event);
+    const first = new InMemoryWorkflowRun(workflow, event, undefined, room);
     let cursor = 0;
     for (;;) {
       const step = await retryWorkflowStep(
@@ -314,7 +316,7 @@ export async function verifyWorkflowReplay(
           const traced = await runWorkflowIsolate(
             trace.executable,
             canonicalize({ event, prefix: recorded.prefix }),
-            { traceMethods: trace.methods },
+            { traceMethods: trace.methods, ...room },
           );
           if (traced.kind === 'cpu-limit')
             throw new WorkflowCpuLimit('Workflow isolate CPU limit exceeded');
@@ -332,10 +334,12 @@ export async function verifyWorkflowReplay(
       coverage.push(outcome.sites);
       continue;
     }
-    const replay = new InMemoryWorkflowRun(workflow, event, {
-      ...recorded,
-      terminal: null,
-    });
+    const replay = new InMemoryWorkflowRun(
+      workflow,
+      event,
+      { ...recorded, terminal: null },
+      room,
+    );
     const step = await replay.step();
     if (step.kind !== 'done')
       throw new Error(

@@ -28,12 +28,14 @@ export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
   'customers',
+  'holdStock',
   'items',
   'locations',
   'makePapers',
   'openFiles',
   'ownResult',
   'prepareMonth',
+  'releaseStock',
   'reportFigures',
   'sendPapers',
   'takeStock',
@@ -47,7 +49,25 @@ export const ROLE_PAPERS_OPERATION_READER = 268;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
 
+/** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
+ * integration. */
+export const ROLE_HOLDS_OPERATION_READER = 300;
+
 const MARK = 'northstar.roles:permission.';
+/** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks
+ * each again in the transaction that writes (`stock_hold_right`). */
+const HOLD_TICKS = {
+  holdStock: 'holds_stock',
+  releaseStock: 'releases_stock',
+} as const satisfies Partial<Record<RoleChoice, string>>;
+export const HOLD_TICK_NAMES = Object.freeze(
+  Object.keys(HOLD_TICKS),
+) as readonly (keyof typeof HOLD_TICKS)[];
+export const holdTickGrant = (tick: keyof typeof HOLD_TICKS) =>
+  [
+    `${MARK}${HOLD_TICKS[tick]}`,
+    `northstar.roles:scope.${HOLD_TICKS[tick]}`,
+  ] as const;
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
 export const STOCK_COST_UNSEEN_PERMISSION_ID = `${MARK}stock_cost_unseen`;
 export const STOCK_COST_UNSEEN_RESOURCE_ID =
@@ -490,6 +510,15 @@ export function declaresPartiesAdd(definition: Json): boolean {
   );
 }
 
+/** LOT-TRACE-1: true when any staff role may hold stock or let it go. */
+export function declaresHoldTicks(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) =>
+      Array.isArray(choices) &&
+      HOLD_TICK_NAMES.some((tick) => choices.includes(tick)),
+  );
+}
+
 /** ROLE-SEND-1: true when any staff role may send papers by a tick. */
 export function declaresRoleSends(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -577,6 +606,8 @@ export function roleChoiceGrants(
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))
       grants.push(pressTickGrant(tick));
+  for (const tick of HOLD_TICK_NAMES)
+    if (has(tick)) grants.push(holdTickGrant(tick));
   if (has('openFiles'))
     for (const action of ['view', 'download'])
       grants.push([`northstar.documents:permission.${action}`, DOCUMENTS]);

@@ -19,6 +19,7 @@
  * `commitConfirmedSteps`: all of a list or none, an imported record with its
  * step. An entry that goes on in parts never does: it commits by itself.
  */
+import type { Picture } from '../../canonical-model/src/picture.js';
 import type { FileCell } from '../../runtime/src/excel-file.js';
 import type { Pool } from 'pg';
 
@@ -182,6 +183,13 @@ export type StepPart =
       readonly zone: string;
       /** `from` is the first record's value, `to` the second one's. */
       readonly fields: readonly RecordChange[];
+    }
+  /** Drawn by the platform, with the same beside it in words. */
+  | {
+      readonly kind: 'picture';
+      readonly title: string;
+      readonly says: string | null;
+      readonly picture: Picture;
     }
   /** Something the person may not see: said, never shown as nothing. */
   | { readonly kind: 'withheld'; readonly says: string };

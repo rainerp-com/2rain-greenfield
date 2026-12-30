@@ -263,7 +263,7 @@
     },
     {
       "name": "role-sends-wait-in-sql",
-      "file": "db/migrations/0407_bill_first.sql",
+      "file": "db/migrations/0416_stock_holds.sql",
       "claim": "Sending waits for a yes of its own in the real sign-in, also where papers are open.",
       "original": "('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"sendPapers\")'))",
       "replacement": "('roleSends',false)",

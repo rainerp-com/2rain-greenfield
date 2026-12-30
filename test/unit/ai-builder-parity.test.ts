@@ -209,6 +209,7 @@ const APPROVAL_SETTINGS = [
   'role',
   'asker too',
   'another role',
+  'steps in order',
   'taken off',
 ] as const;
 function expectedKeys(): string[] {
@@ -524,7 +525,30 @@ async function approvalPair(
       : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
     ...(setting === 'another role' ? [named('desk')] : []),
   );
+  // APPROVAL-STEPS-1: a step with a condition, then one that is always asked.
+  const inOrder = {
+    steps: [
+      {
+        approver: { kind: 'role', roleKey: 'desk' },
+        when: {
+          kind: 'required',
+          schemaVersion: 'v6',
+          operand: {
+            kind: 'field',
+            schemaVersion: 'v6',
+            fieldId: `${ns}field.custom_offer_name`,
+            select: 'value',
+          },
+        },
+      },
+      { approver: { kind: 'owner' } },
+    ],
+  };
   const [choice, ai] = {
+    'steps in order': [
+      { required: true, inOrder: { of: entity, ...inOrder } },
+      { ...on, inOrder },
+    ],
     anyone: [{ required: true }, on],
     role: [{ required: true, roleKey: 'desk' }, named('desk')],
     'asker too': [
@@ -1671,6 +1695,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // MADE-PLAN-1: the same form; parity is asserted in
   // declare-made-plan-customize.test.ts and case MP01.
   'declareMadePlan',
+  // DEMAND-1: and in declare-expected-need-customize.test.ts and case EN01.
+  'declareExpectedNeed',
   // declare-cost-plan-customize.test.ts and case CP01.
   'declareCostPlan',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity

@@ -1080,6 +1080,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
+    // DEMAND-1: what an expected number said first; see below.
+    'packages/postgres-provider/src/expected-read.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
     // MONEY-ASKS-1: which action issued a hold; see below.
@@ -1331,6 +1333,30 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       listed.indexOf('from: oldState.value ?? null') &&
       listed.includes('!subject.readable.has(fieldId) ||'),
     'the list of changes takes a value out before asking for the right',
+  );
+  // DEMAND-1: whether the press or a person made an expected number, and what it
+  // said first: its thing, its two days and the number itself, never the reason
+  // or another field. Who asks may read each of them whole (`mayReadWhole`).
+  const expected = source('expected-read');
+  assert.deepEqual(
+    [
+      expected.match(/\bd\.changes\b[^\n]*/gu),
+      expected.match(/AND c\.value->>'fieldId'[^\n]*/gu),
+      expected.match(/const countedOf = [\s\S]*?\n\];/gu),
+    ],
+    [
+      ['d.changes) c(value)'],
+      ["AND c.value->>'fieldId' = ANY($5::text[])"],
+      [
+        `const countedOf = (numbers: ExpectedNumbers) => [
+  numbers.thing,
+  numbers.day,
+  numbers.likely,
+  ...(numbers.until ? [numbers.until] : []),
+];`,
+      ],
+    ],
+    'expected numbers read another value of a change document',
   );
   // BUY-FROM-LIST-1: an order's ID and the instant of its first document.
   assert.doesNotMatch(source('buying-orders'), /\bchanges\b/u);

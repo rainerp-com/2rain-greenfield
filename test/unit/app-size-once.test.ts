@@ -39,6 +39,7 @@ import {
   costField,
   marginField,
 } from '../helpers/item-cost-people.js';
+import { plainOffers } from '../helpers/offers-plain.js';
 
 type Projections = LoadedRequestRuntimeDefinition['projections'];
 const PERSON = (n: number) => `c3000000-0000-4000-8000-00000000000${String(n)}`;
@@ -221,8 +222,6 @@ const company = () => {
   return canonicalize(normalizeApplicationPackage(authored as never));
 };
 
-const plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
-
 test('what Customize offers is whole on a frozen release, and trying the pairs changes nothing of it', () => {
   const text = company();
   const said: unknown[] = [];
@@ -241,7 +240,10 @@ test('what Customize offers is whole on a frozen release, and trying the pairs c
     assert.ok(targets.boards?.length, 'no board is offered');
     // And here it would show: this design can be written.
     const open = JSON.parse(text) as never;
-    assert.deepEqual(plain(customizationTargets(open)), plain(targets));
+    assert.deepEqual(
+      plainOffers(customizationTargets(open)),
+      plainOffers(targets),
+    );
     assert.equal(canonicalize(open), text, 'an offer wrote into the design');
     // Shared by everybody who opens the page, so nobody can change it.
     assert.throws(() => {

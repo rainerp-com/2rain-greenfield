@@ -6,7 +6,7 @@ import { startComposedApplication } from '../../../api/src/composition-root.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
-} from '../../../../test/helpers/postgres.js';
+} from '../../../../test/helpers/postgres-container.js';
 
 import { exerciseFilesDropzone } from './files-dropzone-journey.js';
 

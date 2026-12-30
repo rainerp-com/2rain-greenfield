@@ -91,6 +91,8 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'INVENTORY_RETURN_NOT_CARRIED',
   // SHOP-STOCK-1: a lot past its date. The lot is the one the person took.
   'INVENTORY_LOT_EXPIRED',
+  // LOT-TRACE-1: held stock, with the day and the reason of the hold.
+  'INVENTORY_STOCK_HELD',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
@@ -296,6 +298,7 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
       code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN' ||
+      code === 'MODULE_MOVE_APPROVAL_ASKED_BY_GIVER' ||
       code === 'MODULE_MOVE_APPROVAL_REASON_REQUIRED')
   )
     return message;

@@ -53,6 +53,10 @@ import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/docu
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
+import {
+  compiledStepsInOrder,
+  type ApprovalInOrder,
+} from '../../canonical-model/src/approval-steps.js';
 import { startingValueChangeSentences } from './starting-value-offers.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
@@ -271,6 +275,7 @@ import {
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
+import { expectedNeedSentences } from './apply/declare-expected-need.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
@@ -1201,6 +1206,7 @@ export function renderReleaseDiff(input: {
   ))
     lines.push(sentence);
   lines.push(
+    ...expectedNeedSentences(from as unknown as Json, to as unknown as Json),
     ...costPlanSentences(from as unknown as Json, to as unknown as Json),
     ...linkLaterSentences(from as unknown as Json, to as unknown as Json),
   );
@@ -2273,6 +2279,7 @@ export function renderReleaseDiff(input: {
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”, beside the list “${String(to.surfaces.find((list) => list.surfaceId === body.source.listSurfaceId)?.label)}”. ${sourceReportWords(
             sources.of(body.engine.sourceId),
             body.engine,
+            body.engine.beside && sources.of(body.engine.beside.sourceId),
           ).join(' ')}`,
         );
         continue;
@@ -4587,6 +4594,16 @@ export const ONE_PERSON_ONE_STEP_WORDS =
 /** APPROVE-BY-AMOUNT-1: what the author and the reviewer read about amounts. */
 export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval. ${ONE_PERSON_ONE_STEP_WORDS}`;
 
+/** APPROVAL-STEPS-1: what the author and the reviewer read about steps. */
+export const APPROVAL_IN_ORDER_WORDS =
+  'A step is left out only when its condition plainly does not hold. Where it cannot be told, because a value is empty, in another currency or cannot be read, the step is asked and says why. The next one is asked when the one before said yes. A yes covers the whole record with its lines and files, so any change asks again, except for a step that says its yes stays. When the record changes its stage, every yes that was not used ends. After the action a save that changes what an approved step went by is refused, and so is one that would make a step necessary that was left out. An amount below zero is less than any limit: give a credit a condition of its own. Whoever may not see what a step goes by cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval.';
+/** What may change under a yes that stays. */
+export const yesStaysWords = (reads: readonly string[]): string =>
+  `It covers only: ${reads.join(', ')}. Everything else, also who is paid, addresses, prices and files, can change without asking this step again`;
+/** What a change of the steps does to records that wait. */
+export const APPROVAL_ASKED_AGAIN_WORDS =
+  'Records that wait for this approval when it goes live, or have a yes that was not used, have to be asked for again. None goes through by itself.';
+
 /** BILL-CONTROL-1: what the author and the approver read of a limit of lines. */
 export const LINE_LIMITS_DO_NOT_SEE =
   'The amount of a line is typed apart from its price and its quantity, so a limit on those does not see it: put a limit on that amount too, or on the amount of the whole record. A price or a quantity in another unit is not compared and asks; where the design names no unit and none is chosen here, units are not looked at.';
@@ -4746,6 +4763,38 @@ export function approvalSentences(
         : role(definition, { approver: lines.approver } as Json)!
     }, who says why`;
   };
+  // APPROVAL-STEPS-1: every step in order: when it is asked, who answers it,
+  // and what a yes to it covers.
+  const inOrder = (definition: DiffDefinition, approval: Json) => {
+    const type = definition.permissions?.find(
+      (one) => one.permissionId === (approval.decider as Json).targetId,
+    ) as Json | undefined;
+    if (!approval.inOrder || !type) return undefined;
+    const made = compiledStepsInOrder(
+      definition,
+      String((type.resource as Json).targetId),
+      approval.inOrder as ApprovalInOrder,
+    );
+    if ('rule' in made) return undefined;
+    const { steps, inOrder: rest } = made;
+    const label = (key: string) =>
+      rest.known.find((one) => one.key === key)!.label;
+    const said = steps.map(({ approver, order }, at) => {
+      const { round, words, only, reads = [] } = order!;
+      const beside = at > 0 && steps[at - 1]!.order!.round === round;
+      const by =
+        approver.kind === 'owner'
+          ? 'the owner'
+          : role(definition, { approver } as Json)!;
+      return `${String(at + 1)}. ${beside ? 'at the same time, ' : at ? 'then ' : ''}${by}, ${words === undefined ? 'always' : `when ${words}`}${only ? ` (this yes stays when something else changes. ${yesStaysWords(reads.map(label))})` : ''}`;
+    });
+    return `steps: ${said.join('; ')}${rest.severalByOne ? '; one person may give several of them, never of what they asked for' : ''}${
+      steps.some(({ order }) => order!.only) &&
+      steps.every(({ order }) => order!.when)
+        ? '. After the last yes these things can change and nobody is asked, because no step that is always asked covers the whole record'
+        : ''
+    }`;
+  };
   const right = (definition: DiffDefinition, approval: Json) => {
     const id = (approval.decider as Json).targetId;
     return `anyone who may "${String(
@@ -4754,16 +4803,19 @@ export function approvalSentences(
     )}"`;
   };
   const who = (definition: DiffDefinition, approval: Json) =>
-    [byLines(definition, approval), byAmount(definition, approval)]
+    inOrder(definition, approval) ??
+    ([byLines(definition, approval), byAmount(definition, approval)]
       .filter((one) => one !== undefined)
       .join('; and by ') ||
-    role(definition, approval) ||
-    right(definition, approval);
+      role(definition, approval) ||
+      right(definition, approval));
   const waits = (approval: Json) =>
-    approval.lines && !approval.steps
-      ? ` ${APPROVAL_BY_LINES_WORDS} ${ONE_PERSON_ONE_STEP_WORDS} ${NAMED_APPROVER_WAITS}`
-      : (approval.lines ? ` ${APPROVAL_BY_LINES_WORDS}` : '') +
-        amountWaits(approval);
+    approval.inOrder
+      ? ` ${APPROVAL_IN_ORDER_WORDS}${(approval.inOrder as ApprovalInOrder).severalByOne ? '' : ` ${ONE_PERSON_ONE_STEP_WORDS}`} ${NAMED_APPROVER_WAITS}`
+      : approval.lines && !approval.steps
+        ? ` ${APPROVAL_BY_LINES_WORDS} ${ONE_PERSON_ONE_STEP_WORDS} ${NAMED_APPROVER_WAITS}`
+        : (approval.lines ? ` ${APPROVAL_BY_LINES_WORDS}` : '') +
+          amountWaits(approval);
   const amountWaits = (approval: Json) =>
     approval.steps
       ? ` ${APPROVAL_BY_AMOUNT_WORDS}${amountOf(to, approval)?.currencyFieldId ? ' A record in another currency is not compared with the limits: it needs every one of these approvals.' : ''} ${NAMED_APPROVER_WAITS}`
@@ -4810,8 +4862,9 @@ export function approvalSentences(
         approval.approver ||
           approval.steps ||
           approval.lines ||
+          approval.inOrder ||
           !was.approval.approver
-          ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
+          ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}${approval.inOrder || was.approval.inOrder ? ` ${APPROVAL_ASKED_AGAIN_WORDS}` : ''}`
           : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
       );
     if (was.states !== states)
@@ -4828,7 +4881,7 @@ export function approvalSentences(
   for (const [id, { name, approval }] of before)
     if (!after.has(id))
       lines.push(
-        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}`,
+        `${name}: no longer needs an approval (was decided by ${who(from, approval)}).${lost(approval)}${approval.inOrder ? ' A record that waited for it goes on when somebody presses the action.' : ''}`,
       );
   // BATCH-254: an approval covers the record's documents as they are, and the
   // signed PDF is one of them, so a move that waits for both has an order.

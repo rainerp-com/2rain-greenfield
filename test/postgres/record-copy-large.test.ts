@@ -1,4 +1,4 @@
-// postgres-suite: postgres-771 (estimate 170 s)
+// postgres-suite: postgres-769 (estimate 170 s)
 /** COPY-RECORD-1: the most lines one copy takes, at today's prices, with its
  * time; and one line more, which is refused and never cut. */
 import assert from 'node:assert/strict';

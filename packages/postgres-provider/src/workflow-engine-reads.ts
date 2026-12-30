@@ -305,7 +305,7 @@ export async function readEngine(
     }
     if (
       error instanceof SourceListRefusal &&
-      error.code === 'SOURCE_LIST_TOO_MANY'
+      error.code !== 'SOURCE_LIST_CHANGED'
     )
       return { outcome: 'unsupported', records: [] };
     throw error;

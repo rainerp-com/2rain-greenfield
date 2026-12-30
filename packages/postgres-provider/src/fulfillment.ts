@@ -1,4 +1,4 @@
-import { exactQuantity, QUANTITY_SCALE } from './exact-quantity.js';
+import { exactQuantity, exactText } from './exact-quantity.js';
 import { quotedIdentifier, recordTable } from './record-table.js';
 import {
   bindStockLineFields,
@@ -98,7 +98,8 @@ export interface FulfillmentBinding extends StockHoldBinding, StockLineColumns {
   readonly partyRole: Entity;
 }
 
-const outbound = 'shipment';
+/** What a movement plays, and is written for, when goods go out to somebody. */
+export const outbound = 'shipment';
 const detailFamily = 'shipment_line';
 const coverageFamily = 'reservation_balance';
 const roleFamily = 'party_role';
@@ -528,14 +529,7 @@ export function fulfillmentError(
 
 export const fulfillmentQuantity = exactQuantity;
 
-export function fulfillmentDecimal(value: bigint): string {
-  const magnitude = value < 0n ? -value : value;
-  const fraction = (magnitude % QUANTITY_SCALE)
-    .toString()
-    .padStart(18, '0')
-    .replace(/0+$/, '');
-  return `${value < 0n ? '-' : ''}${magnitude / QUANTITY_SCALE}${fraction ? `.${fraction}` : ''}`;
-}
+export const fulfillmentDecimal = exactText;
 
 export function fulfillmentProjectionIdentity(
   context: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>,

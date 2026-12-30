@@ -17,6 +17,7 @@ import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provi
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import type { MintedUuid } from '../../packages/platform-runtime/src/index.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { CompanyCodeNoRoom } from '../../packages/postgres-provider/src/company-code-place.js';
 import { CustomizationServiceRefusal } from '../../packages/postgres-provider/src/customization-service.js';
 import { platformLabelVariant } from '../helpers/customization-upgrade-suite.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -759,6 +760,48 @@ test('the owner raises a design reviewer to full approver from a list; a refused
           'a staging that failed with a database error left its storage prepared',
         );
         assert.deepEqual(await staged(), []);
+
+        // CODE-ROOM-1: no room for a company's programs is a wait and never a
+        // refusal, however often: it is tried again after the same time each
+        // time, no try is counted, and the owner is told that it waits, from
+        // the second time on, and of no refusal.
+        let noRoom = 0;
+        const roomless = {
+          afterStagedStorage: async () => {
+            noRoom += 1;
+            throw new CompanyCodeNoRoom();
+          },
+        };
+        const roomMemory = new Map();
+        const roomStaged: Staging[] = [];
+        const passWithout = () =>
+          review.activations({
+            release,
+            seams: roomless,
+            staging: roomMemory,
+            staged: roomStaged,
+            stagingClock,
+          });
+        for (let time = 1; time <= 4; time += 1) {
+          await passWithout();
+          assert.equal(noRoom, time, 'a wait for a room grew longer');
+          await passWithout();
+          assert.equal(noRoom, time, 'storage was prepared on every pass');
+          assert.equal(
+            /This platform upgrade waits and was not refused/u.test(
+              await customizeShows(),
+            ),
+            time > 1,
+            'the owner is not told that an upgrade waits, or at once',
+          );
+          clock += 30 * 60_000;
+        }
+        assert.deepEqual(
+          [...new Set(roomStaged.map((row) => `${row.status} ${row.code}`))],
+          ['waiting COMPANY_CODE_NO_ROOM'],
+          'an upgrade was refused because no room was there',
+        );
+        assert.equal(await preparedGenerations(), 0);
 
         // CONTROLS-MAIN-1: a staging cut before its own clean-up could run
         // (the retire is refused here, as if the process had died) leaves its

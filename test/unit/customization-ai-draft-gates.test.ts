@@ -107,6 +107,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
   // GOING-OUT-1: another record type or number is all it takes.
   CUSTOMIZE_FAR_DATES_INVALID: true,
+  CUSTOMIZE_EXPECTED_NEED_INVALID: false,
   // TOTALS-RULE-1: another listed total or number is all it takes.
   CUSTOMIZE_TAKEN_LIMIT_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,

@@ -15,6 +15,10 @@ import {
   timeFigureId,
 } from '../../packages/canonical-model/src/index.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import {
+  RequestWorkMeter,
+  runWithRequestWorkMeter,
+} from '../../packages/postgres-provider/src/request-work-meter.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { releaseOf, repairAuthored } from '../helpers/clocks-fixture.js';
 import { at, clocksWorld } from '../helpers/clocks-world.js';
@@ -386,25 +390,19 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
   await t.test(
     '10,000 entries cost no more statements than three',
     async () => {
-      /** The quickest of three, and the fewest transactions: the application's
-       * own workers look at the same database now and then. */
+      /** The quickest of three, and what the page itself asks the database: the
+       * application's own workers look at it too, and count for nothing here. */
       const cost = async (work: () => Promise<unknown>) => {
-        const commits = async () => {
-          await new Promise((done) => setTimeout(done, 1_100));
-          const { rows } = await w.admin.query<{ n: string }>(
-            'SELECT xact_commit + xact_rollback AS n FROM pg_stat_database WHERE datname = current_database()',
-          );
-          return Number(rows[0]!.n);
-        };
-        let [ms, transactions] = [Infinity, Infinity];
+        let ms = Infinity;
+        let statements = 0;
         for (let n = 0; n < 3; n += 1) {
-          const before = await commits();
+          const meter = new RequestWorkMeter();
           const began = performance.now();
-          await work();
+          await runWithRequestWorkMeter(meter, work);
           ms = Math.min(ms, Math.round(performance.now() - began));
-          transactions = Math.min(transactions, (await commits()) - before);
+          ({ statements } = meter.counts());
         }
-        return { ms, transactions };
+        return { ms, statements };
       };
       const page = () => read('entries', 'Everybody');
       await page();
@@ -458,7 +456,8 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
       const all = await page();
       assert.equal(all.total, 10_003);
       assert.equal(all.totals[0]!.sums[0]!.value, '10002.58');
-      assert.ok(many.transactions <= few.transactions + 2);
+      assert.ok(few.statements > 0, 'nothing was counted');
+      assert.equal(many.statements, few.statements);
       for (const { ms } of [loaded, many, days, shifts])
         assert.ok(ms < 1_500, `${String(ms)} ms`);
     },

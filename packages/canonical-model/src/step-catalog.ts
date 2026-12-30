@@ -37,13 +37,21 @@ import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
+import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
+import {
+  expectedCreateOf,
+  expectedNumbersOf,
+  spareOfNumbers,
+} from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
+import { CLOCK_SOURCE } from './clock-source.js';
 import {
   flowTypes,
+  WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
@@ -88,6 +96,9 @@ export type StepEngineKind =
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'holdStock'
+  | 'holdTraced'
+  | 'releaseStock'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -97,6 +108,9 @@ export type StepEngineKind =
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
+  | 'keepExpected'
+  | 'takeSpare'
+  | 'takeOver'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
@@ -108,6 +122,11 @@ export type StepEngineKind =
   | 'sayNo'
   | 'stopRun'
   | 'tryAgain'
+  | 'setClock'
+  | 'startNow'
+  | 'holdClock'
+  | 'giveWorkflow'
+  | 'answerFailed'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -1018,6 +1037,33 @@ const LOT: StepAsk = {
   starts: 'empty',
   after: 'company',
 };
+/** LOT-TRACE-1: what every act on held stock asks and may answer. */
+const HOLD_REASON: StepAsk = { ...REASON, label: 'Why', maximumLength: 300 };
+const HOLD_SUPPLIER: StepAsk = {
+  id: 'supplier',
+  label: 'May it go back to the supplier',
+  type: 'yesNo',
+  required: false,
+  starts: 'now',
+};
+const HOLD_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You may not hold stock in this company. Nothing was held. The owner can tick it on a role: “May hold stock”.',
+  notOpen: 'Holding stock is not open here yet. Nothing was held.',
+  busy: 'Stock is being booked right now. Nothing was held. Press again.',
+  already: 'It is held already. Nothing was changed.',
+  changed: 'Something changed since you looked. Nothing was held.',
+  said: 'Nothing was held.',
+} as const;
+const HOLD_UNDO = { entry: 'releaseStock' } as const;
+/** Where there is stock at all: its movements say what was ever here. */
+const whereStockIs = ({ part }: DesignIndex): readonly string[] => {
+  const types = part('entities').flatMap(({ entityId, lifecycle }) =>
+    lifecycle === 'retired' ? [] : [String(entityId)],
+  );
+  return types.some(isMovementEntity) ? types : [];
+};
 const LOT_REFUSALS = {
   ...BUTTON_REFUSALS,
   itemOff:
@@ -1239,6 +1285,26 @@ const COST_REFUSALS = {
   nothing: 'There is nothing to book here now.',
   changed:
     'The cost of this record changed since you looked. Look again, then confirm. Nothing was posted.',
+} as const;
+
+const LOOKED_AFTER =
+  'a person looks after the clocks, one at a time, and no rule or workflow does';
+/** On a list of the clocks; who may is the engine's to say for each row. */
+const looksAfter = ({ part }: DesignIndex): readonly StepOffer[] =>
+  part('workflows').length
+    ? [{ sourceId: CLOCK_SOURCE, operationIds: [], needs: 'any' }]
+    : [];
+const CLOCK_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notFound: 'This workflow is not here for you to look after.',
+  notAllowed:
+    'Only who may stop a run, and whoever looks after this workflow, can do this. They also need an account of their own in this company.',
+  noCalendar:
+    'This company has no time zone yet, so no time can be set. Set it on the company first.',
+  noClock:
+    'A clock cannot start this workflow: it starts by something else. To let a clock start it, change how it starts in Customize.',
+  notYours:
+    'A clock goes on in the name of whoever set it, so only they can let it go on. Set the clock yourself, and it is yours.',
 } as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -1490,6 +1556,71 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ]
         : [];
     },
+  ),
+  // DEMAND-1: what is likely of the ticked things, kept as ordinary records.
+  keepExpected: drafting(
+    'keepExpected',
+    'Keep what is likely of the ticked ones as expected',
+    [],
+    'Each number becomes an ordinary record of the type that holds expected numbers. A number a person typed or changed stands as it is, and no earlier record is changed. Nothing is ordered, made, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        return create
+          ? [{ entityId: one.thingEntityId, operationIds: [create] }]
+          : [];
+      }),
+  ),
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  takeSpare: drafting(
+    'takeSpare',
+    'Take what was most short as the spare amount',
+    [
+      {
+        id: 'spare',
+        label: 'Spare amount',
+        type: 'quantity',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    'The spare amount of each ticked one becomes the number you read, in place of the one that stands there. What must be ordered counts it from then on. Nothing is ordered, sent or posted.',
+    (def) => {
+      const spare = spareOfNumbers(def);
+      return spare
+        ? [
+            {
+              entityId: spare.planned.thingEntityId,
+              operationIds: [spare.update],
+            },
+          ]
+        : [];
+    },
+    'northstar.app:act.take_spare',
+  ),
+  // DEMAND-1: a plan that comes true.
+  takeOver: drafting(
+    'takeOver',
+    'Take over the numbers of the ticked plan',
+    [],
+    'Each expected number that is only tried in the plan becomes a real one of the person who presses, and the plan is archived. No number that stands there is changed: the newest counts. Nothing is ordered, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        const { planEntityId } = one;
+        return create && planEntityId !== null
+          ? [
+              {
+                entityId: planEntityId,
+                operationIds: [
+                  create,
+                  `${planEntityId.replace(':entity.', ':operation.')}_archive`,
+                ],
+              },
+            ]
+          : [];
+      }),
+    'northstar.app:act.take_over',
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
@@ -2146,6 +2277,149 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // LOT-TRACE-1: from any record a company puts it on, as goods are moved to
+  // another company; the item or the place of the page is filled in.
+  holdStock: engine('holdStock', ['record', 'value'], {
+    notAStep: 'a person says what is wrong with the goods',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Hold stock',
+      does: 'It holds a lot or serial number of a company wherever it lies, or a place with all that lies in it, with a reason. Nothing of it can leave by any way until somebody releases it. It moves nothing.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'item',
+          label: 'Item',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'number',
+          label: 'Lot or serial number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 160,
+        },
+        {
+          id: 'place',
+          label: 'Or a whole place',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      company: { ask: 'company' },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'what is held, how much of it lies where, and what is reserved of it',
+        'that nothing of it can leave until it is released',
+      ],
+      refusals: HOLD_REFUSALS,
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: {
+        before:
+          'What is held is decided under the lock of the holds; how much lies where is read before the yes and does not change what is held.',
+      },
+      keys: 'form',
+    },
+  }),
+  holdTraced: engine('holdTraced', ['record', 'value'], {
+    notAStep: 'a person looks at what was found before it is stopped',
+    button: {
+      version: 1,
+      on: { row: STOCK_TRACE_SOURCE },
+      label: 'Hold',
+      does: 'It holds the lot or number of a row of “Follow a number”, or every number that was found on that side of it, all in one press, with a reason. Nothing of them can leave by any way until somebody releases them.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to hold',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_TRACE_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'every lot and number that is held, how much of it lies where',
+        'which of them are held already',
+        'how many numbers of how many items it is, and how many rows name a record the person may not open',
+      ],
+      refusals: {
+        ...HOLD_REFUSALS,
+        notFollowed:
+          'These goods have no lot or serial number, so they cannot be held by it. Hold the place where they lie.',
+        cut: 'This is not all, so not everything can be held at once. Hold what is shown one by one, or start from a later number.',
+      },
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  releaseStock: engine('releaseStock', ['record', 'value'], {
+    notAStep: 'a person says why the goods are good again',
+    button: {
+      version: 1,
+      on: { row: STOCK_HOLDS_SOURCE },
+      label: 'Release',
+      does: 'It lets go of a hold, or of all that one press held, with a reason. The stock can leave again. Who held it, who released it and why stay to be read.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to release',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        { ...REASON, label: 'Why', maximumLength: 300 },
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_HOLDS_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May release held stock”',
+      reads: ['what is released, since when it is held, by whom and why'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You may not release stock in this company. Nothing was released. The owner can tick it on a role: “May release held stock”.',
+        changed:
+          'It is not held any more, or not as you read it. Nothing was released.',
+        already: 'It is not held any more. Nothing was released.',
+        busy: 'Stock is being booked right now. Nothing was released. Press again.',
+        said: 'Nothing was released.',
+      },
+      again: 'A second press finds it released and changes nothing.',
+      undo: { entry: 'holdStock' },
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
   mergeDuplicate: {
     ...engine('mergeDuplicate', ['record', 'value', 'figures'], {
       notAStep: 'a person looks at both records before one of them goes away',
@@ -2308,6 +2582,183 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: WORKFLOW_REFUSALS,
       again: 'A second press finds it going on and changes nothing.',
       undo: { entry: 'stopRun' },
+      compared: 'underLocks',
+    },
+  }),
+  // START-1: the clock of a workflow is a row that a person looks after.
+  setClock: engine('setClock', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Set the clock',
+      does: 'It says when a workflow of your own starts by itself: on which days and at what time, in the company’s time zone. It then works with the rights of whoever set the clock, as they are on that day, within what was approved for the workflow. Another clock of the same workflow ends.',
+      asks: [
+        {
+          id: 'days',
+          label: 'Days',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'at',
+          label: 'Time, such as 07:00',
+          type: 'text',
+          required: true,
+          starts: 'now',
+          maximumLength: 5,
+        },
+        {
+          id: 'from',
+          label: 'From this day on',
+          type: 'day',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'late',
+          label: 'If the server was down then',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'overlap',
+          label: 'If the last one still runs',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: [
+        'which workflow it is and what became of its last time',
+        'the next three times, in the company’s time zone',
+      ],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds the clock set and changes nothing.',
+      undo: { entry: 'holdClock' },
+      compared: 'underLocks',
+    },
+  }),
+  startNow: engine('startNow', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Start now',
+      does: 'It starts the workflow once, now, also when its clock is paused or not set. It works with the rights of whoever presses, within what was approved for the workflow.',
+      asks: [],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which workflow it is and what became of its last time'],
+      refusals: CLOCK_REFUSALS,
+      again: 'One press starts it once, however often it is sent.',
+      undo: 'Stop the run on the list of what your workflows did.',
+      compared: 'underLocks',
+    },
+  }),
+  holdClock: engine('holdClock', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Pause, go on or end',
+      does: 'It pauses a clock, lets it go on, or ends it. What was started stays as it is, and the times in between are not made up for.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['which clock it is, whose, and when it comes next'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press finds it done and changes nothing.',
+      undo: { entry: 'setClock' },
+      compared: 'underLocks',
+    },
+  }),
+  giveWorkflow: engine('giveWorkflow', ['record', 'person'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: CLOCK_SOURCE },
+      label: 'Give it to somebody',
+      does: 'It names one person for a workflow. They are told when it fails, may let it go on, and may set, pause and end its clock. They get no right to do what the workflow does.',
+      asks: [
+        {
+          id: 'person',
+          label: 'Who looks after it',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: looksAfter },
+      keys: 'derived',
+      reads: ['who looks after it now'],
+      refusals: CLOCK_REFUSALS,
+      again: 'A second press names the same person and changes nothing.',
+      undo: 'Give it to somebody else.',
+      compared: 'underLocks',
+    },
+  }),
+  answerFailed: engine('answerFailed', ['record', 'state'], {
+    notAStep: LOOKED_AFTER,
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: WORKFLOW_FAILED_SOURCE },
+      label: 'Go on or put away',
+      does: 'It lets a run that failed go on from the step that failed, or puts it away. Nothing it did is done a second time. Where the program itself is wrong it cannot go on, and says so.',
+      asks: [
+        {
+          id: 'what',
+          label: 'What should happen',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: {
+        byDesign: ({ part }) =>
+          part('workflows').length
+            ? [
+                {
+                  sourceId: WORKFLOW_FAILED_SOURCE,
+                  operationIds: [],
+                  needs: 'any',
+                },
+              ]
+            : [],
+      },
+      keys: 'derived',
+      reads: ['which run it is, why it failed and what it did before'],
+      refusals: {
+        ...CLOCK_REFUSALS,
+        notFound: 'This run is not here for you to look after.',
+        notAllowed: 'This run is not here for you to look after.',
+        changed:
+          'Something changed since you looked: the run went on or was put away, or a new version is live. Nothing was done.',
+      },
+      again: 'A second press finds it done and changes nothing.',
+      undo: 'A run that goes on can be stopped. One that was put away stays so.',
       compared: 'underLocks',
     },
   }),
@@ -3618,6 +4069,8 @@ function drafting(
   asks: readonly StepAsk[],
   says: string,
   offered: NonNullable<TickedRows['offered']>,
+  /** Where its operation is that of another act too. */
+  named?: string,
 ): StepCatalogEntry {
   return {
     kind,
@@ -3629,7 +4082,15 @@ function drafting(
     notAStep: 'a person reads the drafts of several items together',
     button:
       'It puts several records together: put it over the ticked rows of a list.',
-    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      label,
+      asks,
+      says,
+      offered,
+      ...(named && { named }),
+    },
     refusals: CHANGED,
   };
 }
