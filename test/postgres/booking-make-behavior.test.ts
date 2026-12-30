@@ -253,7 +253,11 @@ test('make a booking, taken apart, on PostgreSQL', async (t) => {
                             MAKE_BOOKING,
                             chosen,
                           ).needs.find((n) => n.value === box.value)!;
-                          const { [box.value]: _, ...rest } = given;
+                          const rest = Object.fromEntries(
+                            Object.entries(given).filter(
+                              ([value]) => value !== box.value,
+                            ),
+                          );
                           await assert.rejects(
                             makeBooking(portOf(kind, mode), press(rest)),
                             (error: unknown) =>

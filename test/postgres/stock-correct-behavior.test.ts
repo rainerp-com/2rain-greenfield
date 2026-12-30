@@ -170,7 +170,11 @@ test(
                       const label = JSON.stringify(chosen);
                       const answers = { reason, day };
                       for (const box of boxes) {
-                        const { [box.value]: _, ...rest } = given;
+                        const rest = Object.fromEntries(
+                          Object.entries(given).filter(
+                            ([value]) => value !== box.value,
+                          ),
+                        );
                         if (!box.said.must) {
                           assert.ok(box.said.empty, label);
                           continue;
