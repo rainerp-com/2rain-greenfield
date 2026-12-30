@@ -60,6 +60,10 @@ Taken away from everybody but the installer: PostgreSQL's locks by number (each 
 - **Controls, 23, each red for its own reason and back:** the four of `BATCH-289`, five of the door, and those whose quote, function or test moved in LINES, PRICE, DATES-PRICE-1, DATES-CREDIT-1 and -2, PAUSE-RENT-1, LOST-UNIT-1B, LOST-SAYS-1, BATCH-268 (2), HIRE-CORRECT-1 (2), CANCELLED-CHARGES-1, SEVERAL-UNITS-1.
 - **Quick checks:** both parts of the types, lint whole, prettier, boundaries, language coverage, release, lineage, demo release. **By themselves at the end:** new document names, `check-expected-red.sh` (8,849), `regen-shared --check`, `ci-checkout`.
 
+## Repairs after the full run 52678126081 (908 green, four checks red; no line of the program changed)
+- `query-filter-lowering`: names the outside reader's one policy exactly. `outside-visitor`, `outside-customer`: a built-in `binary_upgrade_*` function counts only where this PostgreSQL has it.
+- `generate-next-prices-lines`: "Not prepared" works out a page in two seconds (`PAGE_MS`) and says "Open the record" of what is left. The test asked for the full sentence on whatever machine it ran; it now gives the list its time. The limit is unchanged. **Named, not built:** three orders of three lines can need longer than that on a slow machine, so their sentence is missing there.
+
 ## Not run here, left to GitHub by order
 The other files of billing, two starters, tax in cost, bill first and the faster lists, the older batches, `merge-running-time`, `contract-signatures`; the pairs of blocks, the full combination run, the browser specs.
 ## Named, not built
