@@ -142,16 +142,29 @@ const all: readonly Step[] = [
 ];
 export const SHOP_CHANGES = all;
 export const erasingShop = shopWith(...all);
-/** The same shop with a type and a field it did not have before, so that going
- * back to the shop above leaves both behind. */
-export const laterShop = shopWith(...all, add(JOB, 'Nickname', 'text'), {
-  kind: 'addRecordType',
-  label: 'Boxes',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
-});
+/** The same shop with a type, a field and a second kind of line that it did not
+ * have before, so that going back to the shop above leaves them behind. */
+export const laterShop = shopWith(
+  ...all,
+  add(JOB, 'Nickname', 'text'),
+  {
+    kind: 'addRecordType',
+    label: 'Boxes',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'addLineTable',
+    entity: entity(JOB),
+    label: 'Extra work',
+    fields: [{ label: 'What else', type: 'text', required: true }],
+  },
+);
 export const NICKNAME = field(`${JOB}_nickname`);
 export const BOX = 'custom_boxes';
+/** Lines of a job that were made later. */
+export const EXTRA = `${JOB}_extra_work`;
+export const WHAT_ELSE = field(`${EXTRA}_what_else`);
 assert.equal(jobStage(erasingShop.design, 'Done'), DONE);
 
 /** Another version of the shop, for what a design does to a signed rule. */
@@ -182,7 +195,7 @@ const linkColumn = (storage: Json, relationId: string) =>
  * shop: tables are shared by all tenants, and nothing is ever dropped. */
 export async function makeErasingTables(admin: pg.Pool | pg.PoolClient) {
   const { storage } = laterShop;
-  for (const local of [JOB, TASK, MACHINE, PLACE, BOX]) {
+  for (const local of [JOB, TASK, MACHINE, PLACE, BOX, EXTRA]) {
     const one = storedIn(storage, local);
     const links = (
       storage.relations as {
@@ -223,6 +236,21 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     max: 2,
   });
   worker.on('error', () => undefined);
+  // The companies' own table of the shop above has no names yet.
+  const master = (erasingShop.storage.entities as Json[]).find(
+    (one) => one.legalEntityMaster,
+  )!;
+  const nameColumn = (
+    (master.legalEntityMaster as Json).fieldColumns as Record<string, string>
+  ).name!;
+  const companies = `north_star_module."${String(master.physicalTableName)}"`;
+  await admin.query(
+    `ALTER TABLE ${companies} ADD COLUMN IF NOT EXISTS "${nameColumn}" text`,
+  );
+  await admin.query(
+    `UPDATE ${companies} SET "${nameColumn}" = CASE record_id WHEN $1 THEN 'West Yard' ELSE 'East Yard' END WHERE record_id IN ($1, $2)`,
+    [w.west, w.east],
+  );
   const word = (opened: boolean) =>
     recordStaffKinds(admin, w.scope, opened, {
       kinds: ['eraseRules'],
@@ -327,7 +355,7 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
       'record_id',
       ...(one.legalEntity ? ['legal_entity_id'] : []),
       ...(parent
-        ? [`"${linkColumn(laterShop.storage, relation(`${TASK}_parent`))}"`]
+        ? [`"${linkColumn(laterShop.storage, relation(`${local}_parent`))}"`]
         : []),
       ...Object.keys(values).map((key) => `"${columnOf(local, key)}"`),
     ];
@@ -429,6 +457,7 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         boolean: false,
         bytea: Buffer.alloc(32),
         'timestamp with time zone': new Date(),
+        'platform.booking_interval': '[2026-01-01,2026-01-02)',
       };
       const full: Record<string, unknown> = {
         ...Object.fromEntries(
@@ -532,6 +561,7 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     may: boolean,
     company = w.west,
     blind = false,
+    types: readonly string[] = [JOB],
   ) => {
     const key = `clerk-${randomUUID()}`;
     await admin.query(
@@ -544,7 +574,10 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         JSON.stringify([
           ...(blind
             ? []
-            : [[`northstar.app:permission.${JOB}_read`, entity(JOB)]]),
+            : types.map((one) => [
+                `northstar.app:permission.${one}_read`,
+                entity(one),
+              ])),
           ...(may
             ? [
                 [
@@ -598,17 +631,30 @@ export async function erasingWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     news: (who = w.ana) => ask<ErasingNews | null>(who, 'news'),
     ofRecord: (who: SignedInOwner, record: string, of = JOB) =>
       ask<ErasingOfRecord | null>(who, 'of_record', entity(of), record),
-    held: (who: SignedInOwner, record: string, version: string | null = null) =>
-      ask<string | null>(who, 'held', entity(JOB), record, version),
-    listed: (who: SignedInOwner, company: string | null = null) =>
+    held: (
+      who: SignedInOwner,
+      record: string,
+      version: string | null = null,
+      of = JOB,
+    ) => ask<string | null>(who, 'held', entity(of), record, version),
+    listed: (
+      who: SignedInOwner,
+      company: string | null = null,
+      page: { skip?: number; most?: number; rule?: string } = {},
+    ) =>
       withTrustedRequestTransaction(
         w.runtime,
         who.context,
         async (client) =>
           (
             await client.query<ErasingListed>(
-              'SELECT * FROM platform.erasing_listed($1,NULL)',
-              [company],
+              'SELECT * FROM platform.erasing_listed($1,$2,$3,$4)',
+              [
+                company,
+                page.rule ?? null,
+                page.skip ?? null,
+                page.most ?? null,
+              ],
             )
           ).rows,
       ),

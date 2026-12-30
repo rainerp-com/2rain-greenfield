@@ -18,19 +18,26 @@ import {
   daysFrom,
   DONE,
   entity,
+  erasingShop,
   erasingWorld,
+  EXTRA,
+  field,
   JOB,
+  laterShop,
+  MACHINE,
   makeErasingTables,
   OPEN,
   outcomeOf,
   PAPER,
   PHONE,
   PHOTO,
+  PLACE,
   RULES,
   STAGE,
   TASK,
   WANTED,
   WHAT,
+  WHAT_ELSE,
   type ErasingWorld,
 } from '../helpers/erasing-world.js';
 import { relation } from '../helpers/role-reads-fixture.js';
@@ -519,9 +526,14 @@ nightTest(
     const at = await w.nights(soon(), 1);
     for (let n = 0; n < 21; n += 1) await w.doneJob(AGO(100));
     await w.nights(at, 1);
-    for (const who of [w.ana, w.ben, w.staff]) {
+    // How many counts the records of every company: that is for owners.
+    for (const [who, number] of [
+      [w.ana, 21],
+      [w.ben, 21],
+      [w.staff, null],
+    ] as const) {
       const [last] = (await w.news(who))!.told;
-      assert.deepEqual([last!.what, last!.number], ['many', 21]);
+      assert.deepEqual([last!.what, last!.number], ['many', number]);
     }
     // A brake is the owner's to look at.
     assert.deepEqual((await w.news(w.staff))!.brakes, []);
@@ -591,3 +603,284 @@ nightTest('nothing at all is erased, also when all is due', async (w) => {
   assert.deepEqual(await state(), before);
   assert.equal(randomUUID().length, 36);
 });
+
+nightTest(
+  'lines made after the yes are asked for what holds a record and what it waits for',
+  async (w) => {
+    const [plain, billed, hired] = [
+      await w.doneJob(AGO(100)),
+      await w.doneJob(AGO(100)),
+      await w.doneJob(AGO(100)),
+    ];
+    const rule = await w.holds();
+    await w.goLive(laterShop);
+    const extra = (parent: string) =>
+      w.make(EXTRA, { [WHAT_ELSE]: 'Gutter' }, AGO(1), { parent });
+    await w.engineRow('inventory_movement_facts', {
+      source_line_id: await extra(billed),
+    });
+    const owner_key = randomUUID();
+    await w.engineRow('booking_owner_cursors', {
+      owner_key,
+      company_id: w.west,
+      record_id: await extra(hired),
+    });
+    await w.engineRow('booking_commitments', { owner_key, state: 'inUse' });
+    const said = async (of: string) =>
+      Promise.all(
+        [plain, billed, hired].map(async (one) => {
+          const row = await w.row(of, one);
+          return [row!.waits, row!.rests];
+        }),
+      );
+    const expected = [
+      [null, null],
+      [null, 'a stock movement'],
+      ['a booking or hire runs', null],
+    ];
+    let at = await w.nights(soon(), 1);
+    assert.deepEqual(await said(rule), expected, 'lines made after the yes');
+    // What goes stays what was signed; the page and the list say the same.
+    assert.deepEqual(
+      Object.keys((await w.ruleRow(rule)).holds_now!.parts as object).filter(
+        (key) => key.includes(EXTRA),
+      ),
+      [],
+    );
+    assert.equal(await w.held(w.ana, billed), 'a stock movement');
+    assert.equal(await w.held(w.ana, hired), 'a booking or hire runs');
+    // And lines that were signed and left the design since: their rows are there.
+    const again = await w.holds();
+    await w.goLive(erasingShop);
+    at = await w.nights(at, 1);
+    assert.deepEqual(await said(again), expected, 'lines that left the design');
+    assert.equal(await w.held(w.ana, billed), 'a stock movement');
+    assert.ok(at);
+  },
+);
+
+nightTest(
+  'a record that the books are booked on, and one that has goods of ours, keep their values',
+  async (w) => {
+    const [plain, cost, holder] = [
+      await w.doneJob(AGO(100)),
+      await w.doneJob(AGO(100)),
+      await w.doneJob(AGO(100)),
+    ];
+    const set_id = randomUUID();
+    await w.engineRow('ledger_dimension_sets', {
+      company_id: w.west,
+      set_id,
+      members: JSON.stringify([
+        { dimensionId: 'costObject', entityId: entity(JOB), recordId: cost },
+      ]),
+    });
+    await w.engineRow('ledger_lines', {
+      company_id: w.west,
+      dimension_set_id: set_id,
+    });
+    await w.engineRow('custody_positions', {
+      legal_entity_id: w.west,
+      holder_id: holder,
+    });
+    const rule = await w.holds();
+    await w.nights(soon(), 1);
+    const rests = async (one: string) => (await w.row(rule, one))!.rests;
+    assert.deepEqual(
+      [await rests(plain), await rests(cost), await rests(holder)],
+      [null, 'a booking in the books', 'a stock movement'],
+      'a record in a posted line of the books',
+    );
+    assert.equal(await w.held(w.ana, cost), 'a booking in the books');
+  },
+);
+
+nightTest(
+  'who may press is told of the rules of the types and companies they read, and of no other',
+  async (w) => {
+    // West alone, and jobs alone.
+    await w.clerk(w.staff, true);
+    await w.holds(RULES.machines, [w.west]);
+    await w.holds(RULES.jobs, [w.east]);
+    const told = async () =>
+      (await w.news(w.staff))!.told.map(({ what, type, number }) => [
+        what,
+        type,
+        number,
+      ]);
+    assert.deepEqual(await told(), [], 'a rule they may not know of');
+    assert.equal((await w.news(w.ana))!.told.length, 4);
+    await w.doneJob(AGO(100), {}, w.east);
+    await w.holds(RULES.jobs, [w.west, w.east]);
+    assert.deepEqual(await told(), [
+      ['live', 'Jobs', null],
+      ['confirm', 'Jobs', null],
+    ]);
+    assert.equal((await w.news(w.ana))!.told[0]!.number, 1);
+    // The name of a place in the database is for owners.
+    try {
+      await w.admin.query('CREATE TABLE platform.kennel_visits (dog text)');
+      assert.equal(await w.night(soon()), 'unanswered');
+      const [clerk, owner] = [await w.news(w.staff), await w.news(w.ana)];
+      assert.deepEqual(
+        [clerk!.told[0]!.what, clerk!.told[0]!.said],
+        ['unanswered', null],
+      );
+      assert.match(owner!.told[0]!.said!, /kennel_visits/u);
+    } finally {
+      await w.admin.query('DROP TABLE platform.kennel_visits');
+    }
+  },
+);
+
+nightTest(
+  'of a record all companies share, each reads the reason of a company of theirs alone',
+  async (w) => {
+    const name = field(`${PLACE}_name`);
+    const place = (called: string) =>
+      w.make(PLACE, { [name]: called }, AGO(100));
+    const [barn, shed, mill] = [
+      await place('Barn'),
+      await place('Shed'),
+      await place('Mill'),
+    ];
+    await w.clerk(w.staff, true, w.west, false, [PLACE]);
+    const hire = async (company: string, record: string) => {
+      const [owner_key, resource_key] = [randomUUID(), randomUUID()];
+      await w.engineRow('booking_owner_cursors', {
+        owner_key,
+        company_id: company,
+      });
+      await w.engineRow('booking_resources', {
+        resource_key,
+        record_id: record,
+        company_id: null,
+      });
+      await w.engineRow('booking_commitments', {
+        owner_key,
+        resource_key,
+        state: 'inUse',
+      });
+    };
+    const bill = (company: string, record: string, number: string) =>
+      w.engineRow('open_item_issued_numbers', {
+        legal_entity_id: company,
+        record_id: record,
+        number,
+      });
+    await hire(w.east, barn);
+    await bill(w.east, barn, 'E1');
+    await hire(w.west, shed);
+    await bill(w.west, shed, 'W1');
+    await w.engineRow('record_move_approvals', {
+      record_id: shed,
+      legal_entity_id: w.east,
+      status: 'PENDING',
+    });
+    await w.holds(RULES.places, []);
+    await w.nights(soon(), 1);
+    const read = async (who: typeof w.staff) => {
+      const rows = await w.listed(who);
+      return [barn, shed, mill].map((id) => {
+        const row = rows.find(({ item }) => item === id)!;
+        return [row.waits, row.rests];
+      });
+    };
+    assert.deepEqual(
+      await read(w.staff),
+      [
+        ['held by another company', 'held by another company'],
+        // Of theirs they read their own reason, whatever waits in the other one.
+        ['a booking or hire runs', 'a bill'],
+        [null, null],
+      ],
+      'what is so in another company',
+    );
+    assert.deepEqual(await read(w.ana), [
+      ['a booking or hire runs', 'a bill'],
+      ['a booking or hire runs', 'a bill'],
+      [null, null],
+    ]);
+    const held = (who: typeof w.staff, one: string) =>
+      w.held(who, one, null, PLACE);
+    assert.equal(await held(w.staff, barn), 'held by another company');
+    assert.equal(await held(w.staff, shed), 'a booking or hire runs');
+    assert.equal(await held(w.ana, barn), 'a booking or hire runs');
+    // Pressed by an owner over all companies: whose it is, everybody may read.
+    await w.hold(w.ana, mill, 'A quarrel', PLACE);
+    assert.equal(await held(w.staff, mill), 'Do not erase');
+  },
+);
+
+nightTest(
+  'a line is held by its record, and every record of the list can be reached',
+  async (w) => {
+    const jobs: string[] = [];
+    for (let n = 0; n < 5; n += 1) jobs.push(await w.doneJob(AGO(100 - n)));
+    const line = await w.make(TASK, { [WHAT]: 'Paint' }, AGO(100), {
+      parent: jobs[0]!,
+    });
+    for (const one of [line, null])
+      assert.equal(
+        await outcomeOf(w.hold(w.ana, one, 'A quarrel', TASK)),
+        'erasing.holdTheRecord',
+        'a hold on a line',
+      );
+    const shown = await w.ofRecord(w.ana, line, TASK);
+    assert.deepEqual([shown!.line, shown!.mayHold], [true, false]);
+    await w.holds();
+    await w.make(MACHINE, { [field(`${MACHINE}_name`)]: 'Digger' }, AGO(100));
+    await w.holds(RULES.machines);
+    await w.nights(soon(), 1);
+    const found: string[] = [];
+    for (let skip = 0; ; skip += 2) {
+      const rows = await w.listed(w.ana, null, {
+        skip,
+        most: 2,
+        rule: RULES.jobs,
+      });
+      if (rows.length === 0) break;
+      assert.ok(rows.length <= 2);
+      found.push(...rows.map(({ item }) => item));
+    }
+    assert.deepEqual(found, jobs);
+    assert.equal((await w.listed(w.ana)).length, 6);
+  },
+);
+
+nightTest(
+  'why it was pressed is told to who may press; a file is asked with its own record',
+  async (w) => {
+    const [job, other] = [await w.doneJob(AGO(100)), await w.doneJob(AGO(100))];
+    const paper = await w.file(job, PAPER);
+    await w.hold(w.ana, job, 'The customer went to court');
+    await w.clerk(w.staff, false);
+    const reasons = async () =>
+      (await w.ofRecord(w.staff, job))!.holds.map(({ reason, by, hold }) => [
+        reason,
+        by,
+        hold,
+      ]);
+    assert.deepEqual(await reasons(), [
+      ['“Do not erase” was pressed', undefined, undefined],
+    ]);
+    assert.equal(
+      await outcomeOf(w.held(w.ana, other, paper)),
+      'erasing.unavailable',
+    );
+    assert.equal(await w.held(w.ana, job, paper), 'Do not erase');
+    // A hold on the whole type is no button for who is no owner.
+    await w.holds();
+    await w.nights(soon(), 1);
+    await w.clerk(w.staff, true);
+    assert.equal((await reasons())[0]![0], 'The customer went to court');
+    await w.hold(w.ana, null, 'An audit');
+    const row = (await w.listed(w.staff)).find(({ item }) => item === other)!;
+    assert.deepEqual(
+      [row.waits, row.why, row.hold],
+      ['Do not erase', 'An audit', null],
+    );
+    await w.word(false);
+    assert.equal(await outcomeOf(w.held(w.ana, job)), 'erasing.notOpenedHere');
+  },
+);

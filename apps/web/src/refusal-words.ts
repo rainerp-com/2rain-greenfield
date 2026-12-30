@@ -1519,6 +1519,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'erasing.copyOther': 'The copy kept outside belongs to another database.',
   'erasing.designUnread':
     'A design that was live before cannot be read, so it is not known what it left behind. No rule holds until it can be.',
+  'erasing.holdTheRecord':
+    'This is a line of another record and goes with it. Press “Do not erase” on that record.',
   'erasing.mayNotHold':
     'You may not press “Do not erase” here. An owner can give your role that right.',
   'erasing.noBackupDays':

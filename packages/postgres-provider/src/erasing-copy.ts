@@ -6,10 +6,10 @@
  * missing or was changed is seen. Nothing is ever taken out of it.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile } from 'node:fs/promises';
+import { mkdir, open, readFile, truncate } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 export interface CopyLine {
   readonly no: number;
@@ -44,14 +44,21 @@ const sealOf = (before: string, { no, what, line, saidAt }: CopyLine) =>
 export const copyPath = (place: string, tenant: string, environment: string) =>
   join(place, `erasing-${tenant}-${environment}.jsonl`);
 
-/** All lines of a copy, each sealed on the one before; [] where none was made. */
-export async function readCopy(path: string): Promise<readonly SealedLine[]> {
-  const text = await readFile(path, 'utf8').catch((error: unknown) => {
-    if ((error as { code?: unknown }).code === 'ENOENT') return '';
+export const CUT_OFF = 'its last line was cut off';
+/** All whole lines of a copy, each sealed on the one before; none where no copy
+ * was made. `cut`: how many bytes they take, when a line after them was cut off
+ * by a machine that stopped while it wrote. The database learns of a line only
+ * when all of it is on the disk, so such a line is said once more. */
+export async function readWholeLines(path: string): Promise<{
+  readonly lines: readonly SealedLine[];
+  readonly cut: number | null;
+}> {
+  const all = await readFile(path).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code === 'ENOENT') return Buffer.alloc(0);
     throw error;
   });
-  if (text !== '' && !text.endsWith('\n'))
-    throw new CopyRefusal('its last line was cut off');
+  const whole = all.lastIndexOf('\n') + 1;
+  const text = all.subarray(0, whole).toString('utf8');
   const lines = text
     .split('\n')
     .filter(Boolean)
@@ -68,6 +75,12 @@ export async function readCopy(path: string): Promise<readonly SealedLine[]> {
       throw new CopyRefusal(`line ${String(at + 1)} is not the one sealed`);
     before = line.seal;
   }
+  return { lines, cut: whole === all.length ? null : whole };
+}
+/** The same, for who needs the copy to its end. */
+export async function readCopy(path: string): Promise<readonly SealedLine[]> {
+  const { lines, cut } = await readWholeLines(path);
+  if (cut !== null) throw new CopyRefusal(CUT_OFF);
   return lines;
 }
 
@@ -76,8 +89,8 @@ export async function readCopy(path: string): Promise<readonly SealedLine[]> {
 async function addTo(
   path: string,
   lines: readonly CopyLine[],
+  { lines: kept, cut }: Awaited<ReturnType<typeof readWholeLines>>,
 ): Promise<'differs' | { readonly upTo: number }> {
-  const kept = await readCopy(path);
   let before = kept.at(-1)?.seal ?? FIRST;
   let upTo = kept.length;
   let text = '';
@@ -99,6 +112,8 @@ async function addTo(
     before = seal;
     upTo = line.no;
   }
+  // No line is taken out: what was cut off is none, and stands in the database.
+  if (cut !== null) await truncate(path, cut);
   if (text !== '') {
     const file = await open(path, 'a', 0o600);
     try {
@@ -118,13 +133,39 @@ async function addTo(
  * back: every rule stops, and nothing is written over it.
  */
 export async function carryErasingLines(
-  workflowWorker: Pick<Pool, 'query'>,
-): Promise<{
+  workflowWorker: Pick<Pool, 'connect'>,
+): Promise<Carried> {
+  const client = await workflowWorker.connect();
+  let broken = false;
+  try {
+    await client.query('BEGIN');
+    // One worker at a time, from what the database says to what stands on the
+    // disk: two would each take the other's line for one that nobody wrote here.
+    // The lock is tried and never waited for.
+    const held = await client.query<{ mine: boolean }>(
+      "SELECT pg_try_advisory_xact_lock(hashtextextended('northstar.erasing-copy', 0)) AS mine",
+    );
+    const done = held.rows[0]!.mine
+      ? await carryAll(client)
+      : { carried: 0, differs: [], failed: [] };
+    await client.query('COMMIT');
+    return done;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {
+      broken = true;
+    });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+interface Carried {
   readonly carried: number;
   readonly differs: readonly string[];
   readonly failed: readonly string[];
-}> {
-  const { rows } = await workflowWorker.query<{
+}
+async function carryAll(client: Pick<PoolClient, 'query'>): Promise<Carried> {
+  const { rows } = await client.query<{
     tenant: string;
     environment: string;
     place: string;
@@ -134,35 +175,43 @@ export async function carryErasingLines(
   let carried = 0;
   const differs: string[] = [];
   const failed: string[] = [];
-  for (const { tenant, environment, place, kept, lines } of rows)
+  for (const { tenant, environment, place, kept, lines } of rows) {
+    let added: Awaited<ReturnType<typeof addTo>>;
+    // Only what the disk refuses is said and passed over; what the database
+    // refuses ends this pass, and the next one finds the lines where they are.
     try {
       if (!isAbsolute(place)) throw new CopyRefusal('its place is no path');
       await mkdir(place, { recursive: true, mode: 0o700 });
       const path = copyPath(place, tenant, environment);
-      const there = (await readCopy(path)).length;
+      const there = await readWholeLines(path);
       const last = lines.at(-1)?.no ?? Number(kept);
-      const added =
-        there < Number(kept) || there > last
-          ? ('differs' as const)
-          : await addTo(path, lines);
-      if (added === 'differs') {
-        await workflowWorker.query(
-          'SELECT platform.erasing_outside_differs($1, $2)',
-          [tenant, environment],
-        );
-        differs.push(environment);
-        continue;
-      }
-      if (added.upTo > Number(kept))
-        await workflowWorker.query(
-          'SELECT platform.erasing_outside_kept($1, $2, $3)',
-          [tenant, environment, added.upTo],
-        );
-      carried += lines.length;
+      if (there.cut !== null && there.lines.length < Number(kept))
+        throw new CopyRefusal(CUT_OFF);
+      added =
+        there.lines.length < Number(kept) || there.lines.length > last
+          ? 'differs'
+          : await addTo(path, lines, there);
     } catch (error) {
       failed.push(
         `${environment}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      continue;
     }
+    if (added === 'differs') {
+      await client.query('SELECT platform.erasing_outside_differs($1, $2)', [
+        tenant,
+        environment,
+      ]);
+      differs.push(environment);
+      continue;
+    }
+    if (added.upTo > Number(kept))
+      await client.query('SELECT platform.erasing_outside_kept($1, $2, $3)', [
+        tenant,
+        environment,
+        added.upTo,
+      ]);
+    carried += lines.length;
+  }
   return { carried, differs, failed };
 }

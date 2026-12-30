@@ -229,6 +229,7 @@ import {
   ERASING_RECORD,
   ERASING_TITLE,
   erasingBrakes,
+  erasingClock,
   erasingHref,
   erasingListBody,
   erasingRecordBody,
@@ -13219,6 +13220,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.books
       ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>${data.books.map((one) => (one.note ? `<p role="note">${escapeHtml(one.note)}</p>` : '')).join('')}`
+      : '') +
+    (data.status === 'READY' && selected.surfaceRole === 'record'
+      ? doNotErase(view, selected, data.records[0]?.recordId)
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}"${labelsMark(selected.surfaceRole === 'form' ? findRelatedSurface(view, selected, surfaces, 'record') : selected)}>
@@ -13275,6 +13279,24 @@ function renderSelectedSurface(
     ),
     statusCode,
   });
+}
+
+/** OUTSIDE-1, E: the way to "Do not erase" on every record of a type that a rule
+ * of the design names, for who may press it somewhere; its page asks again. */
+function doNotErase(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  record: string | undefined,
+): string {
+  const entity = surfaceSourceEntityId(view, surface);
+  return record !== undefined &&
+    entity &&
+    loadedShellMenus.get(view)?.erasing &&
+    erasingsOf(view.projections.surface.payload).some(
+      ({ entityId }) => entityId === entity,
+    )
+    ? `<p><a class="secondary-action" data-erasing-hold href="${escapeHtml(erasingHref(ERASING_RECORD, { entity, record }))}">Do not erase</a></p>`
+    : '';
 }
 
 /** A link's name, as a list's column or a form's field shows it. */
@@ -20317,6 +20339,8 @@ async function erasingNames(
   entityId: string,
   records: readonly { readonly id: string; readonly company: string | null }[],
   wanted: number,
+  /** Told of each record that was asked for, before the time was over. */
+  asked: Set<string> = new Set(),
 ): Promise<ReadonlyMap<string, { name: string; href: string | null }>> {
   const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -20328,7 +20352,10 @@ async function erasingNames(
       surfaceSourceEntityId(view, one) === entityId,
   );
   const named = new Map<string, { name: string; href: string | null }>();
-  if (definition?.queryType !== 'get') return named;
+  if (definition?.queryType !== 'get') {
+    for (const { id } of records) asked.add(id);
+    return named;
+  }
   const scope = definition.legalEntityScope;
   const end = performance.now() + OUTSIDE_READ_MS;
   // A few at a time, in their order, until the page has what it shows.
@@ -20339,6 +20366,7 @@ async function erasingNames(
   )
     await Promise.all(
       records.slice(at, at + 5).map(async ({ id, company }) => {
+        asked.add(id);
         const read = await queryGateway
           .invoke(view, {
             schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -20371,6 +20399,10 @@ async function erasingNames(
   return named;
 }
 const UUID_SHAPE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const NIGHTS_GO_ON =
+  'The nights go on. Every record stands its seven days anew.';
+/** A record whose type is in no design any more has no name that can be read. */
+const goneRecord = (id: string) => `Record ${id}`;
 /** How many rows of the list are read for one page. */
 const ERASING_ROWS = 100;
 
@@ -20431,16 +20463,17 @@ export async function renderErasing(
           : undefined;
     const held = await erasing.ofRecord(at, entity, record);
     if (!held) return none();
-    // In which company it stands is found by asking as the person who looks.
-    let name: string | undefined;
+    // In which company it stands is found by asking as the person who looks. Of a
+    // type that is in no design any more only an owner is told, by its ID.
+    let name = held.gone ? goneRecord(record) : undefined;
     for (const company of [
       ...companies.map(({ recordId }) => recordId),
       null,
     ]) {
+      if (name !== undefined) break;
       name = (
         await erasingNames(view, gateways, entity, [{ id: record, company }], 1)
       ).get(record)?.name;
-      if (name !== undefined) break;
     }
     if (name === undefined) return none();
     return answer(
@@ -20459,23 +20492,42 @@ export async function renderErasing(
   }
   const typeOf = (entityId: string) =>
     entityLabelOf(view, entityId) ?? 'A type that is gone';
-  const rowsOf = async (rule?: string) => {
-    const all = await erasing.listed(at, null, rule);
+  const after = url.searchParams.get('after') ?? '';
+  const skip = /^\d{1,7}$/u.test(after) ? Number(after) : 0;
+  const rowsOf = async (rule: string | null, owner: boolean) => {
+    // One more than is shown says whether others follow.
+    const all = await erasing.listed(at, null, rule, {
+      skip,
+      most: ERASING_ROWS + 1,
+    });
     const rows = all.slice(0, ERASING_ROWS);
     const names = new Map<string, { name: string; href: string | null }>();
-    for (const entity of new Set(rows.map((one) => one.entity)))
-      for (const [id, one] of await erasingNames(
-        view,
-        gateways,
-        entity,
-        rows
-          .filter((row) => row.entity === entity)
-          .map(({ item, company }) => ({ id: item, company })),
-        ERASING_ROWS,
-      ))
-        names.set(id, one);
+    const looked = new Set<string>();
+    for (const entity of new Set(rows.map((one) => one.entity))) {
+      const these = rows.filter((row) => row.entity === entity);
+      // Of a type that is in no design any more no page is left to ask.
+      if (owner && entityLabelOf(view, entity) === undefined)
+        for (const { item } of these) {
+          looked.add(item);
+          names.set(item, { name: goneRecord(item), href: null });
+        }
+      else
+        for (const [id, one] of await erasingNames(
+          view,
+          gateways,
+          entity,
+          these.map(({ item, company }) => ({ id: item, company })),
+          ERASING_ROWS,
+          looked,
+        ))
+          names.set(id, one);
+    }
+    // What the time did not reach is not passed over: the next page begins there.
+    const late = rows.findIndex(({ item }) => !looked.has(item));
+    const seen = late === -1 ? rows : rows.slice(0, late);
+    const target = rule ?? ERASING_LIST;
     return erasingListBody(
-      rows.flatMap((one) => {
+      seen.flatMap((one) => {
         const named = names.get(one.item);
         return named
           ? [
@@ -20488,14 +20540,28 @@ export async function renderErasing(
             ]
           : [];
       }),
-      all.length > rows.length,
+      {
+        next:
+          all.length > seen.length
+            ? erasingHref(target, { after: String(skip + seen.length) })
+            : null,
+        first: skip > 0 ? erasingHref(target) : null,
+      },
     );
   };
   if (asked === ERASING_LIST) {
+    const refusal = press === 'look' ? await erasing.look(at) : undefined;
     const news = await erasing.news(at);
     if (!news) return none();
+    const clock = news.brakes.find(({ what }) => what === 'clock');
+    const said =
+      refusal === undefined
+        ? null
+        : refusal === null
+          ? NIGHTS_GO_ON
+          : erasingRefused(refusal);
     return answer(
-      `<header class="surface-head"><h1>${escapeHtml(ERASING_TITLE)}</h1></header>${await rowsOf()}${erasingToldBody(news)}`,
+      `<header class="surface-head"><h1>${escapeHtml(ERASING_TITLE)}</h1></header>${said === null ? '' : `<p role="status" data-erasing-said>${escapeHtml(said)}</p>`}${clock ? erasingClock(clock.at ?? '') : ''}${await rowsOf(null, news.owner)}${erasingToldBody(news)}`,
     );
   }
   const rule = erasingsOf(payload).find(({ erasingId }) => erasingId === asked);
@@ -20523,7 +20589,10 @@ export async function renderErasing(
           ? await erasing.look(at)
           : press === 'holdType'
             ? await erasing.hold(at, rule.entityId, null, reason)
-            : undefined;
+            : press === 'holdOff' &&
+                before.holds.some(({ hold }) => hold === submission.hold)
+              ? await erasing.holdOff(at, submission.hold!, reason)
+              : undefined;
   const shown = (await erasing.shown(at, asked)) ?? before;
   const looks = before.shared || chosen.length > 0;
   const preview =
@@ -20540,9 +20609,10 @@ export async function renderErasing(
               prepare:
                 'Written down. Read it on Decisions and confirm with your passkey.',
               stop: 'Stopped. To start it again it is signed anew.',
-              look: 'The nights go on. Every record stands its seven days anew.',
+              look: NIGHTS_GO_ON,
               holdType: 'None of them goes until this is taken off.',
-            }[press as 'holdType' | 'look' | 'prepare' | 'stop']
+              holdOff: 'Taken off. Each of them stands its seven days anew.',
+            }[press as 'holdOff' | 'holdType' | 'look' | 'prepare' | 'stop']
           : press === 'show' && !looks
             ? 'Tick at least one company.'
             : null;
@@ -20572,7 +20642,7 @@ export async function renderErasing(
         rule.parts.flatMap((part) => ('fieldId' in part ? [part.fieldId] : [])),
       ),
       said,
-    })}${shown.rules.some(({ state }) => state === 'live') ? await rowsOf(shown.rules.find(({ state }) => state === 'live')!.id) : ''}${erasingToldBody(await erasing.news(at))}`,
+    })}${shown.rules.some(({ state }) => state === 'live') ? await rowsOf(asked, true) : ''}${erasingToldBody(await erasing.news(at))}`,
     rule.title,
   );
 }

@@ -141,7 +141,11 @@ test('an owner signs how long jobs are kept, and holds one from the list', async
         await review.activations();
         await page.goto(rulePage);
         await says('1 record is due today, and 0 more in the next 30 days.');
-        await page.getByRole('link', { name: 'Old roof' }).first().waitFor();
+        const roof = page.getByRole('link', { name: 'Old roof' }).first();
+        const recordPage = new URL(
+          (await roof.getAttribute('href'))!,
+          erpOrigin,
+        ).href;
         await press('Write it down to sign');
         await says('Written down. Read it on Decisions');
         await page
@@ -217,8 +221,32 @@ test('an owner signs how long jobs are kept, and holds one from the list', async
         await says('Not yet kept outside.');
         await page.goto(rulePage);
         await says('Stays: “Do not erase”');
+        // None of them may go, and an owner takes that off again on the same page,
+        // also when no rule holds any more.
+        await page
+          .getByLabel('Why none of the Jobs may go')
+          .fill('An audit of the year');
+        await press('Do not erase any of them');
+        await says('None of them goes until this is taken off.');
+        await says('An audit of the year');
         await press('Stop this rule now');
         await says('To start it again it is signed anew.');
+        await page.goto(rulePage);
+        const held = page.locator('[data-erasing-type-held]');
+        await held.getByLabel('Why').fill('The audit is over');
+        await held
+          .getByRole('button', { name: 'Take it off the whole type' })
+          .click();
+        await says('Taken off. Each of them stands its seven days anew.');
+        assert.equal(await held.count(), 0);
+        // The page of the record itself leads to the press.
+        await page.goto(
+          `${erpOrigin}/?${new URLSearchParams({ kept: 'list' }).toString()}`,
+        );
+        await says('What is due to go');
+        await page.goto(recordPage);
+        await page.locator('[data-erasing-hold]').click();
+        await says('The customer went to court');
         assert.equal(await stored(), before);
       } finally {
         await worker.end();

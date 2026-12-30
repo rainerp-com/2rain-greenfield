@@ -31,6 +31,15 @@ const LOOKED_AT: Readonly<Record<string, string>> = {
   'connection_runs.cursor': 'whole',
   'record_import_jobs.mapping': 'whole',
   'file_imports.file_sha256': 'whole',
+  // Where an address lies is as good as the address.
+  'address_geocodes.latitude': 'goes',
+  'address_geocodes.longitude': 'goes',
+  'address_geocodes.precision': 'goes',
+  // Another system's name for a person can be an email address.
+  'connection_items.external_id': 'goes',
+  'connection_items.idempotency_key': 'goes',
+  'connection_links.external_id': 'goes',
+  'booking_commitments.import_source_key': 'goes',
 };
 
 test('every table and column has an answer; what has none is named', async () => {
@@ -53,7 +62,7 @@ test('every table and column has an answer; what has none is named', async () =>
       // A table, a column, and a kind of value nobody thought of.
       await client.query('BEGIN');
       await client.query(
-        `CREATE TABLE platform.kennel_visits (tenant_id uuid, dog text, seen timestamptz, at_place point);
+        `CREATE TABLE platform.kennel_visits (tenant_id uuid, dog text, seen timestamptz, at_place point, north numeric(11,8));
          ALTER TABLE platform.time_entry_words ADD COLUMN whispered jsonb`,
       );
       assert.deepEqual(
@@ -62,12 +71,13 @@ test('every table and column has an answer; what has none is named', async () =>
           'platform.kennel_visits',
           'platform.kennel_visits.at_place',
           'platform.kennel_visits.dog',
+          'platform.kennel_visits.north',
           'platform.time_entry_words.whispered',
         ],
-        'a table, two columns of it and a new column',
+        'a table, three columns of it and a new column',
       );
       await client.query(
-        `SELECT north_star_internal.erasing_answer('kennel_visits', NULL, false, 'a test', 'dog', '', '', 'at_place')`,
+        `SELECT north_star_internal.erasing_answer('kennel_visits', NULL, false, 'a test', 'dog', '', '', 'at_place north')`,
       );
       assert.deepEqual(await missing(), [
         'platform.time_entry_words.whispered',

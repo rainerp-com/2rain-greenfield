@@ -5,7 +5,14 @@
  * and put back, as a restore would leave them; the file outside is not touched.
  */
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after, before } from 'node:test';
@@ -317,6 +324,70 @@ copyTest(
     await appendFile(w.path, older);
   },
 );
+
+copyTest(
+  'a line that was cut off while it was written is written once more, and blocks nothing',
+  async (w) => {
+    const rule = await w.holds();
+    await w.hold(w.ana, await w.doneJob(AGO(1)));
+    await w.carry();
+    const whole = await readFile(w.path, 'utf8');
+    // The machine stopped in the middle of the next line; the database knows it.
+    await w.hold(w.ana, await w.doneJob(AGO(1)));
+    await appendFile(w.path, '{"no":3,"what":"hold","line":{"ho');
+    const restore = await w.backup();
+    assert.deepEqual(await w.carry(), {
+      carried: 1,
+      differs: [],
+      failed: [],
+    });
+    const lines = await readCopy(w.path);
+    assert.equal(lines.length, 3);
+    assert.ok((await readFile(w.path, 'utf8')).startsWith(whole));
+    assert.equal((await w.ruleRow(rule)).state, 'live');
+    // Stopped so and a backup put back: what is whole is taken over, and said.
+    await writeFile(w.path, `${whole}{"no":3,`);
+    await restore();
+    const taken = await takeOverErasing(w.admin, w.scope);
+    assert.deepEqual([taken.cut, taken.upTo], [true, 2]);
+    assert.deepEqual((await w.carry()).failed, []);
+    assert.equal((await readCopy(w.path)).length, 3);
+  },
+);
+
+copyTest(
+  'another folder is taken only with the copy that stands in the old one',
+  async (w) => {
+    const rule = await w.holds();
+    await w.carry();
+    const next = await mkdtemp(join(tmpdir(), 'erasing-copy-next-'));
+    try {
+      await assert.rejects(w.settings(next), /move that file to/u);
+      assert.deepEqual((await w.carry()).differs, []);
+      const moved = copyPath(next, w.scope.tenantId, w.scope.environmentId);
+      await rename(w.path, moved);
+      await w.settings(next);
+      await w.hold(w.ana, await w.doneJob(AGO(1)));
+      assert.deepEqual((await w.carry()).differs, []);
+      assert.equal((await readCopy(moved)).length, 2);
+      assert.equal((await w.ruleRow(rule)).state, 'live');
+    } finally {
+      await rm(next, { recursive: true, force: true });
+    }
+  },
+);
+
+copyTest('two workers at once stop no rule', async (w) => {
+  const rule = await w.holds();
+  for (let n = 0; n < 5; n += 1) {
+    await w.hold(w.ana, await w.doneJob(AGO(1)));
+    for (const { differs, failed } of await Promise.all([w.carry(), w.carry()]))
+      assert.deepEqual([differs, failed], [[], []]);
+  }
+  await w.carry();
+  assert.equal((await readCopy(w.path)).length, 6);
+  assert.equal((await w.ruleRow(rule)).state, 'live');
+});
 
 test('the settings are two, and said in full', () => {
   assert.deepEqual(

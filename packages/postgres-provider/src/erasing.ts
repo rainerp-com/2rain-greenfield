@@ -26,6 +26,7 @@ export const ERASING_DECISION = 'eraseByRule';
 /** Why something was refused, in the words of the migration. */
 export const ERASING_REFUSALS = [
   'companies',
+  'holdTheRecord',
   'mayNotHold',
   'noBackupDays',
   'noRestoreNumber',
@@ -115,6 +116,8 @@ export interface ErasingShown {
     readonly outcome: 'clock' | 'ran' | 'unanswered';
     readonly said: string | null;
   } | null;
+  /** What holds the whole type, also when no rule holds. */
+  readonly holds: readonly ErasingHeldBy[];
   readonly rules: readonly ErasingSigned[];
 }
 export interface ErasingPreview {
@@ -149,16 +152,23 @@ export interface ErasingListed {
   readonly outside: boolean | null;
   readonly may_hold: boolean;
 }
+/** One "Do not erase". Without `hold`: only that there is one is told. */
+export interface ErasingHeldBy {
+  readonly hold?: string;
+  readonly type?: boolean;
+  readonly reason: string;
+  readonly at?: string;
+  readonly by?: string | null;
+  readonly keptOutside?: boolean;
+}
 export interface ErasingOfRecord {
+  readonly owner: boolean;
   readonly mayHold: boolean;
-  readonly holds: readonly {
-    readonly hold?: string;
-    readonly type?: boolean;
-    readonly reason: string;
-    readonly at?: string;
-    readonly by?: string | null;
-    readonly keptOutside?: boolean;
-  }[];
+  /** It is a line of another record, which is held in its place. */
+  readonly line: boolean;
+  /** Its type is in no design any more, so no page names it. */
+  readonly gone: boolean;
+  readonly holds: readonly ErasingHeldBy[];
 }
 export interface ErasingNews {
   readonly owner: boolean;
@@ -206,7 +216,9 @@ export interface ErasingGateway {
   listed(
     view: never,
     company: string | null,
-    rule?: string,
+    rule: string | null,
+    /** So many from the first on are passed over, and so many are read. */
+    page: { readonly skip: number; readonly most: number },
   ): Promise<readonly ErasingListed[]>;
   ofRecord(
     view: never,
@@ -263,14 +275,14 @@ export function createErasingGateway(pool: Pool): ErasingGateway {
       press(view, 'rule_prepare', rule, companies, oldFields),
     stop: (view, id) => press(view, 'rule_stop', id),
     look: (view) => press(view, 'look'),
-    listed: (view, company, rule) =>
+    listed: (view, company, rule, { skip, most }) =>
       inTurn(
         view,
         async (client) =>
           (
             await client.query<ErasingListed>(
-              'SELECT * FROM platform.erasing_listed($1,$2)',
-              [company, rule ?? null],
+              'SELECT * FROM platform.erasing_listed($1,$2,$3,$4)',
+              [company, rule, skip, most],
             )
           ).rows,
       ),

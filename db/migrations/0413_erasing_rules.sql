@@ -70,7 +70,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('north_star_internal.staff_workflow_decision_openings', NULL, false, 'who may do what, and how they sign in', '', '', '', 'ruling'),
   ('north_star_internal.workflow_start_limits', NULL, false, 'a setting of the company or of the installation', '', '', '', ''),
   ('active_release_pointers', NULL, false, 'a design, a release or how it is stored', '', '', '', ''),
-  ('address_geocodes', NULL, false, 'it says who and when, and what kind; the other words are named', 'source_digest', '', '', 'entity_id field_id precision reason release_root state'),
+  ('address_geocodes', NULL, false, 'it says who and when, and what kind; where it lies goes with the record', 'latitude longitude precision source_digest', '', '', 'entity_id field_id reason release_root state'),
   ('address_installation_history', NULL, false, 'a setting of the company or of the installation', '', '', '', 'change'),
   ('address_installations', NULL, false, 'a setting of the company or of the installation', '', '', '', 'account provider'),
   ('address_quota', NULL, false, 'a setting of the company or of the installation', '', '', '', 'period'),
@@ -96,7 +96,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('bank_reconciliations', 'the bank or a payment', false, 'what stands beside the bank or a payment', '', '', 'period_end period_start statement_digest', 'currency_code state'),
   ('bank_statement_lines', 'the bank or a payment', false, 'what stands beside the bank or a payment', '', '', 'description statement_date', ''),
   ('bill_clearing_claims', 'a bill', false, 'what stands beside a bill', '', '', 'inputs_digest taken_from', 'entity_id reason_code'),
-  ('bill_clearing_settlements', 'a bill', false, 'what stands beside a bill', '', '', '', 'currency_code'),
+  ('bill_clearing_settlements', 'a bill', false, 'what stands beside a bill', '', '', '', 'currency_code quantity'),
   ('billing_charge_lines', 'a bill', false, 'what stands beside a bill', '', '', 'covers fence occurrence tax_classification', 'component_id currency'),
   ('billing_charge_sets', 'a bill', false, 'what stands beside a bill', '', '', 'plan_digest quote_digest supplements', 'plan_id plan_version service_entity'),
   ('billing_list_assignments', 'a bill', false, 'what stands beside a bill', '', '', 'body content_digest plan_digest', 'customer_id list_id revision_id'),
@@ -106,13 +106,13 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('booking_class_assignments', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', 'change'),
   ('booking_class_member_rows', NULL, false, 'which records belong together; no value of one', '', '', '', 'class_kind unit_kind'),
   ('booking_class_membership_changes', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', 'change'),
-  ('booking_commitments', NULL, true, 'it says who and when, and what kind; the other words are named', 'binding calendar entered_interval', '', '', 'agreed_interval fulfilment_mode group_kind import_source_key kind occupied_interval slot_id state unit'),
+  ('booking_commitments', NULL, true, 'it says who and when, and what kind; the other words are named', 'binding calendar entered_interval import_source_key', '', '', 'agreed_interval fulfilment_mode group_kind kind occupied_interval out_quantity quantity slot_id state unit'),
   ('booking_history', NULL, false, 'it says who and when, and what kind; the other words are named', 'after_fact before_fact reason', '', '', 'operation'),
   ('booking_owner_cursors', NULL, true, 'which records belong together; no value of one', '', '', '', 'entity_id'),
-  ('booking_pool_capacity', NULL, false, 'which records belong together; no value of one', '', '', '', 'kind'),
+  ('booking_pool_capacity', NULL, false, 'which records belong together; no value of one', '', '', '', 'kind quantity'),
   ('booking_receipts', NULL, false, 'it says who and when, and what kind; the other words are named', 'input result', '', '', 'operation_id'),
   ('booking_resources', NULL, true, 'which records belong together; no value of one', '', '', '', 'class_member_entity entity_id kind unit'),
-  ('booking_use_revisions', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', 'evidence_kind unit'),
+  ('booking_use_revisions', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', 'evidence_kind quantity unit'),
   ('boundary_lock_events', NULL, false, 'a setting of the company or of the installation', '', '', '', 'action boundary exceptions_digest exceptions new_through owner_engine prior_through reason span'),
   ('business_calendar_versions', NULL, false, 'a setting of the company or of the installation', '', '', '', 'time_zone'),
   ('business_calendars', NULL, false, 'a setting of the company or of the installation', '', '', '', ''),
@@ -133,8 +133,8 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('connection_inbox', NULL, false, 'it says who and when, and what kind; the other words are named', '', 'body_digest body', '', 'endpoint key_version provider_event_id'),
   ('connection_inbox_conflicts', NULL, false, 'it says who and when, and what kind; the other words are named', '', 'body_digest', '', ''),
   ('connection_item_actions', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', 'action'),
-  ('connection_items', NULL, false, 'it says who and when, and what kind; the other words are named', 'override source_digest source_ref', '', '', 'direction external_id idempotency_key object_kind reason_code state'),
-  ('connection_links', NULL, false, 'it says who and when, and what kind; the other words are named', 'source_digest', '', '', 'entity_id external_id object_kind'),
+  ('connection_items', NULL, false, 'it says who and when, and what kind; the other words are named', 'external_id idempotency_key override source_digest source_ref', '', '', 'direction object_kind reason_code revision_rank state'),
+  ('connection_links', NULL, false, 'it says who and when, and what kind; the other words are named', 'external_id source_digest', '', '', 'entity_id object_kind revision_rank'),
   ('connection_mapping_confirmations', NULL, false, 'a setting of the company or of the installation', '', '', '', 'object_kind target_entity_id'),
   ('connection_mappings', NULL, false, 'a setting of the company or of the installation', '', '', '', 'object_kind release_root rules target_entity_id target_field_ids'),
   ('connection_reconciliations', NULL, false, 'which records belong together; no value of one', '', '', '', 'currency kind source_ref'),
@@ -156,7 +156,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('contact_submissions', NULL, false, 'which records belong together; no value of one', '', '', '', 'category_id'),
   ('contact_upload_stages', NULL, false, 'which records belong together; no value of one', '', '', '', 'category_id'),
   ('cost_hours', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'hours', 'entity_id line_id'),
-  ('cost_plans', NULL, false, 'a setting of the company or of the installation', '', '', '', 'entity_id lines state_id'),
+  ('cost_plans', NULL, false, 'what a record should cost, in items and amounts; nothing is booked by it', '', '', '', 'entity_id lines state_id'),
   ('cost_waits', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'accounting_date members', 'currency_code entity_id line_id role_id'),
   ('cost_ways', NULL, false, 'a setting of the company or of the installation', '', '', '', 'entity_id from_day lines'),
   ('credit_limit_starts', NULL, false, 'a setting of the company or of the installation', '', '', '', 'entity_id limit_field_id'),
@@ -167,14 +167,14 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('custody_events', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'effective_at reason', 'action line_type source_type'),
   ('custody_grant_uses', NULL, false, 'who may do what, and how they sign in', '', '', '', ''),
   ('custody_grants', NULL, false, 'it says who and when, and what kind; the other words are named', 'effect input_digest', '', '', 'channel operation_id policy_version'),
-  ('custody_positions', NULL, false, 'which records belong together; no value of one', '', '', '', 'count_unit direction kind_type party_type position_type'),
+  ('custody_positions', 'a stock movement', false, 'who has goods of ours, and which; the movements name this row', '', '', '', 'count_unit direction kind_type party_type position_type'),
   ('customer_statement_captures', 'a bill', false, 'what stands beside a bill', '', '', 'brand business_date digest header template', 'currency party_type'),
   ('customer_statement_lines', 'a bill', false, 'what stands beside a bill', '', '', 'line', ''),
   ('customization_patches', NULL, false, 'a design, a release or how it is stored', '', '', '', 'base_package_id base_package_version base_release_root channel compiler_acknowledgement display_label language_version normalization_profile_version patch_kind patch_version payload_digest payload'),
   ('customization_upgrade_refusals', NULL, false, 'a design, a release or how it is stored', '', '', '', 'base_root diagnostic'),
   ('customization_upgrades', NULL, false, 'a design, a release or how it is stored', '', '', '', 'compiler_acknowledgement payload_digest payload'),
   ('daily_items', NULL, true, 'it says who and when, and what kind; the other words are named', 'because reason request result', '', '', 'occurrence_key state step stop_on_expiry'),
-  ('dated_factors', NULL, false, 'a setting of the company or of the installation', '', '', '', 'factor_date from_unit source_ref source to_unit unit_kind'),
+  ('dated_factors', NULL, false, 'a setting of the company or of the installation', '', '', '', 'factor factor_date from_unit source source_ref to_unit unit_kind'),
   ('discussion_notice_occurrences', NULL, false, 'which records belong together; no value of one', '', '', '', ''),
   ('docgen_raised_records', NULL, true, 'which records belong together; no value of one', '', '', '', 'operation_id source_entity_id source_table target_entity_id'),
   ('document_attachment_audit', NULL, false, 'which records belong together; no value of one', '', '', '', 'operation_id'),
@@ -182,16 +182,16 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('document_email_events', NULL, false, 'words a mail service gave back about a message, from a closed list of our own', '', '', '', 'reason reference state'),
   ('document_email_queue', NULL, true, 'which records belong together; no value of one', '', '', '', ''),
   ('document_email_signatures', NULL, false, 'which records belong together; no value of one', '', '', '', ''),
-  ('document_emails', NULL, true, 'the digest of a file: nothing can be guessed from it without the file (ADR-0078)', 'file_name subject to_address words', '', '', 'approved_by_name approved_on counterparty_entity_id digest entity_id operation_id sender to_field_id'),
+  ('document_emails', NULL, true, 'the digest of a file: nothing can be guessed from it without the file (ADR-0078)', 'file_name subject to_address words', '', '', 'approved_by_name approved_on counterparty_entity_id digest entity_id operation_id owed sender to_field_id'),
   ('document_link_events', NULL, false, 'it says who and when, and what kind; the other words are named', 'reason', '', '', ''),
   ('document_match_evaluations', 'a bill', false, 'what stands beside a bill', '', '', 'document_held lines variance_digest', 'currency entity_id match_id outcome setting_id'),
-  ('document_tax_assessments', 'a tax figure', false, 'what stands beside a tax figure', '', '', 'tax_point', 'currency_code direction document_entity_id effect tax_point_source'),
-  ('document_tax_component_totals', 'a tax figure', false, 'what stands beside a tax figure', '', '', '', 'component_id jurisdiction_id'),
-  ('document_tax_line_components', 'a tax figure', false, 'what stands beside a tax figure', '', '', 'exemption_reason', 'component_id exemption_scope'),
+  ('document_tax_assessments', 'a tax figure', false, 'what stands beside a tax figure', '', '', 'tax_point', 'currency_code direction document_entity_id effect grand_total subtotal tax_point_source tax_total'),
+  ('document_tax_component_totals', 'a tax figure', false, 'what stands beside a tax figure', '', '', '', 'component_id computed_tax exempt_base jurisdiction_id recoverable tax taxable_base unrounded'),
+  ('document_tax_line_components', 'a tax figure', false, 'what stands beside a tax figure', '', '', 'exemption_reason', 'component_id exemption_scope non_recoverable rate_percent recoverable_percent unrounded'),
   ('document_tax_line_rules', 'a tax figure', false, 'what stands beside a tax figure', '', '', 'kind line_number place reason rule_from', 'rule_code'),
-  ('document_tax_lines', 'a tax figure', false, 'what stands beside a tax figure', '', '', '', ''),
+  ('document_tax_lines', 'a tax figure', false, 'what stands beside a tax figure', '', '', '', 'base'),
   ('document_tax_withdrawals', 'a tax figure', false, 'what stands beside a tax figure', '', '', '', ''),
-  ('document_tolerances', NULL, false, 'a setting of the company or of the installation', '', '', '', 'absolute_currency preset setting_id'),
+  ('document_tolerances', NULL, false, 'a setting of the company or of the installation', '', '', '', 'absolute_currency over_receipt_percent preset price_percent setting_id'),
   ('document_upload_staging', NULL, false, 'the digest of a file: nothing can be guessed from it without the file (ADR-0078)', 'bytes file_name generated_source', '', '', 'category_id content_type digest entity_id field_id owner_scope scan_digest scan_policy stage_kind'),
   ('document_versions', NULL, true, 'the digest of a file: nothing can be guessed from it without the file (ADR-0078)', 'file_name generated_source', '', '', 'category_id digest entity_id field_id owner_scope retention_class scan_policy_version'),
   ('environments', NULL, false, 'a setting of the company or of the installation', '', '', '', 'slug'),
@@ -210,14 +210,14 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('immutable_release_write_guard', NULL, false, 'a design, a release or how it is stored', '', '', '', 'attempted_relation'),
   ('intercompany_bills', 'a bill', false, 'what stands beside a bill', '', '', '', 'bill_entity_id invoice_entity_id'),
   ('intercompany_parties', 'a bill', false, 'what stands beside a bill', '', '', '', 'party_entity_id side'),
-  ('inventory_cost_components', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'covered_quantity_delta unit_cost value_delta', 'currency'),
+  ('inventory_cost_components', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'covered_quantity_delta unit_cost value_delta', 'currency minor_delta'),
   ('inventory_document_grants', NULL, false, 'it says who and when, and what kind; the other words are named', 'line_digest reviewed', '', '', 'book_plan channel operation_id source_entity_id'),
   ('inventory_legacy_grants', NULL, false, 'it says who and when, and what kind; the other words are named', 'reviewed', '', '', 'channel operation_id'),
   ('inventory_legacy_posts', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'action_id'),
-  ('inventory_movement_facts', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'basis_digest business_day coverage_reason effect unvalued_quantity_delta', 'base_unit_id cost_object_entity_id disposition operation_id source_entity_id source_line_entity_id'),
-  ('inventory_posting_configurations', NULL, false, 'a setting of the company or of the installation', '', '', '', 'adjustment_reason_requirement contract_release_root correction_reason_requirement count_reason_requirement negative_stock rebaseline_reason_requirement transfer_reason_requirement'),
+  ('inventory_movement_facts', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'basis_digest business_day coverage_reason effect unvalued_quantity_delta', 'base_unit_id cost_object_entity_id disposition operation_id quantity_delta source_entity_id source_line_entity_id'),
+  ('inventory_posting_configurations', NULL, false, 'a setting of the company or of the installation', '', '', '', 'adjustment_approval_threshold adjustment_reason_requirement contract_release_root correction_approval_threshold correction_reason_requirement count_approval_threshold count_reason_requirement negative_stock rebaseline_approval_threshold rebaseline_reason_requirement transfer_approval_threshold transfer_reason_requirement'),
   ('inventory_tenant_calendars', NULL, false, 'a setting of the company or of the installation', '', '', '', 'time_zone'),
-  ('labour_rate_lines', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'effective_from matches', 'block_id currency entity_id worker_entity_id'),
+  ('labour_rate_lines', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'effective_from matches', 'block_id currency entity_id rate worker_entity_id'),
   ('ledger_account_bindings', NULL, false, 'the accounts and figures of the books', '', '', '', 'currency_code qualifier role_id'),
   ('ledger_account_map_receipts', NULL, false, 'the accounts and figures of the books', '', '', '', 'currency_code qualifier role_id'),
   ('ledger_account_maps', NULL, false, 'the accounts and figures of the books', '', '', '', ''),
@@ -228,7 +228,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('ledger_companies', NULL, false, 'the accounts and figures of the books', '', '', '', 'books_start closed_through'),
   ('ledger_core_roles', NULL, false, 'the accounts and figures of the books', '', '', '', 'control_subledger_id normal_balance role_class role_id'),
   ('ledger_currencies', NULL, false, 'the accounts and figures of the books', '', '', '', 'currency_code'),
-  ('ledger_dimension_sets', NULL, false, 'the accounts and figures of the books', '', '', '', 'members'),
+  ('ledger_dimension_sets', 'a booking in the books', false, 'the records that lines of the books are booked on; the lines name this row', '', '', '', 'members'),
   ('ledger_entries', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', 'accounting_date inputs_digest recognized_through', 'currency_code entry_kind reason_code rule_id source_type_id'),
   ('ledger_entry_counters', NULL, false, 'the accounts and figures of the books', '', '', '', ''),
   ('ledger_hand_tax_lines', 'a booking in the books', false, 'what stands beside a booking in the books', '', '', '', 'component_id tax_use'),
@@ -251,7 +251,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('linked_step_runs', NULL, false, 'which records belong together; no value of one', '', '', '', 'a_operation outcome step_id'),
   ('open_item_approval_grants', NULL, false, 'it says who and when, and what kind; the other words are named', 'input', '', '', 'capability_id channel grant_mode operation_id'),
   ('open_item_carry_ins', 'a bill', false, 'what stands beside a bill', '', '', 'document_date due_date legacy_folded legacy_number', 'currency_code entity_id mode source_key'),
-  ('open_item_credited_claims', 'a bill', false, 'what stands beside a bill', '', '', '', ''),
+  ('open_item_credited_claims', 'a bill', false, 'what stands beside a bill', '', '', '', 'quantity'),
   ('open_item_freed_lines', 'a bill', false, 'what stands beside a bill', '', '', 'recorded_by_name recorded_on', ''),
   ('open_item_issued_numbers', 'a bill', false, 'what stands beside a bill', '', '', 'number', 'sequence_id'),
   ('open_item_line_accounts', 'a bill', false, 'what stands beside a bill', '', '', '', ''),
@@ -259,8 +259,8 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('open_item_post_dispositions', 'a bill', false, 'what stands beside a bill', '', '', '', 'currency_code entity_id not_posted reason_code'),
   ('open_item_send_withdrawals', 'a bill', false, 'what stands beside a bill', '', '', 'reason recorded_by_name recorded_on', 'entity_id'),
   ('open_item_sends', 'a bill', false, 'what stands beside a bill', '', '', 'recorded_by_name recorded_on sent_on sent_to', 'entity_id way'),
-  ('open_item_supplied_lines', 'a bill', false, 'what stands beside a bill', '', '', 'declaration_digest earned_through header_fence hold sources supplier use_fences', 'currency supply_key'),
-  ('open_item_target_sources', 'a bill', false, 'what stands beside a bill', '', '', 'allocation_hash counterparty state', 'currency_code entity_id'),
+  ('open_item_supplied_lines', 'a bill', false, 'what stands beside a bill', '', '', 'declaration_digest earned_through header_fence hold sources supplier use_fences', 'currency quantity share_from share_percent supply_key'),
+  ('open_item_target_sources', 'a bill', false, 'what stands beside a bill', '', '', 'allocation_hash counterparty state', 'applied balance currency_code entity_id ledger_amount total'),
   ('open_item_void_undos', 'a bill', false, 'what stands beside a bill', '', '', 'reason recorded_by_name recorded_on', 'entity_id'),
   ('open_item_voids', 'a bill', false, 'what stands beside a bill', '', '', 'reason recorded_by_name recorded_on', 'entity_id'),
   ('outside_accesses', NULL, false, 'who may do what, and how they sign in', '', '', '', 'customer_type end_reason'),
@@ -273,7 +273,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('paper_openings', NULL, false, 'who may do what, and how they sign in', '', '', '', ''),
   ('personal_inbox', NULL, false, 'which records belong together; no value of one', '', '', '', 'channel occurrence_key reasons subject_kind template'),
   ('pick_list_sources', NULL, false, 'a setting of the company or of the installation', '', '', '', 'day_field entity_id stages unit_places'),
-  ('progress_allocations', 'a bill', false, 'what stands beside a bill', '', '', '', 'link_id measure_id unit_id'),
+  ('progress_allocations', 'a bill', false, 'what stands beside a bill', '', '', '', 'link_id measure_id quantity unit_id'),
   ('progress_chain_releases', NULL, false, 'which records belong together; no value of one', '', '', '', 'counted'),
   ('receipt_key_events', NULL, false, 'a setting of the company or of the installation', '', '', '', 'event_kind kid operator reason'),
   ('receipt_signing_keys', NULL, false, 'a setting of the company or of the installation', '', '', '', 'alg kid predecessor_kid revocation_reason rotation_statement spki'),
@@ -351,7 +351,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('stock_accounting_outcomes', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code disposition hold_reason'),
   ('stock_accounting_releases', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code'),
   ('stock_books_claims', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'inputs_digest', ''),
-  ('stock_clearing_entitlements', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'base_unit_id currency_code source_entity_id'),
+  ('stock_clearing_entitlements', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'base_unit_id currency_code quantity source_entity_id'),
   ('stock_clearing_retirements', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code'),
   ('stock_company_moves', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'lines request_digest', 'currency_code'),
   ('stock_cost_additions', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'accounting_date gone split', 'currency_code operation_id source_entity_id'),
@@ -360,15 +360,15 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('stock_cost_shares', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', ''),
   ('stock_cost_taken', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', ''),
   ('stock_document_routes', NULL, false, 'a setting of the company or of the installation', '', '', '', 'operation_id'),
-  ('stock_expired_taken', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'business_day', 'source_id source_type'),
-  ('stock_expired_yes', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'expires_on lot reason', ''),
+  ('stock_expired_taken', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'business_day', 'quantity source_id source_type'),
+  ('stock_expired_yes', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'expires_on lot reason', 'quantity'),
   ('stock_finish_sources', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'members origin_members', 'line_id origin_role_id role_id'),
-  ('stock_finishes', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'order_entity_id'),
+  ('stock_finishes', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'order_entity_id planned quantity'),
   ('stock_lot_dates', 'a stock movement', false, 'what stands beside a stock movement', '', '', 'expires_on lot reason', ''),
   ('stock_lot_rules', NULL, false, 'a setting of the company or of the installation', '', '', '', ''),
   ('stock_part_switches', NULL, false, 'a setting of the company or of the installation', '', '', '', 'part'),
-  ('stock_return_credit_uses', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code kind'),
-  ('stock_return_credits_due', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code source_line_entity_id'),
+  ('stock_return_credit_uses', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code kind quantity'),
+  ('stock_return_credits_due', 'a stock movement', false, 'what stands beside a stock movement', '', '', '', 'currency_code quantity source_line_entity_id'),
   ('stock_tracking_switches', NULL, false, 'a setting of the company or of the installation', '', '', '', 'confirmation'),
   ('supplier_credit_claims', 'a bill', false, 'what stands beside a bill', '', '', 'inputs_digest', 'entity_id reason_code'),
   ('task_journal_dismissals', NULL, false, 'it says who and when, and what kind; the other words are named', 'steps_done steps_never steps_unknown task_label', '', '', 'action_id dismisser_name record_id starter_name'),
@@ -377,7 +377,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('tax_catalog_codes', NULL, false, 'rates and places of a tax', '', '', '', 'code label'),
   ('tax_catalog_receipts', NULL, false, 'rates and places of a tax', '', '', '', 'action details digest'),
   ('tax_catalog_reviews', NULL, false, 'rates and places of a tax', '', '', '', 'action digest proposal seen'),
-  ('tax_catalog_version_components', NULL, false, 'rates and places of a tax', '', '', '', 'component_id'),
+  ('tax_catalog_version_components', NULL, false, 'rates and places of a tax', '', '', '', 'component_id rate_percent recoverable_percent'),
   ('tax_catalog_versions', NULL, false, 'rates and places of a tax', '', '', '', 'effective_from'),
   ('tax_components', NULL, false, 'rates and places of a tax', '', '', '', 'component_id jurisdiction_id label'),
   ('tax_customer_proofs', 'a tax figure', false, 'rates and places of a tax', '', '', 'effective_from effective_to proof', 'component_id customer_entity_id'),
@@ -387,7 +387,7 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('tax_rules', NULL, false, 'rates and places of a tax', '', '', '', 'effective_from jurisdiction_id kind_key kind'),
   ('tax_starter_codes', NULL, false, 'rates and places of a tax', '', '', '', 'code jurisdiction_id label'),
   ('tax_starter_components', NULL, false, 'rates and places of a tax', '', '', '', 'component_id jurisdiction_id label'),
-  ('tax_starter_rates', NULL, false, 'rates and places of a tax', '', '', '', 'code component_id effective_from statute verification'),
+  ('tax_starter_rates', NULL, false, 'rates and places of a tax', '', '', '', 'code component_id effective_from rate_percent recoverable_percent statute verification'),
   ('tenant_fixture_records', NULL, false, 'a setting of the company or of the installation', '', '', '', 'label'),
   ('tenant_release_admissions', NULL, false, 'a design, a release or how it is stored', '', '', '', ''),
   ('tenant_release_artifact_links', NULL, false, 'a design, a release or how it is stored', '', '', '', 'artifact_kind content_hash'),
@@ -439,11 +439,13 @@ SELECT north_star_internal.erasing_answer(x.named, x.holds, x.waits, x.why, x.go
   ('workflow_waits', NULL, false, 'that a workflow ran, by IDs', '', '', '', 'due_day')
 ) x(named, holds, waits, why, goes, whole, held, wordless);
 
--- A column that can hold no words: an ID, a number, a yes or no, a moment. A kind of
--- value that is not named here needs an answer, also one PostgreSQL learns later.
+-- A column that can hold no words: an ID, a whole number, a yes or no, a moment. A
+-- number with digits behind the point can be a place on the map, so each is named
+-- above. A kind of value that is not named here needs an answer, also one
+-- PostgreSQL learns later.
 CREATE FUNCTION north_star_internal.erasing_wordless(kind regtype) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT kind = ANY ('{uuid,uuid[],timestamptz,bigint,integer,smallint,boolean,numeric,xid8,name,interval,time}'::regtype[])
+  SELECT kind = ANY ('{uuid,uuid[],timestamptz,bigint,integer,smallint,boolean,xid8,name,interval,time}'::regtype[])
 $$;
 
 -- What has no answer: a table, or a column, of our own schemas. And an answer for
@@ -559,6 +561,9 @@ CREATE TABLE platform.erasing_list (
   began_at timestamptz NOT NULL, nights integer NOT NULL DEFAULT 0 CHECK (nights >= 0), last_day date,
   -- Why all of it waits; and what rests on its values, which then stay.
   waits text, rests text,
+  -- Of a record all companies share: each company's own reason, by its ID, so that
+  -- nobody reads what is so in another one. Under '': no company could be named.
+  waits_of jsonb, rests_of jsonb,
   -- The day it would go. Nothing goes: this version has no function that erases.
   ready_on date,
   PRIMARY KEY (tenant_id, environment_id, rule_id, kind, item_id),
@@ -616,7 +621,7 @@ SELECT north_star_internal.erasing_answer('erasing_settings', NULL, false, 'a se
 SELECT north_star_internal.erasing_answer('erasing_notes', NULL, false, 'what a design says; no value of a record', '', '', '', 'note gone stored');
 SELECT north_star_internal.erasing_answer('erasing_rules', NULL, false, 'a rule and who signed it; no value of a record', '', '', '', 'design_rule signed holds_now state departures stop_reason stop_said');
 SELECT north_star_internal.erasing_answer('erasing_holds', NULL, false, 'which record is held', 'reason off_reason', '', '', 'entity_id');
-SELECT north_star_internal.erasing_answer('erasing_list', NULL, false, 'which record is due and why it waits, in words of our own; a day that made it due is worked out again each night', 'mark', '', '', 'kind entity_id last_day waits rests ready_on');
+SELECT north_star_internal.erasing_answer('erasing_list', NULL, false, 'which record is due and why it waits, in words of our own; a day that made it due is worked out again each night', 'mark', '', '', 'kind entity_id last_day waits rests waits_of rests_of ready_on');
 SELECT north_star_internal.erasing_answer('erasing_nights', NULL, false, 'when a night ran and how many came in', '', '', '', 'night_on outcome said');
 SELECT north_star_internal.erasing_answer('erasing_told', NULL, false, 'which rule, and how many', '', '', '', 'what said');
 SELECT north_star_internal.erasing_answer('erasing_outside', NULL, false, 'numbers, IDs and moments, never a word somebody typed', '', '', '', 'what line');
@@ -762,16 +767,19 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH parts AS (SELECT k, signed #> ARRAY['parts', k] AS was, today #> ARRAY['parts', k] AS now FROM jsonb_object_keys(signed->'parts') k),
   same AS (SELECT k, was || CASE WHEN was ? 'noProof' AND NOT now ? 'noProof' THEN '{"noProof":null}' ELSE '{}' END::jsonb AS part FROM parts WHERE now IS NOT NULL),
   stages AS (SELECT CASE WHEN jsonb_typeof(signed->'stages') = 'array' AND jsonb_typeof(today->'stages') = 'array'
-        THEN (SELECT coalesce(jsonb_agg(x ORDER BY x), '[]') FROM jsonb_array_elements(signed->'stages') x WHERE today->'stages' @> jsonb_build_array(x))
-      WHEN jsonb_typeof(signed->'stages') = 'array' THEN signed->'stages' ELSE coalesce(today->'stages', 'null') END AS s),
+        THEN (SELECT coalesce(jsonb_agg(x ORDER BY n), '[]') FROM jsonb_array_elements(signed->'stages') WITH ORDINALITY y(x, n) WHERE today->'stages' @> jsonb_build_array(x))
+      WHEN jsonb_typeof(signed->'stages') = 'array' THEN signed->'stages' ELSE today->'stages' END AS s),
+  -- Only what the signed rule says too: a rule that did not change comes out letter
+  -- for letter as it was signed, and its seven days go on.
   made AS (SELECT signed || jsonb_build_object('parts', (SELECT coalesce(jsonb_object_agg(k, jsonb_strip_nulls(part)), '{}') FROM same),
-      'days', greatest((signed->>'days')::integer, (today->>'days')::integer),
-      'atLeast', greatest(coalesce((signed->>'atLeast')::integer, 0), coalesce((today->>'atLeast')::integer, 0)),
-      'stages', (SELECT s FROM stages)) AS rule)
+      'days', greatest((signed->>'days')::integer, (today->>'days')::integer))
+      || CASE WHEN signed ? 'atLeast' OR today ? 'atLeast' THEN jsonb_build_object('atLeast', greatest(coalesce((signed->>'atLeast')::integer, 0), coalesce((today->>'atLeast')::integer, 0))) ELSE '{}' END
+      || (SELECT CASE WHEN s IS NULL THEN '{}' ELSE jsonb_build_object('stages', s) END FROM stages) AS rule)
   SELECT CASE
     WHEN today IS NULL THEN jsonb_build_object('stop', 'design', 'said', 'the rule is no longer in the design')
     WHEN today->>'readBy' IS NOT NULL THEN jsonb_build_object('stop', 'read', 'said', today->>'readBy')
     WHEN (today->'entityId', today->'after') IS DISTINCT FROM (signed->'entityId', signed->'after') THEN jsonb_build_object('stop', 'design', 'said', 'what the days count from has changed')
+    WHEN signed->>'stateField' IS DISTINCT FROM today->>'stateField' THEN jsonb_build_object('stop', 'design', 'said', CASE WHEN today ? 'stateField' THEN 'it has other stages now' ELSE 'it has no stages any more' END)
     WHEN EXISTS (SELECT FROM parts WHERE was ? 'digest' AND was->>'digest' IS DISTINCT FROM digests->>(was->>'fieldId'))
       OR signed->>'dueDigest' IS DISTINCT FROM today->>'dueDigest'
       THEN jsonb_build_object('stop', 'design', 'said', coalesce((SELECT string_agg(was->>'label', ', ' ORDER BY k) FROM parts
@@ -780,7 +788,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
     ELSE (SELECT jsonb_build_object('rule', rule, 'waits', EXISTS (SELECT FROM jsonb_object_keys(today->'parts') k WHERE NOT signed->'parts' ? k)
         OR EXISTS (SELECT FROM parts WHERE now ? 'noProof' AND NOT was ? 'noProof')
         OR (today->>'days')::integer < (signed->>'days')::integer OR coalesce((today->>'atLeast')::integer, 0) < coalesce((signed->>'atLeast')::integer, 0)
-        OR (jsonb_typeof(signed->'stages') = 'array' AND NOT coalesce(signed->'stages' @> (today->'stages'), false))) FROM made) END
+        -- A type without stages names none: that is no wider rule.
+        OR coalesce(jsonb_typeof(signed->'stages') = 'array' AND NOT coalesce(signed->'stages' @> (today->'stages'), false), false)) FROM made) END
 $$;
 
 -- What a signed rule comes to under the note of the live release; its seven days
@@ -827,7 +836,9 @@ DECLARE due record; n platform.erasing_notes; r platform.erasing_rules; kept jso
        WHERE (s.tenant_id, s.environment_id) = (t, e) AND v.status = 'SWAPPED_VERIFIED' AND s.fence < of_fence
          AND NOT EXISTS (SELECT FROM platform.erasing_notes o WHERE (o.tenant_id, o.environment_id) = (t, e))) l LOOP
     SELECT coalesce(jsonb_object_agg(k.key, CASE WHEN NOT kept ? k.key THEN k.value || '{"gone":true}' ELSE jsonb_set(kept->k.key, '{known}',
-        (SELECT jsonb_agg(DISTINCT w) FROM (SELECT jsonb_array_elements(kept #> ARRAY[k.key, 'known']) UNION SELECT jsonb_array_elements(k.value->'known')) u(w))) END), '{}') || (
+        (SELECT jsonb_agg(DISTINCT w) FROM (SELECT jsonb_array_elements(kept #> ARRAY[k.key, 'known']) UNION SELECT jsonb_array_elements(k.value->'known')) u(w)))
+          -- A link that left the design is still stored: its lines are found by it.
+          || jsonb_build_object('links', (k.value->'links') || (kept #> ARRAY[k.key, 'links'])) END), '{}') || (
         SELECT coalesce(jsonb_object_agg(k2.key, k2.value), '{}') FROM jsonb_each(kept) k2 WHERE NOT old ? k2.key)
       INTO kept FROM jsonb_each(old) k; END LOOP;
   INSERT INTO platform.erasing_notes (tenant_id, environment_id, fence, release_id, note, gone, stored)
@@ -904,6 +915,28 @@ DECLARE kind text := rule #>> '{after,kind}'; state_column text := at_place #>> 
       jsonb_build_array(jsonb_build_object('fieldId', rule->'stateField', 'newState', jsonb_build_object('value', rule #> '{after,stateId}'))),
       until, of_companies, CASE WHEN jsonb_typeof(rule->'stages') = 'array' THEN ARRAY(SELECT jsonb_array_elements_text(rule->'stages')) END; END $$;
 
+-- The lines that are asked for what holds a record and what it waits for: those of
+-- the design that is live, of a type that is gone those of the last design that had
+-- it, and with them all that a rule which holds was signed with. What goes stays
+-- what was signed.
+CREATE FUNCTION north_star_internal.erasing_lines(t uuid, e uuid, n platform.erasing_notes, entity text) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH today AS (SELECT o.note #> ARRAY['types', entity, 'lines'] AS lines FROM platform.erasing_notes o
+      WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.fence <= n.fence AND o.note->'types' ? entity ORDER BY o.fence DESC LIMIT 1),
+  -- The nearest first, in each.
+  named AS (SELECT l, 0 AS after, NULL::uuid AS rule, x.n FROM today, jsonb_array_elements(today.lines) WITH ORDINALITY x(l, n)
+    UNION ALL SELECT l, 1, r.rule_id, x.n FROM platform.erasing_rules r, jsonb_array_elements(coalesce(r.signed #> '{rule,lines}', '[]')) WITH ORDINALITY x(l, n)
+      WHERE (r.tenant_id, r.environment_id, r.state) = (t, e, 'live') AND r.signed #>> '{rule,entityId}' = entity),
+  once AS (SELECT DISTINCT ON (l->>'entityId', l->>'relationId') * FROM named ORDER BY l->>'entityId', l->>'relationId', after, rule, n)
+  SELECT jsonb_build_object('lines', coalesce(jsonb_agg(l ORDER BY after, rule, n), '[]')) FROM once
+$$;
+-- A line of another record, as the last design that had it says.
+CREATE FUNCTION north_star_internal.erasing_is_line(t uuid, e uuid, entity text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((SELECT EXISTS (SELECT FROM jsonb_each(o.note->'types') x, jsonb_array_elements(x.value->'lines') l WHERE l->>'entityId' = entity)
+    FROM platform.erasing_notes o WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.note->'types' ? entity ORDER BY o.fence DESC LIMIT 1), false)
+$$;
+
 -- The records with their lines: whatever rests on a line rests on its record.
 CREATE FUNCTION north_star_internal.erasing_members(t uuid, e uuid, rule jsonb, stored jsonb, items uuid[]) RETURNS TABLE (member uuid, item uuid)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -922,57 +955,80 @@ DECLARE l jsonb; above uuid[]; tops uuid[]; got uuid[]; roots uuid[]; found_of t
 
 -- What a row of the list of section 1 rests on: every ID in it is asked, in columns
 -- of IDs, in words that can be one, and inside what it keeps as a document. So a
--- table is asked whole, and a new column of it from the day it is there.
-CREATE FUNCTION north_star_internal.erasing_rests(t uuid, e uuid, members uuid[], items uuid[]) RETURNS TABLE (item uuid, why text)
+-- table is asked whole, and a new column of it from the day it is there. `company`:
+-- the one whose row it is; null where the row names none.
+CREATE FUNCTION north_star_internal.erasing_rests(t uuid, e uuid, members uuid[], items uuid[]) RETURNS TABLE (item uuid, why text, company uuid)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE one record; any_row boolean; BEGIN
   FOR one IN SELECT x.schema_name AS s, x.table_name AS n, x.holds, bool_or(a.attname = 'environment_id') AS by_environment,
+      -- A row between two companies is the business of both.
+      coalesce('unnest(ARRAY[' || string_agg(format('x.%I', a.attname), ',' ORDER BY a.attname) FILTER (WHERE a.atttypid = 'uuid'::regtype AND a.attname ~ '^(legal_entity|company|(from|to|buying|selling)_company)_id$') || '])', 'NULL::uuid') AS companies,
       string_agg(CASE WHEN a.attname IN ('tenant_id','environment_id') THEN NULL
-        WHEN a.atttypid = 'uuid'::regtype THEN format('SELECT x.%1$I AS id FROM %2$I.%3$I x WHERE %%1$s', a.attname, x.schema_name, x.table_name)
-        WHEN a.atttypid = 'uuid[]'::regtype THEN format('SELECT unnest(x.%1$I) FROM %2$I.%3$I x WHERE %%1$s', a.attname, x.schema_name, x.table_name)
-        WHEN a.atttypid = 'jsonb'::regtype THEN format('SELECT CASE WHEN pg_input_is_valid(v #>> ''{}'', ''uuid'') THEN (v #>> ''{}'')::uuid END FROM %2$I.%3$I x, jsonb_path_query(x.%1$I, ''strict $.** ? (@.type() == "string")'') v WHERE %%1$s', a.attname, x.schema_name, x.table_name)
-        WHEN a.atttypid = 'text'::regtype AND a.attname ~ '(_id|_key|_ref|record|line)$' THEN format('SELECT CASE WHEN pg_input_is_valid(x.%1$I, ''uuid'') THEN x.%1$I::uuid END FROM %2$I.%3$I x WHERE %%1$s', a.attname, x.schema_name, x.table_name) END, ' UNION ALL ') AS asks
+        WHEN a.atttypid = 'uuid'::regtype THEN format('SELECT x.%1$I AS id, %%2$s AS company FROM %2$I.%3$I x WHERE %%1$s', a.attname, x.schema_name, x.table_name)
+        WHEN a.atttypid = 'uuid[]'::regtype THEN format('SELECT i.id, %%2$s FROM %2$I.%3$I x, unnest(x.%1$I) i(id) WHERE %%1$s', a.attname, x.schema_name, x.table_name)
+        WHEN a.atttypid = 'jsonb'::regtype THEN format('SELECT CASE WHEN pg_input_is_valid(v #>> ''{}'', ''uuid'') THEN (v #>> ''{}'')::uuid END, %%2$s FROM %2$I.%3$I x, jsonb_path_query(x.%1$I, ''strict $.** ? (@.type() == "string")'') v WHERE %%1$s', a.attname, x.schema_name, x.table_name)
+        WHEN a.atttypid = 'text'::regtype THEN format('SELECT CASE WHEN length(x.%1$I) = 36 AND pg_input_is_valid(x.%1$I, ''uuid'') THEN x.%1$I::uuid END, %%2$s FROM %2$I.%3$I x WHERE length(x.%1$I) = 36 AND %%1$s', a.attname, x.schema_name, x.table_name) END, ' UNION ALL ') AS asks
       FROM north_star_internal.erasing_tables x JOIN pg_attribute a ON a.attrelid = format('%I.%I', x.schema_name, x.table_name)::regclass AND a.attnum > 0 AND NOT a.attisdropped
      WHERE x.holds IS NOT NULL GROUP BY x.schema_name, x.table_name, x.holds ORDER BY x.schema_name, x.table_name LOOP
     CONTINUE WHEN one.asks IS NULL;
     EXECUTE format('SELECT EXISTS (SELECT FROM %I.%I x WHERE x.tenant_id = $1 %s)', one.s, one.n, CASE WHEN one.by_environment THEN 'AND x.environment_id = $2' END) INTO any_row USING t, e;
     CONTINUE WHEN NOT any_row;
-    RETURN QUERY EXECUTE 'SELECT DISTINCT m.item, $5 FROM unnest($3, $4) m(member, item) JOIN (' ||
-      format(one.asks, 'x.tenant_id = $1' || CASE WHEN one.by_environment THEN ' AND x.environment_id = $2' ELSE '' END) || ') held ON held.id = m.member' USING t, e, members, items, one.holds; END LOOP;
+    RETURN QUERY EXECUTE 'SELECT DISTINCT m.item, $5, held.company FROM unnest($3, $4) m(member, item) JOIN (' ||
+      format(one.asks, 'x.tenant_id = $1' || CASE WHEN one.by_environment THEN ' AND x.environment_id = $2' ELSE '' END, one.companies) || ') held(id, company) ON held.id = m.member' USING t, e, members, items, one.holds; END LOOP;
   -- What a bill or a booking was made from rests on it as well, and so does what a
   -- paper made here told somebody.
-  RETURN QUERY SELECT DISTINCT m.item, 'a bill' FROM unnest(members, items) m(member, item) JOIN platform.docgen_raised_records r ON m.member IN (r.source_record_id, r.source_line_id)
+  RETURN QUERY SELECT DISTINCT m.item, 'a bill', r.legal_entity_id FROM unnest(members, items) m(member, item) JOIN platform.docgen_raised_records r ON m.member IN (r.source_record_id, r.source_line_id)
     WHERE (r.tenant_id, r.environment_id) = (t, e) AND (EXISTS (SELECT FROM platform.ledger_entries l WHERE (l.tenant_id, l.environment_id, l.record_id) = (t, e, r.target_record_id))
       OR EXISTS (SELECT FROM platform.open_item_issued_numbers n WHERE (n.tenant_id, n.environment_id, n.record_id) = (t, e, r.target_record_id)));
-  RETURN QUERY SELECT DISTINCT m.item, 'a paper made here that went out' FROM unnest(members, items) m(member, item) JOIN platform.document_versions v ON v.record_id = m.member
-    WHERE (v.tenant_id, v.environment_id) = (t, e) AND v.generated_source IS NOT NULL
-      AND (EXISTS (SELECT FROM platform.document_emails x WHERE (x.tenant_id, x.environment_id, x.version_id) = (t, e, v.version_id))
-        OR EXISTS (SELECT FROM platform.contact_grants x WHERE (x.tenant_id, x.environment_id, x.version_id) = (t, e, v.version_id))); END $$;
-
--- What makes all of a record wait. Each table that says `waits` is asked here.
-CREATE FUNCTION north_star_internal.erasing_waits(t uuid, e uuid, members uuid[], items uuid[]) RETURNS TABLE (item uuid, why text)
+  RETURN QUERY SELECT DISTINCT m.item, 'a paper made here that went out', g.company_id FROM unnest(members, items) m(member, item) JOIN platform.document_versions v ON v.record_id = m.member
+      JOIN LATERAL (SELECT x.company_id FROM platform.document_emails x WHERE (x.tenant_id, x.environment_id, x.version_id) = (t, e, v.version_id)
+        UNION SELECT x.company_id FROM platform.contact_grants x WHERE (x.tenant_id, x.environment_id, x.version_id) = (t, e, v.version_id)) g ON true
+    WHERE (v.tenant_id, v.environment_id) = (t, e) AND v.generated_source IS NOT NULL; END $$;
+-- The same, one row for each record: why its values stay, and each company's own reason.
+CREATE FUNCTION north_star_internal.erasing_rests_said(t uuid, e uuid, members uuid[], items uuid[]) RETURNS TABLE (item uuid, why text, why_of jsonb)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  WITH waiting(record, why) AS (
-    SELECT unnest(ARRAY[a.record_id, a.target_id]), 'an approval waits' FROM platform.record_move_approvals a WHERE (a.tenant_id, a.environment_id) = (t, e) AND a.status IN ('PENDING','APPROVED')
-    UNION ALL SELECT i.trigger_record_id, 'a workflow runs' FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id)
+  SELECT y.item, min(y.why), jsonb_object_agg(y.whose, y.why) FROM (SELECT x.item, coalesce(x.company::text, '') AS whose, min(x.why) AS why
+    FROM north_star_internal.erasing_rests(t, e, members, items) x GROUP BY 1, 2) y GROUP BY y.item
+$$;
+
+-- What makes all of a record wait, and in which company. Each table that says
+-- `waits` is asked here.
+CREATE FUNCTION north_star_internal.erasing_waits(t uuid, e uuid, members uuid[], items uuid[]) RETURNS TABLE (item uuid, why text, why_of jsonb)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH waiting(record, why, company) AS (
+    SELECT unnest(ARRAY[a.record_id, a.target_id]), 'an approval waits', a.legal_entity_id FROM platform.record_move_approvals a WHERE (a.tenant_id, a.environment_id) = (t, e) AND a.status IN ('PENDING','APPROVED')
+    UNION ALL SELECT i.trigger_record_id, 'a workflow runs', i.legal_entity_id FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id)
       WHERE (i.tenant_id, i.environment_id) = (t, e) AND r.status NOT IN ('COMPLETED','CANCELLED')
-    UNION ALL SELECT w.record_id, 'a workflow waits for it' FROM platform.workflow_record_waits w JOIN platform.workflow_runs r USING (tenant_id, environment_id, run_id)
+    UNION ALL SELECT w.record_id, 'a workflow waits for it', i.legal_entity_id FROM platform.workflow_record_waits w JOIN platform.workflow_runs r USING (tenant_id, environment_id, run_id)
+        LEFT JOIN platform.workflow_instances i ON (i.tenant_id, i.environment_id, i.instance_id) = (r.tenant_id, r.environment_id, r.instance_id)
       WHERE (w.tenant_id, w.environment_id) = (t, e) AND r.status NOT IN ('COMPLETED','CANCELLED')
-    UNION ALL SELECT p.record_id, 'a question waits for an answer' FROM platform.workflow_proposals p WHERE (p.tenant_id, p.environment_id, p.status) = (t, e, 'open')
-    UNION ALL SELECT d.record_id, 'a workflow waits for a day of it' FROM platform.workflow_date_registrations d WHERE (d.tenant_id, d.environment_id, d.status) = (t, e, 'armed')
-    UNION ALL SELECT d.record_id, 'work of the day waits' FROM platform.daily_items d WHERE (d.tenant_id, d.environment_id) = (t, e) AND d.state IN ('waiting','claimed')
-    UNION ALL SELECT g.record_id, 'a customer’s link is open' FROM platform.contact_grants g
+    UNION ALL SELECT p.record_id, 'a question waits for an answer', p.company_id FROM platform.workflow_proposals p WHERE (p.tenant_id, p.environment_id, p.status) = (t, e, 'open')
+    UNION ALL SELECT d.record_id, 'a workflow waits for a day of it', d.company_id FROM platform.workflow_date_registrations d WHERE (d.tenant_id, d.environment_id, d.status) = (t, e, 'armed')
+    UNION ALL SELECT d.record_id, 'work of the day waits', d.company_id FROM platform.daily_items d WHERE (d.tenant_id, d.environment_id) = (t, e) AND d.state IN ('waiting','claimed')
+    UNION ALL SELECT g.record_id, 'a customer’s link is open', g.company_id FROM platform.contact_grants g
       WHERE (g.tenant_id, g.environment_id) = (t, e) AND g.revoked_at IS NULL AND greatest(g.expires_at, g.answers_until) > clock_timestamp()
-    UNION ALL SELECT m.record_id, 'an email waits' FROM platform.document_email_queue q JOIN platform.document_emails m USING (tenant_id, environment_id, message_id) WHERE (q.tenant_id, q.environment_id) = (t, e)
-    UNION ALL SELECT o.record_id, 'a booking or hire runs' FROM platform.booking_commitments b JOIN platform.booking_owner_cursors o USING (tenant_id, environment_id, owner_key)
+    UNION ALL SELECT m.record_id, 'an email waits', m.company_id FROM platform.document_email_queue q JOIN platform.document_emails m USING (tenant_id, environment_id, message_id) WHERE (q.tenant_id, q.environment_id) = (t, e)
+    UNION ALL SELECT o.record_id, 'a booking or hire runs', o.company_id FROM platform.booking_commitments b JOIN platform.booking_owner_cursors o USING (tenant_id, environment_id, owner_key)
       WHERE (b.tenant_id, b.environment_id) = (t, e) AND b.state IN ('hold','confirmed','inUse')
-    UNION ALL SELECT o.record_id, 'a booking or hire runs' FROM platform.booking_commitments b JOIN platform.booking_resources o ON (o.tenant_id, o.environment_id) = (t, e)
+    -- What is booked waits in the company that booked it.
+    UNION ALL SELECT o.record_id, 'a booking or hire runs', coalesce(c.company_id, o.company_id) FROM platform.booking_commitments b JOIN platform.booking_resources o ON (o.tenant_id, o.environment_id) = (t, e)
         AND o.resource_key IN (b.resource_key, b.requested_resource_key, b.assigned_unit_key)
+        LEFT JOIN platform.booking_owner_cursors c ON (c.tenant_id, c.environment_id, c.owner_key) = (b.tenant_id, b.environment_id, b.owner_key)
       WHERE (b.tenant_id, b.environment_id) = (t, e) AND b.state IN ('hold','confirmed','inUse')
-    UNION ALL SELECT unnest(ARRAY[h.holder_id, h.held_id]), 'another record has it' FROM platform.record_holds h WHERE (h.tenant_id, h.environment_id) = (t, e) AND h.let_go_at IS NULL
-    UNION ALL SELECT CASE WHEN pg_input_is_valid(j.record_id, 'uuid') THEN j.record_id::uuid END, 'a task is under way' FROM platform.task_journals j WHERE (j.tenant_id, j.environment_id) = (t, e)
-    UNION ALL SELECT h.record_id, 'a clock runs' FROM platform.time_entry_heads h WHERE (h.tenant_id, h.environment_id, h.state) = (t, e, 'open'))
-  SELECT m.item, min(w.why) FROM unnest(members, items) m(member, item) JOIN waiting w ON w.record = m.member GROUP BY m.item
+    UNION ALL SELECT unnest(ARRAY[h.holder_id, h.held_id]), 'another record has it', h.company_id FROM platform.record_holds h WHERE (h.tenant_id, h.environment_id) = (t, e) AND h.let_go_at IS NULL
+    UNION ALL SELECT CASE WHEN pg_input_is_valid(j.record_id, 'uuid') THEN j.record_id::uuid END, 'a task is under way', NULL FROM platform.task_journals j WHERE (j.tenant_id, j.environment_id) = (t, e)
+    UNION ALL SELECT h.record_id, 'a clock runs', h.company_id FROM platform.time_entry_heads h WHERE (h.tenant_id, h.environment_id, h.state) = (t, e, 'open'))
+  SELECT y.item, min(y.why), jsonb_object_agg(y.whose, y.why) FROM (SELECT m.item, coalesce(w.company::text, '') AS whose, min(w.why) AS why
+    FROM unnest(members, items) m(member, item) JOIN waiting w ON w.record = m.member GROUP BY 1, 2) y GROUP BY y.item
+$$;
+-- What one person is told of it. Of a record that one company owns: all, for they
+-- may read it. Of a record all companies share: what is so in a company of theirs,
+-- and of another one only that it is so.
+CREATE FUNCTION north_star_internal.erasing_reason(owner boolean, company uuid, why text, why_of jsonb) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN why IS NULL OR owner OR company IS NOT NULL THEN why
+    ELSE coalesce((SELECT min(x.value) FROM jsonb_each_text(why_of) x WHERE x.key <> '' AND north_star_internal.schedule_member(x.key::uuid)),
+      CASE WHEN EXISTS (SELECT FROM jsonb_object_keys(why_of) k WHERE k <> '') THEN 'held by another company' ELSE 'an owner can say why' END) END
 $$;
 
 -- "Do not erase", on the record or on its type.
@@ -986,35 +1042,46 @@ $$;
 -- record such a link stands on. `ticked`: by the signed rule no proof for the books.
 CREATE FUNCTION north_star_internal.erasing_file_held(t uuid, e uuid, version uuid, ticked boolean) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v platform.document_versions; said text; BEGIN
+DECLARE v platform.document_versions; said text; n platform.erasing_notes := north_star_internal.erasing_note(t, e); members uuid[]; items uuid[]; BEGIN
   FOR v IN SELECT * FROM platform.document_versions x WHERE (x.tenant_id, x.environment_id, x.version_id) = (t, e, version) ORDER BY x.link_id LOOP
+    SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, north_star_internal.erasing_lines(t, e, n, v.entity_id), n.stored, ARRAY[v.record_id]) m;
     said := CASE WHEN north_star_internal.erasing_on_hold(t, e, v.entity_id, v.record_id) THEN 'Do not erase'
       WHEN EXISTS (SELECT FROM platform.signature_obligations o WHERE (o.tenant_id, o.environment_id, o.version_id) = (t, e, version))
         OR EXISTS (SELECT FROM platform.signature_outcomes o WHERE (o.tenant_id, o.environment_id, o.version_id) = (t, e, version)) THEN 'a signature was asked for or given on it'
       WHEN EXISTS (SELECT FROM platform.contact_decisions d WHERE (d.tenant_id, d.environment_id, d.version_id) = (t, e, version)) THEN 'a customer answered on it'
-      ELSE (SELECT w.why FROM north_star_internal.erasing_waits(t, e, ARRAY[v.record_id], ARRAY[v.record_id]) w LIMIT 1) END;
+      ELSE (SELECT w.why FROM north_star_internal.erasing_waits(t, e, members, items) w LIMIT 1) END;
     said := coalesce(said, CASE WHEN v.generated_source IS NOT NULL OR ticked IS NOT TRUE THEN coalesce(platform.document_link_held(v),
-      (SELECT min(r.why) FROM north_star_internal.erasing_rests(t, e, ARRAY[v.record_id], ARRAY[v.record_id]) r)) END);
+      (SELECT min(r.why) FROM north_star_internal.erasing_rests(t, e, members, items) r)) END);
     IF said IS NOT NULL THEN RETURN said; END IF; END LOOP;
   RETURN CASE WHEN v.version_id IS NULL THEN 'nobody can say what it is' END; END $$;
 
--- The one question, for a person who may read the record: why this value or file
--- stays, or null. A table or column nobody answered for holds everything.
+-- The one question, for a person who may read the record: why this value, or a file
+-- of this record, stays, or null. A table or column nobody answered for holds
+-- everything.
 CREATE FUNCTION platform.erasing_held(entity text, record uuid, of_file uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); n platform.erasing_notes; r platform.erasing_rules;
-  members uuid[]; items uuid[]; said text; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); p uuid := north_star_internal.address_principal(); n platform.erasing_notes;
+  at_place record; owner boolean; members uuid[]; items uuid[]; said text; BEGIN
+  IF NOT north_star_internal.erasing_word(t, e) THEN RAISE EXCEPTION 'erasing.notOpenedHere'; END IF;
   n := north_star_internal.erasing_note(t, e);
-  IF n.fence IS NULL OR NOT north_star_internal.erasing_may_read(t, e, north_star_internal.address_principal(), n, entity, record) THEN RAISE EXCEPTION 'erasing.unavailable'; END IF;
+  SELECT * INTO at_place FROM north_star_internal.erasing_place(t, e, n, entity, record);
+  IF n.fence IS NULL OR NOT at_place.there OR NOT north_star_internal.erasing_reads(t, e, p, n, entity, at_place.company) THEN RAISE EXCEPTION 'erasing.unavailable'; END IF;
+  owner := north_star_internal.standing_is_owner(t, e, p);
+  IF of_file IS NOT NULL AND NOT EXISTS (SELECT FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.version_id, v.entity_id, v.record_id) = (t, e, of_file, entity, record)) THEN RAISE EXCEPTION 'erasing.unavailable'; END IF;
   IF EXISTS (SELECT FROM north_star_internal.erasing_unanswered()) OR EXISTS (SELECT FROM north_star_internal.erasing_unanswered_types(t, e, n.stored)) THEN RETURN 'a table nobody has looked at yet'; END IF;
-  IF of_file IS NOT NULL THEN RETURN north_star_internal.erasing_file_held(t, e, of_file, EXISTS (SELECT FROM platform.erasing_rules x, platform.document_versions v
+  IF of_file IS NOT NULL THEN
+    said := north_star_internal.erasing_file_held(t, e, of_file, EXISTS (SELECT FROM platform.erasing_rules x, platform.document_versions v
       WHERE (x.tenant_id, x.environment_id, x.state) = (t, e, 'live') AND (v.tenant_id, v.environment_id, v.version_id) = (t, e, of_file)
         AND x.holds_now->>'entityId' = v.entity_id AND x.holds_now #>> ARRAY['parts', 'files ' || v.field_id, 'noProof'] = 'true'
-        AND (x.shared AND v.owner_scope = 'shared' OR v.owner_scope = ANY (x.companies::text[])))); END IF;
-  IF north_star_internal.erasing_on_hold(t, e, entity, record) THEN RETURN 'Do not erase'; END IF;
-  SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, n.note #> ARRAY['types', entity], n.stored, ARRAY[record]) m;
-  SELECT w.why INTO said FROM north_star_internal.erasing_waits(t, e, members, items) w LIMIT 1;
-  RETURN coalesce(said, (SELECT min(x.why) FROM north_star_internal.erasing_rests(t, e, members, items) x)); END $$;
+        AND (x.shared AND v.owner_scope = 'shared' OR v.owner_scope = ANY (x.companies::text[]))));
+    -- In which company that is so, a file does not say.
+    RETURN north_star_internal.erasing_reason(owner, at_place.company, said, '{}'); END IF;
+  IF north_star_internal.erasing_on_hold(t, e, entity, record) THEN
+    RETURN CASE WHEN owner OR at_place.company IS NOT NULL OR EXISTS (SELECT FROM platform.erasing_holds h WHERE (h.tenant_id, h.environment_id) = (t, e) AND h.off_at IS NULL
+      AND (h.record_id = record OR h.record_id IS NULL AND h.entity_id = entity) AND (h.company_id IS NULL OR north_star_internal.schedule_member(h.company_id))) THEN 'Do not erase' ELSE 'held by another company' END; END IF;
+  SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, north_star_internal.erasing_lines(t, e, n, entity), n.stored, ARRAY[record]) m;
+  SELECT north_star_internal.erasing_reason(owner, at_place.company, w.why, w.why_of) INTO said FROM north_star_internal.erasing_waits(t, e, members, items) w;
+  RETURN coalesce(said, (SELECT north_star_internal.erasing_reason(owner, at_place.company, x.why, x.why_of) FROM north_star_internal.erasing_rests_said(t, e, members, items) x)); END $$;
 
 -- 12. Who may do what. An owner; and whoever holds the right "Do not erase", which
 -- no role has until a company ticks it, for records of a type they may read.
@@ -1048,29 +1115,31 @@ $$;
 -- days anew when it is taken off.
 CREATE FUNCTION north_star_internal.erasing_anew(t uuid, e uuid, entity text, record uuid, at timestamptz, why text) RETURNS void
 LANGUAGE sql SET search_path = pg_catalog, pg_temp AS $$
-  UPDATE platform.erasing_list l SET nights = 0, began_at = at, ready_on = NULL, waits = why
+  UPDATE platform.erasing_list l SET nights = 0, began_at = at, ready_on = NULL, waits = why, waits_of = NULL
     WHERE (l.tenant_id, l.environment_id, l.kind, l.entity_id) = (t, e, 'record', entity) AND (record IS NULL OR l.item_id = record)
 $$;
 CREATE FUNCTION platform.erasing_hold(entity text, record uuid, why text) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); p uuid := north_star_internal.address_principal();
-  n platform.erasing_notes; at_place record; h platform.erasing_holds; BEGIN
+  n platform.erasing_notes; at_place record; h platform.erasing_holds; pressed_in uuid; BEGIN
   PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id, x.environment_id) = (t, e) FOR SHARE;
   IF NOT north_star_internal.erasing_word(t, e) THEN RAISE EXCEPTION 'erasing.notOpenedHere'; END IF;
   n := north_star_internal.erasing_note(t, e);
   IF n.fence IS NULL THEN RAISE EXCEPTION 'erasing.notChecked'; END IF;
   IF nullif(btrim(why), '') IS NULL OR char_length(btrim(why)) > 500 THEN RAISE EXCEPTION 'erasing.sayWhy'; END IF;
+  -- A line goes with its record and stands in no list of its own.
+  IF north_star_internal.erasing_is_line(t, e, entity) THEN RAISE EXCEPTION 'erasing.holdTheRecord'; END IF;
   IF record IS NULL THEN
     IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'erasing.ownerOnly'; END IF;
     IF NOT n.stored ? entity THEN RAISE EXCEPTION 'erasing.unavailable'; END IF;
   ELSE
     SELECT * INTO at_place FROM north_star_internal.erasing_place(t, e, n, entity, record);
     IF NOT at_place.there OR NOT north_star_internal.erasing_reads(t, e, p, n, entity, at_place.company) THEN RAISE EXCEPTION 'erasing.unavailable'; END IF;
-    IF NOT north_star_internal.erasing_may_hold(t, e, p, at_place.company) THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF; END IF;
-  INSERT INTO platform.erasing_holds (tenant_id, environment_id, entity_id, record_id, company_id, reason, held_by) VALUES (t, e, entity, record,
-      -- A shared record: where the person may hold, so that they and nobody of another company reads the reason.
-      CASE WHEN record IS NULL THEN NULL ELSE coalesce(at_place.company, (SELECT g.legal_entity_id FROM north_star_internal.standing_live_grants(t, e, p, NULL,
-        'northstar.erasing:permission.hold', 'northstar.erasing:resource.records') g ORDER BY g.legal_entity_id NULLS FIRST LIMIT 1)) END, btrim(why), p) RETURNING * INTO h;
+    IF NOT north_star_internal.erasing_may_hold(t, e, p, at_place.company) THEN RAISE EXCEPTION 'erasing.mayNotHold'; END IF;
+    -- A shared record: where the person may hold, so that they and nobody of another company reads the reason.
+    pressed_in := coalesce(at_place.company, (SELECT g.legal_entity_id FROM north_star_internal.standing_live_grants(t, e, p, NULL,
+      'northstar.erasing:permission.hold', 'northstar.erasing:resource.records') g ORDER BY g.legal_entity_id NULLS FIRST LIMIT 1)); END IF;
+  INSERT INTO platform.erasing_holds (tenant_id, environment_id, entity_id, record_id, company_id, reason, held_by) VALUES (t, e, entity, record, pressed_in, btrim(why), p) RETURNING * INTO h;
   PERFORM north_star_internal.erasing_say_outside(t, e, 'hold', jsonb_build_object('hold', h.hold_id, 'entity', entity, 'record', record, 'company', h.company_id, 'at', h.held_at));
   PERFORM north_star_internal.erasing_anew(t, e, entity, record, h.held_at, 'Do not erase');
   RETURN h.hold_id; END $$;
@@ -1094,7 +1163,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE FUNCTION north_star_internal.erasing_night_at(t uuid, e uuid, at timestamptz) RETURNS text
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasing_nights; since timestamptz; today date := (at AT TIME ZONE 'UTC')::date;
-  missing text; generation uuid; v jsonb; members uuid[]; items uuid[]; came integer := 0; fresh integer; ready integer; usual numeric; BEGIN
+  missing text; generation uuid; v jsonb; members uuid[]; items uuid[]; came integer := 0; fresh integer; ready integer; usual numeric; came_was integer; BEGIN
   -- Tried and never waited for: two workers run one night.
   IF NOT pg_try_advisory_xact_lock(hashtextextended('northstar.erasing:' || t || ':' || e, 0)) THEN RETURN 'busy'; END IF;
   IF NOT north_star_internal.erasing_word(t, e) THEN RETURN 'closed'; END IF;
@@ -1123,7 +1192,7 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
     INSERT INTO platform.erasing_nights (tenant_id, environment_id, night_on, ran_at, outcome, said) VALUES (t, e, today, at, 'unanswered', missing)
       ON CONFLICT (tenant_id, environment_id, night_on) DO UPDATE SET ran_at = excluded.ran_at, written_at = clock_timestamp(), said = excluded.said;
     RETURN 'unanswered'; END IF;
-  FOR r IN SELECT * FROM platform.erasing_rules x WHERE (x.tenant_id, x.environment_id, x.state) = (t, e, 'live') ORDER BY x.rule_id FOR UPDATE LOOP
+  FOR r IN SELECT * FROM platform.erasing_rules x WHERE (x.tenant_id, x.environment_id, x.state) = (t, e, 'live') ORDER BY x.rule_id FOR UPDATE LOOP came_was := came; BEGIN
     -- What is due within fourteen days, as it stands now, beside what stood here.
     FOR v IN SELECT north_star_internal.erasing_asked(r.holds_now, r.signed->'gone') LOOP
     WITH found AS MATERIALIZED (SELECT * FROM north_star_internal.erasing_due(t, e, v, n.stored->(v->>'entityId'), r.companies, at + interval '14 days')),
@@ -1147,14 +1216,15 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
         ready_on = CASE WHEN excluded.began_at = at THEN NULL ELSE l.ready_on END RETURNING 1)
     SELECT count(*) FILTER (WHERE s.is_new) INTO fresh FROM seen s;
     came := came + fresh;
-    SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, v, n.stored,
+    SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, north_star_internal.erasing_lines(t, e, n, v->>'entityId'), n.stored,
       ARRAY(SELECT l.item_id FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId'))) m;
-    WITH held AS (SELECT x.item, min(x.why) AS why FROM north_star_internal.erasing_rests(t, e, members, items) x GROUP BY x.item),
-    waiting AS (SELECT w.item, w.why FROM north_star_internal.erasing_waits(t, e, members, items) w),
-    now AS (SELECT l.ctid AS place, CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests
+    WITH held AS (SELECT * FROM north_star_internal.erasing_rests_said(t, e, members, items)),
+    waiting AS (SELECT w.item, w.why, w.why_of FROM north_star_internal.erasing_waits(t, e, members, items) w),
+    now AS (SELECT l.ctid AS place, CASE WHEN north_star_internal.erasing_on_hold(t, e, l.entity_id, l.item_id) THEN 'Do not erase' ELSE w.why END AS waits, h.why AS rests,
+        CASE WHEN l.company_id IS NULL THEN w.why_of END AS waits_of, CASE WHEN l.company_id IS NULL THEN h.why_of END AS rests_of
       FROM platform.erasing_list l LEFT JOIN held h ON h.item = l.item_id LEFT JOIN waiting w ON w.item = l.item_id
       WHERE (l.tenant_id, l.environment_id, l.rule_id, l.kind, l.entity_id) = (t, e, r.rule_id, 'record', v->>'entityId'))
-    UPDATE platform.erasing_list l SET waits = x.waits, rests = x.rests, last_day = today,
+    UPDATE platform.erasing_list l SET waits = x.waits, rests = x.rests, waits_of = x.waits_of, rests_of = x.rests_of, last_day = today,
         nights = CASE WHEN x.waits IS NOT NULL THEN 0 WHEN l.last_day IS NOT DISTINCT FROM today THEN l.nights ELSE l.nights + 1 END,
         began_at = CASE WHEN x.waits IS NOT NULL THEN at ELSE l.began_at END, ready_on = CASE WHEN x.waits IS NULL THEN l.ready_on END
       -- By its place: a row that somebody else changed meanwhile is left as that says.
@@ -1166,7 +1236,13 @@ DECLARE n platform.erasing_notes; r platform.erasing_rules; last platform.erasin
     IF ready > greatest(20, ceil(r.at_yes * 1.2)) THEN
       PERFORM north_star_internal.erasing_stop(t, e, r.rule_id, 'many', ready || ' records in one night, and ' || r.at_yes || ' were said at the yes', NULL, at);
     ELSE
-      UPDATE platform.erasing_list l SET ready_on = today WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, r.rule_id) AND north_star_internal.erasing_ready(l, r, at); END IF; END LOOP;
+      UPDATE platform.erasing_list l SET ready_on = today WHERE (l.tenant_id, l.environment_id, l.rule_id) = (t, e, r.rule_id) AND north_star_internal.erasing_ready(l, r, at); END IF;
+    -- A rule that names what is not stored any more stops alone and is told; what
+    -- this night did of it is taken back, and the other rules run on.
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT IN ('erasing.ruleUnreadable', 'erasing.companies') THEN RAISE; END IF;
+      came := came_was;
+      PERFORM north_star_internal.erasing_stop(t, e, r.rule_id, 'design', 'it names something that is not stored that way any more', NULL, at); END; END LOOP;
   SELECT coalesce(avg(x.came_in), 0) INTO usual FROM (SELECT x.came_in FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id, x.outcome) = (t, e, 'ran') ORDER BY x.written_at DESC LIMIT 30) x;
   IF came >= 20 AND came > 3 * usual THEN PERFORM north_star_internal.erasing_tell(t, e, 'many', NULL, came, NULL); END IF;
   INSERT INTO platform.erasing_nights (tenant_id, environment_id, night_on, ran_at, outcome, came_in) VALUES (t, e, today, at, 'ran', came)
@@ -1262,6 +1338,16 @@ DECLARE kept jsonb := north_star_internal.outside_company(platform.document_stor
   RETURN QUERY EXECUTE format('SELECT x.record_id FROM north_star_module.%I x WHERE (x.tenant_id, x.environment_id) = ($1, $2) AND x.archived_at IS NULL AND x.%I::text = $3 ORDER BY x.record_id LIMIT 1',
     kept->>'table', kept->>'status') USING t, e, kept->>'live'; END $$;
 
+-- What companies are called, for who signs: that may be a person who cannot open the
+-- page of the rule.
+CREATE FUNCTION north_star_internal.erasing_company_names(t uuid, e uuid, ids uuid[]) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE master jsonb; named text; BEGIN
+  SELECT x INTO STRICT master FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') x WHERE x ? 'legalEntityMaster';
+  EXECUTE format('SELECT string_agg(coalesce(nullif(btrim(x.%I), ''''), ''a company without a name''), '', '' ORDER BY x.%1$I, x.record_id) FROM north_star_module.%2$I x WHERE (x.tenant_id, x.environment_id) = ($1, $2) AND x.record_id = ANY ($3)',
+    master #>> '{legalEntityMaster,fieldColumns,name}', master->>'physicalTableName') INTO named USING t, e, ids;
+  RETURN named; END $$;
+
 -- 15. The yes (0092): an owner first; and where somebody else can approve, that
 -- other person with a passkey of their own, before anything holds.
 CREATE FUNCTION north_star_internal.erasing_decision_authority(t uuid, e uuid, p uuid, company uuid, kind text, answer text, ids uuid[]) RETURNS boolean
@@ -1295,7 +1381,7 @@ DECLARE r platform.erasing_rules; n platform.erasing_notes; rule jsonb; others i
     'when', (rule->>'days') || ' days after ' || (rule #>> '{after,label}'),
     'atLeast', CASE WHEN coalesce((rule->>'atLeast')::integer, 0) > 0 THEN (rule->>'atLeast') || ' days after the last change, whatever the rest says' ELSE 'no least time' END,
     'stages', CASE jsonb_typeof(rule->'stages') WHEN 'array' THEN rule->>'stagesSaid' WHEN 'string' THEN 'in every stage' ELSE 'it has no stages' END,
-    'whose', CASE WHEN r.shared THEN 'the records all companies share' ELSE cardinality(r.companies) || CASE cardinality(r.companies) WHEN 1 THEN ' company' ELSE ' companies' END END,
+    'whose', CASE WHEN r.shared THEN 'the records all companies share' ELSE north_star_internal.erasing_company_names(t, e, r.companies) END,
     'dueWhenDrafted', r.signed->'due', 'dueInTheNext30Days', r.signed->'soon',
     'backups', 'keep a copy for ' || (r.signed->>'backupDays') || ' days',
     'cannotBeUndone', 'What is erased one day cannot be brought back',
@@ -1345,6 +1431,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF NOT north_star_internal.standing_is_owner(t, e, p) THEN RAISE EXCEPTION 'erasing.ownerOnly'; END IF;
   RETURN north_star_internal.erasing_stop(t, e, rule, 'person', NULL, p, clock_timestamp()); END $$;
 
+-- One "Do not erase" as it is shown to who may press it.
+CREATE FUNCTION north_star_internal.erasing_hold_shown(h platform.erasing_holds) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('hold', h.hold_id, 'type', h.record_id IS NULL, 'reason', h.reason, 'at', h.held_at,
+    'by', (SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id, a.environment_id, a.principal_id) = (h.tenant_id, h.environment_id, h.held_by)),
+    'keptOutside', coalesce((SELECT o.line_no <= k.kept_no FROM platform.erasing_outside o JOIN platform.erasing_counters k USING (tenant_id, environment_id)
+      WHERE (o.tenant_id, o.environment_id, o.what, o.line->>'hold') = (h.tenant_id, h.environment_id, 'hold', h.hold_id::text) ORDER BY o.line_no DESC LIMIT 1), false))
+$$;
 -- 16. What a person reads. An owner everything of the rule; who may press "Do not
 -- erase" the list of the types and companies they may read. No name and no value of
 -- a record goes out here: the page asks for each by the ordinary read.
@@ -1359,6 +1453,9 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 
     'settings', (SELECT jsonb_build_object('backupDays', s.backup_days) FROM platform.erasing_settings s WHERE (s.tenant_id, s.environment_id) = (t, e)),
     'clock', (SELECT jsonb_build_object('ranAt', x.ran_at) FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id, x.outcome) = (t, e, 'clock') AND x.looked_at IS NULL ORDER BY x.written_at DESC LIMIT 1),
     'lastNight', (SELECT jsonb_build_object('on', x.night_on, 'outcome', x.outcome, 'said', x.said) FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id) = (t, e) ORDER BY x.written_at DESC, x.night_on DESC LIMIT 1),
+    -- What holds the whole type, also when no rule for it holds.
+    'holds', coalesce((SELECT jsonb_agg(north_star_internal.erasing_hold_shown(h) ORDER BY h.held_at) FROM platform.erasing_holds h WHERE (h.tenant_id, h.environment_id) = (t, e) AND h.off_at IS NULL
+      AND h.record_id IS NULL AND h.entity_id = (north_star_internal.erasing_note(t, e)).note #>> ARRAY['rules', of_rule, 'entityId']), '[]'),
     'rules', coalesce((SELECT jsonb_agg(jsonb_build_object('id', r.rule_id, 'state', r.state, 'companies', r.companies, 'shared', r.shared, 'signed', r.signed, 'waits', r.waits, 'atYes', r.at_yes,
         'holdsNow', r.holds_now, 'draftedBy', (SELECT display_name FROM name WHERE principal_id = r.drafted_by), 'draftedAt', r.drafted_at, 'mine', r.drafted_by = p,
         'firstBy', (SELECT display_name FROM name WHERE principal_id = r.first_by), 'secondBy', (SELECT display_name FROM name WHERE principal_id = r.second_by), 'liveAt', r.live_at,
@@ -1386,73 +1483,88 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   first AS (SELECT * FROM d ORDER BY d.due, d.item LIMIT 100)
   SELECT (SELECT count(*) FROM d WHERE d.due <= at), (SELECT count(*) FROM d WHERE d.due > at), array_agg(f.item ORDER BY f.due, f.item), array_agg(f.due ORDER BY f.due, f.item), array_agg(f.company ORDER BY f.due, f.item)
     INTO now_due, soon, ids, dues, firms FROM first f;
-  SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, rule, n.stored, coalesce(ids, '{}')) m;
+  SELECT array_agg(m.member), array_agg(m.item) INTO members, items FROM north_star_internal.erasing_members(t, e, north_star_internal.erasing_lines(t, e, n, rule->>'entityId'), n.stored, coalesce(ids, '{}')) m;
   RETURN jsonb_build_object('due', now_due, 'soon', soon, 'left', north_star_internal.erasing_left_behind(t, e, n, rule, of_companies),
     'unanswered', (SELECT coalesce(jsonb_agg(x), '[]') FROM (SELECT x FROM north_star_internal.erasing_unanswered() x UNION ALL SELECT x FROM north_star_internal.erasing_unanswered_types(t, e, n.stored) x LIMIT 5) y),
     'wholeFiles', EXISTS (SELECT FROM platform.record_import_artifacts a WHERE a.tenant_id = t) OR EXISTS (SELECT FROM platform.connection_inbox a WHERE a.tenant_id = t),
     'records', coalesce((SELECT jsonb_agg(jsonb_build_object('record', i.id, 'company', i.firm, 'due', i.due,
         'waits', CASE WHEN north_star_internal.erasing_on_hold(t, e, rule->>'entityId', i.id) THEN 'Do not erase' ELSE w.why END, 'rests', h.why) ORDER BY i.n)
       FROM unnest(ids, dues, firms) WITH ORDINALITY i(id, due, firm, n)
-      LEFT JOIN (SELECT x.item, min(x.why) AS why FROM north_star_internal.erasing_rests(t, e, members, items) x GROUP BY x.item) h ON h.item = i.id
+      LEFT JOIN north_star_internal.erasing_rests_said(t, e, members, items) h ON h.item = i.id
       LEFT JOIN north_star_internal.erasing_waits(t, e, members, items) w ON w.item = i.id), '[]')); END $$;
 -- "Goes in the next 14 days", for who may press "Do not erase" or owns the company:
--- of the companies and types this person may read, and of one rule or all.
-CREATE FUNCTION platform.erasing_listed(c uuid, of_rule uuid) RETURNS TABLE (item uuid, kind text, entity text, company uuid, rule uuid, design_rule text, due_at timestamptz, nights integer,
+-- of the companies and types this person may read, and of one rule of the design or all; all of
+-- them, or so many after the first `skip`.
+CREATE FUNCTION platform.erasing_listed(c uuid, of_rule text, skip integer, most integer) RETURNS TABLE (item uuid, kind text, entity text, company uuid, rule uuid, design_rule text, due_at timestamptz, nights integer,
   ready_on date, waits text, rests text, hold uuid, why text, outside boolean, may_hold boolean)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH who AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e, north_star_internal.address_principal() AS p),
-  note AS MATERIALIZED (SELECT who.*, north_star_internal.erasing_note(t, e) AS n FROM who WHERE north_star_internal.erasing_word(t, e)),
-  types AS MATERIALIZED (SELECT w.t, w.e, w.p, x.entity_id, x.company_id, north_star_internal.erasing_may_hold(w.t, w.e, w.p, x.company_id) AS may
+  note AS MATERIALIZED (SELECT who.*, north_star_internal.erasing_note(t, e) AS n, north_star_internal.standing_is_owner(t, e, p) AS owner FROM who WHERE north_star_internal.erasing_word(t, e)),
+  types AS MATERIALIZED (SELECT w.t, w.e, w.p, w.owner, x.entity_id, x.company_id, north_star_internal.erasing_may_hold(w.t, w.e, w.p, x.company_id) AS may
     FROM note w JOIN LATERAL (SELECT DISTINCT l.entity_id, l.company_id FROM platform.erasing_list l WHERE (l.tenant_id, l.environment_id, l.kind) = (w.t, w.e, 'record')
-      AND (l.company_id = c OR l.company_id IS NULL OR c IS NULL)) x ON north_star_internal.erasing_reads(w.t, w.e, w.p, w.n, x.entity_id, x.company_id))
+      AND (l.company_id = c OR l.company_id IS NULL OR c IS NULL)) x ON north_star_internal.erasing_reads(w.t, w.e, w.p, w.n, x.entity_id, x.company_id)),
+  rows AS (SELECT l.*, y.may, y.owner FROM types y JOIN platform.erasing_list l ON (l.tenant_id, l.environment_id, l.kind, l.entity_id) = (y.t, y.e, 'record', y.entity_id) AND l.company_id IS NOT DISTINCT FROM y.company_id
+    WHERE (y.may OR y.owner) AND (of_rule IS NULL OR l.rule_id IN (SELECT r.rule_id FROM platform.erasing_rules r WHERE (r.tenant_id, r.environment_id, r.design_rule) = (y.t, y.e, of_rule))) ORDER BY l.due_at, l.item_id, l.rule_id LIMIT most OFFSET coalesce(skip, 0))
   SELECT l.item_id, l.kind, l.entity_id, l.company_id, l.rule_id, r.design_rule, l.due_at, l.nights, l.ready_on,
-      CASE WHEN h.hold_id IS NOT NULL AND NOT h.mine THEN 'held by another company' ELSE l.waits END, l.rests, CASE WHEN h.mine THEN h.hold_id END, CASE WHEN h.mine THEN h.reason END, h.kept, y.may
-    FROM types y JOIN platform.erasing_list l ON (l.tenant_id, l.environment_id, l.kind, l.entity_id) = (y.t, y.e, 'record', y.entity_id) AND l.company_id IS NOT DISTINCT FROM y.company_id
+      CASE WHEN h.hold_id IS NULL THEN north_star_internal.erasing_reason(l.owner, l.company_id, l.waits, l.waits_of) WHEN h.mine THEN l.waits ELSE 'held by another company' END,
+      -- What holds a whole type is taken off by an owner alone.
+      north_star_internal.erasing_reason(l.owner, l.company_id, l.rests, l.rests_of), CASE WHEN h.mine AND (l.owner OR h.record_id IS NOT NULL) THEN h.hold_id END, CASE WHEN h.mine THEN h.reason END, h.kept, l.may
+    FROM rows l
     JOIN platform.erasing_rules r ON (r.tenant_id, r.environment_id, r.rule_id) = (l.tenant_id, l.environment_id, l.rule_id)
-    LEFT JOIN LATERAL (SELECT o.hold_id, o.reason, o.company_id IS NULL OR north_star_internal.standing_is_owner(y.t, y.e, y.p) OR north_star_internal.schedule_member(o.company_id) AS mine,
+    LEFT JOIN LATERAL (SELECT o.hold_id, o.record_id, o.reason, o.company_id IS NULL OR l.owner OR north_star_internal.schedule_member(o.company_id) AS mine,
         (SELECT o2.line_no <= k.kept_no FROM platform.erasing_outside o2 JOIN platform.erasing_counters k USING (tenant_id, environment_id)
-          WHERE (o2.tenant_id, o2.environment_id, o2.what, o2.line->>'hold') = (y.t, y.e, 'hold', o.hold_id::text) ORDER BY o2.line_no DESC LIMIT 1) AS kept
-      FROM platform.erasing_holds o WHERE (o.tenant_id, o.environment_id) = (y.t, y.e) AND o.off_at IS NULL AND (o.record_id = l.item_id OR o.record_id IS NULL AND o.entity_id = l.entity_id)
-      ORDER BY 3 DESC, o.record_id NULLS LAST, o.held_at LIMIT 1) h ON true
-   WHERE (y.may OR north_star_internal.standing_is_owner(y.t, y.e, y.p)) AND (of_rule IS NULL OR l.rule_id = of_rule) ORDER BY l.due_at, l.item_id
+          WHERE (o2.tenant_id, o2.environment_id, o2.what, o2.line->>'hold') = (l.tenant_id, l.environment_id, 'hold', o.hold_id::text) ORDER BY o2.line_no DESC LIMIT 1) AS kept
+      FROM platform.erasing_holds o WHERE (o.tenant_id, o.environment_id) = (l.tenant_id, l.environment_id) AND o.off_at IS NULL AND (o.record_id = l.item_id OR o.record_id IS NULL AND o.entity_id = l.entity_id)
+      ORDER BY 4 DESC, o.record_id NULLS LAST, o.held_at LIMIT 1) h ON true
+   ORDER BY l.due_at, l.item_id, l.rule_id
 $$;
 -- The same rows for the same person, for the login that reads the lists of a page:
 -- it reaches this schema and not `platform`.
 CREATE FUNCTION north_star_internal.erasing_due_rows(c uuid) RETURNS TABLE (item uuid, entity text, rule uuid, design_rule text, due_at timestamptz, nights integer,
   ready_on date, waits text, rests text, why text, may_hold boolean)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT l.item, l.entity, l.rule, l.design_rule, l.due_at, l.nights, l.ready_on, l.waits, l.rests, l.why, l.may_hold FROM platform.erasing_listed(c, NULL) l WHERE l.kind = 'record'
+  SELECT l.item, l.entity, l.rule, l.design_rule, l.due_at, l.nights, l.ready_on, l.waits, l.rests, l.why, l.may_hold FROM platform.erasing_listed(c, NULL, NULL, NULL) l WHERE l.kind = 'record'
 $$;
--- One record: its holds, and whether this person may press. For the page of the press.
+-- One record: its holds, and whether this person may press. For the page of the
+-- press. Why it was pressed is told to who may press, and to an owner.
 CREATE FUNCTION platform.erasing_of_record(entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); p uuid := north_star_internal.address_principal();
-  n platform.erasing_notes := north_star_internal.erasing_note(t, e); at_place record; BEGIN
+  n platform.erasing_notes := north_star_internal.erasing_note(t, e); at_place record; owner boolean; may boolean; line boolean; BEGIN
   IF NOT north_star_internal.erasing_word(t, e) OR n.fence IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO at_place FROM north_star_internal.erasing_place(t, e, n, entity, record);
   IF NOT at_place.there OR NOT north_star_internal.erasing_reads(t, e, p, n, entity, at_place.company) THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('mayHold', north_star_internal.erasing_may_hold(t, e, p, at_place.company), 'holds', coalesce((SELECT jsonb_agg(CASE
-      WHEN h.company_id IS NULL OR north_star_internal.standing_is_owner(t, e, p) OR north_star_internal.schedule_member(h.company_id) THEN jsonb_build_object('hold', h.hold_id, 'type', h.record_id IS NULL, 'reason', h.reason, 'at', h.held_at,
-        'by', (SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id, a.environment_id, a.principal_id) = (t, e, h.held_by)),
-        'keptOutside', coalesce((SELECT o.line_no <= k.kept_no FROM platform.erasing_outside o JOIN platform.erasing_counters k USING (tenant_id, environment_id)
-          WHERE (o.tenant_id, o.environment_id, o.what, o.line->>'hold') = (t, e, 'hold', h.hold_id::text) ORDER BY o.line_no DESC LIMIT 1), false))
-      ELSE jsonb_build_object('reason', 'held by another company') END ORDER BY h.held_at) FROM platform.erasing_holds h
+  owner := north_star_internal.standing_is_owner(t, e, p); may := north_star_internal.erasing_may_hold(t, e, p, at_place.company); line := north_star_internal.erasing_is_line(t, e, entity);
+  RETURN jsonb_build_object('owner', owner, 'mayHold', may AND NOT line, 'line', line, 'gone', n.stored #> ARRAY[entity, 'gone'] IS NOT NULL, 'holds', coalesce((SELECT jsonb_agg(CASE
+      WHEN h.company_id IS NOT NULL AND NOT owner AND NOT north_star_internal.schedule_member(h.company_id) THEN jsonb_build_object('reason', 'held by another company')
+      WHEN NOT may THEN jsonb_build_object('reason', '“Do not erase” was pressed') ELSE north_star_internal.erasing_hold_shown(h) END ORDER BY h.held_at) FROM platform.erasing_holds h
     WHERE (h.tenant_id, h.environment_id) = (t, e) AND h.off_at IS NULL AND (h.record_id = record OR h.record_id IS NULL AND h.entity_id = entity)), '[]')); END $$;
+-- Whether somebody who is no owner hears of a rule: who may press "Do not erase" and
+-- read its type, both in one of its companies.
+CREATE FUNCTION north_star_internal.erasing_hears(t uuid, e uuid, p uuid, n platform.erasing_notes, r platform.erasing_rules) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM unnest(CASE WHEN r.shared THEN ARRAY[NULL::uuid] ELSE r.companies END) c
+    WHERE north_star_internal.erasing_may_hold(t, e, p, c) AND north_star_internal.erasing_reads(t, e, p, n, r.signed #>> '{rule,entityId}', c))
+$$;
 -- What stands on every page of an owner; and what an owner, and who may press "Do
--- not erase" somewhere, is told of the last fourteen days.
+-- not erase" somewhere, is told of the last fourteen days. A number counts records
+-- of every company of a rule, and a place is a name of the database: both are for
+-- owners.
 CREATE FUNCTION platform.erasing_news() RETURNS jsonb
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  WITH who AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e, north_star_internal.address_principal() AS p)
+  WITH who AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e, north_star_internal.address_principal() AS p),
+  asks AS MATERIALIZED (SELECT who.*, north_star_internal.standing_is_owner(t, e, p) AS owner, north_star_internal.erasing_note(t, e) AS n FROM who)
   SELECT CASE WHEN north_star_internal.erasing_word(t, e) AND north_star_internal.erasing_may_hold(t, e, p, NULL) THEN jsonb_build_object(
-    'owner', north_star_internal.standing_is_owner(t, e, p),
-    'brakes', CASE WHEN north_star_internal.standing_is_owner(t, e, p) THEN (SELECT coalesce(jsonb_agg(b), '[]') FROM (
+    'owner', owner,
+    'brakes', CASE WHEN owner THEN (SELECT coalesce(jsonb_agg(b), '[]') FROM (
         SELECT jsonb_build_object('what', 'clock', 'at', x.ran_at) AS b FROM platform.erasing_nights x WHERE (x.tenant_id, x.environment_id, x.outcome) = (t, e, 'clock') AND x.looked_at IS NULL
         UNION ALL SELECT jsonb_build_object('what', 'many', 'rule', r.design_rule, 'type', r.signed #>> '{rule,type}', 'said', r.stop_said) FROM platform.erasing_rules r
           WHERE (r.tenant_id, r.environment_id, r.state, r.stop_reason) = (t, e, 'stopped', 'many') AND NOT EXISTS (SELECT FROM platform.erasing_rules o
             WHERE (o.tenant_id, o.environment_id, o.design_rule) = (t, e, r.design_rule) AND o.drafted_at > r.drafted_at AND o.state <> 'draft')) y) ELSE '[]' END,
-    'told', (SELECT coalesce(jsonb_agg(jsonb_build_object('at', x.told_at, 'what', x.what, 'number', x.number, 'said', x.said, 'type', r.signed #>> '{rule,type}', 'rule', r.design_rule) ORDER BY x.told_no DESC), '[]')
-      FROM (SELECT * FROM platform.erasing_told x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.told_at > clock_timestamp() - interval '14 days' ORDER BY x.told_no DESC LIMIT 20) x
-      LEFT JOIN platform.erasing_rules r ON (r.tenant_id, r.environment_id, r.rule_id) = (t, e, x.rule_id))) END FROM who
+    'told', (SELECT coalesce(jsonb_agg(jsonb_build_object('at', x.told_at, 'what', x.what, 'number', CASE WHEN owner THEN x.number END, 'said', CASE WHEN owner THEN x.said END, 'type', x.type, 'rule', x.design_rule) ORDER BY x.told_no DESC), '[]')
+      FROM (SELECT x.*, r.signed #>> '{rule,type}' AS type, r.design_rule FROM platform.erasing_told x LEFT JOIN platform.erasing_rules r ON (r.tenant_id, r.environment_id, r.rule_id) = (t, e, x.rule_id)
+        WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.told_at > clock_timestamp() - interval '14 days'
+          AND (owner OR x.rule_id IS NULL OR north_star_internal.erasing_hears(t, e, p, n, r)) ORDER BY x.told_no DESC LIMIT 20) x)) END FROM asks
 $$;
 
 -- 17. The sealed copy. The worker carries each line out once, in order, and says
@@ -1535,7 +1647,7 @@ DO $$ DECLARE fn regprocedure; BEGIN
       AND p.proname LIKE 'erasing\_%' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.erasing_rule_prepare(text, uuid[], text[]), platform.erasing_rule_stop(uuid), platform.erasing_look(), platform.erasing_shown(text), platform.erasing_preview(text, uuid[]),
-  platform.erasing_listed(uuid, uuid), platform.erasing_of_record(text, uuid), platform.erasing_hold(text, uuid, text), platform.erasing_hold_off(uuid, text), platform.erasing_held(text, uuid, uuid),
+  platform.erasing_listed(uuid, text, integer, integer), platform.erasing_of_record(text, uuid), platform.erasing_hold(text, uuid, text), platform.erasing_hold_off(uuid, text), platform.erasing_held(text, uuid, uuid),
   platform.erasing_news() TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.erasing_due_rows(uuid) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.erasing_note_due(uuid, uuid), platform.erasing_note_write(uuid, uuid, bigint, jsonb, jsonb) TO north_star_activation_verifier;

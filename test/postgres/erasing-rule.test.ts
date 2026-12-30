@@ -251,6 +251,21 @@ worldTest(
       'Identity paper (not a proof for the books: also after a bill was issued), Photo (stays for good once a bill was issued)',
     );
     assert.equal(said!.backups, 'keep a copy for 35 days');
+    // By name, for who signs may not open the page of the rule.
+    assert.equal(said!.whose, 'West Yard');
+    const both = await w.prepare(w.ana, RULES.jobs, [w.west, w.east]);
+    assert.equal(
+      (
+        (
+          await w.eraseDesk.review(
+            w.ana,
+            w.west < w.east ? w.west : w.east,
+            both,
+          )
+        ).terms as { targets: Record<string, unknown>[] }
+      ).targets[0]!.whose,
+      'East Yard, West Yard',
+    );
     assert.match(String(said!.secondPerson), /somebody else can approve/u);
     // Another person's draft cannot be signed in their place.
     assert.equal(
@@ -477,5 +492,129 @@ worldTest(
     assert.equal((await w.ruleRow(newer)).state, 'live');
     assert.equal(await w.row(machines, machine), undefined);
     assert.ok(PAPER);
+  },
+);
+
+/** What the copy outside and the told ones say of a rule that was made narrower. */
+const narrower = async (w: ErasingWorld) =>
+  (
+    await w.admin.query<{ n: number }>(
+      `SELECT count(*)::integer AS n FROM platform.erasing_told WHERE environment_id=$1 AND what='changed'`,
+      [w.scope.environmentId],
+    )
+  ).rows[0]!.n;
+
+worldTest(
+  'a release that changes something else leaves every rule as it was signed, also for a type without stages',
+  async (w) => {
+    const machine = await w.make(MACHINE, { [REMARK]: 'Ida' }, AGO(100));
+    const [jobs, machines] = [await w.holds(), await w.holds(RULES.machines)];
+    const counted = async (id: string) =>
+      (
+        await w.admin.query<{ at: Date }>(
+          'SELECT counted_from AS at FROM platform.erasing_rules WHERE rule_id=$1',
+          [id],
+        )
+      ).rows[0]!.at.getTime();
+    const before = [await counted(jobs), await counted(machines)];
+    assert.equal(
+      await outcomeOf(w.goLive(laterShop)),
+      'ok',
+      'the next release cannot be noted',
+    );
+    for (const id of [jobs, machines]) {
+      const rule = await w.ruleRow(id);
+      assert.deepEqual([rule.state, rule.waits], ['live', false]);
+    }
+    // The seven days go on, and nobody is told of a change that was none.
+    assert.deepEqual([await counted(jobs), await counted(machines)], before);
+    assert.equal(await narrower(w), 0);
+    await w.nights(new Date(Date.now() + 1000), 1);
+    assert.ok(await w.row(machines, machine));
+    await w.hold(w.ana, machine, 'A quarrel', MACHINE);
+    assert.equal(await outcomeOf(w.prepare()), 'ok');
+  },
+);
+
+/** The shop whose machines have stages as well, made after their rule was signed. */
+const stagedMachines = () => {
+  const design = structuredClone(erasingShop.design) as {
+    stateMachines: { machineId: string }[];
+  };
+  const of = design.stateMachines.find(({ machineId }) =>
+    machineId.endsWith(`.${JOB}`),
+  )!;
+  design.stateMachines.push(
+    JSON.parse(JSON.stringify(of).replaceAll(JOB, MACHINE)) as typeof of,
+  );
+  return { design: design as never, storage: erasingShop.storage };
+};
+worldTest(
+  'a type that gets stages after the yes stops its rule; the others run their night',
+  async (w) => {
+    const job = await w.doneJob(AGO(100));
+    const [jobs, machines] = [await w.holds(), await w.holds(RULES.machines)];
+    await w.goLive(stagedMachines());
+    const stopped = await w.ruleRow(machines);
+    assert.deepEqual(
+      [stopped.state, stopped.stop_reason, stopped.stop_said],
+      ['stopped', 'design', 'it has other stages now'],
+    );
+    await w.nights(new Date(Date.now() + 1000), 1);
+    assert.ok(await w.row(jobs, job));
+    assert.deepEqual(
+      (await w.news())!.told.slice(0, 1).map(({ what, type }) => [what, type]),
+      [['stopped', 'Machines']],
+    );
+  },
+);
+
+worldTest(
+  'a rule that cannot be read stops alone in the night and is told',
+  async (w) => {
+    const job = await w.doneJob(AGO(100));
+    const rules = [await w.holds(), await w.holds(RULES.machines)];
+    // As no release leaves it: whatever makes a rule unreadable, only it stops.
+    await w.admin.query(
+      `UPDATE platform.erasing_rules SET holds_now = holds_now || '{"after":{"kind":"date","fieldId":"none"}}' WHERE rule_id=$1`,
+      [rules[1]],
+    );
+    assert.equal(
+      await outcomeOf(w.nights(new Date(Date.now() + 1000), 1)),
+      'ok',
+      'one rule fails the night of all',
+    );
+    assert.ok(await w.row(rules[0]!, job));
+    const stopped = await w.ruleRow(rules[1]!);
+    assert.deepEqual(
+      [stopped.state, stopped.stop_reason],
+      ['stopped', 'design'],
+    );
+    assert.match(stopped.stop_said!, /not stored that way any more/u);
+    assert.equal((await w.news())!.told[0]!.what, 'stopped');
+  },
+);
+
+worldTest(
+  'a hold on a whole type is shown with its reason and taken off by an owner, also when no rule holds',
+  async (w) => {
+    const rule = await w.holds();
+    await w.hold(w.ana, null, 'An audit');
+    await w.stop(w.ana, rule);
+    const { holds } = (await w.shownRule())!;
+    assert.deepEqual(
+      holds.map(({ type, reason, by, keptOutside }) => [
+        type,
+        reason,
+        typeof by,
+        keptOutside,
+      ]),
+      [[true, 'An audit', 'string', false]],
+      'the hold on the type on the page of its rule',
+    );
+    // Another type's page does not name it.
+    assert.deepEqual((await w.shownRule(w.ana, RULES.machines))!.holds, []);
+    await w.holdOff(w.ben, holds[0]!.hold!);
+    assert.deepEqual((await w.shownRule())!.holds, []);
   },
 );

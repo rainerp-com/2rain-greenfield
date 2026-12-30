@@ -5,7 +5,9 @@ import pg from 'pg';
 import {
   copyPath,
   CopyRefusal,
+  CUT_OFF,
   readCopy,
+  readWholeLines,
 } from '../../../packages/postgres-provider/src/erasing-copy.js';
 import type { StaffRealm } from './staff-protocol.js';
 import { StaffServicesRefusal } from './staff-services.js';
@@ -51,6 +53,23 @@ export async function recordErasingSettings(
   { tenantId, environmentId }: Scope,
   { backupDays, place }: ReturnType<typeof erasingSettingsOf>,
 ): Promise<void> {
+  // The copy goes with its place: in an empty folder the worker would find less
+  // than it wrote, and every rule would stop.
+  const {
+    rows: [before],
+  } = await pool.query<{ place: string; kept: string }>(
+    `SELECT s.copy_place AS place, c.kept_no AS kept FROM platform.erasing_settings s
+       JOIN platform.erasing_counters c USING (tenant_id, environment_id) WHERE (s.tenant_id, s.environment_id) = ($1, $2)`,
+    [tenantId, environmentId],
+  );
+  if (before && before.place !== place && Number(before.kept) > 0) {
+    const to = copyPath(place, tenantId, environmentId);
+    const there = await readCopy(to).catch(() => []);
+    if (there.length < Number(before.kept))
+      return refuse(
+        `The copy that stands at ${copyPath(before.place, tenantId, environmentId)} goes with its place. Stop the worker, move that file to ${to}, and say this again. Nothing was changed.`,
+      );
+  }
   await pool.query(
     `INSERT INTO platform.erasing_settings (tenant_id, environment_id, backup_days, copy_place) VALUES ($1, $2, $3, $4)
      ON CONFLICT (tenant_id, environment_id) DO UPDATE SET backup_days = excluded.backup_days, copy_place = excluded.copy_place,
@@ -64,6 +83,8 @@ export interface TakenOver {
   readonly off: number;
   readonly stopped: number;
   readonly upTo: number;
+  /** The last line of the copy was cut off, so nobody can say what it held. */
+  readonly cut: boolean;
 }
 /** After a backup was put back: holds and stops that are later than the backup
  * come from the copy, and every rule stands still until it is signed anew. */
@@ -82,13 +103,13 @@ export async function takeOverErasing(
       'No copy outside was ever set up here (staff erasing-settings). Nothing was changed.',
     );
   const path = copyPath(at.place, tenantId, environmentId);
-  const lines = await readCopy(path).catch((error: unknown) =>
+  const { lines, cut } = await readWholeLines(path).catch((error: unknown) =>
     refuse(
       `The copy at ${path} cannot be used: ${error instanceof CopyRefusal ? error.message : error instanceof Error ? error.message : String(error)}. Nothing was changed.`,
     ),
   );
   return pool
-    .query<{ answer: TakenOver }>(
+    .query<{ answer: Omit<TakenOver, 'cut'> }>(
       'SELECT north_star_internal.erasing_take_over($1, $2, $3) AS answer',
       [
         tenantId,
@@ -97,9 +118,13 @@ export async function takeOverErasing(
       ],
     )
     .then(
-      ({ rows }) => rows[0]!.answer,
+      ({ rows }) => ({ ...rows[0]!.answer, cut: cut !== null }),
       (error: unknown) => {
         const said = error instanceof Error ? error.message : '';
+        if (said === 'erasing.copyOlder' && cut !== null)
+          return refuse(
+            `The copy at ${path} cannot be used: ${CUT_OFF}, and this database knows more than what is left. Nothing was changed.`,
+          );
         if (said === 'erasing.copyOlder')
           return refuse(
             `The copy at ${path} lacks lines this database knows. Look for the newest copy. Until then no rule holds. Nothing was changed.`,
@@ -133,9 +158,12 @@ export async function runErasingCommand(
       );
       return;
     }
-    const { held, off, stopped, upTo } = await takeOverErasing(pool, realm);
+    const { held, off, stopped, upTo, cut } = await takeOverErasing(
+      pool,
+      realm,
+    );
     write(
-      `Taken over up to line ${String(upTo)}: ${String(held)} “Do not erase” put back, ${String(off)} taken off. ${String(stopped)} rules stand still. An owner looks at holds and rules, and each rule is signed anew.\n`,
+      `Taken over up to line ${String(upTo)}: ${String(held)} “Do not erase” put back, ${String(off)} taken off. ${String(stopped)} rules stand still. An owner looks at holds and rules, and each rule is signed anew.\n${cut ? 'The last line of the copy was cut off while it was written. If somebody pressed or took off “Do not erase” just before the machine stopped, it is not among these: ask, and press it again.\n' : ''}`,
     );
   } finally {
     await pool.end();

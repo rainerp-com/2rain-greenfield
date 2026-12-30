@@ -9,7 +9,9 @@ import test from 'node:test';
 import {
   erasingBrakes,
   erasingListBody,
+  erasingRecordBody,
   erasingRuleBody,
+  erasingToldBody,
 } from '../../apps/web/src/erasing-page.js';
 import {
   ERASING_HOLD_GRANT,
@@ -302,6 +304,16 @@ const page = (change: Json = {}) => {
       settings: { backupDays: 35 },
       clock: null,
       lastNight: null,
+      holds: [
+        {
+          hold: 'h',
+          type: true,
+          reason: 'An <audit>',
+          at: '2026-01-02T00:00:00Z',
+          by: 'Ana',
+          keptOutside: true,
+        },
+      ],
       rules: [],
     },
     preview: {
@@ -355,6 +367,11 @@ test('the page names only what the reader may read, and says what it does not re
   assert.match(html, /import file or the message it came from/u);
   assert.match(html, /Backups keep a copy for 35 days/u);
   assert.match(html, /The work log stays\./u);
+  // A hold on the whole type is taken off here, also when no rule holds.
+  assert.match(
+    html,
+    /None of the Jobs may go.*An &lt;audit&gt;.*name="hold" value="h".*value="holdOff">Take it off the whole type/su,
+  );
   assert.doesNotMatch(html, /will hardly ever come due/u);
   assert.match(
     page({ after: 'changed' }),
@@ -395,7 +412,7 @@ test('both brakes stand where an owner reads them; the list says why a record st
     type: 'Jobs',
     companyName: 'All companies',
   } as const;
-  const list = erasingListBody([row], false);
+  const list = erasingListBody([row]);
   assert.match(list, /Waits: held by another company/u);
   assert.match(list, /7 of 7/u);
   assert.match(
@@ -409,9 +426,67 @@ test('both brakes stand where an owner reads them; the list says why a record st
           hold: 'h',
         },
       ],
-      true,
+      { next: '/?kept=list&after=1', first: null },
     ),
-    /Stays: “Do not erase”.*Court.*Not yet kept outside.*Take it off/su,
+    /Stays: “Do not erase”.*Court.*Not yet kept outside.*Take it off.*after=1">Show the next ones/su,
+  );
+  // Rows this person may not open are no end of the list.
+  assert.match(
+    erasingListBody([], { next: '/?kept=list&after=9', first: '/?kept=list' }),
+    /none you may read.*after=9.*Back to the soonest/su,
+  );
+  assert.match(
+    erasingListBody([
+      { ...row, waits: null, rests: 'held by another company' },
+    ]),
+    /Its values stay: held by another company</u,
+  );
+  // What an owner alone is told, nobody else reads a zero for.
+  const told = (one: object) =>
+    erasingToldBody({
+      owner: false,
+      brakes: [],
+      told: [
+        {
+          at: '2026-01-02T00:00:00Z',
+          number: null,
+          said: null,
+          type: 'Jobs',
+          rule: 'r',
+          ...one,
+        } as never,
+      ],
+    });
+  assert.match(told({ what: 'live' }), /A new rule for Jobs holds\.</u);
+  assert.match(told({ what: 'many' }), /in one night\.</u);
+  assert.match(told({ what: 'unanswered' }), /An owner sees which\.</u);
+});
+
+test('one record: a hold on its type is the owner’s to take off, and a line is held by its record', () => {
+  const body = (change: object) =>
+    erasingRecordBody(
+      { name: 'Roof', entity: entity(JOB), id: 'a' },
+      {
+        owner: false,
+        mayHold: true,
+        line: false,
+        gone: false,
+        holds: [
+          { hold: 't', type: true, reason: 'An audit' },
+          { hold: 'o', type: false, reason: 'Court' },
+        ],
+        ...change,
+      },
+      null,
+    );
+  const offers = (html: string) =>
+    [...html.matchAll(/name="hold" value="(\w)"/gu)].map(([, id]) => id);
+  assert.deepEqual(offers(body({})), ['o']);
+  assert.deepEqual(offers(body({ owner: true })), ['t', 'o']);
+  assert.deepEqual(offers(body({ mayHold: false })), []);
+  assert.match(
+    body({ line: true, mayHold: false, holds: [] }),
+    /line of another record.*on that record/u,
   );
   assert.ok(OPEN && REMARK);
 });

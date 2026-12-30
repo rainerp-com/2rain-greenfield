@@ -1,4 +1,5 @@
 import type {
+  ErasingHeldBy,
   ErasingListed,
   ErasingNews,
   ErasingOfRecord,
@@ -88,21 +89,28 @@ const TOLD: Readonly<
 > = {
   confirm: ({ type }) =>
     `A rule for ${type ?? 'records'} was signed and waits for the yes of a second person.`,
+  // A number and the name of a place are told to owners alone.
   live: ({ type, number }) =>
-    `A new rule for ${type ?? 'records'} holds. ${many(number ?? 0, 'record was', 'records were')} due when it was written down.`,
+    `A new rule for ${type ?? 'records'} holds.${number === null ? '' : ` ${many(number, 'record was', 'records were')} due when it was written down.`}`,
   changed: ({ type }) =>
     `The rule for ${type ?? 'records'} was made narrower. Its records stand their seven days anew.`,
   stopped: ({ type }) => `The rule for ${type ?? 'records'} has stopped.`,
   many: ({ number }) =>
-    `Far more than usual came into the list in one night: ${many(number ?? 0, 'record', 'records')}.`,
+    `Far more than usual came into the list in one night${number === null ? '' : `: ${many(number, 'record', 'records')}`}.`,
   clock: () => 'A night began at a time that cannot be right, and did nothing.',
   unanswered: ({ said }) =>
-    `A night did nothing, because nobody has said yet whether these places hold words of a record: ${said ?? ''}.`,
+    said === null
+      ? 'A night did nothing, because nobody has said yet of every place whether it holds words of a record. An owner sees which.'
+      : `A night did nothing, because nobody has said yet whether these places hold words of a record: ${said}.`,
 };
 export const erasingToldBody = (news: ErasingNews | null): string =>
   news?.told.length
     ? `<section class="panel" data-erasing-told><h2>What happened</h2>${list(news.told.map((one) => `${h(day(one.at))}: ${h(TOLD[one.what](one))}`))}</section>`
     : '';
+
+/** The brake of the clock, with the press that lets the nights go on. */
+export const erasingClock = (ranAt: string): string =>
+  `<section class="panel" role="status" data-erasing-clock><p>${h(`A night began at a time that cannot be right (${ranAt}), so it did nothing, and no night runs until you looked. Check the clock of the server first.`)}</p><form method="post">${button('look', 'I looked: go on')}</form></section>`;
 
 const FILES_STAY = 'Stays for good once a bill was issued';
 const FILES_GO = 'Not a proof for the books: goes also after a bill was issued';
@@ -212,6 +220,11 @@ export interface ErasingRowShown extends ErasingListed {
   readonly type: string;
   readonly companyName: string;
 }
+/** What the database says in the place of a reason this person may not read. */
+const TOLD_ONLY_THAT: ReadonlySet<string> = new Set([
+  'an owner can say why',
+  'held by another company',
+]);
 const whyOf = ({
   waits,
   rests,
@@ -224,13 +237,20 @@ const whyOf = ({
       ? 'Stays: “Do not erase”'
       : `Waits: ${waits}`
     : rests
-      ? `Its values stay: ${rests} rests on it`
+      ? TOLD_ONLY_THAT.has(rests)
+        ? `Its values stay: ${rests}`
+        : `Its values stay: ${rests} rests on it`
       : '';
 
 export function erasingListBody(
   rows: readonly ErasingRowShown[],
-  more: boolean,
+  /** Where the rows after these and the first ones stand; null: these are all. */
+  pages: { readonly next: string | null; readonly first: string | null } = {
+    next: null,
+    first: null,
+  },
 ): string {
+  const turn = `${pages.next ? `<p><a data-erasing-next href="${h(pages.next)}">Show the next ones</a></p>` : ''}${pages.first ? `<p><a href="${h(pages.first)}">Back to the soonest</a></p>` : ''}`;
   return `<section class="panel" data-erasing-list><h2>Goes in the next 14 days</h2><p>Every record stands here for seven nights on seven different days first. ${h(NOTHING_GOES)}</p>${
     rows.length
       ? `<div class="table-scroll"><table><thead><tr><th scope="col">Record</th><th scope="col">Kind</th><th scope="col">Company</th><th scope="col">Due</th><th scope="col">Nights here</th><th scope="col">Now</th><th scope="col">Do not erase</th></tr></thead><tbody>${rows
@@ -242,12 +262,16 @@ export function erasingListBody(
                   : ''
               }</td></tr>`,
           )
-          .join(
-            '',
-          )}</tbody></table></div>${more ? '<p>There are more. The soonest stand first.</p>' : ''}`
-      : '<p data-erasing-none>Nothing is due that you may read.</p>'
-  }</section>`;
+          .join('')}</tbody></table></div>`
+      : `<p data-erasing-none>${pages.next ? 'Of these there is none you may read.' : 'Nothing is due that you may read.'}</p>`
+  }${turn}</section>`;
 }
+
+const WHY =
+  '<label>Why <input name="reason" required maxlength="500" autocomplete="off"></label>';
+/** Who holds something, since when, and the press that takes it off. */
+const heldBy = (one: ErasingHeldBy, mayTakeOff: boolean): string =>
+  `<div class="erasing-hold"><p>${h(one.reason)}${one.at ? ` <small>${h(`${one.by ?? 'Taken over from the copy kept outside'}, ${day(one.at)}${one.type ? ', for the whole type' : ''}`)}</small>` : ''}${one.keptOutside === false ? ' <small>Not yet kept outside.</small>' : ''}</p>${mayTakeOff && one.hold ? `<form method="post">${hidden('hold', one.hold)}${WHY}${button('holdOff', one.type ? 'Take it off the whole type' : 'Take it off')}</form>` : ''}</div>`;
 
 /** One record, or its whole type: who holds it, and the press. */
 export function erasingRecordBody(
@@ -259,19 +283,17 @@ export function erasingRecordBody(
   held: ErasingOfRecord,
   said: string | null,
 ): string {
-  const reason =
-    '<label>Why <input name="reason" required maxlength="500" autocomplete="off"></label>';
   return `<header class="surface-head"><h1>${h(record.name)}</h1></header>${said === null ? '' : `<p role="status" data-erasing-said>${h(said)}</p>`}<section class="panel" data-erasing-holds><h2>Do not erase</h2>${
-    held.holds.length
-      ? held.holds
-          .map(
-            (one) =>
-              `<div class="erasing-hold"><p>${h(one.reason)}${one.at ? ` <small>${h(`${one.by ?? 'Taken over from the copy kept outside'}, ${day(one.at)}${one.type ? ', for the whole type' : ''}`)}</small>` : ''}${one.keptOutside === false ? ' <small>Not yet kept outside.</small>' : ''}</p>${held.mayHold && one.hold && !one.type ? `<form method="post">${hidden('hold', one.hold)}${reason}${button('holdOff', 'Take it off')}</form>` : ''}</div>`,
-          )
-          .join('') +
-        '<p>When it is taken off, the record stands its seven days anew.</p>'
-      : '<p>Nothing holds this record. A signed rule may list it.</p>'
-  }${held.mayHold ? `<form method="post">${reason}${button('hold', 'Do not erase')}</form>` : ''}</section>`;
+    held.line
+      ? '<p>This is a line of another record and goes with it. Press “Do not erase” on that record.</p>'
+      : held.holds.length
+        ? held.holds
+            // What holds a whole type is the owner's to take off.
+            .map((one) => heldBy(one, one.type ? held.owner : held.mayHold))
+            .join('') +
+          '<p>When it is taken off, the record stands its seven days anew.</p>'
+        : '<p>Nothing holds this record. A signed rule may list it.</p>'
+  }${held.mayHold ? `<form method="post">${WHY}${button('hold', 'Do not erase')}</form>` : ''}</section>`;
 }
 
 export interface ErasingRulePage {
@@ -314,9 +336,7 @@ export function erasingRuleBody(page: ErasingRulePage): string {
       ? ''
       : `<p role="status" data-erasing-said>${h(page.said)}</p>`
   }<p class="panel" data-erasing-nothing-goes><strong>${h(NOTHING_GOES)}</strong></p>${
-    shown.clock
-      ? `<section class="panel" role="status" data-erasing-clock><p>${h(`A night began at a time that cannot be right (${shown.clock.ranAt}), so it did nothing, and no night runs until you looked. Check the clock of the server first.`)}</p><form method="post">${button('look', 'I looked: go on')}</form></section>`
-      : ''
+    shown.clock ? erasingClock(shown.clock.ranAt) : ''
   }${
     shown.lastNight?.outcome === 'unanswered'
       ? `<p class="panel" role="status">${h(`The last night did nothing: nobody has said yet whether these places hold words of a record: ${shown.lastNight.said ?? ''}.`)}</p>`
@@ -352,6 +372,10 @@ export function erasingRuleBody(page: ErasingRulePage): string {
         }${button('show', 'Show what is due')}${preview ? button('prepare', 'Write it down to sign') : ''}</form>`
       : ''
   }${whatStays(rule, shown, preview, page.copies)}${
+    shown.holds.length
+      ? `<section class="panel" data-erasing-type-held><h2>${h(`None of the ${rule.type} may go`)}</h2>${shown.holds.map((one) => heldBy(one, true)).join('')}<p>When it is taken off, each of them stands its seven days anew.</p></section>`
+      : ''
+  }${
     shown.rules.some(({ state }) => state === 'live')
       ? `<section class="panel"><h2>Do not erase</h2><form method="post"><label>Why none of the ${h(rule.type)} may go <input name="reason" required maxlength="500" autocomplete="off"></label>${button('holdType', 'Do not erase any of them')}</form></section>`
       : ''
