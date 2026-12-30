@@ -288,6 +288,130 @@
           "expected": "refused|made"
         }
       ]
+    },
+    {
+      "name": "file-starts-once",
+      "claim": "One file starts a workflow once, whatever the worker does.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "CREATE UNIQUE INDEX workflow_instances_file_once",
+      "replacement": "CREATE INDEX workflow_instances_file_once",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "two workers at once and one that dies: one file, one run",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "file-by-a-person",
+      "claim": "Only a file that a person of the staff handed in starts a workflow: not the robot’s own file on its draft, not one from a customer’s page.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "  IF NOT north_star_internal.file_by_person(NEW) THEN RETURN NULL; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "only a person’s file on that field counts: no other field, no customer’s page",
+          "expected": "trays: waits"
+        },
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a draft that is given its own file starts nothing; a person’s file on it does",
+          "expected": "slips"
+        }
+      ]
+    },
+    {
+      "name": "file-taken-off",
+      "claim": "A file that was taken off starts nothing and is not read.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": " OR platform.document_link_off(t,e,v.link_id)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "a file that is taken off before its turn starts nothing; one that is taken off while it waits is not read",
+          "expected": "trays: started"
+        }
+      ]
+    },
+    {
+      "name": "file-right-asked-anew",
+      "claim": "Whose start it is may open the file at every step, or the run stands still.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "THEN RETURN 'clock-person-no-right'; END IF;",
+      "replacement": "THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "who loses a right that it needs starts no draft: it stands still, says so, and goes on when it is back",
+          "expected": "COMPLETED"
+        }
+      ]
+    },
+    {
+      "name": "file-list-to-its-readers",
+      "claim": "Handing a file in shows nobody what was made of it, or why nothing was.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "WHERE platform.document_fields(company::text, z.record_type, ''view'') IS NOT NULL",
+      "replacement": "WHERE z.record_type IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "the list shows a whole row only to who may open the file and see what is made of it",
+          "expected": "Expected values to be"
+        }
+      ]
+    },
+    {
+      "name": "file-share-with-mail",
+      "claim": "Files and mail together never take the share that is left for records and clocks.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "every.both_runs >= 100 OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "files and mail share one part of the starts, files the smaller one, and a record still starts its workflow",
+          "expected": "50"
+        }
+      ]
+    },
+    {
+      "name": "file-of-its-company",
+      "claim": "A file starts a workflow of the company it stands under, and of no other.",
+      "file": "db/migrations/0414_file_starts.sql",
+      "original": "(s.tenant_id,s.environment_id,s.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.owner_scope::uuid)",
+      "replacement": "(s.tenant_id,s.environment_id)=(NEW.tenant_id,NEW.environment_id)",
+      "test": {
+        "files": ["test/postgres/workflow-file-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-file-starts.test.ts",
+          "name": "another company starts nothing here, and no login touches the starts",
+          "expected": "trays"
+        }
+      ]
     }
   ]
 }

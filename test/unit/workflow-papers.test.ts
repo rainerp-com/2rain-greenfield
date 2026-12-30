@@ -8,8 +8,15 @@ import {
   PaperFillSchema,
   paperToldProblem,
 } from '../../packages/canonical-model/src/paper-fill.js';
-import { workflowGrantReaderFloor } from '../../packages/canonical-model/src/workflow-trigger-events.js';
-import { WORKFLOW_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
+import {
+  workflowFileFieldTargets,
+  workflowGrantReaderFloor,
+  workflowTriggerDrafterLines,
+} from '../../packages/canonical-model/src/workflow-trigger-events.js';
+import {
+  FILE_TRIGGER_READER,
+  WORKFLOW_PAPERS_SURFACE_READER,
+} from '../../packages/canonical-model/src/workflows.js';
 import { workflowRestsBecause } from '../../packages/canonical-model/src/workflow-rests.js';
 import { verifyWorkflowBundle } from '../../packages/postgres-provider/src/workflow-bundle.js';
 import { renderWorkflowReview } from '../../packages/postgres-provider/src/workflow-review.js';
@@ -21,6 +28,10 @@ import {
   addressee,
   neverTakenUp,
 } from '../../packages/postgres-provider/src/workflow-papers.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { assertWorkflowTriggers } from '../../packages/compiler/src/workflows.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import { reedDesign } from '../helpers/reed-design.js';
 import { readyList } from '../helpers/source-lists.js';
 import {
@@ -141,7 +152,90 @@ test('it is the file of the email that began the run: nothing else starts such a
         triggerVersion: 'v1',
         recordTypeId: LEVY,
       } as never),
-    /let an email start it/u,
+    /let one of them start it/u,
+  );
+});
+
+test('a start by a file names a files field of a type of one company, and no sender', () => {
+  const HANDED = entity('handed');
+  const files = field('handed_sheet');
+  const design = (companyOwnership: 'entityOwned' | 'tenantShared') => [
+    {
+      kind: 'addRecordType',
+      label: 'Handed',
+      companyOwnership,
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addDocumentField',
+      schemaVersion: 'northstar.document-field/v1',
+      type: 'files',
+      entityId: HANDED,
+      fieldId: files,
+      label: 'Sheet',
+      maxCount: 5,
+      required: false,
+      allowedCategoryIds: [],
+    },
+  ];
+  const { sender, ...unsent } = grants.papers[0]!;
+  assert.ok(sender);
+  const asked = (
+    of: ReturnType<typeof flowRelease>,
+    fieldId: string,
+    paper: object = unsent,
+  ) => {
+    const { compiled } = parseCompiledApplication(of.compiled).application;
+    return assertWorkflowTriggers(
+      [
+        {
+          trigger: {
+            kind: 'file',
+            triggerVersion: 'v1',
+            recordTypeId: HANDED,
+            fieldId,
+          },
+          grants: { ...grants, papers: [paper] },
+        },
+      ] as never,
+      projectionPayload(compiled, PROJECTION_FAMILY_IDS.storageTarget),
+      projectionPayload(compiled, PROJECTION_FAMILY_IDS.operationCatalog),
+      of.authored as never,
+    );
+  };
+  const refused = (rule: RegExp) => (error: { readonly rule?: string }) =>
+    rule.test(error.rule ?? '');
+  const own = flowRelease(design('entityOwned'));
+  assert.equal(asked(own, files), FILE_TRIGGER_READER);
+  assert.throws(
+    () => asked(own, field('handed_name')),
+    refused(/not a files field of this record type/u),
+  );
+  assert.throws(
+    () => asked(own, files, grants.papers[0]!),
+    refused(/has no sender to compare/u),
+  );
+  assert.throws(
+    () => asked(flowRelease(design('tenantShared')), files),
+    refused(/belong to no company, so they can start nothing/u),
+  );
+  assert.match(
+    workflowTriggerDrafterLines(
+      [HANDED],
+      [],
+      [],
+      [],
+      [],
+      [],
+      false,
+      workflowFileFieldTargets(own.authored),
+    ).join('\n'),
+    /"file".*handed_sheet \("Sheet"/u,
+  );
+  // A company without such a field is told of no such start.
+  assert.doesNotMatch(
+    workflowTriggerDrafterLines([HANDED]).join('\n'),
+    /kind:"file"/u,
   );
 });
 

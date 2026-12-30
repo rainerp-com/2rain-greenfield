@@ -160,10 +160,15 @@ const TRIGGER_EVAL_EXCEPTIONS: Readonly<
   clock: { since: '2026-12-29', owner: 'START-1' },
   // MAIL-2: the same, for an email.
   mail: { since: '2026-12-29', owner: 'MAIL-2' },
+  // The same, for a file: its body reads a paper, which the scorer cannot.
+  file: { since: '2026-12-30', owner: 'BILL-IN-1' },
   // Offered only on releases recorded before the application stopped shipping
   // a goods receipt of its own; it goes with the old posting code.
   goodsReceiptPosted: { since: '2026-12-27', owner: 'BUILT-IN-OUT-1' },
 });
+const FILE_FIELDS = [
+  { recordTypeId: appointment, fieldId: id('field.a_sheet'), label: 'Sheet' },
+];
 test('every workflow trigger member has generated drafter text, fixtures and an eval case', () => {
   const members = Object.keys(
     WORKFLOW_TRIGGER_MEMBERS,
@@ -180,6 +185,7 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     [],
     [],
     true,
+    FILE_FIELDS,
   ).join('\n');
   const prompt = workflowPromptSection(
     'declare const sdk: unknown;',
@@ -191,6 +197,7 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     [],
     [],
     true,
+    FILE_FIELDS,
   );
   assert.ok(
     lines.includes('"recordTransitioned"') &&
