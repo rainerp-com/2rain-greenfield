@@ -210,7 +210,17 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
               } as never)
             ).content,
           ),
-        ) as Record<string, any>;
+        ) as {
+          readonly outcome: string;
+          readonly reason: string;
+          readonly rows: readonly unknown[];
+          readonly whatChanged: {
+            readonly lines: readonly {
+              readonly change: string;
+              readonly causes: readonly { readonly cause: string }[];
+            }[];
+          };
+        };
       const told = await ask(PRESSED);
       assert.equal(told.outcome, 'exact', JSON.stringify(told, null, 1));
       assert.deepEqual(told.whatChanged.lines[1], {
@@ -240,7 +250,7 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
       const other = await ask(PRESSED, {
         compare: { from: '2027-07-01', through: '2027-07-31' },
       });
-      assert.equal(other.whatChanged.lines[1].change, '-7039.26 l');
+      assert.equal(other.whatChanged.lines[1]!.change, '-7039.26 l');
       assert.equal(
         (await ask(PRESSED, { by: ['Apple'] })).whatChanged,
         undefined,
@@ -256,7 +266,7 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
           Difference: '200 l',
         },
       });
-      assert.equal(two.whatChanged.lines[0].causes[0].cause, 'Russet');
+      assert.equal(two.whatChanged.lines[0]!.causes[0]!.cause, 'Russet');
       // "How do you know": what it was worked out from names both lists, so
       // whoever lost the right to one of them is not told the old figure.
       const { rows: kept } = await f.pool.query<{ body: string }>(
