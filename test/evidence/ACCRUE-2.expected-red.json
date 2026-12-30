@@ -57,7 +57,7 @@
         {
           "file": "test/postgres/no-bill-yet-done.test.ts",
           "name": "the entry is posted and the old bill was for the same work: said so, the opposite is offered",
-          "expected": "no row stands"
+          "expected": "no row asks"
         }
       ]
     },
