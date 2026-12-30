@@ -1,6 +1,6 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built without tax rows, on purpose, was read at 1372572d47, and its three musts are cured; slices 3 and 4 are the design below)
+Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built without tax rows, on purpose, was read at 1372572d47 and again at 762e7be435, and all musts of both reads are cured; slices 3 and 4 are the design below)
 CI tier: pull request
 Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
 
@@ -11,6 +11,8 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 1. They can move the first day of the books while nothing stands but openings that were taken back whole.
 2. They can take the first day off in that state, by sending the task without a day (its form there refuses an empty day, the task itself does not).
 3. They can switch an account off while the company has no first day.
+
+**And one refusal is new, live from the same day.** Today a company with nothing booked at all may still move its first day. From the join it can no longer do so once a month is closed, a bank statement is begun, or stock that is kept in the books has moved, even with nothing booked.
 
 **No tax rows, on purpose.** Rates come from the accountant. The set proposes none, and no tax is charged that nobody entered: a person enters it on the page "Sales tax".
 
@@ -31,8 +33,12 @@ No new right, role, login or table.
 
 **The read of slice 2, cured**
 1. *The first day stays while a paper that was carried in stands*, also when two of them come to 0 together. Test in `open-item-carry-in`: an invoice and a credit of 100.00, the day stays; both voided, it moves. The refusal says so in words.
-2. *"Go on" asks what holds the set back* as long as nothing of the yes stands. Test in `books-start-clicks`: a yes cut off before its first step, one paper issued, "Go on" is refused and there is no first day.
+2. *The review and "Go on" ask what holds the set back*, unless something of the run stands AND the list the set begins (`offered.noneIn`) is known to have a row; empty or unreadable, they ask (`heldBackNow`, for every set). Tests in `books-start-clicks`: a yes cut off before its first step; a taking back cut off halfway (the day gone, an account standing) and put back, 422; a yes to that putting back, cut off, and "Go on", 409. Each with a paper issued in between, and no first day after it. What is left can still be taken back.
 3. *The owner's table*, above.
+
+**A third place was looked for: there is none.** Offering and saving ask by "somebody began it"; saving begins nothing, and the review asks again. That a set cannot be used (`cannot`) and "Put this away" also look at what stands, and neither begins anything.
+
+**A late "Go on" after a run was put away** says "It was taken back or put away, and nothing of it is left to do". The database does not tell the page which of the two it was; one sentence that is true for both needs no function said anew.
 
 **Shoulds:** (1) said in 0408: a bank statement begun in the same moment is not seen, nothing is booked by it and it can be discarded; to lock there would say one more live function anew. (2) Revisions go on counting from run to run, so no old page fits a newer run, for "Begin again" and for every other button. (3) "Put this away" on what was begun and of which nothing is done, also after a yes that did nothing; the run before it is there again and can be taken back. (4) A paper that was brought into the books since is not listed any more. (5) *Nothing to change:* `customer_credit` ("Credit of customers") stands in the set already, and its 33 kinds are the 33 of the ledger. The sentence stays too: the database can adopt such a paper, but the program has no act for it (its carry-in only makes new ones), and it could only be done after the books began. (6) Controls for switching on without a first day, a closed month and a statement; not for stock, `once` and the savepoint.
 
@@ -92,6 +98,10 @@ No new right, role, login or table.
 The owner's yes to the three live changes, before the join. Slice 3 waits for BOOKS-IN-1 part 2. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` (`triedInRehearsal` with `takenSavepoint`, the migration number, `CLASSIFIED`, the pins).
 
 ## Gates
+**Of the last must**
+- **PostgreSQL, green:** `books-start-clicks` (10 parts, 2 new), `ready-set-clicks`, `-first-day`, `-back`, `-changed`, `-people`, `-page-gone`. Types and the lint of the touched files are clean.
+- **Controls, red and restored:** `bs1-put-back-over-issued-papers` (new: the question back to "something stands"), and the two beside it whose code or cases moved, `bs1-begun-over-issued-papers` and `bs1-go-on-over-issued-papers`.
+- **Not run:** anything else on PostgreSQL. No migration, right or function of the database changed. Node 22.22.2.
 **Of the cures of slice 2**
 - **PostgreSQL, green:** `open-item-carry-in` (12 parts, 1 new), `books-start-clicks` (9, 1 new), `ready-set-clicks` (15, 1 new), `-first-day`, `-people`, `-back`, `-changed`, `-page-gone`, `ledger-books-by-hand`, `ledger-journal-core`, `delegated-ledger`, `staff-books-start`, `application-grants`, `engine-grants-explicit`, `migrations`.
 - **Types and lint clean**; `db/schema.snapshot.json` made anew; 57 unit and architecture files, 1132 of 1137 parts green. Four of the five reds need a real Docker, as before. The fifth, `preflight`, was a fault of slice 2: its three new optional parts of a set had no coverage decision. They have one, and it is green (11 of 11).
