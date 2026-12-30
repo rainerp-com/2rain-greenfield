@@ -11,8 +11,14 @@ import type { Pool } from 'pg';
 import {
   DAY_STYLES,
   layoutFits,
+  heldSeen,
+  heldTextOfRows,
+  isSeen,
   plainMinor,
   proposeLayout,
+  readOfx,
+  readSeen,
+  STATEMENT_ASKED,
   statementColumns,
   StatementFileError,
   statementOfTable,
@@ -160,6 +166,11 @@ function sentenceOf(
         'refused',
         `“${detail ?? 'Another statement'}” came later and changed lines of this one. Take that one back first.`,
       );
+    case 'bank.importCameAgain':
+      return refused(
+        'refused',
+        `“${detail ?? 'Another statement'}” came later and brought lines that this one had changed or withdrawn. They would stand twice. Take that one back first, or discard the reconciliation it was typed for; bring it in again afterwards.`,
+      );
     case 'bank.importTakenBack':
       return refused('refused', 'This statement was taken back already.');
     case 'bank.importOfReconciliation':
@@ -261,6 +272,8 @@ export function statementEngines(options: {
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
   readonly files: () => StepFiles | null;
+  /** Whether a paper can be read here. */
+  readonly papers: boolean;
 }): readonly StepEngine[] {
   const { pool, operationGateway, mediation, queryGateway } = options;
 
@@ -473,15 +486,21 @@ export function statementEngines(options: {
     };
   };
   const nameOf = ({ code, label }: Account) => `${code} ${label}`;
+  const atThe = ({ owes }: Account, when: 'start' | 'end', currency: string) =>
+    `${owes ? 'Owed at' : 'At'} the ${when}, ${currency}`;
+  const asPaper = ({ owes }: Account, units: string | bigint, places: number) =>
+    shown(owes ? -BigInt(units) : units, places);
   /** A balance as its paper writes it: on an account that owes, what is owed. */
   const balanceOf = (
     text: string,
     account: Account,
     places: number,
-  ): bigint | null => {
+  ): bigint | null | 'twoWays' => {
     const units = plainMinor(text, places);
-    return units !== null && account.owes ? -units : units;
+    return typeof units === 'bigint' && account.owes ? -units : units;
   };
+  const twoWays = (text: string) =>
+    `“${text}” can be read two ways, as thousands or as decimals. Write it without a mark between the thousands, like 1200.00.`;
   const tableOf = (
     title: string,
     lines: readonly FoundLine[],
@@ -614,7 +633,11 @@ export function statementEngines(options: {
           ? [
               'No account of this company takes statement lines. Say first which one does.',
             ]
-          : [],
+          : options.papers
+            ? [
+                'A PDF or a picture is read by the AI, up to 20 pages. It has to show the balance at the start and at the end.',
+              ]
+            : [],
     };
     const held = heldFileOf(answers.file ?? '');
     if (!books || !account || !held) return first;
@@ -650,46 +673,162 @@ export function statementEngines(options: {
     if (!sheet)
       return { ...withFile, problem: 'Choose which sheet holds the lines.' };
 
-    const read = layoutOf(sheet.rows, answers, account);
-    const columns = read.names.map((name) => ({ id: name, label: name }));
-    const asking: StepAsking = {
-      ...withFile,
-      later: withFile.later!.filter(
-        (one) =>
-          !['columns', 'opening', 'closing'].includes(one) &&
-          !(read.asked && COLUMNS.includes(one)),
-      ),
-      choices: {
-        ...withFile.choices,
-        day: columns,
-        amount: columns,
-        out: columns,
-        in: columns,
-        words: columns,
-        words2: columns,
-        number: columns,
-        days: choices(DAY_STYLES),
-        sign: choices({
-          in: 'Money in',
-          out: 'Money out, as a card writes it',
-        }),
-        numbers: choices({ dot: '1,234.56', comma: '1.234,56' }),
-      },
-      fills: read.fills,
-      hints: account.owes
-        ? ['On this account a balance is what is owed, as its paper writes it.']
-        : [],
+    const signs = {
+      sign: choices({
+        in: 'Money in',
+        out: 'Money out, as a card writes it',
+      }),
     };
-    if (!read.layout) return { ...asking, problem: read.problem };
-    let statement: StatementFile;
-    try {
-      statement = statementOfTable(sheet.rows, read.layout, places);
-    } catch (error) {
+    const hints = account.owes
+      ? ['On this account a balance is what is owed, as its paper writes it.']
+      : [];
+    const refusedFile = (asking: StepAsking, error: unknown): StepAsking => {
       if (!(error instanceof StatementFileError)) throw error;
       return {
         ...asking,
         problem: `${error.message} Nothing of the file was kept.`,
       };
+    };
+    const side = ({ lines }: StatementFile, out: boolean) => {
+      const some = lines.filter(({ amount }) => amount.startsWith('-') === out);
+      const sum = some.reduce((all, { amount }) => all + BigInt(amount), 0n);
+      return `${String(some.length)} lines, ${shown(out ? -sum : sum, places)}`;
+    };
+    const marked = heldTextOfRows(sheet.rows);
+    let sha256 = file.sha256;
+    /** Read from a paper by an AI: both balances have to be there. */
+    const seen = marked !== null && isSeen(marked);
+    let statement: StatementFile;
+    let asking: StepAsking;
+    /** What was said of the columns now, to be remembered. */
+    let said: StatementLayout | null = null;
+    if (marked !== null) {
+      asking = {
+        ...withFile,
+        later: withFile.later!.filter(
+          (one) => !['sign', 'opening', 'closing'].includes(one),
+        ),
+        choices: { ...withFile.choices, ...signs },
+        fills: {},
+        hints,
+      };
+      let printed: Readonly<Record<string, string>> = {};
+      try {
+        if (seen) {
+          const paper = readSeen(marked, currency, places);
+          statement = paper;
+          ({ sha256, printed } = paper);
+        } else
+          statement = readOfx(marked, (code) => books.currencies[code] ?? null);
+      } catch (error) {
+        return refusedFile(asking, error);
+      }
+      if (statement.currency !== null && statement.currency !== currency)
+        return {
+          ...asking,
+          problem: `This file is in ${statement.currency}, not in ${currency}. Choose that currency, or the right file.`,
+        };
+      const { closing } = statement;
+      if (!answers.sign) {
+        // Makers differ in the sign of what is owed: below nothing it is
+        // clear, above it is asked.
+        const units = closing && BigInt(closing.amount);
+        const clear =
+          units !== null && closing!.ends && (!account.owes || units <= 0n);
+        return {
+          ...asking,
+          fills: {
+            sign: 'in',
+            ...printed,
+            ...(clear && {
+              closing: shown(account.owes ? -units : units, places).replaceAll(
+                ',',
+                '',
+              ),
+            }),
+          },
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                {
+                  label: `Money out, ${currency}`,
+                  value: side(statement, true),
+                },
+                {
+                  label: `Money in, ${currency}`,
+                  value: side(statement, false),
+                },
+                ...(closing
+                  ? [
+                      {
+                        label: `Balance on ${closing.day}, as the file writes it`,
+                        value: shown(closing.amount, places),
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ],
+          problem: seen
+            ? 'The AI read this paper. Compare both balances with it, look whether money out and money in are the right way round, then go on.'
+            : account.owes
+              ? 'Look whether what was bought stands under money out. If it is the other way round, say that an amount without a minus is money out. Then go on.'
+              : 'Look whether money out and money in are the right way round, then go on.',
+        };
+      }
+      if (seen && !(answers.opening && answers.closing))
+        return {
+          ...asking,
+          problem:
+            'Fill in both balances as the paper prints them. Without them nobody can tell whether every line was read.',
+        };
+      if (answers.sign === 'out')
+        statement = {
+          ...statement,
+          lines: statement.lines.map((line) => ({
+            ...line,
+            amount: (-BigInt(line.amount)).toString(),
+          })),
+        };
+    } else {
+      let read: ReturnType<typeof layoutOf>;
+      try {
+        read = layoutOf(sheet.rows, answers, account);
+      } catch (error) {
+        return refusedFile(withFile, error);
+      }
+      const columns = read.names.map((name) => ({ id: name, label: name }));
+      asking = {
+        ...withFile,
+        later: withFile.later!.filter(
+          (one) =>
+            !['columns', 'opening', 'closing'].includes(one) &&
+            !(read.asked && COLUMNS.includes(one)),
+        ),
+        choices: {
+          ...withFile.choices,
+          day: columns,
+          amount: columns,
+          out: columns,
+          in: columns,
+          words: columns,
+          words2: columns,
+          number: columns,
+          days: choices(DAY_STYLES),
+          ...signs,
+          numbers: choices({ dot: '1,234.56', comma: '1.234,56' }),
+        },
+        fills: read.fills,
+        hints,
+      };
+      if (!read.layout) return { ...asking, problem: read.problem };
+      if (read.asked) said = read.layout;
+      try {
+        statement = statementOfTable(sheet.rows, read.layout, places);
+      } catch (error) {
+        return refusedFile(asking, error);
+      }
     }
     if (!statement.lines.length)
       return { ...asking, problem: 'This file has no lines of a statement.' };
@@ -700,6 +839,8 @@ export function statementEngines(options: {
     ] as const) {
       if (!answers[id]) continue;
       const units = balanceOf(answers[id], account, places);
+      if (units === 'twoWays')
+        return { ...asking, problem: twoWays(answers[id]) };
       if (units === null)
         return {
           ...asking,
@@ -710,9 +851,9 @@ export function statementEngines(options: {
     const args = {
       bankAccountId: account.accountId,
       currency,
-      way: 'file',
+      way: seen ? 'read' : 'file',
       fileName: file.name,
-      fileSha256: file.sha256,
+      fileSha256: sha256,
       lines: statement.lines.map(({ day, amount, words, number }) => ({
         date: day,
         amount: Number(amount),
@@ -729,6 +870,16 @@ export function statementEngines(options: {
     if (!plain) return refused('notAllowed');
     if (plain.refused) return sentenceOf(plain.refused, plain.detail, places);
     const unsure = UNSURE.filter(({ verdict }) => plain.found[verdict]);
+    // One answer decides all of a kind, so nobody gives one for lines that the
+    // form cannot show: each has to be seen, with a tick of its own.
+    const unseen = unsure
+      .map(({ verdict }) => plain.found[verdict]!)
+      .find(({ count, lines }) => count > lines.length);
+    if (unseen)
+      return {
+        ...asking,
+        problem: `${unseen.count.toLocaleString('en-US')} lines of this file have to be compared with lines that are here, one by one, and a form shows at most ${String(unseen.lines.length)}. Bring in a file of a shorter time. Nothing was kept.`,
+      };
     const says = Object.fromEntries(
       unsure.flatMap(({ ask: one }): [string, unknown][] =>
         answers[one]
@@ -793,13 +944,6 @@ export function statementEngines(options: {
         kind: 'nothing',
         says: ['Nothing in this file is new.', ...before].join(' '),
       };
-    const side = (out: boolean) => {
-      const some = statement.lines.filter(
-        ({ amount }) => amount.startsWith('-') === out,
-      );
-      const sum = some.reduce((all, { amount }) => all + BigInt(amount), 0n);
-      return `${String(some.length)} lines, ${shown(out ? -sum : sum, places)}`;
-    };
     const held_ = of('bound');
     if (held_) return sentenceOf('bank.lineBound', undefined, places);
     return reviewed(
@@ -811,7 +955,7 @@ export function statementEngines(options: {
         ...agreedArgs,
         act: 'bringIn',
         expectedPlan: plan.expectedPlan,
-        ...(read.asked && { layout: read.layout }),
+        ...(said && { layout: said }),
       },
       [
         {
@@ -819,8 +963,23 @@ export function statementEngines(options: {
           rows: [
             { label: 'Account', value: nameOf(account) },
             { label: 'File', value: file.name },
-            { label: `Money out, ${currency}`, value: side(true) },
-            { label: `Money in, ${currency}`, value: side(false) },
+            { label: `Money out, ${currency}`, value: side(statement, true) },
+            { label: `Money in, ${currency}`, value: side(statement, false) },
+            ...(
+              [
+                ['openingBalance', 'start'],
+                ['closingBalance', 'end'],
+              ] as const
+            ).flatMap(([name, when]) =>
+              balances[name] === undefined
+                ? []
+                : [
+                    {
+                      label: atThe(account, when, currency),
+                      value: asPaper(account, balances[name], places),
+                    },
+                  ],
+            ),
             { label: 'New lines', value: String(of('new')) },
             { label: 'Here already', value: String(of('here')) },
             ...(of('changed')
@@ -858,6 +1017,11 @@ export function statementEngines(options: {
         {
           kind: 'follows',
           sentences: [
+            ...(seen
+              ? [
+                  'An AI read these lines. That they add up from the one balance to the other says that the amounts together are right, not each day and each word: compare them with the paper before you say yes.',
+                ]
+              : []),
             'If money out and money in are the wrong way round, go back and turn the sign.',
             'Nothing is posted to the books. The file itself is not kept.',
             ...(plan.late
@@ -963,6 +1127,7 @@ export function statementEngines(options: {
       bound: number;
       back: number;
       again: readonly string[];
+      cameAgain: string | null;
     }>(view, thing.company, { importId: thing.rowId });
     if (!seen) return refused('notAllowed');
     if (seen.refused) return refused('notFound');
@@ -971,6 +1136,8 @@ export function statementEngines(options: {
     if (seen.ofReconciliation)
       return sentenceOf('bank.importOfReconciliation', undefined, 0);
     if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
+    if (seen.cameAgain)
+      return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
     return reviewed(
       view,
       operation,
@@ -1061,8 +1228,6 @@ export function statementEngines(options: {
       }[];
     }>(view, company, { start: args });
     if (!seen) return refused('notAllowed');
-    const asPaper = (units: bigint) =>
-      shown(account.owes ? -units : units, places);
     const asking: StepAsking = {
       ...ask,
       later: seen.late.length ? [] : ['late'],
@@ -1079,7 +1244,10 @@ export function statementEngines(options: {
             from: new Date(Date.parse(seen.finishedThrough) + 86_400_000)
               .toISOString()
               .slice(0, 10),
-            opening: asPaper(BigInt(seen.closing!)).replaceAll(',', ''),
+            opening: asPaper(account, seen.closing!, places).replaceAll(
+              ',',
+              '',
+            ),
           }
         : {},
       hints: [
@@ -1098,6 +1266,13 @@ export function statementEngines(options: {
     if (!filled) return asking;
     const from = balanceOf(answers.opening!, account, places);
     const to = balanceOf(answers.closing!, account, places);
+    if (from === 'twoWays' || to === 'twoWays')
+      return {
+        ...asking,
+        problem: twoWays(
+          from === 'twoWays' ? answers.opening! : answers.closing!,
+        ),
+      };
     if (from === null || to === null)
       return {
         ...asking,
@@ -1132,8 +1307,14 @@ export function statementEngines(options: {
             { label: 'Account', value: nameOf(account) },
             { label: 'Days', value: `${answers.from!} to ${answers.to!}` },
             { label: 'Lines', value: String(seen.lines + ticked.length) },
-            { label: `At the start, ${currency}`, value: asPaper(from) },
-            { label: `At the end, ${currency}`, value: asPaper(to) },
+            {
+              label: atThe(account, 'start', currency),
+              value: asPaper(account, from, places),
+            },
+            {
+              label: atThe(account, 'end', currency),
+              value: asPaper(account, to, places),
+            },
           ],
         },
         {
@@ -1175,7 +1356,10 @@ export function statementEngines(options: {
   return [
     // Which accounts have statements is a setting of the books: not by a tick.
     engineOf('nameStatementAccount', nameAccount, true),
-    engineOf('bringInStatement', bringIn),
+    {
+      ...engineOf('bringInStatement', bringIn),
+      paper: { ...STATEMENT_ASKED, held: heldSeen },
+    },
     engineOf('takeStatementBack', takeBack),
     engineOf('startFromLines', start),
   ];

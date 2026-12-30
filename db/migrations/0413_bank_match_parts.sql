@@ -858,7 +858,7 @@ CREATE OR REPLACE FUNCTION platform.bank_apply_discard(grant_key uuid, released 
   operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; released_matches integer; BEGIN
+  args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; reason text; released_matches integer; again jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_discard',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['reconciliationId','reconciliationRevision','reason','bankAccountId','currency']);
@@ -887,17 +887,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
   -- BANK-LINES-1: the order is fixed. What was matched is free (above; never while a fee is
   -- posted from a line); then it lets its lines go; then those that came with it are
-  -- withdrawn, and those that came by themselves stay.
+  -- withdrawn, and those that came by themselves stay. Later ones that found the withdrawn
+  -- lines here are named: they have to come in again.
+  SELECT north_star_internal.bank_counted_since(i.import_id) INTO again FROM platform.bank_imports i
+    WHERE (i.tenant_id, i.environment_id, i.reconciliation_id) = (t, e, r.reconciliation_id);
   UPDATE platform.bank_statement_lines s SET held = false
     WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, r.reconciliation_id) AND s.held;
   PERFORM north_star_internal.bank_withdraw(i.import_id, 'discarded', reason, head.invocation) FROM platform.bank_imports i
     WHERE (i.tenant_id, i.environment_id, i.reconciliation_id) = (t, e, r.reconciliation_id);
   PERFORM north_star_internal.bank_event(r.company_id, r.reconciliation_id, 'discard', reason,
-    jsonb_build_object('releasedMatches', released_matches), head.invocation);
+    jsonb_build_object('releasedMatches', released_matches, 'bringInAgain', coalesce(again, '[]')), head.invocation);
   RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
     'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact',
       'reconciliation', 'old', jsonb_build_object('state', 'open', 'revision', r.revision),
-      'new', jsonb_build_object('state', 'discarded', 'revision', r.revision + 1, 'releasedMatches', released_matches))))); END $$;
+      'new', jsonb_build_object('state', 'discarded', 'revision', r.revision + 1, 'releasedMatches', released_matches)
+        || CASE WHEN again <> '[]' THEN jsonb_build_object('bringInAgain', again) ELSE '{}' END)))); END $$;
 
 -- From 0204: a match says through its lines which reconciliation it is on; on none is as on an open one.
 CREATE FUNCTION north_star_internal.bank_entry_open_match(company uuid, entry uuid) RETURNS boolean

@@ -1,5 +1,6 @@
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
+import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
 import type { LinkChangeGateway } from './link-change-gateway.js';
 import { taxReasonsRead } from './tax-answers.js';
@@ -191,6 +192,7 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -282,6 +284,8 @@ export type ComposedApplicationRuntimeOptions = (
     readonly stagedScanner?: StagedDocumentScanner;
     readonly demo?: true;
   };
+  /** BANK-LINES-1: see `composeServingGateways`. */
+  readonly paperServices?: PaperServices;
   readonly environmentSlug?: string;
   readonly inventoryScopeProvisioning?: InventoryScopeProvisioning;
   readonly metrics?: ObservabilityMetrics;
@@ -878,6 +882,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),

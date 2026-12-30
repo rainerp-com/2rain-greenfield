@@ -1352,7 +1352,12 @@ const STATEMENT_ENTRIES = {
       STATEMENT_COMPANY,
       STATEMENT_ACCOUNT,
       STATEMENT_CURRENCY,
-      ask('file', 'Statement (CSV or Excel, up to 4 MB)', 'file', NEEDED),
+      ask(
+        'file',
+        'Statement (CSV, Excel, OFX or QFX, up to 4 MB)',
+        'file',
+        NEEDED,
+      ),
       ask('sheet', 'Sheet', 'choice'),
       ask('columns', 'Choose the columns again', 'yesNo'),
       ask('day', 'Column of the day', 'choice'),
@@ -3367,7 +3372,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: 'record',
       label: 'Move money between own accounts',
-      does: 'It books that money went from one cash or bank account of a company to another, as one posted journal. No bank is told.',
+      does: 'It books that money went from one own account of a company that has statements to another, also to or from one that owes, as one posted journal. No bank is told.',
       asks: [
         {
           id: 'company',
@@ -3441,7 +3446,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       company: { ask: 'company' },
       reads: [
-        'the cash and bank accounts of the company and the currencies each one holds',
+        'the accounts of the company that have statements and the currencies each one holds',
         'today at the company and the day its books are closed through',
       ],
       refusals: {
@@ -3453,7 +3458,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         refused: 'The books refused it. Nothing was posted.',
         same: 'Choose two different accounts.',
         account:
-          'One of these is no cash or bank account in use here. Choose both from the list.',
+          'One of these is no account with statements in use here. Choose both from the list.',
         currency:
           'Both accounts have to hold the currency of the amount. Nothing was booked.',
         amount: 'This is no amount in that currency.',

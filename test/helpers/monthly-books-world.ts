@@ -78,6 +78,7 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
+  more: Pick<Parameters<typeof startComposedApplication>[0], 'formFill'> = {},
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -93,6 +94,7 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({

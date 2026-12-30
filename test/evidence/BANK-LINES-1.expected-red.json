@@ -73,7 +73,7 @@
     {
       "name": "bl1-alike-at-an-edge",
       "claim": "A line alike on the day where one file ends and the next begins is asked (money; silent harm: a second real line is dropped).",
-      "file": "db/migrations/0412_bank_lines.sql",
+      "file": "db/migrations/0413_bank_match_parts.sql",
       "original": "          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'",
       "replacement": "          WHEN k.line_id IS NOT NULL THEN 'here'",
       "test": {
@@ -101,6 +101,23 @@
           "file": "test/postgres/bank-lines.test.ts",
           "name": "an account of what is owed takes lines once the company says so; another company sees nothing",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bl1-never-twice-on-take-back",
+      "claim": "Taking a file back does not put a line up again beside the same line that a later file brought (money; silent harm: one payment stands twice).",
+      "file": "db/migrations/0412_bank_lines.sql",
+      "original": "  IF later IS NOT NULL THEN RAISE",
+      "replacement": "  IF false AND later IS NOT NULL THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "taking a file back never puts a line there twice: the later file that brought it goes first",
+          "expected": "bank.importCameAgain"
         }
       ]
     }

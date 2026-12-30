@@ -281,6 +281,66 @@ test(
       );
 
       await t.test(
+        'a discard names the later files that counted its typed lines as here',
+        async () => {
+          const { id, account } = await w.company({ '1000': 'cash' });
+          const bank = account['1000']!;
+          const typed = [
+            line('2026-05-02', -500, 'Coffee'),
+            line('2026-05-09', -700, 'Oil'),
+          ];
+          const May = {
+            periodStart: '2026-05-01',
+            periodEnd: '2026-05-31',
+            openingBalance: '0',
+            closingBalance: '-12.00',
+          };
+          assert.equal(
+            (await start(id, bank, { ...May, lines: typed })).said,
+            'done',
+          );
+          const file = (
+            lines: Parameters<typeof w.came>[0],
+            fileName: string,
+          ) =>
+            w.bringIn(
+              who,
+              id,
+              w.came(lines, { bankAccountId: bank, fileName }),
+            );
+          assert.equal(
+            (await file([...typed, line('2026-06-01', -1, 'x')], 'bank.csv'))
+              .said,
+            'done',
+          );
+          // Days of none of its lines: nothing of it was counted there.
+          assert.equal(
+            (await file([line('2026-07-03', -1, 'y')], 'july.csv')).said,
+            'done',
+          );
+          const named = { bankAccountId: bank, currency: 'CAD' };
+          const told = await w.review(who, id, { discard: named });
+          assert.deepEqual(told, { lines: 2, again: ['bank.csv'] });
+          const done = await w.step(who, 'discard', id, {
+            ...named,
+            reason: 'again',
+          });
+          assert.deepEqual(done.made!.bringInAgain, ['bank.csv']);
+          assert.deepEqual(await w.review(who, id, { discard: named }), {
+            refused: 'bank.reconciliationUnavailable',
+          });
+          // Brought in again, as it says, they are here.
+          assert.equal((await w.standing(who, id)).length, 2);
+          assert.equal(
+            (await file([...typed, line('2026-06-01', -1, 'x')], 'bank.csv'))
+              .said,
+            'done',
+          );
+          assert.equal((await w.standing(who, id)).length, 4);
+        },
+      );
+
+      await t.test(
         'what is owed on a card adds up with its signs, and paying it costs nothing twice',
         async () => {
           const { id, account } = await w.company({
