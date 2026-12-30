@@ -58,8 +58,8 @@ const ADMITTED: readonly {
     },
   },
   {
-    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfExpected`). One asks only which of its own journal drafts are archived; one the name of the supplier that others were merged into, whose list is asked whole as well.',
-    files: { 'expected-read.ts': 3 },
+    why: 'What is expected asks every list it reads, whole: who is kept from one, or to their own records, is told nothing of it (`restsOfExpected`). One asks only which of its own journal drafts are archived; one the name of the supplier that others were merged into, whose list is asked whole as well; one a bill that names no work, whose list and whose supplier are asked too (ACCRUE-2).',
+    files: { 'expected-read.ts': 4 },
   },
   {
     why: 'No record of a company: columns, constraints, files, the person themself.',

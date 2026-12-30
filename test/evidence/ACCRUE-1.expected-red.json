@@ -329,6 +329,11 @@
           "file": "test/postgres/expected-done.test.ts",
           "name": "work in a stage the company did not choose is not owed, nor is work that is called off",
           "expected": "it is only planned"
+        },
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
