@@ -4,6 +4,7 @@
  * capability, asks the review that operation has, and presses that same
  * operation with the key of the form. What an act means, what it refuses and
  * who may do it stay with the ledger; nothing here tells one act from another.
+ * BOOKS-EASE-1: what the books know already is not asked (`books-act-asks.ts`).
  */
 import type { Pool } from 'pg';
 
@@ -11,6 +12,9 @@ import {
   BOOKS_ACTS,
   type BooksAct,
 } from '../../canonical-model/src/books-acts.js';
+import { tickedIn } from '../../canonical-model/src/ask-list.js';
+import { tickTotals } from '../../canonical-model/src/amount-totals.js';
+import { dayText } from '../../canonical-model/src/day-text.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -34,7 +38,10 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
+import { booksActAsks, type BooksAsked } from './books-act-asks.js';
 import { booksRefused } from './books-refused.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import { recordLabelFields } from './record-labels.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
@@ -65,6 +72,7 @@ interface Operation {
   /** The record type its company is. */
   readonly entityId: string;
 }
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const refused = (
   reason: string,
   more: Omit<StepRefused, 'kind' | 'reason'> = {},
@@ -107,8 +115,12 @@ export function companyActEngines(options: {
   readonly operationGateway: Gateway;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
+  /** The one reader of every source. */
+  readonly rowsOfRecord: SourceRowsOfRecord;
 }): readonly StepEngine[] {
-  const { pool, operationGateway, mediation, queryGateway } = options;
+  const { pool, operationGateway, mediation, queryGateway, rowsOfRecord } =
+    options;
+  const askedOf = booksActAsks({ pool, rowsOfRecord });
   const reviews = composedTaskInputReview(
     stockSetupTaskInputReview(pool),
     bankCompletionTaskInputReview(pool),
@@ -193,26 +205,40 @@ export function companyActEngines(options: {
     return seen.filter((_, at) => may[at] !== null);
   };
   /** Asked once for all the buttons of one request. */
-  const revisions = new WeakMap<
-    RequestRuntimeView,
-    Map<string, Promise<number | null>>
-  >();
-  const revisionOf = (
+  type Read = {
+    readonly revision: number;
+    readonly values: Readonly<Record<string, unknown>>;
+  } | null;
+  const records = new WeakMap<RequestRuntimeView, Map<string, Promise<Read>>>();
+  const recordOf = (
     view: RequestRuntimeView,
     operation: Operation,
     company: string,
-  ): Promise<number | null> => {
-    const known = revisions.get(view) ?? new Map<string, never>();
-    revisions.set(view, known);
-    const read = known.get(company) ?? readRevision(view, operation, company);
+  ): Promise<Read> => {
+    const known = records.get(view) ?? new Map<string, never>();
+    records.set(view, known);
+    const read = known.get(company) ?? readRecord(view, operation, company);
     known.set(company, read);
     return read;
   };
-  const readRevision = async (
+  const revisionOf = async (
+    ...of: Parameters<typeof recordOf>
+  ): Promise<number | null> => (await recordOf(...of))?.revision ?? null;
+  /** The code the books know a company by, as this person may read it. */
+  const codeOf = async (
     view: RequestRuntimeView,
     operation: Operation,
     company: string,
-  ): Promise<number | null> => {
+  ): Promise<string> => {
+    const { code } = recordLabelFields(view as never, operation.entityId);
+    const read = code && (await recordOf(view, operation, company));
+    return String((read && read.values[code]) || company);
+  };
+  const readRecord = async (
+    view: RequestRuntimeView,
+    operation: Operation,
+    company: string,
+  ): Promise<Read> => {
     const scope = registeredQueryFromPinnedView(
       view,
       operation.readBackQueryId,
@@ -232,7 +258,10 @@ export function companyActEngines(options: {
           },
         } as never,
       );
-      return read.records[0]?.revision ?? null;
+      const [record] = read.records;
+      return record
+        ? { revision: record.revision, values: record.values }
+        : null;
     } catch (error) {
       if (error instanceof SemanticQueryPolicyDeniedError) return null;
       throw error;
@@ -295,6 +324,8 @@ export function companyActEngines(options: {
     operation: Operation,
     company: string,
     answers: StepAnswers,
+    /** What a person picked is called, by the question. */
+    named: StepAnswers,
   ) => {
     const { asks, found = [], pages, says } = act;
     let inputs: Record<string, string> = Object.fromEntries(
@@ -353,9 +384,23 @@ export function companyActEngines(options: {
         {
           kind: 'facts' as const,
           rows: [
-            ...asks.flatMap(({ id, label }) =>
+            ...asks.flatMap(({ id, label, type }) =>
               all[id]
-                ? [{ label, value: nameOf(id) || told(all[id]) }]
+                ? [
+                    {
+                      label,
+                      value:
+                        nameOf(id) ||
+                        named[id] ||
+                        (type === 'day'
+                          ? dayText(all[id])
+                          : type === 'yesNo'
+                            ? all[id] === 'yes'
+                              ? 'Yes'
+                              : 'No'
+                            : told(all[id])),
+                    },
+                  ]
                 : nameOf(id)
                   ? [{ label, value: nameOf(id) }]
                   : [],
@@ -392,12 +437,36 @@ export function companyActEngines(options: {
           ? (await own(view, operation, [])).map(({ id }) => id)
           : [];
       },
-      async read(view, thing, answers, { filled }) {
+      async read(view, thing, answers, { filled, named = {} }) {
         const operation = operationOf(view, act);
         if (!operation) return refused('unavailable');
+        const known = (company: string) =>
+          askedOf(act, {
+            view,
+            company,
+            answers,
+            companies: async () =>
+              recordChoices(queryGateway, view, operation.entityId, [], []),
+          });
+        /** What the act's own review offers to pick from, where it does. */
+        const pickedFor = (company: string) =>
+          reviews.offers(view, asTask(act, operation), company);
+        type Picked = Awaited<ReturnType<typeof pickedFor>>;
+        const choicesOf = (
+          picked: Picked,
+        ): Readonly<Record<string, readonly StepChoice[]>> =>
+          Object.fromEntries(
+            Object.entries(picked?.inputs ?? {}).map(
+              ([id, { options: of }]) => [
+                id,
+                of.map(({ value, ...one }) => ({ id: value, ...one })),
+              ],
+            ),
+          );
         const asking = async (
           problem: string | null,
           choices: StepAsking['choices'] = {},
+          problemAt?: string,
         ): Promise<StepAsking> => {
           const here = companyOf(operation, thing);
           const companies = await own(
@@ -413,24 +482,17 @@ export function companyActEngines(options: {
             ? await reviews.suggestions(view, asTask(act, operation), company)
             : null;
           // What is waiting, by name, where the act picks from it.
-          const picked = company
-            ? await reviews.offers(view, asTask(act, operation), company)
-            : null;
+          const picked = company ? await pickedFor(company) : null;
+          const now: BooksAsked | null = company ? await known(company) : null;
           return {
             kind: 'ask',
             parts: [],
-            ...(picked && { hints: [picked.note] }),
-            starts: { ...(company && { company }) },
+            hints: [...(picked ? [picked.note] : []), ...(now?.hints ?? [])],
+            starts: { ...now?.starts, ...(company && { company }) },
             choices: {
               company: companies,
-              ...Object.fromEntries(
-                Object.entries(picked?.inputs ?? {}).map(
-                  ([id, { options }]) => [
-                    id,
-                    options.map(({ value, label }) => ({ id: value, label })),
-                  ],
-                ),
-              ),
+              ...now?.choices,
+              ...choicesOf(picked),
               ...Object.fromEntries(
                 Object.entries(offered ?? {}).map(([id, labels]) => [
                   id,
@@ -439,7 +501,21 @@ export function companyActEngines(options: {
               ),
               ...choices,
             },
+            // What the books know is not asked, and stands there in words.
+            closed: {
+              ...Object.fromEntries(
+                Object.entries(now?.known ?? {}).map(([id, { says }]) => [
+                  id,
+                  says,
+                ]),
+              ),
+              ...(act.adds &&
+                picked && {
+                  [act.adds.as]: 'It is what the ticked rows come to.',
+                }),
+            },
             problem,
+            ...(problemAt && { problemAt }),
           };
         };
         if (!filled) return asking(null);
@@ -453,11 +529,74 @@ export function companyActEngines(options: {
           [],
           [company],
         ).then((all) => all.filter(({ id }) => id === company));
+        const now = act.proposed ? null : await known(company);
+        if (act.oneOf?.every((id) => !answers[id]))
+          return asking(
+            'Tick at least one line, or go back.',
+            {},
+            act.oneOf[0],
+          );
+        // What was not asked is what the books knew; what was sent all the same
+        // is sent on, and they judge it.
+        const all: Record<string, string> = { ...answers };
+        for (const [id, { value }] of Object.entries(now?.known ?? {}))
+          all[id] = answers[id] || value;
+        const calls: Record<string, string> = { ...named };
+        for (const { id, company: other, agrees, options: of } of act.asks) {
+          if (of && all[id]) calls[id] ??= of[all[id]] ?? all[id];
+          if (other && UUID.test(all[id] ?? '')) {
+            const [one] = (
+              await recordChoices(
+                queryGateway,
+                view,
+                operation.entityId,
+                [],
+                [all[id]!],
+              )
+            ).filter((each) => each.id === all[id]);
+            calls[id] = one?.label ?? all[id]!;
+            all[id] = await codeOf(view, operation, all[id]!);
+          }
+          if (!agrees || !now?.without) continue;
+          if (all[id] !== 'yes')
+            return asking(
+              `${now.without.says} Say yes to go on without ${/^1 /u.test(now.without.says) ? 'it' : 'them'}.`,
+              {},
+              id,
+            );
+          all[id] = now.without.digest;
+          calls[id] = now.without.says;
+        }
+        if (act.splits && all[act.splits.of]?.includes(':')) {
+          const [first = '', second = ''] = all[act.splits.of]!.split(':');
+          all[act.splits.of] = first;
+          all[act.splits.as] = answers[act.splits.as] || second;
+        } else if (act.splits && all[act.splits.of])
+          all[act.splits.as] = answers[act.splits.as] || '1';
+        if (act.adds && !all[act.adds.as]) {
+          const ticks = tickedIn(all[act.adds.of] ?? '');
+          const sums = tickTotals(
+            (choicesOf(await pickedFor(company))[act.adds.of] ?? []).flatMap(
+              ({ id, amount }) =>
+                amount && ticks.includes(id)
+                  ? [
+                      {
+                        value: amount.value,
+                        unit: amount.currency,
+                        money: true,
+                      },
+                    ]
+                  : [],
+            ),
+          );
+          // Over two currencies there is no one total; the review says so.
+          all[act.adds.as] = sums[0]?.value ?? '';
+        }
         let found: Exclude<Awaited<ReturnType<typeof filledIn>>, StepRefused>;
         try {
           const seen = act.proposed
             ? await proposal(view, operation, company, ends || undefined)
-            : await filledIn(view, act, operation, company, answers);
+            : await filledIn(view, act, operation, company, all, calls);
           if ('kind' in seen) return seen;
           found = seen as typeof found;
         } catch (error) {

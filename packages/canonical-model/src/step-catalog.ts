@@ -50,6 +50,7 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
+import type { AskList } from './engine-sources.js';
 import { recordGetOf } from './record-fact.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 
@@ -332,6 +333,11 @@ export interface StepAsk {
   readonly after?: string;
   /** BUTTON-FORMS-1: what is typed here never stands in an address. */
   readonly private?: true;
+  /** BOOKS-EASE-1: it is picked from the rows of a source of
+   * `engine-sources.ts`, in the company of the form, as this person may read
+   * them. Where they may not, a choice is typed as text. What an engine offers
+   * for the same ask goes first; and what is sent is no proof of anything. */
+  readonly from?: AskList;
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {
@@ -3564,14 +3570,17 @@ function companyAct({
             type = 'text' as const,
             optional,
             most,
+            from,
+            after = 'company',
           }): StepAsk => ({
             id,
             label: words,
             type,
             required: !optional,
-            starts: 'empty',
+            starts: 'now',
             ...(type === 'text' && { maximumLength: most ?? 200 }),
-            ...(type === 'choice' && { after: 'company' }),
+            ...((type === 'choice' || type === 'several') && { after }),
+            ...(from && { from }),
           }),
         ),
       ],

@@ -37,6 +37,7 @@ import {
   type StepButtonGateway,
   type StepEngine,
 } from '../../packages/postgres-provider/src/step-engines.js';
+import type { SourceRowsOfRecord } from '../../packages/postgres-provider/src/engine-source-list.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 const id = (tail: number) =>
@@ -170,6 +171,10 @@ export async function withMadeUp<T>(
     readonly did?: (requestKey: string) => boolean;
     /** The companies this person works in. */
     readonly companies?: readonly string[];
+    /** BOOKS-EASE-1: the reader of the sources its questions name. */
+    readonly rowsOfRecord?: SourceRowsOfRecord;
+    /** The ask whose answer is the company of the form. */
+    readonly companyAsk?: string;
     readonly inputs?: (
       askId: string,
     ) => Partial<PopupRevision['inputs'][number]>;
@@ -177,7 +182,16 @@ export async function withMadeUp<T>(
   run: (made: MadeUp) => Promise<T>,
 ): Promise<T> {
   const { asks = EVERY_ASK, may = true, companies = [NORTH, SOUTH] } = options;
-  const entry = entryOf(asks);
+  const plain = entryOf(asks);
+  const entry: StepButtonEntry = options.companyAsk
+    ? {
+        ...plain,
+        button: {
+          ...(plain.button as StepButton),
+          company: { ask: options.companyAsk },
+        },
+      }
+    : plain;
   const catalog = STEP_CATALOG as unknown as Record<string, StepCatalogEntry>;
   const revision = PopupRevisionSchema.parse({
     schemaVersion: 'v6',
@@ -211,6 +225,7 @@ export async function withMadeUp<T>(
   ];
   const engine: StepEngine = {
     kind: 'sendFiring',
+    companies: () => Promise.resolve(companies),
     // A company that is not theirs is a right they do not have.
     may: (_view, _thing, { toCompany }) =>
       Promise.resolve(may && (!toCompany || companies.includes(toCompany))),
@@ -331,6 +346,7 @@ export async function withMadeUp<T>(
       readWith,
       gateway: createStepButtonGateway({
         engines: stepEngines([engine]),
+        ...(options.rowsOfRecord && { rowsOfRecord: options.rowsOfRecord }),
         receipts: (_view, _operations, key) =>
           Promise.resolve(options.did?.(key) ?? false),
         operationGateway: {

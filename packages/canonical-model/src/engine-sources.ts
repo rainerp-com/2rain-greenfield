@@ -397,6 +397,13 @@ export interface EngineSourceDeclaration {
   /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
    * the design that chose the source. No block looks into it. */
   readonly detail?: Readonly<Record<string, unknown>>;
+  /** BOOKS-EASE-1: the fields of record types that hold a value of a column of
+   * it as plain text (the account number of a line that is posted), found by what
+   * the design declares. A form lets a person pick it, by what `says` tells. */
+  readonly fills?: readonly {
+    readonly fieldIds: readonly string[];
+    readonly pick: EngineSourcePick;
+  }[];
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
@@ -424,6 +431,29 @@ export interface EngineSourceDeclaration {
   readonly stays?: string;
   readonly limits: EngineLimits;
 }
+
+/** BOOKS-EASE-1: how one row of a source is picked for an answer: which column
+ * the answer is, what a person reads, and which rows are offered. */
+export interface EngineSourcePick {
+  /** The column that is the answer; without it the row's own ID. */
+  readonly answer?: string;
+  /** The columns a person knows it by, in this order: "1010", "Bank". */
+  readonly says: readonly string[];
+  /** What stands beside it, where the person may see it. */
+  readonly beside?: readonly string[];
+  /** The money that ticked rows are added up by. */
+  readonly amount?: string;
+  /** Only rows with one of these values in a column. */
+  readonly only?: Readonly<Record<string, readonly string[]>>;
+}
+
+/** BOOKS-EASE-1: the rows a question or a field is picked from. */
+export type AskList = EngineSourcePick & {
+  readonly sourceId: string;
+  /** The question whose answer is the company it is read in, where that is not
+   * the company of the form. */
+  readonly company?: string;
+};
 
 export interface EngineLimits {
   /** The most rows (of a figure: records) one read works out, after it was

@@ -945,10 +945,10 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 .composition-inputs{display:grid;gap:12px;max-width:none}
 .composition-inputs label,.composition-inputs .field{display:grid;gap:5px;color:var(--ink-2);font-size:12px;font-weight:500}
 .composition-inputs .composition-input{display:grid;gap:4px}
-.composition-inputs [data-task-offers],[data-step-several]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
+.composition-inputs [data-task-offers]{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--field-border);border-radius:var(--r-sm)}
 .composition-inputs [data-task-offers] ul{margin:0;padding:0;list-style:none}
-.composition-inputs [data-task-offers] label,[data-step-several] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
-.composition-inputs [data-task-offers] input,[data-step-several] input{width:18px;min-height:18px;margin:0}
+.composition-inputs [data-task-offers] label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 10px;min-height:var(--ctl-h);font-size:var(--t-body)}
+.composition-inputs [data-task-offers] input{width:18px;min-height:18px;margin:0}
 .composition-inputs [data-task-offers] small{grid-column:2}
 .composition-inputs input,.composition-inputs select,.composition-inputs textarea{scroll-margin-bottom:7rem}
 .composition-inputs .derived-value{min-height:auto}
@@ -1569,6 +1569,18 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines>button{justify-self:start}
 .ask-actions{margin:16px 0 0}
 [data-step-ask]>.form-field__hint{margin-top:8px}
+/* BOOKS-EASE-1: rows that are ticked, and one that is found by its letters. */
+[data-step-several]{min-width:0;margin:0;padding:0;border:0}
+[data-step-several]>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+[data-step-ticks]{border-collapse:collapse}
+[data-step-ticks] :is(th,td){padding:0 18px 0 0;border-bottom:1px solid var(--rule);text-align:left}
+[data-step-ticks] .numeric{text-align:right}
+[data-step-ticks] label{display:flex;align-items:center;min-height:var(--ctl-h);font-size:var(--t-body)}
+[data-step-ticks] .numeric label{justify-content:flex-end}
+[data-step-ticks] input{width:18px;min-height:18px;margin:0;accent-color:var(--accent)}
+.ask-ticked{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0 0}
+[data-asks] datalist+select{margin-top:6px}
+.ask-leads{justify-self:start}
 /* What a button reads out before the yes: tables with room between their columns. */
 :is([data-step-changes],[data-step-table]){margin:16px 0;border-collapse:collapse}
 :is([data-step-changes],[data-step-table]) caption{padding:0 0 6px;font-weight:600;text-align:left}
@@ -1581,6 +1593,8 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 @container ledger (max-width:800px){
 [data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
 .form-fields .ask-choices label{min-height:44px}
+[data-step-ticks] label{min-height:44px}
+[data-step-ticks] input{width:22px;min-height:22px}
 .ask-lines :is(table,tbody,tr,td){display:block}
 .ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}

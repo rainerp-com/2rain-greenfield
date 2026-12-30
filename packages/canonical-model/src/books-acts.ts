@@ -4,10 +4,13 @@
  * puts a button of each on any page. The operations, their rights and what they
  * refuse are the ledger's own and are found by their capability, never by name.
  */
+import { askedAccount, type AccountKind } from './accounts-source.js';
 import { BANK_CAPABILITY_IDS } from './ledger-bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { registerEnginePart } from './engine-parts.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { ACCOUNT_KINDS } from './books-sources.js';
+import type { AskList } from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 
@@ -44,6 +47,16 @@ export interface BooksAsk {
   readonly type?: 'day' | 'yesNo' | 'choice' | 'several';
   readonly optional?: true;
   readonly most?: number;
+  /** BOOKS-EASE-1: it is picked from a list of an engine. */
+  readonly from?: AskList;
+  /** A choice between fixed things: what a person reads, by what is sent. */
+  readonly options?: Readonly<Record<string, string>>;
+  /** What it offers hangs on this one; without it, on the company. */
+  readonly after?: string;
+  /** Another company, picked by its name; the books take its code. */
+  readonly company?: true;
+  /** A yes that stands for the very list of papers the form tells of. */
+  readonly agrees?: true;
 }
 export interface BooksAct {
   readonly kind: BooksActKind;
@@ -58,6 +71,12 @@ export interface BooksAct {
   /** Its review comes in pages, one after the other, by this argument: all of
    * them are shown before the yes. */
   readonly pages?: string;
+  /** Of these questions, each optional by itself, one has to say something. */
+  readonly oneOf?: readonly string[];
+  /** What is ticked for `of` is added up as this argument. */
+  readonly adds?: { readonly of: string; readonly as: string };
+  /** One pick that answers two arguments: `12:3` is entry 12, line 3. */
+  readonly splits?: { readonly of: string; readonly as: string };
   readonly posts?: true;
   readonly undo: string | { readonly entry: BooksActKind };
   /** The ledger proposes the whole of it, and that is what is confirmed: no
@@ -83,8 +102,33 @@ const yesNo = (id: string, label: string, optional?: true): BooksAsk => ({
   type: 'yesNo',
   ...(optional && { optional }),
 });
+/** An account of the books, picked by its number or name. */
+const account = (
+  id: string,
+  label: string,
+  kinds: readonly AccountKind[],
+  optional?: true,
+): BooksAsk => ({
+  id,
+  label,
+  type: 'choice',
+  from: askedAccount(...kinds),
+  ...(optional && { optional }),
+});
+const choice = (
+  id: string,
+  label: string,
+  more: Pick<BooksAsk, 'options' | 'after' | 'optional'> = {},
+): BooksAsk => ({ id, label, type: 'choice', ...more });
+const several = (id: string, label: string, after?: string): BooksAsk => ({
+  id,
+  label,
+  type: 'several',
+  optional: true,
+  ...(after && { after }),
+});
 const REASON: BooksAsk = { id: 'reason', label: 'Reason', most: 1_000 };
-const BANK = text('bankAccountId', 'Bank account code');
+const BANK = account('bankAccountId', 'Bank account', ['cash']);
 // One open reconciliation exists per account and currency.
 const CURRENCY = text(
   'currency',
@@ -96,11 +140,28 @@ const CLOSED_THROUGH = day(
   'Books closed through now (empty if never closed)',
   true,
 );
-const ACKNOWLEDGED = text(
-  'acknowledged',
-  'Acknowledged missing documents (the digest from the close review; empty if none)',
-  true,
-);
+/** Asked only where papers are not in the books yet; their list is agreed to. */
+const ACKNOWLEDGED: BooksAsk = {
+  ...yesNo(
+    'acknowledged',
+    'Go on without the papers that are not in the books yet (missing documents)',
+    true,
+  ),
+  agrees: true,
+};
+/** The one set of accounts a company starts with, and for which places; its
+ * newest version is the one that is offered. */
+export const CHART_STARTER = {
+  id: 'canada',
+  label: 'Canada',
+  version: '3',
+  places: {
+    CA: 'Canada, with GST',
+    'CA-BC': 'British Columbia, with GST and PST',
+    'CA-SK': 'Saskatchewan, with GST and PST',
+    'CA-MB': 'Manitoba, with GST and RST',
+  },
+} as const;
 /** A pasted statement: 2,000 lines, each with a description. */
 const STATEMENT_MOST = 400_000;
 
@@ -108,7 +169,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'setBooksStart',
     capabilityId: ledger('books_start'),
-    label: 'Set books start',
+    label: 'Set the first day of the books (books start)',
     does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded.',
     asks: [
       day('date', 'Books start'),
@@ -119,58 +180,63 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'putAccount',
     capabilityId: ledger('account_put'),
-    label: 'Put account',
+    label: 'Add or change an account',
     does: 'It adds an account by a new code, or renames or switches off the account with that code; its kind is fixed.',
     asks: [
-      text('code', 'Account code'),
-      text('kind', 'Kind (a core role name, such as cash)'),
+      { ...text('code', 'Account number'), from: askedAccount() },
+      choice('kind', 'What it is for (kind)', { options: ACCOUNT_KINDS }),
       text('label', 'Name'),
-      yesNo('active', 'Active'),
-      text('expectedLabel', 'Current name (empty for a new code)', true),
-      yesNo('expectedActive', 'Currently active (empty for a new code)', true),
+      yesNo('active', 'In use (active)'),
+      text('expectedLabel', 'Its name now (empty for a new number)', true),
+      yesNo('expectedActive', 'In use now (empty for a new number)', true),
     ],
     undo: 'Put the account again with its earlier name, or switch it off.',
   },
   {
     kind: 'setUpChart',
     capabilityId: ledger('chart_setup'),
-    label: 'Set up chart',
+    label: 'Start with ready accounts (chart of accounts)',
     does: 'It adds the accounts of a starter: the country rows, plus the province rows when a province is chosen. None of them may exist already.',
     asks: [
-      text('starter', 'Starter (canada)'),
-      text(
-        'version',
-        'Starter version (3 includes inventory, customer credits and Price difference)',
-      ),
-      text('jurisdiction', 'Country or province (CA, or CA-BC, CA-SK, CA-MB)'),
+      choice('starter', 'Ready accounts of', {
+        options: { [CHART_STARTER.id]: CHART_STARTER.label },
+      }),
+      text('version', 'Their version'),
+      choice('jurisdiction', 'Country or province', {
+        options: CHART_STARTER.places,
+      }),
     ],
     undo: 'Switch off the accounts that are not wanted.',
   },
   {
     kind: 'closeBooks',
     capabilityId: ledger('books_close'),
-    label: 'Close books through',
+    label: 'Close a month (books closed through a day)',
     does: 'From then on journal entries dated on or before that day are refused. Nothing already posted changes. Stock is closed apart from it.',
-    asks: [day('date', 'Close books through'), CLOSED_THROUGH, ACKNOWLEDGED],
+    asks: [day('date', 'Close up to and with'), CLOSED_THROUGH, ACKNOWLEDGED],
     says: { span: 'period' },
     undo: { entry: 'reopenBooks' },
   },
   {
     kind: 'closeYear',
     capabilityId: ledger('books_close'),
-    label: 'Close year',
+    label: 'Close a year (fiscal year)',
     does: 'It closes the books through the last day of a fiscal year. Prior years’ earnings are then fixed for as long as the books stay closed through that day.',
-    asks: [day('date', 'Fiscal year end'), CLOSED_THROUGH, ACKNOWLEDGED],
+    asks: [
+      day('date', 'Last day of the year (fiscal year end)'),
+      CLOSED_THROUGH,
+      ACKNOWLEDGED,
+    ],
     says: { span: 'year' },
     undo: { entry: 'reopenBooks' },
   },
   {
     kind: 'reopenBooks',
     capabilityId: ledger('books_reopen'),
-    label: 'Reopen books to',
+    label: 'Open a closed month again (reopen books)',
     does: 'Journal entries dated after that day are accepted again. Nothing already posted changes, and the reason is kept.',
     asks: [
-      day('date', 'Reopen books to'),
+      day('date', 'Stay closed up to and with'),
       day('expectedPrior', 'Books closed through now'),
       REASON,
     ],
@@ -179,15 +245,22 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'setUpStockBooks',
     capabilityId: ledger('stock_setup'),
-    label: 'Set up stock accounting',
+    label: 'Choose the accounts of stock (stock accounting)',
     does: 'It chooses the accounts stock posts to and enables one published stock action. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
     asks: [
       { id: 'operationId', label: 'Stock action to enable', type: 'choice' },
-      text('inventoryAccount', 'Inventory account code'),
-      text('clearingAccount', 'Goods received not billed account code'),
-      text(
+      account('inventoryAccount', 'Goods you have (inventory)', [
+        'inventory_asset',
+      ]),
+      account(
+        'clearingAccount',
+        'Goods that came, no bill yet (received not billed)',
+        ['accrued_liability'],
+      ),
+      account(
         'costOfSalesAccount',
-        'Cost of sales account code (only for an action that sells or issues stock)',
+        'What sold goods cost (cost of sales; only for an action that sells or issues stock)',
+        ['cost_of_sales'],
         true,
       ),
       yesNo('permanent', 'These accounts cannot be changed later. Go on?'),
@@ -197,29 +270,34 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'depositReceipts',
     capabilityId: BANK_CAPABILITY_IDS.deposit,
-    label: 'Deposit receipts',
+    label: 'Bring money to the bank (deposit)',
     does: 'It moves received payments that wait in undeposited funds to a bank account as one deposit, dated on or after its latest receipt. Each receipt can be in one deposit only.',
     asks: [
-      day('date', 'Deposit date'),
-      { ...BANK, label: 'Bank account', type: 'choice' },
-      { id: 'receipts', label: 'Payments to deposit', type: 'several' },
-      text('expectedTotal', 'Deposit total you expect'),
+      day('date', 'Day it went to the bank'),
+      BANK,
+      {
+        id: 'receipts',
+        label: 'Money that came in (receipts)',
+        type: 'several',
+      },
+      text('expectedTotal', 'Total of the deposit'),
     ],
+    adds: { of: 'receipts', as: 'expectedTotal' },
     posts: true,
     undo: { entry: 'voidDeposit' },
   },
   {
     kind: 'voidDeposit',
     capabilityId: BANK_CAPABILITY_IDS.depositVoid,
-    label: 'Void deposit',
+    label: 'Take a deposit back (void deposit)',
     does: 'It reverses a deposit with a new journal entry; its receipts can be deposited again. It is refused while the deposit is matched in a bank reconciliation.',
     asks: [
       {
         id: 'depositId',
-        label: 'Deposit journal entry number',
+        label: 'Which deposit',
         type: 'choice',
       },
-      day('date', 'Void date (on or after the deposit)'),
+      day('date', 'On which day (on or after the deposit)'),
       REASON,
     ],
     posts: true,
@@ -228,15 +306,15 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'startReconciliation',
     capabilityId: BANK_CAPABILITY_IDS.statement,
-    label: 'Start bank reconciliation',
+    label: 'Bring in a bank statement (start reconciliation)',
     does: 'It starts a bank reconciliation from a statement (CSV with Date, Amount and Description columns). Opening balance plus the lines must equal the closing balance.',
     asks: [
       BANK,
-      text('currency', 'Currency (e.g. CAD)'),
-      day('periodStart', 'Statement from'),
-      day('periodEnd', 'Statement to'),
-      text('openingBalance', 'Opening balance'),
-      text('closingBalance', 'Closing balance'),
+      text('currency', 'Currency'),
+      day('periodStart', 'First day of the statement'),
+      day('periodEnd', 'Last day of the statement'),
+      text('openingBalance', 'Money at the start (opening balance)'),
+      text('closingBalance', 'Money at the end (closing balance)'),
       {
         id: 'statementCsv',
         label: 'Statement lines (CSV: paste the file, one line per row)',
@@ -248,37 +326,38 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'matchBankLines',
     capabilityId: BANK_CAPABILITY_IDS.match,
-    label: 'Match statement lines',
+    label: 'Say what each bank line is (match statement lines)',
     does: 'It matches statement lines to journal lines on the bank account, or undoes matches. Undoing a line whose fee or interest was posted reverses that entry (one such line per step).',
     asks: [
       BANK,
       CURRENCY,
-      {
-        ...text(
-          'pairs',
-          'Matches: statement line = journal entry number (entry:line when not line 1), comma-separated',
-          true,
-        ),
-        most: 40_000,
-      },
-      {
-        ...text('unmatch', 'Undo matches: statement line numbers', true),
-        most: 10_000,
-      },
+      several(
+        'pairs',
+        'Bank lines and what they are in the books (matches)',
+        'bankAccountId',
+      ),
+      several('unmatch', 'Take these matches back', 'bankAccountId'),
     ],
+    oneOf: ['pairs', 'unmatch'],
     posts: true,
     undo: { entry: 'matchBankLines' },
   },
   {
     kind: 'postBankLine',
     capabilityId: BANK_CAPABILITY_IDS.linePost,
-    label: 'Post bank fee or interest',
+    label: 'Book a bank fee or interest',
     does: 'It posts a statement line the books lack: money out as a bank fee, money in as interest. The entry is matched to the line.',
     asks: [
       BANK,
       CURRENCY,
-      text('statementLine', 'Statement line number'),
-      text('accountId', 'Fee or interest account code'),
+      choice('statementLine', 'Which line of the statement', {
+        after: 'bankAccountId',
+      }),
+      account('accountId', 'What it is (account)', [
+        'bank_fees',
+        'other_expense',
+        'other_income',
+      ]),
     ],
     posts: true,
     undo: { entry: 'matchBankLines' },
@@ -286,19 +365,16 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'completeReconciliation',
     capabilityId: BANK_CAPABILITY_IDS.complete,
-    label: 'Complete bank reconciliation',
+    label: 'Finish a bank month (complete reconciliation)',
     does: 'It completes a month when every statement line is matched and the closing balance plus the outstanding items equals the books. The items carry forward.',
     asks: [
       BANK,
       CURRENCY,
-      {
-        ...text(
-          'outstanding',
-          'Older outstanding items: journal entry numbers (entry:line when not line 1), comma-separated',
-          true,
-        ),
-        most: 10_000,
-      },
+      several(
+        'outstanding',
+        'Older money still on its way (outstanding items)',
+        'bankAccountId',
+      ),
     ],
     found: [
       { id: 'expectedOutstandingCount', label: 'Outstanding items' },
@@ -311,7 +387,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'reopenReconciliation',
     capabilityId: BANK_CAPABILITY_IDS.reopen,
-    label: 'Reopen bank reconciliation',
+    label: 'Open a finished bank month again (reopen reconciliation)',
     does: 'It reopens the latest completed bank reconciliation of an account, so its matches can change. The reason is kept.',
     asks: [BANK, CURRENCY, REASON],
     undo: { entry: 'completeReconciliation' },
@@ -319,7 +395,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'discardReconciliation',
     capabilityId: BANK_CAPABILITY_IDS.discard,
-    label: 'Discard bank reconciliation',
+    label: 'Throw an unfinished statement away (discard reconciliation)',
     does: 'It discards the unfinished reconciliation of an account (wrong statement). Fees and interest posted from its lines stay in the books: undo their matches first, which reverses them.',
     asks: [BANK, CURRENCY, REASON],
     undo: { entry: 'startReconciliation' },
@@ -327,47 +403,60 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'chooseAssetAccounts',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.accounts,
-    label: 'Set fixed asset accounts',
+    label: 'Choose the accounts of things you keep (fixed assets)',
     does: 'It chooses the accounts that assets put in service from now on use.',
     asks: [
-      text('accumulatedAccountCode', 'Accumulated depreciation: account code'),
-      text('expenseAccountCode', 'Depreciation expense: account code'),
-      text('disposalAccountCode', 'Gain or loss on disposal: account code'),
+      account(
+        'accumulatedAccountCode',
+        'What is worn of them so far (accumulated depreciation)',
+        ['accumulated_depreciation'],
+      ),
+      account(
+        'expenseAccountCode',
+        'The wear of each month (depreciation expense)',
+        ['expense', 'cost_of_sales', 'other_expense'],
+      ),
+      account(
+        'disposalAccountCode',
+        'More or less than it was worth, when it goes (gain or loss)',
+        ['other_income', 'other_expense', 'revenue', 'expense'],
+      ),
     ],
     undo: { entry: 'chooseAssetAccounts' },
   },
   {
     kind: 'putAssetInService',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.register,
-    label: 'Put asset in service',
+    label: 'Start to use a thing you bought (put asset in service)',
     does: 'It puts a bought asset in service from its posted purchase line; nothing is posted, and the month must be open. With only an asset number it takes back an asset put in service by mistake, while none of it is depreciated or disposed of.',
     asks: [
-      text('description', 'Description', true),
-      text('entryNumber', 'Purchase: journal entry number', true),
-      text('lineNumber', 'Purchase: line number of the asset cost', true),
-      day('inService', 'In service from', true),
+      text('description', 'What it is', true),
+      choice('entryNumber', 'Where it was bought (journal entry)', {
+        optional: true,
+      }),
+      text('lineNumber', 'Its line there', true),
+      day('inService', 'In use from', true),
       text('lifeMonths', 'Useful life in months', true),
-      text('residual', 'Residual value (for example 100.00)', true),
-      text(
+      text('residual', 'What it is worth at the end (residual value)', true),
+      choice(
         'withdrawAssetNumber',
-        'To take back an asset put in service by mistake instead: asset number (leave the rest empty)',
-        true,
+        'Or take one back that was put in use by mistake (leave the rest empty)',
+        { optional: true },
       ),
     ],
+    splits: { of: 'entryNumber', as: 'lineNumber' },
     undo: { entry: 'putAssetInService' },
   },
   {
     kind: 'depreciateAssets',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.run,
-    label: 'Depreciate fixed assets',
+    label: 'Book the wear of a month (depreciation)',
     does: 'It posts a month of straight-line depreciation for every asset that is due. With an asset number it undoes the latest posted month of that asset instead.',
     asks: [
-      text('month', 'Month (YYYY-MM)'),
-      text(
-        'reverseAssetNumber',
-        'To undo that month for one asset instead: asset number',
-        true,
-      ),
+      choice('month', 'Month'),
+      choice('reverseAssetNumber', 'Or undo that month for one thing alone', {
+        optional: true,
+      }),
     ],
     found: [{ id: 'digest', label: 'What is posted' }],
     posts: true,
@@ -376,17 +465,18 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'disposeOfAsset',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.dispose,
-    label: 'Dispose of asset',
+    label: 'A thing is sold or gone (dispose of asset)',
     does: 'It takes an asset out of the books on a day, with any sale proceeds, once every earlier month is depreciated.',
     asks: [
-      text('assetNumber', 'Asset number'),
-      day('date', 'Disposed on'),
-      text(
-        'proceeds',
-        'Sale proceeds (for example 700.00; empty if none)',
+      choice('assetNumber', 'Which one'),
+      day('date', 'On which day'),
+      text('proceeds', 'Money you got for it (empty if none)', true),
+      account(
+        'proceedsAccountCode',
+        'Where that money went',
+        ['cash', 'undeposited_funds', 'currency_clearing'],
         true,
       ),
-      text('proceedsAccountCode', 'Proceeds received into: account code', true),
     ],
     found: [{ id: 'expectedGain', label: 'Gain or loss' }],
     posts: true,
@@ -422,27 +512,39 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'chooseBetweenAccounts',
     capabilityId: ledger('intercompany_designate'),
-    label: 'Set intercompany accounts',
+    label: 'Choose the accounts between own companies',
     does: 'It chooses, in this company, the account for what a partner company owes us and the one for what we owe it. They are set once for each partner.',
     asks: [
-      text('counterpartyCode', 'Partner company code'),
-      text('dueFromCode', 'Owed to us by the partner: account code'),
-      text('dueToCode', 'We owe the partner: account code'),
+      { ...choice('counterpartyCode', 'The other company'), company: true },
+      account('dueFromCode', 'What it owes us', ['other_current_asset']),
+      account('dueToCode', 'What we owe it', ['other_current_liability']),
     ],
     undo: 'They are set once for each partner.',
   },
   {
     kind: 'postBetweenCompanies',
     capabilityId: ledger('intercompany_post'),
-    label: 'Post intercompany step',
+    label: 'Book an amount in two own companies (intercompany)',
     does: 'It books one amount in this company and the partner together, or in neither.',
     asks: [
-      text('counterpartyCode', 'Partner company code'),
-      text('currency', 'Currency (for example CAD)'),
-      text('amount', 'Amount (for example 123.45)'),
-      day('date', 'Date'),
-      text('fromAccountCode', 'This company: account to credit (code)'),
-      text('toAccountCode', 'Partner company: account to debit (code)'),
+      { ...choice('counterpartyCode', 'The other company'), company: true },
+      text('currency', 'Currency'),
+      text('amount', 'Amount'),
+      day('date', 'Day'),
+      account(
+        'fromAccountCode',
+        'This company: where it comes from (credit)',
+        [],
+      ),
+      {
+        ...account(
+          'toAccountCode',
+          'The other company: where it goes (debit)',
+          [],
+        ),
+        after: 'counterpartyCode',
+        from: { ...askedAccount(), company: 'counterpartyCode' },
+      },
     ],
     found: [{ id: 'previewDigest', label: 'What is posted' }],
     posts: true,
@@ -451,9 +553,9 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'reverseBetweenCompanies',
     capabilityId: ledger('intercompany_reverse'),
-    label: 'Reverse intercompany step',
+    label: 'Take back an amount between own companies (reverse)',
     does: 'It books the exact opposite of a step in both companies together, or in neither, on a day not before the step. A step is reversed once.',
-    asks: [text('transactionId', 'Step ID'), day('date', 'Reverse on')],
+    asks: [text('transactionId', 'Step ID'), day('date', 'On which day')],
     posts: true,
     undo: 'Post the step again: it is reversed once.',
   },

@@ -8,6 +8,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import type { StepChoice } from './step-engines.js';
 import type {
   TaskInputReview,
   TaskReviewContext,
@@ -56,6 +57,9 @@ export interface TaskOffers {
         readonly options: readonly {
           readonly value: string;
           readonly label: string;
+          /** What ticked ones are added up by, and the same in columns. */
+          readonly amount?: NonNullable<StepChoice['amount']>;
+          readonly cells?: NonNullable<StepChoice['cells']>;
         }[];
       }
     >
@@ -223,7 +227,7 @@ interface MatchEntry {
   readonly returnedWith?: number | string | null;
 }
 
-interface MatchReview {
+export interface MatchReview {
   readonly refused?: string;
   readonly detail?: string;
   readonly currency?: string;

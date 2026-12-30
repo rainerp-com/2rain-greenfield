@@ -369,6 +369,28 @@ export const flatAsks = (
       : []),
   ]);
 
+/** BOOKS-EASE-1: the sources the questions of the buttons of these pages are
+ * picked from. */
+export const askedSources = (
+  surfaces: readonly {
+    readonly lifecycle?: string;
+    readonly popupActions?: readonly unknown[];
+  }[],
+): readonly string[] =>
+  surfaces.flatMap(({ lifecycle, popupActions = [] }) =>
+    lifecycle === 'retired'
+      ? []
+      : (popupActions as readonly PopupRevision[]).flatMap(
+          ({ status, target }) =>
+            status === 'active' && target.kind === 'engineAction'
+              ? flatAsks(buttonEntry(target.action)?.button.asks ?? []).flatMap(
+                  ({ ask }) =>
+                    ask.type !== 'lines' && ask.from ? [ask.from.sourceId] : [],
+                )
+              : [],
+        ),
+  );
+
 /** What a company may fill in beforehand. A choice, a record and a company are
  * filled in by what they are called, so a design names no ID of a record. */
 const FILLED_IN: ReadonlySet<string> = new Set([

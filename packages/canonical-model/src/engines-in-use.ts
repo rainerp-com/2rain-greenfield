@@ -32,6 +32,7 @@ import {
   REMINDERS_SOURCE,
   type ReminderDueType,
 } from './reminder-source.js';
+import { askedSources } from './popup-actions.js';
 import { bindTickActions, type CompiledTickAction } from './tick-actions.js';
 
 export interface EnginesInUse {
@@ -57,6 +58,7 @@ interface Design {
     readonly lifecycle?: string;
     readonly dataSource?: { readonly targetId?: string };
     readonly list?: SurfaceList;
+    readonly popupActions?: readonly unknown[];
     readonly layouts?: readonly {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
@@ -124,6 +126,8 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (read && lifecycle !== 'retired' && recordSourceList(read) === null)
       sources.add(read);
   }
+  // BOOKS-EASE-1: a question of a button names the list it is picked from.
+  for (const sourceId of askedSources(surfaces)) sources.add(sourceId);
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)

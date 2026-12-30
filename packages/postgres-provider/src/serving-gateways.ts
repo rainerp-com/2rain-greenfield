@@ -1278,7 +1278,12 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
-    ...companyActEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...companyActEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      rowsOfRecord: sourceLists.rowsOfRecord,
+    }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
@@ -1287,6 +1292,7 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     engines,
+    rowsOfRecord: sourceLists.rowsOfRecord,
   });
   return {
     workflowAnswers,

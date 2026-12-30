@@ -357,6 +357,7 @@ export * from './record-sources.js';
 export * from './source-report-body.js';
 export * from './source-report-words.js';
 export * from './books-sources.js';
+export * from './accounts-source.js';
 export * from './stock-sources.js';
 export * from './source-condition.js';
 export * from './settling-document.js';
