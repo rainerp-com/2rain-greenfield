@@ -96,6 +96,8 @@ test('the places where an act goes back and goes on use the helper', () => {
       )
       .sort(),
     [
+      'file-import-jobs.ts takenSavepoint file_job_back',
+      'file-import-jobs.ts takenSavepoint file_job_name',
       'linked-step-runner.ts takenPart linked_move_optional',
       'module-runtime-interpreter.ts takenSavepoint starting_values',
       'record-writer-transaction.ts takenSavepoint record_writer_request',

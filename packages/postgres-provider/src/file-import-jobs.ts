@@ -115,6 +115,7 @@ import {
 } from './module-runtime-interpreter.js';
 import { linkNamed, partnerColumns } from './named-link.js';
 import { recordNamed } from './record-by-name.js';
+import { takenSavepoint } from './taken-limits.js';
 import type {
   Linked,
   Replacing,
@@ -2121,7 +2122,7 @@ export function fileImportJobs(parts: FileJobParts): {
         );
         continue;
       }
-      await client.query('SAVEPOINT file_job_back');
+      const back = await takenSavepoint(client, 'file_job_back');
       let refused: string | null = null;
       for (const [step, part] of parts_.entries()) {
         refused = await archiveMade(
@@ -2139,7 +2140,7 @@ export function fileImportJobs(parts: FileJobParts): {
         if (refused) break;
       }
       if (refused) {
-        await client.query('ROLLBACK TO SAVEPOINT file_job_back');
+        await back();
         stays(refused);
       } else {
         marks.push({ ordinal, state: 'done', revision: revision + 1 });
@@ -2340,7 +2341,7 @@ export function fileImportJobs(parts: FileJobParts): {
         ).size
       )
         continue;
-      await client.query('SAVEPOINT file_job_name');
+      const back = await takenSavepoint(client, 'file_job_name');
       const refused = await archiveMade(
         { operations, mediation },
         view,
@@ -2357,7 +2358,7 @@ export function fileImportJobs(parts: FileJobParts): {
           30 + gone.length,
         ),
       );
-      if (refused) await client.query('ROLLBACK TO SAVEPOINT file_job_name');
+      if (refused) await back();
       else gone.push({ e, r });
       await client.query('RELEASE SAVEPOINT file_job_name');
     }
