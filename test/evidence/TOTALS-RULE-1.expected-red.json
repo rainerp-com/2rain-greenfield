@@ -16,6 +16,21 @@
           "file": "test/postgres/totals-rule-press.test.ts",
           "name": "two moves at once, or two that come back",
           "expected": "both were held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a busy record is not a refused starting value",
+          "expected": "sqlstate=55P03"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link set later waits its turn",
+          "expected": "kind\\\\\":\\\\\"changed[\\s\\S]*kind\\\\\":\\\\\"changed[\\s\\S]*\\n0 !== 1\\n"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a link that is tried again waits its turn, too",
+          "expected": "kind\\\\\":\\\\\"changed[\\s\\S]*kind\\\\\":\\\\\"changed[\\s\\S]*\\n0 !== 1\\n"
         }
       ]
     },

@@ -105,9 +105,12 @@ const DESIGN = [
     decimal('Largest'),
     decimal('Width'),
   ]),
+  type('Crew', []),
   type('Site', []),
   link('site', 'frame', 'Frame'),
+  link('site', 'crew', 'Crew'),
   type('Draw', [decimal('Quantity', true)]),
+  link('draw', 'crew', 'Crew'),
   link('draw', 'frame', 'Frame'),
   link('draw', 'site', 'Site'),
   lifecycle('draw', 'Held', 'Hold'),
@@ -120,6 +123,13 @@ const DESIGN = [
     entity: id('entity.custom_draw'),
     fieldId: FRAME,
     from: `${id('relation.custom_draw_site')} ${id('relation.custom_site_frame')}`,
+  },
+  // Its crew comes from the site, too, and is looked up before the frame.
+  {
+    kind: 'declareStartingValue',
+    entity: id('entity.custom_draw'),
+    fieldId: id('relation.custom_draw_crew'),
+    from: `${id('relation.custom_draw_site')} ${id('relation.custom_site_crew')}`,
   },
   // A pull gets its frame later, and a rule of its own reads that frame.
   type('Pull', [decimal('Quantity', true), decimal('Width')]),
@@ -231,7 +241,7 @@ const DESIGN = [
   {
     kind: 'declareLinkLater',
     entity: id('entity.custom_draw'),
-    links: [id('relation.custom_draw_round')],
+    links: [id('relation.custom_draw_round'), id('relation.custom_draw_site')],
     change: 'yes',
   },
   lifecycle('round', 'Done', 'Finish'),
@@ -627,9 +637,17 @@ test(
             async () => {
               const of = await frame({ room: '500', width: '60' });
               const pull = await made('pull', { name: 'Pull', quantity: '20' });
+              const site = await made(
+                'site',
+                { name: 'Site' },
+                { frame: of, crew: await made('crew', { name: 'Crew' }) },
+              );
+              const drawn = await made('draw', {
+                name: 'Draw',
+                quantity: '30',
+              });
               const table = `north_star_module.${physicalNameFor('table', id('entity.custom_frame'))}`;
               const other = await pool.connect();
-              let letGo: Promise<unknown> | undefined;
               try {
                 await other.query('BEGIN');
                 const { rowCount } = await other.query(
@@ -637,31 +655,21 @@ test(
                   [of],
                 );
                 assert.equal(rowCount, 1);
-                const said = lay('pull', 'frame', pull, of);
-                // It gives up after four seconds. The record is free right after
-                // that: whoever takes this for a refusal saves without the width.
-                let over = false;
-                void said.then(() => (over = true));
-                for (let waits = false; !waits && !over;) {
-                  const { rows } = await pool.query<{ waits: boolean }>(
-                    `SELECT EXISTS (SELECT FROM pg_stat_activity
-                       WHERE $1 = ANY(pg_blocking_pids(pid))) AS waits`,
-                    [(other as unknown as { processID: number }).processID],
-                  );
-                  waits = rows[0]!.waits;
-                }
-                letGo = new Promise((then) => setTimeout(then, 6_000)).then(
-                  () => other.query('ROLLBACK'),
-                );
-                assert.match(
-                  await said,
-                  /Somebody else is changing the same record/u,
-                );
+                // Somebody else has the frame until both presses have answered,
+                // so no clock decides what they say. The pull meets them before
+                // anything is filled in; the draw has its crew by then, and
+                // whoever takes this for a refusal saves it without the frame.
+                const busy = /Somebody else is changing the same record/u;
+                assert.match(await lay('draw', 'site', drawn, site), busy);
+                assert.match(await lay('pull', 'frame', pull, of), busy);
                 assert.equal(await shown('pull', pull, 'width'), null);
               } finally {
-                await (letGo ?? other.query('ROLLBACK'));
+                await other.query('ROLLBACK');
                 other.release();
               }
+              assert.equal(await shown('frame', of, 'drawn'), '0');
+              await lay('draw', 'site', drawn, site);
+              assert.equal(await shown('frame', of, 'drawn'), '30.00');
               assert.equal(await shown('frame', of, 'pulled'), '0');
               await lay('pull', 'frame', pull, of);
               assert.equal(await shown('pull', pull, 'width'), '60.00');
@@ -669,6 +677,17 @@ test(
             },
           );
 
+          // Two people seldom share the moment that a missing lock leaves open, or
+          // the one at which the way back gives it up. So whoever has set a link
+          // takes a while to be saved: the other one, if it does not wait, cannot
+          // see it yet.
+          const pulls = `north_star_module.${physicalNameFor('table', id('entity.custom_pull'))}`;
+          await pool.query(
+            `CREATE FUNCTION public.slow_save() RETURNS trigger LANGUAGE plpgsql
+               AS 'BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END';
+             CREATE CONSTRAINT TRIGGER slow_save AFTER UPDATE ON ${pulls}
+               DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.slow_save()`,
+          );
           for (const [name, width] of [
             ['a link set later waits its turn', undefined],
             ['a link that is tried again waits its turn, too', '120'],
@@ -676,18 +695,6 @@ test(
             await t.test(name, async () => {
               const free = async () =>
                 made('pull', { name: 'Pull', quantity: '20' });
-              // The way back gives the lock up at a moment that two people seldom
-              // share. So whoever has set a link takes a while to be saved: the
-              // other one, if it does not wait, cannot see it yet.
-              if (width) {
-                const table = `north_star_module.${physicalNameFor('table', id('entity.custom_pull'))}`;
-                await pool.query(
-                  `CREATE FUNCTION public.slow_save() RETURNS trigger LANGUAGE plpgsql
-                     AS 'BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END';
-                   CREATE CONSTRAINT TRIGGER slow_save AFTER UPDATE ON ${table}
-                     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.slow_save()`,
-                );
-              }
               for (let round = 0; round < (width ? 3 : 10); round += 1) {
                 const of = await frame({
                   room: '500',
