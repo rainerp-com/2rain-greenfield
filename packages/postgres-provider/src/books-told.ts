@@ -116,6 +116,7 @@ export const moneyAccounts =
 
 /** An account of a company, as a line of a journal names it. */
 export interface BooksAccount {
+  readonly accountId: string;
   readonly code: string;
   readonly label: string;
 }
@@ -159,7 +160,8 @@ export const booksAccounts =
             answer.rows[0]?.told?.rows;
           if (!page || found.size > MOST_ACCOUNTS) return null;
           for (const { account_id, code, label } of page.slice(0, AT_ONCE))
-            if (account_id) found.set(code, { code, label });
+            if (account_id)
+              found.set(code, { accountId: account_id, code, label });
           const last: AccountRow | undefined =
             page.length > AT_ONCE ? page[AT_ONCE - 1] : undefined;
           if (!last) return [...found.values()];

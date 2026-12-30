@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import {
   DivideRefused,
+  partsThere,
   writtenOut,
 } from '../../packages/operations-agent/src/divide.js';
 
@@ -184,7 +185,29 @@ test('the steps of a part keep to their part, and the others to theirs', () => {
     { operationId: 'two', target: { fromStep: 4 } },
     { operationId: 'end', target: { fromStep: 1 } },
   ]);
-  assert.deepEqual(groups[0], {
+  const { amounts, parts, ...group } = groups[0]!;
+  assert.deepEqual(
+    [...amounts],
+    [
+      [2, '5.00'],
+      [3, '5.00'],
+      [4, '5.00'],
+      [5, '5.00'],
+    ],
+  );
+  assert.equal(
+    partsThere(parts, () => true),
+    null,
+  );
+  assert.equal(
+    partsThere(parts, (step) => step < 4),
+    'There, and staying: part 1. Not there: part 2.',
+  );
+  assert.equal(
+    partsThere(parts, (step) => step < 5),
+    'There, and staying: part 1. Only begun: part 2.',
+  );
+  assert.deepEqual(group, {
     sentence: 'CAD 10.00 is divided over 2 parts, to the cent',
     columns: ['Part', 'Share', 'where', 'Amount CAD'],
     rows: [
@@ -196,6 +219,9 @@ test('the steps of a part keep to their part, and the others to theirs', () => {
     first: 2,
     last: 5,
     parents: [1],
+    whole: '10.00',
+    months: false,
+    paper: null,
   });
 });
 

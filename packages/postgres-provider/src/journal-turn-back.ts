@@ -29,6 +29,7 @@ import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { queryOf } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
+import { companyAccountHorizon } from './open-item-detail.js';
 import { withTrustedRequestRead } from './request-context.js';
 import type {
   FormReceipts,
@@ -86,10 +87,17 @@ const dayAfter = (day: string) =>
 /** `today`: the first open day is offered where it has come already. */
 const closedWords = (through: string, today?: string) => {
   const first = dayAfter(through);
-  return today !== undefined && first <= today
+  if (today === undefined)
+    return `The books are closed through ${through}. Name a later day, or ask who may to open that month again.`;
+  return first <= today
     ? `The books are closed through ${through}. The first open day is ${first}: name that day or a later one, or ask who may to open that month again.`
-    : `The books are closed through ${through}. Name a later day, or ask who may to open that month again.`;
+    : `The books are closed through ${through}. It can be turned back from ${first} on, or ask who may to open that month again.`;
 };
+const WEEKDAYS =
+  'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+/** With its weekday, so that a day that was counted wrong is seen. */
+const withWeekday = (day: string) =>
+  `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]!}, ${day}`;
 /** What a journal moves: the sum of the debit side of its opposite. */
 const movedBy = (rows: readonly (readonly string[])[]) =>
   repeatDebit({
@@ -218,7 +226,8 @@ export function turnBackEngine(options: {
       )) !== null
     );
   };
-  /** SAY-ENTRY-1: the journals of its day that can still be turned back. */
+  /** SAY-ENTRY-1: the journals dated or posted on its day that can still be turned
+   * back, itself first. */
   const alike = async (view: RequestRuntimeView, thing: StepThing) => {
     const own = await read(view, thing, null);
     const found = postOf(view, thing.entityId);
@@ -230,6 +239,29 @@ export function turnBackEngine(options: {
     };
     const storage = new LineStockStorage(await storageOf(options.pool, view));
     const header = storage.entity(thing.entityId!);
+    // Posted that day, whatever day it is dated: the history of the type says it.
+    const { rows: posted } = await withTrustedRequestRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const { zone } = await companyAccountHorizon(client, thing.company!);
+        return client.query<{ id: string }>(
+          `SELECT DISTINCT d.record_id AS id FROM platform.trust_business_change_documents d
+            WHERE (d.tenant_id, d.environment_id, d.record_type, d.action_id) =
+                  ($5::uuid, $6::uuid, $1, $2)
+              AND d.recorded_at >= $3::timestamp AT TIME ZONE $4
+              AND d.recorded_at < ($3::timestamp + interval '1 day') AT TIME ZONE $4`,
+          [
+            thing.entityId,
+            found.operationId,
+            own.postedOn,
+            zone,
+            view.tenantId,
+            view.environmentId,
+          ],
+        );
+      },
+    );
     const { rows } = await moduleRead(options.pool, view, (client) =>
       client.query<{ id: string; memo: string | null }>(
         `SELECT x.${storage.id(header)}::text AS id, x.${storage.column(header, binding.roles.memo)}::text AS memo
@@ -237,9 +269,15 @@ export function turnBackEngine(options: {
           WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
             AND x.environment_id = north_star_internal.trusted_environment_id()
             AND x.${storage.company(header)} = $1::uuid AND x.${storage.archived(header)} IS NULL
-            AND x.${storage.column(header, binding.roles.date)}::date = $2::date
+            AND (x.${storage.column(header, binding.roles.date)}::date = $2::date
+              OR x.${storage.id(header)}::text = ANY ($4::text[]))
           ORDER BY x.${storage.id(header)} = $3::uuid DESC, 1 LIMIT ${String(MOST_ALIKE)}`,
-        [thing.company, own.postedOn, thing.recordId],
+        [
+          thing.company,
+          own.postedOn,
+          thing.recordId,
+          posted.map(({ id }) => id),
+        ],
       ),
     );
     const others: StepAlike[] = [];
@@ -261,9 +299,7 @@ export function turnBackEngine(options: {
           ...(/\.0+$/u.test(moved)
             ? [moved, moneyText(moved)].map((all) => all.replace(/\.0+$/u, ''))
             : []),
-          ...[memo ?? '', ...one.rows.map(([account]) => account!)].flatMap(
-            (words) => words.match(/[\p{L}\p{N}]{3,}/gu) ?? [],
-          ),
+          ...(memo?.trim() ? [memo] : []),
         ],
       });
     }
@@ -327,7 +363,7 @@ export function turnBackEngine(options: {
                 label: 'Turns back',
                 value: `${entry(entryNumber)}, dated ${postedOn}`,
               },
-              { label: 'On', value: day },
+              { label: 'On', value: withWeekday(day) },
             ],
           },
           {

@@ -47,8 +47,10 @@ export interface AssistantAct {
   readonly label: string;
   readonly does: string;
   readonly effects: readonly string[];
-  /** The operations whose rights it takes. */
+  /** The operations it runs, whose rights it takes. */
   readonly operationIds: readonly string[];
+  /** Every type it writes: a limit on one of them is about the act. */
+  readonly writes: readonly string[];
   readonly asks: readonly AssistantAsk[];
 }
 export interface ActRead {
@@ -89,20 +91,27 @@ export interface AssistantActs {
     thing: StepThing,
     answers: StepAnswers,
     digest: string,
-    key: string,
+    key: ActKey,
   ): Promise<ActDone>;
   /** Whether it was done under this key. */
   did(
     view: RequestRuntimeView,
     act: string,
     thing: StepThing,
-    key: string,
+    key: ActKey,
   ): Promise<ActDone | null>;
+}
+/** `receipt`: the key its operation leaves a receipt under. `own`: the number
+ * made with the plan, for an engine that keeps what it set up by one. */
+export interface ActKey {
+  readonly receipt: string;
+  readonly own: string;
 }
 
 interface Stands {
   readonly entry: StepButtonEntry;
   readonly offer: StepOffer & { readonly entityId: string };
+  readonly writes: readonly string[];
 }
 /** Asks of a kind that a plan can answer in words: no list, no group of lines. */
 const SAID: ReadonlySet<StepAskType> = new Set([
@@ -120,10 +129,43 @@ export function assistantStands(definition: unknown): readonly Stands[] {
   return [...buttonOffers(definition).values()].flatMap((all) =>
     all.flatMap(({ entry, offer }) =>
       entry.byAssistant && !entry.button.ownerOnly && offer.entityId
-        ? [{ entry, offer: offer as Stands['offer'] }]
+        ? [
+            {
+              entry,
+              offer: offer as Stands['offer'],
+              writes: writtenBy(definition, offer as Stands['offer']),
+            },
+          ]
         : [],
     ),
   );
+}
+type Row = Readonly<Record<string, unknown>>;
+/** The types that the operations of an act write, by the design: its own, those
+ * they create, and the lines of a paper that one of them posts. */
+function writtenBy(
+  definition: unknown,
+  { entityId, operationIds }: Stands['offer'],
+): readonly string[] {
+  const part = (name: string) =>
+    ((definition as Row | null)?.[name] ?? []) as readonly Row[];
+  const idOf = (reference: unknown) =>
+    (reference as Row | undefined)?.targetId as string | undefined;
+  const found = part('operations')
+    .filter(({ operationId }) => operationIds.includes(String(operationId)))
+    .flatMap(({ effect, documentPosting }) => {
+      const lines = (documentPosting as Row | undefined)?.lines as
+        Row | undefined;
+      return [
+        idOf((effect as Row | undefined)?.entity),
+        idOf(
+          part('relations').find(
+            ({ relationId }) => relationId === lines?.relation,
+          )?.sourceEntity,
+        ),
+      ];
+    });
+  return [...new Set([entityId, ...found.flatMap((one) => one ?? [])])];
 }
 
 export function assistantActs(options: {
@@ -246,15 +288,17 @@ export function assistantActs(options: {
         return no('This act goes on at its own page. Open the record there.');
     }
   };
+  const keyOf = ({ entry }: Found, key: ActKey) =>
+    entry.button.keys === 'derived' ? key.own : key.receipt;
   const did = async (
     view: RequestRuntimeView,
     found: Found,
     thing: StepThing,
-    key: string,
+    key: ActKey,
   ): Promise<ActDone | null> => {
-    const own = await found.engine.did?.(view, thing, key);
+    const own = await found.engine.did?.(view, thing, keyOf(found, key));
     if (own) return { kind: 'done', says: own.says };
-    return (await options.receipts(view, found.offer.operationIds, key))
+    return (await options.receipts(view, found.offer.operationIds, key.receipt))
       ? { kind: 'done', says: [] }
       : null;
   };
@@ -262,7 +306,7 @@ export function assistantActs(options: {
   return Object.freeze({
     async offered(view: RequestRuntimeView) {
       return (await options.stands(view.release.releaseId)).flatMap(
-        ({ entry, offer }): AssistantAct[] =>
+        ({ entry, offer, writes }): AssistantAct[] =>
           options.engines.of(entry.kind)
             ? [
                 {
@@ -272,6 +316,7 @@ export function assistantActs(options: {
                   does: entry.button.does,
                   effects: stepEffects(entry),
                   operationIds: offer.operationIds,
+                  writes,
                   asks: asksOf(entry).map(
                     ({ id, label, type, required, starts }) => ({
                       id,
@@ -318,7 +363,7 @@ export function assistantActs(options: {
             'Something changed since the person looked. Nothing was done.',
         );
       const done = await read.seen.run({
-        requestKey: key,
+        requestKey: keyOf(found, key),
         proof: null,
         stillAgreed: () => true,
         carry: null,

@@ -28,6 +28,9 @@ test('the signed-in chat: only what the person may read, a press before every ch
     async (f) => {
       assert.ok(f.review);
       script.on(f.review.runtime);
+      // SAY-ENTRY-1: closed behind the real sign-in until it is agreed to: no act
+      // of the catalogue, no division, and no word of either to the assistant.
+      assert.equal(f.review.runtime.assistantActs, undefined);
       const { rows: zone } = await f.pool.query<{ zone: string }>(
         'SELECT time_zone AS zone FROM platform.business_calendar_versions WHERE tenant_id=$1 ORDER BY version DESC LIMIT 1',
         [f.realm.tenantId],

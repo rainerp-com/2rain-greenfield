@@ -320,6 +320,7 @@ function newest(all: readonly SessionNews[]): SessionNews {
     touched: [...touched.values()].slice(-LAST_RECORDS),
     // All of them: what is forgotten here would count as never seen.
     used: [...new Set(all.flatMap(({ used = [] }) => used))],
+    asked: [...new Map(all.flatMap(({ asked = [] }) => asked))],
   };
 }
 
@@ -854,6 +855,7 @@ export class RunTalk {
         verified: plan.verified,
       });
     }
+    session.learnWords(this.#words);
     session.noteRequest(this.request);
   }
 

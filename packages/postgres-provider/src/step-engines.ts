@@ -342,7 +342,7 @@ export interface StepOpens {
 export interface StepAlike {
   readonly recordId: string;
   readonly says: string;
-  /** Words of which each tells it from another that does not have it. */
+  /** What tells it from the others by itself: its number, amount, whole name. */
   readonly tells: readonly string[];
 }
 

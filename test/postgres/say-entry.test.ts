@@ -308,7 +308,7 @@ test(
           ['6000 Rent', '', '350.00'],
           ['1010 Bank', '350.00', ''],
         ]);
-        assert.match(step.effect, new RegExp(`On: ${day}`, 'u'));
+        assert.match(step.effect, new RegExp(`On: \\w+day, ${day}`, 'u'));
         assert.ok(card().reasons!.includes('It posts to the books.'));
         const entries = await g.entries();
         assert.equal(entries.length, before + 1);
@@ -330,7 +330,7 @@ test(
       await t.test(
         'two on one day: it asks which, and names both',
         async () => {
-          const day = dayBefore(firstOf(-1));
+          const day = `${month(-1)}-10`;
           const [fuel, tyres] = [
             await g.posted(day, 'Lorry fuel', [
               ['6000', 'D', '120'],
@@ -359,7 +359,7 @@ test(
             /fit another record: .*“Lorry tyres”/u,
           );
           assert.equal(await count(), before);
-          session.noteRequest('The one with the tyres');
+          session.noteRequest('The one of 1,480.50');
           await a.does(act('turnBack', tyres));
           assert.match((await g.entries()).at(-1)!, /1010D148050$/u);
         },

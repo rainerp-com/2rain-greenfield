@@ -5,6 +5,7 @@
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
 import type { StepAlike } from '../../postgres-provider/src/step-engines.js';
 import type { BooksAccount } from '../../postgres-provider/src/books-told.js';
@@ -17,6 +18,7 @@ export interface SidedPaper {
   readonly header: string;
   readonly relation: string;
   readonly currency: string;
+  readonly date: string;
   readonly account: string;
   readonly side: string;
   readonly amount: string;
@@ -46,6 +48,7 @@ export function sidedPaper(
         header: posting.header.entity,
         relation: posting.lines.relation,
         currency: posting.roles.currency!,
+        date: posting.roles.date!,
         account: posting.roles.account!,
         side: posting.roles.side!,
         amount: posting.roles.amount!,
@@ -167,16 +170,158 @@ const stands = (word: string, text: string) =>
         `(?<![\\p{L}\\p{N}.,])${word.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}(?![\\p{L}\\p{N}]|[.,]\\d)`,
         'u',
       ).test(text);
-/** Words that a request has whatever it means. */
-const EVERYDAY = new Set(
-  'the one from for and that this with not all any back take turn undo reverse book entry journal account please last first day today yesterday was were has have our your its his her their about into of on to it is'.split(
-    ' ',
-  ),
-);
+/** The amounts a text says, as exact decimals without idle zeros. */
+export function amountsSaid(text: string): ReadonlySet<string> {
+  return new Set(
+    [
+      ...text.matchAll(/\d{1,3}(?:[, \u00a0]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/gu),
+    ].map(([said]) => bare(said.replace(/[, \u00a0]/gu, ''))),
+  );
+}
+const bare = (amount: string) => {
+  const [whole = '', part = ''] = amount.split('.');
+  const kept = part.replace(/0+$/u, '');
+  return `${whole.replace(/^0+(?=\d)/u, '')}${kept ? `.${kept}` : ''}`;
+};
+
+/** What of a line nobody said and no record or division gave. */
+export interface OwnChoice {
+  readonly amount?: true;
+  readonly account?: true;
+}
 /**
- * Which of several records these words can mean: those that have every word of
- * the text that some of them have and others do not. Words that agree with none
- * of them together say nothing, and then it may be each.
+ * The lines of papers by hand whose amount or account the assistant came to by
+ * itself. An amount that is all that is missing to make the sides equal is worked
+ * out by the check of the sides, not by the assistant.
+ */
+export function ownChoices(
+  steps: readonly Written[],
+  papers: readonly SidedPaper[],
+  known: {
+    /** What the person said in this chat. */
+    readonly words: string;
+    /** Values of the records this plan rests on, as text. */
+    readonly values: ReadonlySet<string>;
+    /** What a division gave each step. */
+    readonly divided: ReadonlyMap<number, string>;
+    readonly accounts: readonly Pick<BooksAccount, 'code' | 'label'>[];
+  },
+): ReadonlyMap<number, OwnChoice> {
+  const said = amountsSaid(known.words);
+  const words = plain(known.words);
+  const given = new Set([...known.values].map(plain));
+  const amounts = new Set(
+    [...known.values].filter((one) => /^\d+(?:\.\d+)?$/u.test(one)).map(bare),
+  );
+  const found = new Map<number, OwnChoice>();
+  for (const paper of papers) {
+    /** By paper: the lines whose amount came from nowhere. */
+    const open = new Map<unknown, number[]>();
+    for (const { step, values, relations } of steps) {
+      const account = values?.[paper.account];
+      if (typeof account === 'string') {
+        const label = known.accounts.find(
+          ({ code }) => code === account,
+        )?.label;
+        if (
+          !stands(plain(account), words) &&
+          !(label && stands(plain(label), words)) &&
+          !given.has(plain(account))
+        )
+          found.set(step, { account: true });
+      }
+      const amount = values?.[paper.amount];
+      if (typeof amount !== 'string') continue;
+      const divided = known.divided.get(step);
+      if (
+        said.has(bare(amount)) ||
+        amounts.has(bare(amount)) ||
+        (divided !== undefined && bare(divided) === bare(amount))
+      )
+        continue;
+      const up = relations?.[paper.relation];
+      const of = isRecord(up) ? up.fromStep : up;
+      open.set(of, [...(open.get(of) ?? []), step]);
+    }
+    for (const [of, lines] of open) {
+      const whole = steps.some(
+        ({ step, entity, values }) =>
+          step === of && entity === paper.header && values,
+      );
+      // One alone, on a paper whose sides were found equal, is forced.
+      if (whole && lines.length === 1 && bothSides(steps, paper, of)) continue;
+      for (const step of lines)
+        found.set(step, { ...found.get(step), amount: true });
+    }
+  }
+  return found;
+}
+const bothSides = (
+  steps: readonly Written[],
+  paper: SidedPaper,
+  of: unknown,
+) => {
+  const sides = new Set(
+    steps.flatMap(({ relations, values }) => {
+      const up = relations?.[paper.relation];
+      return isRecord(up) && up.fromStep === of ? [values?.[paper.side]] : [];
+    }),
+  );
+  return sides.has(paper.debit) && sides.has(paper.credit);
+};
+export const choiceWords = ({ amount, account }: OwnChoice): string =>
+  [
+    ...(amount
+      ? ['The amount was worked out by the assistant, not by the program']
+      : []),
+    ...(account
+      ? ['the account was picked by the assistant: nobody named it']
+      : []),
+  ]
+    .join('; ')
+    .replace(/^./u, (first) => first.toUpperCase());
+
+/** A line type whose lines book their months by themselves once a day and a
+ * number of months stand on them, by the binding of its Issue. */
+export interface MonthsOnLine {
+  readonly header: string;
+  readonly line: string;
+  readonly relation: string;
+  readonly start: string;
+  readonly amount: string;
+  readonly state: string;
+  readonly draft: string;
+}
+export function monthsOnLine(
+  operation: RegisteredOperationDefinition,
+): MonthsOnLine | null {
+  const bound = 'openItem' in operation ? operation.openItem : undefined;
+  const issue = bound && 'issue' in bound ? bound.issue : bound;
+  if (!isOpenItemIssue(issue)) return null;
+  const { entityId, lines, posting, stateFieldId, states } = issue.item;
+  const recognition = posting?.counterRole.recognition;
+  return lines && recognition && 'startFieldId' in recognition
+    ? {
+        header: entityId,
+        line: lines.entityId,
+        relation: lines.relationId,
+        start: recognition.startFieldId,
+        amount: lines.amountFieldId,
+        state: stateFieldId,
+        draft: states.draft,
+      }
+    : null;
+}
+
+const WEEKDAYS =
+  'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+export const dayWithWeekday = (day: string): string =>
+  `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? ''}, ${day}`;
+
+/**
+ * Which of several records these words can mean, by what tells one from another
+ * by itself: those that have all of it that the text says. What agrees with none
+ * of them together says nothing, and then it may be each.
  */
 export function mayMean(
   text: string,
@@ -187,7 +332,7 @@ export function mayMean(
   const told = all.map(({ tells }) => new Set(tells.map(plain)));
   const words = new Set(told.flatMap((tells) => [...tells]));
   const left = [...words]
-    .filter((word) => !EVERYDAY.has(word) && stands(word, said))
+    .filter((word) => stands(word, said))
     .reduce(
       (found, word) => found.filter((at) => told[at]!.has(word)),
       all.map((_, at) => at),

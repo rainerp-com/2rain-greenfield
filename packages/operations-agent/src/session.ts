@@ -107,14 +107,20 @@ import { moneyUse, MoneyUseRefused, type MoneyUse } from './money-uses.js';
 import {
   DivideRefused,
   isGroup,
+  partsThere,
   writtenOut,
   type DividedGroup,
 } from './divide.js';
 import {
   accountRefused,
+  choiceWords,
+  dayWithWeekday,
   mayMean,
+  monthsOnLine,
+  ownChoices,
   sidedPaper,
   sidesRefused,
+  type OwnChoice,
 } from './said-entry.js';
 import {
   chosenOf,
@@ -419,6 +425,9 @@ export interface SessionNews {
   /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
    * What was saved before that has none. */
   readonly used?: readonly string[];
+  /** SAY-ENTRY-1: which records a person was asked to choose among, and the words
+   * they had written by then. */
+  readonly asked?: readonly (readonly [string, string])[];
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -617,7 +626,13 @@ interface PlanStep {
   /** SAY-ENTRY-1: an act of the step catalogue, as its engine read it. */
   readonly act?: PlannedAct;
   /** What the Post of a paper by hand books, as the card shows it. */
-  readonly books?: Pick<OperationReview, 'columns' | 'rows'>;
+  readonly books?: Pick<OperationReview, 'columns' | 'rows'> & {
+    readonly says: string;
+    /** The accounts its lines name, by the ID each number stood for. */
+    readonly accounts: Readonly<Record<string, string>>;
+  };
+  /** What of it the assistant came to by itself. */
+  readonly own?: OwnChoice;
 }
 
 /** SAY-ENTRY-1: an act of the catalogue in a plan. */
@@ -631,9 +646,13 @@ interface PlannedAct {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
   readonly money?: StepMoney;
-  /** Every operation whose right it takes, and of which type each is. */
+  /** Every operation it runs, and of which type each is. */
   readonly operationIds: readonly string[];
   readonly types: readonly string[];
+  /** Every type it writes. */
+  readonly writes: readonly string[];
+  /** The number made for it with the plan (`ActKey.own`). */
+  readonly number: string;
 }
 
 interface ChildSnapshot {
@@ -793,10 +812,13 @@ export class OperationsAgentSession {
   #lastCurrencies: ReadonlySet<string> = new Set();
   /** The words of this request alone, to find a bank account they name. */
   #requestWords = '';
-  /** SAY-ENTRY-1: how many requests there were, and in which one a person was
-   * asked which of several records they mean. */
-  #request = 0;
-  readonly #askedWhich = new Map<string, number>();
+  /** SAY-ENTRY-1: all that the person wrote in this chat. */
+  #chatWords = '';
+  /** Which records a person was asked to choose among, and their words then. */
+  readonly #askedWhich = new Map<string, string>();
+  readonly #newAsked = new Set<string>();
+  /** The groups of the plans made here, to say which parts are there. */
+  readonly #groups = new Map<string, readonly DividedGroup[]>();
   /** The runtime without the note of what was read: of the price lists read for
    * their currency nothing but the code reaches the assistant. */
   readonly #bare: AgentRuntime;
@@ -1264,9 +1286,14 @@ export class OperationsAgentSession {
     if (this.#requestCurrencies.size)
       this.#lastCurrencies = this.#requestCurrencies;
     this.#requestWords = text;
-    this.#request += 1;
+    this.#chatWords += `\n${text}`;
     // The books may hold another one by now.
     this.#currencies.clear();
+  }
+
+  /** What the person wrote in this chat before this session. */
+  learnWords(words: readonly string[]): void {
+    this.#chatWords = `${words.join('\n')}\n${this.#chatWords}`;
   }
 
   #noteCandidate(entity: string, id: string): void {
@@ -1706,7 +1733,13 @@ export class OperationsAgentSession {
         return record ? [record] : [];
       }),
       used: [...this.#newUsed],
+      ...(this.#newAsked.size && {
+        asked: [...this.#newAsked].map(
+          (which) => [which, this.#askedWhich.get(which)!] as const,
+        ),
+      }),
     } satisfies SessionNews;
+    this.#newAsked.clear();
     this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
@@ -1714,7 +1747,8 @@ export class OperationsAgentSession {
     return news.identities.length +
       news.currencies.length +
       news.touched.length +
-      news.used.length
+      news.used.length +
+      (news.asked?.length ?? 0)
       ? news
       : null;
   }
@@ -1726,6 +1760,8 @@ export class OperationsAgentSession {
     for (const code of news.currencies) this.#recordCurrencies.add(code);
     // A talk that was saved before there were questions has none.
     for (const id of news.used ?? []) this.#used.add(id);
+    for (const [which, words] of news.asked ?? [])
+      this.#askedWhich.set(which, words);
     for (const record of news.touched) {
       this.#touched.delete(record.recordId);
       this.#touched.set(record.recordId, record);
@@ -1878,7 +1914,7 @@ export class OperationsAgentSession {
     const types = [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
-      ...(step.act?.types ?? []),
+      ...(step.act?.writes ?? []),
     ];
     const catalog = pinnedCatalog(view);
     const opened = step.opening?.moves ?? [];
@@ -3245,7 +3281,9 @@ export class OperationsAgentSession {
           reason: unsupported,
           note: 'nothing was written; the plan was not created',
         };
+      if (!personsUndo) await this.#markOwn(view, catalog, steps, groups);
       const planId = this.#mint();
+      if (groups.length) this.#groups.set(planId, groups);
       // The person's words for each record (X16): presentation only.
       const words = businessWords(view, catalog);
       for (const [index, step] of steps.entries())
@@ -3521,7 +3559,14 @@ export class OperationsAgentSession {
           ...(step.uses
             ? { review: { columns: step.uses.columns, rows: step.uses.rows } }
             : {}),
-          ...(step.books ? { review: step.books } : {}),
+          ...(step.books
+            ? {
+                review: {
+                  columns: step.books.columns,
+                  rows: step.books.rows,
+                },
+              }
+            : {}),
           ...(step.act?.rows.length
             ? { review: { columns: step.act.columns, rows: step.act.rows } }
             : {}),
@@ -3536,7 +3581,10 @@ export class OperationsAgentSession {
           effect:
             step.act?.sentences.join('. ').replaceAll('..', '.') ??
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
-            step.issue?.review.summary ??
+            (step.issue &&
+              [step.issue.review.summary, step.books?.says]
+                .filter(Boolean)
+                .join(' ')) ??
             step.lineFillReview ??
             step.uses?.sentence ??
             [
@@ -3552,6 +3600,8 @@ export class OperationsAgentSession {
                     step.values ?? {},
                   ),
               ...(step.opening ? [step.opening.sentence] : []),
+              ...(step.books ? [step.books.says] : []),
+              ...(step.own ? [choiceWords(step.own)] : []),
               ...(divided.has(step.step)
                 ? [divided.get(step.step)!.sentence]
                 : []),
@@ -4443,9 +4493,16 @@ export class OperationsAgentSession {
             return `step ${String(step.step)} is in ${code}, and the amount is divided in ${currency}. Both are in one currency: ask the person which.`;
         }
       }
+    const twice = await this.#countedTwice(view, catalog, steps, groups);
+    if (twice) return twice;
     const papers = catalog.operations.flatMap(
       (operation) => sidedPaper(operation) ?? [],
     );
+    if (
+      steps.some(({ operation }) => sidedPaper(operation)) &&
+      !steps.every(({ operation }) => sidedPaper(operation))
+    )
+      return 'what is posted by hand is a plan of its own, after its draft is there and ready: plan and do the other steps first, then its Post.';
     const sides = sidesRefused(steps, papers);
     if (sides) return sides;
     const read = this.#options.runtime.booksAccounts;
@@ -4460,6 +4517,150 @@ export class OperationsAgentSession {
         if (refused) return `step ${String(step)}: ${refused}`;
       }
     return null;
+  }
+
+  /**
+   * SAY-ENTRY-1: months written as papers of their own, for a cost that a bill
+   * books by itself: then it would count twice.
+   */
+  async #countedTwice(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    steps: readonly PlanStep[],
+    groups: readonly DividedGroup[],
+  ): Promise<string | null> {
+    const over = groups.filter(({ months }) => months);
+    if (!over.length) return null;
+    const own =
+      'that bill books its months by itself, from the first day and the number of months on its line. Papers for each month beside it would count the cost twice: leave them out.';
+    const kinds = catalog.operations.flatMap(
+      (operation) => monthsOnLine(operation) ?? [],
+    );
+    const earlier = [...this.#plans.values()].flatMap((plan) =>
+      plan.execution
+        ? plan.steps.filter(({ step }) =>
+            plan.execution!.results.some(
+              (one) => one.step === step && one.outcome === 'succeeded',
+            ),
+          )
+        : [],
+    );
+    for (const { line, start, amount } of kinds) {
+      const dated = (step: PlanStep) =>
+        step.entity === line && Boolean((step.values ?? step.patch)?.[start]);
+      if (steps.some(dated)) return own;
+      if (
+        earlier.some(
+          (step) =>
+            dated(step) &&
+            over.some(({ whole }) => sameValue(step.values?.[amount], whole)),
+        )
+      )
+        return own;
+    }
+    for (const { paper } of over) {
+      if (!paper) continue;
+      for (const { header, line, relation, start, state, draft } of kinds) {
+        if (!(await this.#hasExactIdentity(view, paper, header))) continue;
+        const get = pinnedRecordReadQuery(view, header);
+        const record =
+          get &&
+          (await readRecord(
+            this.#options.runtime,
+            view,
+            catalog,
+            get.queryId,
+            paper,
+            this.#options.companyId,
+          ));
+        if (!record) continue;
+        const lines = await this.#linesOf(
+          view,
+          catalog,
+          { entityId: line, relationId: relation },
+          [start],
+          paper,
+        );
+        if (lines.some(({ values }) => values[start])) return own;
+        if (record.values[state] === draft)
+          return `that bill is not issued yet: fill in the first day and the number of months on its line (${localName(start)}) instead, and it books its months by itself.`;
+      }
+    }
+    return null;
+  }
+
+  /** What the assistant came to by itself is marked on the card, by its line. */
+  async #markOwn(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    steps: PlanStep[],
+    groups: readonly DividedGroup[],
+  ): Promise<void> {
+    const papers = catalog.operations.flatMap(
+      (operation) => sidedPaper(operation) ?? [],
+    );
+    if (
+      !steps.some(({ values, patch }) =>
+        papers.some(
+          ({ account, amount }) =>
+            (values ?? patch)?.[account] !== undefined ||
+            (values ?? patch)?.[amount] !== undefined,
+        ),
+      )
+    )
+      return;
+    const values = new Set<string>();
+    for (const step of steps)
+      for (const linked of await this.#linkedValues(view, catalog, step))
+        for (const value of Object.values(linked))
+          if (typeof value === 'string' && value) values.add(value);
+    const own = ownChoices(
+      steps.map(({ step, entity, values, patch, relations }) => ({
+        step,
+        entity,
+        ...((values ?? patch) && { values: (values ?? patch)! }),
+        ...(relations && { relations }),
+      })),
+      papers,
+      {
+        words: this.#chatWords,
+        values,
+        divided: new Map(groups.flatMap(({ amounts }) => [...amounts])),
+        accounts: (await this.#accounts(view)) ?? [],
+      },
+    );
+    for (const [index, step] of steps.entries()) {
+      const choice = own.get(step.step);
+      if (choice) steps[index] = { ...step, own: choice };
+    }
+  }
+
+  /** The values of the records that a step is linked to. */
+  async #linkedValues(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    step: PlanStep,
+  ): Promise<readonly Readonly<Record<string, unknown>>[]> {
+    const found: Readonly<Record<string, unknown>>[] = [];
+    for (const { relationId, targetEntityId } of step.operation.inputContract
+      ?.relationInputs ?? []) {
+      const id = step.relations?.[relationId];
+      const get =
+        typeof id === 'string' && targetEntityId
+          ? pinnedRecordReadQuery(view, targetEntityId)
+          : undefined;
+      if (typeof id !== 'string' || !get) continue;
+      const record = await readRecord(
+        this.#options.runtime,
+        view,
+        catalog,
+        get.queryId,
+        id,
+        this.#options.companyId,
+      ).catch(() => null);
+      if (record) found.push(record.values);
+    }
+    return found;
   }
 
   /** The accounts of the company, for who may read its books; else null. */
@@ -4489,32 +4690,13 @@ export class OperationsAgentSession {
   ): Promise<PlanStep['books'] | null> {
     const paper = sidedPaper(operation);
     if (!paper || bulk || typeof recordId !== 'string') return null;
-    const names = new Map(
-      ((await this.#accounts(view)) ?? []).map(({ code, label }) => [
-        code,
-        `${code} ${label}`,
-      ]),
-    );
-    const named = (code: string) => names.get(code) ?? code;
-    if (issue)
-      return {
-        columns: issue.review.columns,
-        rows: issue.review.rows.map(([account = '', ...rest]) => [
-          named(account),
-          ...rest,
-        ]),
-      };
-    const lineType = catalog.operations
-      .flatMap(({ inputContract, ...one }) =>
-        effectKind(one as RegisteredOperationDefinition) ===
-          'createRecordEffect' &&
-        inputContract?.relationInputs?.some(
+    const lineType = catalog.operations.find(
+      (one) =>
+        effectKind(one) === 'createRecordEffect' &&
+        one.inputContract?.relationInputs?.some(
           ({ relationId }) => relationId === paper.relation,
-        )
-          ? [catalog.operationEntity(one as RegisteredOperationDefinition)]
-          : [],
-      )
-      .at(0);
+        ),
+    );
     const head = await readRecord(
       this.#options.runtime,
       view,
@@ -4524,31 +4706,81 @@ export class OperationsAgentSession {
       this.#options.companyId,
     );
     if (!lineType || !head) return null;
-    const lines = await this.#linesOf(
-      view,
-      catalog,
-      { entityId: lineType, relationId: paper.relation },
-      [paper.account, paper.side, paper.amount],
-      recordId,
+    const lines = [
+      ...(await this.#linesOf(
+        view,
+        catalog,
+        {
+          entityId: catalog.operationEntity(lineType),
+          relationId: paper.relation,
+        },
+        [paper.account, paper.side, paper.amount],
+        recordId,
+      )),
+    ].sort((x, y) =>
+      paper.number === undefined
+        ? 0
+        : Number(x.values[paper.number]) - Number(y.values[paper.number]),
     );
+    const accounts = new Map(
+      ((await this.#accounts(view)) ?? []).map((one) => [one.code, one]),
+    );
+    const named = (code: string) => {
+      const label = accounts.get(code)?.label;
+      return label ? `${code} ${label}` : code;
+    };
     const currency = String(head.values[paper.currency] ?? '');
-    const money = (value: unknown) =>
-      typeof value === 'string' ? moneyWords(value) : '';
-    return {
-      columns: ['Account', `Debit ${currency}`, `Credit ${currency}`],
-      rows: [...lines]
-        .sort((x, y) =>
-          paper.number === undefined
-            ? 0
-            : Number(x.values[paper.number]) - Number(y.values[paper.number]),
-        )
-        .map(({ values }) => [
+    const money = (side: string, values: SemanticRecordDto['values']) => {
+      const amount = values[paper.amount];
+      return values[paper.side] === side && typeof amount === 'string'
+        ? moneyWords(amount)
+        : '';
+    };
+    const rows = issue
+      ? issue.review.rows.map(([account = '', ...rest]) => [
+          named(account),
+          ...rest,
+        ])
+      : lines.map(({ values }) => [
           named(String(values[paper.account] ?? '')),
-          values[paper.side] === paper.debit ? money(values[paper.amount]) : '',
-          values[paper.side] === paper.credit
-            ? money(values[paper.amount])
-            : '',
+          money(paper.debit, values),
+          money(paper.credit, values),
+        ]);
+    // What the assistant chose when it wrote the line, where it still stands.
+    const made = [...this.#plans.values()].flatMap(({ steps }) => steps);
+    const notes = lines.map(({ recordId: id, values }) => {
+      const wrote = made.find((step) => step.own && step.recordId === id);
+      return wrote?.own &&
+        [paper.account, paper.amount].every((field) =>
+          sameValue(values[field], wrote.values?.[field] ?? null),
+        )
+        ? choiceWords(wrote.own)
+        : '';
+    });
+    const marked = notes.some(Boolean) && notes.length === rows.length;
+    const day = String(head.values[paper.date] ?? '').slice(0, 10);
+    const calendar = this.#options.businessCalendar;
+    const today =
+      calendar &&
+      businessDayAt((this.#options.clock ?? (() => new Date()))(), calendar)
+        .date;
+    return {
+      columns: [
+        ...(issue?.review.columns ?? [
+          'Account',
+          `Debit ${currency}`,
+          `Credit ${currency}`,
         ]),
+        ...(marked ? ['Note'] : []),
+      ],
+      rows: marked ? rows.map((row, at) => [...row, notes[at]!]) : rows,
+      says: `Dated ${dayWithWeekday(day)}${today && day > today ? ', a day still to come' : ''}`,
+      accounts: Object.fromEntries(
+        lines.flatMap(({ values }) => {
+          const one = accounts.get(String(values[paper.account] ?? ''));
+          return one ? [[one.code, one.accountId]] : [];
+        }),
+      ),
     };
   }
 
@@ -4614,10 +4846,11 @@ export class OperationsAgentSession {
         meant.length > 1 &&
         meant.some(({ recordId }) => recordId === target) &&
         before !== undefined &&
-        before < this.#request
+        before !== this.#requestWords
       )
     ) {
-      this.#askedWhich.set(which, this.#request);
+      this.#askedWhich.set(which, this.#requestWords);
+      this.#newAsked.add(which);
       throw new ToolInputError(
         meant.length > 1
           ? `${where}: the person's words fit ${String(meant.length)} records. Ask which one they mean, and name each: ${meant.map(({ says }) => says).join('; ')}. Nothing was planned.`
@@ -4646,8 +4879,9 @@ export class OperationsAgentSession {
       throw new ToolInputError(
         `${where}: no ${localName(act.entityId)} ${target} is visible to the person`,
       );
-    const { kind: _kind, ...shown } = read;
+    const { kind: _kind, sentences, ...shown } = read;
     void _kind;
+    const others = alike.filter(({ recordId }) => recordId !== target);
     return {
       step,
       operation,
@@ -4660,11 +4894,22 @@ export class OperationsAgentSession {
         act: name,
         label: act.label,
         effects: act.effects,
+        sentences: [
+          ...sentences,
+          ...others
+            .slice(0, 5)
+            .map(({ says }) => `Also of that day, and it stays: ${says}`),
+          ...(others.length > 5
+            ? [`${String(others.length - 5)} more of that day stay`]
+            : []),
+        ],
         ...shown,
         operationIds: act.operationIds,
         types: act.operationIds.map((id) =>
           catalog.operationEntity(catalog.operation(id)!),
         ),
+        writes: act.writes,
+        number: this.#mint(),
       },
     };
   }
@@ -4683,7 +4928,7 @@ export class OperationsAgentSession {
       this.#thing(step.entity, recordId),
       act.answers,
       act.digest,
-      key,
+      { receipt: key, own: act.number },
     );
     if (done.kind === 'refused') throw new ToolInputError(done.sentence);
     const get = pinnedRecordReadQuery(view, step.entity);
@@ -5153,6 +5398,21 @@ export class OperationsAgentSession {
               return null;
             }
           }
+          // SAY-ENTRY-1: a number that was given to another account since the card.
+          if (step.books) {
+            const now = new Map(
+              ((await this.#accounts(view)) ?? []).map(
+                ({ code, accountId }) => [code, accountId],
+              ),
+            );
+            const other = Object.entries(step.books.accounts).find(
+              ([code, accountId]) => now.get(code) !== accountId,
+            );
+            if (other) {
+              notBegun = `account ${other[0]} is not the one the person read any more, so nothing was booked. Plan again and ask the person.`;
+              return null;
+            }
+          }
           signal?.throwIfAborted();
           let idempotencyKey =
             step.templateRequest?.key ?? derivedKey(planId, key, step.step);
@@ -5347,7 +5607,18 @@ export class OperationsAgentSession {
       releaseChanged = now;
     }
     if (releaseChanged) return replanResult(plan, releaseChanged, results);
-    return executionReport(plan);
+    const report = executionReport(plan);
+    const there = (this.#groups.get(planId) ?? []).flatMap(
+      ({ parts }) =>
+        partsThere(
+          parts,
+          (at) =>
+            results.find(({ step }) => step === at)?.outcome === 'succeeded',
+        ) ?? [],
+    );
+    return there.length && isRecord(report)
+      ? { ...report, divided: there.join(' ') }
+      : report;
   }
 
   // ------------------------------------------------- BULK-1: many records
@@ -5794,7 +6065,7 @@ export class OperationsAgentSession {
                 view,
                 step.act.act,
                 this.#thing(step.entity, result.recordId),
-                result.actKey,
+                { receipt: result.actKey, own: step.act.number },
               ))
             )
           )
@@ -6667,6 +6938,7 @@ function planDigest(
           ...(step.bulk ? { bulk: step.bulk } : {}),
           ...(step.act ? { act: step.act } : {}),
           ...(step.books ? { books: step.books } : {}),
+          ...(step.own ? { own: step.own } : {}),
         })),
       }),
     )

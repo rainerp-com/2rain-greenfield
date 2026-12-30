@@ -29,6 +29,18 @@ export interface DividedGroup {
   /** The steps it became, counted from 1 over the whole plan. */
   readonly first: number;
   readonly last: number;
+  /** What each step of it was given to write, by its number. */
+  readonly amounts: ReadonlyMap<number, string>;
+  readonly whole: string;
+  /** Over months, and the paper the cost stands on, where one was named. */
+  readonly months: boolean;
+  readonly paper: string | null;
+  /** The steps of each part, and what it is called. */
+  readonly parts: readonly {
+    readonly name: string;
+    readonly first: number;
+    readonly last: number;
+  }[];
   /** Steps outside the group that its own steps hang on. */
   readonly parents: readonly number[];
   readonly sentence: string;
@@ -46,6 +58,7 @@ export const MOST_DIVIDED_MONTHS = 120;
 export const MOST_DIVIDED_PARTS = 60;
 const SHARE_PLACES = 6;
 const WORDS = new Set(['amount', 'share', 'day', 'number']);
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 const DECIMAL = /^\d{1,14}(?:\.\d{1,9})?$/u;
 
 const units = (text: string, places: number): bigint | null => {
@@ -92,6 +105,7 @@ function divided(each: Intent): Divided | readonly string[] {
     'months',
     'from',
     'day',
+    'paper',
   ]);
   const idle = Object.keys(each).filter((key) => !known.has(key));
   if (idle.length)
@@ -121,6 +135,15 @@ function divided(each: Intent): Divided | readonly string[] {
     );
   if ((each.parts === undefined) === (each.months === undefined))
     wrong.push('Divide over "parts" or over "months", one of the two.');
+  if (
+    each.paper !== undefined &&
+    (each.months === undefined ||
+      typeof each.paper !== 'string' ||
+      !UUID.test(each.paper))
+  )
+    wrong.push(
+      '"paper" is the record id of the bill the cost stands on, beside "months".',
+    );
   if (wrong.length || !whole || places === null) return wrong;
   const unit = currency as string;
   const of = { currency: unit, places, whole };
@@ -387,6 +410,8 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
     const first = intents.length + 1;
     const used = new Set<string>();
     const parents = new Set<number>();
+    const amounts = new Map<number, string>();
+    const parts: DividedGroup['parts'][number][] = [];
     for (const [index, part] of found.parts.entries()) {
       const from = intents.length + 1;
       for (const [own, step] of (
@@ -401,6 +426,13 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
             own + 1,
           ),
         );
+      for (let step = from; step <= intents.length; step += 1)
+        amounts.set(step, part.amount);
+      parts.push({
+        name: part.day ?? `part ${String(index + 1)}`,
+        first: from,
+        last: intents.length,
+      });
     }
     if (!used.has('amount'))
       wrong.push(
@@ -417,6 +449,11 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
         wrong.push(`The parts say "${word}", and no step takes it.`);
     groups.push({
       ...shown(found),
+      amounts,
+      parts,
+      whole: text(found.whole, found.places),
+      months: each.months !== undefined,
+      paper: typeof each.paper === 'string' ? each.paper.toLowerCase() : null,
       currency: found.currency,
       first,
       last: intents.length,
@@ -428,6 +465,32 @@ export function writtenOut(plan: readonly ImmutableJsonValue[]): WrittenOut {
       `${[...new Set(wrong)].join(' ')} Nothing was planned.`,
     );
   return { intents, groups };
+}
+
+/** Which parts are there and which are not, where a plan stopped on its way;
+ * null where all are. What a part has made stays. */
+export function partsThere(
+  parts: DividedGroup['parts'],
+  done: (step: number) => boolean,
+): string | null {
+  const whole: string[] = [];
+  const begun: string[] = [];
+  const none: string[] = [];
+  for (const { name, first, last } of parts) {
+    const steps = Array.from({ length: last - first + 1 }, (_, at) =>
+      done(first + at),
+    );
+    (steps.every(Boolean) ? whole : steps.some(Boolean) ? begun : none).push(
+      name,
+    );
+  }
+  return whole.length === parts.length
+    ? null
+    : [
+        `There, and staying: ${whole.join(', ') || 'none'}.`,
+        ...(begun.length ? [`Only begun: ${begun.join(', ')}.`] : []),
+        ...(none.length ? [`Not there: ${none.join(', ')}.`] : []),
+      ].join(' ');
 }
 
 /** How it was divided, as the card shows it. */
