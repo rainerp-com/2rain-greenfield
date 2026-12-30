@@ -43,8 +43,8 @@ export type GuessModel = (context: TrustedRequestContext) => {
   }): Promise<{ readonly text: string }>;
 };
 
-/** So many cases are one question. */
-export const CASES_IN_A_QUESTION = 100;
+/** So many blank fields are one question: a hundred lines with one each. */
+export const GUESSES_IN_A_QUESTION = 100;
 const MOST_LETTERS = 300;
 const REASON_LETTERS = 120;
 export const LONGEST_WAIT_MS = 20_000;
@@ -186,7 +186,10 @@ export function firstGuess({
           tools: [],
           conversation: [{ role: 'user', text: guessQuestion(question) }],
           signal,
-          maxOutputTokens: Math.min(1_500 + 80 * question.cases.length, 8_000),
+          maxOutputTokens: Math.min(
+            1_500 + 65 * question.cases.flatMap(({ wants }) => wants).length,
+            8_000,
+          ),
         }),
         new Promise<never>((_go, stop) =>
           signal.addEventListener('abort', () => stop(signal.reason as Error), {
@@ -276,10 +279,20 @@ export function firstGuess({
       });
     }
     const found = new Map<string, GuessedChoice>();
-    for (let from = 0; from < cases.length; from += CASES_IN_A_QUESTION)
+    const questions: Question['cases'][number][][] = [];
+    let room = 0;
+    for (const one of cases) {
+      room -= one.wants.length;
+      if (room < 0) {
+        questions.push([]);
+        room = GUESSES_IN_A_QUESTION - one.wants.length;
+      }
+      questions.at(-1)!.push(one);
+    }
+    for (const together of questions)
       for (const [key, one] of await ask(model, view, {
         lists: named,
-        cases: cases.slice(from, from + CASES_IN_A_QUESTION),
+        cases: together,
       }))
         found.set(key, one);
     return found;
