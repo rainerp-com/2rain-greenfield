@@ -17,6 +17,10 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  amountReads,
+  amountToldOf,
+} from '../../canonical-model/src/paid-amount.js';
 import { billsPaidAnswer, type CompiledBillsPaid } from './bills-paid-fact.js';
 import { columnOf, entityOf, HERE, nameColumnOf } from './billed-stands.js';
 import { recordTable } from './record-table.js';
@@ -97,6 +101,7 @@ export async function goingOut(
       rules.flatMap(({ condition }) => [
         ...condition.billReadQueryIds,
         ...condition.heldReadQueryIds,
+        ...amountReads(condition),
       ]),
     ),
   ]);
@@ -111,15 +116,26 @@ export const readableHere =
   (
     queries: Pick<
       SemanticQueryGateway,
-      'previewEligibility' | 'previewOwnRecordsOnly'
+      'previewEligibility' | 'previewOwnRecordsOnly' | 'previewWithheldFields'
     >,
     view: RequestRuntimeView,
     company: string | null,
   ) =>
   async (queryIds: readonly string[]): Promise<ReadonlySet<string>> => {
     const readable = new Set<string>();
-    for (const queryId of queryIds)
-      if (
+    for (const queryId of queryIds) {
+      const amount = amountToldOf(queryId);
+      if (amount) {
+        const kept = await queries
+          .previewWithheldFields(
+            view,
+            amount.readQueryId,
+            company ? [company] : [],
+          )
+          .catch(() => null);
+        if (kept && !amount.fieldIds.some((one) => kept.has(one)))
+          readable.add(queryId);
+      } else if (
         registeredSemanticQueryFromPinnedView(view, queryId) &&
         (await queries
           .previewEligibility(view, queryId, company)
@@ -130,6 +146,7 @@ export const readableHere =
           .catch(() => true))
       )
         readable.add(queryId);
+    }
     return readable;
   };
 

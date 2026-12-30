@@ -14,6 +14,7 @@ import {
   creditLimitProblem,
 } from './credit-limit.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
+import { amountTold } from './paid-amount.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
@@ -1204,7 +1205,11 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     problem: billsPaidProblem,
     compile: compileBillsPaid,
     reads: (c) =>
-      [...c.billReadQueryIds, ...c.heldReadQueryIds].map((queryId) => ({
+      [
+        ...c.billReadQueryIds,
+        ...c.heldReadQueryIds,
+        ...[amountTold(c.amount)?.readQueryId ?? []].flat(),
+      ].map((queryId) => ({
         of: queryId,
         queryId,
       })),

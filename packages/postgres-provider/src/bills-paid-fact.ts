@@ -14,6 +14,7 @@
  */
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { amountReads } from '../../canonical-model/src/paid-amount.js';
 import {
   BILLS_PAID_SENTENCES as SAYS,
   type PaidFigures,
@@ -31,6 +32,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import { columnOf, entityOf, HERE } from './billed-stands.js';
 import type { CreditAnswer } from './credit-limit-fact.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { paidAmountAnswer, readAmount } from './paid-amount-fact.js';
 import { recordTable, quotedIdentifier as identifier } from './record-table.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
@@ -48,14 +50,14 @@ export type CompiledBillsPaid = Extract<
 >;
 
 const SCALE = 18;
-const units = (value: string | null): bigint => {
+export const units = (value: string | null): bigint => {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value ?? '0');
   if (!match || (match[3]?.length ?? 0) > SCALE)
     throw new Error('bills paid: an amount is not an exact decimal');
   const all = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
   return match[1] ? -all : all;
 };
-const text = (value: bigint): string => {
+export const text = (value: bigint): string => {
   const whole = String(value / 10n ** BigInt(SCALE));
   const rest = String(value % 10n ** BigInt(SCALE))
     .padStart(SCALE, '0')
@@ -69,7 +71,14 @@ const shareOf = (value: bigint, percent: bigint): bigint => {
   return ((2n * value * percent + whole) / (2n * whole)) * cent;
 };
 
-interface Bill {
+/** What is held for the record by one payment, as far as it is still funded. */
+export interface HeldFunds {
+  readonly itemId: string;
+  readonly customer: string | null;
+  readonly currency: string;
+  readonly funds: bigint;
+}
+export interface Bill {
   readonly entityId: string;
   readonly id: string;
   readonly number: string | null;
@@ -79,7 +88,15 @@ interface Bill {
   readonly owes: bigint;
   /** What credit notes that are used on it took off. */
   readonly credited: bigint;
+  /** Its lines that were made from the record, and what kind they are. */
+  readonly own: readonly string[];
+  readonly customer: string | null;
+  readonly lines: OpenItemTypeBinding['lines'];
 }
+/** What a bill comes to and what was paid on it: a bill that a credit took back
+ * is not owed, and was not paid either. */
+export const billedOn = (one: Bill): bigint => one.total - one.credited;
+export const paidOn = (one: Bill): bigint => billedOn(one) - one.owes;
 
 /** The bills of the record, and what is held for it: by kind, then currency. */
 export async function readPaid(
@@ -92,6 +109,8 @@ export async function readPaid(
 ): Promise<{
   readonly bills: readonly Bill[];
   readonly held: ReadonlyMap<string, ReadonlyMap<string, bigint>>;
+  /** The same, each by itself. */
+  readonly funds: readonly HeldFunds[];
 }> {
   const storage = stored as unknown as StorageTargetPayloadV1;
   const { company, entityId, recordId } = given;
@@ -115,14 +134,15 @@ export async function readPaid(
       sources.push({ entityId: link.sourceEntityId, recordId: id });
   }
   const items = await asRuntime(client, async () => {
-    const found = new Set<string>();
+    const found = new Map<string, Set<string>>();
     for (const source of sources) {
-      const { rows } = await client.query<{ itemId: string }>(
+      const { rows } = await client.query<{ itemId: string; lineId: string }>(
         storedInvoiceLinesSql(company, source),
       );
-      for (const { itemId } of rows) found.add(itemId);
+      for (const { itemId, lineId } of rows)
+        found.set(itemId, (found.get(itemId) ?? new Set()).add(lineId));
     }
-    return [...found];
+    return found;
   });
   const lock = hold ? ' FOR SHARE NOWAIT' : '';
   const rowsOf = async (
@@ -138,12 +158,14 @@ export async function readPaid(
         state: string | null;
         number: string | null;
         currency: string | null;
+        customer: string | null;
         total: string | null;
         balance: string | null;
       }>(
         `SELECT record_id::text AS id, ${at(item.stateFieldId)}::text AS state,
                 ${at(item.numberFieldId)}::text AS number,
                 ${at(item.currencyFieldId)}::text AS currency,
+                ${at(item.counterpartyRelationId)}::text AS customer,
                 ${at(item.totalFieldId)}::text AS total, ${at(item.balanceFieldId)}::text AS balance
            FROM ${recordTable(entity)}
           WHERE ${HERE} AND legal_entity_id = $1 AND archived_at IS NULL AND ${where}
@@ -156,10 +178,10 @@ export async function readPaid(
     'openItem' in one && one.openItem ? [one.openItem] : [],
   );
   const bills: Bill[] = [];
-  for (const { item } of items.length ? invoiceTypesOf(catalog, '') : []) {
+  for (const { item } of items.size ? invoiceTypesOf(catalog, '') : []) {
     if (!billsACustomer(item) || item.credits) continue;
     const rows = (
-      await rowsOf(item, 'record_id = ANY($2::uuid[])', [items])
+      await rowsOf(item, 'record_id = ANY($2::uuid[])', [[...items.keys()]])
     ).filter(({ state }) => state !== item.states.void);
     if (!rows.length) continue;
     const credited = new Map<string, bigint>();
@@ -192,6 +214,9 @@ export async function readPaid(
         total: units(row.total),
         owes: units(row.balance),
         credited: credited.get(row.id) ?? 0n,
+        customer: row.customer,
+        own: [...(items.get(row.id) ?? [])],
+        lines: item.lines,
       });
   }
   const kinds = operations.flatMap((one) =>
@@ -208,6 +233,7 @@ export async function readPaid(
       : [],
   );
   const held = new Map<string, Map<string, bigint>>();
+  const each: HeldFunds[] = [];
   for (const item of new Map(
     kinds.map((one) => [one.entityId, one]),
   ).values()) {
@@ -220,14 +246,24 @@ export async function readPaid(
         continue;
       // What its balance says was released, or its payment was taken back.
       const funds = units(row.total) - units(row.balance);
-      if (funds > 0n && row.currency)
+      if (funds > 0n && row.currency) {
         of.set(row.currency, (of.get(row.currency) ?? 0n) + funds);
+        each.push({
+          itemId: item.entityId,
+          customer: row.customer,
+          currency: row.currency,
+          funds,
+        });
+      }
     }
   }
-  return { bills, held };
+  return { bills, held, funds: each };
 }
 
-const heldSaid = (one: { readonly label: string; readonly funds: bigint }) => ({
+export const heldSaid = (one: {
+  readonly label: string;
+  readonly funds: bigint;
+}) => ({
   label: one.label,
   amount: text(one.funds),
 });
@@ -240,23 +276,35 @@ export async function billsPaidAnswer(
 ): Promise<CreditAnswer | null> {
   const { given, condition: rule, names } = asked;
   const { subject } = given;
-  const { bills, held } = await readPaid(asked, hold).catch(
-    (error: unknown) => {
-      if ((error as { code?: unknown }).code === '55P03')
-        throw new ModuleRuntimeInterpreterError(
-          'MODULE_TRANSITION_GUARD_REFUSED',
-          SAYS.busy(subject),
-        );
-      throw error;
-    },
-  );
+  const books = await readPaid(asked, hold).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code === '55P03')
+      throw new ModuleRuntimeInterpreterError(
+        'MODULE_TRANSITION_GUARD_REFUSED',
+        SAYS.busy(subject),
+      );
+    throw error;
+  });
+  const { bills, held } = books;
   // OWN-NAMES-1: these are figures of every bill, so of nobody's own alone.
   const mayRead =
-    [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(names.mayRead) &&
+    [
+      ...rule.billReadQueryIds,
+      ...rule.heldReadQueryIds,
+      ...amountReads(rule),
+    ].every(names.mayRead) &&
     ![
       ...bills.map(({ entityId }) => entityId),
       ...rule.held.map(({ itemId }) => itemId),
     ].some(names.onlyTheirs);
+  // OUTSIDE-1-A7: so much, whatever its bills come to and before there is one.
+  if (rule.amount)
+    return paidAmountAnswer(
+      asked,
+      await readAmount(asked, rule.amount),
+      books,
+      mayRead,
+      within,
+    );
   const stop = (sentence: string, about: readonly Bill[] = []): CreditAnswer =>
     mayRead
       ? {
@@ -285,9 +333,8 @@ export async function billsPaidAnswer(
     const own = issued.filter((one) => one.currency === currency);
     const sum = (of: (one: Bill) => bigint) =>
       own.reduce((all, one) => all + of(one), 0n);
-    // A bill that a credit took back is not owed, and was not paid either.
-    const billed = sum((one) => one.total - one.credited);
-    const paid = billed - sum((one) => one.owes);
+    const billed = sum(billedOn);
+    const paid = sum(paidOn);
     const needed = percent === null ? billed : shareOf(billed, percent);
     const kinds = rule.held.map((kind) => ({
       ...kind,

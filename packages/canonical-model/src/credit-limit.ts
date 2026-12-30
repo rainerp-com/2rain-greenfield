@@ -60,7 +60,7 @@ const getOf = (revision: unknown, entityId: string) =>
 
 /** The money fields of a type, each with its declared currency. `header` is
  * the type its lines read their currency from. */
-function moneyOf(revision: unknown, entityId: string, header?: string) {
+export function moneyOf(revision: unknown, entityId: string, header?: string) {
   const entity = rows(revision, 'entities').find(
     (e) => active(e) && e.entityId === entityId,
   );

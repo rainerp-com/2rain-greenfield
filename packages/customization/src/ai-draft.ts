@@ -4,6 +4,7 @@ import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
 import { offeredBillsPaid } from './bills-paid-draft.js';
+import type { PaidAmountRequirement } from './paid-amount-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
@@ -2617,6 +2618,7 @@ function guardMoveRequirement(
   if (req.billsPaid !== undefined) {
     const { letThrough, ...wanted } = req.billsPaid as {
       share?: string;
+      amount?: PaidAmountRequirement;
       held?: string[];
       atOut?: true;
       letThrough?: { action: string; reason: string };
