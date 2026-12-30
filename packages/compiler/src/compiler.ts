@@ -4,6 +4,8 @@ import {
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { declaresFunctions } from '../../canonical-model/src/derived-calculation.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
@@ -153,7 +155,9 @@ import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { oddRulesStop } from '../../canonical-model/src/odd-source.js';
+import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
+import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -162,6 +166,8 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
+import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -923,6 +929,40 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // COPY-RECORD-1: a copy stands on a type that is there.
+  const copyProblem = recordCopyStops(packageRevision);
+  if (copyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordCopies',
+            copyProblem.entityId,
+          ),
+          rule: copyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // PARTNER-CODES-1: the same check Customize apply calls.
+  const partnerProblem = partnerCodeProblem(packageRevision);
+  if (partnerProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.partnerCodes',
+            partnerProblem.entityId,
+          ),
+          rule: partnerProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // PRICES-HOME-1: a catalog that lacks a part of its prices prices nothing.
   const pricing = catalogPricingProblem(packageRevision);
   if (pricing)
@@ -1039,6 +1079,24 @@ function compileApplicationInternal(
             deadline?.subject ?? page!.subject,
           ),
           rule: deadline?.message ?? page!.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // OUTSIDE-1: the same check Customize apply calls.
+  const outsideView = outsideViewProblem(packageRevision);
+  const outside = outsideView ?? outsidePageProblem(packageRevision);
+  if (outside)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            outsideView ? '$.outsideViews' : '$.outsidePages',
+            outside.subject,
+          ),
+          rule: outside.rule,
         },
       ],
       maximumDiagnostics,
@@ -2675,15 +2733,14 @@ function decorateV3ProjectionPlans(
           ? rollups.get(query.sourceEntity.targetId)
           : undefined;
         // X12: a get's derived totals ride beside its totals, in order.
-        const totals = declared?.length
+        // FORMULAS-1: or alone, where they are about the day somebody looks.
+        const totals = readsRollups(query)
           ? derivedTotals.get(query.sourceEntity.targetId)
           : undefined;
-        return declared?.length
-          ? {
-              rollups: declared,
-              ...(totals?.length ? { derivedTotals: totals } : {}),
-            }
-          : {};
+        return {
+          ...(declared?.length ? { rollups: declared } : {}),
+          ...(totals?.length ? { derivedTotals: totals } : {}),
+        };
       };
       return {
         ...plan,
@@ -2693,7 +2750,8 @@ function decorateV3ProjectionPlans(
         roleReads ||
         hasReadModels ||
         hasListSums ||
-        rollups.size > 0
+        rollups.size > 0 ||
+        derivedTotals.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2724,6 +2782,9 @@ function decorateV3ProjectionPlans(
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  declaresFunctions(packageRevision, 'derivedTotals')
+                    ? FORMULA_FUNCTION_QUERY_READER
+                    : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
@@ -3466,6 +3527,9 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
+    declaresFunctions(packageRevision, 'derivedTotals')
+      ? FORMULA_FUNCTION_QUERY_READER
+      : 0,
     hasBookingWindow(packageRevision) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
@@ -3548,7 +3612,8 @@ function verifyCompleteness(
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
-      : lineTotalsOf(packageRevision).rollups.size > 0
+      : lineTotalsOf(packageRevision).rollups.size > 0 ||
+          lineTotalsOf(packageRevision).derivedTotals.size > 0
         ? queryFloor !== ROLLUP_QUERY_READER
         : hasBookingUsage(packageRevision) ||
             declaresOptionalReadModelDependency(packageRevision.queries)

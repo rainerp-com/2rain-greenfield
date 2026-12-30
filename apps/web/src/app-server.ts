@@ -100,6 +100,7 @@ import {
   inOurFrame,
 } from './own-page.js';
 import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import type {
@@ -174,6 +175,7 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
   loadSidePanel,
@@ -1875,6 +1877,29 @@ async function handleRequest(
       );
       return;
     }
+    // OUTSIDE-1: a page for people outside, as staff see it before anybody.
+    if (
+      gateways?.outsideRecords &&
+      url.searchParams.has(OUTSIDE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      // It is drawn as people outside will get it: a script of ours stands only
+      // in the band for staff, which puts it there itself.
+      livePages.delete(response);
+      const said = submission?.outsideDoor;
+      const press = said === 'open' || said === 'close' ? said : undefined;
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderOutsidePreview(view, url, gateways, press),
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -1892,10 +1917,11 @@ async function handleRequest(
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
           const asked =
-            submission &&
-            (await approvalGateway.worklist(view)).find(
-              ({ approvalId }) => approvalId === id,
-            );
+            submission && id
+              ? (await approvalGateway.worklist(view, undefined, id)).find(
+                  ({ approvalId }) => approvalId === id,
+                )
+              : undefined;
           const outcome = !submission
             ? null
             : id &&
@@ -2444,9 +2470,20 @@ async function handleRequest(
           page.mapPage
             ? [origins.maps.origin]
             : []),
-          ...(page.holdsDrawing || page.ownPage ? ["'self'"] : []),
+          ...(page.holdsDrawing || page.ownPage || page.opensBeside
+            ? ["'self'"]
+            : []),
         ]),
     );
+    // NEW-BESIDE-1: only a small form stands in a frame, and only in ours.
+    if (page.besideForm)
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'self'",
+        ),
+      );
     const toured =
       !framed &&
       roleGuide &&
@@ -2461,7 +2498,11 @@ async function handleRequest(
             pageView,
           )
         : page;
-    writeHtml(response, framed ? toured : await beside(toured));
+    // A small form in our own frame has no place at its side (NEW-BESIDE-1).
+    writeHtml(
+      response,
+      framed || page.besideForm ? toured : await beside(toured),
+    );
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {
       writeHtml(
@@ -2561,6 +2602,7 @@ const WHOLE_WINDOW_ONLY = [
   'importFile',
   'guide',
   'assistant',
+  OUTSIDE_PARAMETER,
 ];
 
 /** AI-NEW-RECORD-1: the longest request the Builder's assistant reads. */

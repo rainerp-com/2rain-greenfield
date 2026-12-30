@@ -263,6 +263,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // DEMAND-1: the one plan that comes true is archived with the press that takes
+    // its numbers over: its revision and the figures are those the person read.
+    'packages/postgres-provider/src/expected-plans.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.

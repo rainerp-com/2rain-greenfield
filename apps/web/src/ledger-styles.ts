@@ -343,6 +343,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-table-wrap tbody tr:last-child td{border-bottom:0}
 .data-table-wrap tbody tr:hover td{background:var(--sunk)}
 .data-table-wrap td:has(.cell-numeric),.data-table-wrap [data-cell-kind=number]{text-align:right}
+/* What an engine says under its value wraps; one line of it hid the value. */
+.data-table-wrap [data-figure-note]{display:inline-block;max-width:36ch;white-space:normal}
 .record-link{color:var(--accent-text);font-weight:500}
 .data-table-wrap td[data-column-priority="0"] .record-link{white-space:nowrap}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
@@ -555,6 +557,21 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 .editor-create__explanation{color:var(--muted)}
 .editor-create[open]:not(:modal){position:static;inset:auto;grid-column:1/-1;width:100%;max-width:none;margin:0 0 var(--gap);box-shadow:none}
 .editor-create__footer{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;padding:12px 20px;border-top:1px solid var(--rule);background:var(--sunk)}
+/* NEW-BESIDE-1: a small form of ours, in a frame over the page, or by itself. */
+.beside-new{justify-self:start;min-height:32px}
+.beside-dialog{width:calc(100% - 32px);max-width:44rem;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet);overflow:hidden}
+.beside-dialog::backdrop{background:var(--scrim)}
+.beside-dialog[open]{display:flex;flex-direction:column}
+.beside-dialog__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule)}
+.beside-dialog__bar p{margin:0;font-size:var(--t-small);color:var(--ink-2)}
+.beside-dialog__bar button{flex:none;margin-left:auto}
+.beside-dialog iframe[hidden]{display:none}
+.beside-dialog iframe{display:block;flex:0 1 auto;min-height:0;width:100%;height:24rem;max-height:calc(100dvh - 84px);border:0;background:var(--sheet)}
+body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
+body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
+body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
+body[data-beside] :is([data-beside-note],[data-beside-marks]).form-field__hint{margin:12px 0 0}
+@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{flex:1 1 auto;height:auto!important;max-height:none}.beside-dialog__bar button{min-height:44px}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}
 .reference-control{display:grid;gap:6px}

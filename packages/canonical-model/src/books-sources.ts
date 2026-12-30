@@ -12,6 +12,7 @@ import {
 } from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
+import { nameFieldsOf } from './record-name-fields.js';
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
@@ -154,23 +155,32 @@ const GOODS: EngineSourceChoice = {
     label,
   })),
 };
+/**
+ * REPORT-TWO-1: what a company marks its income and its costs with ("Result
+ * by"): the record a line names, and what it is called. The kind is the
+ * company's own; the ledger knows it by its ID alone.
+ */
+const snake = (dimensionId: string) =>
+  dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`);
+export const markColumns = (dimensionId: string) => ({
+  record: `${NS}mark.${snake(dimensionId)}`,
+  title: `${NS}mark.${snake(dimensionId)}.title`,
+  name: `${NS}mark.${snake(dimensionId)}.name`,
+  code: `${NS}mark.${snake(dimensionId)}.code`,
+});
+export const markKinds = (
+  definition: unknown,
+): readonly {
+  readonly dimensionId: string;
+  readonly entityId: string;
+  readonly label: string;
+}[] =>
+  rows(definition, 'ledgerDimensions').map((kind) => ({
+    dimensionId: String(kind.dimensionId),
+    entityId: String(kind.entityId),
+    label: String(kind.label ?? kind.dimensionId),
+  }));
 export const OTHER_RECORD = 'other';
-/** BOOKS-ASK-1: one column for each kind of mark the company gave a name. */
-export const markColumnId = (dimensionId: string): string =>
-  `${NS}mark_${dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`)}`;
-const markKinds = (definition: unknown) =>
-  rows(definition, 'ledgerDimensions').flatMap(
-    ({ dimensionId, entityId, label }) =>
-      typeof label === 'string'
-        ? [
-            {
-              dimensionId: String(dimensionId),
-              entityId: String(entityId),
-              label,
-            },
-          ]
-        : [],
-  );
 /** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
 const UNDONE_AT = {
   journal: 'On the journal: turn it back there',
@@ -378,23 +388,6 @@ export const booksSources = (
       title: { columnId: BOOKS_COLUMNS.paper },
     }),
   ];
-  const marks = markKinds(definition).flatMap(
-    ({ dimensionId, entityId, label }): EngineColumnDeclaration[] => {
-      const lists = listsOf(definition, [entityId]);
-      // Without a list nobody can be asked for the right to its names.
-      return lists.length
-        ? [
-            {
-              columnId: markColumnId(dimensionId),
-              label,
-              empty: true,
-              value: { kind: 'text' },
-              rests: wholeLists(lists),
-            },
-          ]
-        : [];
-    },
-  );
   const paidAmount = money(BOOKS_COLUMNS.paidAmount, 'Amount');
   const currency = ACCOUNT.find(
     ({ columnId }) => columnId === BOOKS_COLUMNS.currency,
@@ -421,7 +414,46 @@ export const booksSources = (
         ...paperOfLine,
         ...party,
         ...job,
-        ...marks,
+        ...markKinds(definition).flatMap(
+          ({ dimensionId, entityId, label }): EngineColumnDeclaration[] => {
+            const lists = listsOf(definition, [entityId]);
+            // Without a list there is no right to ask for the name.
+            if (!lists.length) return [];
+            const ids = markColumns(dimensionId);
+            const by = nameFieldsOf(definition, entityId);
+            // The whole list, and every field it is called by: who may not see
+            // one of them is not told which record a line is marked with.
+            const rests = {
+              ...wholeLists(lists),
+              fieldIds: Object.values(by),
+            };
+            const text = (columnId: string, called: string) => ({
+              columnId,
+              label: called,
+              empty: true as const,
+              value: { kind: 'text' as const },
+              rests,
+            });
+            return [
+              {
+                columnId: ids.record,
+                label,
+                empty: true,
+                value: {
+                  kind: 'record',
+                  typeIds: [entityId],
+                  title: { columnId: ids.title },
+                  ...(by.name && { name: { columnId: ids.name } }),
+                  ...(by.code && { code: { columnId: ids.code } }),
+                },
+                rests,
+              },
+              text(ids.title, `${label}, as it is called`),
+              ...(by.name ? [text(ids.name, `${label}, its name`)] : []),
+              ...(by.code ? [text(ids.code, `${label}, its code`)] : []),
+            ];
+          },
+        ),
         {
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',

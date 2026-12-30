@@ -1,4 +1,4 @@
-// postgres-suite: postgres-852 (estimate 180 s)
+// postgres-suite: postgres-902 (estimate 180 s)
 /**
  * CHAT-BLOCK-1: the talk of a second engine, by the same general door. What
  * colleagues wrote into the work log of a record a company made is read as a

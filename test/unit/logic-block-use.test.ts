@@ -30,6 +30,7 @@ import {
 import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import { changedLogicBlockIssues } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import { RENTAL_CHARGE } from '../helpers/logic-block-fixture.js';
+import '../helpers/company-code-here.js';
 
 const ENTITY = 'northstar.app:entity.custom_rental';
 const f = (slug: string) => `northstar.app:field.custom_rental_${slug}`;

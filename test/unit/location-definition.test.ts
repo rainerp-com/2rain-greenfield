@@ -30,7 +30,7 @@ import {
   compileLocationFixture,
   projectionPayload,
 } from '../fixtures/g2/location/compiler.js';
-import { withoutDrawnIds } from '../helpers/drawn-ids.js';
+import { plainOffers } from '../helpers/offers-plain.js';
 
 test('Location definition compiles into every walking-slice projection with lifecycle but no inventory', () => {
   const first = compileLocationFixture();
@@ -434,9 +434,9 @@ test('PKG-CHAIN-1 regenerates the released app byte for byte and preserves owner
     true,
     'composed authored bytes changed',
   );
-  assert.equal(
-    withoutDrawnIds(customizationTargets(built)),
-    withoutDrawnIds(customizationTargets(prior)),
+  assert.deepEqual(
+    plainOffers(customizationTargets(built)),
+    plainOffers(customizationTargets(prior)),
   );
   const extend = (base: Record<string, unknown>) =>
     applyCustomizationPatches(base, [

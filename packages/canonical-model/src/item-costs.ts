@@ -86,3 +86,10 @@ export function ownCostReads<Reference>(
     Object.entries(queries).filter(([name]) => name.includes(':entity.')),
   );
 }
+
+/** The record types whose reads together show what each customer pays. */
+export const AGREED_PRICE_TYPES = [
+  ':entity.price_list',
+  ':entity.price_list_entry',
+  ':entity.price_list_assignment',
+] as const;

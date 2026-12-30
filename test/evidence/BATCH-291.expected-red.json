@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "packet": "BATCH-291",
+  "entries": [
+    {
+      "name": "b291-list-in-one-snapshot",
+      "claim": "All portions of a whole list are of one moment, so a list that changes meanwhile loses no row and tells none twice, and nothing is forgotten or ordered twice. The mutant reads each portion by itself.",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "  return joinOrOpenReadSnapshot(pool, async () => {",
+      "replacement": "  return ((_: unknown, read: () => unknown) => read() as never)(pool, async () => {",
+      "test": {
+        "files": ["test/postgres/figure-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/figure-lists.test.ts",
+          "name": "a list that changes between two portions is still the list of one moment",
+          "expected": "a row was lost in silence"
+        }
+      ]
+    },
+    {
+      "name": "b291-name-of-a-thing-not-to-be-read",
+      "claim": "Taking a plan over names what its numbers are of only to who may open those records and see their name. The mutant asks only for the numbers and the plans.",
+      "file": "packages/postgres-provider/src/expected-plans.ts",
+      "original": "        [numbers.entityId, numbers.planEntityId!, numbers.thingEntityId],\n        [\n          ...Object.values(\n            recordLabelFields(view as never, numbers.thingEntityId),\n          ),\n",
+      "replacement": "        [numbers.entityId, numbers.planEntityId!],\n        [\n          ...(recordLabelFields ? [] : []),\n",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not open the items, or not see their name, is told none by the press",
+          "expected": "without the list of items"
+        }
+      ]
+    },
+    {
+      "name": "b291-a-place-lies-in-a-place",
+      "claim": "What a place lies in is read from the link to a place alone, so a company's own link whose name ends in \"parent\" never takes its place, and goods in a held yard do not leave in silence. The mutant asks only for the name.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "      targetEntityId === place?.entityId &&\n",
+      "replacement": "      targetEntityId !== undefined &&\n",
+      "test": {
+        "files": ["test/postgres/batch-291-one-company.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-291-one-company.test.ts",
+          "name": "a place of the company has a link “Parent” to its cost places: a held yard holds the bin in it all the same",
+          "expected": "what lies in a bin of the held yard was counted as free"
+        }
+      ]
+    }
+  ]
+}

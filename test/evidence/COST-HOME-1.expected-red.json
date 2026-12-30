@@ -65,7 +65,7 @@
     },
     {
       "name": "cost-home-opening-cost-open",
-      "file": "db/migrations/0342_cost_home.sql",
+      "file": "db/migrations/0413_finish_cost.sql",
       "claim": "In a shop where nothing brings goods in at a cost yet, who reads items and movements is not told what an opening stock cost.",
       "original": "WHERE need.q->>'queryId'=x.value->>'targetId')",
       "replacement": "WHERE true)",
@@ -76,22 +76,27 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-first-arrival.test.ts",
-          "name": "a new shop: nobody is told a cost",
+          "name": "a new shop: the owner reads what was typed",
           "expected": "counts: true"
         },
         {
           "file": "test/postgres/cost-home-first-arrival.test.ts",
-          "name": "taken out again, its cost is told to nobody",
+          "name": "rolled back before anything came in: who could not see, cannot",
+          "expected": "every right of today is taken for the right of yesterday"
+        },
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "taken out again: only the owner who could read it, and no value",
           "expected": "counts: true"
         }
       ]
     },
     {
       "name": "cost-home-gone-type-told",
-      "file": "db/migrations/0342_cost_home.sql",
-      "claim": "A cost made partly of goods from a record type that is no longer in the release is told to nobody, on no slip.",
-      "original": "AND north_star_internal.stock_cost_source_gone(c,known) THEN RETURN NULL;",
-      "replacement": "AND false THEN RETURN NULL;",
+      "file": "db/migrations/0414_first_stock.sql",
+      "claim": "A cost made partly of goods from a record type that was rolled back is told, on no slip, to who could not read that type before.",
+      "original": "WHERE need.permission IS NULL OR NOT north_star_internal.ledger_may(c,need.permission,need.resource)) THEN RETURN NULL;",
+      "replacement": "WHERE false) THEN RETURN NULL;",
       "test": {
         "files": ["test/postgres/cost-home-rights.test.ts"],
         "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
@@ -99,8 +104,8 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "a type taken out later: its cost counts, and is told to nobody",
-          "expected": "the cost of a type nobody can be asked for is told"
+          "name": "a type taken out later: its cost counts, and is told to who could read it",
+          "expected": "the cost of a type they could not read is told"
         },
         {
           "file": "test/postgres/cost-home-rights.test.ts",
@@ -111,10 +116,10 @@
     },
     {
       "name": "cost-home-gone-type-freight",
-      "file": "db/migrations/0342_cost_home.sql",
+      "file": "db/migrations/0414_first_stock.sql",
       "claim": "The same for freight, finished goods and the plan, which ask the second rule.",
-      "original": "ELSE NOT north_star_internal.stock_cost_source_gone(c,ARRAY(SELECT resource FROM needs)) END",
-      "replacement": "ELSE true END",
+      "original": "WHERE NOT EXISTS (SELECT FROM live WHERE name='goods_receipt')),",
+      "replacement": "WHERE false),",
       "test": {
         "files": ["test/postgres/cost-home-rights.test.ts"],
         "namePattern": "^COST-HOME-1: a cost made of an owner’s own arrivals is told to who may read them all$"
@@ -122,7 +127,7 @@
       "kills": [
         {
           "file": "test/postgres/cost-home-rights.test.ts",
-          "name": "a type taken out later: its cost counts, and is told to nobody",
+          "name": "a type taken out later: its cost counts, and is told to who could read it",
           "expected": "freight or a count tells a cost a missing type is part of"
         },
         {

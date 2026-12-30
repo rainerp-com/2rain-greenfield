@@ -82,6 +82,10 @@ export type EngineValue =
       readonly kind: 'record';
       readonly typeIds: readonly string[];
       readonly title?: EngineColumnRef;
+      /** REPORT-TWO-1: where the title says both, the columns that hold its
+       * name alone and its code: another list may know it by either. */
+      readonly name?: EngineColumnRef;
+      readonly code?: EngineColumnRef;
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
@@ -262,6 +266,8 @@ export interface ReadySourceList {
     }[];
     readonly conditions?: Condition;
     readonly totals?: readonly string[];
+    /** The words it tells whom its condition is about (`notice-source.ts`). */
+    readonly tells?: string;
   }[];
   /** TICK-ACT-1: its buttons, by the kind of act in `step-catalog.ts`: over its
    * ticked rows, or above the list where the act is on the whole of it and
@@ -382,6 +388,10 @@ export interface EngineSourceDeclaration {
    * to the first list over such a source that this person may open.
    */
   readonly answersText?: true;
+  /** LOT-TRACE-1: of such a source: it answers one kind of word only (a number),
+   * so the search on every page is not led to it. What it says of its answer
+   * (`said`) stands above the rows. */
+  readonly ownWords?: true;
   /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
    * how many there are and leads to the first list over it. */
   readonly calls?: true;
@@ -586,6 +596,13 @@ function columnsProblem(
     )
       return `${columnId} goes with a text column that is not there`;
     if (
+      value.kind === 'record' &&
+      [value.name, value.code].some(
+        (one) => one && byId.get(one.columnId)?.value.kind !== 'text',
+      )
+    )
+      return `${columnId} is called by a text column that is not there`;
+    if (
       value.kind === 'choice' &&
       !distinct(value.options.map(({ optionId }) => optionId))
     )
@@ -628,9 +645,15 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
-    parts.some(
-      ({ rests, toViewer }) => rests.queryIds.length === 0 && !toViewer,
-    )
+    // START-1: a source whose engine asks who may be told of each row may rest on
+    // no list: what it tells is of no record type. So may one that asks other
+    // lists, each by its own rights, for what is the person's own, and a part
+    // that speaks only to the person who looks (CHAT-BLOCK-1).
+    (!source.judged &&
+      source.rows !== 'mine' &&
+      parts.some(
+        ({ rests, toViewer }) => rests.queryIds.length === 0 && !toViewer,
+      ))
   )
     return 'rests on no right';
   const kindOf = (columnId: string) =>

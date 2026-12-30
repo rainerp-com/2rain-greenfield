@@ -1,0 +1,17 @@
+{
+  "packet": "APPROVAL-STEPS-1",
+  "rationale": {
+    "unobserved": "APPROVAL-STEPS-1 adds to the approval of a transition its steps in order, each with an approver and a condition. No corpus package names them. test/unit/approval-steps.test.ts and test/unit/approval-steps-form.test.ts cover the compiled shape, what is refused and what cannot be told; test/postgres/approval-steps.test.ts, approval-steps-people.test.ts and approval-steps-assistant.test.ts run every step on PostgreSQL for record types a company made."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.severalByOne",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.severalByOne.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].approver.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].onlyWhatItReads",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].onlyWhatItReads.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].when.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].withPrevious",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.inOrder.steps[].withPrevious.$presence"
+  ]
+}

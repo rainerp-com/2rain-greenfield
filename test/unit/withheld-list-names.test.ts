@@ -163,6 +163,29 @@ test('the page shows no ID, offers no order or search by a withheld name, and sa
   assert.match(shown, /data-list-names-withheld>Customer/u);
 });
 
+test('where each totalled column is hidden, no total is asked for', () => {
+  const totalled = (totals: readonly string[]) =>
+    (
+      declaredListArguments(
+        {
+          ...list,
+          views: list.views.map((view) => ({ ...view, totals })),
+        } as typeof list,
+        state(),
+        {
+          mode: 'page',
+          now,
+          queryId: `${ns}:query.sales_order_list`,
+          scopeArguments: {},
+          viewId: list.views[0]!.viewId,
+        },
+      ) as unknown as { list: { totals?: readonly string[] } }
+    ).list;
+  assert.deepEqual(totalled([column.field]).totals, [column.field]);
+  // An empty list of totals is no request: the whole page would be refused.
+  assert.ok(!('totals' in totalled([])));
+});
+
 test('a home page with nothing for the role says so', () => {
   const empty = renderLauncherTiles(
     {

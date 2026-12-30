@@ -1190,18 +1190,25 @@ test(
         );
         await nameStockSetupForDemoManager(pool, realm, principal);
         await actualReceiptBooks(pool, w.scope, undefined, true);
+        const typed = {
+          action: await actionName(w, principal, f.operation.operationId),
+          inventory: '1200',
+          clearing: '2100',
+        };
+        // Reviewed while nothing had moved, confirmed after something did.
+        const confirmed = await reviewStep(w, principal, typed);
+        if (!('args' in confirmed)) assert.fail(JSON.stringify(confirmed));
         // Unenrolled, the priced receipt records stock without a journal.
         const source = await pricedReceipt(w, '5');
         assert.equal(
           (await w.post(await w.review(source.id))).outcome,
           'succeeded',
         );
-        const confirmed = await reviewStep(w, principal, {
-          action: await actionName(w, principal, f.operation.operationId),
-          inventory: '1200',
-          clearing: '2100',
-        });
-        if (!('args' in confirmed)) assert.fail(JSON.stringify(confirmed));
+        const again = await reviewStep(w, principal, typed);
+        assert.match(
+          'refused' in again ? again.refused : JSON.stringify(again),
+          /^Stock has moved in this company already/u,
+        );
         const late = await run(confirmed.args);
         assert.match(
           late.text,

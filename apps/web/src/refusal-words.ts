@@ -119,12 +119,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     stockCost: 'reviewChanged',
     stockDifference: 'changed',
     stockFinish: 'reviewChanged',
+    stockHold: 'changed',
     stockLot: 'changed',
     supplierCredit: 'taxLinesDiffer',
     template:
       'assignmentChanged bindingChanged freshPreviewRequired predecessorChanged requestChanged sourceChanged staleRelease',
     codes:
-      'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
+      'ALREADY_STAGED CLAIM_STALE CLEARING_CHANGED CURRENCY_CHANGED DOCUMENT_TOLERANCE_STALE FRESH_READ_REQUIRED GIVE_NUMBERS_NOT_AS_GIVEN IDENTITY_CHANGED INVENTORY_POSTING_IDEMPOTENCY_CONFLICT INVENTORY_POSTING_RELEASE_MISMATCH INVENTORY_TRANSACTION_STATE_CONFLICT MATCH_COMPARISON_STALE MATCH_CREDIT_CHANGED MATCH_DRAFT_STALE MATCH_RELEASE_STALE MATCH_REVISION_INVALID MODULE_AGGREGATE_GENERATION_CHANGED MODULE_CHANGE_APPROVAL_NOT_DECIDABLE MODULE_LINK_SET_CHANGED MODULE_LINK_SET_MOVED MODULE_MOVE_APPROVAL_RELEASE_CHANGED MODULE_MUTATION_PRECONDITION_FAILED MODULE_READ_SCOPE_POLICY_CHANGED MODULE_REVISION_CONFLICT MODULE_WRITE_RELEASE_MOVED PAYABLE_CHANGED PLAN_STALE PROGRESS_SOURCE_CHANGED PROGRESS_STALE_RELEASE RECEIPT_ISSUE_CLAIM_DRAFT RECEIPT_ISSUE_CLAIM_RELEASE RECEIPT_ISSUE_CREDIT_CHANGED RECEIPT_ISSUE_LINES_CHANGED RECEIPT_ISSUE_REVIEW_STALE RECEIPT_ISSUE_SPLITS_CHANGED SEMANTIC_OPERATION_IDEMPOTENCY_CONFLICT STAGE_CHANGED STAFF_REVIEW_STALE STAFF_UPGRADE_STALE WORKFLOW_PERSON_BUSY WORKFLOW_POLICY_CHANGED WORKFLOW_RUN_NOT_RUNNABLE WORKFLOW_STALE_FENCE',
   },
   right: {
     agent: 'notYours unavailable',
@@ -156,6 +157,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
+    stockHold: 'denied',
     stockLot: 'denied',
     tax: 'unavailable',
     taskJournal: 'refused',
@@ -174,7 +176,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     stock: 'bookingChanging',
     taskJournal: 'running',
     codes:
-      'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_WRITE_RETRYABLE',
+      'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_TAKEN_BUSY MODULE_WRITE_RETRYABLE',
   },
   unknown: { step: 'notKnown' },
   input: {
@@ -270,6 +272,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
+    outside: 'failed requiresReadCommitted',
     postingRule: 'unbalanced',
     pressUndo: 'unbound',
     recognition:
@@ -285,12 +288,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
     supplierCredit: 'postingRequired',
+    stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
     template: 'parentNotCreated requiresReadCommitted seedNotCreated',
     timeClock: 'evidenceMismatch historyImmutable requiresReadCommitted',
     workLog: 'evidenceMismatch historyImmutable requiresReadCommitted',
     codes:
-      'ACCEPTED_MUTATION_POLICY_NOT_ALLOWED BILLING_CHARGES_PAGE_INVALID BILLING_PAGE_FACTS_INVALID BILLING_PREPARED_INVALID BILLING_TERMS_PAGE_INVALID CLAIM_ABSENT CLAIM_MISMATCH COSTING_DECIMAL_INVALID COSTING_DIVISION_BY_ZERO COSTING_NEGATIVE_FLOOR COST_COMPANY_MISMATCH COST_DOCUMENT_EMPTY COST_LAYER_PART_CONSUMED COST_MIRROR_REPEATED COST_MIRROR_UNKNOWN COST_MOVEMENT_REPLAYED COST_POOL_INVALID COST_POOL_NOT_LOCKED COST_RELIEF_UNALLOCATABLE COST_REPLAY_INVALID DENIAL_POLICY_EVIDENCE_INVALID DISPOSITION_MISMATCH DOCUMENT_MATCH_EVALUATION_IMMUTABLE DOCUMENT_TOLERANCE_APPEND_ONLY DOCUMENT_TOLERANCE_REQUIRES_READ_COMMITTED DOCUMENT_TOLERANCE_UNREADABLE ENTITLEMENT_MISSING ENTRY_MISMATCH FULFILLMENT_PROJECTION_DIVERGED GIVE_NUMBERS_STOPPED GRANT_MISMATCH HISTORY_INVALID IDEMPOTENCY_EVIDENCE_BINDING_MISMATCH INVENTORY_COUNT_EVIDENCE_CONFLICT INVENTORY_DOCUMENT_COST_POOL_INVALID INVENTORY_DOCUMENT_FACT_INCOMPLETE INVENTORY_MERGE_LINES_INVALID INVENTORY_MOVEMENT_EFFECT_TARGET_INVALID INVENTORY_MOVEMENT_IMMUTABLE INVENTORY_MOVEMENT_RELATION_UNTRUSTED INVENTORY_PERIOD_LOCK_RELATION_UNTRUSTED INVENTORY_POSTING_CAPABILITY_MISMATCH INVENTORY_POSTING_CONFIGURATION_CONFLICT INVENTORY_POSTING_STORAGE_INVALID INVENTORY_POSTING_STORAGE_REJECTED INVENTORY_PROVISIONING_INPUT_INVALID INVENTORY_TENANT_CALENDAR_CONFLICT INVENTORY_TENANT_TIME_ZONE_UNKNOWN INVENTORY_TRACKING_HISTORY_MISMATCH INVENTORY_TRUSTED_SCOPE_MISMATCH ISSUE_MISSING ISSUE_REQUIRED JOURNAL_MISMATCH JOURNAL_UNBALANCED LIST_FIELD_NOT_AUTHORIZED LIST_RESULT_MALFORMED MATCH_DELIVERY_SET_INVALID MATCH_LOCK_REQUIRED MODULE_AGGREGATE_ANCHOR_INVALID MODULE_AGGREGATE_CONTRACT_INVALID MODULE_AGGREGATE_GENERATION_INVALID MODULE_AGGREGATE_IDENTITY_INVALID MODULE_AGGREGATE_NUMERIC_OVERFLOW MODULE_AGGREGATE_RESULT_INVALID MODULE_ARTIFACT_DIGEST_MISMATCH MODULE_ARTIFACT_NOT_CANONICAL MODULE_FOLDED_COLUMN_CONTRACT_INVALID MODULE_FOLDED_COLUMN_CONTRACT_MISSING MODULE_FOLDED_MATCH_COLUMNS_REQUIRED MODULE_LIST_PARENT_SCOPE_INVALID MODULE_LIST_PROJECTION_INVALID MODULE_LIST_RESULT_INVALID MODULE_MUTATION_READ_BACK_MISSING MODULE_PINNED_RELEASE_MISSING MODULE_PROVIDER_ERROR_MAPPING_INVALID MODULE_PROVIDER_FAILURE MODULE_QUERY_CONTRACT_INVALID MODULE_QUERY_FILTER_PLAN_INVALID MODULE_QUERY_PARAMETER_MISSING MODULE_QUERY_RESULT_INVALID MODULE_RECORD_MALFORMED MODULE_RELATION_TARGET_INVALID MODULE_REQUIRED_SYSTEM_INPUT_MISSING MODULE_RESOLVED_VALUE_ISOLATION MODULE_RESOLVED_VALUE_READ_FAILED MODULE_RESOLVE_MATCH_AUTHORITY_REQUIRED MODULE_RESOLVE_MATCH_KEY_UNSUPPORTED MODULE_ROLE_ASSUMPTION_INVALID MODULE_ROLE_ASSUMPTION_SOURCE_INVALID MODULE_ROLE_MISSING MODULE_ROLE_RESET_FAILED MODULE_ROLLUP_VALUE_MALFORMED MODULE_STORAGE_COLUMN_AUTHORITY_CONFLICT MODULE_STORAGE_IDENTIFIER_INVALID MODULE_STORAGE_PROJECTION_MALFORMED MODULE_STORAGE_PROJECTION_MISSING MODULE_STORAGE_TARGET_MALFORMED MODULE_VALUE_MALFORMED PINNED_RELEASE_EVIDENCE_MISMATCH POSTING_MISSING POSTING_REQUIRED PROGRESS_HEADER_UNPROVEN PROGRESS_IMMUTABLE PROGRESS_ISOLATION_REQUIRED RECEIPT_ISSUE_CLAIM_APPROVAL RECEIPT_ISSUE_CLAIM_MISSING RECEIPT_ISSUE_CLAIM_REASON RECEIPT_ISSUE_CLAIM_STAGED RECEIPT_ISSUE_CLAIM_TRANSACTION RECEIPT_ISSUE_STAGE_COUNT RECEIPT_ISSUE_UNBALANCED RECEIPT_PROJECTION_DIVERGED SEMANTIC_AGGREGATE_GENERATION_SCOPE_MISMATCH SETTLEMENTS_INCOMPLETE SETTLEMENTS_MISSING SETTLEMENTS_MIXED SETTLEMENT_INVALID STAFF_EVIDENCE_ALREADY_STORED STAFF_PRECHECK_SUBJECT STAFF_REVIEW_ROWS_MISMATCH STANDALONE_SUCCESS_FORBIDDEN TRUSTED_ACTOR_CONTEXT_MISMATCH',
+      'ACCEPTED_MUTATION_POLICY_NOT_ALLOWED BILLING_CHARGES_PAGE_INVALID BILLING_PAGE_FACTS_INVALID BILLING_PREPARED_INVALID BILLING_TERMS_PAGE_INVALID CLAIM_ABSENT CLAIM_MISMATCH COSTING_DECIMAL_INVALID COSTING_DIVISION_BY_ZERO COSTING_NEGATIVE_FLOOR COST_COMPANY_MISMATCH COST_DOCUMENT_EMPTY COST_LAYER_PART_CONSUMED COST_MIRROR_REPEATED COST_MIRROR_UNKNOWN COST_MOVEMENT_REPLAYED COST_POOL_INVALID COST_POOL_NOT_LOCKED COST_RELIEF_UNALLOCATABLE COST_REPLAY_INVALID DENIAL_POLICY_EVIDENCE_INVALID DISPOSITION_MISMATCH DOCUMENT_MATCH_EVALUATION_IMMUTABLE DOCUMENT_TOLERANCE_APPEND_ONLY DOCUMENT_TOLERANCE_REQUIRES_READ_COMMITTED DOCUMENT_TOLERANCE_UNREADABLE ENTITLEMENT_MISSING ENTRY_MISMATCH FULFILLMENT_PROJECTION_DIVERGED GIVE_NUMBERS_STOPPED GRANT_MISMATCH HISTORY_INVALID IDEMPOTENCY_EVIDENCE_BINDING_MISMATCH INVENTORY_COUNT_EVIDENCE_CONFLICT INVENTORY_DOCUMENT_COST_POOL_INVALID INVENTORY_DOCUMENT_FACT_INCOMPLETE INVENTORY_MERGE_LINES_INVALID INVENTORY_MOVEMENT_EFFECT_TARGET_INVALID INVENTORY_MOVEMENT_IMMUTABLE INVENTORY_MOVEMENT_RELATION_UNTRUSTED INVENTORY_PERIOD_LOCK_RELATION_UNTRUSTED INVENTORY_POSTING_CAPABILITY_MISMATCH INVENTORY_POSTING_CONFIGURATION_CONFLICT INVENTORY_POSTING_STORAGE_INVALID INVENTORY_POSTING_STORAGE_REJECTED INVENTORY_PROVISIONING_INPUT_INVALID INVENTORY_TENANT_CALENDAR_CONFLICT INVENTORY_TENANT_TIME_ZONE_UNKNOWN INVENTORY_TRACKING_HISTORY_MISMATCH INVENTORY_TRUSTED_SCOPE_MISMATCH ISSUE_MISSING ISSUE_REQUIRED JOURNAL_MISMATCH JOURNAL_UNBALANCED LIST_FIELD_NOT_AUTHORIZED LIST_RESULT_MALFORMED MATCH_DELIVERY_SET_INVALID MATCH_LOCK_REQUIRED MODULE_AGGREGATE_ANCHOR_INVALID MODULE_AGGREGATE_CONTRACT_INVALID MODULE_AGGREGATE_GENERATION_INVALID MODULE_AGGREGATE_IDENTITY_INVALID MODULE_AGGREGATE_NUMERIC_OVERFLOW MODULE_AGGREGATE_RESULT_INVALID MODULE_ARTIFACT_DIGEST_MISMATCH MODULE_ARTIFACT_NOT_CANONICAL MODULE_FOLDED_COLUMN_CONTRACT_INVALID MODULE_FOLDED_COLUMN_CONTRACT_MISSING MODULE_FOLDED_MATCH_COLUMNS_REQUIRED MODULE_LIST_PARENT_SCOPE_INVALID MODULE_LIST_PROJECTION_INVALID MODULE_LIST_RESULT_INVALID MODULE_MUTATION_READ_BACK_MISSING MODULE_PINNED_RELEASE_MISSING MODULE_PROVIDER_ERROR_MAPPING_INVALID MODULE_PROVIDER_FAILURE MODULE_QUERY_CONTRACT_INVALID MODULE_QUERY_FILTER_PLAN_INVALID MODULE_QUERY_PARAMETER_MISSING MODULE_QUERY_RESULT_INVALID MODULE_RECORD_MALFORMED MODULE_RELATION_TARGET_INVALID MODULE_REQUIRED_SYSTEM_INPUT_MISSING MODULE_RESOLVED_VALUE_ISOLATION MODULE_RESOLVED_VALUE_READ_FAILED MODULE_RESOLVE_MATCH_AUTHORITY_REQUIRED MODULE_RESOLVE_MATCH_KEY_UNSUPPORTED MODULE_ROLE_ASSUMPTION_INVALID MODULE_ROLE_ASSUMPTION_SOURCE_INVALID MODULE_ROLE_MISSING MODULE_ROLE_RESET_FAILED MODULE_ROLLUP_VALUE_MALFORMED MODULE_STORAGE_COLUMN_AUTHORITY_CONFLICT MODULE_STORAGE_IDENTIFIER_INVALID MODULE_STORAGE_PROJECTION_MALFORMED MODULE_STORAGE_PROJECTION_MISSING MODULE_STORAGE_TARGET_MALFORMED MODULE_TAKEN_ISOLATION MODULE_VALIDATION_OPERAND_MALFORMED MODULE_VALUE_MALFORMED PINNED_RELEASE_EVIDENCE_MISMATCH POSTING_MISSING POSTING_REQUIRED PROGRESS_HEADER_UNPROVEN PROGRESS_IMMUTABLE PROGRESS_ISOLATION_REQUIRED RECEIPT_ISSUE_CLAIM_APPROVAL RECEIPT_ISSUE_CLAIM_MISSING RECEIPT_ISSUE_CLAIM_REASON RECEIPT_ISSUE_CLAIM_STAGED RECEIPT_ISSUE_CLAIM_TRANSACTION RECEIPT_ISSUE_STAGE_COUNT RECEIPT_ISSUE_UNBALANCED RECEIPT_PROJECTION_DIVERGED SEMANTIC_AGGREGATE_GENERATION_SCOPE_MISMATCH SETTLEMENTS_INCOMPLETE SETTLEMENTS_MISSING SETTLEMENTS_MIXED SETTLEMENT_INVALID STAFF_EVIDENCE_ALREADY_STORED STAFF_PRECHECK_SUBJECT STAFF_REVIEW_ROWS_MISMATCH STANDALONE_SUCCESS_FORBIDDEN TRUSTED_ACTOR_CONTEXT_MISMATCH',
   },
 };
 
@@ -946,7 +950,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockDifference.costNeeded':
     'Nobody knows yet what this item costs. Type what one unit costs.',
   'stockDifference.costRight':
-    'A cost has to be typed here, and you may not see costs. Ask somebody who may.',
+    'A cost has to be typed here, and you may not see costs. Ask somebody who may. While no record type brings goods in at a cost, only the owner may, and after such a type was taken out only an owner who could read it.',
   'stockDifference.costUnknown':
     'What this item costs is not known, so the difference cannot be booked. Release the entries that still wait for it first.',
   'stockDifference.currencies':
@@ -1011,6 +1015,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The application has no step that takes goods out of stock, so no account for their cost is needed. Leave it empty.',
   'stockSetup.notConfirmed': 'Look at the accounts and confirm them first.',
   'stockSetup.notNeeded': 'There is nothing to set up here.',
+  'stockSetup.openingNotOpen':
+    'Bringing in opening stock is not switched on here, so the accounts cannot be chosen before a stock action is live. Ask whoever looks after the application.',
   'stockSetup.permanenceNotConfirmed':
     'This cannot be undone later. Confirm that you know that first.',
   'stockSetup.personOnly': 'Only a person can set up stock in the books.',
@@ -1111,6 +1117,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What is to be billed changed at this moment. Bill again.',
   SOURCE_LIST_CHANGED:
     'The application was changed while this list was read. Open the page again.',
+  // Its own words stand in its place wherever it gives them.
+  SOURCE_LIST_REFUSED:
+    'Something this list is worked out from has to be put right first.',
   SOURCE_LIST_TOO_MANY:
     'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
@@ -1274,6 +1283,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This list of parts has too many lines. Make a part of it on its own.',
   LOGIC_BLOCK_LIMIT_EXCEEDED:
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
+  LOGIC_BLOCK_NO_ROOM:
+    'Programs of a company cannot run right now. Nothing was changed. Try again in a moment.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
   'workflow.changedMeanwhile':
@@ -1496,6 +1507,11 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
     'This is stopped, so it does nothing now. Start it again first.',
+  'schedule.startRefused':
+    'A clock cannot start this: the live version has no such workflow, or it starts by something else.',
+  'schedule.holderGone':
+    'Whose clock this is may have none any more. Set the clock yourself, and it is yours.',
+  'schedule.stillRuns': 'The last one still runs, so this time was left out.',
   'schedule.paused': 'This is paused. Start it again before you change it.',
   'schedule.resumeRefused':
     'Only something that is paused can be started again.',
@@ -1504,6 +1520,26 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'schedule.retryRefused': 'Only what failed can be tried again.',
   'schedule.stepPastRefused':
     'This day cannot be skipped: it is not the next one, or the work is not running.',
+  'outside.noRestoreNumber':
+    'Whoever set this system up must first give it the number that is changed when a backup is put back.',
+  'outside.notChecked':
+    'The design that is live now is still being checked. Try again in a minute.',
+  'outside.noteNotDue':
+    'The pages for people outside were checked by somebody else meanwhile. Nothing is left to do.',
+  'outside.notHeld':
+    'You may not read all that these pages show, so you cannot open them.',
+  'outside.nothing':
+    'There is no page for these people with something that can go out.',
+  'outside.notOpenedHere':
+    'Showing pages outside is not open here yet. Ask whoever set this system up.',
+  'outside.notTheirCustomer':
+    'This person does not belong to that customer any more, or one of the two was archived. Choose the customer again.',
+  'outside.onlyEnds':
+    'What was signed for these pages can only be ended, not changed. Close them and sign again.',
+  'outside.ownerOnly': 'Only an owner can do this.',
+  'outside.proofRequired':
+    'These pages open only with the passkey of the owner who wrote them down.',
+  'outside.unavailable': 'This company cannot be opened now.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',
@@ -1567,6 +1603,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_ITEM_MERGED:
     'An item on it was merged into another one. Choose the item that stayed.',
   INVENTORY_LOT_EXPIRED: 'A lot is past its last day. Take another one.',
+  INVENTORY_STOCK_HELD:
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
   INVENTORY_RETURN_NOT_CARRIED:
     'These goods went out as an item that was merged into another one, and they cannot come back as that one. Enter a count instead.',
   INVENTORY_STOCK_ACCOUNTING_INCOMPLETE:
@@ -1583,6 +1621,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Parts of this line are out of stock already. Put them back first, then change the line.',
   LINE_STOCK_DRAFT_REFUSED:
     'No slip was prepared. Check that every line has an item, a place and a quantity that is still to take.',
+  LINE_STOCK_SET_PARTS:
+    'What this set is made of cannot be worked out. Look at its parts list and at the quantity.',
   LINE_STOCK_SLIP_WAITING:
     'A slip of these lines still waits. Take it from stock or discard it first.',
   MODULE_ARCHIVE_BOOKED:
@@ -1597,12 +1637,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The reading is lower than the one before it. Correct it.',
   MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN:
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
+  MODULE_MOVE_APPROVAL_ASKED_BY_GIVER:
+    'You already approved a step of this, so you cannot be the one who asks for the others. Let somebody else ask.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
   MODULE_MOVE_APPROVAL_REASON_REQUIRED:
-    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
+    'Say why this goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
+  MODULE_PARTNER_CODE_TAKEN:
+    'This code is in use at this partner already, for something else. Use another code, or change the one that is there.',
   MODULE_PIECE_STAYS:
     'What was finished here is used or booked already, so this cannot be taken back. Free it first.',
   MODULE_POSTED_VALUE_FROZEN:
@@ -1722,6 +1766,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It cannot be ready for use before the day it becomes equipment.',
   'ownEquipment.wearDue':
     'Post its wear up to the month before this one first.',
+  'stockHold.busy':
+    'Stock is being booked right now. Nothing was held or released. Press again.',
+  'stockHold.held':
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
+  'stockHold.notOpen':
+    'Holding stock is not open for this company. Ask whoever looks after the application.',
+  'stockHold.reasonRequired': 'Say why, in 3 to 300 characters.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(
@@ -1828,7 +1879,13 @@ export function refusalWords(error: unknown): RefusalWords | null {
     at instanceof Error && depth < DEPTH;
     at = at.cause, depth += 1
   ) {
-    const carried = (at as { readonly code?: unknown }).code;
+    const { code: carried, why } = at as {
+      readonly code?: unknown;
+      readonly why?: unknown;
+    };
+    // DEMAND-1: why an engine gives no list, whole and in its own words.
+    if (carried === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+      return { code: carried, sentence: why, certain: true };
     const codes = [
       CODE.exec(at.message)?.[1],
       typeof carried === 'string' ? carried : undefined,

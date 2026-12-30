@@ -1,4 +1,5 @@
 import {
+  heldRights,
   recordWriterPolicyClient,
   recordWriterRights,
 } from './record-writer-transaction.js';
@@ -402,6 +403,15 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               context,
             )
         : null;
+    // COPY-RECORD-1: a record with its lines holds the epoch these grants are
+    // read at until it commits, so they are read once for all of its lines. With
+    // the same exceptions: those are asked of the database every time.
+    const heldGrants =
+      lockedClient && !agent && !standing && !this.grantCeiling
+        ? heldRights(this.pool, context, () =>
+            readLiveGrantsAtEpoch(lockedClient, context),
+          )
+        : null;
     const sharedGrants = invocationRead
       ? async () =>
           liveGrantsFor(
@@ -412,7 +422,9 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             ),
             context,
           )
-      : recordGrants;
+      : (recordGrants ??
+        (heldGrants &&
+          (async () => liveGrantsFor(await heldGrants(), context))));
     if (!binding || missingOperation || scope.status === 'invalid') {
       return Object.freeze({
         decision: 'DENY' as const,

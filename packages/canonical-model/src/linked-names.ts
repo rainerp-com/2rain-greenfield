@@ -10,7 +10,11 @@
  */
 import type { DocumentTemplateRevision } from './document-template-schema.js';
 import type { PaperDefinition } from './linked-paper.js';
+import { leftOutToken, placeToken } from './link-label.js';
+import { partnerCodesOf, type PartnerCodeType } from './partner-codes.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
+
+export { leftOutToken, placeToken };
 
 /** An older reader would print the field of the wrong record, or nothing. */
 export const LINKED_NAME_SURFACE_READER = 257;
@@ -19,6 +23,9 @@ export interface PaperLink {
   readonly relationId: string;
   /** The list of the record type at the end of the link. */
   readonly queryId: string;
+  /** PARTNER-CODES-1: to the rows of codes, those of the partner this link
+   * names; on the last step alone. */
+  readonly partner?: string | undefined;
 }
 export type PaperVia = readonly PaperLink[];
 interface Place {
@@ -34,12 +41,36 @@ export const isLinkedPlace = <T extends Place>(
 ): place is LinkedPlace<T> => place.via !== undefined;
 export const isOwnPlace = (place: Place): boolean => place.via === undefined;
 
-/**
- * One place by its links and its field: what a form, the drafter and the list
- * of parts left out call it. No ID holds the sign between them.
- */
-export const placeToken = ({ via, fieldId }: Place): string =>
-  [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');
+/** The codes a step goes to, and where the partner is named; or null. */
+export function partnerStep(
+  definition: PaperDefinition,
+  step: PaperLink,
+  /** The record type before the step. */
+  thing: string,
+  /** The types that may name the partner: the printed row's, the paper's. */
+  hosts: readonly string[],
+): { readonly codes: PartnerCodeType; readonly host: string } | null {
+  if (step.partner === undefined) return null;
+  const relation = (id: string) =>
+    definition.relations.find(
+      (one) => one.relationId === id && one.lifecycle === 'active',
+    );
+  const codes = partnerCodesOf(definition).find(
+    (one) =>
+      one.thingRelationId === step.relationId &&
+      relation(one.thingRelationId)?.targetEntity.targetId === thing,
+  );
+  const names = relation(step.partner);
+  const host = names?.sourceEntity.targetId;
+  return codes &&
+    host &&
+    hosts.includes(host) &&
+    names.ownership === 'reference' &&
+    names.targetEntity.targetId ===
+      relation(codes.partnerRelationId)?.targetEntity.targetId
+    ? { codes, host }
+    : null;
+}
 
 export const printsLinkedNames = (
   revision: Pick<DocumentTemplateRevision, 'layout'>,
@@ -48,7 +79,8 @@ export const printsLinkedNames = (
     block.kind === 'field'
       ? isLinkedPlace(block)
       : block.kind === 'table'
-        ? block.columns.some(isLinkedPlace)
+        ? block.columns.some(isLinkedPlace) ||
+          Boolean(block.order && isLinkedPlace(block.order))
         : block.kind === 'linkedTable' &&
           [...block.columns, ...(block.lines?.columns ?? [])].some(
             isLinkedPlace,
@@ -188,10 +220,33 @@ export function linkedPlaceRefusal(
   /** The printed record belongs to one company. */
   company: boolean,
   { via, fieldId }: LinkedPlace,
+  /** The type of the paper's own record. */
+  header: string = entityId,
 ): string | null {
   let at = entityId;
   let shows: ReadonlySet<string> = new Set();
-  for (const [hop, { relationId, queryId }] of via.entries()) {
+  for (const [hop, step] of via.entries()) {
+    const { relationId, queryId } = step;
+    if (step.partner !== undefined) {
+      const found =
+        hop > 0 && hop === via.length - 1
+          ? partnerStep(definition, step, at, [entityId, header])
+          : null;
+      const list =
+        found &&
+        listsOfType(definition, found.codes.entityId).find(
+          (one) => one.queryId === queryId,
+        );
+      if (
+        !list ||
+        (list.legalEntityScope && !company) ||
+        ![found.codes.codeFieldId, found.codes.wordsFieldId].includes(fieldId)
+      )
+        return 'choose the code or the words of a partner that this record names.';
+      at = found.codes.entityId;
+      shows = new Set(list.selections.map(({ field }) => field.targetId));
+      continue;
+    }
     const relation = linksFrom(definition, at, hop).find(
       (one) => one.relationId === relationId,
     );
@@ -233,6 +288,10 @@ export function linkedChoices(
   entityId: string,
   company: boolean,
   linkLabel: (relationId: string) => string,
+  /** The type of the paper's own record. */
+  header: string = entityId,
+  /** How many links away. */
+  hops: 1 | 2 = 2,
 ): readonly LinkedChoice[] {
   // The type's own list, else the one that shows most of its records.
   const listFor = (target: string) => {
@@ -272,8 +331,47 @@ export function linkedChoices(
               ]
             : [];
         }),
-        ...(here.length < 2 ? from(target, here, said) : []),
+        ...(here.length < hops ? from(target, here, said) : []),
+        ...(here.length < hops ? theirs(target, here, said) : []),
       ];
+    });
+  /** PARTNER-CODES-1: what the partners this record names call the linked one. */
+  const theirs = (
+    thing: string,
+    via: PaperVia,
+    names: readonly string[],
+  ): readonly LinkedChoice[] =>
+    partnerCodesOf(definition).flatMap((codes) => {
+      const list = listFor(codes.entityId);
+      return !list
+        ? []
+        : [...new Set([entityId, header])].flatMap((host) =>
+            linksFrom(definition, host, 0).flatMap(({ relationId }) => {
+              const step = {
+                relationId: codes.thingRelationId,
+                queryId: list.queryId,
+                partner: relationId,
+              };
+              return partnerStep(definition, step, thing, [host])
+                ? [codes.codeFieldId, codes.wordsFieldId].flatMap((id) => {
+                    const field = id && fields.get(id as never);
+                    return field
+                      ? [
+                          {
+                            via: [...via, step],
+                            fieldId: field.fieldId,
+                            label: [
+                              ...names,
+                              `${field.label} of ${linkLabel(relationId)}`,
+                            ].join(' · '),
+                            kind: field.fieldType.kind,
+                          },
+                        ]
+                      : [];
+                  })
+                : [];
+            }),
+          );
     });
   return from(entityId, [], []);
 }

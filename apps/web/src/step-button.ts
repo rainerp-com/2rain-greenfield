@@ -4,6 +4,7 @@
  * Heading, button and yes are the company's words. What stands here is drawn by
  * the kind of part alone; this file knows no engine and no entry by name.
  */
+import { workflowPictureHtml } from './workflow-picture.js';
 import type {
   StepActShown,
   StepAnswer,
@@ -17,6 +18,7 @@ import type {
   StepSentence,
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
+import { BESIDE_CHOSEN, besideButton, type BesideOffer } from './new-beside.js';
 import { ANSWER } from '../../../packages/canonical-model/src/button-link.js';
 import {
   askError,
@@ -122,6 +124,11 @@ const statusOf = (answer: StepAnswer): number =>
             ? 409
             : 422;
 
+/** NEW-BESIDE-1: what may be added at a box, for this person. */
+export type BesideAsked = (
+  entityId: string,
+  linkId: string | null,
+) => BesideOffer | null;
 type Said = (value: StepValue) => string;
 /** What changes on a record in the words of its own page: what, from, to. */
 export type ChangesInWords = (
@@ -156,6 +163,8 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
       const rows = words({ changes: part.fields, zone: part.zone });
       return `<div class="data-table-wrap"><table class="review-pairs" data-step-sides><thead><tr><th scope="col"></th>${part.heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody><tr><th scope="row"></th><td data-column-label="${h(part.heads[0])}">${said(first)}</td><td data-column-label="${h(part.heads[1])}">${said(second)}</td></tr>${rows.map(([what, one, other]) => `<tr><th scope="row">${h(what)}</th><td data-column-label="${h(part.heads[0])}">${h(one)}</td><td data-column-label="${h(part.heads[1])}">${h(other)}</td></tr>`).join('')}</tbody></table></div>`;
     }
+    case 'picture':
+      return `<h2>${h(part.title)}</h2>${part.says ? `<p>${h(part.says)}</p>` : ''}${workflowPictureHtml(part.picture)}`;
     case 'withheld':
       return `<p data-step-withheld>${h(part.says)}</p>`;
   }
@@ -261,11 +270,14 @@ export function stepPage(
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
+    /** The kind of file that was asked for: asked again, it is the same. */
+    readonly fileFormat?: 'xlsx' | null;
     /** The one opening of a link that this form is; it goes along with it. */
     readonly turn?: LinkTurn | null;
     /** What changes on a record is never left out of a page: said by the words
      * of that record's own page. */
     readonly changes: ChangesInWords;
+    readonly beside?: BesideAsked;
     /** The sign-in's own address; null where this app has none. */
     readonly signIn?: string | null;
   },
@@ -296,6 +308,7 @@ export function stepPage(
   const typed = `${Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
     .join('')}${marks(from.linked)}`;
+  const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
@@ -317,7 +330,7 @@ export function stepPage(
             ? ''
             : form(
                 'edit',
-                `${typed}${from.yes?.digest ? given(from.yes) : key}<button class="secondary-action">Look again</button>`,
+                `${typed}${from.yes?.digest ? given(from.yes) + file : key}<button class="secondary-action">Look again</button>`,
               )
         }`,
       );
@@ -325,10 +338,10 @@ export function stepPage(
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-unknown>${h(answer.sentence)}</p>${form(
           'edit',
-          `${typed}${given(answer.yes)}<button class="secondary-action">Look again</button>`,
+          `${typed}${given(answer.yes)}${file}<button class="secondary-action">Look again</button>`,
         )}${answer.act ? acts(answer.act) : ''}${form(
           'confirm',
-          `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,
+          `${typed}${given(answer.yes)}${file}<button class="primary-action">${h(button.yes)}</button>`,
           ' data-step-same-yes',
         )}`,
       );
@@ -359,6 +372,15 @@ export function stepPage(
         answer.hints.flatMap((one) =>
           typeof one !== 'string' && one.ask === id ? [one.says] : [],
         );
+      const leaves = Object.fromEntries(
+        answer.asks
+          .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
+          .flatMap((one) =>
+            one.private
+              ? [ANSWER, SEARCH].map((at) => [at + one.id, one.label] as const)
+              : [],
+          ),
+      );
       const beside = problem && problemAt && shownIds.has(problemAt);
       const linked = link
         ? Object.fromEntries(
@@ -386,7 +408,7 @@ export function stepPage(
             ].join(' '),
             wrong,
           }),
-          under: `${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
       const drawnAsk = (ask: StepAskShown) => {
@@ -473,7 +495,7 @@ export function stepPage(
       return whole(
         `${parts(answer.parts)}${acts(answer.act)}${form(
           'confirm',
-          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>`,
+          `${typed}${hidden('stepDigest', answer.digest)}${answer.proof ? hidden('stepProof', answer.proof) : ''}${key}<button class="primary-action">${h(button.yes)}</button>${answer.givesFile ? `<button class="secondary-action" name="fileFormat" value="xlsx">${h(button.yes)} as Excel</button>` : ''}`,
           ' data-step-review',
         )}${Object.keys(from.answers).length ? form('edit', `${typed}${key}<button class="secondary-action">Edit</button>`) : ''}`,
       );

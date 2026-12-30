@@ -55,7 +55,10 @@ export function sentForm(html: string): Record<string, string> {
 export function sourceReportPatch(
   authored: Json,
   list: string,
-  start: { readonly ready: string } | { readonly reads: string },
+  start:
+    | { readonly ready: string }
+    /** `beside`: the source the second side of the form is opened with. */
+    | { readonly reads: string; readonly beside?: string },
   filled: Readonly<Record<string, string>> = {},
 ): Json {
   const targets = sourceReportTargets(
@@ -70,11 +73,15 @@ export function sourceReportPatch(
   const reads = 'reads' in start ? start.reads : ready?.choices.sourceId;
   const source = targets.sources.of(reads ?? '');
   assert.ok(source, `${String(reads)} is not offered`);
+  const other = 'beside' in start ? start.beside : undefined;
+  const beside = other === undefined ? undefined : targets.sources.of(other);
+  assert.equal(beside?.sourceId, other, `${String(other)} is not offered`);
   return sourceReportSubmission(targets, {
     ...sentForm(
       sourceReportEditor(host, source, {
         label: ready?.label ?? '',
         choices: ready?.choices,
+        ...(beside && { beside }),
       }),
     ),
     ...filled,

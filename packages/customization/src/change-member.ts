@@ -129,12 +129,19 @@ const KIND_EFFECTS: Readonly<
   declareChangeHistory: NONE,
   // GOING-OUT-1: a word before the yes, never a refusal.
   declareFarDates: NONE,
+  // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
+  declareTakenLimit: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
   declareRecordCodes: NONE,
   // EXPLAIN-1: a rule only finds rows; it gives and changes nothing.
   declareOddRule: NONE,
+  // COPY-RECORD-1: whoever may add a record may start from one that is there.
+  declareRecordCopy: NONE,
+  // PARTNER-CODES-1: how records of a type are found, under its own rights.
+  declarePartnerCodes: NONE,
+  declareNewBeside: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -157,6 +164,8 @@ const KIND_EFFECTS: Readonly<
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
   declareMadePlan: NONE,
+  // DEMAND-1: numbers a person keeps; nothing is ordered by them alone.
+  declareExpectedNeed: NONE,
   declareCostPlan: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
@@ -174,6 +183,9 @@ const KIND_EFFECTS: Readonly<
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   declareFirstPage: NONE,
+  // It opens nothing, but says what a customer may one day see.
+  declareOutsideView: PRICE,
+  declareOutsidePage: PRICE,
   // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
   declareCompanyLook: NONE,
   declareStepDeadline: NONE,
@@ -271,6 +283,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
+  declareExpectedNeed: 'Says what is likely to come',
   declareCostPlan: 'Keeps what a record was planned to cost',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
@@ -287,12 +300,18 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says how far away a date may be',
+  declareTakenLimit: 'Limits what other records take from a record',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareOddRule: 'Says which entries are worth a look',
+  declareRecordCopy: 'Lets a record be copied with its lines',
+  declarePartnerCodes: 'Finds things by the codes of a partner',
+  declareNewBeside: 'Lets a record be added from the form that links to it',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Makes a page of your own',
+  declareOutsideView: 'Says what outsiders may see of a record type',
+  declareOutsidePage: 'Makes a page for people outside the company',
   declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',

@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
 import {
   CASK_RULES,
   oddList,
@@ -49,7 +50,13 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
+import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
+import {
+  STOCK_HOLDS_SOURCE,
+  STOCK_TRACE_SOURCE,
+} from '../../packages/canonical-model/src/stock-sources.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import { customizationTargets } from '../../packages/customization/src/targets.js';
 import {
@@ -91,6 +98,7 @@ import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
+import { finishDesign } from '../helpers/finish-world.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -200,20 +208,38 @@ const writtenOff = () => {
   return booksAuthored(chain) as Row;
 };
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
-const flows = () => {
-  const { workflowId, trigger, grants } = levyOver250();
+const flows = (started: unknown = levyOver250().trigger) => {
+  const { workflowId, grants } = levyOver250();
   return flowRelease([
     {
       kind: 'saveWorkflow',
       workflow: {
         schemaVersion: 'v6',
         workflowId,
-        trigger,
+        trigger: started,
         bodyDigest: 'a'.repeat(64),
         grants,
       },
     },
   ]).authored as Row;
+};
+/** START-1: the same with one that starts by the clock, and its two lists. */
+const byClock = () => {
+  const authored = flows({ kind: 'clock', triggerVersion: 'v1' });
+  const lists = customizationTargets(defOf(authored) as never).lists;
+  return [CLOCK_SOURCE, WORKFLOW_FAILED_SOURCE].reduce(
+    (design, source) =>
+      applied(
+        design,
+        // Without its buttons: each has room.
+        ...lists
+          .find(({ surfaceId }) => surfaceId === source)!
+          .ofSource!.ready![0]!.patches.filter(
+            (one) => (one as Row).kind === 'saveListView',
+          ),
+      ),
+    authored,
+  );
 };
 const DESIGNS = [
   kilns,
@@ -239,6 +265,17 @@ const DESIGNS = [
       entity: `${N}entity.${KILN}`,
       codes: 'addAndMake',
       camera: 'on',
+    },
+  ]),
+  // COPY-RECORD-1: a firing is started from the one before it.
+  design([
+    ...firings,
+    {
+      kind: 'declareRecordCopy',
+      entity: `${N}entity.${KILN}`,
+      name: 'Fire again',
+      along: [`${N}field.${KILN}_name`],
+      starts: 'asTheyWere',
     },
   ]),
 ];
@@ -313,7 +350,7 @@ const clocked = [
     approveFrom: '2025-01-06',
   },
 ];
-DESIGNS.push(applied(kilns, ...clocked));
+DESIGNS.push(applied(kilns, ...clocked), byClock());
 /** ASK-PERSON-1: without workflows, with the list of what is asked. */
 DESIGNS.push(
   applied(
@@ -341,6 +378,22 @@ DESIGNS.push(
 );
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+/** A trade that makes numbered goods, with the two lists a trace and a hold are
+ * read on; their buttons are not written, so each has room (LOT-TRACE-1). */
+DESIGNS.push(
+  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE].reduce<Row>(
+    (design, sourceId) =>
+      applied(
+        design,
+        ...customizationTargets(defOf(design) as never)
+          .lists.find(({ surfaceId }) => surfaceId === sourceId)!
+          .ofSource!.ready![0]!.patches.filter(
+            (one) => (one as Row).kind !== 'addPopupActionRevision',
+          ),
+      ),
+    finishDesign() as Row,
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -494,6 +547,69 @@ const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
     { rowId: null, answers, search: {} },
     { url: '/?page', link: () => null, changes: () => [], requestKey: 'k' },
   );
+test('NEW-BESIDE-1: what is typed in the search box of a private question goes nowhere', () => {
+  for (const isPrivate of [false, true]) {
+    const { html } = stepPage(
+      {
+        kind: 'ask',
+        button: {
+          label: 'Give a word',
+          does: 'It gives a word.',
+          title: 'Give a word',
+          effects: [],
+          fixed: [],
+          actionId: 'a',
+        },
+        parts: [],
+        hints: [],
+        problem: null,
+        asks: [
+          {
+            id: 'who',
+            label: 'Who knows it',
+            type: 'record',
+            required: true,
+            value: '',
+            choices: [],
+            of: { entityId: 'e', linkId: null },
+            ...(isPrivate && { private: true as const }),
+          },
+        ],
+      } as unknown as StepAnswer,
+      { rowId: null, answers: {}, search: {} },
+      {
+        url: '/?page',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        beside: () => ({
+          entry: { entityId: 'e', asks: [] },
+          label: 'Keepers',
+          href: '/?surface=keepers&beside=',
+          quiet: false,
+        }),
+      },
+    );
+    assert.equal(html.includes('data-beside-search='), !isPrivate);
+    const [, opens] = /name="besideNew" value="([^"]*)"/u.exec(html)!;
+    const { href, kept } = readBesideNew(
+      {
+        besideNew: opens!.replaceAll('&quot;', '"').replaceAll('&amp;', '&'),
+        'ask:who': 'an-id',
+        'find:who': 'Cobalt',
+      },
+      '/?page',
+    )!;
+    assert.equal(href.includes('Cobalt'), !isPrivate);
+    assert.equal(JSON.stringify(kept).includes('Cobalt'), !isPrivate);
+    // Said once, also where the form is too long to be carried.
+    assert.equal(
+      besideLeft(kept),
+      isPrivate ? ' “Who knows it” has to be typed again.' : '',
+    );
+  }
+});
+
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
   quantity: '3.5',
@@ -564,9 +680,19 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
       typeof one.button !== 'string' && one.button.rightsByRow === true;
     assert.equal(
       answers,
-      ['sayYes', 'sayNo', 'stopRun', 'tryAgain', 'takeActBack'].includes(
-        one.kind,
-      ),
+      [
+        'sayYes',
+        'sayNo',
+        'stopRun',
+        'tryAgain',
+        // START-1: what a person does with a clock and with a run that failed.
+        'setClock',
+        'startNow',
+        'holdClock',
+        'giveWorkflow',
+        'answerFailed',
+        'takeActBack',
+      ].includes(one.kind),
       one.kind,
     );
     if (answers)
@@ -1563,6 +1689,43 @@ test('a form keeps its key until it has done its work', () => {
   );
 });
 
+test('EXCEL-OUT-1: asked again, a file is of the kind that was asked for', () => {
+  const button = { actionId: 'a', label: 'x', title: 'x', yes: 'x' };
+  const yes = { digest: 'd', proof: 'p', requestKey: 'k', carry: null };
+  const kinds = (answer: StepAnswer, fileFormat: 'xlsx' | null) =>
+    stepPage(
+      answer,
+      { rowId: null, answers: {}, search: {}, yes },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        fileFormat,
+      },
+    )
+      .html.split('<form')
+      .slice(1)
+      .map((one) => one.includes('name="fileFormat" value="xlsx"'));
+  const refused = {
+    kind: 'refused',
+    button,
+    reason: 'changed',
+    sentence: 'x',
+  } as unknown as StepAnswer;
+  // "Look again", and the same yes once more.
+  const unknown = {
+    kind: 'unknown',
+    button,
+    sentence: 'x',
+    yes,
+  } as unknown as StepAnswer;
+  assert.deepEqual(kinds(refused, 'xlsx'), [true]);
+  assert.deepEqual(kinds(unknown, 'xlsx'), [true, true]);
+  assert.deepEqual(kinds(refused, null), [false]);
+  assert.deepEqual(kinds(unknown, null), [false, false]);
+});
+
 test('an act in parts that ends early says what the parts before did, whatever ended it', async () => {
   const entry = buttonEntry('giveNumbers')!;
   const { authored, option } = placeOf(entry);
@@ -2296,11 +2459,14 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
 const FORGED = 'a record answer that could not have been offered is refused';
 const FORGED_IN: Readonly<Record<string, string>> = {
   'changeLink.to': 'change-link-button',
+  'holdStock.item': 'stock-trace-hold',
+  'holdStock.place': 'stock-trace-hold',
   'mergeDuplicate.other': 'change-link-button',
   'moveToCompany.fromPlace': 'company-moves-step',
   'moveToCompany.toPlace': 'company-moves-step',
   'moveToCompany.goods.item': 'company-moves-step',
   'countLine.what': 'scan-units-clicks',
+  'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
 };
 test('every ask for a record has a test that forges its answer', () => {

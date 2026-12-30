@@ -1,4 +1,4 @@
-// postgres-suite: postgres-798 (estimate 230 s)
+// postgres-suite: postgres-877 (estimate 230 s)
 /**
  * PAGES-1: what a page of four tiles, two charts and two lists costs over
  * 10,000 records, beside the list's own page, and the fullest page there can
@@ -76,21 +76,25 @@ test('own-pages-speed: a page over 10,000 records', async (t) => {
   const many = await page(MANY);
   const full = await page(FULL);
   t.diagnostic(JSON.stringify({ list, many, full }));
-  // The page's own line. The list's page is not measured against it: that one
-  // asks more to prove its company (the record of PAGES-1 says what).
+  // The page's own line. The list's page is not measured against it.
+  // Two of them ask what is held (LOT-TRACE-1), one for each stock figure of
+  // the page: held stock is not free. They were 157 and 285 before that.
   assert.deepEqual(
     { many: many.statements, full: full.statements },
-    { many: 157, full: 285 },
+    { many: 159, full: 287 },
   );
-  // LIST-SPEED-1 made the list's page about twenty times as fast, so one list
-  // is no measure for a page of many parts any more: it costs no more than each
-  // of its parts would as a page of its own.
-  for (const [what, { milliseconds }, parts] of [
-    ['four tiles, two charts, two lists', many, 8],
-    ['four tiles, four charts, four lists', full, 12],
-  ] as const)
-    assert.ok(
-      milliseconds <= parts * list.milliseconds,
-      `${what}: ${String(milliseconds)} ms beside ${String(list.milliseconds)} ms for one list`,
-    );
+  // The clock. When PAGES-1 was built the list's own page took 2,668 ms, for it
+  // read every record to prove its company, and a whole page had to be under it.
+  // ENTRY-SPEED-1 took that reading out of the list; a page of the company's own
+  // never did it and kept its time. So one list says nothing of eight parts any
+  // more. Today: no part costs more than the list opened by itself;
+  // and a fixed limit beside it, so a slow list lets no slow page pass.
+  for (const [what, own, parts, most] of [
+    ['four tiles, two charts and two lists', many, 8, 1_000],
+    ['the fullest page', full, 12, 1_500],
+  ] as const) {
+    const said = `${what}: ${String(own.milliseconds)} ms, the list ${String(list.milliseconds)} ms`;
+    assert.ok(own.milliseconds < parts * list.milliseconds, said);
+    assert.ok(own.milliseconds < most, said);
+  }
 });

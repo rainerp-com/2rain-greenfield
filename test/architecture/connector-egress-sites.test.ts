@@ -45,6 +45,18 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'staged scanner worker on the host',
   ],
+  'packages/postgres-provider/src/code-room-client.ts': [
+    1,
+    'the one local socket (a path, no host) to the room of company code',
+  ],
+  'packages/postgres-provider/src/code-room.ts': [
+    1,
+    'the same socket, from the side of the room: is another room there already',
+  ],
+  'packages/postgres-provider/src/code-room-probe.mjs': [
+    2,
+    'tries from inside a room that there is no network; where there is one the service does not start',
+  ],
   'apps/api/src/measure-page.ts': [
     1,
     'local page measurement against this app',

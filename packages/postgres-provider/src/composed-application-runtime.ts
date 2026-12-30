@@ -25,8 +25,11 @@ import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
+import type { OutsideDoorsGateway } from './outside-door.js';
+import type { OutsideRecordsGateway } from './outside-records-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -139,6 +142,7 @@ import {
   LogicBlockReleaseRefusal,
   releaseLogicBlockIssues,
 } from './logic-block-runtime.js';
+import { companyCodeRunsHere } from './company-code-place.js';
 import type {
   QueryPolicyNarrowingGateway,
   SemanticQueryGateway,
@@ -196,6 +200,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { priceOfTime } from './price-of-time.js';
 import { drawingGateway } from './drawings.js';
 import type { DrawingGateway } from '../../runtime/src/drawings.js';
 import { preparedBills } from './prepared-bills.js';
@@ -221,6 +226,7 @@ import {
 } from './record-invoiced-read.js';
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
+import { heldWordsRead } from './held-words.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
 import { STOCK_PARTS_SHOWN } from './lot-expiry-screens.js';
@@ -382,6 +388,8 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
+  readonly outsideDoors: OutsideDoorsGateway;
+  readonly outsideRecords: OutsideRecordsGateway;
   readonly heldRoles: HeldRolesGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names a person. */
   readonly ownResult: OwnResultGateway;
@@ -391,6 +399,8 @@ export interface ComposedApplicationRuntime {
   readonly recordCodes: RecordCodesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
+  /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
+  readonly recordWithLines: RecordWithLinesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -416,6 +426,8 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** OUTSIDE-1: what the agreed time of a record comes to, before it is out. */
+  readonly priceOfTime: ReturnType<typeof priceOfTime>;
   /** CODE-SCREEN-1: the local demo only, until a company's programs run in a
    * process without logins (ADR-0096, 10). */
   readonly drawings: DrawingGateway;
@@ -478,7 +490,7 @@ export interface ComposedApplicationRuntime {
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
-  };
+  } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
@@ -573,6 +585,9 @@ export async function createComposedApplicationRuntime(
       'local demo identity and verified request authentication are mutually exclusive',
     );
   }
+  // CODE-ROOM-1: the local demo holds no customer's login. Anybody else has said
+  // where a company's programs run, or they do not run.
+  if (options.localDemoIdentity) companyCodeRunsHere();
   if (options.tenantSlug.trim() === '') {
     throw new TypeError('tenantSlug must not be blank');
   }
@@ -742,11 +757,14 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      outsideDoors,
+      outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
       recordCodes,
       fileImports,
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,
@@ -844,11 +862,14 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      outsideDoors,
+      outsideRecords,
       heldRoles,
       ownResult,
       recordChanges,
       recordCodes,
       fileImport: fileImports(randomBytes(32)),
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,
@@ -872,6 +893,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      priceOfTime: priceOfTime(runtimePool, queryGateway),
       drawings: drawingGateway(runtimePool),
       preparedBills: preparedBills(runtimePool, queryGateway),
       stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
@@ -979,6 +1001,7 @@ export async function createComposedApplicationRuntime(
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
+        ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
@@ -2626,11 +2649,14 @@ export function assertAgentOperationsPlannable(release: ParsedRelease): void {
  */
 async function refuseReleaseFailingItsExamples(
   release: ParsedRelease,
+  /** Its places in the rooms are counted as this company's own. */
+  company: string,
 ): Promise<void> {
   const logicIssues = await releaseLogicBlockIssues(
     JSON.parse(
       Buffer.from(release.normalizedDefinitionBytes).toString('utf8'),
     ) as object,
+    { company },
   );
   if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);
 }
@@ -2647,7 +2673,7 @@ export async function ensureReleaseAdmitted(
 ): Promise<void> {
   const repository = new PostgresImmutableReleaseRepository(pool);
   if (await repository.getTenantRelease(context, identity.releaseId)) return;
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   await new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,
@@ -2697,7 +2723,7 @@ export async function admitReleaseVerifiedHere(
     readonly record: (resultSetDigest: string) => Promise<void>;
   },
 ): Promise<void> {
-  await refuseReleaseFailingItsExamples(release);
+  await refuseReleaseFailingItsExamples(release, context.tenantId);
   const verification = new PostgresReleaseVerificationService(
     pool,
     providerErrorMappings,

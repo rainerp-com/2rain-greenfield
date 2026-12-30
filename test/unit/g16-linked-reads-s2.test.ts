@@ -1075,9 +1075,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/buying-orders.ts',
     // CANCELLED-CHARGES-1: when a record was cancelled; see below.
     'packages/postgres-provider/src/called-off-times.ts',
+    // COUNT-ORDER-2: how many lines one action took out of a count; see below.
+    'packages/postgres-provider/src/count-lines-out.ts',
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',
+    // DEMAND-1: what an expected number said first; see below.
+    'packages/postgres-provider/src/expected-read.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
     // MONEY-ASKS-1: which action issued a hold; see below.
@@ -1102,6 +1106,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
+    // LINES-AT-ONCE-1: which record a request made, by its IDs only; see below.
+    'packages/postgres-provider/src/record-with-lines.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
     // FIRST-PAGE-1: on which day a record came into its stage; see below.
     'packages/postgres-provider/src/step-due-read.ts',
@@ -1128,6 +1134,25 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     assert.ok(files.includes(file), `${name} reads no change document`);
     return readFileSync(file, 'utf8');
   };
+  // COUNT-ORDER-2: it counts records by the action that wrote them, no value.
+  assert.doesNotMatch(
+    source('count-lines-out'),
+    /\bchanges\b/u,
+    'the lines taken out of a count read a change document’s values',
+  );
+  // LINES-AT-ONCE-1: whether a request of its own made a record: it returns the
+  // record's ID and the request's, and no value.
+  const withLines = source('record-with-lines');
+  assert.doesNotMatch(
+    withLines,
+    /\bchanges\b/u,
+    'a record with its lines reads a change document’s values',
+  );
+  assert.deepEqual(
+    withLines.match(/`SELECT [^`]*?FROM platform\.\w+/gu)?.length,
+    3,
+    'a record with its lines asks the database something new',
+  );
   // PAPER-NAMES-1: it returns old values, of the fields given to it and no
   // other, and is given only fields and links the person may read now.
   const names = source('document-linked-names');
@@ -1136,8 +1161,21 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       names.match(/\bd\.changes\b[^\n]*/gu),
       names.match(/AND c->>'fieldId'[^\n]*/gu),
     ],
-    [['d.changes) c'], ["AND c->>'fieldId' = ANY($6::text[])"]],
+    [
+      ['d.changes) c', 'd.changes) c'],
+      [
+        "AND c->>'fieldId' = ANY($6::text[])",
+        "AND c->>'fieldId' = $5 AND c #>> '{oldState,value}' = ANY($6::text[])`,",
+      ],
+    ],
     'a paper reads a change document’s values elsewhere',
+  );
+  // PARTNER-CODES-1: and which records named one of the asked ones by one link,
+  // on the day of the paper: their IDs, and no value.
+  assert.match(
+    names,
+    /`SELECT DISTINCT d\.record_id AS record\n\s+FROM platform\.trust_business_change_documents d\n/u,
+    'the records that named a thing return something of a change document',
   );
   assert.match(
     names,
@@ -1297,6 +1335,30 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
       listed.indexOf('from: oldState.value ?? null') &&
       listed.includes('!subject.readable.has(fieldId) ||'),
     'the list of changes takes a value out before asking for the right',
+  );
+  // DEMAND-1: whether the press or a person made an expected number, and what it
+  // said first: its thing, its two days and the number itself, never the reason
+  // or another field. Who asks may read each of them whole (`mayReadWhole`).
+  const expected = source('expected-read');
+  assert.deepEqual(
+    [
+      expected.match(/\bd\.changes\b[^\n]*/gu),
+      expected.match(/AND c\.value->>'fieldId'[^\n]*/gu),
+      expected.match(/const countedOf = [\s\S]*?\n\];/gu),
+    ],
+    [
+      ['d.changes) c(value)'],
+      ["AND c.value->>'fieldId' = ANY($5::text[])"],
+      [
+        `const countedOf = (numbers: ExpectedNumbers) => [
+  numbers.thing,
+  numbers.day,
+  numbers.likely,
+  ...(numbers.until ? [numbers.until] : []),
+];`,
+      ],
+    ],
+    'expected numbers read another value of a change document',
   );
   // BUY-FROM-LIST-1: an order's ID and the instant of its first document.
   assert.doesNotMatch(source('buying-orders'), /\bchanges\b/u);

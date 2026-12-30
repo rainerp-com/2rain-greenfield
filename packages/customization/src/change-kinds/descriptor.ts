@@ -9,6 +9,7 @@ import type { declareCorrectedTimeCredit } from '../apply/document-generation.js
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
 import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
+import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -118,6 +119,13 @@ export interface ChangeKindBuilderField {
   readonly shown?: (offer: unknown) => boolean;
 }
 
+/** What the releases a company had live before say of its design: the design
+ * alone does not know it. Left out where nobody walked them. */
+export interface DesignPast {
+  /** OUTSIDE-1: the fields that once held what an item costs, and by what. */
+  readonly costs?: FormerCosts;
+}
+
 /** A target key and the offers of exactly that key's type. */
 export type ChangeKindTargets = {
   readonly [P in keyof CustomizationTargets]-?: {
@@ -126,6 +134,7 @@ export type ChangeKindTargets = {
       definition: Readonly<Record<string, unknown>>,
       /** What the engines declare for this design, worked out once for all. */
       catalogue: EngineCatalogue,
+      past?: DesignPast,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -201,8 +210,10 @@ export interface ChangeKindDescriptor<
     readonly offerInput?: (offer: unknown) => Record<string, unknown>;
     /** With `fields`: the offer's name in the form's heading and choice. */
     readonly offerLabel?: (offer: unknown) => string;
-    /** With `fields`: a line above the form of this offer, or null. */
-    readonly offerNote?: (offer: unknown) => string | null;
+    /** With `fields`: where what stands now can be looked at, if it stands. */
+    readonly seeHref?: (offer: unknown) => string | undefined;
+    /** With `fields`: what to read before the choices, in one paragraph. */
+    readonly note?: (offer: unknown) => string | undefined;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
   };
@@ -350,11 +361,12 @@ export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
   catalogue: EngineCatalogue,
+  past?: DesignPast,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
       d.targets
-        ? [[d.targets.key, d.targets.offers(definition, catalogue)]]
+        ? [[d.targets.key, d.targets.offers(definition, catalogue, past)]]
         : [],
     ),
   ) as Partial<CustomizationTargets>;

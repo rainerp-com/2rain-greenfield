@@ -1,4 +1,8 @@
 import {
+  BESIDE_SURFACE_READER,
+  usesTwoSides,
+} from '../../canonical-model/src/source-beside.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -6,6 +10,7 @@ import {
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import {
   quantityCatalogProblem,
@@ -1076,6 +1081,23 @@ function verifyCompiledRelease(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports over what an engine lists and the surface reader floor disagree.',
     );
+  const twoSides = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === SOURCE_REPORT_VERSION &&
+      usesTwoSides(s.report.body.engine),
+  );
+  if (
+    twoSides
+      ? surfaceFloor < BESIDE_SURFACE_READER
+      : surfaceFloor === BESIDE_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports with two sides and the surface reader floor disagree.',
+    );
   if (
     declaredSurfaces.some(
       (s) =>
@@ -2031,6 +2053,7 @@ function verifyFormulaProjectionReference(
           query: false,
           chained: false,
           derivedTotals: false,
+          shownFunctions: false,
           dateMaths: false,
           filteredAggregates: false,
           nestedAggregates: false,
@@ -2056,6 +2079,7 @@ function verifyFormulaProjectionReference(
     lineTotals.bookedTimes ? BOOKED_TIME_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
+    lineTotals.shownFunctions ? FORMULA_FUNCTION_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(normalized)
       ? bookingAvailabilityReaderFloor(normalized)
@@ -2754,6 +2778,7 @@ function lineTotalsFloors(
   readonly query: boolean;
   readonly chained: boolean;
   readonly derivedTotals: boolean;
+  readonly shownFunctions: boolean;
   readonly dateMaths: boolean;
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
@@ -2855,7 +2880,7 @@ export function derivedPinsMismatch(
     declaredQueries.add(query.queryId);
     const entityId = query.sourceEntity.targetId;
     const expected =
-      readsRollups(query) && binding?.rollups.get(entityId)?.length
+      readsRollups(query) && binding
         ? binding.derivedTotals.get(entityId)
         : undefined;
     if (differs(expected, queries.get(query.queryId)?.derivedTotals))

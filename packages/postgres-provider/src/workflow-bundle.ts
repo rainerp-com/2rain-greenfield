@@ -3,6 +3,7 @@ import { canonicalize } from '@north-star/canonical-model';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import type { PoolClient } from 'pg';
+import { z } from 'zod';
 import {
   WorkflowBodyBundleSchema,
   WorkflowVerificationResultSchema,
@@ -12,11 +13,18 @@ import {
   runSandboxRequest,
   type SandboxRunnerOptions,
 } from '../../customization/src/sandbox.js';
+import { checkAsker, compileInRoom } from './company-code-check.js';
+import { CompanyCodeNoRoom, companyCodePlace } from './company-code-place.js';
+import { verifyWorkflowReplay } from './workflow-run.js';
 import type { WorkflowVerificationRequest } from './workflow-draft-worker.js';
 import { sha256 } from './workflow-execution.js';
 import { MAXIMUM_WORKFLOW_SOURCE_BYTES } from './workflow-isolate.js';
 import type { WorkflowReads } from './workflow-engine-reads.js';
-import { generateWorkflowSdk, type WorkflowGrants } from './workflow-sdk.js';
+import {
+  generateWorkflowSdk,
+  type WorkflowGrants,
+  type WorkflowSdk,
+} from './workflow-sdk.js';
 import {
   flowEndProblem,
   flowPast,
@@ -134,20 +142,26 @@ export async function verifyWorkflowBundle(
       })),
     })),
   };
-  const result = await runSandboxRequest(
-    'verifyWorkflowDraft',
-    request,
-    options,
-    { heapLimitMegabytes: 512, wallClockLimitMilliseconds: 30_000 },
-    (response) => {
-      if (
-        typeof response !== 'string' ||
-        Buffer.byteLength(response) > 1024 * 1024
-      )
-        throw new Error('Invalid workflow verification response');
-      return WorkflowVerificationResultSchema.parse(JSON.parse(response));
-    },
-  );
+  const result =
+    companyCodePlace() === 'here'
+      ? await runSandboxRequest(
+          'verifyWorkflowDraft',
+          request,
+          options,
+          {
+            heapLimitMegabytes: 512,
+            wallClockLimitMilliseconds: WORKFLOW_CHECK_MS,
+          },
+          (response) => {
+            if (
+              typeof response !== 'string' ||
+              Buffer.byteLength(response) > 1024 * 1024
+            )
+              throw new Error('Invalid workflow verification response');
+            return WorkflowVerificationResultSchema.parse(JSON.parse(response));
+          },
+        )
+      : await verifiedByRooms(sdk, request, options.company ?? view.tenantId);
   if (result.status === 'refused') {
     if (result.removedAction) throw new RemovedWorkflowAction();
     throw new Error(result.message);
@@ -176,6 +190,71 @@ export async function verifyWorkflowBundle(
   return { sdk, ...result };
 }
 
+const WORKFLOW_CHECK_MS = 30_000;
+const CompiledShape = z.strictObject({
+  executable: z.string().min(1).max(MAXIMUM_WORKFLOW_SOURCE_BYTES),
+  traced: z.string().min(1).max(MAXIMUM_WORKFLOW_SOURCE_BYTES),
+  sites: WorkflowVerificationResultSchema.options[1].shape.sites,
+});
+/**
+ * CODE-ROOM-1: the same answer out of rooms: one compiles and runs nothing, and
+ * every step of every replay has a room of its own. The journal and the
+ * coverage are written here, call by call. The program and its `sites` (which
+ * calls stand in the code) are the word of the room that compiled: there our
+ * compiler reads the code as data, and nothing of the company runs.
+ */
+async function verifiedByRooms(
+  sdk: WorkflowSdk,
+  request: WorkflowVerificationRequest,
+  company: string,
+): Promise<z.infer<typeof WorkflowVerificationResultSchema>> {
+  const place = companyCodePlace();
+  if (place === 'here')
+    throw new Error('No rooms where company code runs here');
+  const compiled = await compileInRoom(
+    place,
+    checkAsker(company),
+    {
+      what: 'workflow',
+      body: request.body,
+      declarations: request.declarations,
+    },
+    WORKFLOW_CHECK_MS,
+    CompiledShape,
+  );
+  if ('refused' in compiled)
+    return {
+      status: 'refused',
+      message: compiled.refused,
+      ...(compiled.removedAction && { removedAction: 'waitForEvent' as const }),
+    };
+  const { executable, traced, sites } = compiled;
+  try {
+    const { journals, coverage } = await verifyWorkflowReplay(
+      { executable, sdk },
+      request.fixtures,
+      { executable: traced, methods: sites.map((site) => site.method) },
+      { company },
+    );
+    return {
+      status: 'passed',
+      executable,
+      sites,
+      journals: journals.map((journal) => journal.map((one) => ({ ...one }))),
+      coverage: coverage.map((one) => [...one]),
+    };
+  } catch (error) {
+    if (error instanceof CompanyCodeNoRoom) throw error;
+    return {
+      status: 'refused',
+      message: String(error instanceof Error ? error.message : error).slice(
+        0,
+        8192,
+      ),
+    };
+  }
+}
+
 /** Check the effective retained body, including unexercised branches, before an upgrade is staged. */
 export async function verifyRetainedWorkflow(
   view: RequestRuntimeView,
@@ -196,6 +275,8 @@ export async function verifyRetainedWorkflow(
     );
     return null;
   } catch (error) {
+    // Nothing was tried, so nothing was found: the upgrade is staged later.
+    if (error instanceof CompanyCodeNoRoom) throw error;
     return error instanceof RemovedWorkflowAction
       ? {
           code: 'REMOVED_ACTION' as const,

@@ -13,7 +13,7 @@ import {
   BOOKS_WHY_PAID_SOURCE,
   GOODS_CHOICE,
   GOODS_COUNT,
-  markColumnId,
+  markColumns,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
@@ -28,7 +28,7 @@ import { groupOf, type GroupedAccount } from './ledger-groups.js';
 import { recordNameSql } from './record-name-sql.js';
 
 /** What stands in a row for a name the ledger keeps from this person. */
-const HIDDEN_MARK = 'Not shown to you';
+const HIDDEN_MARK = 'One that is not shown to you';
 const HIDDEN_JOB = 'Another job';
 const CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
 /** The group of every kind in every class, and of a kind the chart gets later. */
@@ -145,42 +145,6 @@ function paperJoins(
   }
   return { joins, cases, values };
 }
-/** BOOKS-ASK-1: the marks the company named, as one column each. Who is told of
- * one may read its list; a mark that is hidden all the same says only that. */
-function markColumns(at: EngineReadAt, wanted: (columnId: string) => boolean) {
-  const { ledgerDimensions } = at.view.projections.query.payload as {
-    readonly ledgerDimensions?: {
-      readonly kinds: readonly {
-        readonly dimensionId: string;
-        readonly entityId: string;
-      }[];
-    };
-  };
-  return (ledgerDimensions?.kinds ?? []).flatMap(
-    ({ dimensionId, entityId }, i) => {
-      const columnId = markColumnId(dimensionId);
-      if (!wanted(columnId)) return [];
-      const record = recordNameSql(
-        at.view,
-        at.storage,
-        entityId,
-        `m${String(i)}`,
-      );
-      // The kind is a word of the release: its letters are checked, not bound,
-      // so that the statement can say it in both places.
-      if (!record || !/^[a-z][A-Za-z0-9]{0,63}$/u.test(dimensionId)) return [];
-      const id = `(b.marks->>'${dimensionId}')`;
-      return [
-        {
-          columnId,
-          name: `mark_${String(i)}`,
-          join: record.on(`CASE WHEN ${id}<>'hidden' THEN ${id} END`, '$1'),
-          sql: `CASE WHEN ${id}='hidden' THEN '${HIDDEN_MARK}' ELSE ${record.sql} END`,
-        },
-      ];
-    },
-  );
-}
 const UNFOLLOWED =
   'Not told: a payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. A figure without it would be too small.';
 function jobJoins(at: EngineReadAt) {
@@ -206,6 +170,16 @@ function jobJoins(at: EngineReadAt) {
   if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN '${HIDDEN_JOB}'`);
   return { joins, cases, values };
 }
+
+/** The kinds of mark this release declares, as its catalogue holds them. */
+const marksOf = (at: EngineReadAt) =>
+  (
+    at.view.projections.query.payload as {
+      ledgerDimensions?: {
+        kinds?: readonly { dimensionId: string; entityId: string }[];
+      };
+    }
+  ).ledgerDimensions?.kinds ?? [];
 
 /** The types whose documents are journals a person wrote. */
 const journalTypes = (at: EngineReadAt): readonly string[] =>
@@ -288,6 +262,31 @@ registerEngineSourceReader({
       sourceId === BOOKS_WHY_PAID_SOURCE
         ? { joins: [], sql: 'NULL::text' }
         : named(C.job, () => jobJoins(at));
+    const marks = marksOf(at).flatMap(({ dimensionId, entityId }, i) => {
+      const ids = markColumns(dimensionId);
+      if (!Object.values(ids).some(wanted)) return [];
+      const alias = `m${String(i)}`;
+      const called = recordNameSql(at.view, at.storage, entityId, alias);
+      if (!called) return [];
+      const [kind, type] = [bind(dimensionId), bind(entityId)];
+      const id = `(b.marks->>${kind}::text)`;
+      // Who is told this column may read the list, so none is `hidden` here;
+      // one that is all the same stands in a row of its own, never as if the
+      // line had no mark.
+      const said = (sql: string | null) =>
+        `CASE WHEN ${id}='hidden' THEN '${HIDDEN_MARK}' ELSE ${sql ?? 'NULL::text'} END`;
+      return [
+        {
+          join: called.on(`nullif(${id},'hidden')`, '$1'),
+          columns: [
+            [alias, ids.record, `${type}::text||' '||${id}`],
+            [`${alias}_title`, ids.title, said(called.sql)],
+            [`${alias}_name`, ids.name, said(called.name)],
+            [`${alias}_code`, ids.code, said(called.code)],
+          ] as const,
+        },
+      ];
+    });
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
@@ -359,7 +358,6 @@ registerEngineSourceReader({
           .map((typeId) => ({ typeId })),
       ),
     );
-    const marks = markColumns(at, wanted);
     return {
       kind: 'statement',
       text: `SELECT b.*,${groupSql()} AS account_group,
@@ -368,15 +366,16 @@ registerEngineSourceReader({
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
           ${party.sql} AS party,${job.sql} AS job,${paper.sql} AS paper,
-          ${wanted(C.record) ? `CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type||' '||b.from_record END` : 'NULL::text'} AS record${marks.map(({ name, sql }) => `,${sql} AS ${name}`).join('')}
+          ${wanted(C.record) ? `CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type||' '||b.from_record END` : 'NULL::text'} AS record${marks
+            .flatMap(({ columns }) =>
+              columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
+            )
+            .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
         ${[...party.joins, ...job.joins, ...paper.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
-        ...Object.fromEntries(
-          marks.map(({ name, columnId }) => [name, columnId]),
-        ),
         paper: C.paper,
         record: C.record,
         day: C.day,
@@ -387,6 +386,11 @@ registerEngineSourceReader({
         came_from: C.from,
         party: C.party,
         job: C.job,
+        ...Object.fromEntries(
+          marks.flatMap(({ columns }) =>
+            columns.map(([as, columnId]) => [`mark_${as}`, columnId]),
+          ),
+        ),
       },
       said,
       keptAs: [HIDDEN_MARK, HIDDEN_JOB],

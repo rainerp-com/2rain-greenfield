@@ -55,6 +55,7 @@ export async function oneListAway({
   typed = '',
   emptied = [],
   instead = {},
+  sources = null,
 }: {
   readonly admin: Pick<Pool, 'query'>;
   readonly gateway: SemanticQueryGateway;
@@ -75,6 +76,8 @@ export async function oneListAway({
   /** Columns of a source that judges each value by itself, with the words that
    * stand in the place of one that is kept back: those words and no others. */
   readonly instead?: Readonly<Record<string, string>>;
+  /** These sources alone, where another list of the design has no row yet. */
+  readonly sources?: readonly string[] | null;
 }): Promise<{ readonly asked: readonly string[]; readonly away: number }> {
   const { asked, queries } = await run(async (view) => {
     const { queries: all } = payloadOf<{ queries: PinnedQuery[] }>(
@@ -97,6 +100,7 @@ export async function oneListAway({
         // One that answers for the record of its page stands in no list; what a
         // caller expects to be asked is compared by the caller.
         ...engines.sources.flatMap((source) => {
+          if (sources && !sources.includes(source.sourceId)) return [];
           const list = surfaces.find(
             ({ list: shown, lifecycle }) =>
               lifecycle === 'active' &&

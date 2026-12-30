@@ -41,6 +41,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   approvalAmount: 'Who approves depends on the amount',
   approvalLines:
     'A line above what was agreed waits until somebody lets it through',
+  approvalSteps:
+    'Who has to say yes depends on any field of the record, in steps that follow each other',
   supplierMoney:
     'Money paid to a supplier before the bill stands on its own account, and comes back',
   roleChoices: 'A company ticks what each of its own roles may see and do',
@@ -56,7 +58,11 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company ticks that a role may send customers the papers it can open',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
+  stockHold:
+    'A company holds lots, numbers and places, so that nothing of them leaves, and ticks who may hold and who may release',
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
+  outsideDoor:
+    'An owner may show pages to people outside the company, with a passkey',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

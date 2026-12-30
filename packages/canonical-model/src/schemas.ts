@@ -73,7 +73,10 @@ import {
   type CanonicalLanguageVersion,
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
-import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import {
+  formulaValidationRuleSchema,
+  validationPredicateSchema,
+} from './formula-validation-schema.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { lineFillSchema } from './line-fill-schema.js';
 import {
@@ -87,7 +90,10 @@ import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { oddRuleSchemas } from './odd-rules.js';
+import { partnerCodeSchemas } from './partner-codes.js';
 import { recordCodeSchemas } from './record-codes.js';
+import { recordCopySchemas } from './record-copy-schema.js';
+import { newBesideSchemas } from './new-beside.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import {
@@ -105,9 +111,12 @@ import {
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
 import { boundConditionSchema, conditionSchema } from './condition.js';
+import { ApprovalInOrderSchema } from './approval-steps-schema.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsidePageSchemas } from './outside-page-schema.js';
+import { outsideViewSchemas } from './outside-view-schema.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -116,6 +125,8 @@ import { postingRuleSchemas } from './posting-rule-schema.js';
 import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { ROLE_CHOICES } from './role-choices.js';
+import { MOST_USED_DAYS } from './enough.js';
+import { TIMES_A_YEAR } from './expected-need.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -847,6 +858,8 @@ const moveApprovalDefinition = z.strictObject({
   approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
+  // APPROVAL-STEPS-1: steps by any condition, in the place of all of these.
+  inOrder: ApprovalInOrderSchema.optional(),
   kind: z.literal('moveApproval'),
   lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),
@@ -2314,6 +2327,32 @@ const listOrdersInto = z.strictObject({
   unit: CanonicalIdSchema.optional(),
   price: CanonicalIdSchema.optional(),
   amount: CanonicalIdSchema.optional(),
+  /** BUY-ENOUGH-1 (`enough.ts`): where the smallest order, the pack size and
+   * the spare amount stand, and over how many days use is counted. */
+  enough: z
+    .strictObject({
+      sizes: z
+        .array(
+          z.strictObject({
+            smallest: CanonicalIdSchema.optional(),
+            pack: CanonicalIdSchema.optional(),
+            item: CanonicalIdSchema.optional(),
+            supplier: CanonicalIdSchema.optional(),
+          }),
+        )
+        .min(1)
+        .max(4)
+        .optional(),
+      spare: z
+        .strictObject({
+          field: CanonicalIdSchema,
+          item: CanonicalIdSchema.optional(),
+        })
+        .optional(),
+      usedDays: z.int().min(1).max(MOST_USED_DAYS).optional(),
+      neededOn: CanonicalIdSchema.optional(),
+    })
+    .optional(),
 });
 /**
  * MADE-PLAN-1: the plan for made parts beside those orders (`made-plan.ts`).
@@ -2334,6 +2373,46 @@ const listMadePlan = z.strictObject({
   unit: CanonicalIdSchema.optional(),
   draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
+});
+/**
+ * DEMAND-1: what is likely to come, on the list of the record type that holds
+ * the expected numbers (`expected-design.ts`): its fields, where the past is
+ * read and how far ahead they go. Optional v6 key; absence preserves bytes.
+ */
+const listExpected = z.strictObject({
+  every: z.enum(['week', 'month']),
+  ahead: z.int().min(1).max(TIMES_A_YEAR.week),
+  thing: CanonicalIdSchema,
+  day: CanonicalIdSchema,
+  likely: CanonicalIdSchema,
+  low: CanonicalIdSchema.optional(),
+  high: CanonicalIdSchema.optional(),
+  reason: CanonicalIdSchema.optional(),
+  until: CanonicalIdSchema.optional(),
+  madeBy: CanonicalIdSchema,
+  name: CanonicalIdSchema.optional(),
+  past: z.strictObject({
+    thing: CanonicalIdSchema,
+    amount: CanonicalIdSchema,
+    day: CanonicalIdSchema,
+    parent: CanonicalIdSchema.optional(),
+    stage: z
+      .strictObject({
+        field: CanonicalIdSchema,
+        not: z.array(CanonicalIdSchema).min(1).max(50),
+      })
+      .optional(),
+  }),
+  eats: z
+    .array(
+      z.strictObject({
+        entity: CanonicalIdSchema,
+        not: z.array(CanonicalIdSchema).min(1).max(50).optional(),
+      }),
+    )
+    .max(4),
+  everything: z.literal(true).optional(),
+  plan: CanonicalIdSchema.optional(),
 });
 const conditionScalars = {
   canonicalId: CanonicalIdSchema,
@@ -2465,6 +2544,10 @@ export const SurfaceListSchema = z.strictObject({
   figures: listFigures.optional(),
   ordersInto: listOrdersInto.optional(),
   madePlan: listMadePlan.optional(),
+  expected: listExpected.optional(),
+  /** DEMAND-1: the link that kept numbers of plans apart, after the numbers
+   * were taken off: set up again, they are kept apart again. */
+  expectedPlan: CanonicalIdSchema.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a
@@ -2914,13 +2997,13 @@ export type ReportRevision = z.infer<typeof ReportRevisionSchema>;
 /** UI-CUSTOM-1: a surface's declared tones and sizing, on the ADR-0076 kernel. */
 export const SurfacePresentationRevisionSchema =
   surfacePresentationRevisionSchema(
-    formulaValidationRuleSchema({
+    validationPredicateSchema({
       canonicalId: CanonicalIdSchema,
       currencyCode: CurrencyCodeSchema,
       date: IsoDateValueSchema,
       decimal: CanonicalSignedDecimalStringSchema,
       integer: CanonicalIntegerStringSchema,
-    }).shape.predicate,
+    }),
   );
 export const CompiledPresentationSchema = compiledPresentationSchema(
   SurfacePresentationRevisionSchema,
@@ -3808,6 +3891,14 @@ export const FormulaValidationRuleDefinitionSchema =
     decimal: CanonicalSignedDecimalStringSchema,
     integer: CanonicalIntegerStringSchema,
   });
+/** The same language without a formula (`validationPredicateSchema`). */
+export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+});
 
 export const CalculatedDisplayFieldDefinitionSchema =
   calculatedDisplayFieldSchema(
@@ -3829,7 +3920,7 @@ const lineTotals = lineTotalsSchemas(
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
   // G13: an aggregate's filter is the validation language over the child.
-  FormulaValidationRuleDefinitionSchema.shape.predicate,
+  ValidationPredicateDefinitionSchema,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
@@ -3883,6 +3974,11 @@ const firstPages = {
   // PAGES-1: pages of the company's own beside them.
   ...ownPageSchemas(CanonicalIdSchema),
 };
+// OUTSIDE-1: what somebody outside the company may be shown of a record type.
+const outsideViews = {
+  ...outsideViewSchemas(CanonicalIdSchema),
+  ...outsidePageSchemas(CanonicalIdSchema),
+};
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
@@ -3895,6 +3991,12 @@ const fileImport = fileImportSchemas(CanonicalIdSchema);
 const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 // EXPLAIN-1: what a company calls worth a look.
 const oddRules = oddRuleSchemas(CanonicalIdSchema);
+// COPY-RECORD-1: what a record takes along into a new one.
+const recordCopies = recordCopySchemas(CanonicalIdSchema);
+// PARTNER-CODES-1: the record types whose rows are the codes of a partner.
+const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// NEW-BESIDE-1: the record types people may add from a form that links to them.
+const newBeside = newBesideSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4216,7 +4318,7 @@ export const ScheduledOnFieldTriggerSchema = z
  * operand whose truth can change without a row revision.
  */
 const [conditionRequiredSchema, conditionComparisonSchema] = (
-  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+  ValidationPredicateDefinitionSchema as unknown as {
     readonly options: readonly [
       z.ZodObject<z.ZodRawShape>,
       z.ZodObject<z.ZodRawShape>,
@@ -4259,6 +4361,25 @@ export const ConditionOnRecordTriggerSchema = z.strictObject({
   condition: ConditionPredicateSchema,
   rearm: z.enum(['once', 'eachTimeTurnsTrue']),
 });
+/**
+ * START-1: a clock of the company starts it. WHEN is no part of the release: it
+ * is a row of the shared schedule store that names this workflow, which a person
+ * makes, changes, pauses and ends without a new version (ADR-0073). The member
+ * only says that a clock may. With `each` it starts one run for every record
+ * that a saved view of the type finds at that moment: `once` for a record ever,
+ * or each time the clock finds it.
+ */
+export const ClockTriggerSchema = z.strictObject({
+  kind: z.literal('clock'),
+  triggerVersion: z.literal('v1'),
+  each: z
+    .strictObject({
+      recordTypeId: CanonicalIdSchema,
+      viewId: CanonicalIdSchema,
+      again: z.enum(['once', 'eachTime']),
+    })
+    .optional(),
+});
 export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   goodsReceiptPosted: z.literal('goodsReceiptPosted'),
   recordCreated: RecordCreatedTriggerSchema,
@@ -4266,6 +4387,7 @@ export const WORKFLOW_TRIGGER_MEMBERS = Object.freeze({
   engineFactChanged: EngineFactChangedTriggerSchema,
   scheduledOnField: ScheduledOnFieldTriggerSchema,
   conditionOnRecord: ConditionOnRecordTriggerSchema,
+  clock: ClockTriggerSchema,
 });
 export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.goodsReceiptPosted,
@@ -4274,6 +4396,7 @@ export const WorkflowTriggerSchema = z.union([
   WORKFLOW_TRIGGER_MEMBERS.engineFactChanged,
   WORKFLOW_TRIGGER_MEMBERS.scheduledOnField,
   WORKFLOW_TRIGGER_MEMBERS.conditionOnRecord,
+  WORKFLOW_TRIGGER_MEMBERS.clock,
 ]);
 export type WorkflowTrigger = z.infer<typeof WorkflowTriggerSchema>;
 export type WorkflowTriggerMember = keyof typeof WORKFLOW_TRIGGER_MEMBERS;
@@ -4282,6 +4405,16 @@ export function workflowTriggerMember(
 ): WorkflowTriggerMember {
   return typeof trigger === 'string' ? trigger : trigger.kind;
 }
+/** The record type whose records start it; none: a posted receipt, or a clock
+ * that looks for no record. */
+export const workflowTriggerRecordType = (
+  trigger: WorkflowTrigger,
+): string | undefined =>
+  typeof trigger === 'string'
+    ? undefined
+    : trigger.kind === 'clock'
+      ? trigger.each?.recordTypeId
+      : trigger.recordTypeId;
 export const WorkflowDefinitionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   workflowId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
@@ -4464,6 +4597,7 @@ const v6NormalizedShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
@@ -4471,6 +4605,9 @@ const v6NormalizedShape = {
   ...fileImport,
   ...recordCodes,
   ...oddRules,
+  ...recordCopies,
+  ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,
@@ -4669,6 +4806,7 @@ const v6AuthoredShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
@@ -4676,6 +4814,9 @@ const v6AuthoredShape = {
   ...fileImport,
   ...recordCodes,
   ...oddRules,
+  ...recordCopies,
+  ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,

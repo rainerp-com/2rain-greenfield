@@ -36,7 +36,7 @@ export const LINK_ONLY_A_NAME: readonly RegExp[] = [
   // Lists, saved views ("mine" too), search, columns, figures, metric cards.
   /^surfaces\[\]\.list\.(?!progress\b)/u,
   /^surfaces\[\]\.(?:launcher|map|measure|report|timeline|board|calendar)\b/u,
-  /^(?:changeHistories|fileImports|recordCodes|oddRules|firstPages|ownPages|documentTemplateRevisions)\[\]\./u,
+  /^(?:changeHistories|fileImports|recordCodes|oddRules|partnerCodes|recordCopies|newBeside|firstPages|ownPages|documentTemplateRevisions)\[\]\./u,
   /^queries\[\]\.(?:selections|sorts?|search|filter)\b/u,
   // Totals and counts, worked out at each read.
   /^(?:rollups|derivedTotals)\[\]\./u,
@@ -175,6 +175,9 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'fileImports',
   'recordCodes',
   'oddRules',
+  'recordCopies',
+  'partnerCodes',
+  'newBeside',
   'connectorBindings',
   'createOnlyFields',
   'customerLinks',
@@ -190,6 +193,7 @@ const FIELD_ONLY_SHOWN: ReadonlySet<string> = new Set([
   'formulaRules',
   'logicalFields',
   'mapPlacements',
+  'outsideViews',
   'permissions',
   'queries',
   'resolvedValues',

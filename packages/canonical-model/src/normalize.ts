@@ -780,6 +780,24 @@ function normalizeParsed(
           compareCodeUnits(left.pageId, right.pageId),
         ),
       }),
+    // OUTSIDE-1: emitted only when declared; the fields keep the order they are
+    // shown in, the stages have none.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideViews && {
+        outsideViews: authored.outsideViews
+          .map((view) => ({
+            ...view,
+            ...(view.stateIds && { stateIds: sortedStrings(view.stateIds) }),
+          }))
+          .sort((left, right) => compareCodeUnits(left.viewId, right.viewId)),
+      }),
+    // The parts of a page keep their order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsidePages && {
+        outsidePages: [...authored.outsidePages].sort((left, right) =>
+          compareCodeUnits(left.pageId, right.pageId),
+        ),
+      }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.companyLook && { companyLook: { ...authored.companyLook } }),
@@ -834,6 +852,33 @@ function normalizeParsed(
         oddRules: [...authored.oddRules].sort((left, right) =>
           compareCodeUnits(left.id, right.id),
         ),
+      }),
+    // COPY-RECORD-1: emitted only when declared; what goes along is a set.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordCopies && {
+        recordCopies: authored.recordCopies
+          .map((copy) => ({ ...copy, along: sortedStrings(copy.along) }))
+          .sort((left, right) => compareCodeUnits(left.id, right.id)),
+      }),
+    // PARTNER-CODES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.partnerCodes && {
+        partnerCodes: [...authored.partnerCodes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // NEW-BESIDE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.newBeside && {
+        newBeside: authored.newBeside
+          .map((one) => ({
+            ...one,
+            asks: sortedStrings(one.asks),
+            ...(one.at && { at: sortedStrings(one.at) }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.entityId, right.entityId),
+          ),
       }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-745 (estimate 260 s)
+// postgres-suite: postgres-736 (estimate 260 s)
 /**
  * PAGES-1 over HTTP: what stands on a company's own page and what does not, in
  * whose company, and what a frame of our own site is answered. The record types
@@ -457,7 +457,7 @@ test('a list that finds the one exact record shows it on the page', async () => 
     );
     assert.equal(page.status, 200);
     assert.doesNotMatch(page.main, /could not be read/u, q);
-    // Its own rows, not those of the list that stands after it.
+    // This list alone: the one after it shows the clients of an earlier test.
     const part = page.main
       .split(`data-first-page-part="${find}"`)[1]!
       .split('data-own-place=')[0]!;

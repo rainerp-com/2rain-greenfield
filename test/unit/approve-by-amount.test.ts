@@ -282,6 +282,63 @@ test('the amounts a person may choose are the record’s own', () => {
   assert.match('rule' in refused ? refused.rule : '', /other records/u);
 });
 
+test('an amount that asks TODAY is no amount to approve by, itself or through a value it reads', () => {
+  const value = (kind: string, label: string) => ({ kind, label });
+  const literal = (kind: string, text: string) => ({ kind, value: text });
+  const shown = (label: string, expression: unknown) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: CLAIM,
+    value: { kind: 'derivedTotal', label, scale: 2, expression },
+  });
+  const twice = {
+    kind: 'arithmetic',
+    operator: 'multiply',
+    left: value('value', 'Total'),
+    right: literal('decimalLiteral', '2'),
+  };
+  const definition = design(
+    shown('Late', {
+      kind: 'conditional',
+      when: {
+        kind: 'compare',
+        operator: 'lessThan',
+        left: literal('dateLiteral', '2026-01-01'),
+        right: { kind: 'call', name: 'today', args: [] },
+      },
+      then: twice,
+      else: value('value', 'Total'),
+      emptyIs: 'no',
+    }),
+    shown('To approve', {
+      kind: 'greatest',
+      left: value('value', 'Late'),
+      right: value('value', 'Total'),
+    }),
+    shown('Twice', twice),
+  ) as never;
+  const compiled = (local: string) =>
+    compiledApprovalAmount(definition, CLAIM, {
+      fieldId: field(`custom_claim_${local}`),
+    });
+  for (const local of ['late', 'to_approve']) {
+    const answer = compiled(local);
+    assert.match(
+      'rule' in answer ? answer.rule : `taken: ${JSON.stringify(answer)}`,
+      /cannot ask TODAY: it changes overnight/u,
+      `an approval goes by ${local}, which is another amount tomorrow`,
+    );
+  }
+  // The same without the day stays an amount, and is the one that is offered.
+  assert.ok(!('rule' in compiled('twice')));
+  assert.deepEqual(
+    approvalAmountChoices(definition, CLAIM)
+      .map(({ fieldId }) => fieldId?.split('custom_claim_').at(-1))
+      .sort(),
+    ['fee', 'hours', 'own', 'total', 'twice'],
+  );
+});
+
 test('what cannot stand together is refused', () => {
   const parse = (over: Json) => parseCustomizationPatch(byAmount(over)).status;
   for (const over of [

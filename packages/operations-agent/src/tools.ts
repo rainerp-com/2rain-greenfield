@@ -14,17 +14,22 @@ export interface ModelToolDefinition {
   readonly inputSchema: Readonly<Record<string, unknown>>;
 }
 
+/** Said only where the host can make a record with its lines. */
+const LINES_WORDS =
+  ' A new record with lines is ONE step, alone in its plan, made whole or not at all: its create with "lines": [{"operationId": create of the line type, "rows": [{"values", "relations"}]}], up to 500 rows; there relations also take an exact name or code.';
+const AFTER_CREATES = 'Creates never take a target.';
+
 const descriptions: Record<OperationsAgentToolId, string> = {
   erp_discover:
     'Find what this ERP can do. mode "context": who you act as, the business date and default currency of the company, and which record types exist. mode "search" with search text: matching operation and query ids. mode "contracts" with canonicalIds (up to 5): the full contract of each (fields, options, relations, precondition, effect, read-back). mode "resolve" with search text and canonicalIds [entity id or local name, e.g. "party"]: turn a name or number into a record id (exact, ambiguous or not-found).',
   erp_query:
     'Run one registered query by queryId. get: arguments {"recordId"}. list: arguments {"search"?, "view"? (a viewId from the contract), "filters"? [{"fieldId","value"}] exact match on returned fields (record ids and option ids are values), "parent"? {"relationId","recordId"} for the rows that belong to one record}. search/resolve: {"text"}. aggregate: the declared parameters. Optional selection (field ids to return), limit, cursor. The company and permissions are applied by the host. Figures over many rows: queryId is a report or a source of the map, or a list query whose records are added up. arguments, all optional: "from", "through" (a day, or a whole month "2026-05"), "compare" ("before", "yearBefore" or {"from","through"}), "by" [columns; a day by month: {"column","per":"month"}], "figures" [columns, or {"column","show":"in"|"out"}], "conditions" [{"fieldId": column,"is": equal|notEqual|lessThan|atMost|moreThan|atLeast|filled|empty|holds|sameAs,"value" (several: a list)}], "line" (one line of a report, with "by": what it is made of), "rows": true (the single rows and the records they open), "day" (for records as they are now: the day they count on), "chosen", "also", "days". A report without arguments is read as it stands. Sums, differences and shares come worked out; a share is of the whole difference, over 100 % where others go the other way, and rounded, so shares may not make 100.0. One answer has at most 100 rows ("limit", 25 without it) and 15,000 letters: the rest is added up in "others", and "nextCursor" gives it. More than 2,000 rows to sort is "too-much": nothing is told.',
   erp_plan:
-    'Create a plan for one or more writes; nothing is written. intents is an ordered list of steps: {"operationId", "target"? (recordId of an existing record, or {"fromStep": n} for a record an earlier step creates; steps count from 1), "values"? / "patch"? (field id -> value), "relations"? (relation id -> recordId or {"fromStep": n}), "arguments"?}. Creates never take a target: the host mints the id. Exact decimals are strings ("12.5"), integers are strings ("1"), dates are ISO-8601 UTC. A reversible in-app change is approved by its risk class and runs when executed (the person can Undo it); any other plan is shown to the person, who approves or declines it. The result says which.',
+    'Plan one or more writes; nothing is written. intents is an ordered list of steps: {"operationId", "target"? (recordId, or {"fromStep": n} for a record an earlier step creates; steps count from 1), "values"? / "patch"? (field id -> value), "relations"? (relation id -> recordId or {"fromStep": n}), "arguments"?}. Creates never take a target. Decimals and integers are strings ("12.5"), dates ISO-8601 UTC. A reversible change runs when executed (the person can Undo it); any other waits for a yes. The result says which.',
   erp_execute:
-    'Run an approved plan exactly as approved, step by step, through the same operations the screens use. Give planId and a new executionIdempotencyKey (any unique string; reusing it replays the same result). A step that fails stops the plan; earlier steps stay committed.',
+    'Run an approved plan exactly as approved. Give planId and a new executionIdempotencyKey (any string; reusing it replays the result). A step that fails stops the plan; earlier steps stay committed.',
   erp_verify:
-    "Read back every executed step through its operation's declared read-back query and compare it with what was planned. Give operationSessionId (the planId). Report success only when this says verified.",
+    'Read back every executed step and compare it with what was planned. Give operationSessionId (the planId). Report success only when this says verified.',
 };
 
 const schemas: Record<OperationsAgentToolId, Record<string, unknown>> = {
@@ -103,7 +108,8 @@ const schemas: Record<OperationsAgentToolId, Record<string, unknown>> = {
   },
 };
 
-/** Exactly the compiled five, in the compiler's order. */
+/** Exactly the compiled five, in the compiler's order, as a host has them that
+ * makes no record with its lines: it says no word of `lines`. */
 export const OPERATIONS_AGENT_TOOLS: readonly ModelToolDefinition[] =
   Object.freeze(
     OPERATIONS_AGENT_TOOL_IDS.map((name) =>
@@ -178,8 +184,37 @@ export const OPERATIONS_AGENT_TOOLS_FOR_MANY: readonly ModelToolDefinition[] =
       }),
     ),
   );
-export const operationsAgentTools = (manyAtOnce?: boolean) =>
-  manyAtOnce ? OPERATIONS_AGENT_TOOLS_FOR_MANY : OPERATIONS_AGENT_TOOLS;
+/** The same five where the host makes a record with its lines at once. */
+const withLines = (tool: ModelToolDefinition): ModelToolDefinition => {
+  if (tool.name !== 'erp_plan') return tool;
+  const inputSchema = structuredClone(tool.inputSchema) as {
+    properties: { intents: { items: { properties: object } } };
+  };
+  const { items } = inputSchema.properties.intents;
+  items.properties = { ...items.properties, lines: { type: 'array' } };
+  return Object.freeze({
+    ...tool,
+    description: tool.description.replace(
+      AFTER_CREATES,
+      AFTER_CREATES + LINES_WORDS,
+    ),
+    inputSchema,
+  });
+};
+export const OPERATIONS_AGENT_TOOLS_WITH_LINES: readonly ModelToolDefinition[] =
+  Object.freeze(OPERATIONS_AGENT_TOOLS.map(withLines));
+const BOTH: readonly ModelToolDefinition[] = Object.freeze(
+  OPERATIONS_AGENT_TOOLS_FOR_MANY.map(withLines),
+);
+/** The five as this host has them. */
+export const operationsAgentTools = (manyAtOnce?: boolean, lines?: boolean) =>
+  manyAtOnce
+    ? lines
+      ? BOTH
+      : OPERATIONS_AGENT_TOOLS_FOR_MANY
+    : lines
+      ? OPERATIONS_AGENT_TOOLS_WITH_LINES
+      : OPERATIONS_AGENT_TOOLS;
 
 /**
  * Data the model reads (a screen's record, a tool's result) inside a named

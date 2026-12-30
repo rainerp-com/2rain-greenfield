@@ -13,6 +13,10 @@ import {
   scheduleFieldContract,
   scheduleOffsetRefusal,
 } from '../../canonical-model/src/workflow-schedule.js';
+import {
+  clockView,
+  clockViewProblem,
+} from '../../canonical-model/src/clock-start.js';
 import { conditionTriggerRefusal } from '../../canonical-model/src/workflow-condition.js';
 import { hashCanonical } from './hash.js';
 import { PROPOSABLE_EFFECTS } from '../../canonical-model/src/workflow-rests.js';
@@ -394,6 +398,10 @@ export function assertWorkflowTriggers(
   const transitions = workflowTransitionTargets(revision, engineMoves);
   for (const { trigger } of workflows) {
     if (typeof trigger === 'string') continue;
+    if (trigger.kind === 'clock') {
+      if (trigger.each) assertClockView(trigger.each, revision, storagePayload);
+      continue;
+    }
     if (!admitted.has(trigger.recordTypeId))
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
     if (trigger.kind === 'scheduledOnField') {
@@ -499,6 +507,39 @@ export function assertWorkflowTriggers(
     workflows.map(({ trigger }) => trigger),
     engineMoves,
   );
+}
+
+/** START-1: a clock that looks for records asks a saved view of the type, one
+ * that finds the same whoever looks: nobody is signed in then. */
+function assertClockView(
+  {
+    recordTypeId,
+    viewId,
+  }: NonNullable<
+    Extract<WorkflowDefinition['trigger'], { kind: 'clock' }>['each']
+  >,
+  revision: unknown,
+  storagePayload: unknown,
+): void {
+  const refuse = (rule: string) =>
+    new WorkflowTriggerBindingError(recordTypeId, viewId, rule);
+  const entities = ((storagePayload as { entities?: unknown } | null)
+    ?.entities ?? []) as CatalogEntry[];
+  if (
+    !entities.some(
+      (one) =>
+        one.entityId === recordTypeId &&
+        one.lifecycle === 'active' &&
+        (one.legalEntity as { nullable?: unknown } | undefined)?.nullable ===
+          false,
+    )
+  )
+    throw new WorkflowTriggerBindingError(recordTypeId);
+  const found = clockView(revision, recordTypeId, viewId);
+  if (!found)
+    throw refuse('Workflow clock names a saved view of this record type.');
+  const problem = clockViewProblem(found.view);
+  if (problem) throw refuse(problem);
 }
 
 /**

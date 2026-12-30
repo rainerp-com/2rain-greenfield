@@ -20,6 +20,7 @@ import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import type {
   EngineOnly,
   EngineSourceDeclaration,
+  ProvidedFigure,
 } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
@@ -131,6 +132,10 @@ export type EngineRelation =
       /** It could not tell all: a part of it goes by what is not this person's
        * to see. That is said, never what. */
       readonly partly?: true;
+      /** It was read in portions before the block opened its snapshot, for as
+       * long as so many took: the block's own time starts after it, so a large
+       * company gets its whole list and no refusal. */
+      readonly ownTime?: true;
       /** The only row there is, and exactly what was typed: it may open at once. */
       readonly sure?: true;
       /** Of `partIds`, those that could not be read just now. The rows of the
@@ -149,7 +154,9 @@ export type EngineRelation =
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' }
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
-   * or its own gate says no; with `why`, in the engine's own words. */
+   * or its own gate says no; with `why`, in the engine's own words. Every block
+   * shows them as they are, and it is then no missing right: they name nothing
+   * that this person may not read. */
   | { readonly kind: 'refused'; readonly why?: string };
 
 /**
@@ -330,6 +337,33 @@ export const givesRows = (provider: string): boolean => {
   const reader = readers.get(provider);
   return Boolean(reader?.source ?? reader?.prepare);
 };
+/** A figure that is known for shown records only, and what stands beside it. No
+ * other value the reader gives is told. */
+export async function shownFigureValues(
+  at: EngineShownAt,
+  figure: ProvidedFigure,
+  records: Parameters<NonNullable<EngineSourceReader['shownFigure']>>[2],
+): Promise<ReadonlyMap<string, EngineRow>> {
+  const reader = engineSourceReader(figure.provider);
+  const named = new Set([
+    figure.figureId,
+    ...(figure.beside ?? []).map(({ columnId }) => columnId),
+  ]);
+  const found = new Map<string, EngineRow>();
+  // More may be asked than this figure is read for at once.
+  const most = figure.limits.page ?? records.length;
+  for (let from = 0; from < records.length; from += most)
+    for (const [recordId, row] of await reader.shownFigure!(
+      at,
+      figure.figureId,
+      records.slice(from, from + most),
+    ))
+      found.set(
+        recordId,
+        Object.fromEntries(Object.entries(row).filter(([id]) => named.has(id))),
+      );
+  return found;
+}
 
 /** Whether an engine registered an answer of its own about one record; any other
  * source is read like a list, narrowed to the record. */

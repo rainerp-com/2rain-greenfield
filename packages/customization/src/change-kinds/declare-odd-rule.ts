@@ -334,7 +334,7 @@ export const oddRuleKind = defineChangeKind({
       const { label, rules } = offer as OddRuleOffer;
       return `${label}${rules.length ? ` (now: ${rules.map((one) => one.label).join(', ')})` : ''}`;
     },
-    offerNote: (offer) => oddRuleOfferTold(offer).why ?? null,
+    note: (offer) => oddRuleOfferTold(offer).why,
     listed: true,
   },
 });

@@ -165,6 +165,31 @@ test('figures of an engine beside the records of a list', async (t) => {
       assert.equal(file.status, 404);
     });
 
+    await t.test(
+      'on the page of one record: one known for shown records only, beside one known for all',
+      async () => {
+        const recordId = ids.get('Pump')!;
+        const told = await w.run(w.ana.actor, (view) =>
+          w.world.runtime.figuresOfRecord(view as never, {
+            company: COMPANY,
+            recordId,
+            revision: 1,
+            figureIds: [BILL_LATE, BILL_SAID],
+          }),
+        );
+        assert.deepEqual(
+          told.map(({ figure: { figureId }, state, values }) => [
+            figureId,
+            state ?? values[figureId],
+          ]),
+          [
+            [BILL_LATE, '1'],
+            [BILL_SAID, `Bill ${recordId}`],
+          ],
+        );
+      },
+    );
+
     await t.test('the page is cut after the figure is compared', async () => {
       const ask = (cursor: string | null) =>
         w.list(w.ana, BILL, {

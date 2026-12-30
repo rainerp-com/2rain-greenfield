@@ -209,6 +209,7 @@ const APPROVAL_SETTINGS = [
   'role',
   'asker too',
   'another role',
+  'steps in order',
   'taken off',
 ] as const;
 function expectedKeys(): string[] {
@@ -524,7 +525,30 @@ async function approvalPair(
       : [on, role('desk', 'Desk'), role('lead', 'Lead')]),
     ...(setting === 'another role' ? [named('desk')] : []),
   );
+  // APPROVAL-STEPS-1: a step with a condition, then one that is always asked.
+  const inOrder = {
+    steps: [
+      {
+        approver: { kind: 'role', roleKey: 'desk' },
+        when: {
+          kind: 'required',
+          schemaVersion: 'v6',
+          operand: {
+            kind: 'field',
+            schemaVersion: 'v6',
+            fieldId: `${ns}field.custom_offer_name`,
+            select: 'value',
+          },
+        },
+      },
+      { approver: { kind: 'owner' } },
+    ],
+  };
   const [choice, ai] = {
+    'steps in order': [
+      { required: true, inOrder: { of: entity, ...inOrder } },
+      { ...on, inOrder },
+    ],
     anyone: [{ required: true }, on],
     role: [{ required: true, roleKey: 'desk' }, named('desk')],
     'asker too': [
@@ -1671,6 +1695,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // MADE-PLAN-1: the same form; parity is asserted in
   // declare-made-plan-customize.test.ts and case MP01.
   'declareMadePlan',
+  // DEMAND-1: and in declare-expected-need-customize.test.ts and case EN01.
+  'declareExpectedNeed',
   // declare-cost-plan-customize.test.ts and case CP01.
   'declareCostPlan',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
@@ -1700,6 +1726,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // GOING-OUT-1: the same; parity is asserted in
   // declare-far-dates-customize.test.ts.
   'declareFarDates',
+  // TOTALS-RULE-1: the same; parity is asserted in
+  // declare-taken-limit-customize.test.ts.
+  'declareTakenLimit',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
@@ -1709,6 +1738,15 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // EXPLAIN-1: the same form; parity is asserted in
   // declare-odd-rule-customize.test.ts.
   'declareOddRule',
+  // COPY-RECORD-1: the same form; parity is asserted in
+  // declare-record-copy-customize.test.ts.
+  'declareRecordCopy',
+  // PARTNER-CODES-1: the same form; parity is asserted in
+  // declare-partner-codes-customize.test.ts.
+  'declarePartnerCodes',
+  // NEW-BESIDE-1: the same form; parity is asserted in
+  // declare-new-beside-customize.test.ts.
+  'declareNewBeside',
   // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
   // asserted in declare-budget-customize.test.ts.
   'declareBudget',
@@ -1721,6 +1759,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
   // asserted in first-page-customize.test.ts.
   'declareFirstPage',
+  // OUTSIDE-1: parity is asserted in outside-view-customize.test.ts.
+  'declareOutsideView',
+  // and in outside-page.test.ts.
+  'declareOutsidePage',
   // SCREENS-UPGRADE-1: and in declare-company-look-customize.test.ts.
   'declareCompanyLook',
   'declareStepDeadline',

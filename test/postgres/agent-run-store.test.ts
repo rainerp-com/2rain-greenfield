@@ -1,4 +1,4 @@
-// postgres-suite: postgres-850 (estimate 30 s)
+// postgres-suite: postgres-879 (estimate 30 s)
 // AI-BASE-1: runs of the AI, kept in PostgreSQL. No model and no page: made-up
 // deeds in a table of their own, which refuses a second one under the same key.
 import assert from 'node:assert/strict';

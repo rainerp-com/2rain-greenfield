@@ -32,6 +32,9 @@ export const LAYOUT_PARTS_SURFACE_READER = 276;
 /** ROLE-SHARED-2: a form that asks whether the name is there already. An older
  * runtime refuses the key. Provisional; renumbered at integration. */
 export const LAYOUT_SAME_NAME_SURFACE_READER = 290;
+/** TOTALS-LINE-1: a part with a total of each of its rows. An older runtime
+ * would draw a dash there. Provisional; renumbered at integration. */
+export const LAYOUT_TOTALS_SURFACE_READER = 301;
 /** The two orders are in no shipped application. They stay for a stored release
  * from before, which is read and checked again with its own changes. */
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [

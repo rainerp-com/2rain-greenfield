@@ -49,6 +49,7 @@ export const DRAWING_SLOTS = new LogicBlockEvaluationSlots(
 
 const REASONS: Readonly<Record<LogicBlockRefusalCode, DrawingRefusal>> = {
   LOGIC_BLOCK_BUSY: 'busy',
+  LOGIC_BLOCK_NO_ROOM: 'noRoom',
   LOGIC_BLOCK_COMPILE_REFUSED: 'failed',
   LOGIC_BLOCK_INPUT_INVALID: 'misfit',
   LOGIC_BLOCK_EXECUTION_FAILED: 'failed',

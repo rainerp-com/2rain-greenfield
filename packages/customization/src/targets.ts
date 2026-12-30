@@ -50,6 +50,10 @@ import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
+import type { ExpectedNeedOffer } from './change-kinds/declare-expected-need.js';
+import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
+import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
+import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -63,10 +67,13 @@ import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { OutsidePageOffer } from './change-kinds/declare-outside-page.js';
+import type { OutsideViewOffer } from './change-kinds/declare-outside-view.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { PartnerCodesOffer } from './change-kinds/declare-partner-codes.js';
 import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
@@ -96,7 +103,11 @@ import type { PermissionByNameOffer } from './change-kinds/declare-permission-by
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
-import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
+import {
+  CHANGE_KINDS,
+  changeKindTargets,
+  type DesignPast,
+} from './change-kinds/index.js';
 import {
   paperFieldIds,
   stagesOf,
@@ -139,7 +150,11 @@ import {
   type OpenedRecordRemoval,
   type OpenedRecordTarget,
 } from './opened-record.js';
-import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
+import {
+  guardMoveTargets,
+  ruledActions,
+  type GuardMoveTarget,
+} from './guard-move.js';
 import {
   activeSignatureSlots,
   relationLinkLabel,
@@ -266,6 +281,7 @@ import type {
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { ClockViewTarget } from '../../canonical-model/src/clock-start.js';
 import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
@@ -605,6 +621,10 @@ export interface CustomizationTargets {
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly oddRuleOffers?: readonly OddRuleOffer[];
+  readonly expectedNeedOffers?: readonly ExpectedNeedOffer[];
+  readonly recordCopyOffers?: readonly RecordCopyOffer[];
+  readonly takenLimitOffers?: readonly TakenLimitOffer[];
+  readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -618,11 +638,14 @@ export interface CustomizationTargets {
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
   readonly firstPageOffers?: readonly FirstPageOffer[];
+  readonly outsideViewOffers?: readonly OutsideViewOffer[];
+  readonly outsidePageOffers?: readonly OutsidePageOffer[];
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly fileImportOffers?: readonly FileImportOffer[];
   readonly recordCodesOffers?: readonly RecordCodesOffer[];
+  readonly partnerCodesOffers?: readonly PartnerCodesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -760,6 +783,8 @@ export interface CustomizationTargets {
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
+  /** START-1: the saved views a clock may start one run for each record of. */
+  readonly workflowClockViewTargets?: readonly ClockViewTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;
@@ -802,6 +827,7 @@ export interface CustomizationTargets {
     readonly roleKey?: string;
     readonly byAmount?: true;
     readonly byLines?: true;
+    readonly inOrder?: true;
     readonly requesterMayDecide: boolean;
   }[];
   /**
@@ -1152,9 +1178,11 @@ export function documentOffers(
   const names = (
     query: Json,
     company: boolean,
+    /** The type of the paper's own record. */
+    header: string,
   ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
     const entityId = String((query.sourceEntity as Json).targetId);
-    const key = `${entityId} ${String(company)}`;
+    const key = `${entityId} ${String(company)} ${header}`;
     let found = placesOf.get(key);
     if (!found)
       placesOf.set(
@@ -1164,6 +1192,7 @@ export function documentOffers(
           entityId,
           company,
           linkName,
+          header,
         ).map((one) => ({
           fieldId: placeToken(one),
           label: one.label,
@@ -1202,6 +1231,7 @@ export function documentOffers(
   const listsOf = (
     relation: Json,
     company: boolean | null,
+    header: string,
     name: (childId: string) => string,
   ): DocumentTemplateTable[] => {
     const childId = String((relation.sourceEntity as Json).targetId);
@@ -1220,7 +1250,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
-        ...names(query, Boolean(query.legalEntityScope)),
+        ...names(query, Boolean(query.legalEntityScope), header),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1248,6 +1278,7 @@ export function documentOffers(
       listsOf(
         relation,
         company,
+        entityId,
         (childId) =>
           `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
       ).map((table) => ({
@@ -1259,6 +1290,7 @@ export function documentOffers(
           listsOf(
             under,
             company,
+            entityId,
             (childId) => entityLabel.get(childId) ?? childId,
           ),
         ),
@@ -1293,7 +1325,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 ...(worked.length && { worked }),
               };
             })
@@ -1321,7 +1353,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))
@@ -1444,9 +1476,10 @@ function freezeWhole(value: unknown, seen: Set<object>): void {
  */
 export function readOffers(
   definition: Parameters<typeof customizationTargets>[0],
+  past?: DesignPast,
 ): { readonly targets: CustomizationTargets; readonly whole: boolean } {
   const before = unreadOffers();
-  const targets = customizationTargets(definition);
+  const targets = customizationTargets(definition, past);
   freezeWhole(targets, new Set());
   return { targets, whole: unreadOffers() === before };
 }
@@ -1467,61 +1500,65 @@ function ownLineActions(
   return found.length ? { ownLineActions: found } : {};
 }
 
-export function customizationTargets(definition: {
-  readonly customerLinks?:
-    | readonly {
-        definitionId: string;
-        label: string;
-        entityId: string;
-        purpose: { kind: string; revisionId?: string };
-      }[]
-    | undefined;
-  readonly documentTemplatePointers?:
-    readonly DocumentTemplatePointer[] | undefined;
-  readonly documentTemplateRevisions?:
-    readonly DocumentTemplateRevision[] | undefined;
-  readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
-  readonly documentFields?: readonly Json[] | undefined;
-  readonly documentCategories?: readonly Json[] | undefined;
-  readonly openItemPostings?:
-    readonly { readonly openItemEntityId: string }[] | undefined;
-  readonly postingRules?:
-    | readonly {
-        readonly sourceTypeId: string;
-        readonly postStepId?: string | undefined;
-        readonly reverseStepId?: string | undefined;
-        readonly retired?: true | undefined;
-      }[]
-    | undefined;
-  readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
-  readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
-  readonly ledgerDimensions?:
-    | readonly {
-        readonly entityId: string;
-        readonly label?: string | undefined;
-      }[]
-    | undefined;
-  readonly openItems?:
-    | readonly {
-        readonly entityId: string;
-        readonly side: string;
-        readonly direction: string;
-        readonly documentDateFieldId?: string | undefined;
-        readonly lines?: unknown;
-      }[]
-    | undefined;
-  readonly entities: readonly Json[];
-  readonly fields: readonly Json[];
-  readonly languageVersion?: string;
-  readonly operations?: readonly Json[];
-  readonly permissions?: readonly Json[] | undefined;
-  readonly staffRoles?: readonly unknown[] | undefined;
-  readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
-  readonly queries: readonly Json[];
-  readonly relations?: readonly Json[];
-  readonly stateMachines?: readonly Json[];
-  readonly surfaces: readonly Json[];
-}): CustomizationTargets {
+export function customizationTargets(
+  definition: {
+    readonly customerLinks?:
+      | readonly {
+          definitionId: string;
+          label: string;
+          entityId: string;
+          purpose: { kind: string; revisionId?: string };
+        }[]
+      | undefined;
+    readonly documentTemplatePointers?:
+      readonly DocumentTemplatePointer[] | undefined;
+    readonly documentTemplateRevisions?:
+      readonly DocumentTemplateRevision[] | undefined;
+    readonly calculatedDisplayFields?: LayoutDefinition['calculatedDisplayFields'];
+    readonly documentFields?: readonly Json[] | undefined;
+    readonly documentCategories?: readonly Json[] | undefined;
+    readonly openItemPostings?:
+      readonly { readonly openItemEntityId: string }[] | undefined;
+    readonly postingRules?:
+      | readonly {
+          readonly sourceTypeId: string;
+          readonly postStepId?: string | undefined;
+          readonly reverseStepId?: string | undefined;
+          readonly retired?: true | undefined;
+        }[]
+      | undefined;
+    readonly documentTaxes?:
+      readonly { readonly entityId: string }[] | undefined;
+    readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
+    readonly ledgerDimensions?:
+      | readonly {
+          readonly entityId: string;
+          readonly label?: string | undefined;
+        }[]
+      | undefined;
+    readonly openItems?:
+      | readonly {
+          readonly entityId: string;
+          readonly side: string;
+          readonly direction: string;
+          readonly documentDateFieldId?: string | undefined;
+          readonly lines?: unknown;
+        }[]
+      | undefined;
+    readonly entities: readonly Json[];
+    readonly fields: readonly Json[];
+    readonly languageVersion?: string;
+    readonly operations?: readonly Json[];
+    readonly permissions?: readonly Json[] | undefined;
+    readonly staffRoles?: readonly unknown[] | undefined;
+    readonly operationRoleNarrowings?: CustomizationTargets['permissionRestrictions'];
+    readonly queries: readonly Json[];
+    readonly relations?: readonly Json[];
+    readonly stateMachines?: readonly Json[];
+    readonly surfaces: readonly Json[];
+  },
+  past?: DesignPast,
+): CustomizationTargets {
   const entityLabel = new Map(
     definition.entities.map((entity) => [
       String(entity.entityId),
@@ -1569,6 +1606,9 @@ export function customizationTargets(definition: {
       fieldId: String(field.fieldId),
       label: String(field.label),
     }));
+  // TOTALS-RULE-1: the actions a rule can stop, by the stage they lead to.
+  const actionsOf = (entityId: string) =>
+    ruledActions(definition as unknown as Json, entityId);
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -1897,7 +1937,51 @@ export function customizationTargets(definition: {
               });
             },
           );
+          // FORMULAS-1: the texts, yes/no and choices a formula reads and fills.
+          const otherKinds = (definition.relations ?? []).reduce<
+            NonNullable<LiteralValidationTarget['otherKinds']>
+          >(
+            (found, relation) => {
+              const from = (relation.sourceEntity as Json | undefined)
+                ?.targetId;
+              const to = (relation.targetEntity as Json | undefined)?.targetId;
+              if (
+                relation.lifecycle !== 'active' ||
+                relation.cardinality !== 'manyToOne' ||
+                from === to ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return found;
+              const relationId = String(relation.relationId);
+              return [
+                ...found,
+                ...(from === entityId
+                  ? kindsOf(definition, to)
+                      .filter(({ holds }) => holds !== 'date')
+                      .map((field) => ({
+                        ...field,
+                        relationId,
+                        ...(relation.ownership === 'reference'
+                          ? { link: linkLabel(relationId) }
+                          : {}),
+                      }))
+                  : []),
+                ...(to === entityId
+                  ? kindsOf(definition, from).map((field) => ({
+                      ...field,
+                      relationId,
+                      collection: entityLabel.get(String(from)) ?? String(from),
+                    }))
+                  : []),
+              ];
+            },
+            kindsOf(definition, entityId).filter(
+              ({ holds }) => holds !== 'date',
+            ),
+          );
           const facts = factOffers(definition, entityId, linkLabel);
+          const actions = actionsOf(entityId);
           return fields.length || asksMore(facts)
             ? [
                 {
@@ -1911,6 +1995,8 @@ export function customizationTargets(definition: {
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(actions.length ? { actions } : {}),
+                  ...(otherKinds.length ? { otherKinds } : {}),
                   ...(asksMore(facts) ? { facts } : {}),
                 },
               ]
@@ -2385,6 +2471,7 @@ export function customizationTargets(definition: {
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
           ...(approval.lines !== undefined && { byLines: true as const }),
+          ...(approval.inOrder !== undefined && { inOrder: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
@@ -2572,6 +2659,7 @@ export function customizationTargets(definition: {
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
       catalogue,
+      past,
     ),
     reports: reportTargets(definition),
     sourceReports: sourceReportTargets(definition),
@@ -3419,4 +3507,62 @@ function drawingsOf(definition: object): {
     return typeof list === 'string' ? { ...block, idle: list } : block;
   });
   return drawings.length ? { drawings } : {};
+}
+
+/** FORMULAS-1: the fields of a record type that hold no number. A stage is no
+ * choice here: actions move it. */
+function kindsOf(
+  definition: {
+    readonly fields: readonly Json[];
+    readonly stateMachines?: readonly Json[];
+  },
+  entityId: unknown,
+): readonly {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly holds: 'text' | 'yesNo' | 'choice' | 'date';
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  readonly most?: number;
+}[] {
+  const stages = new Set(
+    (definition.stateMachines ?? []).map(
+      (machine) => (machine.stateField as Json | undefined)?.fieldId,
+    ),
+  );
+  const kinds = {
+    textFieldType: 'text',
+    booleanFieldType: 'yesNo',
+    enumFieldType: 'choice',
+    dateFieldType: 'date',
+  } as const;
+  return definition.fields.flatMap((field) => {
+    const type = field.fieldType as Json | undefined;
+    const kind = String(type?.kind);
+    if (
+      (field.entity as Json | undefined)?.targetId !== entityId ||
+      field.lifecycle !== 'active' ||
+      (field.classification !== 'public' &&
+        field.classification !== 'internal') ||
+      !Object.hasOwn(kinds, kind) ||
+      stages.has(field.fieldId)
+    )
+      return [];
+    const holds = kinds[kind as keyof typeof kinds];
+    return [
+      {
+        fieldId: String(field.fieldId),
+        label: String(field.label),
+        holds,
+        ...(holds === 'choice'
+          ? {
+              options: (type!.options as readonly Json[]).map((option) => ({
+                id: String(option.optionId),
+                label: String(option.label),
+              })),
+            }
+          : {}),
+        ...(holds === 'text' ? { most: Number(type!.maximumLength) } : {}),
+      },
+    ];
+  });
 }

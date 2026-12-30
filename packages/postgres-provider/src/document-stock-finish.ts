@@ -20,7 +20,7 @@ import { InventoryPostingError } from './inventory-posting-error.js';
 
 export type GatheredCost = FinishPlan | FinishUndoPlan;
 
-/** Said to everybody: a type that says what goods cost is not there now. */
+/** Said to who may press and may not see a cost, also of a type rolled back. */
 const sourceGone = () =>
   new InventoryPostingError(
     'INVENTORY_STOCK_ACCOUNTING_REFUSED',
@@ -92,9 +92,9 @@ export async function readGatheredCost(
       ],
     );
     await client.query('RELEASE SAVEPOINT stock_finish_read');
-    // Who presses holds every read of a cost (`readCostBook` asked first), so
-    // no plan means that nobody can be told one: a type that brought goods in
-    // at a cost was taken out.
+    // Who presses holds every read of a cost the design names (`readCostBook`
+    // asked first), so no plan means a cost that is not theirs to see: most
+    // often of a type that was rolled back and that they could not read before.
     const plan = rows[0]?.plan;
     if (!plan) throw sourceGone();
     return plan;

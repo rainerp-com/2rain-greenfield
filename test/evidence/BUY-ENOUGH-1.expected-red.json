@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "packet": "BUY-ENOUGH-1",
+  "entries": [
+    {
+      "name": "be-late-counts",
+      "claim": "What comes too late does not count as there (silent harm: too little is ordered).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      drafted -\n      lateTotal -\n",
+      "replacement": "      drafted -\n",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "7 days at 3 a day and 5 spare, 8 there and 10 that come too late: 20",
+          "expected": "'8' !== '18'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is used and what is promised are not added: the larger counts",
+          "expected": "'8'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what comes on the last day counts, a day later it does not",
+          "expected": "'8' !== '18'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "the same for what is made, and its parts are for what is really made",
+          "expected": "'8'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'0' !== '10'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "each figure of the sum adds up to what is missing on that day",
+          "expected": "'7'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is being made in time counts, and the sum names what it is made on",
+          "expected": "'0' !== '18'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is missing without a day is made once: the job is due when it can be ready",
+          "expected": "'0' !== '9'"
+        }
+      ]
+    },
+    {
+      "name": "be-late-never-comes",
+      "claim": "What comes late still covers what is promised after it (silent harm: ordered twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "          left += exactUnits(coming.shift()!.quantity);\n",
+      "replacement": "          coming.shift();\n",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'10' !== '0'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is missing without a day is made once: the job is due when it can be ready",
+          "expected": "'49' !== '9'"
+        }
+      ]
+    },
+    {
+      "name": "be-use-and-promises-added",
+      "claim": "The larger of what is used and what is promised counts, never both (silent harm: bought twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "let beyond = enough.used > against ? enough.used - against : 0n;",
+      "replacement": "let beyond = enough.used;",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is used and what is promised are not added: the larger counts",
+          "expected": "'30'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'10'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "each figure of the sum adds up to what is missing on that day",
+          "expected": "'26'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is missing without a day is made once: the job is due when it can be ready",
+          "expected": "'30'"
+        }
+      ]
+    },
+    {
+      "name": "be-parts-of-the-missing",
+      "claim": "Parts are taken for what is really made, whole packs with them (silent harm: too few parts).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "(index === missing.length - 1 ? proposed : up(settled(sum), 1n)) -",
+      "replacement": "up(settled(sum), 1n) -",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "the same for what is made, and its parts are for what is really made",
+          "expected": "'36' !== '40'"
+        }
+      ]
+    },
+    {
+      "name": "be-use-of-another-company",
+      "claim": "Only this company's movements are counted as use (silent harm: another company's figures shown and ordered by).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "              AND m.${q(movement.legalEntity!.column)} = $1::uuid\n",
+      "replacement": "              AND $1::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/buy-enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough.test.ts",
+          "name": "a second company sees and gets nothing",
+          "expected": "90 EA left stock"
+        }
+      ]
+    },
+    {
+      "name": "be-slowest-day-for-all",
+      "claim": "An order the list made counts as there for each of its items (silent harm: bought twice).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "const apart =\n        into.expected &&\n        !expectedOnce &&\n        (countsNeed(into.enough) || into.expects);",
+      "replacement": "const apart = false;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "a slower item of one supplier never makes the list order the other again",
+          "expected": "'20 EA'"
+        },
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "where the day stands on the lines, one draft holds a day for each",
+          "expected": "'20 EA' !== '0 EA'"
+        }
+      ]
+    },
+    {
+      "name": "be-jobs-not-seen",
+      "claim": "What is being made counts on the list of what to order as in the plan (silent harm: bought beside what is made).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "madePage(items, known, plan, plans, counts, real);",
+      "replacement": "madePage(items, known, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans, counts, real);",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is being made counts on both lists, and both say one number",
+          "expected": "being made on"
+        },
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is missing without a day is made once, and bought once",
+          "expected": "49 EA being made on the draft"
+        }
+      ]
+    },
+    {
+      "name": "be-minimum-forgets-jobs",
+      "claim": "What is being made covers a minimum as well (silent harm: bought beside what is made).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "    const level = toLevel(item, making);\n",
+      "replacement": "    const level = toLevel(item, 0n);\n",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a minimum counts in the plan too, by what will really be there",
+          "expected": "'75'"
+        }
+      ]
+    },
+    {
+      "name": "be-put-back-is-used",
+      "claim": "What was put back is no use (silent harm: too much is ordered).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "const USED = [outbound, 'issue', 'return'] as const;",
+      "replacement": "const USED = [outbound, 'issue'] as const;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what came back, a voided shipment, a move and a count are no use",
+          "expected": "120 EA left stock"
+        }
+      ]
+    },
+    {
+      "name": "be-counted-is-used",
+      "claim": "What a count corrects is no use (silent harm: too much is ordered).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "const USED = [outbound, 'issue', 'return'] as const;",
+      "replacement": "const USED = [outbound, 'issue', 'return', 'count'] as const;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what came back, a voided shipment, a move and a count are no use",
+          "expected": "94 EA left stock"
+        }
+      ]
+    },
+    {
+      "name": "be-kept-number-told",
+      "claim": "A number kept from a person is not told through what is enough (permissions).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "      if (numbered.has(fieldId)) return 'withheld';\n",
+      "replacement": "      void fieldId;\n",
+      "test": {
+        "files": ["test/unit/enough-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough-customize.test.ts",
+          "name": "who may not read what it rests on, or only their own of it, is told so and gets no smaller number",
+          "expected": "request runtime view must be issued"
+        }
+      ]
+    },
+    {
+      "name": "be-undated-made-twice",
+      "claim": "A job for what is partly wanted without a day is due when it can be ready (silent harm: the same is made again once it is opened).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      settled(undated) > 0n &&\n",
+      "replacement": "      settled(undated) < 0n &&\n",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is missing without a day is made once, and bought once",
+          "expected": "too late to count: 49 EA"
+        }
+      ]
+    },
+    {
+      "name": "be-minimum-in-another-unit",
+      "claim": "A minimum is judged by an open order in its true quantity (silent harm: an item that is short disappears without a word).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "        projected: exactDecimal(exactUnits(row.projected) - promisedMore),\n",
+      "replacement": "        projected: exactDecimal(exactUnits(item.projected) - promisedMore),\n",
+      "test": {
+        "files": ["test/postgres/buy-enough-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-units.test.ts",
+          "name": "without a plan for made parts",
+          "expected": "SPARE disappeared"
+        },
+        {
+          "file": "test/postgres/buy-enough-units.test.ts",
+          "name": "with one, and both lists say one number",
+          "expected": "SPARE disappeared"
+        }
+      ]
+    }
+  ]
+}

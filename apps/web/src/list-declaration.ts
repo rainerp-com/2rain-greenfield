@@ -1,5 +1,6 @@
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import type { FileCell } from '../../../packages/runtime/src/excel-file.js';
 import { fileDay } from '../../../packages/canonical-model/src/list-file.js';
 import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
@@ -787,7 +788,8 @@ export function declaredListArguments(
       ...(list.source ? { source: list.source.sourceId } : {}),
       ...(list.source?.days ? { sourceDays: list.source.days } : {}),
       ...(engine.length ? { engine } : {}),
-      ...(view?.totals && options.mode === 'page'
+      // None is left where each totalled column is kept from this person.
+      ...(view?.totals?.length && options.mode === 'page'
         ? { totals: view.totals }
         : {}),
       matchMode: 'substring',
@@ -1231,11 +1233,10 @@ export const csvSheet = (rows: readonly (readonly string[])[]): string =>
     .join('');
 
 /**
- * The CSV keeps machine values -- ISO instants and exact decimal strings --
- * and presents only what a code would hide: labels and enumeration options.
- * A column whose names are withheld is left out, and the last heading says so.
+ * A list as a table: the heading, one row for each record and what is said
+ * under them. The CSV and the Excel file are both written from this.
  */
-export function declaredListCsv(
+export function declaredListTable(
   list: SurfaceList,
   records: readonly SemanticRecordDto[],
   presentLabel: FieldPresenter,
@@ -1249,25 +1250,19 @@ export function declaredListCsv(
     untold,
     reaches,
     workedOut,
-  }: {
-    /** The figures that are worked out for the rows of one page only. */
-    readonly onePage?: ReadonlySet<string>;
-    /** Rows are left out that are not this person's to see. */
-    readonly partly?: boolean;
-    /** What else is missing, in the words of the page. */
-    readonly notAll?: readonly string[];
-    readonly untold?: string | undefined;
-    /** Its rows go back only so far. */
-    readonly reaches?: SharedListCoverage['reaches'] | undefined;
-    /** CODE-READ-1: a company's program gave the rows. */
-    readonly workedOut?: WorkedOutMark | undefined;
-  } = {},
-): string {
+  }: DeclaredListSaid = {},
+  /** EXCEL-OUT-1: what a value is; without it every cell is words. */
+  typed?: (
+    column: DeclaredListColumn,
+    record: SemanticRecordDto,
+    text: string,
+  ) => FileCell,
+) {
   // BILL-CONTROL-1: a view that is a file says how it writes a day.
   const file = list.views.find((view) => view.viewId === viewId)?.file;
   // CODE-READ-1: said in the heading, as a withheld name is. Another program
   // knows no such column; the page says it beside the download.
-  const said = workedOut && !file ? [csvCell(workedOutWords(workedOut))] : [];
+  const said = workedOut && !file ? [workedOutWords(workedOut)] : [];
   // Another program reads a number and a day as they are; only a text that
   // begins like a formula keeps its quote, and the page names its row.
   const cell = (value: string | null) =>
@@ -1299,64 +1294,115 @@ export function declaredListCsv(
   );
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
-  const rows = [
-    [
-      ...columns.flatMap((c) =>
-        addressIds.has(c.field)
-          ? labels.map((l) => csvCell(c.label + ' · ' + l))
-          : [csvCell(c.label)],
-      ),
-      ...(hidden.length > 0
-        ? [
-            csvCell(
-              `${hidden.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}`,
-            ),
-          ]
-        : []),
-      ...said,
-    ].join(','),
-    ...records.map((record) =>
-      columns
-        .flatMap((c) => {
-          if (!addressIds.has(c.field))
-            return [
-              cell(
-                declaredCellText(
-                  { ...c, format: undefined },
-                  record,
-                  presentLabel,
-                ),
-              ),
-            ];
-          const address = SavedAddressSchema.safeParse(
-            record.values[c.field],
-          ).data;
-          return parts.map((key) => {
-            const part = address?.[key];
-            return csvCell(
-              Array.isArray(part) ? part.join(' / ') : (part ?? null),
-            );
-          });
-        })
-        // Every row keeps as many cells as the heading.
-        .concat(hidden.length > 0 ? [''] : [])
-        .concat(said.map(() => ''))
-        .join(','),
+  // Every row keeps as many cells as the heading.
+  const blanks = [...(hidden.length > 0 ? [''] : []), ...said.map(() => '')];
+  const head = [
+    ...columns.flatMap((c) =>
+      addressIds.has(c.field)
+        ? labels.map((l) => c.label + ' · ' + l)
+        : [c.label],
     ),
+    ...(hidden.length > 0
+      ? [`${hidden.map((c) => c.label).join(', ')}: ${NAME_NOT_SHOWN}`]
+      : []),
+    ...said,
   ];
+  const rows = records.map((record) => {
+    const values = columns.flatMap(
+      (c): { csv: string; cell: () => FileCell }[] => {
+        if (!addressIds.has(c.field)) {
+          const text = declaredCellText(
+            { ...c, format: undefined },
+            record,
+            presentLabel,
+          );
+          return [
+            {
+              csv: cell(text),
+              cell: () =>
+                text === null ? null : (typed?.(c, record, text) ?? text),
+            },
+          ];
+        }
+        const address = SavedAddressSchema.safeParse(
+          record.values[c.field],
+        ).data;
+        return parts.map((key) => {
+          const part = address?.[key];
+          const text = Array.isArray(part) ? part.join(' / ') : (part ?? null);
+          return { csv: csvCell(text), cell: () => text };
+        });
+      },
+    );
+    return {
+      csv: [...values.map((value) => value.csv), ...blanks],
+      cells: () => [...values.map((value) => value.cell()), ...blanks],
+    };
+  });
   // SMART-LIST-1: a part is never written out as the whole.
-  if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
-  rows.push(...notAll.map(csvCell));
-  if (untold) rows.push(csvCell(untold));
-  if (reaches) rows.push(csvCell(`${reachWords(reaches)}.`));
-  return `${file ? '' : '\uFEFF'}${rows.join('\r\n')}\r\n`;
+  const notes = [
+    ...(partly ? [`${NOT_ALL_SHOWN}.`] : []),
+    ...notAll,
+    ...(untold ? [untold] : []),
+    ...(reaches ? [`${reachWords(reaches)}.`] : []),
+  ];
+  return { file, head, rows, notes };
 }
 
-export function exportFileName(label: string, now: Date): string {
+export interface DeclaredListSaid {
+  /** The figures that are worked out for the rows of one page only. */
+  readonly onePage?: ReadonlySet<string>;
+  /** Rows are left out that are not this person's to see. */
+  readonly partly?: boolean;
+  /** What else is missing, in the words of the page. */
+  readonly notAll?: readonly string[];
+  readonly untold?: string | undefined;
+  /** Its rows go back only so far. */
+  readonly reaches?: SharedListCoverage['reaches'] | undefined;
+  /** CODE-READ-1: a company's program gave the rows. */
+  readonly workedOut?: WorkedOutMark | undefined;
+}
+
+/**
+ * The CSV keeps machine values -- ISO instants and exact decimal strings --
+ * and presents only what a code would hide: labels and enumeration options.
+ * A column whose names are withheld is left out, and the last heading says so.
+ */
+export function declaredListCsv(
+  list: SurfaceList,
+  records: readonly SemanticRecordDto[],
+  presentLabel: FieldPresenter,
+  viewId: string | null = null,
+  addressIds: ReadonlySet<string> = new Set(),
+  withoutLabels: ReadonlySet<string> = NO_LABELS,
+  said: DeclaredListSaid = {},
+): string {
+  const { file, head, rows, notes } = declaredListTable(
+    list,
+    records,
+    presentLabel,
+    viewId,
+    addressIds,
+    withoutLabels,
+    said,
+  );
+  const written = [
+    head.map((label) => csvCell(label)).join(','),
+    ...rows.map((row) => row.csv.join(',')),
+    ...notes.map((note) => csvCell(note)),
+  ];
+  return `${file ? '' : '\uFEFF'}${written.join('\r\n')}\r\n`;
+}
+
+export function exportFileName(
+  label: string,
+  now: Date,
+  kind: 'csv' | 'xlsx' = 'csv',
+): string {
   const slug =
     label
       .toLowerCase()
       .replaceAll(/[^a-z0-9]+/gu, '-')
       .replaceAll(/^-|-$/gu, '') || 'list';
-  return `${slug}-${now.toISOString().slice(0, 10)}.csv`;
+  return `${slug}-${now.toISOString().slice(0, 10)}.${kind}`;
 }

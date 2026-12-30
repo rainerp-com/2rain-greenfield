@@ -12,6 +12,7 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { UNREAD_TOTALS } from '../../canonical-model/src/made-totals.js';
 import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
@@ -20,6 +21,7 @@ import {
 } from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { comparedFigures } from '../../canonical-model/src/figure-columns.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
@@ -28,6 +30,21 @@ import {
   sendIsShown,
 } from '../../canonical-model/src/document-send.js';
 import { VOID_ON_ITS_PAGE } from '../../canonical-model/src/open-item-void.js';
+import {
+  differencesTold,
+  doubtWords,
+  filledWords,
+  thereWords,
+  type GivenRecord,
+  type RecordWithLinesLook,
+  type RecordWithLinesMade,
+  type RecordWithLinesReady,
+  type RecordWithLinesRequest,
+} from '../../runtime/src/record-with-lines.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+} from '../../runtime/src/partner-codes.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -113,6 +130,7 @@ import {
   confirmationClassOf,
   operationRisk,
   planConfirmationClass,
+  planConfirmationClasses,
   settingsRunPlan,
   type ConfirmationClass,
   type ConfirmationSettings,
@@ -201,6 +219,7 @@ export type AgentRuntime = Pick<
       | 'ownMoney'
       | 'bulkJobs'
       | 'agentTrail'
+      | 'recordWithLines'
     >
   >;
 
@@ -209,6 +228,8 @@ export interface PlanForApproval {
   readonly summary: string;
   /** Why this plan needs the person's yes, one reason per kind of step. */
   readonly reasons?: readonly string[];
+  /** The rest of them, where they are many: the person can open them all. */
+  readonly more?: readonly string[];
   readonly steps: readonly {
     readonly step: number;
     readonly operationId: string;
@@ -582,6 +603,13 @@ interface PlanStep {
   readonly partOf?: number;
   /** BULK-1: a job over many records; `recordId` is then the job's. */
   readonly bulk?: PlannedBulk;
+  /** LINES-AT-ONCE-1: a record with its lines, made in one transaction. */
+  readonly together?: {
+    readonly request: RecordWithLinesRequest;
+    readonly ready: RecordWithLinesReady;
+    /** The create of each kind of lines. */
+    readonly operations: readonly RegisteredOperationDefinition[];
+  };
 }
 
 interface ChildSnapshot {
@@ -611,6 +639,11 @@ export interface StepResult {
   readonly recordId: string | null;
   readonly revision: number | null;
   readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** LINES-AT-ONCE-1: the lines made with it, by kind. */
+  readonly lines?: readonly {
+    readonly entityId: string;
+    readonly recordIds: readonly string[];
+  }[];
   /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
   readonly notes?: readonly string[];
   readonly error?: string;
@@ -711,6 +744,8 @@ export class OperationsAgentSession {
   /** Currency codes the person named in the current request only. */
   #requestCurrencies = new Set<string>();
   readonly #undone = new Set<string>();
+  /** LINES-AT-ONCE-1: a press whose answer was lost, until it is known. */
+  #unsettled: RecordWithLinesRequest | undefined;
   /** Executions in commit order, and the plans the host has verified. */
   #sequence = 0;
   readonly #verified = new Set<string>();
@@ -741,6 +776,17 @@ export class OperationsAgentSession {
     }) as OperationsAgentSessionOptions;
     this.#usable = options.eligibility ?? new Map();
     this.#mint = options.mintId ?? randomUUID;
+  }
+
+  /** Whether a record is made with its lines here: only then is the AI told. A
+   * run keeps its deeds one by one, and does not. */
+  get withLines(): boolean {
+    return this.#recordWithLines !== undefined;
+  }
+  get #recordWithLines() {
+    return this.#options.keeper
+      ? undefined
+      : this.#options.runtime.recordWithLines;
   }
 
   /** Every plan this session executed, with its step results. */
@@ -1311,7 +1357,6 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     steps: readonly PlanStep[],
   ): Promise<string | null> {
-    const { code: defaultCurrency, offered } = declaredCurrencyDefault(view);
     for (const step of steps) {
       const where = `step ${step.step} (${localName(step.operation.operationId)})`;
       const refs: [
@@ -1347,42 +1392,255 @@ export class OperationsAgentSession {
         if (!matches)
           return `${where}: ${localName(name)} ${typeof value === 'string' ? value : JSON.stringify(value)} did not come from a lookup or earlier step for ${type ? localName(type) : 'a declared reference'}. Find the right record, then plan again.`;
       }
-      for (const [fieldId, value] of Object.entries({
+      const currency = this.#currencyProblem(view, where, step.operation, {
         ...step.values,
         ...step.patch,
-      })) {
-        if (!/_currency$/u.test(localName(fieldId)) || value === null) continue;
-        const field = step.operation.inputContract?.fields.find(
-          (field) => field.fieldId === fieldId,
-        );
-        const code =
-          typeof value !== 'string'
-            ? null
-            : field?.enumOptionIds.includes(value)
-              ? currencyCode(value)
-              : ISO_CURRENCY.test(value)
-                ? value
-                : null;
-        // AI-JOIN-1: a type that a company made has no list of its own; which
-        // currencies there are the platform says, not the form of some order.
-        if (
-          !code ||
-          !(
-            field?.enumOptionIds.length ||
-            offered.includes(code) ||
-            Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code)
-          )
-        )
-          return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
-        if (
-          code !== defaultCurrency &&
-          !this.#recordCurrencies.has(code) &&
-          !this.#requestCurrencies.has(code)
-        )
-          return `${where}: currency ${code} is not the company default${defaultCurrency ? ` (${defaultCurrency})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
-      }
+      });
+      if (currency) return currency;
     }
     return null;
+  }
+
+  /** A currency nobody named and no record read holds is no value to write. */
+  #currencyProblem(
+    view: RequestRuntimeView,
+    where: string,
+    operation: RegisteredOperationDefinition,
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+  ): string | null {
+    const { code: defaultCurrency, offered } = declaredCurrencyDefault(view);
+    for (const [fieldId, value] of Object.entries(values)) {
+      if (!/_currency$/u.test(localName(fieldId)) || value === null) continue;
+      const field = operation.inputContract?.fields.find(
+        (field) => field.fieldId === fieldId,
+      );
+      const code =
+        typeof value !== 'string'
+          ? null
+          : field?.enumOptionIds.includes(value)
+            ? currencyCode(value)
+            : ISO_CURRENCY.test(value)
+              ? value
+              : null;
+      // AI-JOIN-1: a type that a company made has no list of its own; which
+      // currencies there are the platform says, not the form of some order.
+      if (
+        !code ||
+        !(
+          field?.enumOptionIds.length ||
+          offered.includes(code) ||
+          Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code)
+        )
+      )
+        return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
+      if (
+        code !== defaultCurrency &&
+        !this.#recordCurrencies.has(code) &&
+        !this.#requestCurrencies.has(code)
+      )
+        return `${where}: currency ${code} is not the company default${defaultCurrency ? ` (${defaultCurrency})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
+    }
+    return null;
+  }
+
+  /**
+   * LINES-AT-ONCE-1: a create with its lines, as one step. The host looks at it
+   * as it would be made; every link by its ID, name or code, every doubt and
+   * difference by its line. The press makes exactly this or nothing.
+   */
+  async #togetherStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    operation: RegisteredOperationDefinition,
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<PlanStep | { readonly reason: string }> {
+    const recordWithLines = this.#recordWithLines;
+    const where = `step 1 (${localName(operation.operationId)})`;
+    if (!recordWithLines)
+      throw new ToolInputError(`${where}: this operation takes no lines`);
+    if (effectKind(operation) !== 'createRecordEffect')
+      throw new ToolInputError(`${where}: only a create takes lines`);
+    for (const key of Object.keys(intent))
+      if (!['operationId', 'values', 'relations', 'lines'].includes(key))
+        throw new ToolInputError(
+          `${where}: a create with lines takes no ${key}`,
+        );
+    if (!Array.isArray(intent.lines))
+      throw new ToolInputError(`${where}: lines must be a list`);
+    const given = (
+      create: RegisteredOperationDefinition,
+      raw: ImmutableJsonValue,
+      at: string,
+    ): GivenRecord => {
+      if (!isRecord(raw)) throw new ToolInputError(`${at}: must be an object`);
+      const contract = create.inputContract;
+      const prefix = localName(catalog.operationEntity(create));
+      const bag = (
+        name: 'values' | 'relations',
+      ): Record<string, ImmutableJsonValue> => {
+        const found = raw[name] ?? {};
+        if (!isRecord(found))
+          throw new ToolInputError(`${at}: ${name} must be an object`);
+        const known =
+          name === 'values'
+            ? [
+                ...(contract?.fields ?? []),
+                ...(contract?.derivedFields ?? []),
+                ...(contract?.assignedFields ?? []),
+              ].map(({ fieldId }) => fieldId as string)
+            : (contract?.relationInputs ?? []).map((one) => one.relationId);
+        return Object.fromEntries(
+          Object.entries(found).map(([asked, value]) => {
+            const id = matchId(asked, known, prefix) ?? asked;
+            const field = contract?.fields.find(
+              ({ fieldId }) => fieldId === id,
+            );
+            const written =
+              typeof value === 'string' && field?.enumOptionIds.length
+                ? (matchId(value, field.enumOptionIds, localName(id)) ?? value)
+                : typeof value === 'string' &&
+                    /_currency$/u.test(localName(id)) &&
+                    /^\s*[a-z]{3}\s*$/iu.test(value)
+                  ? value.trim().toUpperCase()
+                  : value;
+            return [id, written];
+          }),
+        );
+      };
+      const values = bag('values');
+      const problem = this.#currencyProblem(view, at, create, values);
+      if (problem) throw new ToolInputError(problem);
+      return { values, links: bag('relations') };
+    };
+    const operations: RegisteredOperationDefinition[] = [];
+    const lines = intent.lines.map((one, index) => {
+      const at = `${where}, lines ${String(index + 1)}`;
+      if (!isRecord(one) || !Array.isArray(one.rows))
+        throw new ToolInputError(`${at}: give operationId and rows`);
+      const create = catalog.operation(
+        requiredText(one.operationId, `${at} operationId`),
+      );
+      if (!create || effectKind(create) !== 'createRecordEffect')
+        throw new ToolInputError(`${at}: operationId must be a create`);
+      operations.push(create);
+      return {
+        entityId: catalog.operationEntity(create),
+        rows: one.rows.map((row, i) =>
+          given(create, row, `${at} row ${String(i + 1)}`),
+        ),
+      };
+    });
+    const asked = {
+      entityId: catalog.operationEntity(operation),
+      company: this.#options.companyId,
+      channel: 'AGENT' as const,
+      ...given(operation, intent, where),
+      lines,
+    };
+    // An earlier press may have made it after all: that is asked first, under
+    // the key it had, before anything is planned anew.
+    const lost = this.#unsettled;
+    if (lost?.entityId === asked.entityId) {
+      const found = await recordWithLines.look(view, lost);
+      if (found.status === 'there' || found.status === 'busy') {
+        if (found.status === 'there') this.#unsettled = undefined;
+        return { reason: lookWords(found) };
+      }
+    }
+    const { key: lostKey, ...lostRest } = lost ?? {};
+    const request: RecordWithLinesRequest = {
+      ...asked,
+      // The very same record keeps its key, so it can only be made once.
+      key:
+        lostKey && canonicalize(lostRest as never) === canonicalize(asked)
+          ? lostKey
+          : this.#mint(),
+    };
+    const ready = await recordWithLines.look(view, request);
+    if (ready.status !== 'ready') return { reason: lookWords(ready) };
+    return {
+      step: 1,
+      operation,
+      entity: request.entityId,
+      recordId: ready.recordId,
+      pinnedRevision: null,
+      ...(request.values ? { values: request.values } : {}),
+      ...(request.links ? { relations: request.links } : {}),
+      risk: writeRisk(
+        catalog,
+        operation,
+        this.#options.immediateEdits,
+        { ...request.values },
+        null,
+      ),
+      warnings: toldToModel(ready),
+      together: { request, ready, operations },
+    };
+  }
+
+  /** The press of such a step: everything the person read, or nothing. */
+  async #makeTogether(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    step: PlanStep,
+  ): Promise<StepResult> {
+    const { request, ready } = step.together!;
+    const at = { step: step.step, operationId: step.operation.operationId };
+    const writer = this.#options.runtime.recordWithLines!;
+    let made: RecordWithLinesMade | RecordWithLinesLook;
+    try {
+      made = await writer.make(view, request, ready.seen);
+      if (made.status === 'busy' && !made.waiting) {
+        // The answer was lost: what stands is looked up once, by the same key.
+        this.#unsettled = request;
+        made = await writer.look(view, request);
+      }
+    } catch (error) {
+      this.#unsettled = request;
+      throw error;
+    }
+    if (made.status === 'made' || made.status === 'there')
+      this.#unsettled = undefined;
+    const recordId =
+      made.status === 'made'
+        ? made.recordId
+        : // The same press again after its answer was lost: it stands.
+          made.status === 'there' && made.by === 'key' && !made.other
+          ? ready.recordId
+          : null;
+    if (recordId === null)
+      return {
+        ...at,
+        outcome: made.status === 'changed' ? 'not-run' : 'failed',
+        recordId: null,
+        revision: null,
+        error:
+          made.status === 'changed'
+            ? `Something changed since the person read this${made.rules ? ': a value that a rule of the company reads' : ''}. Nothing was made. Plan it again and ask them.`
+            : made.status === 'ready'
+              ? 'Its answer was lost, and nothing of it stands. Plan the same once more and ask them.'
+              : lookWords(made as Exclude<typeof made, { status: 'made' }>),
+      };
+    const record = await readRecord(
+      this.#options.runtime,
+      view,
+      catalog,
+      step.operation.readBackQueryId,
+      recordId,
+      this.#options.companyId,
+    );
+    if (record) {
+      this.#touch(step.entity, record, true);
+      this.#learn(step.entity, [record]);
+    }
+    return {
+      ...at,
+      outcome: 'succeeded',
+      recordId,
+      revision: record?.revision ?? null,
+      ...(record ? { values: compactValues(record.values) } : {}),
+      ...(made.status === 'made' ? { lines: made.lines } : {}),
+    };
   }
 
   /**
@@ -1708,30 +1966,59 @@ export class OperationsAgentSession {
     step: PlanStep,
     partOf: PartOfTypes,
   ): DeedFacts {
+    const catalog = pinnedCatalog(view);
+    const opened = step.opening?.moves ?? [];
+    // Every line is an act of its own: so many of them are many at once.
+    const lines = (step.together?.operations ?? []).map((operation) => ({
+      operation,
+      type: catalog.operationEntity(operation),
+    }));
     const types = [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
+      ...lines.map(({ type }) => type),
     ];
-    const catalog = pinnedCatalog(view);
-    const opened = step.opening?.moves ?? [];
+    const ids = [
+      step.operation.operationId,
+      ...opened,
+      ...lines.map(({ operation }) => operation.operationId),
+    ];
+    const made = actsOf(step);
     return {
       ...amountsOf(step),
-      steps: [step.operation.operationId, ...opened],
+      steps: ids,
       stepTypes: [
         catalog.operationEntity(step.operation),
         ...opened.map(() => step.opening!.entityId),
+        ...lines.map(({ type }) => type),
       ],
       // Of a job it is the job, and no one record is meant.
       recordId:
         typeof step.recordId === 'string' && !step.bulk ? step.recordId : null,
-      also: [step.operation.operationId, ...opened].some((id) => {
-        const operation = catalog.operation(id);
-        return operation !== undefined && movesMoney(view, operation);
-      })
-        ? ['moneyMoving']
-        : [],
+      also: [
+        ...(ids.some((id) => {
+          const operation = catalog.operation(id);
+          return operation !== undefined && movesMoney(view, operation);
+        })
+          ? (['moneyMoving'] as const)
+          : []),
+        ...lines.map(({ operation }) =>
+          confirmationClassOf(
+            operation,
+            writeRisk(
+              catalog,
+              operation,
+              this.#options.immediateEdits,
+              {},
+              null,
+            ),
+          ),
+        ),
+      ],
       kind: confirmationClassOf(step.operation, step.risk),
-      ...(step.bulk ? { bulk: true as const } : {}),
+      ...(step.bulk || planConfirmationClasses([], made).includes('bulk')
+        ? { bulk: true as const }
+        : {}),
       recordTypeIds: [
         ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
       ],
@@ -2239,6 +2526,55 @@ export class OperationsAgentSession {
             candidate.queryType === 'list' &&
             localName(candidate.queryId) === `${entity}_list`,
         );
+        // PARTNER-CODES-1: what a partner calls it, each with whose code it is.
+        const type = (query ?? list)?.sourceEntityId;
+        const byCode = type
+          ? thingsOf(
+              (
+                await partnerCodesNamed(
+                  {
+                    view,
+                    company: this.#options.companyId,
+                    queries: this.#options.runtime.queryGateway,
+                    thingType: type,
+                  },
+                  text,
+                )
+              ).codes,
+            )
+          : [];
+        if (byCode.length) {
+          const known = new Set(byCode.map(({ thing }) => thing.recordId));
+          const own = query
+            ? (
+                await this.#options.runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: query.queryId,
+                  arguments: withScope(
+                    query,
+                    { text },
+                    this.#options.companyId,
+                  ),
+                })
+              ).records.filter(({ recordId }) => !known.has(recordId))
+            : [];
+          for (const { thing } of byCode)
+            this.#noteCandidate(type!, thing.recordId);
+          this.#learn(type!, own.slice(0, limit));
+          return {
+            mode,
+            queryId: (query ?? list)!.queryId,
+            outcome: byCode.length + own.length === 1 ? 'exact' : 'ambiguous',
+            candidates: [
+              ...byCode.map(({ thing, said }) => ({
+                recordId: thing.recordId,
+                ...(thing.label ? { name: thing.label } : {}),
+                partnerCode: said,
+              })),
+              ...own.map((record) => compactRecord(record)),
+            ].slice(0, limit),
+          };
+        }
         if (!query && !list)
           return {
             mode,
@@ -2662,6 +2998,11 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'What this figure goes by is not shown to this person, so it cannot be given.',
           );
+        const why = (error as { why?: unknown } | null)?.why;
+        if (code === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+          throw new ToolInputError(
+            `No figure can be given. Say why, in these words: ${why}`,
+          );
         throw code === 'SOURCE_LIST_TOO_MANY'
           ? new ToolInputError(
               'There is too much to count at once, so no figure can be given. Say so; never give a part as the whole.',
@@ -3076,7 +3417,11 @@ export class OperationsAgentSession {
     const intents = input.intents;
     // Where jobs over many records are not open, a plan is as long as it was.
     if (!this.#options.runtime.bulkJobs && intents.length > 12)
-      throw new ToolInputError('at most 12 steps in one plan');
+      throw new ToolInputError(
+        this.withLines
+          ? 'at most 12 steps in one plan; the lines of a new record go in `lines` of its create'
+          : 'at most 12 steps in one plan',
+      );
     if (
       intents.length === 1 &&
       isRecord(intents[0]) &&
@@ -3144,6 +3489,28 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        if (intent.lines !== undefined && intent.lines !== null) {
+          if (intents.length > 1)
+            throw new ToolInputError(
+              `step ${String(step)}: a record with its lines is a plan of its own; plan the rest after it`,
+            );
+          const together = await this.#togetherStep(
+            view,
+            catalog,
+            operation,
+            intent,
+          );
+          if ('reason' in together)
+            return {
+              outcome: 'refused',
+              operationId,
+              reason: together.reason,
+              note: 'nothing was written; the plan was not created',
+            };
+          steps.push(together);
+          checks.push('none (creates a new record and its lines, all or none)');
+          continue;
+        }
         const built = await this.#planStep(
           view,
           catalog,
@@ -3164,9 +3531,10 @@ export class OperationsAgentSession {
             note: 'nothing was written; the plan was not created',
           };
       }
-      const unsupported = personsUndo
-        ? null
-        : await this.#unsupportedValue(view, steps);
+      const unsupported =
+        personsUndo || steps[0]?.together
+          ? null
+          : await this.#unsupportedValue(view, steps);
       if (unsupported)
         return {
           outcome: 'refused',
@@ -3315,7 +3683,13 @@ export class OperationsAgentSession {
                 ? await this.#moveWarnings(view, step.operation, step.recordId)
                 : [],
           };
-      const warned = steps.flatMap((step) => step.warnings ?? []);
+      const told = steps.map((step) =>
+        step.together ? differencesTold(step.together.ready.differs) : null,
+      );
+      const warned = steps.flatMap(
+        (step, index) => told[index]?.shown ?? step.warnings ?? [],
+      );
+      const more = told.flatMap((one) => one?.more ?? []);
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -3387,6 +3761,7 @@ export class OperationsAgentSession {
         planId,
         summary: `${String(steps.length)} step(s)`,
         ...(reasons.length > 0 ? { reasons } : {}),
+        ...(more.length > 0 ? { more } : {}),
         steps: steps.map((step) => ({
           step: step.step,
           operationId: step.operation.operationId,
@@ -3411,11 +3786,15 @@ export class OperationsAgentSession {
                   rows: step.issue.review.rows,
                 },
               }
-            : {}),
-          ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
+            : step.together
+              ? { review: linesReview(step.together.ready) }
+              : step.bulk
+                ? { review: bulkReview(step.bulk) }
+                : {}),
           effect:
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
+            (step.together ? togetherWords(step.together.ready) : undefined) ??
             step.lineFillReview ??
             [
               step.returns ??
@@ -3449,11 +3828,12 @@ export class OperationsAgentSession {
       // Act-then-undo is a host option: only a host that offers Undo (the
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
+      const acts = steps.reduce((sum, step) => sum + actsOf(step), 0);
       const stepClasses = ai
         ? facts.flatMap(({ kind, also }) => [kind, ...also])
         : [];
       const confirmationClass = ai
-        ? planConfirmationClass(stepClasses, steps.length)
+        ? planConfirmationClass(stepClasses, acts)
         : undefined;
       const automatic =
         riskClass === 'reversible' &&
@@ -3476,7 +3856,7 @@ export class OperationsAgentSession {
         // Nor past a record the step opens beside itself.
         !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
-        settingsRunPlan(await ai.confirmation(), stepClasses, steps.length);
+        settingsRunPlan(await ai.confirmation(), stepClasses, acts);
       if (keeper) {
         // Two things still wait for a person where no limit asks: a warning
         // that the company wrote for a person to read, and a record that a
@@ -3553,8 +3933,10 @@ export class OperationsAgentSession {
             : approved
               ? 'approved by the person'
               : 'declined by the person',
-        steps: presentation.steps.map((step, index) => ({
+        steps: presentation.steps.map(({ review, ...step }, index) => ({
           ...step,
+          // The person reads every line; the model has just sent them.
+          ...(review && !steps[index]!.together ? { review } : {}),
           precondition: checks[index] ?? null,
           readBackQueryId: steps[index]!.operation.readBackQueryId,
         })),
@@ -4364,6 +4746,46 @@ export class OperationsAgentSession {
           begun = keeper !== undefined;
           results.push(await this.#runJob(plan, step, written, signal));
           await settle();
+          continue;
+        }
+        if (step.together) {
+          const together = step.together;
+          const result = await this.#run(async (view) => {
+            signal?.throwIfAborted();
+            const { limits, runtime } = this.#options;
+            const refused = await asked(
+              this.#factsOf(view, step, await this.#partOf(view)),
+              amountsOf(step),
+            );
+            if (refused !== null)
+              return {
+                step: step.step,
+                operationId: step.operation.operationId,
+                outcome: 'not-run' as const,
+                recordId: null,
+                revision: null,
+                error: refused,
+              };
+            // One act with one proof: its record and every line of it.
+            const proofId = derivedKey(planId, key, step.step);
+            await this.#proveAct(view, plan, step, proofId, {
+              recordId: together.ready.recordId,
+              looked: limits ? await limits.read() : null,
+              content: {
+                given: JSON.parse(
+                  JSON.stringify(together.request),
+                ) as ImmutableJsonValue,
+              },
+            });
+            const make = () =>
+              this.#makeTogether(view, pinnedCatalog(view), step);
+            return runtime.agentTrail
+              ? runtime.agentTrail.during(proofId, make)
+              : make();
+          }, plan.approvedByPerson);
+          stopped = result.outcome !== 'succeeded';
+          if (result.outcome === 'not-run') notDone();
+          results.push(result);
           continue;
         }
         const recordId = resolveRef(step.recordId, results);
@@ -5198,7 +5620,29 @@ export class OperationsAgentSession {
               ...Object.keys(other.patch ?? {}),
             ]),
           );
-          for (const [fieldId, expected] of opaqueLater
+          // The press itself compared every value with what the person read,
+          // in its own transaction; here each line is found to stand.
+          if (step.together)
+            for (const { entityId, recordIds } of result.lines ?? []) {
+              const line = step.together.operations.find(
+                (one) => catalog.operationEntity(one) === entityId,
+              )!;
+              for (const [index, id] of recordIds.entries())
+                if (
+                  !(await readRecord(
+                    this.#options.runtime,
+                    view,
+                    catalog,
+                    line.readBackQueryId,
+                    id,
+                    this.#options.companyId,
+                  ))
+                )
+                  mismatches.push(
+                    `${localName(entityId)} ${String(index + 1)} is not there`,
+                  );
+            }
+          for (const [fieldId, expected] of opaqueLater || step.together
             ? []
             : Object.entries({ ...step.values, ...step.patch })) {
             if (writtenLater.has(fieldId)) continue;
@@ -5633,6 +6077,65 @@ const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
     ? { together: preview.amounts }
     : {}),
 });
+/** LINES-AT-ONCE-1: why a record with its lines is not made, in words. */
+function lookWords(
+  found: Exclude<RecordWithLinesLook, { readonly status: 'ready' }>,
+): string {
+  if (found.status === 'there') return thereWords(found);
+  if (found.status !== 'doubts') return found.reason;
+  const told = found.doubts.slice(0, 20).map(doubtWords);
+  const more = found.doubts.length - told.length;
+  return [...told, ...(more ? [`And ${String(more)} more.`] : [])].join(' ');
+}
+/** What the yes makes: the record's own values, and how many lines of what. */
+function togetherWords(ready: RecordWithLinesReady) {
+  const { type, record, lines } = ready;
+  const filled = filledWords(ready);
+  const kinds = lines.map(({ kind, rows }) => `${String(rows.length)} ${kind}`);
+  return [
+    `new ${type}${kinds.length ? ` with ${kinds.join(' and ')}` : ''}, all or nothing`,
+    ...record.cells.map(({ column, value }) => `${column}: ${value}`),
+    ...(filled.length
+      ? [`filled in by your own setup: ${filled.join(', ')}`]
+      : []),
+  ].join('. ');
+}
+/** The differences for the model, which has sent the values itself: the first of
+ * them, and how many more the person reads. */
+function toldToModel({ differs }: RecordWithLinesReady): readonly string[] {
+  const { shown, more } = differencesTold(differs);
+  const all = [...shown, ...more];
+  const rest = all.length - 20;
+  return rest > 0
+    ? [
+        ...all.slice(0, 20),
+        `And ${String(rest)} more, left out here; the person reads them all.`,
+      ]
+    : all;
+}
+/** Every line, under the columns of all kinds. */
+function linesReview({
+  lines,
+}: RecordWithLinesReady): Pick<OperationReview, 'columns' | 'rows'> {
+  const columns = [
+    ...new Set(
+      lines.flatMap(({ rows }) =>
+        rows.flatMap(({ cells }) => cells.map(({ column }) => column)),
+      ),
+    ),
+  ];
+  return {
+    columns: ['Line', ...columns],
+    rows: lines.flatMap(({ kind, rows }) =>
+      rows.map(({ cells }, index) => [
+        `${kind} ${String(index + 1)}`,
+        ...columns.map(
+          (name) => cells.find(({ column }) => column === name)?.value ?? '',
+        ),
+      ]),
+    ),
+  };
+}
 
 function executionReport(
   plan: StoredPlan,
@@ -5651,6 +6154,14 @@ function executionReport(
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
+      ...(result.lines
+        ? {
+            lines: result.lines.map(({ entityId, recordIds }) => ({
+              kind: localName(entityId),
+              made: recordIds.length,
+            })),
+          }
+        : {}),
       ...(fresh
         ? fresh.has(result.step)
           ? { values: fresh.get(result.step)! }
@@ -5669,6 +6180,13 @@ function executionReport(
 /** What the operation says that its approval goes by. */
 const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
   'approval' in effect ? effect.approval?.amount : undefined;
+
+/** How many acts a step is: every line made with a record is one of its own. */
+const actsOf = ({ together }: PlanStep): number =>
+  (together?.request.lines ?? []).reduce(
+    (sum, { rows }) => sum + rows.length,
+    1,
+  );
 
 /** Its own amount, and those of its record where the step names none itself. */
 const amountsOf = ({
@@ -5803,9 +6321,10 @@ export function compactRecord(
   // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
   // does; what is billed, paid or booked is said beside it.
   const values = compactValues(withRunningClocks(record).values);
-  const running = Object.entries(record.runningTime ?? {}).filter(
-    ([key]) => !selection || selection.includes(key),
-  );
+  const asked = ([key]: readonly [string, unknown]) =>
+    !selection || selection.includes(key);
+  const running = Object.entries(record.runningTime ?? {}).filter(asked);
+  const unread = Object.entries(record.unreadTotals ?? {}).filter(asked);
   return {
     recordId: record.recordId,
     ...(record.archived ? { archived: true } : {}),
@@ -5814,6 +6333,13 @@ export function compactRecord(
           Object.entries(values).filter(([key]) => selection.includes(key)),
         )
       : values,
+    ...(unread.length
+      ? {
+          noFigureBecause: Object.fromEntries(
+            unread.map(([key, why]) => [key, UNREAD_TOTALS[why]]),
+          ),
+        }
+      : {}),
     ...(running.length
       ? {
           clockStillRunning: Object.fromEntries(
@@ -6057,6 +6583,14 @@ function planDigest(
           arguments: step.arguments ?? null,
           children: step.children ?? null,
           ...(step.bulk ? { bulk: step.bulk } : {}),
+          ...(step.together
+            ? {
+                together: {
+                  request: step.together.request,
+                  seen: step.together.ready.seen,
+                },
+              }
+            : {}),
         })),
       }),
     )

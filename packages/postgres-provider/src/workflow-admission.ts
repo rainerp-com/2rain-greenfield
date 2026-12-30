@@ -1,3 +1,7 @@
+import {
+  workflowTrace,
+  type WorkflowTrace,
+} from '../../canonical-model/src/workflow-picture.js';
 import { canonicalize } from '@north-star/canonical-model';
 import type { CompileSuccess } from '@north-star/compiler';
 import type { MintedUuid } from '@north-star/platform-runtime';
@@ -9,6 +13,7 @@ import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-vie
 import type { Pool, PoolClient } from 'pg';
 
 import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { CompanyCodeNoRoom } from './company-code-place.js';
 import { readWorkflowBundle, verifyWorkflowBundle } from './workflow-bundle.js';
 import { SandboxFailure } from '../../customization/src/sandbox.js';
 import { workflowTriggerSource } from './workflow-consumer.js';
@@ -127,6 +132,8 @@ export async function verifyWorkflowDefinitions(
       // One that is new, or that could not be tried at all, is refused as before.
       if (
         error instanceof SandboxFailure ||
+        // CODE-ROOM-1: tried by nobody, so it neither passed nor failed.
+        error instanceof CompanyCodeNoRoom ||
         !(await verifiedBefore(client, context, binding, view.release))
       )
         throw error;
@@ -140,6 +147,7 @@ export async function verifyWorkflowDefinitions(
       author: bundle.authoredBy,
       executable: Buffer.from(compiled.executable),
       sdkDeclarationDigest: sha256(compiled.sdk.declarations),
+      drawn: workflowTrace(compiled),
     });
   }
   return verified;
@@ -175,6 +183,8 @@ type VerifiedDefinition =
       readonly author: string;
       readonly executable: Buffer;
       readonly sdkDeclarationDigest: string;
+      /** For its picture; null: too large for one. */
+      readonly drawn: WorkflowTrace | null;
     };
 
 export async function persistWorkflowDefinitions(
@@ -238,11 +248,11 @@ export async function persistWorkflowDefinitions(
         tenant_id, environment_id, release_id, workflow_id, event_type,
         body_digest, executable, executable_digest, sdk_digest, engine_build,
         host_version, sdk_version, automation_principal_id, authored_by, grants,
-        record_type, to_state, from_state, fact_id, field_id, schedule, condition
+        record_type, to_state, from_state, fact_id, field_id, schedule, condition, clock, drawn
       ) SELECT $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
                $7::bytea, $8::text, $9::text, $10::text, $11::text, $12::text,
                $13::uuid, $14::uuid, $15::jsonb, $16::text, $17::text, $18::text, $19::text,
-               $20::text, $21::jsonb, $22::jsonb
+               $20::text, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb
         WHERE NOT EXISTS (
           SELECT 1 FROM platform.workflow_definitions
            WHERE (tenant_id, environment_id, release_id, workflow_id) = ($1, $2, $3, $4)
@@ -268,6 +278,8 @@ export async function persistWorkflowDefinitions(
         source.fieldId,
         source.schedule && JSON.stringify(source.schedule),
         source.condition ? JSON.stringify(source.condition) : null,
+        source.clock ? JSON.stringify(source.clock) : null,
+        one.drawn && JSON.stringify(one.drawn),
       ],
     );
     // Only the verifier's connection can read the authoritative digest.
@@ -284,7 +296,8 @@ export async function persistWorkflowDefinitions(
          AND fact_id IS NOT DISTINCT FROM $18::text
          AND field_id IS NOT DISTINCT FROM $19::text
          AND schedule IS NOT DISTINCT FROM $20::jsonb
-         AND condition IS NOT DISTINCT FROM $21::jsonb`,
+         AND condition IS NOT DISTINCT FROM $21::jsonb
+         AND clock IS NOT DISTINCT FROM $22::jsonb`,
       [
         ...scope,
         binding.workflowId,
@@ -305,6 +318,7 @@ export async function persistWorkflowDefinitions(
         source.fieldId,
         source.schedule && JSON.stringify(source.schedule),
         source.condition ? JSON.stringify(source.condition) : null,
+        source.clock ? JSON.stringify(source.clock) : null,
       ],
     );
     if (!rows[0])
@@ -355,6 +369,7 @@ export async function assertWorkflowEvidence(
     field_id: string | null;
     schedule: unknown;
     condition: unknown;
+    clock: unknown;
     /** Null: there is no definition. */
     body_digest: string | null;
     executable_digest: string;
@@ -363,7 +378,7 @@ export async function assertWorkflowEvidence(
     result_bytes: Buffer;
     matches: boolean;
   }>(
-    `SELECT e.workflow_id, d.body_digest, d.event_type, d.record_type, d.to_state, d.from_state, d.fact_id, d.field_id, d.schedule, d.condition, d.executable_digest, d.sdk_digest, d.grants,
+    `SELECT e.workflow_id, d.body_digest, d.event_type, d.record_type, d.to_state, d.from_state, d.fact_id, d.field_id, d.schedule, d.condition, d.clock, d.executable_digest, d.sdk_digest, d.grants,
        e.result_bytes, e.binding_digest = platform.workflow_definition_digest(d) AS matches
      FROM platform.workflow_verification_evidence e
      LEFT JOIN platform.workflow_definitions d
@@ -395,6 +410,8 @@ export async function assertWorkflowEvidence(
           canonicalize(
             workflowTriggerSource(binding.trigger).condition ?? null,
           ) ||
+        canonicalize(row.clock) !==
+          canonicalize(workflowTriggerSource(binding.trigger).clock ?? null) ||
         canonicalize(row.grants) !== canonicalize(binding.grants) ||
         !row.result_bytes.equals(
           workflowEvidenceBytes(binding, row.executable_digest, row.sdk_digest),

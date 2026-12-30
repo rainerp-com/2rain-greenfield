@@ -156,9 +156,15 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'The quantity a return line no longer owes, on the lines of a confirmed return; no state column is written.',
     },
+    'packages/postgres-provider/src/set-parts.ts': {
+      updates: 1,
+      reason:
+        'The moment a part left becomes that of its line; no state column is written.',
+    },
     'packages/postgres-provider/src/stock-count-route.ts': {
-      updates: 2,
-      reason: 'Stock count state is a choice field; lines take counts.',
+      updates: 3,
+      reason:
+        'Stock count state is a choice field; lines take counts, or leave the count.',
     },
     'packages/postgres-provider/src/open-item-capability-executor.ts': {
       updates: 3,
@@ -691,6 +697,8 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Archives draft invoice lines: moves no record.',
     'packages/postgres-provider/src/line-stock-owed.ts':
       'A quantity of a stock documentPosting line: moves no record.',
+    'packages/postgres-provider/src/set-parts.ts':
+      'The archive mark of a stock line, which has no stage: moves no record.',
     'packages/postgres-provider/src/stock-count-route.ts':
       'Choice fields, no machine: postingRule.step.',
     'packages/postgres-provider/src/open-item-capability-executor.ts':
@@ -749,6 +757,8 @@ test('every state writer says how a posting rule cannot be skipped or doubled (P
 const EXECUTOR_CALLERS: Readonly<Record<string, string>> = Object.freeze({
   '#executeOperation':
     'The press: recordMoveAfter posts after the write (post, reverse, or the edit guard).',
+  '#keepSetParts':
+    'The parts of a line that stands for a set are made, changed and taken off as lines; no record is moved, so no posting rule can be met.',
   '#runLinkedMove':
     'A linked move: recordMoveAfter, built before the write, refuses a ruled step (linkedMoveBypassesRule; the compile refuses it first).',
 });

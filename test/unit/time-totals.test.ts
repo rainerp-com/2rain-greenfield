@@ -281,6 +281,10 @@ test('TIME-TOTALS-1: the approval text says what is counted, that open clocks ar
     text,
     /Shows “Actual hours” on Job as the sum of “Actual hours” over the live Repair order records that link to it, adding their clocked seconds and rounding once/u,
   );
+  assert.match(
+    text,
+    /computed when it is read\. It adds the time of up to 100,000 records; past that it says “Too large to show here”, and saving a record is never refused for it\./u,
+  );
 });
 
 test('TIME-TOTALS-1 drafter (A9): the existing time-entries catalog offers the clocked types; the member guidance names the source', () => {

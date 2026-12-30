@@ -53,6 +53,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { refuseHeldStock, type HeldHere } from './held-stock.js';
 import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
@@ -96,11 +97,9 @@ import {
 } from './line-stock-hold.js';
 import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  countedLaterError,
-  settledLater,
-  type PostedCounts,
-} from './later-count.js';
+import { overtakenError } from './count-overtaken.js';
+import type { PostedCounts } from './later-count.js';
+import type { StockMoves } from './moved-since-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -1016,6 +1015,8 @@ interface PostingStorageBinding {
   writerVerifiers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The same, for whoever asks which posted count came later. */
   counts: PostedCounts;
+  /** And for whoever asks what moved since a count was made. */
+  moves: StockMoves;
   stockCount: EntityBinding;
   stockCountActorColumn: string;
   stockCountInitialKind: string;
@@ -2744,12 +2745,8 @@ export class PostgresInventoryPostingService {
         );
         // COUNT-ORDER-1: read under the same stock locks, so of two counts of
         // one stock posted at once the second one sees the first.
-        await assertNoLaterCount(
-          client,
-          this.#binding.counts,
-          context,
-          posting,
-        );
+        // COUNT-ORDER-2: with it every other line that something overtook.
+        await assertNotOvertaken(client, this.#binding, context, posting);
         // STOCK-COUNTS. A count's expected is the ledger at its location as of
         // its own instant, read under the stock locks taken at BEGIN, so the
         // posted variance leaves on-hand at what was counted.
@@ -3125,6 +3122,33 @@ export class PostgresInventoryPostingService {
           recordedAt,
         })),
       ];
+      // LOT-TRACE-1: nothing that is held leaves, by whatever posting. Every
+      // family is asked, also one that comes later: there is no list of them.
+      // A booked unit that comes back is no way out: the customer has it.
+      const holds =
+        isUnitTransfer(posting) && posting.unit.subject.phase === 'back'
+          ? null
+          : await refuseHeldStock(
+              client,
+              this.registration.storageTarget,
+              parsed.legalEntityId,
+              ordered,
+              {
+                // The undo of a finish is written as a return to the supplier
+                // is; its goods come from nobody and go back to nobody.
+                toSupplier:
+                  sendsBack ||
+                  (isDocumentPosting(posting) &&
+                    posting.postingRole === 'sendBack' &&
+                    posting.binding.gathered === undefined),
+                stays: isMerge(posting)
+                  ? 'same'
+                  : posting.postingRole === 'transfer' &&
+                      !isUnitTransfer(posting)
+                    ? 'moved'
+                    : null,
+              },
+            );
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -3139,6 +3163,7 @@ export class PostgresInventoryPostingService {
             }
           : null,
         lineStockHoldReliefAt(holdReliefs),
+        holds,
       );
       // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
       // company, under the item row locks `assertPostingMasters` now holds.
@@ -4581,6 +4606,13 @@ function resolvePostingStorage(
     writerInventory,
     registrations,
   );
+  const tracking = trackingBinding(
+    item,
+    movement,
+    movementStockVersion,
+    transactionLine,
+  );
+  const counted = stockCountLine;
   return Object.freeze({
     families,
     receipt: receiptBinding(target),
@@ -4613,12 +4645,7 @@ function resolvePostingStorage(
       'inventory_movement_reversal_of_movement_id',
     ).name,
     movementStockVersionV1: requiredEnumOption(movementStockVersion, 'v1'),
-    tracking: trackingBinding(
-      item,
-      movement,
-      movementStockVersion,
-      transactionLine,
-    ),
+    tracking,
     periodLock,
     periodLockClosedThroughColumn:
       periodLockEntity.periodLock.closedThroughColumn,
@@ -4661,6 +4688,28 @@ function resolvePostingStorage(
       transactionLine,
       'inventory_transaction_line_unit_id',
     ).name,
+    moves: Object.freeze({
+      table: movement.tableName,
+      id: movement.recordIdColumn,
+      company: movement.legalEntityColumn!,
+      archived: movement.archiveColumn,
+      item: requiredField(movement, 'inventory_movement_item_id').name,
+      place: requiredField(movement, 'inventory_movement_location_id').name,
+      number: tracking?.movementTrackingColumn ?? null,
+      quantity: requiredField(movement, 'inventory_movement_quantity_delta')
+        .name,
+      unit: requiredField(movement, 'inventory_movement_unit_id').name,
+      effectiveAt: requiredField(movement, 'inventory_movement_effective_at')
+        .name,
+      recordedAt: requiredField(movement, 'inventory_movement_recorded_at')
+        .name,
+      role: movementPostingRole.name,
+      byHand: requiredEnumOption(movementPostingRole, 'adjustment'),
+      notByHand: 'documentStock',
+      sourceType: requiredField(movement, 'inventory_movement_source_type')
+        .name,
+      sourceId: requiredField(movement, 'inventory_movement_source_id').name,
+    }),
     counts: Object.freeze({
       entityId: stockCount.entityId,
       itemEntityId: item.entityId,
@@ -4681,18 +4730,19 @@ function resolvePostingStorage(
       posted: requiredEnumOption(stockCountState, 'posted'),
       takenBack: requiredEnumOption(stockCountKind, 'reversal'),
       line: Object.freeze({
-        table: stockCountLine.tableName,
-        company: stockCountLine.legalEntityColumn!,
-        archived: stockCountLine.archiveColumn,
+        entityId: counted.entityId,
+        table: counted.tableName,
+        id: counted.recordIdColumn,
+        company: counted.legalEntityColumn!,
+        archived: counted.archiveColumn,
         count: requiredRelationColumn(
           target,
           stockCountLineEntity,
           'stock_count',
         ),
-        item: requiredField(stockCountLine, 'stock_count_line_item_id').name,
+        item: requiredField(counted, 'stock_count_line_item_id').name,
         number:
-          stockCountLine.fields.get('stock_count_line_tracking_number')?.name ??
-          null,
+          counted.fields.get('stock_count_line_tracking_number')?.name ?? null,
       }),
     }),
     stockCount,
@@ -6668,18 +6718,18 @@ async function enforceTrackedUnits(
       sourceLine: string;
       sourceType: string;
     }>(
-      `SELECT to_char(${quoted(requiredField(binding.movement, 'inventory_movement_effective_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
-              to_char(${quoted(requiredField(binding.movement, 'inventory_movement_recorded_at').name)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_source_type').name)} AS "sourceType",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_source_id').name)} AS "sourceId",
+      `SELECT to_char(${quoted(binding.moves.effectiveAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "effectiveAt",
+              to_char(${quoted(binding.moves.recordedAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
+              ${quoted(binding.moves.sourceType)} AS "sourceType",
+              ${quoted(binding.moves.sourceId)} AS "sourceId",
               ${quoted(requiredField(binding.movement, 'inventory_movement_source_line').name)} AS "sourceLine",
               ${quoted(requiredField(binding.movement, 'inventory_movement_posting_role').name)} AS "postingRole",
               ${quoted(binding.movement.recordIdColumn)}::text AS "movementId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta"
+              ${quoted(binding.moves.quantity)}::text AS "quantityDelta"
          FROM ${table(binding, binding.movement)}
         WHERE tenant_id = $1 AND environment_id = $2
           AND ${quoted(binding.movement.legalEntityColumn!)} = $3
-          AND ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)} = $4
+          AND ${quoted(binding.moves.item)} = $4
           AND ${quoted(binding.tracking.movementTrackingColumn)} = $5
           AND ${quoted(binding.movement.archiveColumn)} IS NULL`,
       [
@@ -6966,6 +7016,8 @@ async function enforceNegativeStock(
     readonly command: DerivedShipmentCommand;
   } | null = null,
   holdRelief: ReadonlyMap<string, bigint> = new Map(),
+  /** LOT-TRACE-1: what is held in the company, where anything is. */
+  holds: HeldHere | null = null,
 ): Promise<boolean> {
   let flagged = false;
   const grouped = Map.groupBy(
@@ -7205,6 +7257,45 @@ async function enforceNegativeStock(
             reservedAfter: scaledToDecimal(reservedAfter),
           },
         );
+      // LOT-TRACE-1: held stock covers no reservation, or what is left for one
+      // could never be delivered and nobody would be told. A posting is refused
+      // only where it makes that worse: the reserved goods themselves leave.
+      if (holds && reservedAfter > 0n) {
+        const uncovered = (
+          onHand: ReadonlyMap<string | null, bigint>,
+          total: bigint,
+          byNumber: ReadonlyMap<string, bigint>,
+        ) => {
+          let cover = 0n;
+          let needed = total;
+          for (const [number, quantity] of onHand)
+            if (!holds.held(identity.itemId, identity.locationId, number))
+              cover += quantity;
+          for (const [number, kept] of byNumber)
+            if (holds.held(identity.itemId, identity.locationId, number))
+              needed -= kept;
+          return needed > cover ? needed - cover : 0n;
+        };
+        const before = new Map(projected);
+        for (const { trackingNumber, quantityScaled } of identityMovements)
+          before.set(
+            trackingNumber ?? null,
+            (before.get(trackingNumber ?? null) ?? 0n) - quantityScaled,
+          );
+        const missing = uncovered(projected, reservedAfter, heldByNumber);
+        if (missing > uncovered(before, reservedBefore, reserved.byNumber))
+          throw postingError(
+            'FULFILLMENT_RESERVATION_SHORTAGE',
+            `Some of the stock at this place is held and cannot be delivered, and what is not held is reserved: ${scaledToDecimal(missing)} would be missing for a reservation`,
+            {
+              itemId: identity.itemId,
+              locationId: identity.locationId,
+              onHandAfter: scaledToDecimal(finalOnHand),
+              reservedAfter: scaledToDecimal(reservedAfter),
+              held: 'true',
+            },
+          );
+      }
     }
   }
   return flagged;
@@ -11073,10 +11164,10 @@ async function assertStockCountCompensationAvailable(
   if (command.kind !== 'reversal') return;
   for (const line of command.lines) {
     const priorMovement = await client.query<Record<string, unknown>>(
-      `SELECT ${quoted(requiredField(binding.movement, 'inventory_movement_item_id').name)}::text AS "itemId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_location_id').name)}::text AS "locationId",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_quantity_delta').name)}::text AS "quantityDelta",
-              ${quoted(requiredField(binding.movement, 'inventory_movement_unit_id').name)} AS "unitId"
+      `SELECT ${quoted(binding.moves.item)}::text AS "itemId",
+              ${quoted(binding.moves.place)}::text AS "locationId",
+              ${quoted(binding.moves.quantity)}::text AS "quantityDelta",
+              ${quoted(binding.moves.unit)} AS "unitId"
               ${binding.tracking ? `, movement.${quoted(binding.tracking.movementTrackingColumn)}` : ''}
          FROM ${table(binding, binding.movement)} AS movement
          JOIN ${table(binding, binding.stockCountLine)} AS count_line
@@ -11116,44 +11207,58 @@ async function assertStockCountCompensationAvailable(
   }
 }
 
-const postedCounts = new WeakMap<StorageTargetPayloadV1, PostedCounts>();
+type Kept = Pick<PostingStorageBinding, 'counts' | 'moves'>;
+const kept = new WeakMap<StorageTargetPayloadV1, Kept>();
+function keptBy(target: StorageTargetPayloadV1): Kept {
+  const known = kept.get(target);
+  if (known) return known;
+  const { counts, moves } = resolvePostingStorage(target);
+  kept.set(target, { counts, moves });
+  return { counts, moves };
+}
 
 /** COUNT-ORDER-1: where this engine keeps the counts it posts, for whoever asks
  * which of them came later. */
-export function postedCountsOf(target: StorageTargetPayloadV1): PostedCounts {
-  const found =
-    postedCounts.get(target) ?? resolvePostingStorage(target).counts;
-  postedCounts.set(target, found);
-  return found;
-}
+export const postedCountsOf = (target: StorageTargetPayloadV1): PostedCounts =>
+  keptBy(target).counts;
+
+/** COUNT-ORDER-2: and its movements, for whoever asks what moved since. */
+export const stockMovesOf = (target: StorageTargetPayloadV1): StockMoves =>
+  keptBy(target).moves;
 
 /**
- * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
- * is posted and stands, books no difference: the later one has seen it already.
- * Outside the books the ledger check below cannot tell, because it adds up only
- * what is dated up to this count's own moment.
+ * COUNT-ORDER-1, COUNT-ORDER-2. A count whose stock was counted again later, by
+ * a count that is posted and stands, books no difference: the later one has
+ * seen it already. Outside the books the ledger check below cannot tell, because
+ * it adds up only what is dated up to this count's own moment. Nor does a count
+ * book what a person wrote off by hand after it was made: it may be another
+ * piece, which nobody can know from here, so the line is to be counted again. A
+ * sale since is no difference and holds only in the books, where the ledger
+ * check below refuses it too. One refusal names all of these lines.
  */
-async function assertNoLaterCount(
+async function assertNotOvertaken(
   client: PoolClient,
-  counts: PostedCounts,
+  kept: Kept,
   context: TrustedRequestContext,
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
 ): Promise<void> {
   const { command } = posting;
-  const takesBack = command.kind === 'reversal';
-  const found = await settledLater(client, counts, context, {
+  const refused = await overtakenError(client, kept, context, {
     company: command.legalEntityId,
     locationId: command.locationId,
     countedAt: command.countedAt ?? command.effectiveAt,
-    takesBack: takesBack ? command.supersedesStockCountId : null,
+    bookedAt: command.countedAt === undefined ? null : command.effectiveAt,
+    takesBack:
+      command.kind === 'reversal' ? command.supersedesStockCountId : null,
     lines: command.lines.map((line) => ({
       line: line.sourceLine,
       itemId: line.itemId,
       trackingNumber: trackingNumberOf(line),
+      expected: line.expectedQuantity,
       difference: line.varianceQuantity,
     })),
   });
-  if (found.length) throw countedLaterError(found, takesBack);
+  if (refused) throw refused;
 }
 
 /**

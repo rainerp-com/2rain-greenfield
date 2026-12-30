@@ -14,13 +14,19 @@ import {
   billingEvidenceQuery,
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
+import {
+  ofEarlierBooking,
+  type BillingCoverageLine,
+} from '../../canonical-model/src/billing-charge-set.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import {
+  creditWords,
   owedOf,
   type ChargeBalance,
 } from '../../canonical-model/src/charge-balance.js';
 import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
+import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -65,12 +71,8 @@ export interface CorrectedUse {
   readonly exchanged: boolean;
 }
 
-/**
- * How the use a rule bills by was put right since it was recorded, under the
- * same read that rule makes of it; null where the owner does not let it be
- * corrected, and nothing is asked there.
- */
-export async function correctedUse(
+/** What stands booked on a record now, by the read a rule bills its use by. */
+export async function liveBookings(
   {
     view,
     queryGateway,
@@ -82,23 +84,9 @@ export async function correctedUse(
     readonly company: string;
     readonly recordId: string;
   },
-  plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
-): Promise<CorrectedUse | null> {
-  const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
-  if (
-    !source ||
-    !parsePinnedOperationCatalog(view.projections.operation.payload).some(
-      (op) =>
-        op.lifecycle === 'active' &&
-        'booking' in op &&
-        op.booking?.slotId === source.subjectId &&
-        op.booking.operation === 'correctActuals' &&
-        op.booking.records !== 'pauses' &&
-        op.booking.records !== 'moments',
-    )
-  )
-    return null;
-  const query = registeredSemanticQueryFromPinnedView(view, source.queryId);
+  queryId: string,
+) {
+  const query = registeredSemanticQueryFromPinnedView(view, queryId);
   const field =
     query && 'readModel' in query
       ? query.readModel?.resultFields.usage
@@ -118,7 +106,34 @@ export async function correctedUse(
       }),
     },
   });
-  const answer = BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+  return BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+}
+
+/**
+ * How the use a rule bills by was put right since it was recorded, under the
+ * same read that rule makes of it; null where the owner does not let it be
+ * corrected, and nothing is asked there.
+ */
+export async function correctedUse(
+  reads: Parameters<typeof liveBookings>[0],
+  plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
+): Promise<CorrectedUse | null> {
+  const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
+  if (
+    !source ||
+    !parsePinnedOperationCatalog(reads.view.projections.operation.payload).some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === source.subjectId &&
+        op.booking.operation === 'correctActuals' &&
+        op.booking.records !== 'pauses' &&
+        op.booking.records !== 'moments',
+    )
+  )
+    return null;
+  const answer = await liveBookings(reads, source.queryId);
+  if (!answer) return null;
   const ofRole = <T extends { readonly slotId: string }>(
     rows: readonly T[] | undefined,
   ) => rows?.find((row) => row.slotId === source.subjectId);
@@ -156,6 +171,33 @@ export async function correctedUse(
       ),
     exchanged: last?.exchanged ?? false,
   };
+}
+
+/** Why no amount can be told, in words of its own. */
+export class CannotTell extends Error {}
+/** OUTSIDE-1: which bills count no more once a record that is not out goes out:
+ * Generate tells them by the change that begins the use, and that one is still
+ * to come. All that was billed was for hand-overs that were taken back: of other
+ * bookings (`since`) or of the one that stands (`again`). */
+export function takenBack(
+  earlier: readonly string[],
+  {
+    bookingId,
+    neverOut,
+  }: {
+    readonly bookingId?: string | undefined;
+    readonly neverOut: { readonly snapshot: { readonly cursor: string } };
+  },
+): Pick<CorrectedUse, 'since' | 'again'> | null {
+  if (!earlier.length) return null;
+  const next = String(BigInt(neverOut.snapshot.cursor) + 1n);
+  if (bookingId === undefined || !earlier.includes(bookingId))
+    return { since: next, again: undefined };
+  if (earlier.length > 1)
+    throw new CannotTell(
+      'It has more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
+    );
+  return { since: undefined, again: next };
 }
 
 /**
@@ -387,6 +429,47 @@ export async function standingOf(
     loose: await looseCreditsOn(client, reads, item.entityId, [
       ...new Set(standing.map((row) => row.id)),
     ]),
+  };
+}
+
+/** What of it still stands billed, less every credit. */
+export const leftOf = (one: Standing): bigint =>
+  one.credits.reduce(
+    (left, { cents }) => left - BigInt(cents),
+    BigInt(one.issued) + BigInt(one.byHand),
+  );
+
+/** DATES-CREDIT-1: what of the earlier bookings of a record, whose hand-overs
+ * were all taken back, still stands billed, and the sentence that says it: for
+ * Generate and for a form that says the price before anything is saved. */
+export async function billedForEarlier(
+  client: PoolClient,
+  reads: CreditReads,
+  issue: OpenItemIssueBinding,
+  billed: Parameters<typeof standingOf>[6],
+  plan: { readonly id: string; readonly currency: string },
+  /** Every stored line of the rule on this record. */
+  lines: readonly (Pick<
+    BillingCoverageLine,
+    'lineId' | 'issued' | 'released' | 'fence'
+  > & { readonly counterpartyId: string })[],
+  { earlier, since }: Pick<CorrectedUse, 'earlier' | 'since'>,
+): Promise<{ readonly standing: Standing; readonly words: string } | null> {
+  if (!earlier.length || !lines.length) return null;
+  const standing = await standingOf(
+    client,
+    reads,
+    issue,
+    lines.filter((line) => ofEarlierBooking(line, since)),
+    earlier.map((id) => handMark(id, plan.id)),
+    [...new Set(lines.map((line) => line.counterpartyId))],
+    billed,
+  );
+  const left = leftOf(standing);
+  if (left <= 0n) return null;
+  return {
+    standing,
+    words: `${plan.currency} ${centsText(left)} is billed for an earlier booking of this record whose hand-over was taken back: ${creditWords(left, standing, plan.currency)}`,
   };
 }
 

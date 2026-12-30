@@ -42,6 +42,7 @@ import {
   type ConditionValue,
 } from '../../canonical-model/src/condition.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { relationLabels } from './relation-labels.js';
 import { pageEntries } from '../../canonical-model/src/page-entries.js';
 import {
   rows,
@@ -252,6 +253,7 @@ export interface KnownForPage {
     readonly columns: readonly {
       readonly columnId: string;
       readonly label: string;
+      readonly total?: true;
     }[];
     readonly ways?: readonly {
       readonly wayId: string;
@@ -1042,10 +1044,25 @@ function placed(
     asked.label?.trim() ||
     standing?.label.text ||
     sources.get(entries[0]?.source ?? '')?.label;
+  // TOTALS-LINE-1: a total has no field of its own that names it on a page, so
+  // its column keeps the name it was placed under.
+  const named = entries.map((entry) => ({
+    ...entry,
+    columns: entry.columns.map((column) => {
+      const total = sources
+        .get(entry.source)
+        ?.columns.find(
+          (one) => one.columnId === column.columnId && 'total' in one,
+        );
+      return total && column.label === undefined
+        ? { ...column, label: total.label }
+        : column;
+    }),
+  }));
   const part = RecordPartSchema.safeParse({
     id,
     label: { schemaVersion: 'v6', text },
-    entries,
+    entries: named,
     ...(when && { when }),
   });
   if (!part.success)
@@ -1406,7 +1423,7 @@ function catalogueWords(definition: unknown) {
 }
 function readWords(definition: unknown) {
   const catalogue = engineCatalogue(definition);
-  const own = pageEntries(definition, catalogue);
+  const own = pageEntries(definition, catalogue, relationLabels(definition));
   const offered = rows(definition, 'entities').flatMap(({ entityId }) =>
     own(String(entityId)),
   );

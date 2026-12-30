@@ -4,10 +4,12 @@ import {
 } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   adjacentCalendarDates,
-  type ValidationPredicate,
+  type RulePredicate,
   type ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
+import { derivedOperandIds } from '../../canonical-model/src/line-totals.js';
+import { writtenValues } from '../../canonical-model/src/worked-rule.js';
 import type { ValidationRelatedValues } from './formula-validation-witness.js';
 
 type Field = Extract<
@@ -28,7 +30,7 @@ export const MAXIMUM_WIDER_ROWS = 4096;
 const DATE_TIME_WITNESS = '2026-01-01T12:34';
 
 function collectBounds(
-  predicate: ValidationPredicate,
+  predicate: RulePredicate,
   businessDate: string,
   bounds: Map<string, Bound[]>,
 ): void {
@@ -43,6 +45,18 @@ function collectBounds(
       return;
     case 'comparison': {
       const { left, right } = predicate;
+      // FORMULAS-1: every value written in a formula may be the one that
+      // decides about any of the fields it reads.
+      if (left.kind === 'worked') {
+        const written = writtenValues(left.expression, businessDate);
+        for (const fieldId of derivedOperandIds(left.expression)) {
+          const fieldBounds = bounds.get(fieldId) ?? [];
+          for (const value of written)
+            fieldBounds.push({ select: 'value', value });
+          bounds.set(fieldId, fieldBounds);
+        }
+        return;
+      }
       if (left.kind !== 'field') return;
       // X7: two fields compared with each other. A date-time compared with
       // another gets witnesses a day apart on both sides (the marker's

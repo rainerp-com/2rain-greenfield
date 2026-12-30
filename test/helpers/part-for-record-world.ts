@@ -489,6 +489,7 @@ async function partForRecordSteps(
   const takeSlip = async (recordId: string) =>
     succeeded(await press(STOCK.takeOperationId, { recordId })).recordId;
   return {
+    pool,
     runtime,
     storage,
     world,

@@ -71,6 +71,11 @@ export const LINE_STOCK_WAITS_OPERATION_READER = 230;
  * would refuse the whole catalog; it knows no hold that follows its line.
  */
 export const LINES_FOLLOW_OPERATION_READER = 266;
+/**
+ * SETS-1: a runtime below this rung would save a line that stands for a set
+ * without its parts, and take none of them. Provisional; renumbered at merge.
+ */
+export const LINE_STOCK_SETS_OPERATION_READER = 291;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -280,6 +285,26 @@ export const LineStockBinding = z.strictObject({
         part: id,
         host: id.optional(),
         setBy: id.optional(),
+      })
+      .optional(),
+    /**
+     * SETS-1: these lines are also made by another lines table of the same
+     * record (`lines`, its parent relation). A line there names a `thing`: a
+     * parts list, or an item; as many as its `quantity` says are taken apart
+     * into lines here, each naming that line (`of`) and how many one of the
+     * thing needs (`each`), as it was when the line was saved. `amount` is what
+     * the line is sold for, for a report of what is left of it, in `currency`:
+     * its code, or the field of the line or of its record that says it.
+     */
+    sets: z
+      .strictObject({
+        lines: id,
+        thing: id,
+        quantity: id,
+        of: id,
+        each: id,
+        amount: id.optional(),
+        currency: z.union([id, z.string().regex(/^[A-Z]{3}$/u)]).optional(),
       })
       .optional(),
   }),
@@ -1104,6 +1129,213 @@ export function hasLinesFollow(value: unknown): boolean {
   );
 }
 
+/** SETS-1: lines made by the lines of another table of the same record. */
+export function hasLineStockSets(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'sets'),
+  );
+}
+
+/** What the lines of a release's lists say they hold, by the list's type. */
+const partsLists = (revision: unknown) =>
+  rows(revision, 'operations').flatMap((operation) =>
+    operation.lifecycle !== 'retired' && record(operation.structure)
+      ? [operation.structure]
+      : [],
+  );
+
+/**
+ * SETS-1: what the parts of a set need of the design, by name, or null. Asked
+ * by Customize, at compile and at load. The platform writes these lines, so
+ * nothing on them may be required that it does not know. Lines that take stock
+ * themselves may name a set as well: goods from the shelf leave from their own
+ * line and are never among the parts (`partsOfLine`).
+ */
+/** How many more places "how many for one" has than the quantity of a part. */
+export const SET_PLACES = 4;
+export type SetsProblem =
+  | 'lines'
+  | 'thing'
+  | 'quantity'
+  | 'of'
+  | 'each'
+  | 'place'
+  | 'required'
+  | 'measured'
+  | 'amount'
+  | 'twice';
+/** SETS-1: the amounts lines of a type carry, each with the currency it stands
+ * in, where the line or its record says it. */
+export function soldAmounts(
+  revision: unknown,
+  lineEntity: string,
+  parent: string,
+): readonly { readonly amount: string; readonly currency: string }[] {
+  const source = rows(revision, 'entities').find(
+    (e) => e.entityId === lineEntity,
+  )?.reportSource;
+  return rows(source, 'amounts').flatMap(({ fieldId, currency }) => {
+    const said = record(currency) ? currency : {};
+    const via = Array.isArray(said.via) ? said.via : [];
+    const stands =
+      said.kind === 'fixed'
+        ? said.currencyCode
+        : via.length === 0 || (via.length === 1 && via[0] === parent)
+          ? said.fieldId
+          : undefined;
+    return typeof stands === 'string'
+      ? [{ amount: String(fieldId), currency: stands }]
+      : [];
+  });
+}
+export function lineStockSetsProblem(
+  revision: unknown,
+  host: Pick<
+    LineStockBinding['host'],
+    | 'entity'
+    | 'lineEntity'
+    | 'lines'
+    | 'item'
+    | 'quantity'
+    | 'location'
+    | 'limitPerSlip'
+    | 'sets'
+  >,
+  /** What Customize offers: the link and the number it adds are not there yet. */
+  offered = false,
+): SetsProblem | null {
+  const { sets } = host;
+  if (!sets) return null;
+  const active = (row: Row | undefined): row is Row =>
+    row !== undefined && row.lifecycle !== 'retired';
+  const relations = rows(revision, 'relations').filter(active);
+  const fields = rows(revision, 'fields').filter(active);
+  const relation = (id_: string) => relations.find((r) => r.relationId === id_);
+  const parent = relation(sets.lines);
+  const from = target(parent?.sourceEntity);
+  if (
+    parent?.ownership !== 'parentScopedChild' ||
+    target(parent.targetEntity) !== host.entity ||
+    from === undefined ||
+    from === host.lineEntity
+  )
+    return 'lines';
+  const names = relation(sets.thing);
+  const thing = target(names?.targetEntity);
+  const lists = partsLists(revision).filter((s) => s.item !== undefined);
+  if (
+    names?.ownership !== 'reference' ||
+    names.cardinality !== 'manyToOne' ||
+    target(names.sourceEntity) !== from ||
+    !(
+      lists.some((s) => s.entity === thing) ||
+      (thing === target(relation(host.item)?.targetEntity) &&
+        lists.some((s) => s.makes !== undefined))
+    )
+  )
+    return 'thing';
+  const typed = (fieldId: string, owner: string, kinds: readonly string[]) => {
+    const found = fields.find(
+      (f) => f.fieldId === fieldId && target(f.entity) === owner,
+    );
+    return found &&
+      record(found.fieldType) &&
+      kinds.includes(String(found.fieldType.kind))
+      ? found
+      : undefined;
+  };
+  const worked = new Set(
+    ['derivedDecimals', 'derivedTotals', 'rollups', 'calculatedDisplayFields']
+      .flatMap((key) => rows(revision, key))
+      .map((one) => one.fieldId),
+  );
+  if (
+    !typed(sets.quantity, from, ['integerFieldType', 'exactDecimalFieldType'])
+  )
+    return 'quantity';
+  const of = relation(sets.of);
+  if (
+    !offered &&
+    (of?.ownership !== 'reference' ||
+      of.cardinality !== 'manyToOne' ||
+      of.required === true ||
+      target(of.sourceEntity) !== host.lineEntity ||
+      target(of.targetEntity) !== from)
+  )
+    return 'of';
+  const each = typed(sets.each, host.lineEntity, ['exactDecimalFieldType']);
+  const places = (f: Row | undefined) =>
+    record(f?.fieldType) && f.fieldType.kind === 'exactDecimalFieldType'
+      ? Number(f.fieldType.scale)
+      : 0;
+  const held = fields.find((f) => f.fieldId === host.quantity);
+  // 3 made from 1 sheet: a third kept as 0.33 would take 9.90 for 30.
+  if (
+    !offered &&
+    (!each ||
+      each.presence === 'required' ||
+      worked.has(sets.each) ||
+      places(each) < places(held) + SET_PLACES)
+  )
+    return 'each';
+  // One place for all parts of a record: a set names none for each of them.
+  if (host.location.on !== 'header' || host.limitPerSlip !== undefined)
+    return 'place';
+  const known = new Set([
+    host.quantity,
+    host.lineEntity.replace(':entity.', ':field.') + '_line_number',
+  ]);
+  if (
+    fields.some(
+      (f) =>
+        target(f.entity) === host.lineEntity &&
+        f.presence === 'required' &&
+        !f.numbering &&
+        // A required text says the item's name (`partDeeds`).
+        (f.fieldType as Row | undefined)?.kind !== 'textFieldType' &&
+        !known.has(String(f.fieldId)),
+    ) ||
+    relations.some(
+      (r) =>
+        target(r.sourceEntity) === host.lineEntity &&
+        r.required === true &&
+        r.relationId !== host.lines &&
+        r.relationId !== host.item,
+    )
+  )
+    return 'required';
+  if (
+    worked.has(host.quantity) ||
+    rows(revision, 'quantityEntries').some((entry) =>
+      JSON.stringify(entry).includes(`"${host.quantity}"`),
+    )
+  )
+    return 'measured';
+  if (
+    (sets.amount !== undefined || sets.currency !== undefined) &&
+    !soldAmounts(revision, from, sets.lines).some(
+      ({ amount, currency }) =>
+        amount === sets.amount && currency === sets.currency,
+    )
+  )
+    return 'amount';
+  // One table of parts for the lines that name a set.
+  return rows(revision, 'operations').some(
+    ({ lifecycle, lineStock }) =>
+      lifecycle !== 'retired' &&
+      record(lineStock) &&
+      record(lineStock.host) &&
+      lineStock.host.lineEntity !== host.lineEntity &&
+      record(lineStock.host.sets) &&
+      lineStock.host.sets.lines === sets.lines,
+  )
+    ? 'twice'
+    : null;
+}
+
 /**
  * LINES-FOLLOW-1: what a choice needs of the same setting, or null. A hold can
  * follow only where a move holds; a part can be put back only where the return
@@ -1530,7 +1762,21 @@ export function lineStockDeclarationProblem(
   };
   const namespace = (entityId: string) => entityId.split(':')[0] ?? '';
   const seenLines = new Set<string>();
-  const holdingRecords = new Set<string>();
+  /** The moves by which a record holds, for the first of its lines tables. */
+  const holdingRecords = new Map<
+    string,
+    { readonly moves: string; readonly lines: string } | null
+  >();
+  /** SETS-1: the lines of one table are, or were, the parts of the other's. */
+  const partsOf = (one: string, other: string) =>
+    relations.some(
+      (r) =>
+        active(r) &&
+        r.ownership === 'reference' &&
+        r.relationId === `${one.replace(':entity.', ':relation.')}_part_of` &&
+        target(r.sourceEntity) === one &&
+        target(r.targetEntity) === other,
+    );
   for (const operation of operations) {
     if (!Object.hasOwn(operation, 'lineStock')) continue;
     const operationId = String(operation.operationId);
@@ -1817,10 +2063,22 @@ export function lineStockDeclarationProblem(
     // record's own lifecycle. A place move never enters the initial state
     // (a reopen releases), and no move both places and releases.
     if (b.host.hold !== undefined) {
-      if (holdingRecords.has(b.host.entity))
-        return fail(LINE_STOCK_SECOND_HOLD);
-      holdingRecords.add(b.host.entity);
       const { placeMoves, releaseMoves } = b.host.hold;
+      // SETS-1: a second lines table may hold by exactly the same moves, for
+      // then the hold of the record is one question still.
+      const moves = JSON.stringify([
+        [...placeMoves].sort(),
+        [...releaseMoves].sort(),
+      ]);
+      const lines = b.host.lineEntity;
+      const other = holdingRecords.get(b.host.entity);
+      if (
+        other !== undefined &&
+        (other?.moves !== moves ||
+          !(partsOf(lines, other.lines) || partsOf(other.lines, lines)))
+      )
+        return fail(LINE_STOCK_SECOND_HOLD);
+      holdingRecords.set(b.host.entity, { moves, lines });
       const moveOf = (operationId: string) => {
         const o = operations.find((x) => x.operationId === operationId);
         const e = o && record(o.effect) ? o.effect : {};
@@ -1905,9 +2163,11 @@ export function lineStockDeclarationProblem(
     if (b.host.orderedOn !== undefined) {
       const on = b.host.orderedOn;
       // A hold is the record's: one lines table of a record type holds.
-      if (b.host.hold === undefined && holdingRecords.has(b.host.entity))
-        return fail(LINE_STOCK_SECOND_HOLD);
-      holdingRecords.add(b.host.entity);
+      if (b.host.hold === undefined) {
+        if (holdingRecords.has(b.host.entity))
+          return fail(LINE_STOCK_SECOND_HOLD);
+        holdingRecords.set(b.host.entity, null);
+      }
       const from = relation(on.relation);
       const orderLine = target(from?.sourceEntity);
       const orderLines = relations.find(
@@ -2009,6 +2269,9 @@ export function lineStockDeclarationProblem(
       )
     )
       return fail('lineStock.linesFollow');
+    // SETS-1: the lines that name a set, and how its parts name them.
+    const sets = lineStockSetsProblem(revision, b.host);
+    if (sets) return fail(`lineStock.sets.${sets}`);
     // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
     // starts in, which no move opens.
     if (b.host.costPlan !== undefined) {
@@ -2059,7 +2322,15 @@ export function lineStockDeclarationProblem(
         named === b.host.entity ||
         entity(named)?.companyOwnership !== 'entityOwned' ||
         !link(names, b.host.lineEntity, named) ||
-        !link(part, named, shared) ||
+        // SETS-1: or it is a line of this very record, as its parent says.
+        !(
+          link(part, named, shared) ||
+          (above === undefined &&
+            active(relation(part)) &&
+            relation(part)!.ownership === 'parentScopedChild' &&
+            target(relation(part)!.sourceEntity) === named &&
+            target(relation(part)!.targetEntity) === b.host.entity)
+        ) ||
         (above !== undefined && !link(above, b.host.entity, shared))
       )
         return fail('lineStock.costFor');
@@ -2289,6 +2560,9 @@ export interface LineStockHostLine {
   readonly itemId: string | null;
   /** The item's stocking policy is Stocked. */
   readonly stocked: boolean;
+  /** SETS-1: its parts stand for it (`linePartsSql`), so it wants no goods of
+   * its own: what is out of them is to be put back. */
+  readonly inParts?: true | undefined;
   readonly quantity: string | null;
   /** DROP-SHIP-1: the supplier delivers it to the customer: nothing of it is
    * taken from a shelf or held on one. Required, so that no caller forgets it
@@ -2401,7 +2675,7 @@ export function lineStockPosition(
     const taken = out.get(line.lineId) ?? 0n;
     const quantity = line.quantity === null ? 0n : decimalUnits(line.quantity);
     const stockLine = line.itemId !== null && (line.stocked || taken > 0n);
-    const wanted = stockLine && quantity > 0n ? quantity : 0n;
+    const wanted = stockLine && !line.inParts && quantity > 0n ? quantity : 0n;
     // What came back and is not sent again lowers what is owed, never below
     // nothing: a line lowered afterwards does not ask for goods back.
     const owed = wanted - taken;

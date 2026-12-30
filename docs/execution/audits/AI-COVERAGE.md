@@ -571,6 +571,10 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
 | declareOddRule | yes (schema) | yes | - |
+| declareExpectedNeed | yes (schema) | yes | - |
+| declareRecordCopy | yes (schema) | yes | - |
+| declareTakenLimit | yes (schema) | yes | - |
+| declareNewBeside | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |
@@ -583,11 +587,14 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBudget | yes (schema) | yes | - |
 | declareOrderedCost | yes (schema) | yes | - |
 | declareFirstPage | yes (schema) | yes | - |
+| declareOutsideView | yes (schema) | yes | - |
+| declareOutsidePage | yes (schema) | yes | - |
 | declareStepDeadline | yes (schema) | yes | - |
 | declareHeldMoney | yes (schema) | yes | - |
 | declareChangeHistory | yes (schema) | yes | - |
 | declareFileImport | yes (schema) | yes | - |
 | declareRecordCodes | yes (schema) | yes | - |
+| declarePartnerCodes | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |
 | declareMadePlan | yes (schema) | yes | - |

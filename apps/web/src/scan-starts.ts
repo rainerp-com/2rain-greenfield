@@ -27,6 +27,8 @@ export interface ScanChoice {
   readonly label: string;
   /** The batch or unit of the record the code named. */
   readonly trackingNumber?: string;
+  /** PARTNER-CODES-1: whose code it was found by, "4711 at Acme". */
+  readonly said?: string;
 }
 export interface ScanStarted {
   readonly label: string;

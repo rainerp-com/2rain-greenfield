@@ -30,7 +30,9 @@
   "declareBuyingOrders",
   "declareChangeHistory",
   "declareClockAsks",
+  "declareExpectedNeed",
   "declareFarDates",
+  "declareTakenLimit",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",
@@ -43,7 +45,7 @@
   "declareDue",
   "declareFileImport",
   "declareRecordCodes",
-  "declareOddRule",
+  "declareRecordCopy",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",
@@ -58,6 +60,8 @@
   "declareMadePlan",
   "declareMonthlyBooks",
   "declareOrderedCost",
+  "declareOutsidePage",
+  "declareOutsideView",
   "declareOwnCompanyBills",
   "declarePermissionByName",
   "declarePreparedBills",
@@ -83,5 +87,8 @@
   "saveWorkflow",
   "setTimeClockRules",
   "unNarrowPermission",
-  "declareCostLines"
+  "declareCostLines",
+  "declarePartnerCodes",
+  "declareNewBeside",
+  "declareOddRule"
 ]

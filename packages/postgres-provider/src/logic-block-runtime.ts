@@ -19,6 +19,15 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 
+import {
+  COMPANY_CODE_NO_ROOM,
+  companyCodePlace,
+  CompanyCodeNoRoom,
+  type LogicBlockLimits,
+  type LogicBlockRun,
+  type RoomAsker,
+} from './company-code-place.js';
+
 /**
  * SANDBOXED-LOGIC-2: the serving-process half of a logic block. It runs an
  * executable the platform compiled and checked at drafting and approval
@@ -46,17 +55,6 @@ export const LOGIC_BLOCK_INSTRUCTION_BUDGET = 128;
 export const LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 const MAXIMUM_INPUT_BYTES = 128 * 1024;
 
-/** What one evaluation may use. */
-export interface LogicBlockLimits {
-  readonly instructionBudget: number;
-  readonly wallMs: number;
-  readonly heapBytes: number;
-  readonly inputBytes: number;
-  readonly outputBytes: number;
-  readonly rows: number;
-  /** How deep plain values may be nested on their way out. */
-  readonly depth: number;
-}
 export const CALCULATION_LIMITS: LogicBlockLimits = Object.freeze({
   instructionBudget: LOGIC_BLOCK_INSTRUCTION_BUDGET,
   wallMs: 1_000,
@@ -102,19 +100,7 @@ export const logicBlockLimits = (block: {
       ? DRAWING_LIMITS
       : CALCULATION_LIMITS;
 
-export type LogicBlockRun =
-  | { readonly kind: 'done'; readonly output: string }
-  | {
-      readonly kind:
-        | 'execution-failed'
-        | 'invalid-output'
-        /** Plain values, but more of them than may leave the isolate. */
-        | 'too-large'
-        | 'cpu-limit'
-        | 'time-limit'
-        /** The worker ended before the program ran: no fault of the program. */
-        | 'not-started';
-    };
+export type { LogicBlockLimits, LogicBlockRun } from './company-code-place.js';
 
 export type LogicBlockExecutor = (
   executable: string,
@@ -124,6 +110,10 @@ export type LogicBlockExecutor = (
 export interface LogicBlockOptions {
   /** Test seam: replaces one isolated evaluation. */
   readonly execute?: LogicBlockExecutor;
+  /** CODE-ROOM-1: who asks. Left out, a calculation and a rule are a save. */
+  readonly company?: string;
+  readonly rank?: RoomAsker['rank'];
+  readonly patience?: RoomAsker['patience'];
 }
 
 /** One evaluation in a fresh worker and QuickJS context. */
@@ -233,18 +223,22 @@ export async function runLogicBlockIsolate(
 export type CompanyProgramKind = 'calculation' | 'rule' | 'query' | 'drawing';
 /**
  * The ONE place where a company's program is run, whatever kind it is
- * (ADR-0096, condition 10; ADR-0073 "Pure compute while a person waits"). Today
- * it is a worker thread of this process. The process that holds no login takes
- * its place here and nowhere else.
+ * (ADR-0096, condition 10; ADR-0073 "Pure compute while a person waits"): a
+ * thread of this process where that holds no customer's login, else a room of
+ * its own (CODE-ROOM-1). There is no way from the second to the first.
  */
-export function runCompanyCode(
+export async function runCompanyCode(
   kind: CompanyProgramKind,
   program: string,
   input: string,
   limits: LogicBlockLimits,
+  asker: RoomAsker = { rank: 'save', patience: { leftMs: 5_000 } },
 ): Promise<LogicBlockRun> {
   void kind;
-  return runLogicBlockIsolate(program, input, limits);
+  const place = companyCodePlace();
+  if (place === 'here') return runLogicBlockIsolate(program, input, limits);
+  if (place === 'nowhere') return { kind: 'no-room' };
+  return place.run(asker, program, input, limits);
 }
 const programKind = (block: {
   readonly looksUp?: unknown;
@@ -261,6 +255,7 @@ const programKind = (block: {
 
 export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_BUSY'
+  | 'LOGIC_BLOCK_NO_ROOM'
   | 'LOGIC_BLOCK_COMPILE_REFUSED'
   | 'LOGIC_BLOCK_INPUT_INVALID'
   | 'LOGIC_BLOCK_EXECUTION_FAILED'
@@ -323,15 +318,29 @@ export async function evaluateCompiledLogicBlock(
       'LOGIC_BLOCK_INPUT_INVALID',
       'The input is larger than a calculation may read.',
     );
+  const kind = programKind(block);
+  // Both runs wait for their places out of one patience.
+  const asker: RoomAsker = {
+    ...(options.company === undefined ? {} : { company: options.company }),
+    rank:
+      options.rank ??
+      (kind === 'query' || kind === 'drawing' ? 'page' : 'save'),
+    patience: options.patience ?? {
+      leftMs: LOGIC_BLOCK_EVALUATION_LIMITS.waitMs,
+    },
+  };
   const execute: LogicBlockExecutor =
     options.execute ??
-    ((program, given) =>
-      runCompanyCode(programKind(block), program, given, limits));
+    ((program, given) => runCompanyCode(kind, program, given, limits, asker));
   // Same inputs, same outputs: every evaluation is repeated in a fresh
   // isolate and the two canonical outputs must be identical.
   const first = await execute(executable, encoded);
-  const second = await execute(executable, encoded);
+  // Where nothing ran there is nothing to repeat.
+  const second =
+    first.kind === 'no-room' ? first : await execute(executable, encoded);
   for (const run of [first, second]) {
+    if (run.kind === 'no-room')
+      return refusedLogicBlock('LOGIC_BLOCK_NO_ROOM', COMPANY_CODE_NO_ROOM);
     if (run.kind === 'cpu-limit' || run.kind === 'time-limit')
       return refusedLogicBlock(
         'LOGIC_BLOCK_LIMIT_EXCEEDED',
@@ -570,6 +579,7 @@ export async function evaluateApprovedLogicBlock(
       'LOGIC_BLOCK_COMPILE_REFUSED',
       'The calculation has no approved program.',
     );
+  const came = performance.now();
   const release =
     options.tenant === undefined
       ? () => undefined
@@ -586,7 +596,18 @@ export async function evaluateApprovedLogicBlock(
       block,
       block.compiled.executable,
       readable,
-      options,
+      options.tenant === undefined
+        ? options
+        : {
+            company: options.tenant,
+            // What was waited here is not waited once more in the room.
+            patience: {
+              leftMs:
+                LOGIC_BLOCK_EVALUATION_LIMITS.waitMs -
+                (performance.now() - came),
+            },
+            ...options,
+          },
     );
   } finally {
     release();
@@ -621,8 +642,15 @@ export async function releaseLogicBlockIssues(
       const evaluation = await evaluateApprovedLogicBlock(
         block,
         example.input,
-        options,
+        { rank: 'background', ...options },
       );
+      // Nothing ran, so nothing was found out about the release.
+      if (
+        evaluation.status === 'refused' &&
+        (evaluation.code === 'LOGIC_BLOCK_NO_ROOM' ||
+          evaluation.code === 'LOGIC_BLOCK_NOT_STARTED')
+      )
+        throw new CompanyCodeNoRoom();
       if (evaluation.status !== 'evaluated')
         issues.push(
           `“${block.label}”, example “${example.label}”: ${evaluation.message}`,

@@ -1,5 +1,8 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
-import type { RequestRuntimeView } from '@north-star/runtime/request-runtime-view';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
@@ -10,6 +13,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
+import { documentStockCompanionId } from './inventory-posting-service.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { mayReadMovements, moduleRead } from './stock-numbers-read.js';
 
@@ -68,6 +72,8 @@ export interface StockNumberTrace {
 /** One page reads this many movements of a number in one company. */
 export const TRACE_LIMIT = 500;
 
+/** The document that a person writes stock with by hand. */
+const BY_HAND = 'inventory_transaction';
 const DOCUMENTS: Readonly<Record<string, string>> = {
   goodsReceipt: 'goods_receipt',
   shipment: 'shipment',
@@ -75,7 +81,11 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
 };
 
 /** What happened, in the words of the person who did it. */
-function whatHappened(role: string, delta: string, source: string): string {
+export function whatHappened(
+  role: string,
+  delta: string,
+  source: string,
+): string {
   const out = delta.startsWith('-');
   const kind = role.split('_').slice(-1)[0]!;
   if (role.endsWith('supplier_return')) return 'Sent back to the supplier';
@@ -89,6 +99,8 @@ function whatHappened(role: string, delta: string, source: string): string {
   if (kind === 'receive') return 'Received into stock';
   if (kind === 'correction')
     return source === 'stockCount' ? 'Count corrected' : 'Corrected';
+  if (source === 'documentStock')
+    return out ? 'Moved to the product it was merged into' : 'Merged in';
   return out ? 'Taken out by an adjustment' : 'Added by an adjustment';
 }
 
@@ -148,7 +160,12 @@ export function stockNumberTraceRead(
           number,
           itemId: asked.itemId,
         });
-        const documents = await documentsOf(client, storage, rows);
+        const documents = await documentsOf(
+          client,
+          trustedContextForRequestRuntimeView(view),
+          storage,
+          rows,
+        );
         const links = new Map<string, Links>();
         for (const document of new Map(
           [...documents.values()].map((d) => [key(d), d]),
@@ -273,10 +290,11 @@ async function movementsOf(
 }
 
 /** The record a person knows each movement by. */
-async function documentsOf(
+export async function documentsOf(
   client: PoolClient,
+  scope: { readonly tenantId: string; readonly environmentId: string },
   storage: StorageTargetPayloadV1,
-  rows: readonly Row[],
+  rows: readonly Pick<Row, 'id' | 'recorded' | 'source_type' | 'source_id'>[],
 ): Promise<ReadonlyMap<string, Found>> {
   const documents = new Map<string, Found>();
   const ns = storage.entities[0]!.entityId.split(':')[0]!;
@@ -284,39 +302,51 @@ async function documentsOf(
   for (const row of rows)
     if (row.source_type !== 'documentStock')
       documents.set(row.id, {
-        entityId: `${ns}:entity.${DOCUMENTS[row.source_type] ?? 'inventory_transaction'}`,
+        entityId: `${ns}:entity.${DOCUMENTS[row.source_type] ?? BY_HAND}`,
         recordId: row.source_id,
       });
-  const headers = [
-    ...new Set(
-      (storage.documentStock?.operations ?? []).map(
-        (operation) => operation.block.header.entity,
-      ),
-    ),
-  ];
+  const engines = new Map(
+    (storage.documentStock?.operations ?? []).map(({ block }) => [
+      block.header.entity,
+      block.engine,
+    ]),
+  );
+  const headers = [...engines.keys()];
+  // COUNT-ORDER-2: a posting that states no transaction has the one that the
+  // engine derives from its record.
+  const transactionOf = (entity: string, record: string) =>
+    documentStockCompanionId(
+      { block: { engine: engines.get(entity)! }, header: { entityId: entity } },
+      `${ns}:entity.${BY_HAND}`,
+      record,
+    );
   if (!built.length || !headers.length) return documents;
   // An owner's document is named by the change its posting recorded, in the
   // same transaction and at the same instant as the movement.
   const { rows: posted } = await client.query<{
-    transaction: string;
+    transaction: string | null;
     entity: string;
     record: string;
   }>(
     `SELECT i.metadata#>>'{transactionId,value}' AS transaction, d.record_type AS entity, d.record_id::text AS record
        FROM platform.trust_business_change_documents d
        JOIN platform.trust_action_invocations i USING (tenant_id, environment_id, invocation_id)
-      WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-        AND d.environment_id = north_star_internal.trusted_environment_id()
+      WHERE d.tenant_id = $3
+        AND d.environment_id = $4
         AND d.record_type = ANY($1::text[]) AND d.recorded_at = ANY($2::timestamptz[])
-        AND i.metadata#>>'{transactionId,value}' = ANY($3::text[])`,
+`,
     [
       headers,
       [...new Set(built.map((row) => row.recorded.toISOString()))],
-      [...new Set(built.map((row) => row.source_id))],
+      scope.tenantId,
+      scope.environmentId,
     ],
   );
   for (const row of built) {
-    const source = posted.find((p) => p.transaction === row.source_id);
+    const source = posted.find(
+      (p) =>
+        (p.transaction ?? transactionOf(p.entity, p.record)) === row.source_id,
+    );
     if (source)
       documents.set(row.id, {
         entityId: source.entity,
@@ -343,59 +373,82 @@ async function linksOf(
 }
 
 /** The records one stored record names: a party, and what it belongs to. */
-async function targetsOf(
+interface Targets {
+  readonly party: Found | null;
+  readonly about: readonly Found[];
+}
+const NOTHING: Targets = { party: null, about: [] };
+const targetsOf = async (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   record: Found,
   company: string,
-): Promise<{ readonly party: Found | null; readonly about: readonly Found[] }> {
-  const entity = storage.entities.find((e) => e.entityId === record.entityId);
-  if (!entity) return { party: null, about: [] };
-  const ns = entity.entityId.split(':')[0]!;
-  const party = `${ns}:entity.party`;
-  // Item, place, company and a record of the same kind say nothing about whom
-  // or what the document is for.
-  const plain = new Set([
-    ...['item', 'location', 'legal_entity', 'inventory_transaction'].map(
-      (local) => `${ns}:entity.${local}`,
-    ),
-    entity.entityId,
-  ]);
-  const named = [
-    ...storage.relations
-      .filter(
-        (r) =>
-          r.sourceEntityId === entity.entityId && !plain.has(r.targetEntityId),
-      )
-      .map((r) => ({
-        column: r.relationColumn.physicalName,
-        entityId: r.targetEntityId,
-      })),
-    // The supplied orders name their supplier or customer in a field.
-    ...entity.columns
-      .filter((c) =>
-        /_(?:supplier|customer)_party_id$/u.test(c.canonicalFieldId ?? ''),
-      )
-      .map((c) => ({ column: c.physicalName, entityId: party })),
-  ];
-  if (!named.length) return { party: null, about: [] };
-  const { rows } = await client.query<Record<string, string | null>>(
-    `SELECT ${named.map((n, index) => `${q(n.column)}::text AS "c${String(index)}"`).join(', ')}
-       FROM ${fulfillmentTable(entity)}
-      WHERE tenant_id = north_star_internal.trusted_tenant_id()
-        AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${q(entity.recordIdentity.column)} = $1::uuid
-        ${entity.legalEntity ? `AND ${q(entity.legalEntity.column)} = $2::uuid` : 'AND $2::text IS NOT NULL'}`,
-    [record.recordId, company],
-  );
-  const targets = named.flatMap(({ entityId }, index) => {
-    const recordId = rows[0]?.[`c${String(index)}`];
-    return recordId ? [{ entityId, recordId }] : [];
-  });
-  return {
-    party: targets.find((t) => t.entityId === party) ?? null,
-    about: targets.filter((t) => t.entityId !== party),
-  };
+): Promise<Targets> =>
+  (await targetsOfRecords(client, storage, [record], company)).get(
+    `${record.entityId} ${record.recordId}`,
+  ) ?? NOTHING;
+
+/** The same for many, with one question for each type, by `type id`. */
+export async function targetsOfRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  records: readonly Found[],
+  company: string,
+): Promise<ReadonlyMap<string, Targets>> {
+  const found = new Map<string, Targets>();
+  for (const [entityId, of] of Map.groupBy(records, (one) => one.entityId)) {
+    const entity = storage.entities.find((e) => e.entityId === entityId);
+    if (!entity) continue;
+    const ns = entity.entityId.split(':')[0]!;
+    const party = `${ns}:entity.party`;
+    // Item, place, company and a record of the same kind say nothing about whom
+    // or what the document is for.
+    const plain = new Set([
+      ...['item', 'location', 'legal_entity', BY_HAND].map(
+        (local) => `${ns}:entity.${local}`,
+      ),
+      entity.entityId,
+    ]);
+    const named = [
+      ...storage.relations
+        .filter(
+          (r) =>
+            r.sourceEntityId === entity.entityId &&
+            !plain.has(r.targetEntityId),
+        )
+        .map((r) => ({
+          column: r.relationColumn.physicalName,
+          entityId: r.targetEntityId,
+        })),
+      // The supplied orders name their supplier or customer in a field.
+      ...entity.columns
+        .filter((c) =>
+          /_(?:supplier|customer)_party_id$/u.test(c.canonicalFieldId ?? ''),
+        )
+        .map((c) => ({ column: c.physicalName, entityId: party })),
+    ];
+    if (!named.length) continue;
+    const { rows } = await client.query<Record<string, string | null>>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id, ${named.map((n, index) => `${q(n.column)}::text AS "c${String(index)}"`).join(', ')}
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])
+          ${entity.legalEntity ? `AND ${q(entity.legalEntity.column)} = $2::uuid` : 'AND $2::text IS NOT NULL'}`,
+      [of.map(({ recordId }) => recordId), company],
+    );
+    for (const row of rows) {
+      const targets = named.flatMap((one, index) => {
+        const recordId = row[`c${String(index)}`];
+        return recordId ? [{ entityId: one.entityId, recordId }] : [];
+      });
+      found.set(`${entityId} ${row.id!}`, {
+        party: targets.find((t) => t.entityId === party) ?? null,
+        about: targets.filter((t) => t.entityId !== party),
+      });
+    }
+  }
+  return found;
 }
 
 function scaled(value: string): bigint {

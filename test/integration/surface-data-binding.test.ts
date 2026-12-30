@@ -10377,7 +10377,8 @@ test('PURCHASING-PARITY: Expected receipts sums, counts and marks late orders in
   );
   assert.equal(exported.statusCode, 200);
   const rows = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -10894,7 +10895,8 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
   );
   assert.equal(exported.statusCode, 200);
   const csv = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -11483,7 +11485,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
   );
   assert.equal(exported.statusCode, 200);
   const csv = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -11577,7 +11580,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
     assert.equal(file.statusCode, 200);
     assert.ok(
       file
-        .download!.body.split('\r\n')
+        .download!.body.toString()
+        .split('\r\n')
         .some((line) => /^SO-SHORT,.*,14,0,14,,CAD$/u.test(line)),
     );
     const refusedFile = await renderSurfaceRuntimeWithData(
@@ -13727,7 +13731,9 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
   );
   // The fulfillment read model the product registers, over this storage.
   const readModels = {
-    'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+    'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+      Promise.resolve((free) => free),
+    ),
     'northstar.sales:capability.commercial': async ({
       result,
     }: {
@@ -14829,7 +14835,8 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
   );
   assert.equal(exported.statusCode, 200);
   const rows = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -15362,7 +15369,9 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
   // only, so the archived bay's balance leaves first: filed.)
   f.executor.rows.delete(closedStock);
   const readModels = {
-    'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+    'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+      Promise.resolve((free) => free),
+    ),
     'northstar.sales:capability.commercial': async ({
       result,
     }: {
@@ -15799,7 +15808,9 @@ test('CATALOG-EXTRAS: an alias finds its item in the Items List and a product pi
       undefined,
       undefined,
       {
-        'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+        'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+          Promise.resolve((free) => free),
+        ),
         'northstar.sales:capability.commercial': async ({
           result,
         }: {

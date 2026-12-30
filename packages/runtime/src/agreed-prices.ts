@@ -11,7 +11,10 @@ import {
   startingValues,
   type CompiledStartingValue,
 } from '../../canonical-model/src/starting-value-schema.js';
-import { namesField } from '../../canonical-model/src/item-costs.js';
+import {
+  AGREED_PRICE_TYPES as PRICE_LISTS,
+  namesField,
+} from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
 import {
   holdsReads,
@@ -49,13 +52,6 @@ import type { SemanticRecordDto } from './semantic-query-gateway.js';
  *
  * Orders are not covered: whoever reads an order reads its prices.
  */
-
-/** The record types whose reads together show what each customer pays. */
-const PRICE_LISTS = [
-  ':entity.price_list',
-  ':entity.price_list_entry',
-  ':entity.price_list_assignment',
-] as const;
 
 type Rows = readonly Readonly<Record<string, unknown>>[];
 const rowsAt = (payload: unknown, key: string): Rows => {

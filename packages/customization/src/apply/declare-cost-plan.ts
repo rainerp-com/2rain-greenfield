@@ -85,6 +85,20 @@ function waysToCount(def: Row, host: LineStockBinding['host']) {
     )
       return [];
     const says = `“${words(String(line.relationId))}” of the line`;
+    // SETS-1: another line of the same record, such as the one sold as a set.
+    const above = rows(def, 'relations').find(
+      (r) =>
+        r.ownership === 'parentScopedChild' &&
+        target(r.sourceEntity) === named &&
+        target(r.targetEntity) === host.entity,
+    );
+    if (above)
+      return [
+        {
+          value: `${String(line.relationId)} ${String(above.relationId)}`,
+          label: `${says}, a line of the same one`,
+        },
+      ];
     return from(named).flatMap((part) => {
       const shared = target(part.targetEntity);
       const id = `${String(line.relationId)} ${String(part.relationId)}`;
@@ -274,8 +288,13 @@ export function applyCostPlan(
     rows(authored, 'relations').find((r) => r.relationId === relation)
       ?.targetEntity,
   );
+  const ofRecord = rows(authored, 'relations').some(
+    (r) => r.relationId === part && r.ownership === 'parentScopedChild',
+  );
   if (
     way &&
+    // A line belongs to its record, which collects the costs.
+    !ofRecord &&
     !((authored.costObjects ?? []) as readonly Row[]).some(
       (one) => one.entityId === named,
     )
@@ -283,10 +302,14 @@ export function applyCostPlan(
     const refused = collectCosts(authored, named);
     if (refused) return refused;
   }
-  const lines = lineStockBindings(authored).find(
+  const { lineEntity: lines, sets } = lineStockBindings(authored).find(
     ({ operationId }) => operationId === host.operationId,
-  )!.binding.host.lineEntity;
-  const mover = relation ? lineMover(authored, relation, lines) : null;
+  )!.binding.host;
+  // SETS-1: a part stays with the line it is a part of.
+  const mover =
+    relation && relation !== sets?.of
+      ? lineMover(authored, relation, lines)
+      : null;
   const next = list(authored, 'operations').map((operation) => {
     if (operation.operationId !== host.operationId) return operation;
     const lineStock = operation.lineStock as Json;

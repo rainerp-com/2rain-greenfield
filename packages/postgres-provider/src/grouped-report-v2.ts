@@ -56,6 +56,9 @@ type Via = readonly string[] | undefined;
 const pathKey = (via: Via) => via?.join('>') ?? '';
 
 export interface ReportPolicyHooks {
+  /** TOTALS-LINE-1: a grain already narrowed to one record's own rows, before
+   * they are counted against the most a report reads. */
+  range?(alias: string, values: unknown[], predicates: string[]): void;
   /** The issued live narrowing of the source list, at the grain alias. */
   grain(alias: string, values: unknown[], predicates: string[]): void;
   /** The issued live narrowing of link i's target list, at its alias. */
@@ -206,6 +209,7 @@ async function readReport(
   ];
   if (entity.legalEntity)
     conditions.push(`g.legal_entity_id=${param(company)}::uuid`);
+  policy.range?.('g', args, conditions);
   for (const f of body.filters) {
     const v = input.parameters[filterParameterId(f)];
     if (f.kind !== 'dateRange' || !v || typeof v !== 'object' || !('from' in v))
@@ -411,6 +415,7 @@ async function readReport(
     return guard(op.via, v, 'NULL') + ' AS m' + i;
   });
   const scaleOf = (i: number) => operands[i]?.scale ?? 0;
+  // Rounded, not cast: a sum of any length is written whole (TOTALS-ROOM-1).
   const aggregates = measures.map((m, i) => {
     const op = m.operator;
     const missing = `count(*) FILTER (WHERE m${i} IS NULL)::int AS missing${i}`;
@@ -420,15 +425,15 @@ async function readReport(
       case 'count':
         return `count(*)::text AS v${i}, 0 AS missing${i}, 0 AS n${i}`;
       case 'sum':
-        return `COALESCE(SUM(m${i}),0)::numeric(38,${scaleOf(i)})::text AS v${i}, ${missing}, 0 AS n${i}`;
+        return `round(COALESCE(SUM(m${i}),0),${scaleOf(i)})::text AS v${i}, ${missing}, 0 AS n${i}`;
       case 'average':
-        return `COALESCE(SUM(m${i}),0)::numeric(38,${scaleOf(i)})::text AS v${i}, ${missing}, count(m${i})::int AS n${i}`;
+        return `round(COALESCE(SUM(m${i}),0),${scaleOf(i)})::text AS v${i}, ${missing}, count(m${i})::int AS n${i}`;
       case 'min':
       case 'max': {
         const fn = op.kind === 'min' ? 'MIN' : 'MAX';
         return dateLike
           ? `to_char(${fn}(m${i}), 'YYYY-MM-DD') AS v${i}, ${missing}, 0 AS n${i}`
-          : `(${fn}(m${i}))::numeric(38,${scaleOf(i)})::text AS v${i}, ${missing}, 0 AS n${i}`;
+          : `round(${fn}(m${i}),${scaleOf(i)})::text AS v${i}, ${missing}, 0 AS n${i}`;
       }
       case 'distinctCount':
       case 'distinctTargets':

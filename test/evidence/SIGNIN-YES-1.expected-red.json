@@ -93,7 +93,7 @@
     {
       "name": "workflow-yes-own-entry-through-a-chain",
       "claim": "An entry stays the person's own when another workflow run stands between it and the question.",
-      "file": "db/migrations/0276_staff_workflow_decisions.sql",
+      "file": "db/migrations/0418_workflow_clock.sql",
       "original": "WHERE entry.depth<8",
       "replacement": "WHERE false",
       "test": {

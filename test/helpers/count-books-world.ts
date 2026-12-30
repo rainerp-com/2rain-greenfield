@@ -95,6 +95,9 @@ export async function countBooks(
       supersedes?: string;
       location?: string;
       id?: string;
+      /** `opening`: opening stock, where a company has that open. Neither it nor
+       * a `cycle` or `correction` lists anything by itself. */
+      type?: string;
     } = {},
   ) => {
     const id = options.id ?? randomUUID();
@@ -108,7 +111,7 @@ export async function countBooks(
         reason_code: 'PHYSICAL_COUNT',
         reason_narrative: 'Monthly count',
         // Lists nothing by itself: only what this count names.
-        count_type: `${ns}option.stock_count_count_type_opening`,
+        count_type: `${ns}option.stock_count_count_type_${options.type ?? 'opening'}`,
         counting_mode: `${ns}option.stock_count_counting_mode_open`,
       },
       options.supersedes ? { supersedes: options.supersedes } : {},
@@ -161,6 +164,11 @@ export async function countBooks(
         patch: { [ns + 'field.stock_count_line_physical_quantity']: value },
       });
   };
+  const archive = async (entity: string, recordId: string) =>
+    world.invoke(`${entity}_archive`, {
+      recordId,
+      expectedRevision: await revisionOf(entity, recordId),
+    });
   /** Undo one posted count whole, up to its review. */
   const reversal = async (
     count: string,
@@ -263,6 +271,15 @@ export async function countBooks(
     assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
     return shown;
   };
+  /** Any action of the count by its whole id, as a button presses it. */
+  const press = (
+    operationId: string,
+    input: Readonly<Record<string, ImmutableJsonValue>>,
+    key: string = randomUUID(),
+  ) =>
+    world.invoke(operationId.slice(`${ns}operation.`.length), input, {
+      idempotencyKey: key,
+    });
   /** The yes to what `shown` said. */
   const confirm = (
     step: Step,
@@ -409,6 +426,7 @@ export async function countBooks(
   };
   return {
     agree,
+    archive,
     refused,
     place,
     booked,
@@ -424,6 +442,7 @@ export async function countBooks(
     reviewed,
     reversal,
     adjustment,
+    press,
     preview,
     said,
     confirm,

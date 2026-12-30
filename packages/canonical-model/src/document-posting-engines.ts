@@ -51,9 +51,17 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  PARTNER_CODE_OPERATION_READER,
+  declaresPartnerCodes,
+} from './partner-codes.js';
+import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
 } from './record-codes.js';
+import {
+  declaresRecordCopy,
+  RECORD_COPY_OPERATION_READER,
+} from './record-copy.js';
 import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
@@ -141,6 +149,8 @@ import {
 } from './quantity-entry-schema.js';
 import {
   declaresLinkConditions,
+  declaresTakenLimits,
+  TAKEN_LIMIT_OPERATION_READER,
   LINK_CONDITION_OPERATION_READER,
   SIGNED_MOVE_OPERATION_READER,
   declaresSignedMove,
@@ -207,6 +217,8 @@ import {
   LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_WAITS_OPERATION_READER,
   LINES_FOLLOW_OPERATION_READER,
+  LINE_STOCK_SETS_OPERATION_READER,
+  hasLineStockSets,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
@@ -270,7 +282,10 @@ import {
   CALENDAR_COUNT_OPERATION_READER,
   declaresCalculation,
   declaresCalendarCount,
+  declaresFunctions,
 } from './derived-calculation.js';
+import { FORMULA_FUNCTION_OPERATION_READER } from './formula-functions.js';
+import { declaresWorkedRules } from './worked-rule.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   BOOKING_CORRECTION_OPERATION_READER,
@@ -389,7 +404,9 @@ import {
 } from './shared-names.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_HOLDS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
+  declaresHoldTicks,
   declaresPartiesAdd,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
@@ -601,6 +618,8 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_WAITS_OPERATION_READER);
   if (hasLinesFollow(revision) || hasOwnLines(revision))
     declared.push(LINES_FOLLOW_OPERATION_READER);
+  if (hasLineStockSets(revision))
+    declared.push(LINE_STOCK_SETS_OPERATION_READER);
   if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
   if (hasLineCostFor(revision) || waitsThroughLines(revision))
     declared.push(LINE_COST_OPERATION_READER);
@@ -689,9 +708,19 @@ export function postingOperationReaderFloors(
   // FACTS-OF-DATES-1: a lower runtime would refuse every save as unreadable.
   if (declaresLinkConditions(revision))
     declared.push(LINK_CONDITION_OPERATION_READER);
+  // TOTALS-RULE-1: a lower runtime would not ask the records that take.
+  if (declaresTakenLimits(revision))
+    declared.push(TAKEN_LIMIT_OPERATION_READER);
   // FACTS-OF-DATES-1: a lower runtime cannot count months, weeks and days.
   if (declaresCalendarCount(revision))
     declared.push(CALENDAR_COUNT_OPERATION_READER);
+  // FORMULAS-1: nor functions, texts, yes/no and choices in a stored value.
+  // And in a rule.
+  if (
+    declaresFunctions(revision, 'derivedDecimals') ||
+    declaresWorkedRules(revision)
+  )
+    declared.push(FORMULA_FUNCTION_OPERATION_READER);
   // UNIVERSAL-CALCULATIONS-2 (a): a runtime below rung 135 refuses a formula
   // that reads a record its record links to.
   // Ruling 3: or a stored formula over a total of its record's lines.
@@ -800,6 +829,8 @@ export function postingOperationReaderFloors(
   if (declaresPressTicks(revision)) declared.push(PRESS_TICKS_OPERATION_READER);
   if (declaresPartiesAdd(revision))
     declared.push(ROLE_PARTIES_OPERATION_READER);
+  // LOT-TRACE-1: nor that a role may hold stock, or let it go.
+  if (declaresHoldTicks(revision)) declared.push(ROLE_HOLDS_OPERATION_READER);
   // ROLE-SEND-1: nor that a role may send them, nor whose record one is of.
   if (declaresRoleSends(revision) || sendsBesideOwnRecords(revision))
     declared.push(ROLE_SENDS_OPERATION_READER);
@@ -851,6 +882,11 @@ export function postingOperationReaderFloors(
     declared.push(RECORD_CODE_OPERATION_READER);
   // EXPLAIN-1: a runtime below this rung has no reader for the rows.
   if (declaresOddRules(revision)) declared.push(ODD_RULE_OPERATION_READER);
+  // COPY-RECORD-1: a runtime below this rung has no button that copies.
+  if (declaresRecordCopy(revision)) declared.push(RECORD_COPY_OPERATION_READER);
+  // PARTNER-CODES-1: one below this would let a code stand for two records.
+  if (declaresPartnerCodes(revision))
+    declared.push(PARTNER_CODE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.

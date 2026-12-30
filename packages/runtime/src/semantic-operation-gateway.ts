@@ -104,6 +104,8 @@ import {
   endsOrderedFor,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  LINES_TAKEN_OUT,
+  mayTakeLinesOut,
   postsStockDifference,
   STOCK_DIFFERENCE_INPUT,
 } from '../../canonical-model/src/stock-difference.js';
@@ -158,6 +160,16 @@ import {
   type CompiledApprovalStep,
 } from '../../canonical-model/src/approval-amount.js';
 import { CompiledApprovalLines } from '../../canonical-model/src/approval-lines.js';
+import {
+  CompiledInOrderSchema,
+  type CompiledInOrder,
+  CompiledStepOrderSchema,
+  MAX_STEPS_IN_ORDER,
+} from '../../canonical-model/src/approval-steps.js';
+import {
+  conditionReads,
+  operandKey,
+} from '../../canonical-model/src/condition.js';
 import type {
   CompiledApprovedMove,
   CompiledMoveApproval,
@@ -351,7 +363,7 @@ export type TrustedInvocationChannel =
 
 export const OPERATION_CATALOG_PAYLOAD_VERSION =
   'northstar.operation-catalog-payload/v0-provisional' as const;
-const OPERATION_POLICY_INPUT_VERSION =
+export const OPERATION_POLICY_INPUT_VERSION =
   'northstar.semantic-operation-policy-input/v1' as const;
 export const OPERATION_BOUNDARY_PERMISSION_ID =
   'northstar.runtime:permission.semantic-operation-boundary' as const;
@@ -528,6 +540,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       /** BILL-CONTROL-1: what its lines are compared with; the first step. */
       readonly lines?: CompiledApprovalLines;
       readonly steps?: readonly CompiledApprovalStep[];
+      /** APPROVAL-STEPS-1: what the conditions of the steps read. */
+      readonly inOrder?: CompiledInOrder;
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
@@ -849,6 +863,9 @@ export interface RegisteredCapabilityOperationAuthorization {
   readonly decisionInput: ImmutableJsonValue;
   readonly legalEntityReadScopeIds: readonly string[];
   readonly readBackArguments: ImmutableJsonValue;
+  /** COUNT-ORDER-2: operations whose work this input does as well. The person
+   * needs the right to each of them, in the same company. */
+  readonly alsoNeeds?: readonly string[];
 }
 
 export interface SemanticOperationParentGuard {
@@ -1959,7 +1976,20 @@ export type TaskStepPreview =
       }[];
       /** LINES-MOVE-1: the lines and records to choose from. */
       readonly lineMove?: LineMoveOffer;
+      /** COUNT-ORDER-2: what this person may press instead, right there. */
+      readonly ways?: readonly StepWayOut[];
     };
+/** A way out of a refused step: a press of its own that the page draws as a
+ * button. It asks its rights again and is judged as any other press. */
+export interface StepWayOut {
+  readonly label: string;
+  readonly operationId: string;
+  readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+  /** Other actions whose right it needs; offered only to who has them all. */
+  readonly needs?: readonly string[];
+  /** What the page says when it is done. */
+  readonly done: string;
+}
 
 /** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
  * the one into which the record's own action put the first, and the action
@@ -4093,6 +4123,22 @@ export class SemanticOperationGateway {
       readBackDefinition,
       ...at,
     });
+    if (preview?.kind === 'refused' && preview.ways) {
+      const { ways, ...refused } = preview;
+      const open: StepWayOut[] = [];
+      for (const { needs = [], ...way } of ways)
+        if (
+          (
+            await Promise.all(
+              [way.operationId, ...needs].map((id) =>
+                this.previewTaskEligibility(view, [id], at.company),
+              ),
+            )
+          ).every((answer) => answer === 'eligible')
+        )
+          open.push(way);
+      return open.length ? { ...refused, ways: open } : refused;
+    }
     if (preview?.kind !== 'preview' || !preview.needs) return preview;
     const { needs, ...shown } = preview;
     const refusal = await this.#withoutRight(
@@ -9062,6 +9108,24 @@ export class SemanticOperationGateway {
         capabilityAuthorization?.decisionInput ??
           (createCompany === undefined ? {} : { legalEntityId: createCompany }),
       );
+      for (const id of capabilityAuthorization?.alsoNeeds ?? []) {
+        const also = operationCatalog.find((op) => op.operationId === id);
+        if (also?.lifecycle !== 'active')
+          throw new SemanticOperationPolicyDeniedError(
+            request.operationId,
+            view,
+          );
+        await authorizeRequired(
+          also.permissionId,
+          Object.freeze({
+            input: capabilityAuthorization!.decisionInput,
+            kind: 'registeredSemanticOperationPolicyInput',
+            operationId: id,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          }),
+        );
+      }
       if (capabilityAuthorization) {
         if (targetAccess) {
           const { apply, read } = targetAccess;
@@ -9405,6 +9469,9 @@ function assertClosedOperationArguments(
   // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
   // and the costs stated for goods found. Its executor checks every entry.
   if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
+  // COUNT-ORDER-2: lines taken out of a reviewed count. Its executor refuses
+  // the key for every other command.
+  if (mayTakeLinesOut(definition)) admitted.add(LINES_TAKEN_OUT);
   // BOOKS-GAPS-1: the Post of a journal also turns a posted one back, on a day
   // the person read. Its executor knows those two keys and refuses any other.
   if (
@@ -11248,7 +11315,7 @@ function assertCompiledApproval(
       ...(Object.hasOwn(approval, 'argumentFieldIds')
         ? ['argumentFieldIds']
         : []),
-      ...['amount', 'lines', 'steps'].filter((key) =>
+      ...['amount', 'inOrder', 'lines', 'steps'].filter((key) =>
         Object.hasOwn(approval, key),
       ),
       'deciderPermissionId',
@@ -11271,8 +11338,58 @@ function assertCompiledApproval(
   );
   if (typeof approval.requesterMayDecide !== 'boolean')
     throw invalid('a move approval states whether the requester decides');
-  if (['amount', 'lines', 'steps'].some((key) => Object.hasOwn(approval, key)))
+  if (Object.hasOwn(approval, 'inOrder')) assertStepsInOrder(approval, invalid);
+  else if (
+    ['amount', 'lines', 'steps'].some((key) => Object.hasOwn(approval, key))
+  )
     assertCompiledSteps(approval, invalid);
+}
+
+/** APPROVAL-STEPS-1: steps by conditions, closed and fully typed: every value a
+ * condition reads is declared, or the catalog is refused. */
+function assertStepsInOrder(
+  approval: Record<string, unknown>,
+  invalid: (message: string) => Error,
+): void {
+  const { inOrder, steps } = approval;
+  const known = CompiledInOrderSchema.safeParse(inOrder);
+  if (
+    !known.success ||
+    approval.approver !== undefined ||
+    approval.amount !== undefined ||
+    approval.lines !== undefined ||
+    approval.requesterMayDecide !== false ||
+    !Array.isArray(steps) ||
+    steps.length < 1 ||
+    steps.length > MAX_STEPS_IN_ORDER
+  )
+    throw invalid('an approval in steps names its steps and what they read');
+  const keys = new Set(known.data.known.map(({ key }) => key));
+  let round = 0;
+  for (const step of steps) {
+    if (!isRecord(step)) throw invalid('an approval step is malformed');
+    assertExactKeys(step, ['approver', 'order'], invalid);
+    if (isRecord(step.approver) && step.approver.kind === 'owner')
+      assertExactKeys(step.approver, ['kind'], invalid);
+    else assertCompiledApprover(step.approver, invalid);
+    const order = CompiledStepOrderSchema.safeParse(step.order);
+    if (!order.success) throw invalid('an approval step is malformed');
+    const { when, words, reads, only } = order.data;
+    const read = when
+      ? [...new Set(conditionReads(when).map(operandKey))].sort()
+      : [];
+    if (
+      (order.data.round !== round && order.data.round !== round + 1) ||
+      order.data.round < 1 ||
+      (when !== undefined) !== (words !== undefined) ||
+      (when !== undefined) !== (reads !== undefined) ||
+      (when === undefined && only !== undefined) ||
+      JSON.stringify(reads ?? []) !== JSON.stringify(read) ||
+      read.some((key) => !keys.has(key))
+    )
+      throw invalid('an approval step names its round and what it reads');
+    round = order.data.round;
+  }
 }
 
 /** APPROVE-BY-AMOUNT-1: closed and fully typed, or the catalog is refused. */

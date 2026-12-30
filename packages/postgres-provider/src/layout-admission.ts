@@ -5,6 +5,8 @@ import {
   declaresShowWhen,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   holdsParts,
+  holdsPartTotals,
+  LAYOUT_TOTALS_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SAME_NAME_SURFACE_READER,
@@ -54,6 +56,18 @@ export function layoutBindingsProblem(
     (holdsParts(declaring)
       ? floor < LAYOUT_PARTS_SURFACE_READER
       : floor === LAYOUT_PARTS_SURFACE_READER) ||
+    (holdsPartTotals(
+      declaring,
+      new Set(
+        rows(row(queries).queries).flatMap((query) =>
+          [...rows(query.rollups), ...rows(query.derivedTotals)].map((total) =>
+            String(total.fieldId),
+          ),
+        ),
+      ),
+    )
+      ? floor < LAYOUT_TOTALS_SURFACE_READER
+      : floor === LAYOUT_TOTALS_SURFACE_READER) ||
     (asksSameName(declaring)
       ? floor < LAYOUT_SAME_NAME_SURFACE_READER
       : floor === LAYOUT_SAME_NAME_SURFACE_READER)

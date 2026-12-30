@@ -181,3 +181,16 @@ export function flowView(
     },
   ).run({}, async (view) => view);
 }
+
+export interface FlowMade {
+  readonly workflowId: string;
+  readonly trigger: unknown;
+  readonly grants: {
+    readonly operations: readonly string[];
+    readonly queries: readonly string[];
+    readonly proposes?: readonly string[];
+    readonly reads?: readonly string[];
+  };
+  readonly body: string;
+  readonly fixtures: readonly unknown[];
+}

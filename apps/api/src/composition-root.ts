@@ -193,7 +193,12 @@ export async function startComposedApplication(
   // TIME-ZONE-DATA-1: refuse to start on zone data older than current IANA
   // data (Node's or PostgreSQL's), with one plain operator sentence.
   await assertZoneDataCurrentAt(options.databaseUrl);
-  const runtime = await openComposedApplicationRuntime(options);
+  const runtime = await openComposedApplicationRuntime({
+    ...options,
+    // TOTALS-RULE-1: this server configures no additional per-query filters,
+    // so a rule may read a total here, as it may on the signed-in server.
+    queryPolicyNarrowing: 'none',
+  });
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
   let customization: ReturnType<typeof openCustomizeService> | undefined;
@@ -314,7 +319,11 @@ export async function startComposedApplication(
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
         // The local demo holds no customer's login.
-        { ...options.workflowScheduler, companyCodeHere: true },
+        {
+          ...options.workflowScheduler,
+          companyCodeHere: true,
+          narrowsNoQuery: true,
+        },
         () => {
           process.stderr.write('WORKFLOW_SCHEDULER_POLL_FAILED\n');
         },
@@ -396,6 +405,7 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
+        priceOfTime: runtime.priceOfTime,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
         bulkJobs: runtime.bulkJobs,
@@ -451,6 +461,8 @@ export async function startComposedApplication(
         viewer: runtime.viewer as never,
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
+        outsideDoors: runtime.outsideDoors,
+        outsideRecords: runtime.outsideRecords as never,
         heldRoles: runtime.heldRoles as never,
         ownResult: runtime.ownResult as never,
         recordChanges: runtime.recordChanges as never,
@@ -607,7 +619,10 @@ export async function openComposedApplicationRuntime(
     | 'documentDemoScanner'
     | 'stagedScanner'
     | 'workflowScheduler'
-  >,
+  > & {
+    /** Left out it stays unstated: a rule's read of a total fails closed. */
+    readonly queryPolicyNarrowing?: 'none';
+  },
 ): Promise<ComposedApplicationRuntime> {
   let compiledApplication: unknown;
   return createComposedApplicationRuntime({
@@ -651,6 +666,9 @@ export async function openComposedApplicationRuntime(
         : {},
     inventoryScopeProvisioning: COMPOSED_APPLICATION_INVENTORY_SCOPE,
     localDemoIdentity: true,
+    ...(options.queryPolicyNarrowing && {
+      queryPolicyNarrowing: options.queryPolicyNarrowing,
+    }),
     ...(options.workflowScheduler
       ? { localDemoWorkflowApprovals: true as const }
       : {}),

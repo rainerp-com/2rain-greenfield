@@ -35,6 +35,7 @@ import {
   yardBlockSource,
   YARD_ROWS,
 } from '../helpers/drawing-fixture.js';
+import '../helpers/company-code-here.js';
 
 const input = (rows: readonly unknown[] = YARD_ROWS) => ({
   rows,

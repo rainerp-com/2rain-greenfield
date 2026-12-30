@@ -4,6 +4,7 @@
  * order, tab counts and pages, made and changed by the same blocks. Only what
  * a row IS differs, and that is read from the source's declaration alone.
  */
+import { tellsProblem } from './notice-source.js';
 import {
   engineColumnValues,
   listConditionValues,
@@ -182,6 +183,8 @@ export function sourceListProblem(
     list.rowActions ||
     list.ordersInto ||
     list.madePlan ||
+    list.expected ||
+    list.expectedPlan ||
     list.searchChildren
   )
     return {
@@ -209,13 +212,14 @@ export function sourceListProblem(
       view.before ||
       view.band ||
       view.supply ||
-      view.tells ||
       (view.conditions && ofTheDesign(view.conditions))
     )
       return {
         subject: view.viewId,
         rule: 'A view of such a list goes by a condition.',
       };
+    const telling = tellsProblem(view, true);
+    if (telling) return { subject: view.viewId, rule: telling };
     if (
       view.layout &&
       (view.layout.columns.some((columnId) => !shown.has(columnId)) ||

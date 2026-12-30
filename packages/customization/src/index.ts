@@ -94,6 +94,7 @@ export {
   type DescribedChangeKind,
 } from './change-kinds/index.js';
 export { farDatesSentences } from './change-kinds/declare-far-dates.js';
+export { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -279,6 +280,7 @@ export {
   withoutEngineButtons,
 } from './engine-button-draft.js';
 export { fileImportDraftProblem } from './apply/declare-file-import.js';
+export { lineFillDraftProblem } from './apply/line-fill.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
 export {
   draftedRoleMissingRead,

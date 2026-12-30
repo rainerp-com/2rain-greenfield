@@ -90,10 +90,16 @@ const STEP_WRITES = [
   // It presses a fill, and names the work a clock starts on.
   'fillLines',
   'clockInNamed',
+  // What was worked out from the past becomes a number of the company.
+  'keepExpected',
+  'takeSpare',
+  'takeOver',
 ];
 const STEP_EXEMPT: Exempt = {
   'it moves a record, a booking or goods, and fills in no field':
     'handOver return move moveMade collect moveBooked endLost takeStock moveGoods mergeDuplicate',
+  'it writes each field from the same field of another record of that type: who may not read it there may not read it here':
+    'copyRecord',
   'it copies how many pieces of what onto a slip, never an amount':
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
@@ -123,6 +129,8 @@ const STEP_EXEMPT: Exempt = {
   'the ID of the row and the reason a person typed: no amount and no day':
     'sayRight',
   'the clock says it': 'clockIn clockOut',
+  'the engine’s own record of goods on hold, of the clock of a workflow, or of who looks after one':
+    'holdStock holdTraced releaseStock setClock holdClock startNow giveWorkflow answerFailed',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
@@ -180,8 +188,10 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts ownPages stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks newBeside orderedCosts partnerCodes stepDeadlines outsidePages outsideViews ownPages',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
+  'the copy writes each field from the same field of the first record':
+    'recordCopies',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'which entries are worth a look: it finds them and writes nothing':
     'oddRules',
@@ -363,6 +373,11 @@ const WRITTEN_UNNAMED = [
   'openItems[].currencyFieldId',
   'openItems[].dueDateFieldId',
   'openItems[].lines.amountFieldId',
+  'operations[].lineStock.host.item',
+  'operations[].lineStock.host.lines',
+  'operations[].lineStock.host.quantity',
+  'operations[].lineStock.host.sets.each',
+  'operations[].lineStock.host.sets.of',
   'operations[].opens.links[].relationId',
   'quantityEntries[].baseCodeId',
   'quantityEntries[].evidence.numerator',
@@ -383,6 +398,13 @@ const WRITTEN_UNNAMED = [
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].fixed[].fieldId',
   'surfaces[].documentEditor.headerFields[].reference.create.steps[].relations[].relationId',
   'surfaces[].documentEditor.lineFields[].fieldId',
+  'surfaces[].list.expected.day',
+  'surfaces[].list.expected.high',
+  'surfaces[].list.expected.likely',
+  'surfaces[].list.expected.low',
+  'surfaces[].list.expected.madeBy',
+  'surfaces[].list.expected.until',
+  'surfaces[].list.ordersInto.enough.spare.field',
   'surfaces[].popupActions[].inputs[].binding',
 ];
 const WRITTEN = [
@@ -448,8 +470,12 @@ const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
+  'where the partner’s words for a thing are read':
+    'partnerCodes[].wordsFieldId',
   'until when a day is worked':
     'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',
+  'the unit a report counts another one as':
+    'surfaces[].report.body.engine.beside.turns[].to',
   'which record a link names: the link itself is on the list':
     'operations[].opens.links[].to',
   'a company’s own code: the design does not say which value':
@@ -672,6 +698,26 @@ const EXAMPLE = {
       },
     },
     {
+      label: 'Sell a set',
+      lineStock: {
+        host: {
+          lines: linkTo('part_on'),
+          item: linkTo('part_item'),
+          quantity: into('part_quantity'),
+          sets: {
+            of: linkTo('part_of'),
+            each: into('part_each'),
+            quantity: from('part_quantity'),
+          },
+        },
+      },
+    },
+    // The list that the parts come from.
+    {
+      label: 'List',
+      structure: { quantity: from('part_each'), item: from('part_item') },
+    },
+    {
       label: 'Clock in',
       timeClock: {
         named: { relationId: linkTo('job'), textFieldId: into('clock_name') },
@@ -866,6 +912,15 @@ const EXAMPLE = {
             .split(' ')
             .map((key) => [key, into(`plan_${key.toLowerCase()}`)]),
         ),
+        expected: {
+          ...Object.fromEntries(
+            'day until likely low high madeBy'
+              .split(' ')
+              .map((key) => [key, into(`expected_${key.toLowerCase()}`)]),
+          ),
+          past: { amount: from('past') },
+        },
+        ordersInto: { enough: { spare: { field: into('spare') } } },
       },
     },
   ],
@@ -1032,7 +1087,7 @@ test('a form and a task say each field a value comes from', () => {
 
 /** Their recorded example writes into a field, and the list says so. */
 const EXAMPLE_WRITES =
-  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareLineFill declareMadePlan declareOwnCompanyBills'.split(
+  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareExpectedNeed declareLineFill declareMadePlan declareOwnCompanyBills'.split(
     ' ',
   );
 /** They may; their example does not, and a test here or beside does. */
@@ -1043,7 +1098,8 @@ const MAY_WRITE = {
   declareBookingSlot: 'an exchange that is written down, below',
   declareFollower: 'a date that goes along, below',
   declareLifecycle: 'a receipt in the unit it is typed in, below',
-  declareLineStock: 'the address of a direct delivery, below',
+  declareLineStock:
+    'the address of a direct delivery and the parts of a set, below',
   extendLifecycle: 'a receipt in the unit it is typed in, below',
   saveLogicBlock: 'the steps a rule proposes, below',
 };
@@ -1051,11 +1107,13 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMonthlyBooks declareNewBeside declareOrderedCost declarePartnerCodes declareStepDeadline saveListView declareOutsidePage declareOutsideView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareOddRule declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareOddRule declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads declareTakenLimit guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+  'a copy writes each field from the same field of the first record':
+    'declareRecordCopy',
   'an engine works it out, on a bill, in the books or in stock':
     'addPostingRule addRatePlanVersion bindRatePlan declareCostLines declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':
@@ -1619,14 +1677,16 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',
   );
   assert.deepEqual(
     more(invoice),
-    'address follows'.split(' '),
+    'address expected_high expected_likely expected_low follows part_each part_quantity spare'.split(
+      ' ',
+    ),
     'a way is withheld that was not, or no longer',
   );
 });

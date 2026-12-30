@@ -19,6 +19,8 @@
  * `commitConfirmedSteps`: all of a list or none, an imported record with its
  * step. An entry that goes on in parts never does: it commits by itself.
  */
+import type { Picture } from '../../canonical-model/src/picture.js';
+import type { FileCell } from '../../runtime/src/excel-file.js';
 import type { Pool } from 'pg';
 
 import {
@@ -183,6 +185,13 @@ export type StepPart =
       /** `from` is the first record's value, `to` the second one's. */
       readonly fields: readonly RecordChange[];
     }
+  /** Drawn by the platform, with the same beside it in words. */
+  | {
+      readonly kind: 'picture';
+      readonly title: string;
+      readonly says: string | null;
+      readonly picture: Picture;
+    }
   /** Something the person may not see: said, never shown as nothing. */
   | { readonly kind: 'withheld'; readonly says: string };
 
@@ -203,6 +212,10 @@ export interface StepChoice {
   /** What tells two of one name apart. */
   readonly detail?: string;
 }
+export interface StepAskedRecord {
+  readonly entityId: string;
+  readonly linkId: string | null;
+}
 /** An explanation: under the ask it is about, or under the whole form. */
 export type StepHint = string | { readonly ask: string; readonly says: string };
 export interface StepAsking {
@@ -213,6 +226,9 @@ export interface StepAsking {
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
+  /** NEW-BESIDE-1: of what type a record it asks for is, and the link of the
+   * design it goes into, where it is one. */
+  readonly of?: Readonly<Record<string, StepAskedRecord>>;
   readonly hints?: readonly StepHint[];
   /** Another act of the catalogue that has to come first, filled in as far as
    * it is known: offered where the page has a button of it for this person. */
@@ -257,7 +273,8 @@ export interface StepDone {
    * It is whole, or the act was refused. */
   readonly file?: {
     readonly name: string;
-    readonly rows: readonly (readonly string[])[];
+    /** A cell says what it is, so the file can be CSV or Excel. */
+    readonly rows: readonly (readonly FileCell[])[];
   };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
@@ -293,6 +310,8 @@ export type StepLock =
 export interface StepReading {
   readonly kind: 'review';
   readonly parts: readonly StepPart[];
+  /** The act answers with a file: the person says which kind with the yes. */
+  readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
   readonly agreed: unknown;
   /** What the run locks; null where it cannot be said beforehand, and then the
@@ -362,6 +381,9 @@ export interface StepEngine {
       readonly search: StepAnswers;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** The form's own key, the same at its review and at its yes, for an
+       * act that says beforehand what it will be made under. */
+      readonly requestKey?: string;
       /** Only at the yes: the proof its review gave, to read the same thing
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
@@ -488,6 +510,9 @@ export interface StepAskShown {
   readonly choices?: readonly StepChoice[];
   /** What others offer depends on it, so it can be brought up to date. */
   readonly decides?: true;
+  readonly of?: StepAskedRecord;
+  /** What is typed here stands on no other page and in no address. */
+  readonly private?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -551,6 +576,7 @@ export type StepAnswer =
       readonly parts: readonly StepPart[];
       readonly digest: string;
       readonly proof: string | null;
+      readonly givesFile?: true;
     })
   | (Named &
       Omit<StepDone, 'carry'> & {
@@ -606,6 +632,8 @@ export interface StepButtonGateway {
     editing?: boolean,
     /** What this form was sent with before; a `digest` where a yes was given. */
     sent?: StepConfirm,
+    /** The key this form will give its yes under. */
+    requestKey?: string,
   ): Promise<StepAnswer | null>;
   /**
    * BUTTON-FORMS-1: the form as a link opens it (`button-link.ts`). Each value
@@ -1257,6 +1285,8 @@ export function createStepButtonGateway(options: {
       ...(['choice', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
+      ...(asking.of?.[key] && { of: asking.of[key] }),
+      ...(ask.private && { private: true as const }),
     });
     return {
       kind: 'ask',
@@ -1339,6 +1369,7 @@ export function createStepButtonGateway(options: {
     typed: StepTyped | null,
     editing: boolean,
     proof: string | null = null,
+    requestKey?: string,
     /** From a link: what it does not say starts as it does without one. */
     linked = false,
   ) => {
@@ -1367,7 +1398,7 @@ export function createStepButtonGateway(options: {
         open &&
         (ask.type === 'lines' || ask.required || !button.entry.button.opens),
     );
-    const filled = nothingAsked || (!editing && typed !== null);
+    let filled = nothingAsked || (!editing && typed !== null);
     // A record the company named itself is looked for by that name.
     const search: StepAnswers = {
       ...Object.fromEntries(
@@ -1390,6 +1421,7 @@ export function createStepButtonGateway(options: {
         filled: filled && problem === null && open === undefined,
         search,
         proof,
+        ...(requestKey && UUID.test(requestKey) && { requestKey }),
         byButton: Object.keys(before).filter(
           (id) => before[id] === answers[id],
         ),
@@ -1415,6 +1447,22 @@ export function createStepButtonGateway(options: {
         const already = Object.keys(closed).length;
         closed = { ...closed, ...seen.closed };
         if (Object.keys(closed).length > already) continue;
+      }
+      // The engine asks nothing of this person: the button opens on its review.
+      if (
+        !filled &&
+        typed === null &&
+        seen.problem === null &&
+        seen.closed &&
+        wordedAsks(button).top.every(
+          ({ ask, open: asks }) => !asks || Object.hasOwn(seen.closed!, ask.id),
+        )
+      ) {
+        filled = true;
+        // As its yes will send it: every question, and no answer.
+        answers = { ...answers, ...taken(button, {}) };
+        closed = { ...closed, ...seen.closed };
+        continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -1512,11 +1560,12 @@ export function createStepButtonGateway(options: {
       typed: StepTyped | null,
       editing = false,
       sent?: StepConfirm,
+      requestKey: string | undefined = sent?.requestKey,
     ) {
       try {
         // "Look again" first says whether this form has done it by now.
         const told = sent && (await already(view, press, sent));
-        return told ?? (await look(view, press, typed, editing));
+        return told ?? (await look(view, press, typed, editing, requestKey));
       } catch (error) {
         if (!uncertainFailure(error)) throw error;
         const found = open(view, press);
@@ -1665,6 +1714,7 @@ export function createStepButtonGateway(options: {
         press,
         { answers: answersOf(kept), search: {} },
         true,
+        undefined,
         true,
       );
       let wrong: typeof kept;
@@ -1729,6 +1779,7 @@ export function createStepButtonGateway(options: {
     press: StepPress,
     typed: StepTyped | null,
     editing: boolean,
+    requestKey?: string,
     linked = false,
   ): Promise<StepAnswer | null> {
     const found = open(view, press);
@@ -1752,6 +1803,7 @@ export function createStepButtonGateway(options: {
       typed,
       editing,
       null,
+      requestKey,
       linked,
     );
     const answered = typed !== null && !linked;
@@ -1803,6 +1855,7 @@ export function createStepButtonGateway(options: {
       parts: seen.parts,
       digest: digestOf(view, button, press, answers, seen.agreed),
       proof: seen.proof?.() ?? null,
+      ...(seen.givesFile && { givesFile: true as const }),
     };
   }
 
@@ -1835,6 +1888,7 @@ export function createStepButtonGateway(options: {
       { answers: typed, search: {} },
       false,
       yes.proof,
+      yes.requestKey,
     );
     if (seen?.kind === 'refused') return stopped(seen);
     if (seen?.kind === 'nothing')

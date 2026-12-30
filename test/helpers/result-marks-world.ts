@@ -59,9 +59,26 @@ export async function withResultMarks(
     async (world) =>
       body({ ...world, ...(await marks(world)), compiled, authored }),
     undefined,
-    compiled,
+    applicationFromFixture(withBindings(added(authored), bindings) as never),
     options,
   );
+}
+
+/** What was added brings rights of its own, each once. */
+function withBindings(
+  authored: Record<string, unknown>,
+  bindings: readonly unknown[],
+) {
+  const known = new Set(bindings.map((one) => JSON.stringify(one)));
+  return {
+    authored,
+    bindings: [
+      ...bindings,
+      ...customPermissionBindings(authored as never).filter(
+        (one) => !known.has(JSON.stringify(one)),
+      ),
+    ],
+  };
 }
 
 /** A company where “Result by: Shop” is no part of the design it began with:

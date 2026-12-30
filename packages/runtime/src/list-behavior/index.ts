@@ -419,7 +419,8 @@ export interface SharedListCoverage {
    * be read just now: never one that is kept from them. */
   readonly unread?: readonly string[];
   /** What waits for this person on records they may not open: how many, in the
-   * words of the source, and nothing else. It is part of no count and no sum. */
+   * words of the source, and nothing else. It is part of no count and no sum.
+   * LOT-TRACE-1: or what a source that answers typed words says of its answer. */
   readonly untold?: string;
   /** The rows go back only so far: always said beside them. */
   readonly reaches?: { readonly days: number; readonly since: string };

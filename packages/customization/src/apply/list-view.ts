@@ -320,6 +320,43 @@ export const saysWhichCompany = (query: Json): boolean =>
   query.lifecycle !== 'retired' &&
   (query.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne';
 
+/** The query of the page of a list over a source: it only says in which company
+ * the page is. One that the source rests on; START-1: an engine that asks its own
+ * rights for each row rests on none, and then any list of ours says it, and is
+ * asked for nothing else. */
+export function sourcePageQuery(
+  source: {
+    readonly parts: readonly {
+      readonly rests: { readonly queryIds: readonly string[] };
+    }[];
+    /** The lists it names itself for this. */
+    readonly companyBy?: readonly string[] | undefined;
+  },
+  queries: readonly Json[],
+): string | undefined {
+  const byId = new Map(queries.map((one) => [String(one.queryId), one]));
+  const rests = [
+    ...source.parts.flatMap((part) => part.rests.queryIds),
+    ...(source.companyBy ?? []),
+  ];
+  return (
+    rests.length
+      ? rests
+      : queries
+          .filter(
+            (one) =>
+              one.queryType === 'list' &&
+              one.lifecycle !== 'retired' &&
+              !String(one.queryId).includes(':query.custom_'),
+          )
+          .map((one) => String(one.queryId))
+          .sort()
+  ).find((id) => {
+    const query = byId.get(id);
+    return query !== undefined && saysWhichCompany(query);
+  });
+}
+
 /** What a view may add up. */
 export const ADDS =
   'Add up only columns this view shows and that can be added up.';

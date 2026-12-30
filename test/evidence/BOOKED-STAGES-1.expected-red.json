@@ -269,7 +269,7 @@
     {
       "name": "bs1-old-approval-counts",
       "claim": "After Revise an approval counts only for the version it was given on (silent harm: 1,000 goes out on the approval of 1,450).",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "          AND c.record_type = p_record_type AND c.record_id = p_record\n          AND c.image_digest = p_digest\n",
       "replacement": "          AND c.record_type = p_record_type AND c.record_id = p_record\n",
       "test": {

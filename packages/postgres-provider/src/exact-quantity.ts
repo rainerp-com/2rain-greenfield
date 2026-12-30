@@ -25,3 +25,12 @@ export function exactQuantity(value: string): bigint {
     );
   return result;
 }
+/** The same quantity as a person writes it, without zeros at its end. */
+export function exactText(value: bigint): string {
+  const magnitude = value < 0n ? -value : value;
+  const fraction = (magnitude % QUANTITY_SCALE)
+    .toString()
+    .padStart(18, '0')
+    .replace(/0+$/, '');
+  return `${value < 0n ? '-' : ''}${magnitude / QUANTITY_SCALE}${fraction ? `.${fraction}` : ''}`;
+}

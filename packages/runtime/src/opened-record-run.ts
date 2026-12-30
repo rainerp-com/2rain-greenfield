@@ -375,6 +375,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_STARTING_VALUE_REFUSED',
   // SERVICE-DUE-1: a lower reading, in the meter's words.
   'MODULE_METER_READING_REFUSED',
+  // PARTNER-CODES-1: names only the code that was written.
+  'MODULE_PARTNER_CODE_TAKEN',
   'MODULE_POSTING_RULE_REFUSED',
   'MODULE_POSTED_VALUE_FROZEN',
   // APPROVED-AMOUNT-1: names the approver, and the figure only to who may read it.
@@ -391,6 +393,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'LINE_STOCK_DRAFT_REFUSED',
   // TAKEN-LINE-1: parts are out for the line; says how many and the way back.
   'LINE_STOCK_PARTS_OUT',
+  // SETS-1: the parts of a set cannot be worked out; says which and why.
+  'LINE_STOCK_SET_PARTS',
   // PARTS-BY-SECTION-1: the line names what belongs to another record.
   'LINE_COST_OTHER_RECORD',
   // LINES-FOLLOW-1: another person made the line; what stands in the way of an
@@ -412,6 +416,7 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_MOVE_BOOKINGS_OPEN',
   // APPROVE-BY-AMOUNT-1: nobody can approve it yet, or nobody has to.
   'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
+  'MODULE_MOVE_APPROVAL_ASKED_BY_GIVER',
   'MODULE_MOVE_APPROVAL_NOT_NEEDED',
   'MODULE_MOVE_APPROVAL_REASON_REQUIRED',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',

@@ -379,7 +379,7 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   costRight:
     'This needs two rights: to put goods into stock on this document, and to add a cost of a supplier bill to stock. You do not hold both here. Ask the person who gives rights, or let somebody who has both do it.',
   sourceGone:
-    'A record type that brought goods in at a cost was taken out when a change was rolled back, so nobody can be shown what goods cost. Goods are not finished, and no finish is taken out again, until somebody who may change the application activates that change again. Nothing was changed.',
+    'Putting finished goods into stock, and taking them out again, shows what goods cost, and that is not shown to you. It is shown to who may read every record type that brought goods in at a cost. If one was taken out when a change was rolled back, that is who could read it before. Let somebody who sees costs do this, or let somebody who may change the application activate that change again. Nothing was changed.',
   movedSince:
     'Goods of this item were moved to another place after these were finished, for example out on hire, and are not back. Bring them back first: nothing says which of them these are.',
   costAdded:

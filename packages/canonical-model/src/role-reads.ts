@@ -94,8 +94,15 @@ const WITHHELD: readonly RegExp[] = [
   // runs (`company-query-read.ts`). A choice named only in `gives` is not asked:
   // it shows a label of the design, no record's value.
   /^logicBlocks\[\]\.looksUp\.(?:reads\[\]\.(?:columns|only)\[\]\.of|gives\.columns\[\]\.value\.fieldId)$/u,
+  // COPY-RECORD-1: read at the press as this person; what they may not see is
+  // left out of the new record, and said.
+  /^recordCopies\[\]\.(?:along\[\]|asksField)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
+  // OUTSIDE-1: what a role of the company does not see says nothing of what a
+  // customer is shown. No person of a role reads by it; the page that shows
+  // staff what outsiders see has to read as that person, through the gateway.
+  /^outsideViews\[\]\.(?:only|parts\[\](?:\.parts\[\])?)\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -120,12 +127,18 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'entities',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
+  // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
+  'newBeside',
   'fields',
   'formulaRules',
   'logicalFields',
   'operations',
+  // OUTSIDE-1: for people outside; the same holds as for a hidden field.
+  'outsideViews',
   'permissions',
   'queries',
+  // COPY-RECORD-1: read through the one gateway, as whoever presses.
+  'recordCopies',
   'relations',
   'rollups',
   'stateMachines',
@@ -164,6 +177,9 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+  // OUTSIDE-1: a field of a linked record, for people outside. Staff who look
+  // read it through the gateway, which says of others that they are not shown.
+  /^outsideViews\[\]\.parts\[\](?:\.parts\[\])?\.(?:fieldId|relationId)$/u,
 ];
 
 /**

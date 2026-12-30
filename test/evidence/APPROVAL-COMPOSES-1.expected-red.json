@@ -64,9 +64,9 @@
     {
       "name": "approval-composes-revoked-approver",
       "claim": "An approved move with a hold consumes a decision only while its decider still holds the grant in the record's company, re-evaluated in the move's transaction; a revoked approver's decision moves and holds nothing. The mutant drops the re-evaluation; the record moves and holds stock. The 2 it wrongly holds leave too little free stock for the rejected-record case's Submit (declared fallout). Knock-on kill (review round 3): the stock the revoked decision held is not free for the later record JOB-P, whose approved move is then refused. The requester case is killed too: the declined record's move gets past the approval and is stopped only by the stock check.",
-      "file": "db/migrations/0222_named_approver.sql",
-      "original": "     AND north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role)\n  RETURNING a.approval_id INTO chosen;",
-      "replacement": "  RETURNING a.approval_id INTO chosen;",
+      "file": "db/migrations/0419_approval_steps.sql",
+      "original": "         ELSE north_star_internal.move_approval_stands(a, p_decider_excluded, p_approver_role) END\n  RETURNING a.approval_id INTO chosen;",
+      "replacement": "         ELSE true END\n  RETURNING a.approval_id INTO chosen;",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },
@@ -565,8 +565,8 @@
       "name": "approval-composes-approved-only-after-decline",
       "claim": "Review round 4 item 1, rule C: an approved move the owner did not declare holds nothing for a record that never had a hold released by a decline. The mutant drops the record check, so an approved move holds whenever the record holds nothing: a fresh record's approved Start tries to hold its 2 open units on a move the card never named (here refused, none being free).",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        !(await declinePending(client, cols, scope, company, hostId)))\n",
-      "replacement": "        (Date.now() < 0 && !(await declinePending(client, cols, scope, company, hostId))))\n",
+      "original": "        (await declinePending(client, cols, scope, company, hostId));\n",
+      "replacement": "        (Date.now() > 0 || (await declinePending(client, cols, scope, company, hostId)));\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },

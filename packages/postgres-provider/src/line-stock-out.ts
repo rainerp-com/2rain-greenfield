@@ -121,6 +121,7 @@ export async function linePartsOut(
             lineNumber: Number(line.number),
             itemId: line.item,
             stocked: line.stocked,
+            inParts: line.inParts,
             direct: line.direct,
             quantity: line.quantity,
           },

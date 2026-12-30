@@ -303,7 +303,7 @@ export async function supplyFacts(
           ? at?.status.kind === 'toTake' || at?.status.kind === 'toDeliver'
             ? at.status.quantity
             : '0'
-          : line.item === null
+          : line.item === null || line.inParts
             ? '0'
             : notYetCome(needed, ordered),
         holds: mine,

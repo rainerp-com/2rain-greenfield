@@ -90,6 +90,7 @@ function namedSteps(authored: Json, patch: Patch): Outcome | null {
   for (const { approver } of [
     ...(patch.lines ? [patch.lines] : []),
     ...(patch.steps ?? []),
+    ...(patch.inOrder?.steps ?? []),
   ])
     if (approver.kind === 'role') {
       const named = namedApprover(authored, approver);
@@ -111,7 +112,13 @@ function putSteps(approval: Json, patch: Patch): void {
   }
   if (patch.lines) approval.lines = structuredClone(patch.lines);
   else delete approval.lines;
+  if (patch.inOrder) approval.inOrder = structuredClone(patch.inOrder);
+  else delete approval.inOrder;
 }
+
+/** An approval whose steps say who approves. */
+const inSteps = (of: { steps?: unknown; lines?: unknown; inOrder?: unknown }) =>
+  Boolean(of.steps ?? of.lines ?? of.inOrder);
 
 const isOutcome = (value: Json | Outcome): value is Outcome =>
   value !== null && typeof value === 'object' && 'status' in value;
@@ -127,8 +134,7 @@ function renameApprover(
   same: boolean,
 ): Outcome | null | undefined {
   // Named by amount: one name for every amount is another approval.
-  if (!patch.approver || !same || approval.steps || approval.lines)
-    return undefined;
+  if (!patch.approver || !same || inSteps(approval)) return undefined;
   const approver = namedApprover(authored, patch.approver);
   if (isOutcome(approver)) return approver;
   if (
@@ -192,7 +198,13 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     }
     if (transition.approval) {
       const approval = transition.approval as Json;
-      if (patch.steps || patch.lines) {
+      if (inSteps(patch)) {
+        // APPROVAL-STEPS-1: a limit of the lines is never lost in silence.
+        if (patch.inOrder && approval.lines)
+          return unsupported(
+            'steps beside a limit of the lines',
+            'This approval also asks when a line is above its limit. Steps cannot hold that yet; take that off first if you want steps instead.',
+          );
         const missing = namedSteps(authored, patch);
         if (missing) return missing;
         if (
@@ -200,11 +212,13 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
             approval.amount ?? null,
             approval.steps ?? null,
             approval.lines ?? null,
+            approval.inOrder ?? null,
           ] as never) ===
           canonicalize([
             patch.amount ?? null,
             patch.steps ?? null,
             patch.lines ?? null,
+            patch.inOrder ?? null,
           ] as never)
         )
           return refusal(
@@ -288,8 +302,7 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       ...(patch.requesterMayDecide ? { requesterMayDecide: true } : {}),
       schemaVersion: version,
     };
-    if (patch.steps || patch.lines)
-      putSteps(transition.approval as Json, patch);
+    if (inSteps(patch)) putSteps(transition.approval as Json, patch);
     return null;
   }
   // changes: the record type's update operation.

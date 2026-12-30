@@ -31,6 +31,7 @@ import {
   DOCUMENT_PAGE_SIZE,
   documentDeadline,
   type DocumentMetadata,
+  type SmallPictureShown,
   type DocumentTarget,
   type DocumentUpload,
   type FileChanges,
@@ -112,6 +113,7 @@ import {
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
 import {
+  addedOrderReader,
   asIssuedReader,
   linkedRecordReads,
   mayReadLinkedNames,
@@ -771,7 +773,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
   async list(
     view: RequestRuntimeView,
     target: DocumentTarget,
-    page: { after: string | null; limit: number } = {
+    page: { after: string | null; limit: number; files?: true } = {
       after: null,
       limit: DOCUMENT_PAGE_SIZE,
     },
@@ -790,7 +792,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
       [],
       deadline,
       async (client, record) => {
-        const papers = await this.papersAfter(client, view, record, page);
+        const papers = page.files
+          ? null
+          : await this.papersAfter(client, view, record, page);
         // Without the tick, what is asked and refused is what it was before.
         if (!papers)
           await this.authorizeFor(client, view, record.scope, [
@@ -814,6 +818,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         );
         return { files: result.rows.map((row) => row.metadata), papers };
       },
+      { noTotals: page.files === true },
     );
     if (!papers) return files;
     // ROLE-PDF-1: a paper that shows something this person may not see is not
@@ -961,6 +966,46 @@ export class PostgresDocumentGateway implements DocumentGateway {
         deadline.remainingMilliseconds();
         deliver(row.metadata, row.bytes);
       },
+    );
+  }
+
+  async smallPicture(
+    view: RequestRuntimeView,
+    target: DocumentTarget,
+    company: string,
+    linkId: string,
+    versionId: string,
+    onlyWhether = false,
+    deadline = documentDeadline(),
+  ): Promise<SmallPictureShown> {
+    if (![company, linkId, versionId].every((id) => uuid.test(id)))
+      throw notFound();
+    return this.withRecord(
+      view,
+      target,
+      [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download],
+      deadline,
+      async (client, record) => {
+        const { rows } = await client.query<{
+          why: Extract<SmallPictureShown, { why: unknown }>['why'] | null;
+          copy: Buffer;
+        }>(
+          `SELECT why${onlyWhether ? ", ''::bytea AS copy" : ', copy'}
+             FROM platform.outside_picture_preview($1,$2,$3,$4,$5,$6)`,
+          [
+            company,
+            record.scope,
+            record.entity.entityId,
+            record.recordId,
+            linkId,
+            versionId,
+          ],
+        );
+        const [row] = rows;
+        if (!row) throw notFound();
+        return row.why === null ? { copy: row.copy } : { why: row.why };
+      },
+      { noTotals: true },
     );
   }
 
@@ -1593,6 +1638,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
                   ...(origin !== undefined && { origin }),
                 };
           },
+          addedOrderReader(this.pool, view),
         ),
         brand: await this.companyBrand.resolve(
           view,
@@ -1620,7 +1666,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         409,
         `${leftOutSentence(leftOut)} Nothing was made. ${
           agreedWithout === undefined
-            ? 'Only a whole paper can be sent: ask somebody who may see all of it.'
+            ? leftOut.every(({ untold }) => untold)
+              ? 'Only a whole paper can be sent.'
+              : 'Only a whole paper can be sent: ask somebody who may see all of it.'
             : 'Press Generate PDF again to make it without them. It is then for use inside the company: it cannot be sent or signed.'
         }`,
         { without: leftOutDigest },
@@ -2476,7 +2524,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
     permissions: readonly string[],
     deadline: DocumentDeadline,
     work: (client: PoolClient, record: GoverningRecord) => Promise<T>,
-    options: { onCommitStart?: () => void; lockSources?: boolean } = {},
+    options: {
+      onCommitStart?: () => void;
+      lockSources?: boolean;
+      /** OUTSIDE-1: `work` looks at no value of the record, so its totals are
+       * not worked out: they read other tables, and wait where one is held. */
+      noTotals?: boolean;
+    } = {},
   ): Promise<T> {
     const context = trustedContextForRequestRuntimeView(view);
     deadline.remainingMilliseconds();
@@ -2561,21 +2615,25 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const scopeParam = query.legalEntityScope?.operand.parameterId;
     if (Boolean(scopeParam) !== Boolean(target.companyId)) throw notFound();
     const readBack = await this.queryGateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: target.recordId,
-          ...(scopeParam && target.companyId
-            ? {
-                [scopeParam]:
-                  query.legalEntityScope?.cardinality === 'exactlyOne'
-                    ? target.companyId
-                    : [target.companyId],
-              }
-            : {}),
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId: target.recordId,
+            ...(scopeParam && target.companyId
+              ? {
+                  [scopeParam]:
+                    query.legalEntityScope?.cardinality === 'exactlyOne'
+                      ? target.companyId
+                      : [target.companyId],
+                }
+              : {}),
+          },
         },
-      })
+        options.noTotals ? { onlyTotals: new Set<string>() } : undefined,
+      )
       .catch(() => {
         throw notFound();
       });
@@ -2677,6 +2735,9 @@ function ownPartsOf(template: DocumentTemplateRevision): readonly PaperShows[] {
               queryId: block.queryId,
               fieldIds: fields([
                 block.currencyFieldId,
+                block.order && isOwnPlace(block.order)
+                  ? block.order.fieldId
+                  : null,
                 ...block.columns.filter(isOwnPlace).map((one) => one.fieldId),
               ]),
             },

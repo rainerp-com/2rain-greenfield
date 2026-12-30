@@ -27,6 +27,7 @@ import {
 } from '../../apps/api/src/draft-budget.js';
 import {
   lastToolResult,
+  OperationsAgentSession,
   runOperationsAgent,
   scriptedModel,
   SpendMeter,
@@ -1892,4 +1893,234 @@ test('employee administration rejects malformed scopes before any grant, revocat
   } finally {
     server.close();
   }
+});
+
+/** LINES-AT-ONCE-1: a writer that says what a test writes, over the same app. */
+function withWriter(
+  writer: Record<string, unknown>,
+  log: string[] = [],
+): ReturnType<typeof fakeRuntime> & Record<string, unknown> {
+  return { ...fakeRuntime(log), recordWithLines: writer };
+}
+const LINES_PLAN = {
+  intents: [
+    {
+      operationId: 'sales_order_create',
+      values: {},
+      lines: [{ operationId: 'sales_order_line_create', rows: [{}, {}] }],
+    },
+  ],
+};
+const lookOf = (differs: readonly object[] = []) => ({
+  status: 'ready',
+  seen: 'a.b',
+  type: 'Sales order',
+  recordId: RECORD,
+  record: { cells: [] },
+  lines: [{ kind: 'Lines', rows: [{ cells: [] }, { cells: [] }] }],
+  differs,
+  filled: [],
+});
+
+test('LINES-AT-ONCE-1: only a host that makes a record with its lines says so', async () => {
+  for (const [host, runtime, says] of [
+    ['without the writer', fakeRuntime([]), false],
+    ['with it', withWriter({}), true],
+  ] as const) {
+    const told: string[] = [];
+    const replies: unknown[] = [];
+    const script = scriptedModel([
+      () => ({ toolCalls: [{ name: 'erp_plan', input: LINES_PLAN }] }),
+      () => ({
+        toolCalls: [
+          {
+            name: 'erp_plan',
+            input: { intents: Array(13).fill(LINES_PLAN.intents[0]) },
+          },
+        ],
+      }),
+      () => ({ text: 'Done.' }),
+    ]);
+    const { url, server } = await serve(
+      {
+        modelId: 'made-up',
+        next: (turn) => {
+          told.push(JSON.stringify([turn.system, turn.tools]));
+          const last = turn.conversation.at(-1);
+          if (last?.role === 'tool')
+            replies.push(...last.results.map(({ content }) => content));
+          return script.next(turn);
+        },
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      { runtime: runtime as never },
+    );
+    try {
+      await events(
+        await fetch(`${url}/?assistant=ask`, {
+          method: 'POST',
+          headers: headers('buyer', url),
+          body: JSON.stringify({ text: 'An order with two lines' }),
+        }),
+      );
+      assert.equal(told.length, 3, host);
+      for (const words of told) {
+        assert.equal(/A new record with lines is ONE step/u.test(words), says);
+        assert.equal(/\\?"lines\\?":/u.test(words), says, host);
+      }
+      assert.equal(/`lines`/u.test(String(replies[1])), says, host);
+      if (!says)
+        assert.match(String(replies[0]), /this operation takes no lines/u);
+    } finally {
+      server.close();
+    }
+  }
+});
+
+test('LINES-AT-ONCE-1: the card holds every difference, and the first of them are read at once', async () => {
+  const differs = Array.from({ length: 28 }, (_, i) => ({
+    kind: 'Lines',
+    line: i + 1,
+    column: i === 27 ? 'Price' : 'Note',
+    given: 'one',
+    ours: 'other',
+    kept: 'given',
+    ...(i === 27 && { figure: true }),
+  }));
+  const { url, server } = await serve(
+    scriptedModel([
+      () => ({ toolCalls: [{ name: 'erp_plan', input: LINES_PLAN }] }),
+      () => ({ text: 'Asked.' }),
+    ]),
+    [],
+    undefined,
+    undefined,
+    undefined,
+    {
+      runtime: withWriter({
+        look: () => Promise.resolve(lookOf(differs)),
+      }) as never,
+    },
+  );
+  try {
+    const response = await fetch(`${url}/?assistant=ask`, {
+      method: 'POST',
+      headers: headers('buyer', url),
+      body: JSON.stringify({ text: 'An order with two lines' }),
+    });
+    const reader = response.body!.getReader();
+    let text = '';
+    while (!/"type":"plan".*\n/u.test(text))
+      text += new TextDecoder().decode((await reader.read()).value);
+    const card = text
+      .split('\n')
+      .filter((line) => line.includes('"type":"plan"'))
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            reasons: string[];
+            more: string[];
+            planId: string;
+            digest: string;
+          },
+      )[0]!;
+    const { id } = JSON.parse(text.split('\n')[0]!) as { id: string };
+    await fetch(`${url}/?assistant=decide`, {
+      method: 'POST',
+      headers: headers('buyer', url),
+      body: JSON.stringify({
+        conversation: id,
+        planId: card.planId,
+        digest: card.digest,
+        approve: false,
+      }),
+    });
+    while (!(await reader.read()).done);
+    const told = card.reasons.filter((one) => one.startsWith('Line '));
+    assert.equal(told.length, 20);
+    assert.match(told.at(-1)!, /^Line 28 of Lines, Price/u);
+    assert.equal(card.more.length, 8);
+    assert.equal(new Set([...told, ...card.more]).size, 28);
+  } finally {
+    server.close();
+  }
+});
+
+test('LINES-AT-ONCE-1: after a lost answer the same key is looked up before anything is planned anew', async () => {
+  const busy = { status: 'busy', reason: 'Nothing is certain yet.' };
+  const there = {
+    status: 'there',
+    type: 'Sales order',
+    by: 'key',
+    record: { recordId: RECORD, label: 'SO-1' },
+  };
+  const world = (answers: object[]) => {
+    const keys: string[] = [];
+    let looks = 0;
+    const session = new OperationsAgentSession({
+      runtime: withWriter({
+        look: (_view: unknown, { key }: { key: string }) => {
+          keys.push(`look ${key}`);
+          looks += 1;
+          return Promise.resolve(looks === 1 ? lookOf() : answers.shift());
+        },
+        make: (_view: unknown, { key }: { key: string }) => {
+          keys.push(`make ${key}`);
+          return Promise.resolve(busy);
+        },
+      }) as never,
+      personHeaders: { cookie: 'northstar-demo-actor=buyer' },
+      companyId: 'company',
+      approve: () => Promise.resolve(true),
+      immediateEdits: [],
+      mintId: (
+        (at) => () =>
+          `id-${String((at += 1))}`
+      )(0),
+    });
+    const plan = async () =>
+      (await session.call('erp_plan', LINES_PLAN)).content as {
+        planId: string;
+        outcome?: string;
+        reason?: string;
+      };
+    const run = async (planId: string) =>
+      (
+        await session.call('erp_execute', {
+          planId,
+          executionIdempotencyKey: planId,
+        })
+      ).content as { outcome: string; steps: { error?: string }[] };
+    return { keys, plan, run };
+  };
+  // It stood after all: that is the answer, and nothing is planned anew.
+  const stood = world([there]);
+  const first = await stood.run((await stood.plan()).planId);
+  assert.equal(first.outcome, 'executed', JSON.stringify(first));
+  const [key] = stood.keys.map((one) => one.split(' ')[1]);
+  assert.deepEqual(stood.keys, [
+    `look ${key!}`,
+    `make ${key!}`,
+    `look ${key!}`,
+  ]);
+
+  // Still not known: the next plan asks about the first one before all else.
+  const late = world([busy, there]);
+  const lost = await late.run((await late.plan()).planId);
+  assert.notEqual(lost.outcome, 'executed');
+  assert.match(lost.steps[0]!.error!, /Nothing is certain yet/u);
+  const again = await late.plan();
+  assert.equal(again.outcome, 'refused');
+  assert.match(again.reason!, /^This was made already: Sales order SO-1/u);
+  assert.equal(new Set(late.keys.map((one) => one.split(' ')[1])).size, 1);
+
+  // Nothing of it stands: the same record keeps its key when it is planned.
+  const none = world([lookOf(), lookOf(), lookOf()]);
+  const gone = await none.run((await none.plan()).planId);
+  assert.match(gone.steps[0]!.error!, /nothing of it stands/u);
+  assert.ok((await none.plan()).planId);
+  assert.equal(new Set(none.keys.map((one) => one.split(' ')[1])).size, 1);
 });

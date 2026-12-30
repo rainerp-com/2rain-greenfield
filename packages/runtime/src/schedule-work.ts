@@ -365,6 +365,8 @@ export interface ScheduleWorkPort {
       claimed: ClaimedOccurrence,
       calendar: readonly ScheduleCalendarVersion[],
     ) => ScheduleNext,
+    /** START-1: the companies whose work is not taken up now. */
+    busy?: readonly string[],
   ): Promise<readonly ClaimedOccurrence[]>;
   finish(
     occurrence: ClaimedOccurrence,
@@ -375,6 +377,9 @@ export interface ScheduleWorkPort {
 export interface ScheduleWorkOptions {
   readonly kinds: readonly ScheduleKindHandler[];
   readonly recurrence: ScheduleRecurrence;
+  /** START-1: another host runs the other kinds of this store: leave them to it.
+   * Without it a kind nobody registered here is ended as unknown. */
+  readonly ownKindsOnly?: true;
   /** The schedule clock; timing tests inject it (AGENTS §5). Null: the database clock. */
   readonly clock?: () => Date | null;
   /** Monotonic milliseconds for the pass budget (AGENTS §5). */
@@ -501,6 +506,108 @@ export async function runSchedulePass(
   if (failures.length)
     throw new AggregateError(failures, 'Schedule pass failed');
   return { claimed, finished, stoppedBy };
+}
+
+/**
+ * START-1: scheduled work that may take long, beside the other work of its host.
+ * A company has one occurrence under way at a time, a few companies side by side,
+ * and each has its turn before one has a second. One look waits a short while
+ * for what it took up and then lets it go on; the next look takes up the other
+ * companies' and waits for those alone. A handler's own limit ends it, as in a pass.
+ */
+export function scheduleLanes(
+  port: ScheduleWorkPort,
+  options: ScheduleWorkOptions & { readonly handlerLimitMs: number },
+  { lanes, waitMs }: { readonly lanes: number; readonly waitMs: number },
+): { poll(): Promise<void> } {
+  const kinds = new Map(options.kinds.map((kind) => [kind.id, kind]));
+  const failures: unknown[] = [];
+  const keyOf = (scope: ScheduleScope, company = '') =>
+    `${scope.tenantId}/${scope.environmentId}/${company}`;
+  /** What is under way, and who had their turn, by company. */
+  const under = new Map<string, Promise<void>>();
+  const served = new Set<string>();
+  const carry = async (occurrence: ClaimedOccurrence) => {
+    try {
+      const kind = kinds.get(occurrence.kind);
+      const outcome: ScheduleOutcome | null = kind
+        ? await withDeadline(
+            kind.run(occurrence, {
+              idempotencyKey: (step) =>
+                scheduleIdempotencyKey(occurrence, step),
+            }),
+            options.handlerLimitMs,
+            occurrence,
+          )
+        : { state: 'failed', outcome: { reason: 'kind.unknown' } };
+      if (outcome) await port.finish(occurrence, outcome);
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  /** One for each scope, as far as there are lanes; false: nothing is due. */
+  const takeUp = async (scopes: readonly ScheduleScope[]) => {
+    let any = false;
+    for (const scope of scopes) {
+      if (under.size >= lanes) return any;
+      const here = keyOf(scope);
+      try {
+        const rows = await port.claim(
+          scope,
+          options.clock?.() ?? null,
+          (occurrence, calendar) =>
+            scheduleCatchUp(options.recurrence, occurrence, calendar),
+          [...new Set([...under.keys(), ...served])].flatMap((key) =>
+            key.startsWith(here) ? [key.slice(here.length)] : [],
+          ),
+        );
+        for (const occurrence of rows) {
+          any = true;
+          const key = keyOf(scope, occurrence.companyId);
+          served.add(key);
+          if (occurrence.leaseToken !== null)
+            under.set(
+              key,
+              carry(occurrence).finally(() => under.delete(key)),
+            );
+        }
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    return any;
+  };
+  return {
+    async poll() {
+      const scopes = await port.scopes();
+      const before = new Set(under.values());
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let over = false;
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          over = true;
+          resolve();
+        }, waitMs);
+      });
+      try {
+        while (!over) {
+          if (await takeUp(scopes)) continue;
+          // Everybody who has something due had a turn: around again.
+          if (under.size < lanes && served.size) {
+            served.clear();
+            if (await takeUp(scopes)) continue;
+          }
+          const mine = [...under.values()].filter((one) => !before.has(one));
+          if (!mine.length) break;
+          await Promise.race([...mine, waited]);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+      if (failures.length)
+        throw new AggregateError(failures.splice(0), 'Schedule pass failed');
+    },
+  };
 }
 
 /** Amendment 23: shown wherever schedules are saved while nothing runs them. */

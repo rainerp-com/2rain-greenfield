@@ -1,4 +1,4 @@
-// postgres-suite: postgres-769 (estimate 200 s)
+// postgres-suite: postgres-771 (estimate 200 s)
 /**
  * LINES-FOLLOW-1, code read P1, on PostgreSQL: a record type with no stage in
  * which its records always hold. “Open” holds, “Start” leads to the same stage

@@ -28,7 +28,7 @@ type World = Awaited<ReturnType<typeof prepareLineStockWorld>>;
 export async function openDailyStock(
   pool: Pool,
   scope: { readonly tenantId: string; readonly environmentId: string },
-  kinds: readonly ('lotExpiry' | 'pickList')[],
+  kinds: readonly ('lotExpiry' | 'pickList' | 'stockHold')[],
   opened = true,
 ): Promise<void> {
   await pool.query(
@@ -239,7 +239,7 @@ export const toldOf = (sheet: PickSheet): string =>
   [
     ...toTakeSaid(sheet),
     ...toTakeRows(sheet).flatMap(({ values }) =>
-      [K.place, K.itemName, K.forName, K.which].map((id) => values[id] ?? ''),
+      [K.place, K.title, K.forName, K.which].map((id) => values[id] ?? ''),
     ),
   ].join(' ');
 

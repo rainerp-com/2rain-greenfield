@@ -123,7 +123,11 @@ export async function runOperationsAgent(
         ]
       : []),
   ].join('\n');
-  const tools = operationsAgentTools(options.preamble?.manyAtOnce);
+  // What the host can do decides what the model is told that it can do.
+  const tools = operationsAgentTools(
+    options.preamble?.manyAtOnce,
+    options.session.withLines,
+  );
   // A replayed reasoning block is bound to the exact system prompt and
   // history it was produced after (AI-RELY-1 task 0: the provider then
   // serves it stale, or rejects the request where the check is enforced).

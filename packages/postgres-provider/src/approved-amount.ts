@@ -23,6 +23,7 @@ import {
   termOperandKeys,
   type CompiledDerivedField,
 } from '../../canonical-model/src/line-totals.js';
+import type { CoveredValue } from '../../canonical-model/src/approval-steps.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -62,6 +63,8 @@ export interface AmountWrite {
   readonly creating?: boolean;
   /** This write changes none of the row's own values (a link, an archive). */
   readonly ownValuesStay?: boolean;
+  /** APPROVAL-STEPS-1: the link it changes, which a condition may read. */
+  readonly link?: string;
   /** The action whose own move this write is. */
   readonly pressing?: string;
 }
@@ -85,8 +88,10 @@ function movesByAmount(view: RequestRuntimeView) {
       if (
         operation.lifecycle !== 'retired' &&
         operation.effect.kind === 'transitionStateEffect' &&
-        operation.effect.approval?.amount &&
-        operation.effect.approval.steps?.length
+        (operation.effect.approval?.amount
+          ? operation.effect.approval.steps?.length
+          : // APPROVAL-STEPS-1: what the conditions of its steps read.
+            operation.effect.approval?.inOrder?.known.length)
       ) {
         const entityId = operation.effect.entity.targetId;
         found.set(entityId, [
@@ -106,6 +111,8 @@ interface Standing {
   readonly amount: string | null;
   readonly currency: string | null;
   readonly names: readonly (string | null)[];
+  /** APPROVAL-STEPS-1: what each used yes of a step in order went by. */
+  readonly given: readonly (readonly CoveredValue[])[];
 }
 
 interface Held {
@@ -157,7 +164,7 @@ async function standing(
   held: Held,
 ): Promise<ReadonlyMap<string, Standing>> {
   const { rows } = await client.query<Standing>(
-    'SELECT operation, went, approved, amount, currency, names FROM north_star_internal.move_approval_standing($1, $2::uuid, $3::uuid, $4::jsonb)',
+    'SELECT operation, went, approved, amount, currency, names, given FROM north_star_internal.move_approval_standing($1, $2::uuid, $3::uuid, $4::jsonb)',
     [
       held.entity.entityId,
       held.recordId,
@@ -229,8 +236,16 @@ async function heldBy(
   >,
 ): Promise<readonly Held[]> {
   const held: Held[] = [];
-  const own = moves.get(entity.entityId);
-  if (own && !write.creating && !write.ownValuesStay) {
+  const all = moves.get(entity.entityId);
+  // A link alone is no amount, but it is something a condition can read.
+  const own = write.ownValuesStay
+    ? all?.filter(({ effect }) =>
+        effect.approval?.inOrder?.known.some(
+          ({ from }) => 'relationId' in from && from.relationId === write.link,
+        ),
+      )
+    : all;
+  if (own?.length && !write.creating) {
     const row = await rowOf(
       client,
       entity,
@@ -322,7 +337,8 @@ export async function keepApprovedAmount(
         const was = before.get(move.operationId);
         if (!was) continue;
         const now = await amountOf(client, scope, move, held);
-        if (!same(was, now)) changed.push([move, now]);
+        if (!same(was, now) || changedReads(was, now).size)
+          changed.push([move, now]);
       }
       if (!changed.length) continue;
       const stands = await standing(client, {
@@ -333,6 +349,27 @@ export async function keepApprovedAmount(
         const given = stands.get(move.operationId);
         // Taken back by this very write.
         if (!given) continue;
+        if (move.effect.approval!.inOrder) {
+          const refused = stepUndermined(
+            move,
+            given,
+            before.get(move.operationId)!,
+            now,
+          );
+          if (!refused) continue;
+          throw stepRefusal(
+            move,
+            given,
+            held,
+            refused,
+            move.operationId === write.pressing
+              ? ' This action would change that itself. Nothing was changed: change it first, then ask for the approval.'
+              : (await wayBack(client, catalog, move, held)).replace(
+                  ' to change the amount',
+                  ' to change this',
+                ),
+          );
+        }
         if (given.approved ? same(given, now) : needsNobody(move, now))
           continue;
         throw refusal(
@@ -347,6 +384,67 @@ export async function keepApprovedAmount(
       }
     }
   };
+}
+
+/** APPROVAL-STEPS-1: what the steps read that is another value now. */
+function changedReads(
+  was: ApprovalAmountNow,
+  now: ApprovalAmountNow,
+): ReadonlySet<string> {
+  const of = ({ steps = [] }: ApprovalAmountNow) =>
+    new Map(
+      steps.flatMap(({ goes }) =>
+        goes.map((one) => [one[0], JSON.stringify(one)] as const),
+      ),
+    );
+  const before = of(was);
+  return new Set(
+    [...of(now)].flatMap(([key, said]) =>
+      before.get(key) === said ? [] : [key],
+    ),
+  );
+}
+
+/**
+ * What a used yes went by stays as it was. What a step that was left out reads
+ * may change while that step is still not asked; what cannot be told asks.
+ */
+function stepUndermined(
+  move: RegisteredTransitionOperationDefinition,
+  given: Standing,
+  was: ApprovalAmountNow,
+  now: ApprovalAmountNow,
+): 'approved' | 'needed' | null {
+  const changed = changedReads(was, now);
+  if (given.given.flat().some(([key]) => changed.has(key))) return 'approved';
+  return now.steps?.some(
+    ({ asked, goes }) => asked && goes.some(([key]) => changed.has(key)),
+  )
+    ? 'needed'
+    : null;
+}
+
+/** Says neither the value nor which one it is: not everybody may see it. */
+function stepRefusal(
+  move: RegisteredTransitionOperationDefinition,
+  given: Standing,
+  held: Held,
+  why: 'approved' | 'changed' | 'needed',
+  then: string,
+): ModuleRuntimeInterpreterError {
+  return new ModuleRuntimeInterpreterError(
+    APPROVED_AMOUNT_KEPT,
+    {
+      approved: `Approved${listed(given.names)}. This would change what that approval goes by.${then}`,
+      changed: `This is not what was approved${listed(given.names)}. Nothing was made from it.${then}`,
+      needed: `This would need an approval that nobody had to give before.${then}`,
+    }[why],
+    move.operationId,
+    {
+      recordId: held.recordId,
+      ...(held.company ? { companyId: held.company } : {}),
+    },
+  );
 }
 
 const needsNobody = (
@@ -453,14 +551,32 @@ export async function amountsChangedSince(
   const held = { entity, recordId, company: row.company, moves: own };
   const found = [];
   for (const [operation, given] of await standing(client, held)) {
-    if (!given.approved || given.amount === null) continue;
     const move = own.find((one) => one.operationId === operation)!;
-    const now = await amountOf(client, scope, move, held);
-    if (
-      same(given, now) ||
-      insideApproved(move.effect.approval!.amount!.kind, given, now)
-    )
+    if (given.given.length) {
+      const now = await amountOf(client, scope, move, held);
+      if (!stillAsGiven(move, given, now))
+        found.push({
+          move,
+          now,
+          refusal: stepRefusal(
+            move,
+            given,
+            held,
+            'changed',
+            (await wayBack(client, catalog, move, held)).replace(
+              'to change the amount',
+              'and ask for it again',
+            ),
+          ),
+        });
       continue;
+    }
+    // An approval that names no amount now has none to compare an older yes
+    // with; what its steps ask is held by `keepApprovedAmount`.
+    const { amount } = move.effect.approval!;
+    if (!given.approved || given.amount === null || !amount) continue;
+    const now = await amountOf(client, scope, move, held);
+    if (same(given, now) || insideApproved(amount.kind, given, now)) continue;
     const changed =
       now.amount === null
         ? 'now without an amount'
@@ -485,6 +601,31 @@ export async function amountsChangedSince(
     });
   }
   return found;
+}
+
+/** The record's own values and totals as each yes went by them. A linked record
+ * may have changed since: nothing is held on it. */
+function stillAsGiven(
+  move: RegisteredTransitionOperationDefinition,
+  { given }: Standing,
+  now: ApprovalAmountNow,
+): boolean {
+  const own = new Set(
+    move.effect.approval!.inOrder?.known.flatMap(({ key, from }) =>
+      from.kind === 'own' || from.kind === 'total' ? [key] : [],
+    ),
+  );
+  const at = new Map(
+    now.steps?.flatMap(({ goes }) =>
+      goes.map((one) => [one[0], JSON.stringify(one)] as const),
+    ),
+  );
+  return given
+    .flat()
+    .every(
+      (one) =>
+        !own.has(one[0]) || (at.get(one[0]) ?? '') === JSON.stringify(one),
+    );
 }
 
 /** Before a bill or an order is made from a record: it is what was approved. */
@@ -573,19 +714,25 @@ export async function approvedOperands(
   const held = { entity, recordId, company: row.company, moves };
   const stands = await standing(client, held);
   for (const move of moves) {
-    const amount = move.effect.approval?.amount;
-    if (!amount || !stands.has(move.operationId)) continue;
-    ids.add(amount.fieldId);
-    const query = registeredSemanticQueryFromPinnedView(
-      scope.view,
-      amount.queryId,
-    );
-    // Each total is listed after the totals it reads.
-    for (const total of [
-      ...(query?.queryType === 'get' ? (query.derivedTotals ?? []) : []),
-    ].reverse())
-      if (ids.has(total.fieldId))
-        for (const id of derivedOperandIds(total.expression)) ids.add(id);
+    if (!stands.has(move.operationId)) continue;
+    const { amount: one, inOrder } = move.effect.approval!;
+    const amounts = one ? [one] : [];
+    for (const { from } of inOrder?.known ?? [])
+      if (from.kind === 'own') ids.add(from.fieldId);
+      else if (from.kind === 'total') amounts.push(from.amount);
+    for (const amount of amounts) {
+      ids.add(amount.fieldId);
+      const query = registeredSemanticQueryFromPinnedView(
+        scope.view,
+        amount.queryId,
+      );
+      // Each total is listed after the totals it reads.
+      for (const total of [
+        ...(query?.queryType === 'get' ? (query.derivedTotals ?? []) : []),
+      ].reverse())
+        if (ids.has(total.fieldId))
+          for (const id of derivedOperandIds(total.expression)) ids.add(id);
+    }
   }
   if (ids.size)
     for (const field of [...derived].reverse())
@@ -642,6 +789,17 @@ export async function requireAmountLinkKept(
   };
   for (const [operation, given] of await standing(client, held)) {
     const move = own.find((one) => one.operationId === operation)!;
+    if (move.effect.approval!.inOrder)
+      throw stepRefusal(
+        move,
+        given,
+        held,
+        given.approved ? 'approved' : 'needed',
+        (await wayBack(client, catalog, move, held)).replace(
+          ' to change the amount',
+          ' to change this',
+        ),
+      );
     throw refusal(
       move,
       given,

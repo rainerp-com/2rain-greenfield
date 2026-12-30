@@ -110,6 +110,19 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     take(read);
   }, true);
 
+  // PARTNER-CODES-1: a code typed by hand beside a list to choose from: it is
+  // looked up as a scan is, for that list, and never sent with the form.
+  document.addEventListener('keydown', (event) => {
+    const box = event.target instanceof Element && event.target.matches('[data-finds-code]') ? event.target : null;
+    if (!box || event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    const list = box.closest('[data-relation-id]')?.querySelector('select[data-takes]');
+    const text = box.value;
+    if (!list || !text.trim()) return;
+    box.value = '';
+    take({ target: list, text, before: keep(list) });
+  });
+
   // What it says and asks with is the page's own markup; nothing is made here.
   const parts = document.querySelector('template[data-scan-parts]');
   let region = null;
@@ -201,8 +214,10 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   const popup = () => [...document.querySelectorAll('dialog[open]')].at(-1) || null;
   // Never away from a form somebody is filling: one that is only for that, or
   // any other one with a box that was changed.
+  // Nor away from what is typed in a page of ours that stands beside this one.
+  const besideTyped = () => [...document.querySelectorAll('iframe')].some((one) => { try { return one.contentWindow.northstarTyped?.() === true; } catch { return false; } });
   const filling = () => popup() || editor() || document.querySelector('#surface-record-form, form[data-step-ask], form [aria-invalid="true"]') ||
-    [...document.querySelectorAll('input, select, textarea')].some((one) => !asks(one) && changed(one));
+    [...document.querySelectorAll('input, select, textarea')].some((one) => !asks(one) && changed(one)) || besideTyped();
   const selectsFor = (type) => [...(popup() || document).querySelectorAll('select[data-takes]')].filter((one) => one.dataset.takes === type && !one.disabled);
   const nameOf = (place) => place.getAttribute('data-takes-label') || 'this box';
   /** Every place on this page for a record of the type, the selected box first. */
@@ -215,10 +230,26 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     return [...boxes, ...selectsFor(type)].map((box) => ({ label: nameOf(box), box })).concat(lines);
   };
 
+  /** What the form names already: whose code it is may rest on that. A line that
+   * names one of a type is asked before the boxes above it. */
+  const namedHere = (target) => {
+    const line = target instanceof Element ? target.closest('[data-draft-line]') : null;
+    const of = (box) => [box.dataset.takes, box.matches('select') ? box.value : box.querySelector('[data-reference-value]')?.value];
+    const all = [...(popup() || document).querySelectorAll('[data-takes]')];
+    const own = all.filter((one) => line && line.contains(one)).map(of).filter(([, id]) => id);
+    const above = all.filter((one) => !one.closest('[data-draft-line]')).map(of).filter(([type, id]) => id && !own.some((one) => one[0] === type));
+    return [...own, ...above].slice(0, 20);
+  };
+
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const csrf = () => document.querySelector('meta[name=erp-csrf]')?.content;
   const parsed = async (response) => new DOMParser().parseFromString(await response.text(), 'text/html');
 
+  /** PARTNER-CODES-1: the note of the draft says whose code it was, too. */
+  const tellWhose = (where, record) => {
+    const words = record.found && where?.querySelector('[data-scan-did] p');
+    if (words) words.append(record.found);
+  };
   /** A box of the draft takes the record through the draft's own field answer. */
   const fillField = async (box, record) => {
     for (let turn = 0; box.getAttribute('aria-busy') === 'true' && turn < 60; turn += 1) await pause(50);
@@ -228,6 +259,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     await new Promise((resolve) => {
       field.dispatchEvent(new CustomEvent('northstar-scan-take', { bubbles: true, detail: { recordId: record.recordId, done: resolve } }));
     });
+    tellWhose(document, record);
   };
   /** The draft counts the record in its lines, and the page shows them as the
    * server has them now. It does so only when the answer is a draft that can be
@@ -262,6 +294,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     here.replaceChildren(...[...rows.childNodes].map((one) => document.importNode(one, true)));
     const told = page.getElementById('draft-editor-live');
     const live = document.getElementById('draft-editor-live');
+    tellWhose(told, record);
     if (told && live) live.replaceChildren(...[...told.childNodes].map((one) => document.importNode(one, true)));
     for (const [name, value] of typed) {
       const control = form.elements.namedItem(name);
@@ -280,19 +313,20 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
       box.dispatchEvent(new Event('change', { bubbles: true }));
     };
     set(record.recordId);
-    say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : ''), [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
+    say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : '') + record.found, [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
   };
 
   const run = async (one) => {
     const { target, text, before, kept, camera } = one;
     const code = codeIn(text);
     const query = new URLSearchParams({ scanned: code, scannedOn: location.search, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
+    for (const [type, id] of namedHere(target)) query.append('scannedWith', type + ' ' + id);
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
     // The page was left meanwhile, and the next one named it.
     if (one.told) return;
     if (!response.ok || !list) throw new Error('no answer');
-    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
+    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', found: one.dataset.said ? ' Found as ' + one.dataset.said + '.' : '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
     const focused = placeOf(target);
     const plain = writes(target) && !focused;
     const partly = list.hasAttribute('data-name-only');
@@ -336,7 +370,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     if (place.box.matches('select')) return fillSelect(place.box, record);
     await fillField(place.box, record);
     // This box takes the record: which one of it was scanned goes nowhere.
-    if (record.number) say(place.label + ' is filled. The number ' + record.number + ' is kept nowhere by that box.');
+    if (record.number) say(place.label + ' is filled. The number ' + record.number + ' is kept nowhere by that box.' + record.found);
   };
   // One after the other: each scan has one result, and none is lost while the
   // one before is answered. A scan that failed says so; it is never sent again.

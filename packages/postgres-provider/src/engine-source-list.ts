@@ -63,6 +63,7 @@ import {
 import { personOf, SourceListRefusal } from './engine-read-common.js';
 import {
   engineSourceReader,
+  shownFigureValues,
   type EngineReadAt,
   type EngineRelation,
   type EngineRow,
@@ -306,7 +307,9 @@ export function createSourceListReader(options: {
       );
       let reaches: { days: number; since: string } | undefined;
       // A company's own program has a time limit of its own (`company-code.ts`).
-      if (before?.kind === 'rows' && before.workedOut) remaining = clock();
+      // So has what was read in portions.
+      if (before?.kind === 'rows' && (before.workedOut || before.ownTime))
+        remaining = clock();
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -349,7 +352,10 @@ export function createSourceListReader(options: {
             if (relation.kind === 'tooMany')
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
             // The engine's own gate says no, or it keeps nothing here yet.
-            if (relation.kind === 'refused') return null;
+            if (relation.kind === 'refused') {
+              if (relation.why === undefined) return null;
+              throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
+            }
             untold =
               relation.kind === 'rows' &&
               (relation.partly === true || !!relation.unread?.length);
@@ -454,27 +460,13 @@ export function createSourceListReader(options: {
       withoutReadSnapshot(async () => {
         const at = { view, company, pool, queryGateway };
         const found = new Map<string, EngineRow>();
-        for (const { figure } of figures) {
-          const reader = engineSourceReader(figure.provider);
-          const named = new Set([
-            figure.figureId,
-            ...(figure.beside ?? []).map(({ columnId }) => columnId),
-          ]);
-          // A list may have longer pages than this figure is read for at once.
-          const most = figure.limits.page ?? records.length;
-          for (let from = 0; from < records.length; from += most)
-            for (const [recordId, row] of await reader.shownFigure!(
-              at,
-              figure.figureId,
-              records.slice(from, from + most),
-            ))
-              found.set(recordId, {
-                ...found.get(recordId),
-                ...Object.fromEntries(
-                  Object.entries(row).filter(([id]) => named.has(id)),
-                ),
-              });
-        }
+        for (const { figure } of figures)
+          for (const [recordId, row] of await shownFigureValues(
+            at,
+            figure,
+            records,
+          ))
+            found.set(recordId, { ...found.get(recordId), ...row });
         return found;
       }),
     withheldColumns: async (view, sourceId, company) =>
@@ -563,10 +555,14 @@ export function createSourceListReader(options: {
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
-          // A company's own program has a time limit of its own.
-          if (prepared?.kind === 'rows' && prepared.workedOut)
+          // A company's own program has a time limit of its own, and what was
+          // read in portions took what it needed.
+          if (
+            prepared?.kind === 'rows' &&
+            (prepared.workedOut || prepared.ownTime)
+          )
             remaining = clock();
-          const result = await withReportReadSnapshot(
+          const answer = await withReportReadSnapshot(
             pool,
             context,
             async (client, held) => {
@@ -606,8 +602,9 @@ export function createSourceListReader(options: {
               );
             },
           );
-          // Nothing is shown to a person whose right ended while it was read.
-          if (result)
+          // Nothing is shown to a person whose right ended while it was read,
+          // nor why there is nothing.
+          if (answer)
             await withTrustedRequestTransaction(
               pool,
               context,
@@ -615,15 +612,22 @@ export function createSourceListReader(options: {
                 verifyReportAuthority(client, view as never, remaining),
               remaining,
             );
+          if (answer && 'why' in answer)
+            throw new SourceListRefusal('SOURCE_LIST_REFUSED', answer.why);
+          const result = answer;
           const counted = result && (await besides);
-          const outside =
-            counted &&
-            [
-              untold && untoldWords(untold, counted.untold),
-              elsewhere && untoldWords(elsewhere, counted.elsewhere),
-            ]
-              .filter(Boolean)
-              .join(' ');
+          const outside = [
+            counted && untold && untoldWords(untold, counted.untold),
+            counted && elsewhere && untoldWords(elsewhere, counted.elsewhere),
+            // LOT-TRACE-1: what it says of the words that were typed, such as
+            // that it is not all: on the page, in the file and to the assistant.
+            ...((may.source.ownWords &&
+              prepared?.kind === 'rows' &&
+              prepared.said) ||
+              []),
+          ]
+            .filter(Boolean)
+            .join(' ');
           const said =
             result && outside
               ? Object.freeze({
@@ -748,7 +752,7 @@ async function listRows(
   { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
-): Promise<SemanticQueryResultEnvelope | null> {
+): Promise<SemanticQueryResultEnvelope | { readonly why: string } | null> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
   const instant =
@@ -784,7 +788,8 @@ async function listRows(
   )
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
   // The engine's own gate says no, or it keeps nothing here yet.
-  if (relation.kind === 'refused') return null;
+  if (relation.kind === 'refused')
+    return relation.why === undefined ? null : { why: relation.why };
 
   // What is told of shown rows only is not worked out for the others.
   const late = allowed.filter(

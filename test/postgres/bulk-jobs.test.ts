@@ -1,4 +1,4 @@
-// postgres-suite: postgres-852 (estimate 300 s)
+// postgres-suite: postgres-890 (estimate 300 s)
 // BULK-1: one change to many records, on the real database and the real
 // operation gateway: a type the product ships and types a company made.
 import assert from 'node:assert/strict';

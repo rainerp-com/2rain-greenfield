@@ -12,11 +12,17 @@
  *  - `lines` (BILL-CONTROL-1): what its lines add up to before tax, where the
  *    record's own subtotal is written only by the act that is approved.
  * Never a figure of other records or of clocked time: it could change without
- * a change of the record, after somebody said yes.
+ * a change of the record, after somebody said yes. Nor one that asks TODAY,
+ * itself or through a value it reads: it changes overnight.
  */
 import type { DerivedTerm } from './line-totals.js';
-import { derivedOperandIds } from './line-totals.js';
+import { derivedOperandIds, termReadsToday } from './line-totals.js';
 import type { CompiledApprovalLines, LineOver } from './approval-lines.js';
+import type {
+  CompiledInOrder,
+  CompiledStepOrder,
+  StepNow,
+} from './approval-steps.js';
 import { recordReadQuery } from './record-read-query.js';
 
 export type ApprovalStepApprover =
@@ -28,6 +34,8 @@ export interface CompiledApprovalStep {
   readonly above?: string;
   /** BILL-CONTROL-1: asked while a line is over its limit. The first step. */
   readonly lines?: true;
+  /** APPROVAL-STEPS-1: asked by a condition, in rounds. */
+  readonly order?: CompiledStepOrder;
   readonly approver: ApprovalStepApprover;
 }
 
@@ -207,6 +215,9 @@ function parts(
 const OTHER_RECORDS =
   'The amount an approval goes by is made only of the record’s own amounts and lines. A total of other records or of clocked time can change after somebody said yes.';
 
+const ASKS_TODAY =
+  'The amount an approval goes by cannot ask TODAY: it changes overnight, after somebody said yes. Take the amount it is worked out from.';
+
 /** The compiled amount, or why it cannot be one. */
 export function compiledApprovalAmount(
   source: AmountSource,
@@ -316,6 +327,8 @@ export function compiledApprovalAmount(
       rule: 'This figure is written when the document is issued, so an approval before that cannot go by it. Take its amount, or what its lines add up to.',
     };
   const { rollups, derived, stored } = parts(source, fieldId);
+  if (derived.some(({ expression }) => termReadsToday(expression)))
+    return { rule: ASKS_TODAY };
   for (const id of stored) {
     const field = source.fields.find(
       (one) =>
@@ -496,6 +509,8 @@ export interface ApprovalAmountNow {
   readonly currency: string | null;
   /** BILL-CONTROL-1: the lines over their limit now, where one is set. */
   readonly over?: readonly LineOver[];
+  /** APPROVAL-STEPS-1: each step as the record is now. */
+  readonly steps?: readonly StepNow[];
 }
 
 /**
@@ -522,11 +537,16 @@ export function approvalStepsAsked(
     readonly amount?: CompiledApprovalAmount;
     readonly lines?: CompiledApprovalLines;
     readonly steps?: readonly CompiledApprovalStep[];
+    readonly inOrder?: CompiledInOrder;
   },
   now: ApprovalAmountNow | undefined,
 ): readonly number[] | null {
   const { amount, lines, steps } = approval;
   if (!steps?.length) return [1];
+  if (approval.inOrder)
+    return (
+      now?.steps?.flatMap(({ step, asked }) => (asked ? [step] : [])) ?? null
+    );
   if (lines && !now?.over) return null;
   const byAmount = steps.flatMap((step, at) =>
     step.above === undefined

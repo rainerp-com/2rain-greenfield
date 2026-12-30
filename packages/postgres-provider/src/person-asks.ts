@@ -1,6 +1,6 @@
 /**
  * ASK-PERSON-1: the questions that are put to the person looking, and how they
- * answer one. The rows are the database's (0410): it tells a person of nothing
+ * answer one. The rows are the database's (0422): it tells a person of nothing
  * but what is asked of them, and takes an answer from nobody else. The question
  * stands in the list where workflows ask; "Answer" is an entry of the step
  * catalogue. This knows no page, no record type and no asker by name.

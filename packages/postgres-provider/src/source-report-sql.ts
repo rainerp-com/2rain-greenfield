@@ -96,10 +96,10 @@ const currencyCode = (code: string) => {
   if (!/^[A-Z]{3}$/u.test(code)) throw new Error('A currency is no code');
   return code;
 };
-/** The parts every statement here is made of. */
-function parts(input: SqlInput) {
+/** The parts every statement here is made of. Two sides of one statement bind
+ * into the same `values`. */
+export function parts(input: SqlInput, values: unknown[] = []) {
   const { source, now, relation, kept, day, period, taking = {} } = input;
-  const values: unknown[] = [];
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const typed = engineRelationSql(relation, source.columns, bind);
   const raw = (id: string) =>

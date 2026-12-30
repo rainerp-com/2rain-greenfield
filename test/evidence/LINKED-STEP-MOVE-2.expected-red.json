@@ -23,7 +23,7 @@
     {
       "name": "linked-approval-current",
       "claim": "A linked move runs only on an approval of the linked record exactly as it is now. The mutant lets an approval of an older version count; A3 then finds the edited visit sent out though nobody approved the edit. (An approval missing altogether is refused twice, by the consume step and by the single state writer, so no single mutation shows that move.)",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0419_approval_steps.sql",
       "original": "          AND c.image_digest = p_digest\n",
       "replacement": "",
       "test": {

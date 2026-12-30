@@ -80,6 +80,8 @@ export async function newLineCostFor(
   const rule = rulesOf(view).find((r) => r.host.lineEntity === line.entityId);
   const record = rule && relations[rule.host.lines];
   const names = rule?.costFor.relation ?? '';
+  // SETS-1: a loose line joins no set by itself, though there is only one.
+  if (names && names === rule?.host.sets?.of) return relations;
   const wanted = relations[names];
   if (
     !record ||
