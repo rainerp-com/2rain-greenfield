@@ -6,7 +6,6 @@
  * the form's own page. A field that may stay empty may still be emptied, and an
  * old record whose field stands empty opens and takes a change of another field.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
