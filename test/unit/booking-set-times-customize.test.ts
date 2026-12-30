@@ -138,11 +138,11 @@ test('a role books what a link names, and may be left out while it is empty', ()
   const words = text(plain, linked);
   assert.match(
     words,
-    /Drell is what “Drell” of the Flims names, and nothing else can be booked for it\. While that is empty it is left out\./u,
+    /When all are booked together, Drell is what “Drell” of the Flims names\. While that is empty it is left out\. The role’s own Hold can still book another one\./u,
   );
   assert.match(
     words,
-    /Quax is what “Quax” of the Flims names.*While that is empty nothing can be held\./u,
+    /Quax is what “Quax” of the Flims names\. While that is empty they cannot be held together\./u,
   );
   const byHand = placed(linked, [
     followLink(DRELL, null),

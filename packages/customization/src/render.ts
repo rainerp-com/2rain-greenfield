@@ -891,7 +891,7 @@ export function renderReleaseDiff(input: {
     new Map(
       ((b.links ?? []) as readonly Json[]).map((one) => [
         String(one.slotId),
-        `${roleLabel(d, String(one.slotId))} is what “${linkLabel(d, String(one.relationId))}” of the ${entityLabel(d, String(b.ownerEntity))} names, and nothing else can be booked for it.${one.mayBeEmpty === true ? ' While that is empty it is left out.' : ' While that is empty nothing can be held.'}`,
+        `When all are booked together, ${roleLabel(d, String(one.slotId))} is what “${linkLabel(d, String(one.relationId))}” of the ${entityLabel(d, String(b.ownerEntity))} names.${one.mayBeEmpty === true ? ' While that is empty it is left out.' : ' While that is empty they cannot be held together.'} The role’s own Hold can still book another one.`,
       ]),
     );
   const setsBefore = exactSets(from);

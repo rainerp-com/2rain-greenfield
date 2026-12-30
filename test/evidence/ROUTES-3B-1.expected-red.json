@@ -92,6 +92,40 @@
           "expected": "times"
         }
       ]
+    },
+    {
+      "name": "bt-new-hours-still-moved",
+      "claim": "Bookings: what was booked before the company set or changed the working hours of one of its things can still be moved, held to the hours of today. With the plan in the compare every such move fails, without a word why.",
+      "file": "db/migrations/0405_booking_set_times.sql",
+      "original": "'deadline'])#-'{binding,resourcePlan}'\n            IS DISTINCT",
+      "replacement": "'deadline'])\n            IS DISTINCT",
+      "test": {
+        "files": ["test/postgres/booking-set-times-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times-page.test.ts",
+          "name": "working hours published after the hold: still confirmed, and still moved",
+          "expected": "'10:00-11:00'"
+        }
+      ]
+    },
+    {
+      "name": "bt-new-hours-still-confirmed",
+      "claim": "Bookings: what was held before the company set or changed the working hours of one of its things can still be confirmed. With the plan in the compare the press fails until the hold runs out.",
+      "file": "db/migrations/0405_booking_set_times.sql",
+      "original": "        IF to_jsonb(inserted)#-'{binding,resourcePlan}' IS DISTINCT FROM",
+      "replacement": "        IF to_jsonb(inserted) IS DISTINCT FROM",
+      "test": {
+        "files": ["test/postgres/booking-set-times-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-set-times-page.test.ts",
+          "name": "working hours published after the hold: still confirmed, and still moved",
+          "expected": "'hold'"
+        }
+      ]
     }
   ]
 }

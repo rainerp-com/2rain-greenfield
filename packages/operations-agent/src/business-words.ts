@@ -165,12 +165,12 @@ export function businessEffect(
     'booking' in operation &&
     operation.booking?.bindingVersion === 'booking.exactSet/v1'
   ) {
-    const verb = {
-      hold: 'holds',
-      confirm: 'confirms',
-      cancel: 'cancels',
-      changeInterval: 'changes the times of',
-    }[operation.booking.operation];
+    // A role may be left out of what is booked, so no number is told here.
+    if (operation.booking.operation === 'changeInterval')
+      return `changes the times of all that is booked together for this ${it}`;
+    const verb = { hold: 'holds', confirm: 'confirms', cancel: 'cancels' }[
+      operation.booking.operation
+    ];
     return `${verb} all ${operation.booking.slots.length} resource positions for this ${it}`;
   }
   const parent = words.roleParent(entity);
