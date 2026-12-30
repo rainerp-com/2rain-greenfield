@@ -831,7 +831,7 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "an invoice to a third company is still named",
-          "expected": "strictly equal"
+          "expected": "undefined !== 2"
         }
       ]
     },
@@ -853,7 +853,7 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "an invoice to a third company is still named",
-          "expected": "strictly equal"
+          "expected": "undefined !== 2"
         }
       ]
     },
