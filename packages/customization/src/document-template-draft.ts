@@ -217,7 +217,8 @@ export function templatePatchFromForm(
 
   const identityFieldId =
     kind === 'label' ||
-    (numberField === '' && (kind === 'contract' || kind === 'reportRow'))
+    kind === 'reportRow' ||
+    (numberField === '' && kind === 'contract')
       ? null
       : numberField!;
   const header = target.queries.find(
@@ -650,7 +651,7 @@ export const TemplateEditSchema = z.strictObject({
     ])
     .optional()
     .describe(
-      'Required when creating; a revision keeps its kind. label: a sticker of its own small size, with a heading, a text, a few fields and the code to scan. reportRow: for each row of a report whose papers.layout names it, without a table and with or without a number; the figures come from the report',
+      'Required when creating; a revision keeps its kind. label: a sticker of its own small size, with a heading, a text, a few fields and the code to scan. reportRow: for each row of a report whose papers.layout names it, without a table or an identityField (list a number among its fields); the figures come from the report',
     ),
   query: id
     .optional()
@@ -830,6 +831,14 @@ export function draftDocumentTemplate(
   else if (edit.documentKind === 'customerStatement')
     throw new Error(
       'A customer statement template reads a certified account and companies, so revise a listed one instead of creating one.',
+    );
+
+  if (
+    edit.identityField &&
+    (previous?.documentKind ?? edit.documentKind) === 'reportRow'
+  )
+    throw new Error(
+      'A layout for the rows of a report has no number at the top: list the number among its fields.',
     );
 
   // Choose the one listed query/table that covers what was asked; a plain

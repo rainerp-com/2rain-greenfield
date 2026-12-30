@@ -54,6 +54,8 @@ CREATE TABLE platform.report_papers (
   words_digest text NOT NULL CHECK (words_digest ~ '^[0-9a-f]{64}$'),
   -- Every printed word, as it was.
   content jsonb NOT NULL CHECK (jsonb_typeof(content)='array'),
+  -- How much of one file it takes when it is printed, in thousandths: those of a file come to no more than 1000.
+  share integer NOT NULL CHECK (share BETWEEN 1 AND 1000),
   PRIMARY KEY (tenant_id,environment_id,paper_id),
   UNIQUE (tenant_id,environment_id,company_id,report_id,series,record_type,record_id,version),
   UNIQUE (tenant_id,environment_id,predecessor),
@@ -112,7 +114,7 @@ REVOKE ALL ON FUNCTION north_star_internal.report_papers_same(uuid,bigint,text) 
 
 -- Keeps one set. `made`: report, series, layout, layoutRevision, recordType, seen (the last set the person saw, or null),
 -- rests, lists, counts, look, facts, digest, total and apart ([{f,per,v}]: the report's own total, and what got no paper),
--- papers ([{id,type,record,title,gone,figures,figuresDigest,wordsDigest,content,version,predecessor}]).
+-- papers ([{id,type,record,title,gone,figures,figuresDigest,wordsDigest,content,share,version,predecessor}]).
 CREATE FUNCTION platform.report_papers_make(company uuid,released uuid,expected_fence bigint,epoch text,made jsonb)
 RETURNS TABLE(id uuid,again boolean) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE i record; asked text[]; last platform.report_paper_sets; made_id uuid:=gen_random_uuid(); wrong boolean; BEGIN
@@ -126,12 +128,13 @@ DECLARE i record; asked text[]; last platform.report_paper_sets; made_id uuid:=g
   SELECT array_agg(value) INTO asked FROM jsonb_array_elements_text(made->'lists');
   IF asked IS NULL OR NOT north_star_internal.report_papers_may(company,true)
     OR NOT asked <@ north_star_internal.report_papers_lists(company) THEN RAISE EXCEPTION 'rowPapers.notAllowed'; END IF;
-  -- The running design has this report, and it makes papers of this type by this layout.
+  -- The running design has this report, and it makes papers of this type by this layout; the list the report stands
+  -- beside is among those asked for, whatever the program says it rests on.
   IF NOT EXISTS (SELECT FROM platform.document_app(i.tenant_id,i.environment_id) app,
       jsonb_array_elements(app->'surfaces') s, jsonb_array_elements(app->'documentTemplatePointers') t,
       jsonb_array_elements(app->'documentTemplateRevisions') r
     WHERE s #>> '{report,reportId}'=made->>'report' AND s->>'lifecycle'='active'
-      AND s #>> '{report,body,engine,papers,layout}'=made->>'layout' AND t->>'templateId'=made->>'layout'
+      AND s #>> '{report,body,source,queryId}'=ANY(asked) AND s #>> '{report,body,engine,papers,layout}'=made->>'layout' AND t->>'templateId'=made->>'layout'
       AND t->>'activeRevisionId'=made->>'layoutRevision' AND r->>'revisionId'=t->>'activeRevisionId'
       AND r->>'documentKind'='reportRow' AND r->>'entityId'=made->>'recordType') THEN
     RAISE EXCEPTION 'rowPapers.rightsMoved'; END IF;
@@ -158,11 +161,11 @@ DECLARE i record; asked text[]; last platform.report_paper_sets; made_id uuid:=g
       OR (NOT n.gone AND n.type IS DISTINCT FROM made->>'recordType')) INTO wrong;
   IF wrong THEN RAISE EXCEPTION 'rowPapers.madeMeanwhile'; END IF;
   INSERT INTO platform.report_papers(tenant_id,environment_id,company_id,paper_id,set_id,report_id,series,record_type,record_id,title,version,
-      predecessor,gone,figures,figures_digest,words_digest,content)
+      predecessor,gone,figures,figures_digest,words_digest,content,share)
     SELECT i.tenant_id,i.environment_id,company,n.id,made_id,made->>'report',made->>'series',n.type,n.record,n.title,n.version,
-      n.predecessor,n.gone,n.figures,n."figuresDigest",n."wordsDigest",n.content
+      n.predecessor,n.gone,n.figures,n."figuresDigest",n."wordsDigest",n.content,n.share
     FROM jsonb_to_recordset(made->'papers') n(id uuid,type text,record uuid,title text,version integer,predecessor uuid,gone boolean,
-      figures jsonb,"figuresDigest" text,"wordsDigest" text,content jsonb);
+      figures jsonb,"figuresDigest" text,"wordsDigest" text,content jsonb,share integer);
   -- The papers that stand, and what got none, are the total of the report: each figure, each currency.
   SELECT EXISTS (SELECT FROM (
     SELECT (x->>'f')::integer AS f,x->>'per' AS per,(x->>'v')::numeric AS v FROM (
@@ -218,8 +221,8 @@ DECLARE i record; held text[]; BEGIN
           WHERE (s.tenant_id,s.environment_id,s.company_id,s.report_id,s.series)=(i.tenant_id,i.environment_id,company,asks->>'report',asks->>'series')
           ORDER BY s.set_no DESC LIMIT 1),
         'papers',coalesce((SELECT jsonb_agg(jsonb_build_object('id',n.paper_id,'type',n.record_type,'record',n.record_id,'title',n.title,'version',n.version,
-          'gone',n.gone,'figures',n.figures_digest,'words',n.words_digest,'size',n.size) ORDER BY n.record_type,n.record_id)
-          FROM (SELECT DISTINCT ON (p.record_type,p.record_id) p.*,length(p.content::text) AS size FROM platform.report_papers p
+          'gone',n.gone,'figures',n.figures_digest,'words',n.words_digest,'share',n.share) ORDER BY n.record_type,n.record_id)
+          FROM (SELECT DISTINCT ON (p.record_type,p.record_id) p.* FROM platform.report_papers p
             WHERE (p.tenant_id,p.environment_id,p.company_id,p.report_id,p.series)=(i.tenant_id,i.environment_id,company,asks->>'report',asks->>'series')
             ORDER BY p.record_type,p.record_id,p.version DESC) n),'[]'::jsonb)),
       NULL::text,NULL::uuid,NULL::text,NULL::text,NULL::text,NULL::date,NULL::date,NULL::integer,NULL::integer,NULL::boolean,NULL::text,

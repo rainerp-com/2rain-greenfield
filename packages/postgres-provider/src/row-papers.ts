@@ -48,6 +48,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  MOST_LONG_LOOKS,
   MOST_PAPERS_IN_A_FILE,
   ROW_PAPERS_MILLISECONDS,
   type RowPapersAsk,
@@ -83,7 +84,11 @@ import {
   printedWords,
   sourceField,
 } from './document-linked-names.js';
-import { renderDocumentPdf, type DocumentPdfInput } from './document-pdf.js';
+import {
+  DOCUMENT_PDF_PAPER_PAGES,
+  renderDocumentPdf,
+  type DocumentPdfInput,
+} from './document-pdf.js';
 import {
   formatDecimal,
   formatField,
@@ -105,6 +110,7 @@ import {
   wholeAnswer,
   type KeptRights,
 } from './row-paper-rights.js';
+import { rowPaperShare, WHOLE_FILE } from './row-paper-share.js';
 import { prepareSourceReport } from './source-report-run.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
@@ -123,10 +129,6 @@ const MOVED = `The design or the rights changed while the papers were read. ${NO
 const BEFORE_GONE = `The papers made before show something that is no longer in your design, so nobody can open them and nothing can be compared with them. Put it back first. ${NOTHING_MADE}`;
 const UNAVAILABLE = 'This paper is not here, or you may not open it.';
 const TOO_LONG = `This took longer than it may. ${NOTHING_MADE} Choose a shorter period, or try again when fewer people work.`;
-/** What the renderer takes of one paper. */
-const PAPER_BYTES = 400 * 1024;
-/** Kept words of the papers that are drawn in one file. */
-const PART_BYTES = 120 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const digestOf = (value: unknown) =>
@@ -185,7 +187,7 @@ interface Standing {
     readonly gone: boolean;
     readonly figures: string;
     readonly words: string;
-    readonly size: number;
+    readonly share: number;
   }[];
 }
 interface NewPaper {
@@ -200,6 +202,8 @@ interface NewPaper {
   readonly figuresDigest: string;
   readonly wordsDigest: string;
   readonly content: readonly Block[];
+  /** How much of one file it takes, in thousandths. */
+  readonly share: number;
 }
 /** What a report is asked, once its rights and days are through. */
 interface Opened {
@@ -226,6 +230,9 @@ interface Worked {
   readonly made: Readonly<Record<string, unknown>>;
 }
 
+const personOf = (view: RequestRuntimeView) =>
+  `${view.tenantId} ${view.environmentId} ${view.principalId}`;
+
 /** The word of a unit: a design keeps it as the end of an ID, `UNIT_SQ_FT`. */
 const unitWord = (per: string) =>
   per.startsWith('UNIT_')
@@ -234,9 +241,9 @@ const unitWord = (per: string) =>
 
 export class PostgresRowPapers implements RowPapersGateway {
   readonly #trust: PostgresTrustService;
-  /** Who looks now: one long look at a time for a person, so that several do
-   * not hold every connection there is. */
-  readonly #looking = new Set<string>();
+  /** Who looks or makes now: one at a time for a person, and a few of all
+   * together, so that they never hold every connection there is. */
+  readonly #looking = new Map<string, 'look' | 'make'>();
 
   constructor(
     private readonly pool: Pool,
@@ -255,7 +262,7 @@ export class PostgresRowPapers implements RowPapersGateway {
     ask: RowPapersAsk,
     deadline?: DocumentDeadline,
   ): Promise<RowPapersLook> {
-    return this.#alone(view, deadline, async (time) => {
+    return this.#alone(view, 'look', deadline, async (time) => {
       const worked = await this.#work(view, ask, time);
       if (worked === 'again') throw new Error('Nobody said yes yet');
       return worked.look;
@@ -268,10 +275,11 @@ export class PostgresRowPapers implements RowPapersGateway {
     deadline?: DocumentDeadline,
   ): Promise<RowPapersStanding> {
     return this.#within(deadline, async (time) => {
-      const opened = await this.#open(view, ask, time);
-      await this.#mayCompare(view, ask.company, opened);
+      // To print is to open what is there: it takes no right to add files.
+      const opened = await this.#open(view, ask, time, false);
+      await this.#mayCompare(view, ask.company, opened, false);
       const standing = await this.#read(view, (client) =>
-        this.#standing(client, view, ask.company, opened),
+        this.#standing(client, view, ask.company, opened, false),
       );
       return standingOf(opened.key, standing);
     });
@@ -288,7 +296,8 @@ export class PostgresRowPapers implements RowPapersGateway {
       !(seen.last === null || uuid.test(seen.last))
     )
       return refuse(422, ROW_PAPERS_CHANGED);
-    return this.#alone(view, deadline, async (time) => {
+    if (this.#looking.get(personOf(view)) === 'make') return { kind: 'making' };
+    return this.#alone(view, 'make', deadline, async (time) => {
       const worked = await this.#work(view, ask, time, seen);
       if (worked === 'again') return { kind: 'again' };
       if (worked.look.digest !== seen.digest || worked.look.last !== seen.last)
@@ -402,16 +411,25 @@ export class PostgresRowPapers implements RowPapersGateway {
   }
   async #alone<T>(
     view: RequestRuntimeView,
+    what: 'look' | 'make',
     deadline: DocumentDeadline | undefined,
     work: (time: DocumentDeadline) => Promise<T>,
   ): Promise<T> {
-    const person = `${view.tenantId} ${view.environmentId} ${view.principalId}`;
-    if (this.#looking.has(person))
+    const person = personOf(view);
+    const now = this.#looking.get(person);
+    if (now !== undefined)
       return refuse(
         429,
-        `You are looking at papers already. Wait until that is through. ${NOTHING_MADE}`,
+        now === 'make'
+          ? 'Papers are being made for you by a press before this one. Wait until that is through, then look again.'
+          : `You are looking at papers already. Wait until that is through. ${NOTHING_MADE}`,
       );
-    this.#looking.add(person);
+    if (this.#looking.size >= MOST_LONG_LOOKS)
+      return refuse(
+        429,
+        `Others are looking at papers at this moment. ${NOTHING_MADE} Try again in a moment.`,
+      );
+    this.#looking.set(person, what);
     try {
       return await this.#within(deadline, work);
     } finally {
@@ -437,6 +455,7 @@ export class PostgresRowPapers implements RowPapersGateway {
     view: RequestRuntimeView,
     { queryId, company, parameters }: RowPapersAsk,
     time: DocumentDeadline,
+    adding = true,
   ): Promise<Opened> {
     const report = registeredReportFromPinnedView(view, queryId)?.report;
     const choices = report && sourceChoicesOf(report);
@@ -484,14 +503,18 @@ export class PostgresRowPapers implements RowPapersGateway {
           fieldIds: [],
           permissionIds: [
             ROW_PAPER_RIGHTS[0],
-            'northstar.documents:permission.upload',
+            adding
+              ? 'northstar.documents:permission.upload'
+              : ROW_PAPER_RIGHTS[1],
           ],
         }),
       )
     )
       return refuse(
         403,
-        `Making papers takes the right to see and to add files in this company, and to read its name. ${NOTHING_MADE}`,
+        adding
+          ? `Making papers takes the right to see and to add files in this company, and to read its name. ${NOTHING_MADE}`
+          : 'Printing papers takes the right to see and to open files in this company, and to read its name.',
       );
     if (!(await this.queries.restsStand(view as never, rests)))
       return refuse(422, `${ROW_PAPER_GONE} ${NOTHING_MADE}`);
@@ -569,13 +592,14 @@ export class PostgresRowPapers implements RowPapersGateway {
     view: RequestRuntimeView,
     company: string,
     { report, series }: Opened,
+    adding = true,
   ): Promise<void> {
     const kept = await this.#read(view, (client) =>
       paperSaid<KeptRights>(client, view, company, {
         what: 'rights',
         report: report.revision.reportId,
         series,
-        adding: true,
+        ...(adding && { adding }),
       }),
     );
     const ask = this.queries.askRests(view as never, company);
@@ -590,12 +614,13 @@ export class PostgresRowPapers implements RowPapersGateway {
     view: RequestRuntimeView,
     company: string,
     { report, series }: Pick<Opened, 'report' | 'series'>,
+    adding = true,
   ): Promise<Standing> {
     const [standing] = await paperSaid<Standing>(client, view, company, {
       what: 'standing',
       report: report.revision.reportId,
       series,
-      adding: true,
+      ...(adding && { adding }),
     });
     // None at all is told when there is no set in the company yet.
     return standing ?? { set: null, papers: [] };
@@ -662,18 +687,17 @@ export class PostgresRowPapers implements RowPapersGateway {
       const papers: NewPaper[] = [];
       const count = { fresh: 0, figures: 0, words: 0, same: 0 };
       const every: unknown[] = [];
+      // Held against what the renderer takes, before anybody can say yes.
+      const shares = drawn.papers.map((content) => shareOf(drawn.look, content));
+      const long = rows.papers.filter((_, at) => shares[at] === null);
+      if (long.length)
+        return refuse(422, tooLong(long));
       for (const [at, row] of rows.papers.entries()) {
         const content = drawn.papers[at]!;
         const id = `${row.record.typeId} ${row.record.recordId}`;
         const figuresDigest = digestOf([row.sums, row.lines]);
         const wordsDigest = digestOf([drawn.look, content]);
         every.push([id, row.title, figuresDigest, wordsDigest]);
-        const size = Buffer.byteLength(JSON.stringify(content));
-        if (size > PAPER_BYTES)
-          return refuse(
-            422,
-            `The paper of “${row.title}” is longer than one that can be printed. Divide the figures by fewer columns, or choose a shorter period. ${NOTHING_MADE}`,
-          );
         const old = before.get(id);
         before.delete(id);
         if (old && !old.gone && old.figures === figuresDigest)
@@ -695,6 +719,7 @@ export class PostgresRowPapers implements RowPapersGateway {
           figuresDigest,
           wordsDigest,
           content,
+          share: shares[at]!,
         });
       }
       const small = new Set(
@@ -712,7 +737,14 @@ export class PostgresRowPapers implements RowPapersGateway {
         if (old.gone) continue;
         gone.push(old.title);
         if (small.has(id)) below.push(old.title);
-        const content = nothingAnyMore(template, key, old.title);
+        const content = nothingAnyMore(
+          template,
+          key,
+          drawn.printable(old.title, `The name “${old.title}”`),
+        );
+        const share = shareOf(drawn.look, content);
+        if (share === null)
+          return refuse(422, tooLong([{ title: old.title, lines: [] }]));
         papers.push({
           id: randomUUID(),
           type: old.type,
@@ -725,6 +757,7 @@ export class PostgresRowPapers implements RowPapersGateway {
           figuresDigest: digestOf([]),
           wordsDigest: digestOf([drawn.look, content]),
           content,
+          share,
         });
       }
 
@@ -1052,6 +1085,7 @@ export class PostgresRowPapers implements RowPapersGateway {
     return {
       papers,
       look,
+      printable,
       empty: [...empty].map(([label, names]) => ({ label, names })),
     };
   }
@@ -1317,6 +1351,35 @@ function versionWords(
     : `Version ${String(version)}, made on ${said(made)}. It takes the place of version ${String(before)} of ${said(beforeMade)}.`;
 }
 
+/** What a paper takes of a file, with the longest line that is printed under it
+ * about its version; null: it cannot be printed. */
+const shareOf = (look: PaperLook, content: readonly Block[]) => {
+  const at = new Date('2026-09-30T23:59:00Z');
+  const version = 999_999;
+  return rowPaperShare({
+    ...look,
+    blocks: [
+      ...content,
+      {
+        kind: 'text',
+        text: versionWords(look, {
+          version,
+          made_at: at,
+          before_version: version,
+          before_made_at: at,
+        }),
+      },
+    ],
+  });
+};
+const tooLong = (
+  rows: readonly Pick<RowPaperRow, 'title' | 'lines'>[],
+): string => {
+  const one = rows.length === 1;
+  const most = Math.max(...rows.map(({ lines }) => lines.length));
+  return `${one ? 'The paper' : 'The papers'} of ${named(rows.map(({ title }) => title))} ${one ? 'is' : 'are'} longer than one that can be printed, which has at most ${String(DOCUMENT_PDF_PAPER_PAGES)} pages${most ? `; ${one ? 'it has' : 'the longest has'} ${String(most)} lines` : ''}. Divide the figures by fewer columns, or choose a shorter period. ${NOTHING_MADE}`;
+};
+
 /** The newest papers by name, in files of which each can be drawn. */
 function standingOf(
   key: RowPapersKey,
@@ -1327,20 +1390,20 @@ function standingOf(
   );
   const parts: RowPapersPart[] = [];
   let ids: string[] = [];
-  let bytes = 0;
+  let filled = 0;
   let first = 1;
   const close = () => {
     if (!ids.length) return;
     parts.push({ first, last: first + ids.length - 1, paperIds: ids });
     first += ids.length;
     ids = [];
-    bytes = 0;
+    filled = 0;
   };
-  for (const { id, size } of sorted) {
-    if (ids.length === MOST_PAPERS_IN_A_FILE || bytes + size > PART_BYTES)
+  for (const { id, share } of sorted) {
+    if (ids.length === MOST_PAPERS_IN_A_FILE || filled + share > WHOLE_FILE)
       close();
     ids.push(id);
-    bytes += size;
+    filled += share;
   }
   close();
   return { key, count: sorted.length, parts };

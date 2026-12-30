@@ -50,6 +50,8 @@ type PdfBlock =
     };
 
 export const DOCUMENT_PDF_MAX_BYTES = 1024 * 1024;
+/** Pages of one paper; a file of several holds as many for each. */
+export const DOCUMENT_PDF_PAPER_PAGES = 20;
 
 export async function renderDocumentPdf(
   input: DocumentPdfInput,
@@ -104,6 +106,7 @@ async function runRenderer(
         sheet:
           input && isLabelSize(input.paper) ? labelPoints(input.paper) : null,
         outputLimit: DOCUMENT_PDF_MAX_BYTES,
+        paperPages: DOCUMENT_PDF_PAPER_PAGES,
       },
     },
   );

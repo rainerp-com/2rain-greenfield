@@ -76,8 +76,10 @@ export interface RowPapersLook extends RowPapersStanding, RowPapersSeen {
   /** Everything is as it was: there is nothing to make. */
   readonly nothing: boolean;
 }
-export type RowPapersMade =
-  { readonly kind: 'made' | 'again' } | { readonly kind: 'nothing' };
+/** `making`: a press of the same person before this one is still at work. */
+export interface RowPapersMade {
+  readonly kind: 'made' | 'again' | 'nothing' | 'making';
+}
 
 export interface RowPapersGateway {
   look(
@@ -108,5 +110,8 @@ export interface RowPapersGateway {
 
 /** Papers one file holds at most. */
 export const MOST_PAPERS_IN_A_FILE = 25;
+/** Looks and yeses at one time, of everybody together: each holds a connection
+ * and a snapshot for as long as it takes. */
+export const MOST_LONG_LOOKS = 4;
 /** The time a look may take, and a yes with keeping the papers. */
 export const ROW_PAPERS_MILLISECONDS = 25_000;

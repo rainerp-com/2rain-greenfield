@@ -28,6 +28,9 @@ const OUTCOMES: Readonly<Record<string, string>> = {
   changed:
     'Something changed since you looked. Nothing was made. Read it again below.',
   failed: 'Nothing was made.',
+  making:
+    'The papers are being made by a press before this one; this press made none. Open this page again in a moment.',
+  busy: 'Papers are being looked at in this moment, so this press made none. Wait until that is through, then look again.',
 };
 
 const KEYS = ['from', 'through', 'days', 'also'];

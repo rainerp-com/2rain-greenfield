@@ -7502,9 +7502,6 @@ function documentTemplateForm(
       .flatMap((block) => (block.kind === 'field' ? [placeToken(block)] : []))
       .map((place) => `${current!.headerQueryId}/${place}`);
     const row = current?.layout.find((block) => block.kind === 'row');
-    const number = current
-      ? `${current.headerQueryId}/${current.identityFieldId ?? ''}`
-      : undefined;
     return `${pageHeading('For the rows of a report: ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
@@ -7513,9 +7510,9 @@ function documentTemplateForm(
     <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
     <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
     <input type="hidden" name="documentKind" value="reportRow">
+    <input type="hidden" name="identity" value="${escapeHtml((current?.headerQueryId ?? target.queries[0]!.queryId) + '/')}">
     <p>A report that names this layout makes one paper for each of its rows. The figures come from the report, by the names it gives them.</p>
     <label>Name of the layout <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
-    <label>Number at the top <select name="identity" required>${options([[(current?.headerQueryId ?? target.queries[0]!.queryId) + '/', 'No number'], ...identityOptions], number)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
     ${slots(

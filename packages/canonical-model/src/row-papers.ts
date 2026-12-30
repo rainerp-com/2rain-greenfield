@@ -128,6 +128,8 @@ export function rowPaperRefusal(
       : null;
   if (rows.length !== 1)
     return `“${revision.label}” is for a row of a report, so it says once where the figures of the row stand.`;
+  if (revision.identityFieldId !== null)
+    return `“${revision.label}” is for a row of a report, which has no number at the top. Print the number as one of its fields.`;
   if (
     layout.some(({ kind }) =>
       ['table', 'linkedTable', 'worked', 'code'].includes(kind),

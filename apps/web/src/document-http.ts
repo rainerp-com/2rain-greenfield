@@ -123,12 +123,15 @@ export function mountDocumentHttp(
       );
       return;
     }
-    if ((write && writes >= 2) || (read && reads >= 2)) {
+    // Making papers can take long; whoever makes them counts how many do so at
+    // once, and no upload waits for them.
+    const counted = write && !papersMake;
+    if ((counted && writes >= 2) || (read && reads >= 2)) {
       response.setHeader('retry-after', '1');
       documentError(response, 429, 'File transfers are busy. Try again.');
       return;
     }
-    if (write) writes++;
+    if (counted) writes++;
     if (read) reads++;
     const controller = new AbortController();
     let publicationCommitting = false;
@@ -343,7 +346,11 @@ export function mountDocumentHttp(
               .catch((error: unknown) => {
                 if (!(error instanceof DocumentRequestError)) throw error;
                 // The look it goes back to says why, as it reads it now.
-                return error.status === 409 ? 'changed' : 'failed';
+                return error.status === 409
+                  ? 'changed'
+                  : error.status === 429
+                    ? 'busy'
+                    : 'failed';
               });
             const back = url.searchParams.get('back') ?? '';
             if (!back.startsWith('/?') || /[\r\n]/u.test(back))
@@ -516,7 +523,7 @@ export function mountDocumentHttp(
       await responseDone;
       clearTimeout(timer);
       response.off('close', close);
-      if (write) writes--;
+      if (counted) writes--;
       if (read) reads--;
     }
   };

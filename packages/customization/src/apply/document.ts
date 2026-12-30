@@ -75,7 +75,7 @@ export function applyDocumentTemplate(
   }
   if (patch.kind === 'retireDocumentTemplate') {
     // YEAR-SLIPS-1: a report that makes its papers by it would have none.
-    const used = list(authored, 'surfaces').find(
+    const used = list(authored, 'surfaces').some(
       (one) =>
         one.lifecycle !== 'retired' &&
         (
@@ -87,7 +87,8 @@ export function applyDocumentTemplate(
     if (used)
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `The report “${String(used.label)}” makes a paper for each row by this layout. Choose another layout there, or take “A paper for each row” off it, first.`,
+        // Not by its name: whoever changes layouts may not see every report.
+        'A report makes a paper for each row by this layout. Choose another layout on that report, or take “A paper for each row” off it, first.',
       );
     pointer!.activeRevisionId = null;
     return null;
