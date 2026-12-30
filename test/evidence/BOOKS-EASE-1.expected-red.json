@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "be-kept-balance",
-      "claim": "What an account holds is told only to who may read the statements; who may read the journals sees its name alone. The mutant asks no right for the amounts.",
+      "claim": "What an account holds is told only to who may read the statements; who may read the journals sees its name alone. The mutant asks a right that everybody has for the amounts.",
       "file": "packages/canonical-model/src/accounts-source.ts",
       "original": "permissionIds: [target(statement!.permission)],",
-      "replacement": "permissionIds: [],",
+      "replacement": "permissionIds: ['northstar.app:permission.legal_entity_read'],",
       "test": {
         "files": ["test/postgres/books-ease-acts.test.ts"]
       },
