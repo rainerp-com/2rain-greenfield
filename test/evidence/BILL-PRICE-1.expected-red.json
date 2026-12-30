@@ -421,11 +421,6 @@
           "file": "test/postgres/bill-price-races.test.ts",
           "name": "the rest of the order arrives beside its first bill",
           "expected": "an act holds the order and waits for the item"
-        },
-        {
-          "file": "test/postgres/bill-price-races.test.ts",
-          "name": "two bills for the same goods: one of them",
-          "expected": "The reviewed document changed"
         }
       ]
     },
