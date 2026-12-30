@@ -53,7 +53,12 @@ export interface RowField {
 }
 /** How much of the row's amount a part takes; the last one takes what is left. */
 export type RowTake =
-  | { readonly kind: 'amount'; readonly amount: string }
+  /** Never of a row in another currency. */
+  | {
+      readonly kind: 'amount';
+      readonly amount: string;
+      readonly currency: string;
+    }
   | { readonly kind: 'share'; readonly percent: string }
   /** So much percent a year, a month's part of it, of a figure of another
    * source as it stood at the end of the day before the row. */
@@ -139,6 +144,7 @@ const take: z.ZodType<RowTake> = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('amount'),
     amount: z.string().regex(ROW_RULE_AMOUNT),
+    currency: PLAIN_CONDITION_SCALARS.currencyCode,
   }),
   z.strictObject({
     kind: z.literal('share'),
@@ -387,6 +393,58 @@ export const ofOneCompany = (def: unknown, entityId: string): boolean =>
       one.legalEntityScope !== undefined,
   );
 
+/** What a condition on the stage alone says of this one; null: it asks for
+ * something else, which nobody knows before there is a record. */
+function inStage(when: Json, fieldId: string, stage: string): boolean | null {
+  const terms = () =>
+    rows(when, 'terms').map((one) => inStage(one, fieldId, stage));
+  switch (when.kind) {
+    case 'fieldComparisonPredicate': {
+      if (target(when.field) !== fieldId) return null;
+      const same = (when.value as Json).value === stage;
+      return when.operator === 'equals'
+        ? same
+        : when.operator === 'notEquals'
+          ? !same
+          : null;
+    }
+    case 'allPredicate':
+      return terms().includes(false) ? false : null;
+    case 'anyPredicate': {
+      const all = terms();
+      return all.length > 0 && all.every((one) => one === false) ? false : null;
+    }
+    case 'notPredicate': {
+      const one = inStage(when.term as Json, fieldId, stage);
+      return one === null ? null : !one;
+    }
+    default:
+      return null;
+  }
+}
+/** Whether what a rule makes can still be removed where its last step leaves it. */
+function removedAfter(def: unknown, { entityId, then }: RowMake): boolean {
+  const machine = rows(def, 'stateMachines').find(
+    (one) => active(one) && target(one.entity) === entityId,
+  );
+  const operations = rows(def, 'operations');
+  const remove = operations.find(
+    (op) => op.operationId === archiveOf(operations, entityId),
+  );
+  if (!machine || !remove?.precondition) return true;
+  const last = operations.find((op) => op.operationId === then.at(-1));
+  const move = rows(machine, 'transitions').find(
+    (one) => one.transitionId === target((last?.effect as Json)?.transition),
+  );
+  const stage = target(move ? move.toState : machine.initialState);
+  // A design names the field of its stages itself, or it has the usual name.
+  const [namespace, name] = String(machine.machineId).split(':');
+  const fieldId =
+    (machine.stateField as Json | undefined)?.fieldId ??
+    `${namespace!}:derived_state_field.${name!}`;
+  return inStage(remove.precondition as Json, String(fieldId), stage) !== false;
+}
+
 /** Why a rule cannot be made of this design, in the owner's words, or null. */
 export function rowRuleProblem(
   def: unknown,
@@ -417,6 +475,11 @@ export function rowRuleProblem(
     !archiveOf(operations, make.entityId)
   )
     return `${label} cannot be removed again, so the undo of a rule would not run. Give the type a Remove first.`;
+  if (
+    !make.then.some((one) => acts.get(one)!.undo === 'reverse') &&
+    !removedAfter(def, make)
+  )
+    return `${label} cannot be removed any more in the stage where the last step leaves it, so the undo of a rule would not run. Leave that step out, or let Remove be used in that stage too.`;
   const known = new Map(
     rows(def, 'fields')
       .filter(active)

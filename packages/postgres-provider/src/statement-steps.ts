@@ -154,12 +154,12 @@ function sentenceOf(
     case 'bank.lineBound':
       return refused(
         'refused',
-        'A line that would change stands in a reconciliation, or is matched. Discard that one first (reopen it before that, if it is finished), or undo the match. Nothing was kept.',
+        'A line that would change stands in a reconciliation, is matched, or something was made of it. Discard that one first (reopen it before that, if it is finished), undo the match, or undo what was made. Nothing was kept.',
       );
     case 'bank.linesBound':
       return refused(
         'refused',
-        `${detail ?? 'Some'} lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.`,
+        `${detail ?? 'Some'} lines of this statement stand in a reconciliation, are matched, or something was made of them. Discard that one, undo the matches, or undo what was made, first.`,
       );
     case 'bank.importReplacedSince':
       return refused(

@@ -5,8 +5,12 @@
  */
 import { listsOf } from './books-sources.js';
 import { registerEngineSourceProvider, wholeLists } from './engine-sources.js';
-import { active, rows, type Json } from './record-fact.js';
-import { ROW_MAKES_PROVIDER, ROW_MAKES_SOURCE } from './row-make-ids.js';
+import { active, rows } from './record-fact.js';
+import {
+  ROW_MAKES_PROVIDER,
+  ROW_MAKES_SOURCE,
+  rowMakesListed,
+} from './row-make-ids.js';
 import {
   archiveOf,
   createOf,
@@ -47,12 +51,7 @@ registerEngineSourceProvider({
   provider: ROW_MAKES_PROVIDER,
   sources: (definition) => {
     // Its history stays on a list that is there, also when every rule went.
-    const listed = rows(definition, 'surfaces').some(
-      (one) =>
-        active(one) &&
-        ((one.list as Json | undefined)?.source as Json | undefined)
-          ?.sourceId === ROW_MAKES_SOURCE,
-    );
+    const listed = rowMakesListed(rows(definition, 'surfaces'));
     if (!listed && !declaresRowRules(definition)) return [];
     // Every type a rule can make, also when none does now.
     const operations = rows(definition, 'operations');

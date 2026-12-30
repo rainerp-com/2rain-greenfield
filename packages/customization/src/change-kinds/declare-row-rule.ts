@@ -106,8 +106,12 @@ export function rowRuleOffers(
       direction: rule.direction,
       ...(amount && {
         [amount.is === 'equal' ? 'exactly' : 'most']: amount.value,
-        currency: amount.currency,
       }),
+      currency:
+        amount?.currency ??
+        make.lines?.parts.flatMap(({ take }) =>
+          take.kind === 'amount' ? [take.currency] : [],
+        )[0],
       ...short,
       ...(when && { when }),
       once: rule.once,
@@ -158,7 +162,7 @@ export const rowRuleKind = defineChangeKind({
     code: 'CUSTOMIZE_ROW_RULE_INVALID',
     repairable: true,
     rules: [
-      'declareRowRule takes source and make from rowRuleOffers, and a label no other rule has. With rule it changes that one; with rule and no label it is taken off. exactly or most, never both, needs currency and direction. alone needs direction, exactly or most, and words, days or when. parts has one account on each line, and exactly one of them takes what is left.',
+      'declareRowRule takes source and make from rowRuleOffers, and a label no other rule has. With rule it changes that one; with rule and no label it is taken off. exactly or most, never both, needs currency and direction, and an amount in parts needs currency. alone needs direction, exactly or most, and words, days or when. parts has one account on each line, and exactly one of them takes what is left.',
     ],
   },
   // A replay that is refused names the rule the destination does not take.

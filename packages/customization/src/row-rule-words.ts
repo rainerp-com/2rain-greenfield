@@ -154,7 +154,7 @@ export function rowRuleWords(def: unknown, rule: RowRule): string {
   const acts = rowActsIn(def, make.entityId);
   const parts = lines?.parts.map(
     ({ take, fields }) =>
-      `${fields.flatMap(({ value }) => (value.from === 'fixed' ? [optionIn(def, value.value)] : [])).join(' ')}${take.kind === 'rest' ? (lines.parts.length > 1 ? ' what is left' : '') : takeWritten(take)}`,
+      `${fields.flatMap(({ value }) => (value.from === 'fixed' ? [optionIn(def, value.value)] : [])).join(' ')}${take.kind === 'rest' ? (lines.parts.length > 1 ? ' what is left' : '') : `${takeWritten(take)}${take.kind === 'amount' ? ` ${take.currency}` : ''}`}`,
   );
   return [
     fitsRows(rule)

@@ -7,10 +7,12 @@
 --     type that does not. The row is known by what it is and a lasting key, not by the list that shows it.
 --   * Nobody is believed: a make is kept only for a record that this person made, in this company, in this very
 --     transaction; one that books a line of the bank stands only while the line is matched with an entry of that
---     record (asked at commit); and it is undone only when the record is archived or its entry is taken back.
+--     record (asked at commit); and it is undone only when the record was taken back: archived, its entry turned
+--     back, or a bill or invoice that is voided. row_made_back alone says so, to the undo and at commit.
 --   * A line of the bank that something was made of is bound as a matched one is, and its match is not undone alone.
 -- No role, permission or table grant. Four functions are new to a login (at the end). Stated again, with the same
--- callers: bank_line_bound, bank_match_undo and bank_lines_matched_stay of 0413, bank_completion_review of 0412.
+-- callers: bank_line_bound, bank_match_undo, bank_lines_matched_stay and bank_lines_plan of 0413,
+-- bank_completion_review of 0412.
 --
 -- Lock order: the key of the rule and the key of the row (both by whoever presses), then as 0413 has it.
 
@@ -81,14 +83,35 @@ DECLARE stored jsonb; BEGIN
       CASE WHEN stored ? 'legalEntity' THEN 'legal_entity_id' ELSE 'NULL::uuid' END, stored->>'physicalTableName')
     USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), record; END $$;
 
--- Asked at commit. Undone: what was made is archived, or its entry was taken back.
+-- What became of a record that was made, whoever did it: 'archived', 'turnedBack' (every entry of it has its opposite) or
+-- 'voided' (a bill or an invoice, also one that wrote no entry): then it is taken back. 'issued': such a paper that stands
+-- past its draft, which only its own void takes back. NULL: it stands as it was made.
+CREATE FUNCTION north_star_internal.row_made_back(company uuid, entity text, record uuid) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  stored jsonb; item jsonb; state text; BEGIN
+  IF (SELECT r.archived FROM north_star_internal.row_made_record(entity, record) r) THEN RETURN 'archived'; END IF;
+  SELECT o#>'{openItem,item}' INTO item FROM platform.active_release_pointers p
+    CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
+      'northstar.compiler:projection-family.operation-catalog')->'operations') o
+    WHERE (p.tenant_id, p.environment_id) = (t, e) AND o#>>'{openItem,item,entityId}' = entity AND o#>'{openItem,item,states}' IS NOT NULL LIMIT 1;
+  IF item IS NOT NULL THEN
+    SELECT v INTO stored FROM jsonb_array_elements(north_star_internal.ledger_release_storage()->'entities') v WHERE v->>'entityId' = entity LIMIT 1;
+    EXECUTE format('SELECT %I::text FROM north_star_module.%I WHERE (tenant_id, environment_id, record_id) = ($1, $2, $3)',
+        (SELECT d->>'physicalName' FROM jsonb_array_elements(stored->'derivedStateFields') d WHERE d->>'fieldId' = item->>'stateFieldId'),
+        stored->>'physicalTableName')
+      INTO state USING t, e, record;
+    RETURN CASE state WHEN item#>>'{states,void}' THEN 'voided' WHEN item#>>'{states,draft}' THEN NULL ELSE 'issued' END; END IF;
+  RETURN (SELECT 'turnedBack' FROM platform.ledger_entries x LEFT JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.reverses_entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id) = (t, e, company, entity, record)
+        AND x.reverses_entry_id IS NULL
+      HAVING count(*) > 0 AND bool_and(v.entry_id IS NOT NULL)); END $$;
+
+-- Asked at commit. Undone: what was made is taken back.
 CREATE FUNCTION north_star_internal.row_make_whole() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF NOT NEW.live AND NOT EXISTS (SELECT FROM north_star_internal.row_made_record(NEW.record_type_id, NEW.record_id) r WHERE r.archived)
-     AND NOT EXISTS (SELECT FROM platform.ledger_entries x JOIN platform.ledger_entries v
-         ON (v.tenant_id, v.environment_id, v.reverses_entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
-       WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
-         = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.record_type_id, NEW.record_id)) THEN
+  IF NOT NEW.live AND coalesce(north_star_internal.row_made_back(NEW.company_id, NEW.record_type_id, NEW.record_id), 'issued') = 'issued' THEN
     RAISE EXCEPTION 'rowMake.notTakenBack'; END IF;
   RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER row_make_whole AFTER UPDATE ON platform.row_makes DEFERRABLE INITIALLY DEFERRED
@@ -144,8 +167,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       undone_request_id = current_setting('north_star.request_id', true)::uuid
     WHERE (x.tenant_id, x.environment_id, x.make_id) = (t, e, make); END IF;
   RETURN jsonb_build_object('thing', m.thing, 'rowKey', m.row_key, 'recordTypeId', m.record_type_id, 'recordId', m.record_id, 'books', m.books,
-    'ruleId', m.rule_id, 'rule', m.rule, 'live', m.live, 'archived', coalesce((SELECT r.archived
-      FROM north_star_internal.row_made_record(m.record_type_id, m.record_id) r), true)); END $$;
+    'ruleId', m.rule_id, 'rule', m.rule, 'live', m.live, 'undoneRequest', m.undone_request_id,
+    'back', north_star_internal.row_made_back(company, m.record_type_id, m.record_id)); END $$;
 
 -- The list of makes. A row stands for the record that was made; whose type this person may not read is left out.
 CREATE FUNCTION north_star_internal.row_makes_source(company uuid, released uuid)
@@ -254,6 +277,94 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF posted IS NOT NULL THEN written := north_star_internal.bank_reverse_post(released, s.company_id, posted, invocation); END IF;
   RETURN written; END $$;
 
+-- From 0413, `held` alone: a line that something was made of is held as a matched one is, so a later file is told
+-- before the yes that it stays, and neither replaces it nor finds it missing.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_lines_plan(company uuid, account uuid, currency text, lines jsonb,
+  first date, last date, whole boolean, says jsonb, starting uuid)
+RETURNS TABLE (n integer, day date, amount bigint, words text, bank_number text, verdict text, line_id uuid, late boolean)
+-- Nothing tells the planner how long a list is, so it takes each for a short one and goes
+-- through them pair by pair, 7 s for 5,000 lines. Hashed, as the reports of 0404.
+LANGUAGE plpgsql STABLE ROWS 5000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  RETURN QUERY
+  WITH came AS MATERIALIZED (SELECT x.n::integer AS n, (l->>'date')::date AS day, (l->>'amount')::bigint AS amount,
+        l->>'description' AS words, nullif(l->>'number', '') AS num,
+        lower(btrim(regexp_replace(l->>'description', '\s+', ' ', 'g'))) AS alike
+      FROM jsonb_array_elements($4) WITH ORDINALITY AS x(l, n)),
+    stands AS MATERIALIZED (SELECT s.line_id, s.day, s.amount, s.words, s.bank_number AS num,
+        lower(btrim(regexp_replace(s.words, '\s+', ' ', 'g'))) AS alike, i.recorded_at, s.place,
+        b.line_id IS NOT NULL OR coalesce(k.matched, 0) <> 0 OR y.row_key IS NOT NULL AS held
+      FROM platform.bank_lines s JOIN platform.bank_imports i
+        ON (i.tenant_id, i.environment_id, i.import_id) = (s.tenant_id, s.environment_id, s.import_id)
+      LEFT JOIN platform.bank_statement_lines b ON (b.tenant_id, b.environment_id, b.line_id) = (s.tenant_id, s.environment_id, s.line_id) AND b.held
+      LEFT JOIN platform.bank_line_totals k ON (k.tenant_id, k.environment_id, k.line_id) = (s.tenant_id, s.environment_id, s.line_id)
+      LEFT JOIN (SELECT DISTINCT m.row_key FROM platform.row_makes m WHERE (m.tenant_id, m.environment_id, m.company_id, m.thing)
+          = (t, e, $1, 'northstar.bank:thing.line') AND m.live) y ON y.row_key = s.line_id::text
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.account_id, s.currency_code) = (t, e, $1, $2, $3) AND s.live
+        AND (s.day BETWEEN $5 AND $6 OR s.bank_number IN (SELECT c.num FROM came c WHERE c.num IS NOT NULL))),
+    -- The bank's number proves the same line only with the same day and amount.
+    by_number AS MATERIALIZED (SELECT DISTINCT ON (c.n) c.n, s.line_id FROM came c JOIN stands s ON (s.num, s.day, s.amount) = (c.num, c.day, c.amount)
+      ORDER BY c.n, s.recorded_at, s.place, s.line_id),
+    came_1 AS MATERIALIZED (SELECT * FROM came c WHERE NOT EXISTS (SELECT FROM by_number x WHERE x.n = c.n)),
+    stands_1 AS MATERIALIZED (SELECT * FROM stands s WHERE NOT EXISTS (SELECT FROM by_number x WHERE x.line_id = s.line_id)),
+    -- Neither has a number: counted by day, amount and words.
+    counted AS MATERIALIZED (SELECT c.n, s.line_id
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount, x.alike ORDER BY x.n) AS nth FROM came_1 x WHERE x.num IS NULL) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount, x.alike ORDER BY x.recorded_at, x.place, x.line_id) AS nth
+          FROM stands_1 x WHERE x.num IS NULL) s ON (s.day, s.amount, s.alike, s.nth) = (c.day, c.amount, c.alike, c.nth)),
+    came_2 AS MATERIALIZED (SELECT * FROM came_1 c WHERE NOT EXISTS (SELECT FROM counted x WHERE x.n = c.n)),
+    stands_2 AS MATERIALIZED (SELECT * FROM stands_1 s WHERE NOT EXISTS (SELECT FROM counted x WHERE x.line_id = s.line_id)),
+    -- The day and amount of a line that this list does not show by its own number: other
+    -- words, another number, or a number on one side only. Counted too.
+    near AS MATERIALIZED (SELECT c.n, s.line_id
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount ORDER BY x.n) AS nth FROM came_2 x) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount ORDER BY x.recorded_at, x.place, x.line_id) AS nth FROM stands_2 x) s
+        ON (s.day, s.amount, s.nth) = (c.day, c.amount, c.nth)),
+    came_3 AS MATERIALIZED (SELECT * FROM came_2 c WHERE NOT EXISTS (SELECT FROM near x WHERE x.n = c.n)),
+    stands_3 AS MATERIALIZED (SELECT s.*, ($7 OR (s.day > $5 AND s.day < $6)) AND s.day BETWEEN $5 AND $6 AS shown
+      FROM stands_2 s WHERE NOT EXISTS (SELECT FROM near x WHERE x.line_id = s.line_id)),
+    -- The same number with another day or amount. A number that several lines here have, as
+    -- the reference of a contract, says nothing.
+    renumbered AS MATERIALIZED (SELECT c.n, s.line_id, s.held FROM came_3 c JOIN stands_3 s ON s.num = c.num
+      WHERE (SELECT count(*) FROM stands x WHERE x.num = c.num) = 1),
+    -- The same words and amount, on a day this list shows whole and without it: it moved.
+    moved AS MATERIALIZED (SELECT c.n, s.line_id, s.held
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.amount, x.alike ORDER BY x.day, x.n) AS nth
+          FROM came_3 x WHERE NOT EXISTS (SELECT FROM renumbered y WHERE y.n = x.n)) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.amount, x.alike ORDER BY x.day, x.recorded_at, x.place, x.line_id) AS nth
+          FROM stands_3 x WHERE x.shown AND NOT x.held AND NOT EXISTS (SELECT FROM renumbered y WHERE y.line_id = x.line_id)) s
+        ON (s.amount, s.alike, s.nth) = (c.amount, c.alike, c.nth) AND abs(c.day - s.day) <= 7),
+    other AS MATERIALIZED (SELECT * FROM renumbered UNION ALL SELECT * FROM moved),
+    missing AS MATERIALIZED (SELECT s.* FROM stands_3 s WHERE s.shown AND NOT s.held AND NOT EXISTS (SELECT FROM other x WHERE x.line_id = s.line_id)),
+    edges AS MATERIALIZED (SELECT d.day FROM (VALUES ($5), ($6)) d(day)
+      WHERE NOT $7
+        AND EXISTS (SELECT FROM platform.bank_imports i
+          WHERE (i.tenant_id, i.environment_id, i.company_id, i.account_id, i.currency_code, i.state) = (t, e, $1, $2, $3, 'stands')
+            AND (d.day = $5 AND i.last_day = d.day OR d.day = $6 AND i.first_day = d.day))
+        AND NOT EXISTS (SELECT FROM platform.bank_imports i
+          WHERE (i.tenant_id, i.environment_id, i.company_id, i.account_id, i.currency_code, i.state) = (t, e, $1, $2, $3, 'stands')
+            AND (d.day > i.first_day AND d.day < i.last_day OR i.whole AND d.day BETWEEN i.first_day AND i.last_day)))
+  SELECT q.n, q.day, q.amount, q.words, q.num, q.verdict, CASE WHEN q.verdict <> 'new' THEN q.found END,
+      q.verdict IN ('new', 'changed') AND EXISTS (SELECT FROM platform.bank_reconciliations r
+        WHERE (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code) = (t, e, $1, $2, $3)
+          AND r.state <> 'discarded' AND r.reconciliation_id IS DISTINCT FROM $9 AND q.day BETWEEN r.period_start AND r.period_end)
+    FROM (
+      SELECT c.n, c.day, c.amount, c.words, c.num, coalesce(x.line_id, k.line_id, w.line_id, o.line_id) AS found, CASE
+          WHEN x.line_id IS NOT NULL THEN 'here'
+          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'
+          WHEN coalesce(k.line_id, w.line_id) IS NOT NULL THEN CASE north_star_internal.bank_said($8, 'again', c.n::text)
+            WHEN 'same' THEN 'here' WHEN 'other' THEN 'new' ELSE 'askAgain' END
+          WHEN o.line_id IS NOT NULL THEN CASE north_star_internal.bank_said($8, 'changed', c.n::text)
+            WHEN 'changed' THEN CASE WHEN o.held THEN 'bound' ELSE 'changed' END WHEN 'other' THEN 'new' ELSE 'askChanged' END
+          ELSE 'new' END AS verdict
+        FROM came c LEFT JOIN by_number x ON x.n = c.n LEFT JOIN counted k ON k.n = c.n LEFT JOIN near w ON w.n = c.n
+        LEFT JOIN other o ON o.n = c.n
+      UNION ALL
+      SELECT NULL, s.day, s.amount, s.words, s.num, s.line_id, coalesce(north_star_internal.bank_said($8, 'missing', s.line_id::text), 'askMissing')
+        FROM missing s) q
+    ORDER BY q.n NULLS LAST, q.day, q.found; END $$;
+
 -- Asked at commit: a make that books a line stands exactly while the line is matched with an entry of its record.
 CREATE FUNCTION north_star_internal.bank_make_tied() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -297,6 +408,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND (x.source_type_id, x.record_id) = (entity, record) LIMIT 1)); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.row_makes_guard(), north_star_internal.row_made_record(text,uuid),
+  north_star_internal.row_made_back(uuid,text,uuid),
   north_star_internal.row_make_whole(), north_star_internal.row_make_reader(uuid,uuid,text), north_star_internal.row_makes_source(uuid,uuid),
   north_star_internal.bank_line_made(uuid,boolean), north_star_internal.bank_line_told(uuid), north_star_internal.bank_make_tied(),
   platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean),

@@ -46,7 +46,7 @@ import {
 } from './standing-open-sources.js';
 import { recordSourceList } from './record-source-id.js';
 import { isCompanyEntity } from './role-choices.js';
-import { ROW_MAKES_SOURCE } from './row-make-ids.js';
+import { ROW_MAKES_SOURCE, rowMakesListed } from './row-make-ids.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
@@ -1579,21 +1579,11 @@ const ROW_ENTRIES = {
       does: 'It takes back in one step all that was made of a row: the match, the entry in the books on the day of the press, or the record itself. The row is then open again.',
       asks: [],
       offered: {
-        byDesign: ({ part, operationsOf }) =>
-          rowRuleOffers(part, operationsOf).length
-            ? [
-                {
-                  sourceId: ROW_MAKES_SOURCE,
-                  operationIds: [
-                    ...new Set(
-                      rowRuleOffers(part, operationsOf).flatMap(
-                        ({ operationIds }) => operationIds,
-                      ),
-                    ),
-                  ],
-                  needs: 'any' as const,
-                },
-              ]
+        // Wherever its list can stand: what a rule made is taken back also
+        // when that rule, or every rule, is gone. Its engine asks the rights.
+        byDesign: ({ part }) =>
+          rowMakesListed(part('surfaces')) || part('rowRules').length
+            ? [{ sourceId: ROW_MAKES_SOURCE, operationIds: [], needs: 'any' }]
             : [],
       },
       reads: ['what was made of the row, and what happened with it since'],

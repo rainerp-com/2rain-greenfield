@@ -748,9 +748,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.lateLines':
     'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
   'bank.lineBound':
-    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
+    'A line that would change stands in a reconciliation, is matched, or something was made of it. Discard that one, undo the match, or undo what was made, first.',
   'bank.linesBound':
-    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
+    'Lines of this statement stand in a reconciliation, are matched, or something was made of them. Discard that one, undo the matches, or undo what was made, first.',
   'bank.linesUnsure':
     'Some lines may be here already, and nobody can tell. Say which they are.',
   'bank.noLines': 'This file has no lines of a statement. Choose another one.',

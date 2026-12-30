@@ -46,14 +46,14 @@ export interface RowHost {
     key: string,
     books: boolean,
   ): Promise<void>;
-  /** Ties the row to what was made. True: the books have the row by it. */
+  /** Ties the row to what was posted: the books have the row by it. */
   tie(
     view: RequestRuntimeView,
     company: string,
     key: string,
     made: RowMade,
     requestKey: string,
-  ): Promise<boolean>;
+  ): Promise<void>;
   /** Lets it go again, before what was made is taken back. */
   untie(
     view: RequestRuntimeView,
@@ -191,8 +191,12 @@ export function bankLineHost(options: {
         left,
         entries,
       } = await held(view, company, key, made);
-      // Nothing of it stands on the account of the line: it is only made.
-      if (!entries.length) return false;
+      // It is in the books, so the line would be booked a second time.
+      if (!entries.length)
+        throw new RowRefusal(
+          'refused',
+          'What is made does not touch the account of the line in its currency. Look at the rule in Customize. Nothing was done.',
+        );
       const [entry, more] = entries;
       if (more || entry!.left !== left)
         throw new RowRefusal(
@@ -216,7 +220,6 @@ export function bankLineHost(options: {
         },
         requestKey,
       );
-      return true;
     },
     untie: async (view, company, key, made, requestKey) => {
       const { company: revision, matchSet } = await held(

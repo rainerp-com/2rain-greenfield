@@ -180,6 +180,10 @@ function makeOf(
     if ('problem' in read) throw new Wrong(read.problem);
     return read.parts;
   })();
+  if (parts.some(({ take }) => take.kind === 'amount') && !patch.currency)
+    throw new Wrong(
+      'Say in which currency the amounts of the parts are, or a part is taken from a row in any currency.',
+    );
   const { roles, options } = binding;
   const currency = (
     source.columns.find((one) => one.columnId === carries.amount!.columnId)!
@@ -194,6 +198,10 @@ function makeOf(
     value: { from: 'direction', out: options[out]!, in: options[into]! },
   });
   // What one line can be for; what is for the whole entry is no answer to a part.
+  if (written.some(({ fieldId }) => fieldId === roles.reverseOn))
+    throw new Wrong(
+      'A rule names no day on which its entry is reversed: an entry that does is turned back on that day alone, so the undo of a rule would not run.',
+    );
   const linkIds = [
     ...(binding.dimensions ?? []),
     ...(binding.costObject ? [binding.costObject] : []),
@@ -245,18 +253,20 @@ function makeOf(
       ],
       parts: parts.map(({ to, take }) => ({
         take:
-          take.kind !== 'rate'
-            ? take
-            : {
-                kind: 'rate',
-                percent: take.percent,
-                over: take.over,
-                of: {
-                  sourceId: BOOKS_BALANCES_SOURCE,
-                  columnId: BOOKS_COLUMNS.net,
-                  where: { columnId: BOOKS_COLUMNS.code, value: take.on },
+          take.kind === 'amount'
+            ? { ...take, currency: patch.currency! }
+            : take.kind !== 'rate'
+              ? take
+              : {
+                  kind: 'rate',
+                  percent: take.percent,
+                  over: take.over,
+                  of: {
+                    sourceId: BOOKS_BALANCES_SOURCE,
+                    columnId: BOOKS_COLUMNS.net,
+                    where: { columnId: BOOKS_COLUMNS.code, value: take.on },
+                  },
                 },
-              },
         fields: [
           ...(asked
             ? []

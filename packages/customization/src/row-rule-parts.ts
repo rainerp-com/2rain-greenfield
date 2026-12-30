@@ -20,7 +20,9 @@ import { ACCOUNT_NUMBER } from '../../canonical-model/src/amount-matching.js';
 export interface WrittenPart {
   readonly to: string;
   readonly take:
-    | Exclude<RowTake, { readonly kind: 'rate' }>
+    | Exclude<RowTake, { readonly kind: 'rate' | 'amount' }>
+    /** Its currency is said once, for the whole rule. */
+    | { readonly kind: 'amount'; readonly amount: string }
     | {
         readonly kind: 'rate';
         readonly percent: string;

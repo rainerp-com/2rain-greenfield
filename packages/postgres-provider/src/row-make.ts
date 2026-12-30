@@ -32,6 +32,7 @@ import {
   type RowRule,
   type RowTake,
 } from '../../canonical-model/src/row-rule.js';
+import { ROW_MAKES_SOURCE } from '../../canonical-model/src/row-make-ids.js';
 import { sourceValues } from '../../canonical-model/src/source-condition.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
@@ -309,6 +310,9 @@ export function rowMakeEngines(options: {
             : `the rule says ${amount.is === 'equal' ? '' : 'at most '}${shownCents(said, places!)}, this is ${shownCents(size, places!)}`,
         );
     }
+    const other = partCurrencies(rule).find((one) => one !== row.currency);
+    if (other !== undefined && other !== amount?.currency)
+      misses.push(`the rule has a part in ${other}`);
     if (when) {
       const values = sourceValues(row.source);
       misses.push(
@@ -446,6 +450,11 @@ export function rowMakeEngines(options: {
       const chosen = parts ?? wanted.parts;
       const takes: HowMuch[] = [];
       for (const [at, { take }] of chosen.entries()) {
+        if (take.kind === 'amount' && take.currency !== row.currency)
+          throw new RowRefusal(
+            'refused',
+            `Part ${String(at + 1)} is ${take.amount} ${take.currency}, and this row is in ${row.currency!}. Nothing was done.`,
+          );
         if (take.kind !== 'rate') {
           takes.push(
             take.kind === 'amount'
@@ -612,9 +621,12 @@ export function rowMakeEngines(options: {
     stillSo: (() => Promise<boolean>) | null,
   ): Promise<{ readonly books: boolean }> => {
     const how = stillSo ? 'yes' : 'try';
+    const posts = plan.acts.some((one) => one.posts);
     const context = trustedContextForRequestRuntimeView(view);
     const catalog = catalogOf(view);
     const host = hostOf(row.thing);
+    // What posts nothing leaves the row to who books it.
+    const books = host !== null && posts;
     const { entityId, rule } = plan;
     const made: RowMade = { entityId, recordId: recordOf(key) };
     const step = stepOf(view, company, key);
@@ -640,7 +652,6 @@ export function rowMakeEngines(options: {
         ...(system ? { [system.argumentKey]: company } : {}),
       });
     };
-    let books = false;
     await (how === 'try' ? rehearseConfirmedSteps : commitConfirmedSteps)(
       pool,
       context,
@@ -655,7 +666,6 @@ export function rowMakeEngines(options: {
             : []),
           keyOfRow(view, company, row.thing, row.key),
         ]);
-        const posts = plan.acts.some((one) => one.posts);
         await host?.hold(view, company, row.key, posts);
         if (stillSo && !(await stillSo())) throw new RowRefusal('changed');
         const create = createOf(asJson(view), entityId)!;
@@ -705,9 +715,8 @@ export function rowMakeEngines(options: {
               ? made.recordId
               : null,
           );
-        // What posts nothing leaves the row to who books it.
         if (host && posts)
-          books = await withConfirmedStepRequest(
+          await withConfirmedStepRequest(
             view,
             openedRecordKey(key, 'row tie request'),
             (child) =>
@@ -1084,7 +1093,12 @@ export function rowMakeEngines(options: {
           problem: 'Choose what a part is for from the list.',
         };
       const parts = asks
-        ? partsTyped(rule, answers, (id) => beside.get(id)?.linkId)
+        ? partsTyped(
+            rule,
+            answers,
+            row.currency ?? '',
+            (id) => beside.get(id)?.linkId,
+          )
         : null;
       if (parts && 'problem' in parts)
         return { ...asking, problem: parts.problem };
@@ -1209,8 +1223,14 @@ export function rowMakeEngines(options: {
     readonly books: boolean;
     readonly rule: RowRule;
     readonly live: boolean;
-    readonly archived: boolean;
+    /** What became of the record since, whoever did it (`row_made_back`). */
+    readonly back: 'archived' | 'turnedBack' | 'voided' | 'issued' | null;
+    /** The request that marked it undone. */
+    readonly undoneRequest: string | null;
   }
+  /** Taken back already: the row is only let go. */
+  const isBack = ({ back }: Kept) => back !== null && back !== 'issued';
+  const markOf = (key: string) => openedRecordKey(key, 'row undo mark');
   const kept = async (
     view: RequestRuntimeView,
     company: string,
@@ -1326,7 +1346,11 @@ export function rowMakeEngines(options: {
           keyOfRow(view, company, found.thing, found.rowKey),
         ]);
         // First of all: only then does the row let go of what it is tied to.
-        await kept(view, company, makeId, true);
+        // Under a request of its own, so that this very form knows it again.
+        const now = await withConfirmedStepRequest(view, markOf(key), (child) =>
+          kept(child, company, makeId, true),
+        );
+        if (now.back !== found.back) throw new RowRefusal('changed');
         if (host && found.books)
           await withConfirmedStepRequest(
             view,
@@ -1341,8 +1365,7 @@ export function rowMakeEngines(options: {
               ),
           );
         const back = backOf(view, found);
-        // Somebody removed it before: the row is only let go.
-        if (found.archived) return;
+        if (isBack(found)) return;
         if (back.how === 'archive') {
           if (!back.operationId || revision === null)
             throw new RowRefusal('notAllowed');
@@ -1397,36 +1420,41 @@ export function rowMakeEngines(options: {
   };
   const undo: StepEngine = {
     kind: 'undoMake',
-    may: async (view, { company }) => {
-      if (!company) return false;
-      for (const rule of rulesOf(view))
-        if (await mayRule(view, company, rule)) return true;
-      return false;
+    // Who may read the list of what was made; whether they may take this one
+    // back is asked for its record, so a rule that is gone takes nothing away.
+    may: async (view, { company }) =>
+      company !== null &&
+      (await rowsOf(view, {
+        sourceId: ROW_MAKES_SOURCE,
+        company,
+        rowIds: [],
+        most: 1,
+      })) !== null,
+    did: async (view, { company, rowId }, requestKey) => {
+      if (!company || !rowId) return null;
+      try {
+        const { undoneRequest } = await kept(view, company, rowId, false);
+        return undoneRequest === markOf(requestKey)
+          ? { kind: 'done', says: ['The booking is undone.'] }
+          : null;
+      } catch (error) {
+        // Who may not read it any more is told so by the undo itself.
+        if (rowRefusal(error)) return null;
+        throw error;
+      }
     },
-    did: async (view, _on, requestKey) =>
-      (await options.receipts(
-        view,
-        [
-          ...new Set(
-            rulesOf(view).flatMap(({ make: { entityId, then } }) => [
-              ...then,
-              ...(archiveOf(asJson(view), entityId)
-                ? [archiveOf(asJson(view), entityId)!]
-                : []),
-            ]),
-          ),
-        ],
-        openedRecordKey(requestKey, 'row undo'),
-      ))
-        ? { kind: 'done', says: ['The booking is undone.'] }
-        : null,
     read: async (view, { company, rowId }, _answers, { filled }) => {
       if (!company || !rowId) return refused('unavailable');
       if (!filled) return { kind: 'ask', parts: [], starts: {}, problem: null };
       try {
         const found = await kept(view, company, rowId, false);
         if (!found.live) return refused('refused', 'This was undone already.');
-        const revision = found.archived
+        if (found.back === 'issued')
+          return refused(
+            'refused',
+            `${typeLabel(view, found.recordTypeId)} is issued already. Void it first, on its own page, then undo the booking here. Nothing was done.`,
+          );
+        const revision = isBack(found)
           ? null
           : await revisionOf(view, company, found);
         const parts = await undoing(
@@ -1452,7 +1480,9 @@ export function rowMakeEngines(options: {
                     recordId: found.recordId,
                     company,
                     label: typeLabel(view, found.recordTypeId),
-                    ...(found.archived && { archived: true as const }),
+                    ...(found.back === 'archived' && {
+                      archived: true as const,
+                    }),
                   },
                 },
                 { label: 'By', value: found.rule.label },
@@ -1463,8 +1493,8 @@ export function rowMakeEngines(options: {
               kind: 'follows',
               sentences: [
                 ...(found.books ? ['The match of the row is undone.'] : []),
-                found.archived
-                  ? 'The record was removed before. Only the row is let go.'
+                isBack(found)
+                  ? `${BACK_ALREADY[found.back as keyof typeof BACK_ALREADY]} Only the row is let go.`
                   : back.how === 'archive'
                     ? 'The record is removed; its history stays.'
                     : 'Both entries stay in the books, and each names the other.',
@@ -1476,7 +1506,7 @@ export function rowMakeEngines(options: {
             company,
             makeId: rowId,
             revision,
-            archived: found.archived,
+            back: found.back,
           },
           locks: null,
           run: async ({ requestKey }) => {
@@ -1507,6 +1537,12 @@ export function rowMakeEngines(options: {
   };
   return Object.freeze([Object.freeze(book), Object.freeze(undo)]);
 }
+
+const BACK_ALREADY = {
+  archived: 'The record was removed before.',
+  turnedBack: 'Its entry was turned back before. Nothing more is posted.',
+  voided: 'It was voided before. Nothing more is posted.',
+} as const;
 
 /** A field that no page names: the last part of its ID, without its type's. */
 function plainName(id: string, types: readonly string[]): string {
@@ -1608,10 +1644,18 @@ function factsOf(row: RowRead) {
   });
 }
 
+/** The currencies in which a rule names the amount of a part. */
+const partCurrencies = ({ make }: RowRule): readonly string[] =>
+  (make.lines?.parts ?? []).flatMap(({ take }) =>
+    take.kind === 'amount' ? [take.currency] : [],
+  );
+
 /** What was typed under "What it goes to", as parts of this rule. */
 function partsTyped(
   { make }: RowRule,
   answers: StepAnswers,
+  /** Of the row: an amount is typed as the row's own. */
+  currency: string,
   linkOf: (recordId: string) => string | undefined,
 ):
   | { readonly parts: NonNullable<RowRule['make']['lines']>['parts'] }
@@ -1653,7 +1697,7 @@ function partsTyped(
       ({ to, beside, how, much }) => ({
         take:
           how === 'amount'
-            ? { kind: 'amount' as const, amount: much }
+            ? { kind: 'amount' as const, amount: much, currency }
             : how === 'share'
               ? { kind: 'share' as const, percent: much }
               : { kind: 'rest' as const },

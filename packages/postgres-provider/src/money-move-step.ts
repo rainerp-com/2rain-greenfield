@@ -29,7 +29,6 @@ import { recordChoices } from './record-choices.js';
 import {
   commitConfirmedSteps,
   withConfirmedStepRequest,
-  withRecordWrite,
 } from './record-writer-transaction.js';
 import { journalShapeOf, type JournalShape } from './repeating-journals.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -58,7 +57,7 @@ interface Journal {
   readonly shape: JournalShape;
   readonly post: string;
   readonly ready: string;
-  /** Its Post wants the digest of what it posts. */
+  /** Its Post takes only a yes from the server's own review. */
   readonly reviewed: boolean;
 }
 const refused = (reason: string, sentence?: string): StepRefused => ({
@@ -72,7 +71,7 @@ export function moneyMoveEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;
@@ -414,13 +413,24 @@ export function moneyMoveEngine(options: {
       part: string,
       operationId: string,
       inputOf: (child: RequestRuntimeView) => Promise<ImmutableJsonValue>,
-      confirmed = false,
+      /** The record whose own review gives the input and its yes. */
+      issued: string | null = null,
     ) =>
       withConfirmedStepRequest(
         view,
         openedRecordKey(key, `${part} request`),
         async (child) => {
-          const input = await inputOf(child);
+          const issue =
+            issued === null
+              ? null
+              : await operationGateway.prepareIssueConfirmation(
+                  child as View,
+                  operationId,
+                  issued,
+                  company,
+                );
+          const input = (issue?.review.input ??
+            (await inputOf(child))) as unknown as ImmutableJsonValue;
           const done = await operationGateway.invoke(
             child as View,
             {
@@ -429,13 +439,16 @@ export function moneyMoveEngine(options: {
               input,
               idempotencyKey: openedRecordKey(key, part),
               // The person's one yes covers every step of it.
-              confirmationGrant: confirmed
-                ? mediation.issueConfirmationGrant(
-                    child as View,
-                    operationId,
-                    input as never,
-                  )
-                : null,
+              confirmationGrant:
+                operationId !== post
+                  ? null
+                  : issue
+                    ? issue.grant
+                    : mediation.issueConfirmationGrant(
+                        child as View,
+                        operationId,
+                        input as never,
+                      ),
             },
             mediation.issueInvocation(child as View, 'UI', company),
           );
@@ -483,27 +496,10 @@ export function moneyMoveEngine(options: {
         await step(
           'journal post',
           post,
-          async (child) => {
-            if (!reviewed) return { recordId, expectedRevision: 2 };
-            const { rows } = await withRecordWrite(
-              pool,
-              trustedContextForRequestRuntimeView(child),
-              (client) =>
-                client.query<{
-                  plan: { revision: number; postingDigest: string };
-                }>(
-                  'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
-                  [view.release.releaseId, post, company, recordId],
-                ),
-            );
-            const { revision, postingDigest } = rows[0]!.plan;
-            return {
-              recordId,
-              expectedRevision: revision,
-              arguments: { postingDigest },
-            };
-          },
-          true,
+          () => Promise.resolve({ recordId, expectedRevision: 2 }),
+          // Where its lines name what they cost, only a review of the server
+          // gives its Post the yes.
+          reviewed ? recordId : null,
         );
       },
     );
