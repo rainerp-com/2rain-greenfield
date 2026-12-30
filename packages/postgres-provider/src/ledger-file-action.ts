@@ -7,13 +7,13 @@
  * every part it hands out (0381).
  */
 import {
-  ledgerOwnerType,
   mayOpenTrialBalance,
   type LedgerFileAnswer,
   type LedgerFileHead,
   type LedgerFileRow,
   type LedgerFiles,
 } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { typeLabel } from './pick-list-read.js';
 import { recordChoices } from './record-choices.js';
 import { UNTITLED_RECORD } from './record-labels.js';

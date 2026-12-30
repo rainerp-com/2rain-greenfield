@@ -45,21 +45,52 @@ export interface Added {
   undo?: string;
   listPatches?: readonly Json[];
   /** Two more forms, each of one tax office. */
+  wearPatches?: readonly Json[];
   offices?: Readonly<Record<string, Json>>;
 }
-/** The same form with the rows of one tax office alone. */
-function officeForm(authored: Json, label: string, office: string): Json {
-  const ready = READY_SOURCE_REPORTS.find(({ id }) => id === 'tax_form')!;
-  return draftSourceReport(
+const formChoices = READY_SOURCE_REPORTS.find(
+  ({ id }) => id === 'tax_form',
+)!.choices;
+type Choices = typeof formChoices;
+const formOf = (authored: Json, label: string, choices: Choices): Json =>
+  draftSourceReport(
     sourceReportTargets(authored as never),
     JOURNALS,
     label,
-    {
-      ...ready.choices,
-      keep: { where: isOneOf(TAX_COLUMNS.office, [office]) },
-    },
+    choices,
   ) as unknown as Json;
+/** The same form with the rows of one tax office alone. */
+const ofOffice = (office: string): Choices => ({
+  ...formChoices,
+  keep: { where: isOneOf(TAX_COLUMNS.office, [office]) },
+});
+/** The same form, on which money paid by hand is a box of what is owed. */
+function withPayments(): Choices {
+  const { rows } = formChoices;
+  assert.ok(rows.kind === 'lines');
+  return {
+    ...formChoices,
+    rows: {
+      ...rows,
+      lines: [
+        ...rows.lines.map((line) =>
+          line.kind === 'sum' ? { ...line, of: [...line.of, 'paid'] } : line,
+        ),
+        {
+          kind: 'sorted',
+          lineId: 'paid',
+          label: 'Paid in parts',
+          when: { where: isOneOf(TAX_COLUMNS.what, ['byHand']) },
+        },
+      ],
+    },
+  };
 }
+const MORE_FORMS = {
+  'Office one': ofOffice('Place 1'),
+  'Office two': ofOffice('Place 2'),
+  'With payments': withPayments(),
+} as const;
 /** The three parts a company adds, each off the design as it then is. */
 export function taxParts(added: Added) {
   return [
@@ -70,13 +101,13 @@ export function taxParts(added: Added) {
       });
       return [added.report];
     },
-    ...(['Office one', 'Office two'] as const).map(
-      (label, at) => (authored: Json) => {
-        const place = `Place ${String(at + 1)}`;
-        const report = officeForm(authored, label, place);
-        added.offices = { ...added.offices, [label]: report };
-        return [report];
-      },
+    ...Object.entries(MORE_FORMS).map(
+      ([label, choices]) =>
+        (authored: Json) => {
+          const report = formOf(authored, label, choices);
+          added.offices = { ...added.offices, [label]: report };
+          return [report];
+        },
     ),
     (authored: Json) => {
       const ready = customizationTargets(authored as never).lists.find(
@@ -95,6 +126,7 @@ export function taxParts(added: Added) {
         ({ surfaceId }) => surfaceId === TAX_WEAR_SOURCE,
       )?.ofSource?.ready?.[0]?.patches as readonly Json[] | undefined;
       assert.ok(ready, 'Customize offers no wear table');
+      added.wearPatches = ready;
       return ready;
     },
     (authored: Json) => {

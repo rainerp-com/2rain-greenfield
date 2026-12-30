@@ -173,16 +173,10 @@ export const opensLines = ({ rows }: SourceReportChoices): boolean =>
  */
 function behindLine(
   source: ProvidedSource,
-  {
-    keep,
-    rows,
-    figures,
-    compare: _,
-    balance: __,
-    ...rest
-  }: SourceReportChoices,
+  whole: SourceReportChoices,
   lineId: string,
 ): SourceReport | null {
+  const { keep, rows, figures } = whole;
   if (rows.kind !== 'lines' || rows.against) return null;
   const line = rows.lines.find((one) => one.lineId === lineId);
   if (!line && lineId !== REST_LINE) return null;
@@ -224,7 +218,9 @@ function behindLine(
   );
   if (!shown.length) return null;
   const choices: SourceReportChoices = {
-    ...rest,
+    ...whole,
+    compare: undefined,
+    balance: undefined,
     keep: bindCondition(
       all([...(keep ? [keep.where] : []), mine]),
       sourceValues(source),

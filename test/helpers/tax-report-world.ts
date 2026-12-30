@@ -179,8 +179,9 @@ export async function taxReportWorld(
   slug: string,
   more: Parameters<typeof taxReportApplication>[0] = [],
 ) {
+  const compiled = taxReportApplication(more);
   const app = await startComposedApplication({
-    compiledApplication: taxReportApplication(more),
+    compiledApplication: compiled,
     port: 0,
     tenantSlug: slug,
     databaseUrl,
@@ -624,6 +625,7 @@ export async function taxReportWorld(
   };
   return {
     app,
+    compiled,
     secondPerson,
     world,
     pool,

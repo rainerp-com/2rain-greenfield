@@ -23,7 +23,7 @@ import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gate
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { postOf } from './journal-turn-back.js';
 import { recordChoices } from './record-choices.js';
 import {

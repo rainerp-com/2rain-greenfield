@@ -27,7 +27,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { booksRefused } from './books-refused.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { formatMinor } from './ledger-statement-read.js';
 import { recordChoices } from './record-choices.js';
 import { readRecordLabels } from './record-labels.js';

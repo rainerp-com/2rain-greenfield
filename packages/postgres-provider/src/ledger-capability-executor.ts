@@ -73,7 +73,7 @@ import {
   reviewedReversal,
   TURNED_BACK_ON,
 } from './journal-reversals.js';
-import { ledgerOwnerType } from './ledger-file-read.js';
+import { ledgerOwnerType } from './ledger-owner-type.js';
 import { APPLY_TAX_RETURN, TAX_RETURN } from './tax-return-apply.js';
 import { authorisedStockBooksSource } from './published-stock-books-choices.js';
 import {
