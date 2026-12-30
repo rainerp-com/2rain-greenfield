@@ -1,10 +1,44 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slice 1 of 4 is ACCEPTED at 72b4dcccfc; slice 2 is built without tax rows, on purpose, was read at 1372572d47 and again at 762e7be435, and all musts of both reads are cured; slices 3 and 4 are the design below)
+Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is built, all but one thing that waits: the cure of old months of packet/BOOKS-IN-1B, see "What waits")
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted). What is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7. What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
+
+## Slice 3: old books, typed or as lists, under the one yes
+
+**The reader starts from 9172ed9a81** (the merge of `packet/BOOKS-IN-1B` at 94fede22f7, a commit of its own). Put together by hand there: the act on a row of a list of accounts is called `putAccounts`, because `putAccount` is the button of BOOKS-PARTS-1 (both stand in one catalogue); `0408_ready_sets` is 0414, after 0413; a double import and a double key in a test helper; the lists of doors, words, fields and numbers hold what both sides say. `stepKind` (BOOKS-IN-1) and seven names of slice 2 were missing in `staff-kind-fields.json`, a red test on both branches: each only names or reads, and `step` itself stays closed.
+
+**FOR THE OWNER, what needs your yes before the join**
+1. **The ledger's own functions that are LIVE and change with this branch.** Slice 3 changes none that writes. By slice 2, three (its list below: the first day may move, may be taken off, an account may be switched off without a first day; and one new refusal). By BOOKS-IN-1, merged here: `ledger_write_entry` takes entries dated before the books start, for old books by month alone, each with its exact opposite; and the readers and checks in the table of `BOOKS-IN-1.md`. That record is the whole list for them.
+2. **`opening_bills_read`** (north_star_runtime, reads; one phrase): the page of old papers failed for a company without books, from about the sixth time it was opened. Now it says that the books have not started. For a company with books the answer is the same.
+3. **One yes covers lists.** A person reads the rows and sums of each list and gives one yes to all of it; the lists then come in one after the other under that yes, each with the rights and checks of its own page. No new right, role, login or table. New and inside only: `ready_set_list_done`; said anew, inside only: `ready_set_step_done` (whether a step of a set is done).
+4. **A new step "Old books" in "Books for a small shop"**: three ready pages of files (accounts, balances, old months). Who does not take it has none of them. Everything stays closed in the real sign-in.
+
+**What a person does.** "Start the books" asks what each account held or owed the day before, and has a place for each list this app takes: accounts, open papers of every type that has such a page, balances, old months. "Give a list" leads to that list's own page of files; what it asks (columns, currency, a word nobody knows) is asked there. Back in the set all of it is read on one page, and one yes does it.
+
+| Rule | How it holds | Test |
+|---|---|---|
+| A list wins over what was typed | what was typed is only held against it, and each difference is said before the yes | `ready-set-lists-edges` |
+| Without a list, what was typed is the list | what the papers of the same yes put there is added as rows, and the rest stands on "Opening balances" as a row the person sees: 5,000.00 held, 320.00 owed, 1,500.00 and 450.00 of papers give 5,730.00 | `ready-set-lists` |
+| What no list names is said | "1100 Customers holds 1,200.00 CAD here, from open papers, and is not in the list": no yes until it is answered | `-edges` |
+| What was agreed to is what comes in | the list has a mark of all its rows; another one, another sum or a wrong row stops the run, with both figures | `ready-set-lists` |
+| Once | the job of a list begins under the key of its step, in the transaction that lets the step through; two presses at once, and a server that goes away | `-people`, `ready-set-lists` |
+| Back: last step first, and the first that stays stops it | months, balances, papers, then the first day, then accounts; what is behind one that stays is not touched | `-edges`, `-people` |
+| Begun again | accounts that entries stand on stayed; a set passes over one that is there with the same name and kind, and says so | `-people` |
+| Other companies and people | nothing of a list is seen in another company; a second person sees its name and gives it again; who lacks a right of a page is told which | `-people` |
+
+**General, for every set.** A step may be done with lists (`lists`): it names an act, never a page or a type, and takes a list for each page of files whose rows do that act. Five acts say that they may (`onRow.inSet`). A company makes such a set under "New set" like any other. The proof is a made-up set over the pages of another design.
+
+**Decided while building**
+- **Before the yes a list is read and added up, not tried.** The ledger writes one opening entry in a transaction, so papers and balances cannot be tried together. The first day, the accounts and up to 250 rows of a list of accounts are tried; what the lists of papers will put on an account is worked out and held against the balances. The ledger compares all of it again when its turn comes (ruling 1 of the design read).
+- **Behind lists that go back, the first day and the accounts are read again at their turn**, because nothing of them can be tried while the lists stand.
+- A list of accounts goes back after the first day, as the typed ones do.
+
+**Limits.** A file is kept for seven days, for the person who gave it. Only who brought a list in takes it back here, and within 90 days. Old months are held against the balances when their turn comes, not before the yes. With more than 250 rows of accounts, the words of the lists behind them are asked at their turn. Where a company has several accounts that customers' papers could stand on, only the ledger compares them. A shop's own invoice type gets its page of open papers in Customize, by hand.
+
+**What waits.** Old months stand in their place and are tested with one whole list, in and back. The cure of must M1 (a second, longer list; the order among the months when one stays) is on `packet/BOOKS-IN-1B`; no note FOR THE LANE named its commit when this was finished, so it is NOT merged. The set gives one list of months and takes it back with that page's own job, so it needs nothing more than the merge.
 
 ## Slice 2, as it is built
 **FOR THE OWNER: three changes are LIVE in the real sign-in from the day of the join, and need your yes before it.** The page of the sets and the change that makes one are closed there. "Set books start" and "Put account" are not: whoever may set up the books uses them there today. Before, all three were refused:
@@ -90,12 +124,13 @@ No new right, role, login or table.
 **Not in slice 1, though the design names it:** the design change as step 1 of the one yes (now a set whose act stands nowhere says which one is missing); posting acts and their lines by account, side and amount (no act that posts may stand in a set yet, and one that may has to give them); rows for "Records from a file"; copying a set of ours; the mark of what the assistant filled in (its tool is slice 4). The rights of today's set are said to the database by the program, as for file imports (0377); each act asks its own right again.
 
 ## Test it yourself
+0. *Slice 3:* take "Old books" in "Books for a small shop" too. In "Start the books" type 5,000.00 as held by the bank, or give your old balances as a list; read what it does, say yes, and take it back.
 1. A company without books: Customize, "Books for a small shop", tick "Books" and "Bank", approve, publish.
 2. Today, "Start". First day, British Columbia, "Save for later": the accounts stand there. Change one, add a credit card.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-The owner's yes to the three live changes, before the join. Slice 3 waits for BOOKS-IN-1 part 2. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` (`triedInRehearsal` with `takenSavepoint`, the migration number, `CLASSIFIED`, the pins).
+The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. The cured commit of BOOKS-IN-1B, once a note names it: merge it, run `ready-set-lists-people` and `moving-over-months`. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
 **Of the last must**
