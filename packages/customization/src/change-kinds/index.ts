@@ -14,6 +14,7 @@ import { expectedNeedKind } from './declare-expected-need.js';
 import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
 import { newBesideKind } from './declare-new-beside.js';
+import { menuCountKind } from './declare-menu-count.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
@@ -65,6 +66,7 @@ export { expectedNeedKind } from './declare-expected-need.js';
 export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
 export { newBesideKind } from './declare-new-beside.js';
+export { menuCountKind } from './declare-menu-count.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { outsidePageKind } from './declare-outside-page.js';
 export { outsideViewKind } from './declare-outside-view.js';
@@ -161,6 +163,7 @@ export const CHANGE_KINDS = Object.freeze([
   ownCompanyBillsKind,
   resultMarkKind,
   expectedNeedKind,
+  menuCountKind,
   farDatesKind,
   recordCopyKind,
   takenLimitKind,

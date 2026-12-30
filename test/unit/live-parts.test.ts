@@ -11,7 +11,8 @@ import {
   renderLivePart,
   withLiveParts,
 } from '../../apps/web/src/live-parts.js';
-import { servedBy } from '../../apps/web/src/side-place.js';
+import { LIVE_PARTS_SCRIPT } from '../../apps/web/src/live-parts-client.js';
+import { pressOfDoor, servedBy } from '../../apps/web/src/side-place.js';
 import {
   AI_CHAT_FORMS,
   AI_CHATS_SOURCE,
@@ -367,4 +368,26 @@ test('what is served: the one talk alone where chats are not kept, and nothing w
   const page = withLiveParts(`<html><body>${drawn}</body></html>`);
   assert.equal(page.split('<script data-live-script>').length, 2);
   assert.equal(withLiveParts(page), page);
+});
+
+test('BATCH-293: what the script of a door asks for by itself is no press, so an open chat does not count the menu anew', () => {
+  const asked = [
+    ...LIVE_PARTS_SCRIPT.matchAll(/\b(?:post|wants)\('([a-zA-Z]+)'/gu),
+    // Sent with the file itself.
+    ...LIVE_PARTS_SCRIPT.matchAll(/\[door\]: '([a-z]+)'/gu),
+  ].map(([, what]) => what!);
+  const by = (kind: string) =>
+    [...new Set(asked)].filter((what) => pressOfDoor(what) === kind).sort();
+  assert.deepEqual(by('none'), ['history', 'list', 'older', 'watch']);
+  assert.deepEqual(by('streamed'), ['ask']);
+  assert.deepEqual(by('press'), [
+    'decide',
+    'file',
+    'rename',
+    'say',
+    'stop',
+    'stopAll',
+    'tick',
+    'undo',
+  ]);
 });

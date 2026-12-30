@@ -67,6 +67,7 @@ import {
   SIDE_PAGE_SURFACE_READER,
 } from '../../packages/canonical-model/src/own-page.js';
 import { FORM_PART_SURFACE_READER } from '../../packages/canonical-model/src/record-parts.js';
+import { MENU_COUNT_SURFACE_READER } from '../../packages/canonical-model/src/menu-count.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -601,6 +602,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_PAGE_SURFACE_READER,
     FORM_PART_SURFACE_READER,
     SIDE_PAGE_SURFACE_READER,
+    // MENU-COUNT-1, in the family of pages.
+    MENU_COUNT_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

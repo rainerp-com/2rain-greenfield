@@ -86,7 +86,7 @@ The last row is a fault that nobody was told of, so it has a control.
 - **Two counts of one shelf in two jobs, or by hand, the later one first:** cured on main by COUNT-ORDER-1. The earlier one is refused and names the later count, so the piece leaves once; `bulk-stock-days` proves it for two jobs (AI-JOIN-1, second step). In the books a count is posted on the day of the yes, not on the moment it was counted.
 - **Adjustments and counts of a company that keeps its stock in the books cannot be posted by a job**: each is refused with "Nobody has read yet what this would book", since a person reads its figures first. That was so before and is not a matter of order. Transfers can.
 
-## For the owner: everything new in the database (migration `0423_bulk_jobs.sql`)
+## For the owner: everything new in the database (migration `0424_bulk_jobs.sql`)
 
 **Joined: the list that counts now is "FOR THE OWNER" in [AI-JOIN-1](AI-JOIN-1.md); this one stays as it was read.**
 

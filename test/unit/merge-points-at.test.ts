@@ -446,6 +446,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'documentTaxes',
       'firstPages',
       'ownPages',
+      'menuCounts',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',

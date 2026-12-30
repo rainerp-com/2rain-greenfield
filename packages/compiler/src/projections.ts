@@ -99,6 +99,11 @@ import {
   NEW_BESIDE_SURFACE_READER,
 } from '../../canonical-model/src/new-beside.js';
 import {
+  isMenuEntry,
+  MENU_COUNT_SURFACE_READER,
+  menuCountsOf,
+} from '../../canonical-model/src/menu-count.js';
+import {
   COMPANY_LOOK_SURFACE_READER,
   companyLookOf,
   declaresCompanyLook,
@@ -1548,6 +1553,14 @@ export function lowerBaseProjectionPayloads(
       ...(surface.payload as object),
       outsidePages: outsidePagesOf(verificationPackageRevision),
     };
+  }
+  // MENU-COUNT-1: the entries of the menu that say how many there are.
+  const menuCounts = menuCountsOf(verificationPackageRevision);
+  if (menuCounts.length) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), menuCounts };
   }
   // SCREENS-UPGRADE-1: how the application looks.
   const look = companyLookOf(verificationPackageRevision);
@@ -3053,6 +3066,8 @@ function surfaceManifestPayload(
     declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
+    // MENU-COUNT-1: an older reader would show no number.
+    menuCountsOf(original).length ? MENU_COUNT_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
@@ -3690,7 +3705,7 @@ function surfaceNavigationTree(
   readonly kind: 'navigationTree';
 } | null {
   const navigationSurfaces = packageRevision.surfaces.filter(
-    (surface) => surface.lifecycle === 'active' && isNavigationSurface(surface),
+    (surface) => surface.lifecycle === 'active' && isMenuEntry(surface),
   );
   if (navigationSurfaces.length <= MAX_PRIMARY_NAVIGATION_ENTRIES) return null;
 
@@ -3736,18 +3751,6 @@ function surfaceNavigationTree(
           },
         ];
   return { entries, kind: 'navigationTree' };
-}
-
-function isNavigationSurface(
-  surface: NormalizedApplicationPackage['surfaces'][number],
-): boolean {
-  return 'workspace' in surface && surface.workspace
-    ? (surface.workspace as { membership: string }).membership !== 'contextual'
-    : surface.surfaceRole === 'list' ||
-        (surface.surfaceRole === undefined &&
-          (surface.archetype === 'list' ||
-            surface.archetype === 'home' ||
-            surface.archetype === 'task'));
 }
 
 function reportingPayload(

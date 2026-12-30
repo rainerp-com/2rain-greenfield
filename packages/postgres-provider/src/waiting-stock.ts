@@ -33,6 +33,7 @@ import {
   ARRIVED,
   declinePending,
   freeAt,
+  freeAtAll,
   GIVEN,
   givenFrom,
   holdColumns,
@@ -365,8 +366,11 @@ export async function wouldServe(
   const shelves = shelvesOf(coming);
   if (!cols || !shelves.size) return [];
   const left = new Map<string, bigint>();
-  for (const [key, { item, location, quantity }] of shelves) {
-    const free = await freeAt(client, cols, scope, company, item, location);
+  const standing = await freeAtAll(client, cols, scope, company, [
+    ...shelves.values(),
+  ]);
+  for (const [key, { quantity }] of shelves) {
+    const free = standing.get(key)!;
     left.set(key, free < 0n ? quantity + free : quantity);
   }
   const served: ServedLine[] = [];
@@ -701,14 +705,16 @@ export async function planGivingWay(
     named.flatMap(({ rows }) => rows.map((r) => [r.holdId, r.relief] as const)),
   );
   const more = new Map<string, bigint>();
-  for (const [key, { item, location, quantity }] of shelves) {
-    const free = await freeAt(client, cols, scope, company, item, location);
-    const with_ = named
-      .flatMap(({ rows }) => rows)
-      .filter((r) => lineStockHoldIdentityKey(r.item, r.location) === key)
-      .reduce((sum, r) => sum + r.relief, 0n);
-    missing.set(key, quantity - with_ - free);
+  const free = await freeAtAll(client, cols, scope, company, [
+    ...shelves.values(),
+  ]);
+  const leavesWith = new Map<string, bigint>();
+  for (const r of named.flatMap(({ rows }) => rows)) {
+    const key = lineStockHoldIdentityKey(r.item, r.location);
+    leavesWith.set(key, (leavesWith.get(key) ?? 0n) + r.relief);
   }
+  for (const [key, { quantity }] of shelves)
+    missing.set(key, quantity - (leavesWith.get(key) ?? 0n) - free.get(key)!);
   const plans = new Map<
     string,
     LineStockHoldRelief & { rows: LineStockHoldReliefRow[] }

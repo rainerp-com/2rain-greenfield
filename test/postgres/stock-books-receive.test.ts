@@ -1,5 +1,12 @@
-// postgres-suite: postgres-230 (estimate 72 s)
+// postgres-suite: postgres-806 (estimate 110 s)
 import '../helpers/use-orders-design.js';
+import {
+  asMany,
+  movementFacts,
+  oneLineMore,
+  oneLineTwice,
+  sent,
+} from '../helpers/posting-statements.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -10,6 +17,7 @@ import { translateInventoryPostingError } from '../../packages/postgres-provider
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { partReturns } from '../helpers/part-return-world.js';
 import { stockReceipts } from '../helpers/stock-books-fixture.js';
 
 const ASSET = 'northstar.ledger:role.inventory_asset';
@@ -1411,4 +1419,62 @@ test(
       'enrol',
     );
   },
+);
+
+test(
+  'COUNT-SPEED-1: a goods receipt in the books asks once for all its lines',
+  { timeout: 600_000 },
+  async () =>
+    withStockDocuments(
+      'part',
+      async (w) => {
+        const p = await partReturns(w, true);
+        const party = w.f.storage.entities.find(({ entityId }) =>
+          entityId.endsWith(':entity.party'),
+        )!;
+        const { rows } = await w.pool.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM ${w.table(party.entityId)} LIMIT 1`,
+        );
+        const supplier = rows[0]!.id;
+        const drafted = async (
+          count: number,
+          // Thirds of a cent, so that a share that is off would show.
+          cost = (k: number) => `${String(k + 1)}.3333`,
+        ) => {
+          const receipts = stockReceipts(
+            { ...w, item: await p.newItem() },
+            supplier,
+          );
+          const { input } = await receipts.draft(
+            Array.from({ length: count }, (_, k) => ({
+              quantity: '3',
+              unitCost: cost(k),
+            })),
+            COMPANY,
+          );
+          return async () => {
+            const done = await receipts.submit(input);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          };
+        };
+        // The first posting of a process also reads what is kept afterwards.
+        await (
+          await drafted(1)
+        )();
+        asMany(
+          await sent(await drafted(3)),
+          await sent(await drafted(12)),
+          'a receipt',
+        );
+        // A confirmed line that has no movement: nothing of it is posted.
+        await oneLineMore(await drafted(1), 'a receipt', () =>
+          movementFacts(w.pool),
+        );
+        // Two equal lines, one of them moved twice and the other not at all.
+        await oneLineTwice(w.pool, await drafted(2, () => '1'), 'a receipt');
+        await p.agrees('after the receipts');
+      },
+      true,
+      'enrol',
+    ),
 );

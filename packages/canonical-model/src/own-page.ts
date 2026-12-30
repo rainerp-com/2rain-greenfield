@@ -22,7 +22,7 @@ import {
  */
 export const OWN_PAGE_SURFACE_READER = 294;
 /** CHAT-BLOCK-1: a page that stands at the side. An older reader refuses it. */
-export const SIDE_PAGE_SURFACE_READER = 310;
+export const SIDE_PAGE_SURFACE_READER = 311;
 export const MAX_OWN_PAGES = 64;
 export const MAX_OWN_PAGE_PARTS = 12;
 /** Each is read whole, as on its own page. */

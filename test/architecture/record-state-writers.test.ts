@@ -21,10 +21,11 @@ const UPDATE = /UPDATE\s+(?:north_star_module\.|\$\{)/giu;
 /**
  * An upsert of a managed table writes columns as an UPDATE does (s1 review
  * finding 1): `INSERT INTO <managed> ... ON CONFLICT ... DO UPDATE SET`,
- * within one SQL template.
+ * within one SQL template. COUNT-SPEED-1: or a call of `writeRows` that says
+ * what an existing row becomes.
  */
 const UPSERT =
-  /INSERT\s+INTO\s+(?:north_star_module\.|\$\{)[^`;]*?ON\s+CONFLICT\b[^`;]*?DO\s+UPDATE\s+SET/giu;
+  /INSERT\s+INTO\s+(?:north_star_module\.|\$\{)[^`;]*?ON\s+CONFLICT\b[^`;]*?DO\s+UPDATE\s+SET|\bwriteRows\((?!\s*(?:client:|view\b))(?:(?!\n\})[\s\S])*?ON\s+CONFLICT\b(?:(?!\n\})[\s\S])*?DO\s+UPDATE\s+SET/giu;
 /** Every ON CONFLICT DO UPDATE, whatever its target (s1b review finding 1). */
 const DO_UPDATE = /DO\s+UPDATE\s+SET/giu;
 /**
@@ -142,9 +143,9 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
     },
     'packages/postgres-provider/src/inventory-posting-service.ts': {
       updates: 6,
-      upserts: 2,
+      upserts: 1,
       reason:
-        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the upserts write shipped-progress and balance projections.',
+        'Receipt, shipment, reservation, stock count and transaction state are choice fields, not machine state; the sales order machine is only read (assertReleasedSalesOrder); the one upsert (writeProjectionRows) writes the shipped-progress and reservation balance projections.',
     },
     'packages/postgres-provider/src/document-stock.ts': {
       updates: 1,
@@ -202,7 +203,7 @@ export const RECORD_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       updates: 0,
       upserts: 1,
       reason:
-        'The upsert (goods-receipt.ts ~536) writes a received quantity and unit on the received-progress projection; the purchase order machine is only read (released check).',
+        'The upsert (writeReceivedProjection) writes a received quantity and unit on the received-progress projection; the purchase order machine is only read (released check).',
     },
     'packages/postgres-provider/src/module-storage-materializer.ts': {
       updates: 2,

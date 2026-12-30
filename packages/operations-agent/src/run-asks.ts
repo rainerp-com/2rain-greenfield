@@ -5,7 +5,7 @@
  *   one moment, so it is asked once, whatever is killed.
  * - Asking does not hold the run up: it goes on, asks others, or rests. Each
  *   answer wakes it (`RunTalk.asksOver`).
- * - The answer comes from the person asked alone (0422), and is data: it is never
+ * - The answer comes from the person asked alone (0423), and is data: it is never
  *   a yes to a plan, whose yes is another wait, bound to the plan.
  * - The words are the AI's, which has read with the rights of its own person. The
  *   AI is told first what the person asked may not see, and an amount from there

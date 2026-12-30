@@ -84,6 +84,14 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import {
+  MENU_OF_HEADER,
+  menuCountMemory,
+  menuSession,
+  menuTurns,
+  pressBegins,
+  sessionNow,
+} from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import {
@@ -136,6 +144,7 @@ import {
 import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
   doorNamed,
+  pressOfDoor,
   listeningForSide,
   servedBy,
   toldSide,
@@ -179,6 +188,8 @@ import {
   renderTaxSettings,
   loadShellMenu,
   loadSidePanel,
+  MENU_COUNTS_PARAMETER,
+  readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
@@ -508,7 +519,23 @@ export function createSurfaceRuntimeServer(
           return;
         }
       }
+      // MENU-COUNT-1: whatever this person presses, the numbers of their menu
+      // are asked anew: those from before it, and those counted beside it.
+      const session = signInOf(request, response);
+      menuSession.enterWith(session);
       const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
+      const asks =
+        url.pathname === '/' ? doorNamed(options.live, url) : undefined;
+      const pressed =
+        request.method === 'GET'
+          ? 'none'
+          : gateways && asks
+            ? pressOfDoor(url.searchParams.get(asks.name))
+            : 'press';
+      if (pressed !== 'none') {
+        const ended = pressBegins(session, pressed);
+        for (const done of ['finish', 'close']) response.once(done, ended);
+      }
       const reading = fills(url);
       if (reading)
         return reading.handle(
@@ -1778,6 +1805,36 @@ async function handleRequest(
           url.pathname + url.search,
         ),
       );
+      return;
+    }
+    // MENU-COUNT-1: the numbers of the menu, after its page was drawn. Each is
+    // a read of its own, so no snapshot is held while they are counted.
+    if (
+      gateways &&
+      request.method === 'GET' &&
+      url.pathname === '/' &&
+      url.searchParams.has(MENU_COUNTS_PARAMETER)
+    ) {
+      const company = url.searchParams.get('company');
+      const answer = await entry.run(
+        { headers: request.headers },
+        // A page somebody else left open in this browser gets none of theirs.
+        (view) =>
+          request.headers[MENU_OF_HEADER] === view.principalId
+            ? menuCountMemory.ask(
+                view,
+                sessionNow(),
+                company,
+                () => response.destroyed,
+                (gone, begins) =>
+                  menuTurns.menu(gone, begins, (one) =>
+                    readMenuCounts(view, company, gateways, one),
+                  ),
+              )
+            : Promise.resolve({ age: 0, counts: {} }),
+      );
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(answer));
       return;
     }
     // ONE-SHOP-ROLE-1.
@@ -3267,6 +3324,13 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** One sign-in from another, for what is remembered of it alone. */
+const signInOf = (request: IncomingMessage, response: ServerResponse): string =>
+  staffResponses.get(response)?.csrf ??
+  /(?:^|;\s*)northstar-demo-actor=([^;]*)/u.exec(
+    request.headers.cookie ?? '',
+  )?.[1] ??
+  '';
 /** SCAN-1: the pages a signed-in person works on; the others run no script. */
 const livePages = new WeakSet<ServerResponse>();
 

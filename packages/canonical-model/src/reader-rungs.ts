@@ -154,6 +154,7 @@ import {
 import { OUTSIDE_VIEW_SURFACE_READER } from './outside-view.js';
 import { FORM_PART_SURFACE_READER } from './record-parts.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
+import { MENU_COUNT_SURFACE_READER } from './menu-count.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -686,6 +687,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   REPORT_CHART_GRID_SURFACE_READER,
   COMPANY_LOOK_SURFACE_READER,
   NEW_BESIDE_SURFACE_READER,
+  MENU_COUNT_SURFACE_READER,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,

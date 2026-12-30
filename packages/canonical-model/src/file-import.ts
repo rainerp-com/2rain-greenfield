@@ -20,7 +20,7 @@ export const MAX_FILE_IMPORTS = 128;
 export const FILE_IMPORT_DESIGN_OPERATION_READER = 276;
 /** EXCEL-IN-1: a runtime below it would make a record of every row, or refuse a
  * name that the company said may be made. */
-export const FILE_IMPORT_LINES_OPERATION_READER = 311;
+export const FILE_IMPORT_LINES_OPERATION_READER = 312;
 
 /**
  * IMPORT-BOOKS-1: what a company says of the rows, each only when it says it.
