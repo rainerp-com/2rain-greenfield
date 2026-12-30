@@ -46,7 +46,10 @@ import {
   everyKindOpened,
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { agreedNow } from '../../packages/postgres-provider/src/words-agreed.js';
+import {
+  agreedNow,
+  wordsAgreedFact,
+} from '../../packages/postgres-provider/src/words-agreed.js';
 import {
   asks,
   field,
@@ -281,6 +284,29 @@ test('only a press on a page agrees, and only to the words as they are now', () 
     agreedWordsSaid(kept!.fieldId, kept!.kept),
     `Agreed to “Terms”: ${TERMS} (check number ${digest})`,
   );
+});
+
+test('without a yes the words are still to be agreed to, and with other words told so', async () => {
+  const [condition] = conditionsOf(authored(asks(words())));
+  const fact = (agreed: boolean, wordsRead: readonly string[] = []) =>
+    wordsAgreedFact({
+      client: {
+        query: () => Promise.resolve({ rows: [{ role: 'someone', agreed }] }),
+      },
+      given: { entityId: ZIBBET, recordId: 'r', subject: 'Z', wordsRead },
+      condition,
+    } as never);
+  assert.match(
+    (await fact(false))?.sentence ?? 'nothing in the way',
+    /^Nobody has agreed to “Terms” for Z yet\. A person does that on the page of the record/u,
+    'OUTSIDE-1-A4 it went on although nobody agreed',
+  );
+  assert.match(
+    (await fact(false, ['0'.repeat(64)]))!.sentence,
+    /“Terms” is not the text you were shown any more/u,
+  );
+  assert.equal(await fact(true), null);
+  assert.equal(await fact(false, [consentDigest(consentOf(condition))]), null);
 });
 
 test('the page shows the words with an empty box, and again when they changed', () => {

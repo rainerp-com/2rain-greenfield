@@ -3,6 +3,7 @@
  * OUTSIDE-1-A4, the database alone: a rule that asks a person to agree to words
  * waits in the real sign-in for a review of its own, alone and inside a set of
  * changes, whatever kinds are opened there. Its neighbours stay as they were.
+ * And a yes that was kept counts for its own record, type and words alone.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,15 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { asks, field, ZIBBET_DESIGN } from '../helpers/asked-when-design.js';
+import { agreedEntry } from '../../packages/canonical-model/src/words-agreed.js';
+import { agreedBefore } from '../../packages/postgres-provider/src/words-agreed.js';
+import {
+  asks,
+  field,
+  QUILLON,
+  ZIBBET,
+  ZIBBET_DESIGN,
+} from '../helpers/asked-when-design.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const WORDS = asks({
@@ -28,7 +37,7 @@ const set = (...patches: readonly unknown[]) => ({
   patches: [...patches, ZIBBET_DESIGN[0]],
 });
 
-test('words to agree to are closed in SQL', async (t) => {
+test('words to agree to, in SQL alone', async (t) => {
   await withEphemeralPostgres('words-agreed-closed', async ({ pool }) => {
     const client = await pool.connect();
     try {
@@ -63,6 +72,61 @@ test('words to agree to are closed in SQL', async (t) => {
         );
         assert.equal(await waits(set(SIGNED)), false);
         assert.equal(await waits(set(PLAIN)), false);
+      });
+      await t.test('a yes counts for its own record alone', async () => {
+        const [tenant, environment, mine, other] = Array.from(
+          { length: 4 },
+          () => randomUUID(),
+        ) as [string, string, string, string];
+        const digest = 'a'.repeat(64);
+        // The document of an action, as the platform writes it.
+        await client.query("SET session_replication_role = 'replica'");
+        await client.query(
+          `INSERT INTO platform.trust_business_change_documents
+             (tenant_id,environment_id,change_document_id,document_version,invocation_id,request_id,action_id,
+              correlation_id,release_id,release_content_hash,record_type,record_id,revision,changes,
+              execution_principal_kind,execution_principal_id,initiating_human_id,domain_event_id,outbox_id)
+           VALUES ($1,$2,$3,'northstar.business-change-document/v1',$3,$3,'a:operation.b',$3,$3,repeat('b',64),
+              $4,$5,1,$6,'HUMAN',$3,$3,$3,$3)`,
+          [
+            tenant,
+            environment,
+            randomUUID(),
+            ZIBBET,
+            mine,
+            JSON.stringify([{ fieldId: agreedEntry(digest) }]),
+          ],
+        );
+        await client.query('SET session_replication_role = DEFAULT');
+        const agreed = async (
+          recordId: string,
+          entityId = ZIBBET,
+          at = environment,
+          of = digest,
+        ) => {
+          await client.query('BEGIN');
+          try {
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)`,
+              [tenant, at],
+            );
+            return await agreedBefore(client, { entityId, recordId }, of);
+          } finally {
+            await client.query('ROLLBACK');
+          }
+        };
+        assert.equal(await agreed(mine), true);
+        assert.equal(
+          await agreed(other),
+          false,
+          'OUTSIDE-1-A4 a yes for one record counts for another',
+        );
+        assert.equal(await agreed(mine, QUILLON), false);
+        assert.equal(await agreed(mine, ZIBBET, other), false);
+        assert.equal(
+          await agreed(mine, ZIBBET, environment, 'b'.repeat(64)),
+          false,
+        );
       });
     } finally {
       client.release();

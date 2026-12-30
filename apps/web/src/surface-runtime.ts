@@ -24752,6 +24752,9 @@ const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
     seen: submission[REST_SEEN_FIELD],
     reason: submission[REST_REASON_FIELD],
   });
+/** What is asked on a page of its own before the yes to an action. */
+const questionBeforeYes = (mark: string, label: string, asks: string) =>
+  `<main ${mark}><h1>${escapeHtml(label)}</h1>${asks}</main>`;
 function restQuestion(
   label: string,
   submission: SurfaceRuntimeSubmission,
@@ -24769,7 +24772,11 @@ function restQuestion(
         `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+  return questionBeforeYes(
+    'data-billed-rest',
+    label,
+    `<p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form>`,
+  );
 }
 
 /** OUTSIDE-1-A4: the words an action asks a person to agree to, before its yes.
@@ -24797,14 +24804,18 @@ export function wordsQuestion(
         `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
     )
     .join('');
-  return `<main class="standalone__card" data-words-asked><h1>${escapeHtml(label)}</h1>${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
-    .map(
-      ({ digest, title, text }) =>
-        `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
-    )
-    .join(
-      '',
-    )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form></main>`;
+  return questionBeforeYes(
+    'class="standalone__card" data-words-asked',
+    label,
+    `${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
+      .map(
+        ({ digest, title, text }) =>
+          `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
+      )
+      .join(
+        '',
+      )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form>`,
+  );
 }
 
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>

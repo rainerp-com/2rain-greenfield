@@ -45,15 +45,15 @@
       "name": "wa-nobody-agreed",
       "claim": "Signing: without a yes the action does not go on.",
       "file": "packages/postgres-provider/src/words-agreed.ts",
-      "original": "return rows[0]!.agreed;",
-      "replacement": "return rows[0]!.agreed || recordId !== entityId;",
+      "original": "  const { title } = condition.consent;\n  return tells(",
+      "replacement": "  const { title } = condition.consent;\n  if (!given.wordsRead?.length) return null;\n  return tells(",
       "test": {
-        "files": ["test/postgres/words-agreed.test.ts"]
+        "files": ["test/unit/words-agreed.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/words-agreed.test.ts",
-          "name": "without a yes nothing goes on",
+          "file": "test/unit/words-agreed.test.ts",
+          "name": "without a yes the words are still to be agreed to, and with other words told so",
           "expected": "OUTSIDE-1-A4 it went on although nobody agreed"
         }
       ]
@@ -82,12 +82,12 @@
       "original": "AND d.record_id = $2",
       "replacement": "AND $2::text IS NOT NULL",
       "test": {
-        "files": ["test/postgres/words-agreed.test.ts"]
+        "files": ["test/postgres/words-agreed-closed.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/words-agreed.test.ts",
-          "name": "the very words that were shown are kept",
+          "file": "test/postgres/words-agreed-closed.test.ts",
+          "name": "a yes counts for its own record alone",
           "expected": "OUTSIDE-1-A4 a yes for one record counts for another"
         }
       ]
