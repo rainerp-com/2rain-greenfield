@@ -241,16 +241,7 @@ test('what Customize offers is whole on a frozen release, and trying the pairs c
     assert.ok(targets.boards?.length, 'no board is offered');
     // And here it would show: this design can be written.
     const open = JSON.parse(text) as never;
-    // A ready list that comes with buttons (BANK-MATCH-1) gives each a new ID at every offer:
-    // the shape of an ID is compared there, and everything else as it is.
-    const offered = (value: unknown): unknown =>
-      JSON.parse(
-        JSON.stringify(plain(value)).replaceAll(
-          /(:action\.custom_|"revisionId":")[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu,
-          '$1new',
-        ),
-      );
-    assert.deepEqual(offered(customizationTargets(open)), offered(targets));
+    assert.deepEqual(plain(customizationTargets(open)), plain(targets));
     assert.equal(canonicalize(open), text, 'an offer wrote into the design');
     // Shared by everybody who opens the page, so nobody can change it.
     assert.throws(() => {
