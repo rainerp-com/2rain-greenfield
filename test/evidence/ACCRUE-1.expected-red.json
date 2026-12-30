@@ -194,8 +194,8 @@
       "name": "ac1-goods-again",
       "claim": "A paper that clears goods received is not expected: the receipt has booked it.",
       "file": "packages/postgres-provider/src/expected-read.ts",
-      "original": "filter(({ goods }) => !goods)",
-      "replacement": "filter(({ goods }) => goods !== null)",
+      "original": "FROM l WHERE code=ANY($6::text[])),",
+      "replacement": "FROM l WHERE code=ANY($6::text[]) AND false),",
       "test": {
         "files": ["test/postgres/expected-carry.test.ts"]
       },
@@ -301,6 +301,72 @@
           "expected": "it is only planned"
         }
       ]
+    },
+    {
+      "name": "ac1-taken-back-later",
+      "claim": "A bill that is taken back in a later month stood until then. Asked only for what stands today, its month is offered a draft beside it: 842.00 in place of 432.00.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "      one.day <= day ? stoodAt(one.stood, day) : one.stood.at(-1)?.amount;",
+      "replacement": "      one.stood.at(-1)?.amount;",
+      "test": {
+        "files": ["test/postgres/expected-taken-back.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-record-alone",
+      "claim": "An entry is known by its record alone. With the supplier in its key, the same work is drafted a second time once the supplier is corrected.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "            key: knownKey(`done:${line.id}`),",
+      "replacement": "            key: `${party?.id ?? ''}|done:${line.id}|`,",
+      "test": {
+        "files": ["test/postgres/expected-corrected.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-other-currency",
+      "claim": "A bill in another currency is never taken off finished work as if it were the same money.",
+      "file": "packages/canonical-model/src/expected-work.ts",
+      "original": "  if (bills.some(({ otherCurrency }) => otherCurrency)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/expected-work.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-two-lists",
+      "claim": "Two lists that are counted are two things. With one key for both the second is given the draft of the first, and the month is short of it.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "            `counted:${counted.sourceId}:${counted.quantityColumnId}`,",
+      "replacement": "            `counted`,",
+      "test": {
+        "files": ["test/postgres/expected-lists.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-by-hand-chosen",
+      "claim": "An entry by hand on the account a person chooses for finished work is looked at before the draft. Without it the month carries both.",
+      "file": "packages/postgres-provider/src/expected-action.ts",
+      "original": "  maybe.filter((one) => one.code === code);",
+      "replacement": "  maybe.filter((one) => one.code === code && one.entry === '');",
+      "test": {
+        "files": ["test/postgres/expected-corrected.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "ac1-merged-supplier",
+      "claim": "The bills of a supplier that was merged away count for the one that stayed. Without it the one that went misses a bill that came.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "      found.set(`${typeId} ${from}`, into);",
+      "replacement": "      found.set(`${typeId} ${into}`, into);",
+      "test": {
+        "files": ["test/postgres/expected-merged.test.ts"]
+      },
+      "kills": []
     }
   ]
 }

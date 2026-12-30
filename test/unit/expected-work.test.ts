@@ -11,6 +11,7 @@ import {
   monthOfPeriod,
   monthsOfPapers,
   owedRows,
+  standsAt,
   type CamePaper,
   type ExpectedAsk,
   type ExpectedTake,
@@ -411,5 +412,132 @@ void test('a paper of three months dated in the last of them: each month carries
       inMonth(month, [bill], takes),
     ),
     [103.33, 103.33, 93.34],
+  );
+});
+
+/** A bill of 432.00 that was taken back on a day. */
+const takenBack = (day: string, back: string) =>
+  paper(day, 432, {
+    stood: [
+      { day, amount: 43_200n },
+      { day: back, amount: 0n },
+    ],
+  });
+
+void test('a bill that is taken back later stood until then: that month owes nothing, the next one owes it again', () => {
+  const papers = [...SIX, takenBack('2026-12-20', '2027-01-05')];
+  // December holds 432.00; before the end of January nothing is offered.
+  assert.deepEqual(told(ask({ papers, today: '2027-01-06' })), []);
+  assert.deepEqual(told(ask({ papers, today: '2027-02-03' })), [
+    '2026-12 at 2027-01: missing 410.00',
+    // January's own, by the five months of the last six that hold a bill.
+    '2027-01 at 2027-01: missing 416.00',
+  ]);
+  // A draft for December that was made before is overtaken all the same.
+  assert.deepEqual(
+    told(
+      ask({
+        papers,
+        today: '2027-01-06',
+        takes: [take('2026-12', '2026-12', { state: 'draft' })],
+      }),
+    ),
+    ['2026-12 at 2026-12: overtaken 410.00'],
+  );
+  // Taken back in its own month it never stood at the end of it.
+  assert.deepEqual(
+    told(ask({ papers: [...SIX, takenBack('2026-12-20', '2026-12-23')] })),
+    ['2026-12 at 2026-12: missing 410.00'],
+  );
+  // Entered again on that day, it is January's bill or December's: never both.
+  const again = [...papers, paper('2027-01-05', 432)];
+  assert.deepEqual(told(ask({ papers: again, today: '2027-02-03' })), [
+    '2026-12 at 2027-01: missing 410.00',
+  ]);
+});
+
+void test('the bill of finished work that is taken back later: 1,140.00 is owed again from the next month-end on', () => {
+  const whole: WorkBill = {
+    ...workBill('2026-12-20', 1140),
+    stood: [
+      { day: '2026-12-20', amount: 1n },
+      { day: '2027-01-05', amount: 0n },
+    ],
+  };
+  const rows = owedRows({
+    today: '2027-02-03',
+    closedThrough: '2026-11-30',
+    booksStart: null,
+    from: 0n,
+    monthAt: () => '2026-12-01',
+    owedAt: (lastDay) =>
+      leftOfWork(
+        WORK,
+        [whole].filter((one) => standsAt(one, lastDay)),
+        2,
+      ),
+    papers: [whole],
+    takes: [],
+    dismissed: () => false,
+  });
+  assert.deepEqual(
+    rows.map(({ end, state, amount }) => [end, state, amount]),
+    [['2027-01-01', 'missing', 114_000n]],
+  );
+});
+
+void test('an entry by hand that was it counts while it stands: after its way back January is 0.00 and not -410.00', () => {
+  const said = new Map([['2026-12-01', new Set(['118'])]]);
+  const entry = { entry: '118', day: '2026-12-31', amount: 41_000n };
+  const turned = {
+    ...entry,
+    stood: [
+      { day: '2026-12-31', amount: 41_000n },
+      { day: '2027-01-01', amount: 0n },
+    ],
+  };
+  const today = '2027-02-03';
+  assert.deepEqual(told(ask({ today, said, hand: [turned] })), [
+    '2026-12 at 2026-12: dismissed 410.00',
+    '2026-12 at 2027-01: missing 410.00',
+    '2027-01 at 2027-01: missing 416.00',
+  ]);
+  // One that stays in the books was the whole of it.
+  assert.deepEqual(told(ask({ today, said, hand: [entry] })), [
+    '2026-12 at 2026-12: dismissed 410.00',
+    '2026-12 at 2027-01: dismissed 410.00',
+    '2027-01 at 2027-01: missing 416.00',
+  ]);
+});
+
+void test('a bill in another currency: no amount without a quantity, and nothing is taken off', () => {
+  const dollars: WorkBill = {
+    ...workBill('2026-12-20', 832),
+    otherCurrency: true,
+  };
+  assert.equal(leftOfWork(WORK, [dollars], 2), null);
+  assert.equal(leftOfWork(WORK, [{ ...dollars, quantity: '5' }], 2), 66_500n);
+  const at = (takes: readonly ExpectedTake[]) =>
+    work('2027-01-03', [dollars], takes);
+  assert.deepEqual(at([]), ['2026-12 look 0.00']);
+  // Our entry and that bill are both in the month: one of them is too much.
+  assert.deepEqual(at([take('2026-12', '2026-12', { amount: 114_000n })]), [
+    '2026-12 both 1140.00',
+  ]);
+});
+
+void test('two entries that stand for one month, of two suppliers that became one, are both shown', () => {
+  const papers = [...SIX, paper('2026-12-28', 432)];
+  assert.deepEqual(
+    told(
+      ask({
+        papers,
+        takes: [
+          take('2026-12', '2026-12'),
+          take('2026-12', '2026-12', { draftId: 'other', amount: 9_500n }),
+        ],
+      }),
+    ),
+    ['2026-12 at 2026-12: both 410.00', '2026-12 at 2026-12: both 95.00'],
   );
 });

@@ -6,6 +6,7 @@
  * a person made of a draft: another day back, a job on its line.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js';
@@ -215,6 +216,63 @@ test(
             const [own, ...more] = await x.at(company, -1);
             assert.match(own!, /^Not here /u);
             assert.deepEqual(more, []);
+          },
+        );
+
+        await t.test(
+          'a new draft says since which month something is owed still: what came is settled, what did not is offered on',
+          async () => {
+            const company = await w.company();
+            const other = randomUUID();
+            const made = await w.world.invoke('custom_account_create', {
+              recordId: other,
+              values: { 'northstar.app:field.custom_account_name': 'Another' },
+              relations: {},
+            });
+            assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+            const its = {
+              'northstar.app:relation.custom_fee_note_account': other,
+            };
+            // Another supplier, whose bill of last month stays away.
+            for (let month = -7; month < -1; month += 1)
+              await bill.bill(company, dayIn(month), '95', its);
+            await bill.six(company, 3, '410');
+            const first = await x.draft(company);
+            assert.equal(await x.post(first, company), 'succeeded');
+            const close = () =>
+              setClosedThroughAsOwner(
+                w.pool,
+                'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+                [company, lastDayIn(-2)],
+              );
+            const openFrom = async (draft: string) =>
+              (
+                await w.pool.query<{ day: string }>(
+                  "SELECT to_char(open_from,'YYYY-MM-DD') AS day FROM platform.expected_takes WHERE record_id=$1",
+                  [draft],
+                )
+              ).rows[0]!.day;
+            await x.turnBack();
+            await close();
+            // Neither its bill of that month nor a later one came.
+            const at = await x.at(company, -1);
+            assert.ok(at.includes('Not here 95.00'), JSON.stringify(at));
+            assert.equal(
+              at.filter((row) => row === 'Not here 410.00').length,
+              2,
+              'what was drafted once is not offered any more',
+            );
+            const still = await x.draft(company);
+            assert.equal(await openFrom(still), firstOf(-3));
+            await x.archive(still);
+            // The bills of all three months came.
+            for (const day of ['05', '06', '07'])
+              await bill.bill(company, dayIn(-1, day), '410');
+            const came = 'Came, look for which month 410.00';
+            assert.deepEqual(await x.at(company, -1), [came, 'Not here 95.00']);
+            const later = await x.draft(company);
+            assert.equal(await openFrom(later), firstOf(-1));
+            assert.deepEqual(await x.at(company, -1), [came, 'Drafted 95.00']);
           },
         );
       },

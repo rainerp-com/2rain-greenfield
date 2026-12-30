@@ -851,20 +851,43 @@ function stayed(kept: Kept, merged: Merged): Kept {
     takes: kept.takes.map((one) => ({ ...one, thing: at(one.thing) })),
   };
 }
-/** Without what was settled when the newest draft was made: each draft says
- * which month was the oldest that was still owed by then (0414), so the books
- * are never read back to the first one ever made. */
-function stillOpen(kept: Kept): Kept {
-  const from = kept.takes.at(-1)?.openFrom;
-  return from === undefined
-    ? kept
-    : {
-        ...kept,
-        takes: kept.takes.filter(({ month }) => month >= from),
-        words: kept.words.filter(
-          ({ kind, words }) => kind !== 'hand' || String(words.month) >= from,
+/** Since when the books are read, and what was taken and said since then. Each
+ * draft says which month was the oldest that was still owed when it was made
+ * (0414): the books are read back to that one, and never to the first draft
+ * there ever was. What was settled counts as long as its month is read. */
+function readSince(
+  kept: Kept,
+  rules: readonly BoundExpected[],
+): { readonly kept: Kept; readonly since: string } {
+  const looked = Math.max(
+    ...rules.map(({ numbers }) => numbers.months),
+    ...kept.words.map(({ kind, words }) =>
+      kind === 'numbers' ? Number(words.months) : 1,
+    ),
+    1,
+  );
+  const always = monthsOn(firstOpenMonth(kept), -(2 * looked + 1));
+  const owed = kept.takes.at(-1)?.openFrom ?? always;
+  const first = owed < always ? owed : always;
+  const takes = kept.takes.filter(({ month }) => month >= first);
+  // An entry by hand that was it is owed again once it is turned back.
+  const words = kept.words.filter(
+    ({ kind, words: { month } }) => kind !== 'hand' || String(month) >= first,
+  );
+  return {
+    kept: { ...kept, takes, words },
+    since: [
+      always,
+      ...[
+        ...takes.map(({ month }) => month),
+        ...words.flatMap(({ kind, words: { month, is } }) =>
+          kind === 'hand' && is === true ? [String(month)] : [],
         ),
-      };
+      ]
+        .filter((month) => month < always || month >= owed)
+        .map((month) => monthsOn(month, -(looked + 1))),
+    ].sort()[0]!,
+  };
 }
 
 /** What was said and drafted for these rules; null for a company without
@@ -911,27 +934,7 @@ export async function readExpected(
   // A company without books has no month that ends.
   if (!all) return null;
   const merged = await mergedParties(reach, storage, rules);
-  const kept = stillOpen(stayed(all, merged));
-  const looked = Math.max(
-    ...rules.map(({ numbers }) => numbers.months),
-    ...kept.words.map(({ kind, words }) =>
-      kind === 'numbers' ? Number(words.months) : 1,
-    ),
-    1,
-  );
-  const now = monthOf(kept.today);
-  const oldest = monthsOn(now, -MOST_MONTHS_LOOKED_AT);
-  const open = kept.closedThrough ? monthOf(kept.closedThrough) : oldest;
-  const since = [
-    monthsOn(open > oldest ? open : oldest, -(2 * looked + 1)),
-    ...kept.takes.map(({ month }) => monthsOn(month, -(looked + 1))),
-    // An entry by hand that was it is owed again once it is turned back.
-    ...kept.words.flatMap(({ kind, words }) =>
-      kind === 'hand' && words.is === true
-        ? [monthsOn(String(words.month), -(looked + 1))]
-        : [],
-    ),
-  ].sort()[0]!;
+  const { kept, since } = readSince(stayed(all, merged), rules);
   try {
     return await reach.tables((client) =>
       rowsOf(client, view, storage, company, rules, kept, since, merged),
