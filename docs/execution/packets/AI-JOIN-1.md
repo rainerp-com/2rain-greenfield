@@ -1,8 +1,8 @@
 # AI-JOIN-1: the five AI packets, and the forms of buttons, as one branch
 
-Status: CODE FINAL
+Status: BUILDING (second step, on main; the first step is ACCEPTED at 24ca2bebca, `claude/review-AI-JOIN-1-join`)
 CI tier: pull request
-Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286). Merged, each in a commit of its own and in this order: BUTTON-FORMS-1 274ca0cd1a, AI-BASE-1 62ef5e1a36, PAGES-1 c563d73d57, CHAT-BLOCK-1 aa75ca19f8, ASK-PERSON-1 b4af75048e, BULK-1 cc67407b22.
+Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286). Merged, each in a commit of its own and in this order: BUTTON-FORMS-1 274ca0cd1a, AI-BASE-1 62ef5e1a36, PAGES-1 c563d73d57, CHAT-BLOCK-1 aa75ca19f8, ASK-PERSON-1 b4af75048e, BULK-1 cc67407b22. **Second step:** main b4d5630f7b (batches 287 and 288, BUILT-IN-OUT-1) merged into it in one commit, 5362121a9d; see 'Second step: on main'. What stands above that part tells of the first step, but for the numbers and the owner's part, which are of today.
 
 **RULE ZERO.** Nothing new is built here, so no block is new. What the five made can be put together by a company itself, as each record says; the test of all five together stands on a made-up type and is arranged with the same changes Customize makes.
 
@@ -38,7 +38,7 @@ Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286
 - Looked at and right: `givenAt` beside `cleared`; `agent_limit_add` with eleven answers in all callers; ASK-PERSON-1 changes two functions of AI-BASE-1 by replacing one line in each, and refuses to run where that line is not there exactly once.
 
 ## The numbers
-Migrations: 0405 `agent_runs`, 0406 `agent_limits` (both in their text at 62ef5e1a36), 0407 `person_asks`, 0408 `bulk_jobs`. The loader refuses a gap, so they follow 0404 without one; provisional. The script goes by name and had put 0407 before 0406; set right by hand, and every control, test and record that names one follows. Readers 294, 295 and 296 as the packets had them (287 to 292 are taken). 861 shards, no gap, no number twice.
+Migrations, provisional: 0408 `agent_runs`, 0409 `agent_limits` (both in their text at 62ef5e1a36), 0410 `person_asks`, 0411 `bulk_jobs`, behind main's last, 0407 `bill_first`. They were 0405 to 0408 in the first step. **Batch 289 lands before us with 0408 to 0412, so ours become 0413 to 0416.** To do then: `git merge` main (never a rebase: BOOKS-ASK-1 stands on 24ca2bebca), `node scripts/regen-shared.mjs --after-merge origin/main`, look that the order is still the one above (the script goes by name), put right by hand the bare numbers it lists (seven comments in the program, four records), and make both pictures of the database anew. `person_asks` looks for one line in each of four functions of `agent_runs` and of an older migration and stops where it is not there exactly once. Readers 294, 295 and 296 are free on main (287 to 292 are taken). 861 shards, no gap, no number twice.
 Both pictures of the database were made anew: that of the kernel is what the merges gave, that of a replayed company does not change, as nothing here changes a company's own tables.
 
 ## The points that were owed
@@ -47,9 +47,33 @@ Both pictures of the database were made anew: that of the kernel is what the mer
 - **The other last reads** leave nothing at the join that is not done above.
 - **SCAN-TURN**, a commit of its own (0ed3237330): an address that a scan goes to gets the mark of a turn, by the two functions of BUTTON-FORMS-1, for every button on a scan. Back after the yes, a page loaded again and a second tab say "done already" and offer to open it anew; the same code scanned again is another turn. `scan-turn-clicks`, with and without scripts; without the cure Back offers a second yes.
 
-## For what lands before us (asked on 29 December, c2a19f70a4: finish on 1144b05546)
-- **Built-in orders, invoices, receipts and shipments** are named or pressed by these files of the five; nothing was changed for it. Program: only one sentence, "such as placing a purchase order", on the form of a limit (`packages/postgres-provider/src/ai-limits-action.ts`), and a comment in `packages/operations-agent/src/limit-words.ts`. Tests: `agent-run-worker` (an order with two lines, all through), `agent-limits-amount` (the order of 20,000), `ai-limits-button` ("Place order" on purchase orders), `bulk-agent` (orders released, invoices issued, a shipment), `person-ask` (reads the lists of partners and orders), `side-page-clicks` (words alone), and the browser specs `assistant-chats` (a limit on orders), `assistant-panel` and `look` (an order). Beside them `bulk-stock-days` and `document-stock-valued` post the shipped stock documents, which stay.
-- **The migrations** 0405 to 0408 then run on after the last one of main, by the same script; mind the order of the four (it goes by name, see The numbers), and that 0407 looks for one line in each of four functions.
+## Second step: on main
+**What clashed, and what was kept** (16 files)
+| Clash | Kept |
+|---|---|
+| `composition-root.ts`: the assistant of the demo, and the switch that made built-in orders ask for a yes | the assistant and its workers of the first step; the switch is out |
+| `module-runtime-interpreter.ts`: a list read behind a record, and main's lists that work figures out by row | main's reader; behind a record it asks no count, and works out no figure of a row before that one |
+| `list-behavior/index.ts`: the same, and main's portions | both; `afterRecordId` names one record |
+| `document-stock-executor.ts`: imports | the two that are still used |
+| `refusal-words.ts`, `serving-gateways.ts`, `line-host`, `step-buttons`, `reachability-producers.ts` | the lines of both |
+| `ci.yml`, `run-matrix.sh`, `package.json`, `CLASSIFIED`, the number of tables | main's, made again by the script. `ci.yml` was taken whole: git had put the job `postgres-d` there twice and dropped `postgres-commercial-2` |
+| recorded pages | written again: seven pages, only the address of the style sheet and one line of the page's script, as in the first step |
+| `company-rule-pins.json` | taken again; compared with main as text: the two kinds of change for pages, three buttons for an owner, the list "Asked of you", the parts offered on record pages, and nothing else |
+
+**What merged without a clash and was wrong**
+- **The AI could enter no currency any more.** It knew the currencies from the forms of the built-in orders, and those are gone: "CAD is not a currency code such as CAD", on every record. The same on main today. It takes what the platform knows now, and still none that nobody named. `agent-limits-amount`.
+- **The first request of "Describe a change" was three bytes over its limit**, as both sides had added words. One word less in the line for pages.
+- **Nine shards were over their time**, filled by both sides. Twelve files moved.
+- **A refusal in a job began with the code of the engine**, such as `INVENTORY_COUNTED_LATER:`. The person reads the sentence alone.
+- **"Such as placing a purchase order"** on the form of a limit says "the order"; a comment names no built-in record.
+- **Two counts of one shelf in two jobs**, the later one first: BULK-1 had it as a limit. COUNT-ORDER-1 cures it; proved for two jobs in `bulk-stock-days`, and its Limits say so.
+- Looked at and right: a job goes in the order of the days beside COUNT-ORDER-1, TAX-IN-COST-1 and MADE-COST-1; the operations of MADE-COST-1 are "Money, stock and postings" for `risk.ts`, so a limit holds them; its buttons, and those for own equipment, are pressed by a person alone, as all buttons of an engine; an action with a step of BILL-FIRST-1 beside it stays refused to the AI and to a job, as every action with such a step; "the same paper is never taken twice" is asked where the deed is done, so it holds for the AI as for a person. Main has no new source of lists, so none needs an answer for what the AI reads. The list of steps and the two groups "posts" and "sends" hold both sides.
+
+**The tests that stood on built-in records** prove the same on "Barrel order", a type made in Customize with its lines, amounts and "Place order" (`test/helpers/barrel-orders.ts`): `agent-run-worker`, `agent-limits-amount`, `ai-limits-button`, `person-ask`, `side-page-clicks` (words), `assistant-chats`, `assistant-panel` (it left the list of the frozen design). `bulk-agent`: orders, claims, and supplier bills of the company's own, with the entries in the books counted. `bulk-stock-days`: goods from the company's own arrivals. What is different, and why:
+- "Total with taxes and charges" as the amount of a limit was worked out for the built-in orders alone. The limit goes by the order's own "Total", 20,000.00 to the cent.
+- A bill that was issued is "not done" when the AI is told to issue it again; the built-in one was "left as it is". The engine of a company's own bills says no itself. Nothing is booked twice.
+- Bills in place of invoices with goods sent out: "nothing to bill" is a bill without a line.
+- `look` and `document-stock-valued` stay on the frozen design, as main put them there: they look at the retired pages and post the retired receipt themselves. What the AI pieces changed in them is proved on own types in `assistant-panel`, `bulk-stock-days` and `bulk-rest`.
 
 ## FOR THE OWNER: everything new, in one place (it takes the place of the tables of the five)
 Nothing lands before your yes. "The pages" is the program that answers a person's browser; "the worker" is the program that goes on in the background. Both have a login since long.
@@ -159,7 +183,7 @@ The list of questions of workflows (`workflow_proposals`) is there already; it n
 - **The AI does at once what it is asked**, without asking first, as you decided on 28 December; a limit makes it ask, or forbids. Adding a limit is by hand, by an owner.
 - **An AI employee whose setting for money is "ask"** now also asks for a step that books or names an amount.
 - **Chats go on** when their page is closed, and may write to each other; everybody sees only their own, you too.
-- **The AI may ask a colleague** by name, and tells who asked. It is told first what the colleague may not see, and an amount from a list they cannot open is not sent. The same said in words is not stopped. A question for you stands in the record of ASK-PERSON-1: shall questions go out at once at the start?
+- **The AI may ask a colleague** by name, and tells who asked. It is told first what the colleague may not see. An amount from a list they cannot open is held back when it is written as money, or when its field has a money word in its name; a bare number of another field, or the same said in words, passes. A question for you stands in the record of ASK-PERSON-1: shall questions go out at once at the start?
 - **One change to many records** asks for one yes, with the number and examples; a record that somebody changed since is left alone and named; changed fields can be put back.
 - **One change that books many slips books them in the order of their dates**, so that a later one does not block an earlier one.
 - **Every form of a button** has one question under the other, and a refusal stands beside the box it is about.
@@ -168,13 +192,13 @@ The list of questions of workflows (`workflow_proposals`) is there already; it n
 - **A company can make pages of its own** and arrange the panel at the right for each role. For the record at the side of such a page, a record page may stand in a frame of our own site, never of another.
 
 **What stays closed behind the real sign-in**
-- The kept chats, their worker, their tasks and the limits: there the assistant is the one talk of before, in memory, and it asks before a plan of several steps.
+- The kept chats, their worker, their tasks and the limits: there the assistant is the one talk of before, in memory, and it asks before every change.
 - Questions to colleagues, because only a kept chat asks them.
 - Changes to many records, by the AI and by the button, and their worker; a plan there has at most twelve steps.
 - Pages of one's own, the arranged panel, and the talk, list and tasks as parts of a page: the changes that make them cannot be approved there.
 - **Open there from the first day**, as they are only another form of what is there: the new form of buttons, links that fill it in, and the one turn of a link or a scan.
 
-This list was held against the picture of the database: between 1144b05546 and this head there are 11 new tables, 36 new functions that a login can call, 19 that none can, 2 changed ones, 29 guards on tables, no new login, and no right on a table for either login. Each stands above; nothing else is new there.
+This list was held against the picture of the database, made anew: between main b4d5630f7b and this head there are 11 new tables, 36 new functions that a login can call, 19 that none can, 2 changed ones, 29 guards on tables, no new login, and no right on a table for either login. Each stands above; nothing else is new there.
 
 ## What ran, on the joined program (Node 22.22.2, PostgreSQL 16, the machine's Chromium)
 | What | Result |
@@ -208,6 +232,10 @@ This list was held against the picture of the database: between 1144b05546 and t
 - **On the page "done" of any button a scan does not know the company**, so a code of one company is "not on any record" there; people go back to the list first. The same on batch 287, not of the five; small: `submitStepButton` gives its page no company.
 - **A scan that answers a question of a button** starts today only "Count one on the lines", which writes nothing by itself; it has the turn as well, but a button that writes and is filled by a scan does not exist to be tested. A Task that a scan starts keeps its own state, as before.
 - **A job over many records by the AI** asks a limit above an amount more often than needed: what a posting rule books is known for one record, not for a job, so it asks. The same where a limit goes by an amount that the step does not name itself.
+- **A limit on a sum that is set while a job runs** looks at that job alone, not at what the chat did before it. The next deed of the chat counts all.
+- **Goods written down for a moment before a later count**: a person reads on the page, before the yes, that the stock will differ from what was counted (COUNT-ORDER-1). In a company without its stock in the books the AI and a job post such a movement without that sentence; it is no refusal for a person either.
+- **No form names a currency of the company any more**, so the AI asks for it unless a record it read or the person names one.
+- **A list read behind a record** works out fewer figures than one read page by page, about half; it is not one way through the lines in all.
 - What another chat read and told this one is searched for amounts, but its kinds are not named to the AI. The same said in words is not stopped.
 - Not run: the full CI, the other PostgreSQL and unit files, the other controls (their lines did not change), other browsers, a phone, a screen reader, a real AI service, the real sign-in.
 - One version of the program at a time was tried.
