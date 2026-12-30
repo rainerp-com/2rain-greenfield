@@ -609,6 +609,16 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
   ];
 };
 
+/** The kinds of the forms of which no form writes a part that is closed for
+ * good. The others do: a signature, and people shared by all companies. */
+const CLOSED_FOR_GOOD_IN_SETS: readonly string[] = [
+  'addDocumentTemplateRevision',
+  'addRatePlanVersion',
+  'bindRatePlan',
+  'declareDocumentGeneration',
+  'requireApproval',
+];
+
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
@@ -652,7 +662,6 @@ const onNoForm = (change: unknown): boolean => {
             'answers',
             'kind=answers',
             'addresses',
-            'taxCode',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -673,11 +682,13 @@ const onNoForm = (change: unknown): boolean => {
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
-        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
-          carries(one, 'taxCode')) ||
+        // OUTSIDE-1-A5: what is closed for good is so inside a set as well.
+        (CLOSED_FOR_GOOD_IN_SETS.includes(String(one.kind)) &&
+          STAFF_PARTS_CLOSED.forGood[String(one.kind)]!.some((part) =>
+            carries(one, part),
+          )) ||
         (one.kind === 'addDocumentTemplateRevision' &&
           [
-            'retireCustomerLinks',
             'via',
             'kind=linkedTable',
             'kind=worked',
@@ -686,10 +697,6 @@ const onNoForm = (change: unknown): boolean => {
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
         (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
-        (one.kind === 'requireApproval' &&
-          ['argumentFields', 'changes', 'whileIn'].some((part) =>
-            carries(one, part),
-          )) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.

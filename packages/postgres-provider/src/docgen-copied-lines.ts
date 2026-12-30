@@ -102,6 +102,21 @@ export const becomes = (
 export const NO_PARTNER =
   'holds an answer that has none beside it on the new record; choose another answer, or let the button say what it becomes. Nothing was made.';
 
+/** The lines a link holds: their table, their record, and their company. */
+function linesOf(storage: StorageTargetPayloadV1, relationId: string) {
+  const relation = storage.relations.find((x) => x.relationId === relationId);
+  const entity = storage.entities.find(
+    (e) => e.entityId === relation?.sourceEntityId,
+  );
+  if (!relation || !entity?.legalEntity) throw unbound();
+  return {
+    entity,
+    table: fulfillmentTable(entity),
+    parent: identifier(relation.relationColumn.physicalName),
+    ofCompany: identifier(entity.legalEntity.column),
+  };
+}
+
 /** Each list of a button, with the tables its lines go into. */
 export function madeLists(
   storage: StorageTargetPayloadV1,
@@ -134,18 +149,13 @@ export async function linesAsTheyStand(
 ): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>(sourceIds.map((id) => [id, '']));
   for (const id of new Set(lists.map((one) => one.fromRelationId))) {
-    const relation = storage.relations.find((x) => x.relationId === id);
-    const entity = storage.entities.find(
-      (e) => e.entityId === relation?.sourceEntityId,
-    );
-    if (!relation || !entity?.legalEntity) throw unbound();
-    const parent = identifier(relation.relationColumn.physicalName);
+    const { table, parent, ofCompany } = linesOf(storage, id);
     const { rows } = await client.query<{ source: string; stand: string }>(
       `SELECT ${parent}::text AS source,
               md5(string_agg(record_id::text || ':' || revision::text, ',' ORDER BY record_id)) AS stand
-         FROM ${fulfillmentTable(entity)}
+         FROM ${table}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
-          AND ${identifier(entity.legalEntity.column)}=$4 AND archived_at IS NULL
+          AND ${ofCompany}=$4 AND archived_at IS NULL
         GROUP BY ${parent}`,
       [...scope, [...sourceIds], company],
     );
@@ -169,17 +179,12 @@ export async function linesLeft(
   for (const id of new Set(lists.map((one) => one.fromRelationId))) {
     const mine = lists.filter((one) => one.fromRelationId === id);
     if (mine.some(({ only }) => !only)) continue;
-    const relation = storage.relations.find((x) => x.relationId === id);
-    const entity = storage.entities.find(
-      (e) => e.entityId === relation?.sourceEntityId,
-    );
-    if (!relation || !entity?.legalEntity) throw unbound();
-    const parent = identifier(relation.relationColumn.physicalName);
+    const { entity, table, parent, ofCompany } = linesOf(storage, id);
     const { rows } = await client.query<{ source: string; n: number }>(
       `SELECT ${parent}::text AS source, count(*)::int AS n
-         FROM ${fulfillmentTable(entity)}
+         FROM ${table}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
-          AND ${identifier(entity.legalEntity.column)}=$4 AND archived_at IS NULL
+          AND ${ofCompany}=$4 AND archived_at IS NULL
           AND coalesce(${columnOf(entity, mine[0]!.only!.fieldId)}::text, '') <> ALL($5::text[])
         GROUP BY ${parent}`,
       [
@@ -318,13 +323,10 @@ export async function copiedLines(
   /** False for a press that was made: neither units nor answers are asked. */
   asks: boolean,
 ): Promise<ReadonlyMap<string, CopiedLines>> {
-  const relation = storage.relations.find(
-    (x) => x.relationId === lines.fromRelationId,
+  const { entity, table, parent, ofCompany } = linesOf(
+    storage,
+    lines.fromRelationId,
   );
-  const entity = storage.entities.find(
-    (e) => e.entityId === relation?.sourceEntityId,
-  );
-  if (!relation || !entity?.legalEntity) throw unbound();
   const into = storage.entities.find(
     (e) =>
       e.entityId ===
@@ -358,7 +360,6 @@ export async function copiedLines(
       columnOf(entity, unit.itemFieldId),
       number ?? 'NULL',
     );
-  const parent = identifier(relation.relationColumn.physicalName);
   // The largest cap plus one of each, so a source over its cap is named, not cut.
   const { only } = lines;
   const { rows } = await client.query<{
@@ -371,10 +372,10 @@ export async function copiedLines(
               ARRAY[${cells.map((c) => `${c}::text`).join(',')}]::text[] AS values,
               ${number ? `${number}::text` : 'NULL::text'} AS line,
               row_number() OVER (PARTITION BY ${parent} ORDER BY ${number ? `${number}, ` : ''}record_id) AS place
-         FROM ${fulfillmentTable(entity)}
+         FROM ${table}
         WHERE tenant_id=$1 AND environment_id=$2
           AND ${parent} = ANY($3::uuid[])
-          AND ${identifier(entity.legalEntity.column)}=$4
+          AND ${ofCompany}=$4
           AND archived_at IS NULL
           ${only ? `AND ${columnOf(entity, only.fieldId)}::text = ANY($5::text[])` : ''}
           ${needed && have ? `AND COALESCE(${needed},0) > COALESCE(${have},0)` : ''}) l
