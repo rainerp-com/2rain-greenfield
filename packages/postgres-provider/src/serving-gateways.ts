@@ -4,6 +4,8 @@ import {
 } from '../../canonical-model/src/engine-sources.js';
 import type { LogicBlockOptions } from './logic-block-runtime.js';
 import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { createCompaniesTogetherGateway } from './companies-together.js';
+import { answerTogetherOf } from './together-source-read.js';
 import { answerCompanyQueriesOf } from './company-query-source.js';
 import {
   companyQueriesOf,
@@ -1262,6 +1264,15 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // TOGETHER-1: the statements of several companies, for whatever lists them.
+  const companiesTogether = createCompaniesTogetherGateway({
+    pool: runtimePool,
+    readBetween: (view, companies, links) =>
+      ownCompanyBills.readBetween(view, companies, links),
+    linkedOwed: (view, seller, buyer, ...days) =>
+      ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
+  });
+  answerTogetherOf(runtimePool, companiesTogether);
   // CODE-FLOW-1: a person answers what a company's own workflow proposes.
   const restsAskerOf = async (releaseId: string) => ({
     gateway: queryGateway,
@@ -1560,6 +1571,7 @@ export function composeServingGateways(
     companyMoves,
     linkChanges,
     ownCompanyBills,
+    companiesTogether,
     engines,
     ledgerFiles,
     stepButtons,

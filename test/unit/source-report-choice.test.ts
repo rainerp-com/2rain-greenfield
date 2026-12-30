@@ -156,16 +156,22 @@ void test('a saved report without the choice is there, shows nothing and says wh
   assert.equal(makesSourceChoice({ engine: said('net') }), true);
 });
 
-void test('a choice of one answer, or one offered twice, is no source', () => {
+void test('a choice of no answer, or one offered twice, is no source', () => {
   const [one] = crates.chooses!;
   for (const chooses of [
-    [{ ...one!, options: [one!.options[0]!] }],
+    [{ ...one!, options: [] }],
     [one!, one!],
     [{ ...one!, options: [one!.options[0]!, one!.options[0]!] }],
   ]) {
     declared = [{ ...crates, chooses }];
     assert.equal(engineCatalogue({}).problems.length, 1);
   }
-  declared = [crates];
-  assert.deepEqual(engineCatalogue({}).problems, []);
+  // One answer is still said by whoever makes the report (TOGETHER-1).
+  for (const good of [
+    crates,
+    { ...crates, chooses: [{ ...one!, options: [one!.options[0]!] }] },
+  ]) {
+    declared = [good];
+    assert.deepEqual(engineCatalogue({}).problems, []);
+  }
 });

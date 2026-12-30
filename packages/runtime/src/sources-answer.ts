@@ -410,11 +410,15 @@ export async function seesWhole(
     )
       return { label, whole: false, from, ...asks };
   }
-  // One that judges its rows itself, or gives each person their own, is told
-  // to nobody else.
+  // One that judges its rows itself, gives each person their own, or adds up
+  // several companies (each asked by itself, and here only this one) is told to
+  // nobody else.
   return {
     label,
-    whole: !source.judged && source.rows !== 'mine',
+    whole:
+      !source.judged &&
+      source.rows !== 'mine' &&
+      source.companies !== 'several',
     from,
     ...asks,
   };
@@ -458,8 +462,13 @@ export function workedOutFrom(found: Found): readonly string[] {
   );
   return [
     `source ${source.sourceId}`,
-    // Each person's own, or judged row by row: no right to a list says it.
-    ...(source.judged || source.rows === 'mine' ? ['for who asks alone'] : []),
+    // Each person's own, judged row by row, or of several companies: no right
+    // to a list here says it.
+    ...(source.judged ||
+    source.rows === 'mine' ||
+    source.companies === 'several'
+      ? ['for who asks alone']
+      : []),
     ...Object.entries(rests).flatMap(([kind, all]) =>
       (all as readonly unknown[]).map(
         (one) => `${kind} ${typeof one === 'string' ? one : canonicalize(one)}`,

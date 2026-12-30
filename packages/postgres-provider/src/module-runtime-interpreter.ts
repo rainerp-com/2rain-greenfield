@@ -1680,6 +1680,7 @@ export class PostgresModuleRuntimeInterpreter
       storage: (client) =>
         this.#loadPinnedStorageTarget(client, { view, context }),
       ask: queries.askRests(view, company),
+      askIn: (other) => queries.askRests(view, other),
       queries,
       remaining,
       groups,

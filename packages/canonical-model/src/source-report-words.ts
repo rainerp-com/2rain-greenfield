@@ -102,7 +102,7 @@ export function sourceReportWords(
       ? rows.lines.filter((line) => line.turned).map((l) => quoted(l.label))
       : [];
   return [
-    `${choices.beside ? `${quoted(choices.beside.ours)} reads` : 'Reads'} ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
+    `${choices.beside ? `${quoted(choices.beside.ours)} reads` : 'Reads'} ${quoted(source.label)} ${source.companies === 'several' ? 'of the companies you may read, as one' : 'of one company at a time'}: one row is ${source.row}. Who may not read that there sees no figure of it.`,
     ...asksOf(source, theirs).flatMap(({ choiceId, label: what, options }) => {
       const said = choices.chosen?.find((one) => one.choiceId === choiceId);
       const option = options.find((o) => o.optionId === said?.optionId);

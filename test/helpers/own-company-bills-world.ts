@@ -46,10 +46,12 @@ export type OwnBillsWorld = Awaited<ReturnType<typeof ownWorld>>;
 export const withOwnBills = (
   slug: string,
   run: (w: OwnBillsWorld) => Promise<void>,
+  /** What this company added besides. */
+  more: readonly Record<string, unknown>[] = [],
 ) =>
   withMonthlyBooks(
     slug,
-    ownBillsDesign().changes.map((c) => c.patch) as never,
+    [...ownBillsDesign().changes.map((c) => c.patch), ...more] as never,
     async (w) => run(await ownWorld(w)),
   );
 
@@ -103,6 +105,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
       readonly item: string;
       readonly amount: string;
       readonly of?: string;
+      /** Links a company added to its lines, by their IDs. */
+      readonly links?: Readonly<Record<string, string>>;
     }[],
     { issue = true, currency = 'CAD', date = today() } = {},
   ) => {
@@ -137,6 +141,7 @@ async function ownWorld(w: MonthlyBooksWorld) {
           ...(line.of && {
             [id('relation', `${local}_lines_invoice_line`)]: line.of,
           }),
+          ...line.links,
         },
       });
     if (issue) await w.issue(local, recordId, undefined, at);
@@ -183,6 +188,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
     at: string,
     amount: string,
     target: string,
+    /** The type of that paper, for a credit that may be used on several. */
+    on?: string,
   ) =>
     app.runtime.entry.run(
       { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -193,7 +200,8 @@ async function ownWorld(w: MonthlyBooksWorld) {
           (op) =>
             'openItem' in op &&
             op.openItem?.bindingVersion === 'openItem.apply/v1' &&
-            op.openItem.source.entityId === id('entity', local),
+            op.openItem.source.entityId === id('entity', local) &&
+            (!on || op.openItem.target.entityId === id('entity', on)),
         )!;
         const input = {
           recordId,

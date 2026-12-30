@@ -135,6 +135,8 @@ const lineSource = z.discriminatedUnion('kind', [
      * `describe` a text field of the invoice line that says the share.
      */
     share: z.strictObject({ deposit: id.optional(), describe: id }).optional(),
+    // TOGETHER-1: the customer is a link of each line.
+    eachCustomer: z.literal(true).optional(),
     /** A7: refuse line edits while billed (`notOnInvoice`) or issued. */
     lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
   }),

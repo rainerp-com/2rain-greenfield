@@ -96,6 +96,11 @@ export interface EnginePrepareAsk
   readonly text?: string;
   /** What the person answered to the questions a source asks, if it has any. */
   readonly answers?: Readonly<Record<string, string>>;
+  readonly chosen?: Readonly<Record<string, string>>;
+  /** TOGETHER-1: for a source of several companies: each one in which this person
+   * was asked for everything the source rests on, and has it. The block says
+   * itself that there is another one; an engine never looks for it. */
+  readonly companies?: readonly string[];
 }
 
 /** Values by column ID, as the declared kind writes them; null is empty. A
@@ -107,6 +112,9 @@ export type EngineRow = Readonly<Record<string, string | null>>;
  * since when they are kept, up to when they are closed, what is not on it. */
 interface Said {
   readonly said?: readonly string[];
+  /** It could not tell all: a part of it goes by what is not this person's to
+   * see. That is said, never what. */
+  readonly partly?: true;
 }
 
 export type EngineRelation =
@@ -134,9 +142,6 @@ export type EngineRelation =
       /** FIND-AND-NOTICE-1: the best of more, for a source that answers typed
        * words; any other gives all there is or `tooMany`. */
       readonly more?: true;
-      /** It could not tell all: a part of it goes by what is not this person's
-       * to see. That is said, never what. */
-      readonly partly?: true;
       /** It was read in portions before the block opened its snapshot, for as
        * long as so many took: the block's own time starts after it, so a large
        * company gets its whole list and no refusal. */

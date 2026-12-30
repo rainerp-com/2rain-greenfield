@@ -76,6 +76,8 @@ const ADMITTED: readonly {
     why: 'No record of a company: columns, constraints, files, the person themself.',
     files: {
       'document-attachments.ts': 1,
+      // The names of the person's own companies, told only where they passed.
+      'grouped-report.ts': 1,
       'migrations.ts': 12,
       'module-storage-materializer.ts': 13,
       'record-file-import.ts': 2,
@@ -101,7 +103,8 @@ const ADMITTED: readonly {
       'buying-orders.ts': 1,
       'credit-exposure.ts': 2,
       'direct-delivery.ts': 4,
-      'docgen-bill.ts': 3,
+      // One of them: the lines a press cannot bill, told only to who reads them.
+      'docgen-bill.ts': 4,
       'docgen-capability-executor.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,

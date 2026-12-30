@@ -314,6 +314,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     declareDocumentGeneration: [
       'perLinked',
       'share',
+      // TOGETHER-1: a customer of each line, one draft for each.
+      'eachCustomer',
       'kind=unusedTime',
       'mark',
       'moments',
@@ -682,6 +684,8 @@ const onNoForm = (change: unknown): boolean => {
             'answers',
             'kind=answers',
             'addresses',
+            // TOGETHER-1: a customer of each line.
+            'eachCustomer',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [

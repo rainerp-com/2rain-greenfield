@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/button-lists.test.ts',
     'test/unit/row-rules.test.ts',
+    'test/unit/batch-296-joined.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -303,6 +304,7 @@ export const reachabilityProducers = [
     'test/unit/find-parts.test.ts',
     'test/unit/pay-file-customize.test.ts',
     'test/unit/row-rules-shut.test.ts',
+    'test/unit/together-sources.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -375,6 +377,7 @@ export const reachabilityProducers = [
     'test/unit/statement-file.test.ts',
     'test/unit/amount-words.test.ts',
     'test/unit/row-rule-waits.test.ts',
+    'test/unit/goods-between.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

@@ -41,6 +41,11 @@ const PARTS_ONLY: Readonly<Record<string, string>> = {
   [AI_CHATS_PROVIDER]: 'everybody sees only their own',
   [WORK_LOG_PROVIDER]: 'without the right to the log there is no talk',
 };
+/** A period, and a list that the design has to have: `together-reports` takes
+ * every list away from a report on each of its sources. */
+const REPORTS_OF_THEIR_OWN = texts
+  .flatMap((text) => /const ALL_OF_THEM = \[([^\]]+)\]/u.exec(text)?.[1] ?? [])
+  .flatMap((all) => [...all.matchAll(/'([^']+)'/gu)].map(([, key]) => key!));
 
 test('every engine that lets others list something is read without one list, each in turn', () => {
   const ofOneRecord = globSync('packages/canonical-model/src/*-source.ts')
@@ -71,6 +76,7 @@ test('every engine that lets others list something is read without one list, eac
         !asked.includes(key) &&
         !REPORTS.includes(key) &&
         !Object.hasOwn(PARTS_ONLY, key) &&
+        !REPORTS_OF_THEIR_OWN.includes(key) &&
         !ofOneRecord.includes(key),
     ),
     [],

@@ -235,12 +235,12 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
               max: 2,
             });
             let turns = 0;
-            // The first connection reads the figures; before the second one
-            // asks again, the right has ended.
+            // The first connection asks what is linked, the second reads the
+            // figures; before the third one asks again, the right has ended.
             const watched = Object.create(runtime) as pg.Pool;
             watched.connect = (async () => {
               turns += 1;
-              if (turns === 2)
+              if (turns === 3)
                 await pool.query(
                   `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
                     WHERE permission_id = $1 AND revoked_at IS NULL`,
@@ -254,6 +254,14 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
                   createCompaniesTogetherGateway({
                     pool: watched,
                     linkedOwed: () => Promise.resolve([]),
+                    readBetween: () =>
+                      Promise.resolve({
+                        pairs: [],
+                        unread: [],
+                        gone: [],
+                        noKind: false,
+                        costed: [],
+                      }),
                   }).read(view, {
                     companies: [north.id, east.id],
                     from: '2026-01-01',
@@ -266,7 +274,7 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
                 'unavailable',
                 'figures were shown to who had lost the right meanwhile',
               );
-              assert.equal(turns, 2);
+              assert.equal(turns, 3);
             } finally {
               await runtime.end();
             }

@@ -97,6 +97,7 @@ import { openedRecordLines } from './opened-record.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { takeBackSentence } from '../../canonical-model/src/press-undo.js';
 import { lineMoveSentence } from '../../canonical-model/src/line-move.js';
+import { customerOnLine } from '../../canonical-model/src/document-generation.js';
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
@@ -6401,8 +6402,17 @@ function documentGenerationSentence(
         (to.fields.find((f) => f.fieldId === id)?.entity as Json | undefined)
           ?.targetId,
       ) === generation.sourceEntityId;
+    const perLine = customerOnLine(
+      (to.relations ?? []).map((one) => ({
+        relationId: String(one.relationId),
+        sourceEntityId: String(
+          (one.sourceEntity as Json | undefined)?.targetId,
+        ),
+      })),
+      target,
+    );
     const fence = [
-      named(target.counterpartyRelationId),
+      ...(perLine ? [] : [named(target.counterpartyRelationId)]),
       ...('fieldId' in target.currency ? [named(target.currency.fieldId)] : []),
       'company',
       ...(target.earned.kind === 'field' && onHeader(target.earned.fieldId)
@@ -6461,9 +6471,12 @@ function documentGenerationSentence(
         g.target.lines.relationId === lines.relationId,
     );
     return (
-      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: each ${lineTable(lines.relationId)} line's ${named(lines.amountFieldId)} becomes a line on ${article} ${document} for ${perLine ? 'the' : 'its'} ${named(target.counterpartyRelationId)}${perLine ? ' of that line: one draft for each customer, all of them or none' : ''}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}${roleText}${tax}${copied}${lineSays(lines.words, named)}. ` +
       wordsRule(lines.words) +
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
+      (perLine
+        ? `A line without a ${named(target.counterpartyRelationId)} is billed to nobody. A line that stands on a bill of one customer goes to no other until that bill is void or the line is off its draft; a line for two customers is entered as two lines. `
+        : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(
         to,

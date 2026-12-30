@@ -1,0 +1,10 @@
+{
+  "packet": "TOGETHER-1",
+  "rationale": {
+    "unobserved": "Outside the G2 corpus (no corpus package makes a bill of a record's lines for the customer on each line). test/postgres/together-split.test.ts runs it on PostgreSQL: one press makes one draft for each customer, a billed line goes to nobody else, a line without a customer is left out; test/unit/staff-review-kinds.test.ts and test/unit/closed-parts-kept.test.ts hold that it stays closed in the real sign-in."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.eachCustomer",
+    "authoredLanguage:$.documentGenerations[].target.lines.eachCustomer.$presence"
+  ]
+}

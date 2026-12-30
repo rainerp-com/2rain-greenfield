@@ -4,6 +4,7 @@ import {
   ageOpenItems,
   bindOpenItemLedger,
   openOf,
+  openPapersOf,
   paidAheadAt,
   compareWithLedger,
   DEFAULT_AGEING_DAYS,
@@ -616,6 +617,7 @@ export function createOpenAccountsGateway(options: {
           }),
           ...(request.itemsOf && {
             open: openOf(history, day, new Set(request.itemsOf)),
+            openPapers: openPapersOf(history, day, new Set(request.itemsOf)),
           }),
           statement:
             request.partyId === undefined || !party

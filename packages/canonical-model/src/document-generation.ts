@@ -199,6 +199,8 @@ export const DOCGEN_TIME_SURFACE_READER = 150;
  * refuses it, so no line is drafted without the words its owner chose.
  */
 export const DOCGEN_WORDS_SURFACE_READER = 184;
+/** TOGETHER-1: a lower runtime looks for the customer on the record alone. */
+export const DOCGEN_LINE_CUSTOMER_SURFACE_READER = 320;
 /** SMALL-GAPS-275: a button that names the stages that are ready to bill; an
  * older reader refuses the unknown key. Provisional: renumbered at merge. */
 export const DOCGEN_READY_SURFACE_READER = 242;
@@ -1856,9 +1858,26 @@ function billProblem(
   const party = def.relations.find(
     (r) => r.relationId === item.counterpartyRelationId,
   );
-  const link = linkOn(source.entityId, bill.counterpartyRelationId);
+  // TOGETHER-1: or a link of each line, which then says who is billed for it.
+  const billedLines =
+    bill.lines.kind === 'time'
+      ? undefined
+      : lineTable(def, source.entityId, bill.lines.relationId);
+  const onLine =
+    billedLines && linkOn(billedLines.entityId, bill.counterpartyRelationId);
+  const link = linkOn(source.entityId, bill.counterpartyRelationId) ?? onLine;
   if (!link || link.targetEntity.targetId !== party?.targetEntity.targetId)
     return `Choose a link of ${source.label} to the ${document.label}'s customer.`;
+  if (onLine && (bill.lines.kind !== 'relation' || decl.rules))
+    return `${billedLines.label} says a customer for each line, so each line is billed at its amount or a share of it. Take off ${bill.lines.kind === 'relation' ? 'the rules of this button' : 'the billing by what was taken'}, or choose the customer of ${source.label}.`;
+  // Said by a name of its own, so that whoever admits a change sees it.
+  if (
+    !!onLine !==
+    (bill.lines.kind === 'relation' && bill.lines.eachCustomer === true)
+  )
+    return `Choose again who is billed for ${source.label}: the customer of the record, or one of each line.`;
+  if (onLine && decl.readyStateIds?.length)
+    return `${source.label} has a customer on each line, so it cannot stand in the list of what is ready to bill, which names one customer.`;
   if ('fieldId' in bill.currency) {
     const currency = fieldOn(source.entityId, bill.currency.fieldId);
     if (!currency || readOnlyComputed(def).has(currency.fieldId))
@@ -2873,6 +2892,22 @@ export function billDeclarationDigest(
  * field (fix round 1: a header tax code changed after billing must hold the
  * invoice), then the declared extras.
  */
+/** TOGETHER-1: whether each line of the source says its own customer. */
+export const customerOnLine = (
+  relations: readonly {
+    readonly relationId: string;
+    readonly sourceEntityId: string;
+  }[],
+  bill: DocumentGenerationBillTarget,
+): boolean => {
+  const { lines, counterpartyRelationId } = bill;
+  if (lines.kind !== 'relation') return false;
+  const sourceOf = (id: string) =>
+    relations.find(({ relationId }) => relationId === id)?.sourceEntityId;
+  const line = sourceOf(lines.relationId);
+  return line !== undefined && sourceOf(counterpartyRelationId) === line;
+};
+
 export function billFenceKeys(
   bill: DocumentGenerationBillTarget,
   earnedOnHeader: boolean,

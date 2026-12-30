@@ -24,6 +24,7 @@ import {
   STAFF_KINDS_OPENABLE,
   STAFF_PARTS_CLOSED,
   staffReviewAdmits,
+  holdsClosedPart,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { lastFunctionText } from '../helpers/last-function-text.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
@@ -498,4 +499,17 @@ test('only the installer command writes the list: no migration, starter, release
     ),
   );
   assert.deepEqual(writers, ['apps/api/src/staff-open-kinds.ts']);
+});
+
+test('a billing button with a customer on each line waits for a ruling, one for the record does not', () => {
+  const button = (lines: object) =>
+    ({
+      kind: 'declareDocumentGeneration',
+      target: { kind: 'bill', lines },
+    }) as never;
+  assert.equal(
+    holdsClosedPart(button({ kind: 'relation', eachCustomer: true })),
+    true,
+  );
+  assert.equal(holdsClosedPart(button({ kind: 'relation' })), false);
 });

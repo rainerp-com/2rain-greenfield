@@ -172,6 +172,8 @@ import {
   DOCGEN_RATED_SURFACE_READER,
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
+  customerOnLine,
+  DOCGEN_LINE_CUSTOMER_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
@@ -1873,6 +1875,20 @@ export function lowerBaseProjectionPayloads(
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
           ? DOCGEN_WORDS_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // TOGETHER-1: a customer of each line.
+        generations.some(
+          ({ target }) =>
+            target.kind === 'bill' &&
+            customerOnLine(
+              verificationPackageRevision.relations.map((one) => ({
+                relationId: one.relationId,
+                sourceEntityId: one.sourceEntity.targetId,
+              })),
+              target,
+            ),
+        )
+          ? DOCGEN_LINE_CUSTOMER_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         surface.requiredRuntimeCapability.minimumVersion,
       ),

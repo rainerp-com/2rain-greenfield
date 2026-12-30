@@ -728,7 +728,8 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       source.chooses.some(
         ({ choiceId, options }) =>
           !sound(choiceId) ||
-          options.length < 2 ||
+          // One answer is still said by whoever makes the report.
+          options.length < 1 ||
           !distinct(options.map(({ optionId }) => optionId)),
       ))
   )
@@ -1011,6 +1012,7 @@ export const sourcesBeside = (
       (sources?.(revision) ?? []).flatMap((source) =>
         source.speaksOf === 'now' &&
         source.rows !== 'mine' &&
+        source.companies !== 'several' &&
         !source.ofOneRecord &&
         !source.ownStep &&
         !source.judged &&

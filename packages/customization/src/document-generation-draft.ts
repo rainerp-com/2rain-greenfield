@@ -1368,6 +1368,8 @@ export interface LineBillingTarget {
    * chooses one; absent, the bill has one account for every line. */
   readonly roles?: readonly GenerationChoice[];
   readonly description: string;
+  /** TOGETHER-1: `customer` is a link of each line: one draft for each. */
+  readonly eachCustomer?: true;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
   /** EVERY-LINKED-1: billed in shares, up to a percent typed at each press. */
@@ -1427,6 +1429,7 @@ export function lineBillingMember(
             kind: 'relation',
             relation: t.lines,
             amount: t.amount,
+            ...(t.eachCustomer && { eachCustomer: true }),
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
             ...(t.share && { share: t.share }),
@@ -1546,12 +1549,15 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
         header === doc
       )
         continue;
+      // TOGETHER-1: or a customer of each line, one draft for each of them.
       const customers = links.filter(
         (r) =>
           r.ownership === 'reference' &&
-          targetOf(r.sourceEntity) === header.entityId &&
+          (targetOf(r.sourceEntity) === header.entityId ||
+            (!taken && targetOf(r.sourceEntity) === table.entityId)) &&
           targetOf(r.targetEntity) === party,
       );
+      const eachLine = (r: Row) => targetOf(r.sourceEntity) === table.entityId;
       for (const entry of rows(table.reportSource, 'amounts')) {
         const amount = fields.find(
           (f) =>
@@ -1647,6 +1653,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             source: String(header.entityId),
             document: invoice.entityId,
             customer: String(customer.relationId),
+            ...(eachLine(customer) && { eachCustomer: true as const }),
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },
@@ -1655,7 +1662,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ...(words && { words }),
             ...(stages.length && { stages }),
             ...(roles && { roles }),
-            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
+            description: `${String(header.label)} → ${String(doc.label)} · ${String(table.label)} / ${taken ? `what was taken × ${String(amount.label)}` : String(amount.label)}${before && ` (${before})`} · ${linkLabel(String(customer.relationId))}${eachLine(customer) ? ' of each line, one draft for each customer' : ''} · ${String(code.label)}${copied}${asked}${others && ` · ${others}`}${operation.tax ? ' · without a tax code, which is asked for when the invoice is issued' : ''}`,
             ...(taken && {
               taken: {
                 ...(typeof describe === 'string' && { describe }),
