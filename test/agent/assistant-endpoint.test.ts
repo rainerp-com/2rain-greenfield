@@ -2124,3 +2124,97 @@ test('LINES-AT-ONCE-1: after a lost answer the same key is looked up before anyt
   assert.ok((await none.plan()).planId);
   assert.equal(new Set(none.keys.map((one) => one.split(' ')[1])).size, 1);
 });
+
+test('EXCEL-IN-1: the chat takes a file where rows can be a job, and never from a signed-in person', async () => {
+  const kept: string[] = [];
+  const open = {
+    filePages: () => [{ target: {}, title: null, href: '/' }] as never,
+    runtime: {
+      ...fakeRuntime([]),
+      bulkJobs: {},
+      fileImport: {
+        open: () => Promise.resolve({ start: { many: true } }),
+        jobs: {
+          keep: (
+            _view: unknown,
+            company: string,
+            file: { bytes: Uint8Array; name: string },
+          ) => {
+            kept.push(`${company} ${file.name} ${String(file.bytes.length)}`);
+            return Promise.resolve({ job: 'job', name: file.name });
+          },
+        },
+      },
+    } as never,
+  };
+  const model = {
+    modelId: 'none',
+    next: () => Promise.reject(new Error('no model in this test')),
+  };
+  const give = async (
+    extra: Partial<Parameters<typeof createAssistantEndpoint>[0]>,
+    bytes: Uint8Array<ArrayBuffer>,
+    more: Record<string, string> = {},
+  ) => {
+    const { url, server } = await serve(
+      model,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      extra,
+    );
+    const answer = await fetch(`${url}/?assistant=file&page=`, {
+      method: 'POST',
+      headers: {
+        ...headers('manager', url),
+        'content-type': 'application/octet-stream',
+        'x-file-name': encodeURIComponent('Prix été.xlsx'),
+        ...more,
+      },
+      body: bytes,
+    });
+    const said = await answer.text();
+    server.close();
+    return [answer.status, said] as const;
+  };
+  const small = new Uint8Array(3);
+  assert.deepEqual(await give(open, small), [200, '{"name":"Prix été.xlsx"}']);
+  assert.deepEqual(kept, ['company Prix été.xlsx 3']);
+  const signedIn = {
+    signIn: (cookie: string | undefined) => cookie ?? null,
+    allowed: () => Promise.resolve(true),
+    live: () => Promise.resolve(true),
+  };
+  for (const [name, status, refused] of [
+    ['a signed-in person', 400, await give({ ...open, signedIn }, small)],
+    ['no pages of files', 400, await give({}, small)],
+    [
+      'a name of two lines',
+      400,
+      await give(open, small, { 'x-file-name': 'a%0Ab.csv' }),
+    ],
+    [
+      'above 16 MB',
+      413,
+      await give(open, new Uint8Array(16 * 1024 * 1024 + 1)),
+    ],
+  ] as const)
+    assert.equal(refused[0], status, name);
+  assert.equal(kept.length, 1, 'a refused file was kept');
+  const page = { statusCode: 200, html: '<html><body></body></html>' };
+  const placed = (files: boolean) =>
+    withSidePlace(page, {
+      place: DEFAULT_SIDE_PLACE,
+      served: servedBy([
+        {
+          name: 'assistant',
+          forms: AI_CHAT_FORMS,
+          files,
+          handle: () => Promise.resolve(true),
+        },
+      ]),
+    }).html;
+  assert.match(placed(true), /<aside.*Attach a file/su);
+  assert.doesNotMatch(placed(false), /Attach a file/u);
+});

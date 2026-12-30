@@ -47,6 +47,8 @@ export interface LiveDoor {
   readonly notice?: string;
   /** AI-BASE-1: many talks that are kept, with their list and their tasks. */
   readonly kept?: boolean;
+  /** EXCEL-IN-1: its talks take a file of rows, as its act `file`. */
+  readonly files?: boolean;
   /** SIGNIN-KEY-1: whether this page's person gets it; absent, yes. */
   readonly offered?: (cookie: string | undefined) => Promise<boolean>;
 }
@@ -70,7 +72,7 @@ export type DeclaredForm = Pick<ProvidedSource, 'form' | 'provider'>;
  * is one talk alone, so what stands beside it is not served. */
 export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
   const served = new Map(
-    doors.flatMap(({ name, forms, kept = false, notice }) => {
+    doors.flatMap(({ name, forms, kept = false, files, notice }) => {
       const standing = [...forms.values()].find(
         (one) => one.kind === 'standing',
       );
@@ -97,6 +99,7 @@ export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
                 many: kept,
                 ...(called && { called }),
                 ...(notice && { notice }),
+                ...(files && form.kind === 'talk' && { files: true as const }),
                 ...(form.kind === 'talk' &&
                   othersOf(source) && { others: othersOf(source)! }),
               },

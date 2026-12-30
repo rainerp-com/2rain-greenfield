@@ -1082,6 +1082,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/document-linked-names.ts',
     // DEMAND-1: what an expected number said first; see below.
     'packages/postgres-provider/src/expected-read.ts',
+    // EXCEL-IN-1: which changes one press wrote, by their type and ID only.
+    'packages/postgres-provider/src/file-import-jobs.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
     // MONEY-ASKS-1: which action issued a hold; see below.
@@ -1137,6 +1139,13 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     source('count-lines-out'),
     /\bchanges\b/u,
     'the lines taken out of a count read a change document’s values',
+  );
+  // EXCEL-IN-1: what belongs to the press that made a record, before that is
+  // taken back: presses, types and IDs, and no value.
+  assert.doesNotMatch(
+    source('file-import-jobs'),
+    /\bd\.changes\b/u,
+    'an import reads a change document’s values',
   );
   // LINES-AT-ONCE-1: whether a request of its own made a record: it returns the
   // record's ID and the request's, and no value.

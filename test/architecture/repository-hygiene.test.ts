@@ -295,6 +295,7 @@ const suiteDefinitions = [
       'test/unit/field-validation.test.ts',
       'test/unit/file-import-design.test.ts',
       'test/unit/file-import-plan.test.ts',
+      'test/unit/file-rows.test.ts',
       'test/unit/file-words.test.ts',
       'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',

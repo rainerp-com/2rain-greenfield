@@ -182,7 +182,7 @@ import {
 } from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
 import { bulkJobEngines } from './bulk-jobs-action.js';
-import { BulkJobsOfCompany } from './bulk-jobs.js';
+import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
@@ -1155,6 +1155,8 @@ export function composeServingGateways(
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
+    /** EXCEL-IN-1: where jobs are open. */
+    jobs?: BulkJobs | null,
   ): RecordFileImportGateway =>
     recordFileImport(
       runtimePool,
@@ -1166,6 +1168,7 @@ export function composeServingGateways(
         key,
         engines,
         ...(field && { field }),
+        ...(jobs && { jobs: { bulk: jobs, withLines } }),
         // Not `storage`: that is there only where files are set up.
         storage: async (releaseId) =>
           (await servingFor(releaseId)).storageTarget,

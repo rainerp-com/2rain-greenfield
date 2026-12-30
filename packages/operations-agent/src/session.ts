@@ -173,6 +173,18 @@ import {
   bulkTerm,
   type PlannedBulk,
 } from './bulk-plan.js';
+import {
+  fileCard,
+  fileOfWords,
+  keptAnswer,
+  notReadAnswer,
+  type PlannedFile,
+} from './file-plan.js';
+import {
+  FileImportUnavailable,
+  type FileImportPageOffered,
+  type FileJobState,
+} from '../../runtime/src/record-file-import.js';
 import type {
   BulkJob,
   BulkPreview,
@@ -217,6 +229,7 @@ export type AgentRuntime = Pick<
       | 'partOfTypes'
       | 'ownMoney'
       | 'bulkJobs'
+      | 'fileImport'
     >
   >;
 
@@ -227,6 +240,8 @@ export interface PlanForApproval {
   readonly reasons?: readonly string[];
   /** The rest of them, where they are many: the person can open them all. */
   readonly more?: readonly string[];
+  /** What they are, where they are no further reasons. */
+  readonly moreTitle?: string;
   readonly steps: readonly {
     readonly step: number;
     readonly operationId: string;
@@ -251,6 +266,8 @@ export interface PlanForApproval {
     /** The type of an existing target, for the link to its page. */
     readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
+    /** Its own page, where the whole review is: of a file. */
+    readonly href?: string;
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
 }
@@ -465,6 +482,14 @@ export interface OperationsAgentSessionOptions {
    * of one process. Each is for one person, company, policy and release.
    */
   readonly eligibility?: Map<string, Map<string, boolean>>;
+  /**
+   * EXCEL-IN-1: the pages of files that a company set up, where a person can
+   * give this host a file. Absent, the AI is told nothing of files.
+   */
+  readonly filePages?: (
+    view: RequestRuntimeView,
+    companyId: string,
+  ) => readonly FileImportPageOffered[];
   /** Upper bound on one tool result's serialized size, in characters. */
   readonly maximumResultCharacters?: number;
 }
@@ -596,6 +621,8 @@ interface PlanStep {
   };
   /** BULK-1: a job over many records; `recordId` is then the job's. */
   readonly bulk?: PlannedBulk;
+  /** EXCEL-IN-1: the job's records are the rows of a file. */
+  readonly file?: PlannedFile;
 }
 
 interface ChildSnapshot {
@@ -760,6 +787,7 @@ export class OperationsAgentSession {
     return operationsAgentTools(
       this.manyAtOnce,
       this.#recordWithLines !== undefined,
+      this.files,
     );
   }
 
@@ -840,7 +868,7 @@ export class OperationsAgentSession {
       case 'erp_query':
         return this.#query(input);
       case 'erp_plan':
-        return this.#plan(input, false, undefined, signal);
+        return this.#plan(input, false, undefined, signal, leave);
       case 'erp_execute':
         return this.#execute(input, signal);
       case 'erp_verify':
@@ -1886,20 +1914,23 @@ export class OperationsAgentSession {
         (sum, { rows }) => sum + rows.length,
         0,
       );
-    const types = [
+    const types = step.file?.types ?? [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
       ...lines.map((one) => catalog.operationEntity(one)),
     ];
     const opened = step.opening?.moves ?? [];
+    // EXCEL-IN-1: a file may make and change records of several types, each by
+    // a step of its own.
+    const done = step.file?.steps ?? [
+      step.operation.operationId,
+      ...opened,
+      ...lines.map(({ operationId }) => operationId),
+    ];
     return {
       ...amountsOf(step),
-      steps: [
-        step.operation.operationId,
-        ...opened,
-        ...lines.map(({ operationId }) => operationId),
-      ],
-      stepTypes: [
+      steps: done,
+      stepTypes: step.file?.stepTypes ?? [
         catalog.operationEntity(step.operation),
         ...opened.map(() => step.opening!.entityId),
         ...lines.map((one) => catalog.operationEntity(one)),
@@ -1909,16 +1940,13 @@ export class OperationsAgentSession {
         typeof step.recordId === 'string' && !step.bulk ? step.recordId : null,
       also: [
         ...new Set<ConfirmationClass>([
-          ...([
-            step.operation.operationId,
-            ...opened,
-            ...lines.map(({ operationId }) => operationId),
-          ].some((id) => {
+          ...(done.some((id) => {
             const operation = catalog.operation(id);
             return operation !== undefined && movesMoney(view, operation);
           })
             ? (['moneyMoving'] as const)
             : []),
+          ...(step.file?.kinds ?? []),
           ...lines.map((one) =>
             confirmationClassOf(
               one,
@@ -3153,6 +3181,7 @@ export class OperationsAgentSession {
     /** Undo pins each record to the revision the agent's write left. */
     pins?: ReadonlyMap<string, number>,
     signal?: AbortSignal,
+    leave?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     if (!Array.isArray(input.intents) || input.intents.length === 0)
       throw new ToolInputError('intents must be a non-empty array');
@@ -3183,9 +3212,36 @@ export class OperationsAgentSession {
       isRecord(many) &&
       'job' in many &&
       many.turn !== 'undo' &&
-      many.turn !== 'rest'
+      many.turn !== 'rest' &&
+      many.turn !== 'bring'
     )
       return this.#turnJob(many);
+    // EXCEL-IN-1: a file is read and checked first, however long that takes;
+    // then its job is planned as every other.
+    if (many && ('file' in many || many.turn === 'rest'))
+      return this.#fileReady(many, signal, leave).then((ready) =>
+        ready === null
+          ? this.#planned(intents, many, personsUndo, pins, signal)
+          : 'answer' in ready
+            ? ready.answer
+            : this.#planned(
+                [{ job: ready.job, turn: 'bring' }],
+                { job: ready.job, turn: 'bring' },
+                personsUndo,
+                pins,
+                signal,
+              ),
+      );
+    return this.#planned(intents, many, personsUndo, pins, signal);
+  }
+
+  #planned(
+    intents: readonly ImmutableJsonValue[],
+    many: Record<string, ImmutableJsonValue> | undefined,
+    personsUndo: boolean,
+    pins: ReadonlyMap<string, number> | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<ImmutableJsonValue> {
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
@@ -3425,16 +3481,19 @@ export class OperationsAgentSession {
                 ? await this.#moveWarnings(view, step.operation, step.recordId)
                 : [],
           };
+      const only = steps.length === 1 ? steps[0] : undefined;
       const told = steps.map((step) =>
         step.together ? differencesTold(step.together.ready.differs) : null,
       );
       const warned = steps.flatMap(
         (step, index) => told[index]?.shown ?? step.warnings ?? [],
       );
-      const more = told.flatMap((one) => one?.more ?? []);
+      const more = [
+        ...told.flatMap((one) => one?.more ?? []),
+        ...(only?.file?.more ?? []),
+      ];
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
-      const only = steps.length === 1 ? steps[0] : undefined;
       const riskClass: RiskClass =
         !only?.issue &&
         only?.risk.riskClass === 'reversible' &&
@@ -3489,7 +3548,10 @@ export class OperationsAgentSession {
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (byKind && only?.bulk)
+      // A person reads what a file does before it does it, also where the
+      // company lets the AI act by itself.
+      if (only?.file) reasons.push('Bringing in a file always needs your OK.');
+      else if (byKind && only?.bulk)
         reasons.push(
           `This changes ${String(only.bulk.job.total - only.bulk.job.skipped)} records.`,
         );
@@ -3504,6 +3566,9 @@ export class OperationsAgentSession {
         summary: `${String(steps.length)} step(s)`,
         ...(reasons.length > 0 ? { reasons } : {}),
         ...(more.length > 0 ? { more } : {}),
+        ...(only?.file?.more.length
+          ? { moreTitle: `Row by row: ${String(only.file.more.length)}` }
+          : {}),
         steps: steps.map((step) => ({
           step: step.step,
           operationId: step.operation.operationId,
@@ -3531,8 +3596,18 @@ export class OperationsAgentSession {
             : step.together
               ? { review: linesReview(step.together.ready) }
               : {}),
-          ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
+          ...(step.file
+            ? {
+                ...(step.file.review.rows.length > 0
+                  ? { review: step.file.review }
+                  : {}),
+                ...(step.file.href ? { href: step.file.href } : {}),
+              }
+            : step.bulk
+              ? { review: bulkReview(step.bulk) }
+              : {}),
           effect:
+            step.file?.sentence ??
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
             (step.together ? togetherWords(step.together.ready) : undefined) ??
@@ -3577,6 +3652,7 @@ export class OperationsAgentSession {
         : undefined;
       const automatic =
         riskClass === 'reversible' &&
+        !only?.file &&
         !personsUndo &&
         this.#options.autoApproveReversible === true &&
         may?.may !== 'ask' &&
@@ -3604,6 +3680,7 @@ export class OperationsAgentSession {
         const atOnce =
           personsUndo ||
           (may?.may === 'do' &&
+            !only?.file &&
             !warned.length &&
             !steps.some((step) => step.opening));
         this.#plans.set(planId, {
@@ -3627,7 +3704,7 @@ export class OperationsAgentSession {
         return {
           planId,
           waits: !atOnce,
-          ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
+          ...(only?.bulk ? { preview: previewOf(only.bulk, only.file) } : {}),
         };
       }
       const approved =
@@ -3678,7 +3755,7 @@ export class OperationsAgentSession {
           precondition: checks[index] ?? null,
           readBackQueryId: steps[index]!.operation.readBackQueryId,
         })),
-        ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
+        ...(only?.bulk ? { preview: previewOf(only.bulk, only.file) } : {}),
         ...(approved
           ? {
               next: 'call erp_execute with this planId and a fresh executionIdempotencyKey',
@@ -4797,6 +4874,243 @@ export class OperationsAgentSession {
   get manyAtOnce(): boolean {
     return Boolean(this.#options.runtime.bulkJobs);
   }
+  /** EXCEL-IN-1: whether a person can give a file here. An AI employee begins
+   * none: it is told nothing of them. */
+  get files(): boolean {
+    const { aiEmployee, filePages, runtime } = this.#options;
+    return Boolean(
+      runtime.bulkJobs && runtime.fileImport?.jobs && filePages && !aiEmployee,
+    );
+  }
+  get #fileJobs() {
+    const { fileImport } = this.#options.runtime;
+    if (!this.files || !fileImport?.jobs)
+      throw new ToolInputError('Files are not read here.');
+    return { ...fileImport, jobs: fileImport.jobs };
+  }
+
+  /**
+   * A file up to the review of all its rows, or what is still to be said of
+   * it. Each round is a turn of its own, so nothing is held while it is
+   * checked. `null`: it is about no file.
+   */
+  async #fileReady(
+    intent: Record<string, ImmutableJsonValue>,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
+  ): Promise<{ job: string } | { answer: ImmutableJsonValue } | null> {
+    const { companyId } = this.#options;
+    let jobId: string;
+    if ('job' in intent) {
+      const over = requiredText(intent.job, 'job');
+      const rest = await this.#run(async (view) => {
+        const job = await this.#bulkJobs.look(view, companyId, over);
+        return job.description.file && !job.undoOf
+          ? this.#bulkJobs.rest(view, companyId, over)
+          : null;
+      });
+      if (!rest) return null;
+      jobId = rest.job.jobId;
+    } else {
+      const begun = await this.#run((view) => this.#fileChecked(view, intent));
+      if ('answer' in begun) return begun;
+      jobId = begun.job;
+    }
+    for (;;) {
+      if (leave?.aborted) throw new DeedNotKept({ cause: leave.reason });
+      signal?.throwIfAborted();
+      const { state } = await this.#run((view) =>
+        this.#fileJobs.jobs.read(view, companyId, jobId, 2_000),
+      );
+      if (state.job.state !== 'gathering') return { job: jobId };
+    }
+  }
+
+  /** The pages where this person may bring a file now. */
+  async #filePagesNow(
+    view: RequestRuntimeView,
+  ): Promise<readonly FileImportPageOffered[]> {
+    const files = this.#fileJobs;
+    const open: FileImportPageOffered[] = [];
+    for (const page of this.#options.filePages!(
+      view,
+      this.#options.companyId,
+    )) {
+      // Refused to who may not add one by hand.
+      const opened = await files.open(view, page.target).catch(unavailable);
+      if (opened?.start.many && !opened.start.closed) open.push(page);
+    }
+    return open;
+  }
+
+  async #fileChecked(
+    view: RequestRuntimeView,
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<{ job: string } | { answer: ImmutableJsonValue }> {
+    const files = this.#fileJobs;
+    const { companyId } = this.#options;
+    const name = requiredText(intent.file, 'file');
+    const kept = await files.jobs.kept(view, companyId, name);
+    if (!kept)
+      throw new ToolInputError(
+        `There is no file “${name}” of this person here. A file is given with “Attach a file” below the chat, and is kept for a day.`,
+      );
+    const pages = await this.#filePagesNow(view);
+    const nameOf = ({ target, title }: FileImportPageOffered) =>
+      `${target.entityLabel}${title ? `: ${title}` : ''}`;
+    const idOf = ({ target }: FileImportPageOffered) =>
+      target.page ?? target.entityId;
+    const { into } = intent;
+    const page =
+      into === undefined || into === null
+        ? undefined
+        : pages.find(
+            (one) =>
+              idOf(one) === into ||
+              localName(one.target.entityId) === into ||
+              nameOf(one).toLowerCase() === String(into).toLowerCase(),
+          );
+    if (!page)
+      return {
+        answer: keptAnswer(
+          kept,
+          pages.map((one) => ({ into: idOf(one), name: nameOf(one) })),
+        ),
+      };
+    const looked = await files.match(
+      view,
+      page.target,
+      fileOfWords(kept, intent.reading),
+    );
+    const state =
+      looked.stage === 'match'
+        ? await files.check(
+            view,
+            page.target,
+            fileOfWords(kept, intent.reading, looked),
+          )
+        : looked;
+    return state.stage === 'job'
+      ? { job: state.job.jobId }
+      : { answer: notReadAnswer(kept.name, idOf(page), state) };
+  }
+
+  /** The step of a checked file, or of taking one back; `undefined`: the job
+   * is about no file. */
+  async #fileStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    operation: RegisteredOperationDefinition,
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<PlanStep | undefined> {
+    if (!('job' in intent)) return undefined;
+    const { companyId } = this.#options;
+    let jobId = requiredText(intent.job, 'job');
+    const { description, undoOf } = await this.#bulkJobs.look(
+      view,
+      companyId,
+      jobId,
+    );
+    if (!description.file) {
+      if (intent.turn === 'bring')
+        throw new ToolInputError('turn: pause, goOn, stop, undo or rest');
+      return undefined;
+    }
+    const files = this.#fileJobs;
+    // What is left of taking back is taken back anew, as everywhere.
+    if (intent.turn !== 'bring')
+      jobId = (
+        await this.#bulkJobs[intent.turn === 'rest' ? 'rest' : 'undo'](
+          view,
+          companyId,
+          undoOf && intent.turn === 'undo' ? undoOf : jobId,
+        )
+      ).job.jobId;
+    const { state, entityId, page, types } = await files.jobs.read(
+      view,
+      companyId,
+      jobId,
+      0,
+    );
+    const { job } = state;
+    const card = fileCard(
+      state,
+      businessWords(view, catalog).typeLabel(entityId),
+    );
+    if (job.state !== 'shown' || !card)
+      throw new ToolInputError(
+        `“${job.name}” waits for no yes: it is ${job.state}.`,
+      );
+    if (job.total === job.skipped)
+      throw new ToolInputError(
+        `There is nothing to do with “${job.name}”: ${card.sentence}. ${card.more.slice(0, 10).join(' ')}`,
+      );
+    const risk = writeRisk(
+      catalog,
+      operation,
+      this.#options.immediateEdits,
+      {},
+      null,
+    );
+    const offered = this.#options.filePages!(view, companyId).find(
+      ({ target }) =>
+        target.entityId === entityId &&
+        (target.page ?? target.entityId) === page,
+    );
+    const { description: _description, ...bulk } = await this.#bulkJobs.look(
+      view,
+      companyId,
+      jobId,
+    );
+    void _description;
+    return {
+      step: 1,
+      operation,
+      entity: entityId,
+      recordId: jobId,
+      pinnedRevision: null,
+      risk,
+      bulk: {
+        job: bulk,
+        examples: [],
+        left: await this.#bulkJobs.reasons(view, companyId, jobId),
+        amounts: null,
+        stays: 0,
+      },
+      file: {
+        ...card,
+        ...(offered && { href: `${offered.href}&importJob=${jobId}` }),
+        ...this.#fileActs(catalog, state, types, risk),
+        types,
+      },
+      targetLabel: `every row of “${job.name}”`,
+    };
+  }
+
+  /** All that a file does, as the limits of a company sort it. */
+  #fileActs(
+    catalog: PinnedCatalog,
+    { undo, review }: FileJobState,
+    types: readonly string[],
+    risk: PlanStep['risk'],
+  ): Pick<PlannedFile, 'kinds' | 'steps' | 'stepTypes'> {
+    const effects = undo
+      ? ['archiveRecordEffect', 'updateRecordEffect']
+      : [
+          'createRecordEffect',
+          ...(review?.change ? ['updateRecordEffect'] : []),
+        ];
+    const acts = catalog.operations.filter(
+      (one) =>
+        types.includes(catalog.operationEntity(one)) &&
+        effects.includes(effectKind(one)),
+    );
+    return {
+      kinds: [...new Set(acts.map((one) => confirmationClassOf(one, risk)))],
+      steps: acts.map(({ operationId }) => operationId),
+      stepTypes: acts.map((one) => catalog.operationEntity(one)),
+    };
+  }
 
   get #bulkJobs() {
     const { bulkJobs } = this.#options.runtime;
@@ -4820,6 +5134,8 @@ export class OperationsAgentSession {
     const entity = catalog.operationEntity(operation);
     const fixed: Record<string, ImmutableJsonValue> = {};
     let bulk: BulkPreview;
+    const ofFile = await this.#fileStep(view, catalog, operation, intent);
+    if (ofFile) return ofFile;
     if ('job' in intent)
       bulk = await this.#bulkJobs[intent.turn === 'rest' ? 'rest' : 'undo'](
         view,
@@ -5673,16 +5989,25 @@ function linesReview({
 const startOfUtcDay = (now: Date): string =>
   `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
+const unavailable = (error: unknown): null => {
+  if (error instanceof FileImportUnavailable) return null;
+  throw error;
+};
 const isBulkIntent = (
   intent: ImmutableJsonValue,
 ): intent is Record<string, ImmutableJsonValue> =>
-  isRecord(intent) && ('selection' in intent || 'job' in intent);
+  isRecord(intent) &&
+  ('selection' in intent || 'job' in intent || 'file' in intent);
 
 /** What the AI is told of a job before it runs: numbers, a few examples. */
-const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
+const previewOf = (
+  preview: PlannedBulk,
+  file?: PlannedFile,
+): ImmutableJsonValue => ({
   job: preview.job.jobId,
   willChange: preview.job.total - preview.job.skipped,
   leftAsTheyAre: preview.job.skipped,
+  ...(file && { says: file.sentence, rows: file.more.slice(0, 40) }),
   examples: bulkExamples(preview.examples),
   ...(preview.left.length > 0 ? { reasons: bulkLeft(preview.left) } : {}),
   ...(preview.stays > 0 ? { ofTheJobBefore: bulkStays(preview.stays) } : {}),

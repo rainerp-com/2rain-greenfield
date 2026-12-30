@@ -1,0 +1,358 @@
+// EXCEL-IN-1: a file as rows, each cell as its field reads it; what a column
+// leaves open is asked once.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  openedFile,
+  openFileRows,
+  plannedFile,
+  planFileRows,
+  type PlanRequest,
+} from '../../packages/postgres-provider/src/file-rows.js';
+import type { ImportField } from '../../packages/runtime/src/import-profile/plan.js';
+import type { KeptRow } from '../../packages/runtime/src/import-profile/sheet-table.js';
+import { workbook, type Cell, type Sheet } from '../helpers/workbook.js';
+
+const field = (
+  fieldId: string,
+  kind: string,
+  more: Partial<ImportField> = {},
+): ImportField => ({
+  fieldId,
+  label: fieldId,
+  kind,
+  required: false,
+  ...more,
+});
+const FIELDS = [
+  field('code', 'textFieldType'),
+  field('name', 'textFieldType', { required: true }),
+  field('bought', 'dateFieldType'),
+  field('price', 'moneyFieldType', { currency: 'CAD' }),
+  field('count', 'integerFieldType'),
+  field('sold', 'booleanFieldType'),
+];
+const HEAD: Cell[] = ['Code', 'Name', 'Bought', 'Price', 'Count', 'Sold'];
+const MONEY = [null, null, null, 'CAD', null, null];
+
+async function planned(
+  sheets: readonly Sheet[] | string,
+  more: Partial<PlanRequest> & { sheetAt?: number; headerRow?: number } = {},
+) {
+  const { sheetAt, headerRow, ...rest } = more;
+  const file = await openedFile(
+    typeof sheets === 'string' ? Buffer.from(sheets) : workbook(sheets),
+    typeof sheets === 'string' ? 'csv' : 'xlsx',
+  );
+  const sheet = file.sheets[sheetAt ?? 0]!;
+  return plannedFile(
+    {
+      fields: FIELDS,
+      choices: FIELDS.map(({ fieldId }) => fieldId),
+      currencies: MONEY,
+      ...rest,
+      sheet: {
+        ...sheet,
+        headerRow: headerRow ?? sheet.headerRow,
+        sheets: file.sheets.length,
+      },
+    },
+    file.rows.filter((row) => row.sheet === sheet.sheet),
+  );
+}
+const one = (rows: Cell[][]): Sheet[] => [{ name: 'Pumps', rows }];
+const cells = ({ records }: Awaited<ReturnType<typeof planned>>) =>
+  records.filter(({ why }) => !why).map(({ rows }) => rows[0]!.cells);
+
+test('each cell is read as what its field is, and never by how it looks', async () => {
+  const plan = await planned(
+    one([
+      ['Pumps of the yard'],
+      HEAD,
+      [
+        { n: '123', format: '00000' },
+        'Blue kettle',
+        { n: '46082', format: 'dd/mm/yyyy' },
+        { n: '1234.567', format: '0.00' },
+        { n: '7' },
+        { b: true },
+      ],
+      [],
+      [
+        'A-2',
+        { f: '"x"', v: 'Red kettle', text: true },
+        null,
+        { f: '10*2', v: '20', format: '"CAD" 0.00' },
+        null,
+        { b: false },
+      ],
+    ]),
+  );
+  assert.deepEqual(cells(plan), [
+    ['00123', 'Blue kettle', '2026-03-01', '1234.567', '7', 'true'],
+    ['A-2', 'Red kettle', '', '20', '', 'false'],
+  ]);
+  // The rows as the spreadsheet counts them.
+  assert.deepEqual(
+    plan.records.map(({ rows }) => rows[0]!.row),
+    [3, 5],
+  );
+  assert.deepEqual(plan.head.notes, [
+    'Row 2 names the columns. 1 row above it was not read.',
+    '2 cells are worked out by a formula. The value that the file holds was read; nothing was worked out anew.',
+  ]);
+});
+
+test('what a cell cannot give is named by its row and column, and its row stays out', async () => {
+  const good: Cell[] = ['A', 'Kettle', null, { n: '1' }, { n: '1' }, null];
+  let next = 0;
+  const at = (column: number, cell: Cell) =>
+    good.map((own, i) =>
+      i === column ? cell : i === 0 ? `A-${String(next++)}` : own,
+    );
+  const plan = await planned(
+    one([
+      HEAD,
+      good,
+      at(3, { f: 'A1*2' }),
+      at(3, { e: '#N/A' }),
+      at(3, { n: '12', format: '"USD" 0.00' }),
+      at(2, { n: '46082' }),
+      at(2, { n: '46082.5', format: 'dd/mm/yyyy hh:mm' }),
+      at(4, { n: '46082', format: 'dd/mm/yyyy' }),
+      at(5, 'perhaps'),
+      at(3, 'n/a'),
+    ]),
+  );
+  assert.deepEqual(plan.head.asks, []);
+  assert.equal(cells(plan).length, 1);
+  const said = new Map(
+    plan.records.flatMap(({ rows, why }) => (why ? [[rows[0]!.row, why]] : [])),
+  );
+  assert.equal(said.size, 8);
+  for (const [row, words] of [
+    [3, /^Price: It is a formula, and the file holds no value/u],
+    [4, /^Price: The spreadsheet shows an error here \(#N\/A\)/u],
+    [5, /^Price: The file says USD here, and you said .* CAD/u],
+    [6, /^Bought: 46082 is a number, not a date/u],
+    [7, /^Bought: It holds a time of day too \(2026-03-01 12:00:00\)/u],
+    [8, /^Count: It is a date \(2026-03-01\), not a number/u],
+    [9, /^Sold: "perhaps" is not Yes or No/u],
+    [10, /^Price: "n\/a" is not a number/u],
+  ] as const)
+    assert.match(said.get(row)!, words);
+  const merged = await planned([
+    {
+      name: 'Pumps',
+      rows: [HEAD, ['A', 'Kettle'], ['B', null]],
+      merges: ['B2:B3'],
+    },
+  ]);
+  assert.match(merged.records[1]!.why!, /^Name: It is part of merged cells/u);
+});
+
+test('a percentage, and text that reads two ways, are one question for the column', async () => {
+  const rows: Cell[][] = [
+    HEAD,
+    ['A', 'Pot', '03/04/2026', '1,234', { n: '0.05', format: '0%' }, null],
+    ['B', 'Pan', '05/04/2026', '2,500', { n: '0.12', format: '0%' }, null],
+  ];
+  const asked = await planned(one(rows));
+  assert.deepEqual(asked.records, []);
+  assert.deepEqual(
+    asked.head.asks.map(({ about, example, row, answers }) => [
+      about,
+      example,
+      row,
+      answers.map(({ becomes }) => becomes),
+    ]),
+    [
+      ['dates', '03/04/2026', 2, ['2026-04-03', '2026-03-04']],
+      ['numbers', '1,234', 2, ['1234', '1.234']],
+      ['percent', '5%', 2, ['5', '0.05']],
+    ],
+  );
+  const reads = (own: object[]) => [
+    null,
+    null,
+    own[0]!,
+    own[1]!,
+    own[2]!,
+    null,
+  ];
+  assert.deepEqual(
+    cells(
+      await planned(one(rows), {
+        reads: reads([
+          { dates: 'dayFirst' },
+          { numbers: 'dot' },
+          { percent: 'whole' },
+        ]),
+      }),
+    ).map((row) => row.slice(2, 5)),
+    [
+      ['2026-04-03', '1234', '5'],
+      ['2026-04-05', '2500', '12'],
+    ],
+  );
+  assert.deepEqual(
+    cells(
+      await planned(one(rows), {
+        reads: reads([
+          { dates: 'monthFirst' },
+          { numbers: 'comma' },
+          { percent: 'fraction' },
+        ]),
+      }),
+    )[0]!.slice(2, 5),
+    ['2026-03-04', '1.234', '0.05'],
+  );
+  // One cell that only one way can read answers for its column.
+  const sure = await planned(
+    'Code,Name,Bought,Price,Count,Sold\nA,Pot,03/04/2026,"1.234",,\nB,Pan,25/04/2026,"1.234,50",,\n',
+  );
+  assert.deepEqual(sure.head.asks, []);
+  assert.deepEqual(
+    cells(sure).map((row) => row.slice(2, 4)),
+    [
+      ['2026-04-03', '1234'],
+      ['2026-04-25', '1234.50'],
+    ],
+  );
+});
+
+test('the person chooses the sheet and the row of names; what is wrong with either is said', async () => {
+  const sheets: Sheet[] = [
+    { name: 'Notes', rows: [['Read me']] },
+    { name: 'Pumps', rows: [['Our pumps', 'May'], ['Name'], ['Kettle']] },
+  ];
+  const own = (more: object) =>
+    planned(sheets, {
+      sheetAt: 1,
+      choices: ['name'],
+      currencies: [null],
+      ...more,
+    });
+  assert.deepEqual(cells(await own({ headerRow: 2 })), [['Kettle']]);
+  assert.match(
+    (await own({ headerRow: 2 })).head.notes[0]!,
+    /“Pumps”, one of 2/u,
+  );
+  await assert.rejects(own({ headerRow: 9 }), /names no column/u);
+  await assert.rejects(own({ headerRow: 3 }), /there is no row/u);
+  for (const [head, words] of [
+    [['Name', null, 'Code'], /Column B has values and no name in row 1/u],
+    [['Name', 'Code', 'Name'], /Columns A and C are both called “Name”/u],
+  ] as const)
+    await assert.rejects(
+      planned(one([[...head], ['a', 'b', 'c']]), { headerRow: 1 }),
+      words,
+    );
+});
+
+test('rows of one key are one record; one wrong row, or two different heads, leave it out whole', async () => {
+  const fields = [
+    field('number', 'textFieldType', { required: true }),
+    field('customer', 'link', { linkTo: 'party' }),
+    field('part', 'textFieldType'),
+    field('pieces', 'integerFieldType'),
+  ];
+  const { records } = await planned(
+    'Number,Customer,Part,Pieces\nK1,Harbour,Bolt,2\nK2,Yard,Nut,1\nK1,,Nut,3\nK3,Yard,Bolt,x\nK3,Yard,Nut,1\nK4,Yard,Nut,1\nK4,Harbour,Nut,1\n',
+    {
+      fields,
+      choices: fields.map(({ fieldId }) => fieldId),
+      currencies: [null, null, null, null],
+      keyed: [{ column: 'number', as: 'text' }],
+      lineFields: ['part', 'pieces'],
+      unique: [{ fieldId: 'number', folded: true }],
+    },
+  );
+  assert.deepEqual(
+    records.map(({ rows, why }) => [rows.map(({ row }) => row), why]),
+    [
+      [[2, 4], undefined],
+      [[3], undefined],
+      [[5, 6], 'Row 5, Pieces: "x" is not a number.'],
+      [
+        [7, 8],
+        'Row 8, Customer: Rows 7 and 8 belong to one record and say two different things.',
+      ],
+    ],
+  );
+});
+
+test('two rows of one key, and one value that must differ, are named over the whole file', async () => {
+  const text =
+    'Code,Name,Bought,Price,Count,Sold\n' +
+    Array.from({ length: 900 }, (_, i) => `C-${String(i)},Pot,,,,`).join('\n') +
+    '\nC-3,Pan,,,,\n';
+  const unique = await planned(text, {
+    unique: [{ fieldId: 'code', folded: true }],
+  });
+  assert.match(unique.records.at(-1)!.why!, /^Code: Row 5 has “C-3” too/u);
+  const keyed = await planned(text, {
+    keyed: [{ column: 'code', as: 'text' }],
+  });
+  assert.match(keyed.records.at(-1)!.why!, /The same Code as row 5/u);
+});
+
+test('the worker hands on every row of a large file, and says a refusal', async () => {
+  const bytes = workbook(
+    one([
+      HEAD,
+      ...Array.from({ length: 1300 }, (_, i): Cell[] => [
+        `C-${String(i)}`,
+        'Pot',
+        null,
+        { n: String(i) },
+      ]),
+    ]),
+  );
+  const kept: KeptRow[] = [];
+  let sheet: Parameters<typeof planFileRows>[0]['sheet'] | undefined;
+  await openFileRows(
+    bytes,
+    'xlsx',
+    (opened) => {
+      sheet = { ...opened.sheets[0]!, sheets: 1 };
+      return Promise.resolve();
+    },
+    (rows) => {
+      kept.push(...rows);
+      return Promise.resolve();
+    },
+  );
+  assert.equal(kept.length, 1301);
+  let from = 0;
+  let count = 0;
+  let records = 0;
+  await planFileRows(
+    {
+      sheet: sheet!,
+      fields: FIELDS,
+      choices: FIELDS.map(({ fieldId }) => fieldId),
+      currencies: MONEY,
+    },
+    () => Promise.resolve(kept.slice(from, (from += 700))),
+    (head) => {
+      count = head.count;
+      return Promise.resolve();
+    },
+    (some) => {
+      records += some.length;
+      return Promise.resolve();
+    },
+  );
+  assert.deepEqual([count, records], [1300, 1300]);
+  await assert.rejects(
+    openFileRows(
+      Buffer.from('not a workbook'),
+      'xlsx',
+      () => Promise.resolve(),
+      () => Promise.resolve(),
+    ),
+    /./u,
+  );
+});

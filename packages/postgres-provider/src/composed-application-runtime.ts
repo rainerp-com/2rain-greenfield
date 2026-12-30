@@ -815,6 +815,27 @@ export async function createComposedApplicationRuntime(
     ];
     let closed = false;
 
+    // BULK-1: one change to many records; EXCEL-IN-1: and a file of many rows.
+    const bulkJobs = options.localDemoIdentity
+      ? new BulkJobs(
+          runtimePool,
+          operationGateway,
+          queryGateway,
+          operationMediation,
+          (work) =>
+            withReadSnapshot(runtimePool!, work, {
+              opening: STOCK_PARTS_SHOWN,
+            }),
+          (operationId, key) =>
+            deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool!,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ).list(),
+        )
+      : null;
     return Object.freeze({
       customizationUpgrade,
       activeReleaseId: serving.releaseId,
@@ -864,7 +885,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
-      fileImport: fileImports(randomBytes(32)),
+      fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
       recordWithLines,
       pressTold,
       recordMerges,
@@ -956,26 +977,7 @@ export async function createComposedApplicationRuntime(
         operationMediation,
         engines,
       ),
-      bulkJobs: options.localDemoIdentity
-        ? new BulkJobs(
-            runtimePool,
-            operationGateway,
-            queryGateway,
-            operationMediation,
-            (work) =>
-              withReadSnapshot(runtimePool!, work, {
-                opening: STOCK_PARTS_SHOWN,
-              }),
-            (operationId, key) =>
-              deedReceipt(runtimePool!, runtimeContext, operationId, key),
-            (view, companyId) =>
-              new AgentLimitsOfPerson(
-                runtimePool!,
-                trustedContextForRequestRuntimeView(view),
-                companyId,
-              ).list(),
-          )
-        : null,
+      bulkJobs,
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
       bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),

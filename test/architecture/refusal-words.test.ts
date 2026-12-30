@@ -47,6 +47,7 @@ const NOT_A_PRESS: Readonly<Record<string, string>> = {
   'inventory-reconciliation-service.ts': 'operator command',
   'workflow-consumer.ts': 'workflow worker',
   // Pages that word their own refusals beside the field.
+  'file-rows.ts': 'the import page, each with its own message',
   'profile.ts': 'the import page',
   'record-file-read.ts': 'the import page',
   'record-import-csv.ts': 'the import page',

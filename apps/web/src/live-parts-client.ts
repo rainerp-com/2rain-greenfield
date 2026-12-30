@@ -341,7 +341,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (event.more && event.more.length) {
       const more = card.appendChild(element('details'));
       more.setAttribute('data-live-more', '');
-      more.appendChild(element('summary', 'And ' + event.more.length + ' more'));
+      more.appendChild(element('summary', event.moreTitle || 'And ' + event.more.length + ' more'));
       event.more.forEach((reason) => more.appendChild(element('p', reason, 'live-muted')));
     }
     const list = card.appendChild(element('ol'));
@@ -1247,6 +1247,30 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (!running) ask(text);
   });
   on(input, 'input', () => { if (kept()) keepDraft(conversation, input.value); });
+  // A file is kept by the server and said in the talk by its name.
+  const file = part('file');
+  on(file, 'change', async () => {
+    const [one] = file.files || [];
+    if (!one) return;
+    file.disabled = send.disabled = true;
+    try {
+      const response = await fetch('/?' + new URLSearchParams({ [door]: 'file', page: about() }), {
+        method: 'POST',
+        headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/octet-stream', ['x-northstar-' + door]: '1', 'x-file-name': encodeURIComponent(one.name) },
+        body: one,
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(answer.text || 'The file could not be read. Try again.');
+      input.value = (input.value.trim() ? input.value.trim() : 'Bring in this file.') + '\nFile: ' + answer.name;
+      if (kept()) keepDraft(conversation, input.value);
+      input.focus();
+    } catch (error) {
+      log.appendChild(element('p', String(error && error.message || error), 'live-error'));
+      scroll(true);
+    }
+    file.value = '';
+    file.disabled = send.disabled = false;
+  });
   on(input, 'keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();

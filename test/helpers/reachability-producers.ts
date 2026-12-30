@@ -690,6 +690,7 @@ export const reachabilityProducers = [
     'test/unit/own-page.test.ts',
     'test/unit/enough-customize.test.ts',
     'test/unit/side-page.test.ts',
+    'test/unit/file-rows.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

@@ -46,6 +46,9 @@ export const BulkDescriptionSchema = z.strictObject({
   change: z.record(id, BulkValueSchema),
   /** What the operation asks beside fields, the same for every record. */
   arguments: z.record(z.string(), z.json()).optional(),
+  /** EXCEL-IN-1: its records come from the rows of a file, and this says which
+   * file and how it is read (`file-import-job.ts`). */
+  file: z.record(z.string(), z.json()).optional(),
 });
 export type BulkDescription = z.infer<typeof BulkDescriptionSchema>;
 

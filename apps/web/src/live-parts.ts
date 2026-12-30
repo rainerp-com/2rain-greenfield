@@ -27,6 +27,8 @@ export interface LivePart {
   readonly many: boolean;
   /** One talk, that of the page itself: it has no name and no list. */
   readonly fixed?: true;
+  /** EXCEL-IN-1: its box takes a file of rows. */
+  readonly files?: true;
   /** What the page says of itself, where its address does not. */
   readonly page?: string;
   /** In the place at the side: the company of the page it stands beside. */
@@ -52,7 +54,7 @@ const othersOnPage = (part: LivePart, id: string): string => {
 };
 
 const TALK = (
-  { source, form, title, many, fixed, called }: LivePart,
+  { source, form, title, many, fixed, files, called }: LivePart,
   id: string,
   heading: boolean,
 ): string => {
@@ -66,7 +68,7 @@ const TALK = (
       ? `<p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
       : '';
   const say = takes.includes('say')
-    ? `<form data-live-form><label class="visually-hidden" for="${id}-input">${h(label)}</label><textarea id="${id}-input" name="text" rows="2" placeholder="${h(box?.hint ?? label)}"></textarea><button type="submit">Send</button></form>`
+    ? `<form data-live-form><label class="visually-hidden" for="${id}-input">${h(label)}</label><textarea id="${id}-input" name="text" rows="2" placeholder="${h(box?.hint ?? label)}"></textarea>${files ? '<label class="live-file">Attach a file<input type="file" data-live-file accept=".xlsx,.csv,.txt,.tsv"></label>' : ''}<button type="submit">Send</button></form>`
     : '<p class="live-over live-muted" data-live-only-read>This can be read here, not written in.</p>';
   return `<div class="live-talk" data-live-part="talk" data-live-source="${h(source)}">${named}<div class="live-log" data-live-log aria-live="polite" tabindex="0" aria-label="${h(title)}"></div><div class="live-status" data-live-status role="status" hidden><span data-live-step>Working</span><span data-live-elapsed>0 s</span><button type="button" data-live-stop hidden>Stop</button></div>${many ? '<p class="live-over live-muted" data-live-over hidden></p>' : ''}${say}<p class="live-muted live-spend" data-live-spend hidden></p></div>`;
 };
@@ -172,6 +174,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-status [data-live-elapsed]{margin-left:auto;font-family:var(--f-mono)}
 .live-scope form{display:flex;align-items:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--rule);background:var(--sheet)}
 .live-scope textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
+.live-file{position:relative;flex:none;display:inline-flex;align-items:center;height:36px;padding:0 10px;border:1px solid var(--rule);cursor:pointer;font-size:13px}.live-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.live-scope .live-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .live-scope form button[type=submit]{height:36px;border-color:var(--accent);background:var(--accent);color:var(--paper)}
 .live-talk{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .live-spend{margin:0;padding:0 16px 10px}
