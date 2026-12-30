@@ -52,7 +52,7 @@ Node 22.24 and PostgreSQL 16 in the sandbox; pins that need Node 22.22.2 were no
 - Not run: the full suites, `customization-upgrade` to its end (it passed the 97 cases it reached in nine minutes), a real browser, a real model call. `scripts/check-records.sh` needs older history than this shallow clone holds.
 
 - After the cures, run again: `booking-set-times` 9, `-page` 2, `booking-set-customize` 2, `-blocks` 1, `dispatch-exact-set` 14, `booking-commitments` 44, `booking-serving` 5, `place-plan` 12, `migrations` 10; types, lint, both generated checks; the two new controls. The five others were not run again: what they quote did not change.
-- Also cured from 3A: `place-plan.ts` had a second check of its own for “a whole list”; it asks the one that everybody asks now (`canonical-contracts-purity` was red).
+- Also cured from 3A: `place-plan.ts` had a second check of its own for “a whole list”; it is written as the other readers of a design write it now (`canonical-contracts-purity` was red).
 
 ## Limits
 - At least two roles are left; with one, that role is booked by its own Hold and Confirm.
