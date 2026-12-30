@@ -1083,6 +1083,8 @@ shopTest(
   },
 );
 
+// The functions `outside_source_*`, `outside_put` and the like are those of the
+// lists read from another system (0433): the same first word, another thing.
 test('each login may run its own few functions of the door, and touch no table', async () => {
   const { pool } = await database;
   const { rows } = await pool.query<{ may: string }>(
@@ -1101,16 +1103,31 @@ test('each login may run its own few functions of the door, and touch no table',
     [
       'north_star_activation_verifier outside_note_due',
       'north_star_activation_verifier outside_note_write',
+      'north_star_fulfillment_projection_writer outside_source_feeds',
+      'north_star_fulfillment_projection_writer outside_source_rows',
       'north_star_identity outside_door_counted',
       'north_star_identity outside_door_holders',
       'north_star_identity outside_door_offered',
+      'north_star_module_runtime outside_source_feeds',
+      'north_star_module_runtime outside_source_rows',
       'north_star_outside_reader outside_read',
       'north_star_outside_reader outside_which',
+      'north_star_receipt_projection_writer outside_source_feeds',
+      'north_star_receipt_projection_writer outside_source_rows',
+      'north_star_rows_worker outside_answer',
+      'north_star_rows_worker outside_begin',
+      'north_star_rows_worker outside_due',
+      'north_star_runtime outside_ask_now',
       'north_star_runtime outside_door_close',
       'north_star_runtime outside_door_counts',
       'north_star_runtime outside_door_prepare',
       'north_star_runtime outside_door_shown',
+      'north_star_runtime outside_end',
+      'north_star_runtime outside_key',
+      'north_star_runtime outside_key_gone',
       'north_star_runtime outside_picture_preview',
+      'north_star_runtime outside_put',
+      'north_star_runtime outside_review',
       'north_star_visitor outside_page',
       'north_star_visitor outside_picture',
       'north_star_visitor outside_record',

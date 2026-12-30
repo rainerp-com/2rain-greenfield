@@ -831,11 +831,11 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             });
             assert.equal(unread.status, 404, JSON.stringify(unread.body));
             await taken(shop(types, acts));
-            const order = () =>
+            const order = (mark: string) =>
               ask({
                 act: `${NS}operation.${ORDER}_create`,
                 values: {
-                  [orderField('mark')]: 'Blue',
+                  [orderField('mark')]: mark,
                   [orderField('currency')]: 'CAD',
                   [orderField('order_date')]: '2026-12-28',
                 },
@@ -915,7 +915,10 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             );
             assert.equal(said.length, ours.size, 'one type for each');
             // Both were read before either was made: each gets the next number.
-            const [first, second] = [await order(), await order()];
+            const [first, second] = [
+              await order('Green'),
+              await order('Amber'),
+            ];
             const both = [
               await list.review('sayYes', first),
               await list.review('sayYes', second),
@@ -956,19 +959,19 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
               await textOf(ORDER, 'number', above),
             ];
             assert.notEqual(other, number);
-            // Which order it is on is told by us, before what the app says of it.
+            // Which order it is on is told by us, by the name its list gives it,
+            // before what the app says of it.
             const line = await ask({
               ...lineUnder(above),
-              says: `For ${other}, as agreed on the phone.`,
+              says: 'For Green, as agreed on the phone.',
             });
             const read = await list.review('sayYes', line);
-            const told = read.says.indexOf(number);
+            const told = read.says.indexOf('Parent Amber');
             assert.ok(
               told > 0,
-              `the number of the order is missing: ${read.says}`,
+              `the name of the order is missing: ${read.says}`,
             );
-            assert.ok(told < read.says.indexOf(`For ${other}, as agreed`));
-            assert.match(read.says, new RegExp(`order ${number}`, 'iu'));
+            assert.ok(told < read.says.indexOf('For Green, as agreed'));
             assert.doesNotMatch(asRead(read.says), AN_ID);
             // A change of whom a price list is for: both by name.
             const assigned = await signed.create(

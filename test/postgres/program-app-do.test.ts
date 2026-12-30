@@ -676,7 +676,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           false,
         );
         const day = '2026-12-28';
-        const order = (key: string) =>
+        const order = (key: string, customer: string | null = app.customer) =>
           send({
             act: `${NS}operation.${ORDER}_create`,
             key,
@@ -685,7 +685,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
               [orderField('currency')]: 'CAD',
               [orderField('order_date')]: day,
             },
-            links: { [CUSTOMER]: app.customer },
+            links: customer ? { [CUSTOMER]: customer } : {},
           });
         const line = (key: string, above: string, more: object = {}) =>
           send({
@@ -706,7 +706,9 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         assert.equal(await choose('Shop app'), 'needsPasskey');
         const narrow = await sign();
         assert.match(narrow, /"itAsksAPersonFor":"[^"]*line/iu);
-        const first = await order('order-0001');
+        // Nor may it name a customer of a list that it may not read.
+        assert.equal((await order('order-0000')).status, 422);
+        const first = await order('order-0001', null);
         assert.equal(first.status, 200, JSON.stringify(first.body));
         const asks = await line('line-00001', first.body.record!);
         assert.equal(asks.status, 409, JSON.stringify(asks.body));
