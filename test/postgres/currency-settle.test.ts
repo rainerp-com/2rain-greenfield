@@ -15,11 +15,25 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import {
+  currencyFigureId,
+  OPEN_ABROAD,
+  OPEN_ABROAD_SOURCE,
+} from '../../packages/canonical-model/src/currency-sources.js';
+import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  OWED_BESIDE,
+  OWED_BESIDE_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import { layoutCommand } from '../../packages/customization/src/index.js';
+import { knownForPages } from '../../packages/customization/src/known-for-page.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { bookButton, booksGaps } from '../helpers/books-gaps-world.js';
+import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   BILL_TYPE,
+  booksAuthored,
   firstOf,
   NS,
   supplierTypes,
@@ -29,6 +43,7 @@ import {
   type Json,
 } from '../helpers/monthly-books-world.js';
 import { useOtherCurrencies } from '../helpers/other-currency.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 import {
   LOST,
   MOORING,
@@ -37,6 +52,37 @@ import {
   neverPaid,
   PAID,
 } from '../helpers/write-off-designs.js';
+
+/** The three figures beside a bill, placed on its page as the form in Customize
+ * sends it. */
+function figuresOnTheBill(chain: readonly Json[]): Json {
+  const page = `${NS}:surface.custom_office_bill_detail`;
+  const authored = booksAuthored(chain) as Json & {
+    surfaces: { surfaceId: string }[];
+  };
+  const known = knownForPages(
+    authored,
+    engineCatalogue(authored),
+  )(authored.surfaces.find(({ surfaceId }) => surfaceId === page) as never);
+  return layoutCommand(
+    { ...layoutOf(authored, page, 'detail'), known },
+    {
+      action: 'addPart',
+      part: {
+        label: 'At home',
+        entries: [
+          {
+            source: 'page:figures',
+            show: 'figures',
+            columns: (['carried', 'rate', 'gained'] as const).map((one) => ({
+              columnId: currencyFigureId(one, BILL_TYPE),
+            })),
+          },
+        ],
+      },
+    },
+  ) as unknown as Json;
+}
 
 const later = (day: string, days: number) =>
   new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
@@ -50,475 +96,587 @@ test(
     chain.push(mooringPayment(chain));
     chain.push(neverPaid(chain));
     const off = bookButton(chain, MOORING, 'writeOff', 'This is never paid');
-    await withMonthlyBooks(
-      'currency-settle',
-      [...chain, off.button],
-      async (w) => {
-        const g = booksGaps(w);
-        const f = await ledgerFileWorld(w);
-        const first = firstOf(-1);
-        const paidOn = later(first, 9);
-        const [second, third] = [later(first, 4), later(first, 14)];
-        const dollars = randomUUID();
-        for (const [code, kind, label] of [
-          ['6950', 'other_expense', 'Never paid by customers'],
-          ['1950', 'currency_clearing', 'In between'],
-        ] as const) {
-          const id = randomUUID();
-          await w.asOwner(
-            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
-            [COMPANY, id, code, `northstar.ledger:role.${kind}`, label],
-          );
-          w.accounts.set(`${COMPANY} ${code}`, id);
-        }
-        await useOtherCurrencies(
-          w.pool,
-          COMPANY,
-          {
-            USD: [
-              [first, '1.35'],
-              [second, '1.3527'],
-              [paidOn, '1.38'],
-              [later(first, 10), '1.3655'],
-              [third, '1.3412'],
-              [today(), '1.4'],
-            ],
-          },
-          { accounts: { '1020': [dollars, 'USD'] } },
+    chain.push(off.button);
+    const done = bookButton(chain, MOORING, 'workOutOpenAmounts', 'Month done');
+    chain.push(done.button);
+    for (const source of [OPEN_ABROAD_SOURCE, OWED_BESIDE_SOURCE])
+      chain.push(readyList(source)(booksAuthored(chain)) as Json);
+    chain.push(figuresOnTheBill(chain));
+    await withMonthlyBooks('currency-settle', chain, async (w) => {
+      const g = booksGaps(w);
+      const f = await ledgerFileWorld(w);
+      const first = firstOf(-1);
+      const paidOn = later(first, 9);
+      const [second, third] = [later(first, 4), later(first, 14)];
+      const dollars = randomUUID();
+      for (const [code, kind, label] of [
+        ['6950', 'other_expense', 'Never paid by customers'],
+        ['1950', 'currency_clearing', 'In between'],
+      ] as const) {
+        const id = randomUUID();
+        await w.asOwner(
+          'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+          [COMPANY, id, code, `northstar.ledger:role.${kind}`, label],
         );
-        w.accounts.set(`${COMPANY} 1020`, dollars);
-        const supplier = await w.supplier('Rope maker');
-        const member = await w.supplier('Member One');
+        w.accounts.set(`${COMPANY} ${code}`, id);
+      }
+      await useOtherCurrencies(
+        w.pool,
+        COMPANY,
+        {
+          USD: [
+            [first, '1.35'],
+            [second, '1.3527'],
+            [paidOn, '1.38'],
+            [later(first, 10), '1.3655'],
+            [third, '1.3412'],
+            [today(), '1.4'],
+          ],
+        },
+        { accounts: { '1020': [dollars, 'USD'] } },
+      );
+      w.accounts.set(`${COMPANY} 1020`, dollars);
+      const supplier = await w.supplier('Rope maker');
+      const member = await w.supplier('Member One');
 
-        /** Every entry from one on: currency, day, reason, lines with their worth. */
-        const entries = async (from = 0) =>
-          (
-            (await w.asOwner(
-              `SELECT x.currency_code||' '||x.accounting_date||' '||coalesce(x.reason_code,'-')||': '||
+      const useRate = async (day: string, rate: string) => {
+        await w.asOwner(
+          "SELECT north_star_internal.dated_factor_record($1,'currency','USD','CAD',$2,$3,'person',NULL,gen_random_uuid())",
+          [COMPANY, day, rate],
+        );
+      };
+      /** Every entry from one on: currency, day, reason, lines with their worth. */
+      const entries = async (from = 0) =>
+        (
+          (await w.asOwner(
+            `SELECT x.currency_code||' '||x.accounting_date||' '||coalesce(x.reason_code,'-')||': '||
                  string_agg(a.account_code||l.side||l.amount||'='||l.home_amount,' ' ORDER BY l.line_number) AS one
                  FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
                  JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
                 WHERE x.company_id=$1 AND x.entry_number>$2 GROUP BY x.entry_id,x.entry_number,x.currency_code,x.accounting_date,x.reason_code ORDER BY x.entry_number`,
-              [COMPANY, from],
-            )) as unknown as readonly { readonly one: string }[]
-          ).map(({ one }) => one);
-        const count = async () => (await entries()).length;
-        /** What each account stands at in the money of the books, in cents. */
-        const atHome = async () =>
-          Object.fromEntries(
-            (
-              (await w.asOwner(
-                `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS net
+            [COMPANY, from],
+          )) as unknown as readonly { readonly one: string }[]
+        ).map(({ one }) => one);
+      const count = async () => (await entries()).length;
+      /** What each account stands at in the money of the books, in cents. */
+      const atHome = async () =>
+        Object.fromEntries(
+          (
+            (await w.asOwner(
+              `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.home_amount ELSE -l.home_amount END)::text AS net
                    FROM platform.ledger_lines l JOIN platform.ledger_accounts a ON (a.company_id,a.account_id)=(l.company_id,l.account_id)
                   WHERE l.company_id=$1 GROUP BY 1 ORDER BY 1`,
-                [COMPANY],
-              )) as unknown as readonly { code: string; net: string }[]
-            ).map(({ code, net }) => [code, net]),
-          ) as Record<string, string>;
-        const bill = (name: string, amount: string, day = first, cur = 'USD') =>
-          w.bill(
-            supplier,
-            name,
-            amount,
-            day,
-            COMPANY,
-            undefined,
-            undefined,
-            cur,
-          );
-        const money = async (
-          of: 'custom_office_payment' | typeof PAID,
-          amount: string,
-          day: string,
-          account?: string,
-          moved?: string,
-        ) => {
-          const recordId = randomUUID();
-          const own = (local: string) => `${NS}:field.${of}_${local}`;
-          await g.done(`${of}_create`, {
-            recordId,
-            legalEntityId: COMPANY,
-            values: {
-              [own('name')]: 'Paid',
-              [own('currency')]: 'USD',
-              [own('document_date')]: day,
-              [own('amount')]: amount,
-            },
-            relations: {
-              [`${NS}:relation.${of}_${of === PAID ? 'customer' : 'supplier'}`]:
-                of === PAID ? member : supplier,
-            },
-          });
-          const said = await w.issue(
-            of,
-            recordId,
-            account && w.accounts.get(`${COMPANY} ${account}`),
-            COMPANY,
-            'manager',
-            moved,
-          );
-          return { recordId, said };
-        };
-        const use = async (
-          of: 'custom_office_allocation' | 'custom_payment_use',
-          source: string,
-          expectedRevision: number,
-          ...on: readonly (readonly [target: string, amount: string])[]
-        ) => {
-          const lines = on.map(([target, amount]) => ({
-            applicationId: randomUUID(),
-            target,
-            amount,
-          }));
-          await g.done(`${of}_create`, {
-            recordId: source,
-            expectedRevision,
-            arguments: { lines },
-          });
-          return lines.map(({ applicationId }) => applicationId);
-        };
-        const pay = async (amount: string, day: string) =>
-          (await money('custom_office_payment', amount, day)).recordId;
-        const owed = async (of: string, id: string) => {
-          const one = (await w.documents(type(of))).find(
-            (each) => each.id === id,
-          )!;
-          return `${one.balance!} ${one.state}`;
-        };
-
-        await t.test(
-          'paid whole at another rate: the difference is a loss, once',
-          async () => {
-            const rope = await bill('Rope', '1000');
-            const paid = await pay('1000', paidOn);
-            const before = await count();
-            const [use1] = await use('custom_office_allocation', paid, 2, [
-              rope,
-              '1000',
-            ]);
-            assert.deepEqual(await entries(before), [
-              `USD ${paidOn} settlement.exchange: 2000C0=3000 7200D0=3000`,
-            ]);
-            assert.equal(await owed('custom_office_bill', rope), '0 settled');
-            assert.equal((await atHome())['2000'], '0');
-            // Taken back on the day of the press, to the cent, whatever the rate is now.
-            const taken = await count();
-            await g.done('custom_office_allocation_archive', {
-              recordId: paid,
-              expectedRevision: 3,
-              arguments: { applicationIds: [use1!] },
-            });
-            assert.deepEqual(await entries(taken), [
-              `USD ${today()} settlement.exchangeBack: 2000D0=3000 7200C0=3000`,
-            ]);
-            assert.equal(await owed('custom_office_bill', rope), '1000 open');
-            // Used again, it is the same loss again.
-            const again = await count();
-            await use('custom_office_allocation', paid, 4, [rope, '1000']);
-            assert.deepEqual(await entries(again), [
-              `USD ${paidOn} settlement.exchange: 2000C0=3000 7200D0=3000`,
-            ]);
+              [COMPANY],
+            )) as unknown as readonly { code: string; net: string }[]
+          ).map(({ code, net }) => [code, net]),
+        ) as Record<string, string>;
+      const bill = (name: string, amount: string, day = first, cur = 'USD') =>
+        w.bill(supplier, name, amount, day, COMPANY, undefined, undefined, cur);
+      const money = async (
+        of: 'custom_office_payment' | typeof PAID,
+        amount: string,
+        day: string,
+        account?: string,
+        moved?: string,
+      ) => {
+        const recordId = randomUUID();
+        const own = (local: string) => `${NS}:field.${of}_${local}`;
+        await g.done(`${of}_create`, {
+          recordId,
+          legalEntityId: COMPANY,
+          values: {
+            [own('name')]: 'Paid',
+            [own('currency')]: 'USD',
+            [own('document_date')]: day,
+            [own('amount')]: amount,
           },
+          relations: {
+            [`${NS}:relation.${of}_${of === PAID ? 'customer' : 'supplier'}`]:
+              of === PAID ? member : supplier,
+          },
+        });
+        const said = await w.issue(
+          of,
+          recordId,
+          account && w.accounts.get(`${COMPANY} ${account}`),
+          COMPANY,
+          'manager',
+          moved,
         );
+        return { recordId, said };
+      };
+      const use = async (
+        of: 'custom_office_allocation' | 'custom_payment_use',
+        source: string,
+        expectedRevision: number,
+        ...on: readonly (readonly [target: string, amount: string])[]
+      ) => {
+        const lines = on.map(([target, amount]) => ({
+          applicationId: randomUUID(),
+          target,
+          amount,
+        }));
+        await g.done(`${of}_create`, {
+          recordId: source,
+          expectedRevision,
+          arguments: { lines },
+        });
+        return lines.map(({ applicationId }) => applicationId);
+      };
+      const pay = async (amount: string, day: string) =>
+        (await money('custom_office_payment', amount, day)).recordId;
+      const owed = async (of: string, id: string) => {
+        const one = (await w.documents(type(of))).find(
+          (each) => each.id === id,
+        )!;
+        return `${one.balance!} ${one.state}`;
+      };
 
-        await t.test('two halves lose the same, together', async () => {
-          const twine = await bill('Twine', '1000');
+      await t.test(
+        'paid whole at another rate: the difference is a loss, once',
+        async () => {
+          const rope = await bill('Rope', '1000');
+          const paid = await pay('1000', paidOn);
           const before = await count();
-          for (const half of ['500', '500'])
-            await use(
-              'custom_office_allocation',
-              await pay(half, paidOn),
-              2,
-              [twine, half],
-            );
+          const [use1] = await use('custom_office_allocation', paid, 2, [
+            rope,
+            '1000',
+          ]);
+          assert.deepEqual(await entries(before), [
+            `USD ${paidOn} settlement.exchange: 2000C0=3000 7200D0=3000`,
+          ]);
+          assert.equal(await owed('custom_office_bill', rope), '0 settled');
+          assert.equal((await atHome())['2000'], '0');
+          // Taken back on the day of the press, to the cent, whatever the rate is now.
+          const taken = await count();
+          await g.done('custom_office_allocation_archive', {
+            recordId: paid,
+            expectedRevision: 3,
+            arguments: { applicationIds: [use1!] },
+          });
+          assert.deepEqual(await entries(taken), [
+            `USD ${today()} settlement.exchangeBack: 2000D0=3000 7200C0=3000`,
+          ]);
+          assert.equal(await owed('custom_office_bill', rope), '1000 open');
+          // Used again, it is the same loss again.
+          const again = await count();
+          await use('custom_office_allocation', paid, 4, [rope, '1000']);
+          assert.deepEqual(await entries(again), [
+            `USD ${paidOn} settlement.exchange: 2000C0=3000 7200D0=3000`,
+          ]);
+        },
+      );
+
+      await t.test('two halves lose the same, together', async () => {
+        const twine = await bill('Twine', '1000');
+        const before = await count();
+        for (const half of ['500', '500'])
+          await use('custom_office_allocation', await pay(half, paidOn), 2, [
+            twine,
+            half,
+          ]);
+        assert.deepEqual(
+          (await entries(before)).filter((one) => /settlement/u.test(one)),
+          Array(2).fill(
+            `USD ${paidOn} settlement.exchange: 2000C0=1500 7200D0=1500`,
+          ),
+        );
+        assert.equal((await atHome())['2000'], '0');
+      });
+
+      await t.test(
+        'three uneven parts leave no cent, and one of them gains',
+        async () => {
+          const sail = await bill('Sail', '1000', second);
+          const before = await count();
+          for (const [part, day] of [
+            ['333.33', paidOn],
+            ['333.33', later(first, 10)],
+            ['333.34', third],
+          ] as const)
+            await use('custom_office_allocation', await pay(part, day), 2, [
+              sail,
+              part,
+            ]);
           assert.deepEqual(
-            (await entries(before)).filter((one) => /settlement/u.test(one)),
-            Array(2).fill(
-              `USD ${paidOn} settlement.exchange: 2000C0=1500 7200D0=1500`,
-            ),
+            (await entries(before))
+              .filter((one) => /settlement/u.test(one))
+              .map((one) => one.split(': ')[1]),
+            [
+              '2000C0=910 7200D0=910',
+              '2000C0=427 7200D0=427',
+              '2000D0=383 7100C0=383',
+            ],
           );
           assert.equal((await atHome())['2000'], '0');
-        });
+        },
+      );
 
-        await t.test(
-          'three uneven parts leave no cent, and one of them gains',
-          async () => {
-            const sail = await bill('Sail', '1000', second);
-            const before = await count();
-            for (const [part, day] of [
-              ['333.33', paidOn],
-              ['333.33', later(first, 10)],
-              ['333.34', third],
-            ] as const)
-              await use(
-                'custom_office_allocation',
-                await pay(part, day),
-                2,
-                [sail, part],
-              );
-            assert.deepEqual(
-              (await entries(before))
-                .filter((one) => /settlement/u.test(one))
-                .map((one) => one.split(': ')[1]),
-              [
-                '2000C0=910 7200D0=910',
-                '2000C0=427 7200D0=427',
-                '2000D0=383 7100C0=383',
-              ],
-            );
-            assert.equal((await atHome())['2000'], '0');
-          },
-        );
-
-        await t.test(
-          'one payment on three bills is one entry, and one bill alone comes back',
-          async () => {
-            const bills = [
-              await bill('Oar', '100'),
-              await bill('Bell', '200', second),
-              await bill('Lamp', '300'),
-            ];
-            const paid = await pay('600', paidOn);
-            const before = await count();
-            const uses = await use(
-              'custom_office_allocation',
-              paid,
-              2,
-              [bills[0]!, '100'],
-              [bills[1]!, '200'],
-              [bills[2]!, '300'],
-            );
-            // 3.00, 276.00 - 270.54 = 5.46 and 9.00.
-            assert.deepEqual(await entries(before), [
-              `USD ${paidOn} settlement.exchange: 2000C0=1746 7200D0=1746`,
-            ]);
-            const taken = await count();
-            await g.done('custom_office_allocation_archive', {
-              recordId: paid,
-              expectedRevision: 3,
-              arguments: { applicationIds: [uses[1]!] },
-            });
-            assert.deepEqual(await entries(taken), [
-              `USD ${today()} settlement.exchangeBack: 2000D0=546 7200C0=546`,
-            ]);
-            await use('custom_office_allocation', paid, 4, [bills[1]!, '200']);
-            assert.equal((await atHome())['2000'], '0');
-          },
-        );
-
-        await t.test(
-          'a customer who pays more than was carried is a gain, and is told before the yes',
-          async () => {
-            const berth = randomUUID();
-            const own = (local: string) => `${NS}:field.${MOORING}_${local}`;
-            await g.done(`${MOORING}_create`, {
-              recordId: berth,
-              legalEntityId: COMPANY,
-              values: {
-                [own('name')]: 'Berth 7',
-                [own('currency')]: 'USD',
-                [own('document_date')]: first,
-              },
-              relations: { [`${NS}:relation.${MOORING}_customer`]: member },
-            });
-            await g.done(`${MOORING}_lines_create`, {
-              recordId: randomUUID(),
-              legalEntityId: COMPANY,
-              values: {
-                [own('lines_line_number')]: '1',
-                [own('lines_item')]: 'Berth',
-                [own('lines_amount')]: '1000',
-              },
-              relations: { [`${NS}:relation.${MOORING}_lines_parent`]: berth },
-            });
-            await w.issue(MOORING, berth);
-            const { recordId: came } = await money(PAID, '666.68', paidOn);
-            const told = await w.app.runtime.entry.run(
-              { headers: { cookie: 'northstar-demo-actor=manager' } },
-              (view) =>
-                w.app.runtime.operationGateway.reviewUse(
-                  view,
-                  `${NS}:operation.custom_payment_use_create`,
-                  {
-                    recordId: came,
-                    expectedRevision: 2,
-                    arguments: {
-                      lines: [
-                        {
-                          applicationId: randomUUID(),
-                          target: berth,
-                          amount: '666.68',
-                        },
-                      ],
-                    },
-                  },
-                  COMPANY,
-                ),
-            );
-            // 920.02 came; 900.02 was carried.
-            assert.equal(told, 'Gain CAD 20.00, on 7100 Account 7100.');
-            const before = await count();
-            await use('custom_payment_use', came, 2, [berth, '666.68']);
-            assert.deepEqual(await entries(before), [
-              `USD ${paidOn} settlement.exchange: 1100D0=2000 7100C0=2000`,
-            ]);
-            // USD 333.32 is left and carries 449.98; the write-off takes just that.
-            const at = g.at(MOORING, berth, off.actionId);
-            const account = w.accounts.get(`${COMPANY} 6950`)!;
-            const review = await at.review({
-              reason: 'Sailed away',
-              day: today(),
-              account,
-            });
-            assert.match(review.text, /What is posted/u, review.text);
-            const written = await count();
-            const done = await at.yes(review);
-            assert.match(done.text, /written off/u, done.text.slice(0, 500));
-            assert.deepEqual(await entries(written), [
-              `USD ${today()} openItem.issue: 6950D33332=44998 1100C33332=44998`,
-            ]);
-            assert.equal((await atHome())['1100'], '0');
-            assert.equal((await w.documents(type(LOST))).length, 1);
-          },
-        );
-
-        await t.test(
-          'a bill in dollars paid from the bank in the money of the books',
-          async () => {
-            const hull = await bill('Hull', '1000');
-            const before = await count();
-            const { recordId: paid, said } = await money(
-              'custom_office_payment',
-              '1000',
-              paidOn,
-              '1010',
-              '1392.40',
-            );
-            assert.match(
-              String(said),
-              /The bank shows CAD 1392\.40 on 1010 Bank for USD 1000/u,
-            );
-            assert.deepEqual(await entries(before), [
-              `USD ${paidOn} openItem.issue: 1950C100000=139240 2000D100000=139240`,
-              `CAD ${paidOn} currency.exchange: 1950D139240=139240 1010C139240=139240`,
-            ]);
-            const used = await count();
-            const [applied] = await use(
-              'custom_office_allocation',
-              paid,
-              2,
-              [hull, '1000'],
-            );
-            assert.deepEqual(await entries(used), [
-              `USD ${paidOn} settlement.exchange: 2000C0=4240 7200D0=4240`,
-            ]);
-            assert.equal((await atHome())['1950'], '0');
-            // Voided, both halves go back with it.
-            await g.done('custom_office_allocation_archive', {
-              recordId: paid,
-              expectedRevision: 3,
-              arguments: { applicationIds: [applied!] },
-            });
-            const voided = await count();
-            await g.done('custom_office_payment_action_void', {
-              recordId: paid,
-              expectedRevision: 4,
-              arguments: {},
-            });
-            assert.deepEqual(await entries(voided), [
-              `USD ${today()} openItem.void: 1950D100000=139240 2000C100000=139240`,
-              `CAD ${today()} currency.exchangeVoid: 1950C139240=139240 1010D139240=139240`,
-            ]);
-            assert.equal((await atHome())['1950'], '0');
-            // Without the amount it is asked for, and nothing is posted.
-            await assert.rejects(
-              money('custom_office_payment', '10', paidOn, '1010'),
-              /cashMovedNeeded: 1010 Bank, CAD, USD/u,
-            );
-          },
-        );
-
-        await t.test(
-          'ticked bills in two currencies are paid in one press',
-          async () => {
-            const [chain1, anchor] = [
-              await bill('Chain', '100'),
-              await bill('Anchor', '50', first, 'CAD'),
-            ];
-            const page = w.listUrl('custom_office_bill');
-            const open = await w.visit(page);
-            const read = await w.visit(page, {
-              ...Object.fromEntries(
-                [chain1, anchor].map((id) => [
-                  `tick_${id}`,
-                  new RegExp(
-                    `name="tick_${id}" type="checkbox" value="([^"]+)"`,
-                    'u',
-                  ).exec(open.html)?.[1] ?? '2',
-                ]),
-              ),
-              tickButton: 'Pay the ticked bills',
-              ask_date: today(),
-              ask_account: w.accounts.get(`${COMPANY} 1010`)!,
-              tickStep: 'review',
-            });
-            const before = await count();
-            const done = await w.visit(page, {
-              ...read.fields,
-              tickStep: 'press',
-            });
-            const said = await entries(before);
-            assert.deepEqual(
-              said.sort(),
-              [
-                `CAD ${today()} openItem.issue: 1010C5000=5000 2000D5000=5000`,
-                `USD ${today()} openItem.issue: 1020C10000=14000 2000D10000=14000`,
-                `USD ${today()} settlement.exchange: 2000C0=500 7200D0=500`,
-              ],
-              `${read.text.slice(0, 900)}\n${done.text.slice(0, 900)}`,
-            );
-            const rest = (await w.documents(BILL_TYPE)).filter(({ id }) =>
-              [chain1, anchor].includes(id),
-            );
-            assert.deepEqual(
-              rest.map(({ state }) => state),
-              ['settled', 'settled'],
-            );
-          },
-        );
-
-        await t.test(
-          'two payments on one bill at once: both count what the other let go of',
-          async () => {
-            const mast = await bill('Mast', '1000', second);
-            const paid = [
-              await pay('333.33', paidOn),
-              await pay('666.67', later(first, 10)),
-            ];
-            const before = await count();
-            await Promise.all([
-              use('custom_office_allocation', paid[0]!, 2, [mast, '333.33']),
-              use('custom_office_allocation', paid[1]!, 2, [mast, '666.67']),
-            ]);
-            assert.equal((await entries(before)).length, 2);
-            assert.equal(await owed('custom_office_bill', mast), '0 settled');
-            const { rows } = await w.pool.query<{ n: string }>(
-              `SELECT sum(target_home)::text AS n FROM platform.open_item_settlements WHERE target_id=$1 AND undone_on IS NULL`,
-              [mast],
-            );
-            assert.equal(rows[0]!.n, '135270');
-          },
-        );
-
-        await t.test('a second company has none of it', async () => {
-          const other = await f.company('SHED', 'Tool Shed');
-          const { rows } = await w.pool.query<{ n: string }>(
-            'SELECT count(*)::text AS n FROM platform.open_item_settlements WHERE company_id=$1',
-            [other],
+      await t.test(
+        'one payment on three bills is one entry, and one bill alone comes back',
+        async () => {
+          const bills = [
+            await bill('Oar', '100'),
+            await bill('Bell', '200', second),
+            await bill('Lamp', '300'),
+          ];
+          const paid = await pay('600', paidOn);
+          const before = await count();
+          const uses = await use(
+            'custom_office_allocation',
+            paid,
+            2,
+            [bills[0]!, '100'],
+            [bills[1]!, '200'],
+            [bills[2]!, '300'],
           );
-          assert.equal(rows[0]!.n, '0');
-        });
-      },
-    );
+          // 3.00, 276.00 - 270.54 = 5.46 and 9.00.
+          assert.deepEqual(await entries(before), [
+            `USD ${paidOn} settlement.exchange: 2000C0=1746 7200D0=1746`,
+          ]);
+          const taken = await count();
+          await g.done('custom_office_allocation_archive', {
+            recordId: paid,
+            expectedRevision: 3,
+            arguments: { applicationIds: [uses[1]!] },
+          });
+          assert.deepEqual(await entries(taken), [
+            `USD ${today()} settlement.exchangeBack: 2000D0=546 7200C0=546`,
+          ]);
+          await use('custom_office_allocation', paid, 4, [bills[1]!, '200']);
+          assert.equal((await atHome())['2000'], '0');
+        },
+      );
+
+      await t.test(
+        'a customer who pays more than was carried is a gain, and is told before the yes',
+        async () => {
+          const berth = randomUUID();
+          const own = (local: string) => `${NS}:field.${MOORING}_${local}`;
+          await g.done(`${MOORING}_create`, {
+            recordId: berth,
+            legalEntityId: COMPANY,
+            values: {
+              [own('name')]: 'Berth 7',
+              [own('currency')]: 'USD',
+              [own('document_date')]: first,
+            },
+            relations: { [`${NS}:relation.${MOORING}_customer`]: member },
+          });
+          await g.done(`${MOORING}_lines_create`, {
+            recordId: randomUUID(),
+            legalEntityId: COMPANY,
+            values: {
+              [own('lines_line_number')]: '1',
+              [own('lines_item')]: 'Berth',
+              [own('lines_amount')]: '1000',
+            },
+            relations: { [`${NS}:relation.${MOORING}_lines_parent`]: berth },
+          });
+          await w.issue(MOORING, berth);
+          const { recordId: came } = await money(PAID, '666.68', paidOn);
+          const told = await w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              w.app.runtime.operationGateway.reviewUse(
+                view,
+                `${NS}:operation.custom_payment_use_create`,
+                {
+                  recordId: came,
+                  expectedRevision: 2,
+                  arguments: {
+                    lines: [
+                      {
+                        applicationId: randomUUID(),
+                        target: berth,
+                        amount: '666.68',
+                      },
+                    ],
+                  },
+                },
+                COMPANY,
+              ),
+          );
+          // 920.02 came; 900.02 was carried.
+          assert.equal(told, 'Gain CAD 20.00, on 7100 Account 7100.');
+          const before = await count();
+          await use('custom_payment_use', came, 2, [berth, '666.68']);
+          assert.deepEqual(await entries(before), [
+            `USD ${paidOn} settlement.exchange: 1100D0=2000 7100C0=2000`,
+          ]);
+          // USD 333.32 is left and carries 449.98; the write-off takes just that.
+          const at = g.at(MOORING, berth, off.actionId);
+          const account = w.accounts.get(`${COMPANY} 6950`)!;
+          const review = await at.review({
+            reason: 'Sailed away',
+            day: today(),
+            account,
+          });
+          assert.match(review.text, /What is posted/u, review.text);
+          const written = await count();
+          const done = await at.yes(review);
+          assert.match(done.text, /written off/u, done.text.slice(0, 500));
+          assert.deepEqual(await entries(written), [
+            `USD ${today()} openItem.issue: 6950D33332=44998 1100C33332=44998`,
+          ]);
+          assert.equal((await atHome())['1100'], '0');
+          assert.equal((await w.documents(type(LOST))).length, 1);
+        },
+      );
+
+      await t.test(
+        'a bill in dollars paid from the bank in the money of the books',
+        async () => {
+          const hull = await bill('Hull', '1000');
+          const before = await count();
+          const { recordId: paid, said } = await money(
+            'custom_office_payment',
+            '1000',
+            paidOn,
+            '1010',
+            '1392.40',
+          );
+          assert.match(
+            String(said),
+            /The bank shows CAD 1392\.40 on 1010 Bank for USD 1000/u,
+          );
+          assert.deepEqual(await entries(before), [
+            `USD ${paidOn} openItem.issue: 1950C100000=139240 2000D100000=139240`,
+            `CAD ${paidOn} currency.exchange: 1950D139240=139240 1010C139240=139240`,
+          ]);
+          const used = await count();
+          const [applied] = await use('custom_office_allocation', paid, 2, [
+            hull,
+            '1000',
+          ]);
+          assert.deepEqual(await entries(used), [
+            `USD ${paidOn} settlement.exchange: 2000C0=4240 7200D0=4240`,
+          ]);
+          assert.equal((await atHome())['1950'], '0');
+          // Voided, both halves go back with it.
+          await g.done('custom_office_allocation_archive', {
+            recordId: paid,
+            expectedRevision: 3,
+            arguments: { applicationIds: [applied!] },
+          });
+          const voided = await count();
+          await g.done('custom_office_payment_action_void', {
+            recordId: paid,
+            expectedRevision: 4,
+            arguments: {},
+          });
+          assert.deepEqual(await entries(voided), [
+            `USD ${today()} openItem.void: 1950D100000=139240 2000C100000=139240`,
+            `CAD ${today()} currency.exchangeVoid: 1950C139240=139240 1010D139240=139240`,
+          ]);
+          assert.equal((await atHome())['1950'], '0');
+          // Without the amount it is asked for, and nothing is posted.
+          await assert.rejects(
+            money('custom_office_payment', '10', paidOn, '1010'),
+            /cashMovedNeeded: 1010 Bank, CAD, USD/u,
+          );
+        },
+      );
+
+      await t.test(
+        'ticked bills in two currencies are paid in one press',
+        async () => {
+          const [chain1, anchor] = [
+            await bill('Chain', '100'),
+            await bill('Anchor', '50', first, 'CAD'),
+          ];
+          const page = w.listUrl('custom_office_bill');
+          const open = await w.visit(page);
+          const read = await w.visit(page, {
+            ...Object.fromEntries(
+              [chain1, anchor].map((id) => [
+                `tick_${id}`,
+                new RegExp(
+                  `name="tick_${id}" type="checkbox" value="([^"]+)"`,
+                  'u',
+                ).exec(open.html)?.[1] ?? '2',
+              ]),
+            ),
+            tickButton: 'Pay the ticked bills',
+            ask_date: today(),
+            ask_account: w.accounts.get(`${COMPANY} 1010`)!,
+            tickStep: 'review',
+          });
+          const before = await count();
+          const done = await w.visit(page, {
+            ...read.fields,
+            tickStep: 'press',
+          });
+          const said = await entries(before);
+          assert.deepEqual(
+            said.sort(),
+            [
+              `CAD ${today()} openItem.issue: 1010C5000=5000 2000D5000=5000`,
+              `USD ${today()} openItem.issue: 1020C10000=14000 2000D10000=14000`,
+              `USD ${today()} settlement.exchange: 2000C0=500 7200D0=500`,
+            ],
+            `${read.text.slice(0, 900)}\n${done.text.slice(0, 900)}`,
+          );
+          const rest = (await w.documents(BILL_TYPE)).filter(({ id }) =>
+            [chain1, anchor].some((one) => one === id),
+          );
+          assert.deepEqual(
+            rest.map(({ state }) => state),
+            ['settled', 'settled'],
+          );
+        },
+      );
+
+      await t.test(
+        'two payments on one bill at once: both count what the other let go of',
+        async () => {
+          const mast = await bill('Mast', '1000', second);
+          const paid = [
+            await pay('333.33', paidOn),
+            await pay('666.67', later(first, 10)),
+          ];
+          const before = await count();
+          await Promise.all([
+            use('custom_office_allocation', paid[0]!, 2, [mast, '333.33']),
+            use('custom_office_allocation', paid[1]!, 2, [mast, '666.67']),
+          ]);
+          assert.equal((await entries(before)).length, 2);
+          assert.equal(await owed('custom_office_bill', mast), '0 settled');
+          const { rows } = await w.pool.query<{ n: string }>(
+            `SELECT sum(target_home)::text AS n FROM platform.open_item_settlements WHERE target_id=$1 AND undone_on IS NULL`,
+            [mast],
+          );
+          assert.equal(rows[0]!.n, '135270');
+        },
+      );
+
+      /** A list over a source, as the owner reads it. */
+      const listed = (surface: string) =>
+        w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            readSourceView(
+              w.app.runtime.queryGateway,
+              view as never,
+              `${NS}:surface.${surface}`,
+              'All',
+              COMPANY,
+            ),
+        );
+
+      await t.test(
+        'what is open, its rate, what it carries, and what was gained or lost are read',
+        async () => {
+          const keel = await bill('Keel', '1000', second);
+          const paid = await pay('333.33', paidOn);
+          await use('custom_office_allocation', paid, 2, [keel, '333.33']);
+          const open = await listed(
+            'custom_open_amounts_in_other_currencies_list',
+          );
+          const row = open.rows.find(({ recordId }) => recordId === keel);
+          assert.ok(row, JSON.stringify(open.rows).slice(0, 800));
+          assert.deepEqual(
+            [
+              OPEN_ABROAD.open,
+              OPEN_ABROAD.currency,
+              OPEN_ABROAD.rate,
+              OPEN_ABROAD.day,
+              OPEN_ABROAD.carried,
+              OPEN_ABROAD.home,
+            ].map((column) => String(row.values[column])),
+            ['666.67', 'USD', '1.3527', second, '901.80', 'CAD'],
+          );
+          const figures = await w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              w.app.runtime.figuresOfRecord(view as never, {
+                company: COMPANY,
+                recordId: keel,
+                figureIds: (['carried', 'rate', 'gained'] as const).map((one) =>
+                  currencyFigureId(one, BILL_TYPE),
+                ),
+              }),
+          );
+          assert.deepEqual(
+            Object.fromEntries(
+              figures.map(({ figure, values }) => [
+                figure.label,
+                values[figure.figureId],
+              ]),
+            ),
+            {
+              'Carried at home': '901.80',
+              Rate: '1.3527',
+              'Gain or loss': '-9.10',
+            },
+          );
+          // At home the open papers and the books tell the same.
+          const beside = async () =>
+            (await listed('custom_owed_beside_the_books_list')).rows
+              .filter(({ values }) => values[OWED_BESIDE.currency] === 'USD')
+              .map(({ values }) =>
+                [
+                  OWED_BESIDE.difference,
+                  OWED_BESIDE.differenceHome,
+                  OWED_BESIDE.home,
+                ].map((column) => String(values[column])),
+              );
+          assert.deepEqual(await beside(), [['0.00', '0.00', 'CAD']]);
+        },
+      );
+
+      await t.test(
+        'the end of the month between the bill and its payment counts nothing twice',
+        async () => {
+          const loss = async () => Number((await atHome())['7200']);
+          // What is open so far is worked out and turned back; then one bill more.
+          const last = later(firstOf(0), -1);
+          const buoy = await bill('Buoy', '1000');
+          await useRate(last, '1.37');
+          const berth = (await w.documents(type(MOORING)))[0]!.id;
+          const press = async () => {
+            const at = g.at(MOORING, berth, done.actionId);
+            return at.yes(await at.review({ company: COMPANY, date: last }));
+          };
+          const before = await loss();
+          const worked = await count();
+          assert.match((await press()).text, /Done/u);
+          const booked = (await entries(worked)).filter((one) =>
+            /USD/u.test(one),
+          );
+          assert.equal(booked.length, 2, booked.join('\n'));
+          const paid = await pay('1000', today());
+          await use('custom_office_allocation', paid, 2, [buoy, '1000']);
+          // 1,400.00 less 1,350.00: the month's part was turned back the next day.
+          const payables = async () => (await atHome())['2000'];
+          const open = await listed(
+            'custom_open_amounts_in_other_currencies_list',
+          );
+          const carried = open.rows
+            .filter(({ values }) => values[OPEN_ABROAD.home] === 'CAD')
+            .reduce(
+              (sum, { values }) =>
+                sum + Math.round(Number(values[OPEN_ABROAD.carried]) * 100),
+              0,
+            );
+          assert.equal(Number(await payables()), -carried);
+          assert.ok((await loss()) > before);
+          const said = await w.pool.query<{ n: string }>(
+            `SELECT sum(source_home-target_home)::text AS n FROM platform.open_item_settlements WHERE target_id=$1 AND undone_on IS NULL`,
+            [buoy],
+          );
+          assert.equal(said.rows[0]!.n, '5000');
+        },
+      );
+
+      await t.test('a second company has none of it', async () => {
+        const other = await f.company('SHED', 'Tool Shed');
+        const { rows } = await w.pool.query<{ n: string }>(
+          'SELECT count(*)::text AS n FROM platform.open_item_settlements WHERE company_id=$1',
+          [other],
+        );
+        assert.equal(rows[0]!.n, '0');
+      });
+    });
   },
 );

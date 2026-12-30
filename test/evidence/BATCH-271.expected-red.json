@@ -23,8 +23,8 @@
       "name": "b271-plan-forgets-the-payment",
       "claim": "The one function that plans an entry keeps both rules: after goods that go straight to the customer, a supplier can still be paid in a run.",
       "file": "db/migrations/0415_currency_accounts.sql",
-      "original": "          OR (jsonb_array_length(lines) = 2\n",
-      "replacement": "          OR (jsonb_array_length(lines) = 0\n",
+      "original": "          OR (jsonb_array_length(lines) = 2\n            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')\n",
+      "replacement": "          OR (jsonb_array_length(lines) = 0\n            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')\n",
       "test": {
         "files": ["test/postgres/batch-271-joined.test.ts"]
       },

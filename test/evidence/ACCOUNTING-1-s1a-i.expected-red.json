@@ -278,8 +278,8 @@
       "name": "ledger-inactive-account",
       "claim": "An inactive account is refused at entry.",
       "file": "db/migrations/0417_currency_month_end.sql",
-      "original": "IF NOT acct.active AND original_entry IS NULL THEN",
-      "replacement": "IF false AND NOT acct.active THEN",
+      "original": "IF NOT acct.active AND original_entry IS NULL AND",
+      "replacement": "IF false AND NOT acct.active AND original_entry IS NULL AND",
       "test": {
         "files": ["test/postgres/ledger-journal-core.test.ts"]
       },

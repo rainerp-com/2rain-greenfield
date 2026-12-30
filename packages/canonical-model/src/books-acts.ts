@@ -752,7 +752,10 @@ registerEnginePart({
     'takeChangedMoneyBack',
     'workOutOpenAmounts',
   ],
-  lists: ['northstar.currency:source.rates'],
+  lists: [
+    'northstar.currency:source.rates',
+    'northstar.currency:source.open_papers',
+  ],
   needs: BEGIN,
   takenOff: [
     STAYS,

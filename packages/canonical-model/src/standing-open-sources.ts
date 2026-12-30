@@ -109,7 +109,15 @@ const beside = (provider: string) =>
   }) as const;
 export const OWED_PROVIDER = 'northstar.owed';
 export const OWED_BESIDE_SOURCE = `${OWED_PROVIDER}:source.beside_the_books`;
-export const OWED_BESIDE = beside(OWED_PROVIDER);
+export const OWED_BESIDE = {
+  ...beside(OWED_PROVIDER),
+  /** CURRENCY-1: the same three at home, with what a month's end put on top. */
+  carried: `${OWED_PROVIDER}:column.carried_at_home`,
+  booksHome: `${OWED_PROVIDER}:column.in_the_books_at_home`,
+  onTop: `${OWED_PROVIDER}:column.month_end_on_top`,
+  differenceHome: `${OWED_PROVIDER}:column.difference_at_home`,
+  home: `${OWED_PROVIDER}:column.currency_of_the_books`,
+} as const;
 export const STOCK_BESIDE_PROVIDER = 'northstar.stockworth';
 export const STOCK_BESIDE_SOURCE = `${STOCK_BESIDE_PROVIDER}:source.beside_the_books`;
 export const STOCK_BESIDE = {
@@ -631,7 +639,21 @@ registerEngineSourceProvider({
         sourceId: OWED_BESIDE_SOURCE,
         label: 'What is owed, beside the books',
         row: 'What the open papers of customers, or of suppliers, add up to in one currency, and what the books hold.',
-        columns: besideColumns(OWED_BESIDE, 'By the open papers', own),
+        columns: [
+          ...besideColumns(OWED_BESIDE, 'By the open papers', own),
+          ...(
+            [
+              ['carried', 'Carried by the open papers, at home'],
+              ['booksHome', 'In the books, at home'],
+              ['onTop', 'Of that, put on top by the end of a month'],
+              ['differenceHome', 'Difference at home'],
+            ] as const
+          ).map(([column, label]) => ({
+            ...money(OWED_BESIDE[column], label, OWED_BESIDE.home),
+            empty: true as const,
+          })),
+          { ...text(OWED_BESIDE.home, 'Currency of the books'), empty: true },
+        ],
         standsFor: { columnId: OWED_BESIDE.company },
         parts,
         speaksOf: 'now',

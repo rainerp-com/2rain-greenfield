@@ -24,7 +24,8 @@ type Way =
 
 const READERS: Readonly<Record<Way, string>> = {
   atHome: `
-    currency_entry_checked currency_exchange_whole currency_month_end_due ledger_close_findings
+    currency_entry_checked currency_exchange_whole currency_month_end_due
+    currency_source_month_ends currency_source_papers ledger_close_findings
     ledger_file_accounts ledger_file_lines ledger_own_result_lines
     ledger_read_consolidated_trial_balance ledger_read_cost_object_pl ledger_record_pl
     ledger_report_page ledger_result_entries ledger_result_page ledger_source_balances
@@ -32,12 +33,14 @@ const READERS: Readonly<Record<Way, string>> = {
     ledger_told_lines ledger_write_entry`,
   apart: `
     bank_apply_deposit bank_apply_deposit_void bank_apply_match bank_deposit_candidates
-    bank_deposit_review bank_figures bank_match_review bank_open_lines bank_reconciliation_review
+    bank_deposit_review bank_figures bank_lines_review bank_match_lookup bank_match_make
+    bank_match_review bank_source_statements bank_open_lines bank_reconciliation_review
     bank_resolve bank_source_not_matched cost_ways_read currency_apply_account
     currency_setup_read intercompany_bill_facts ledger_cash_papers ledger_cash_parts
     ledger_cash_rows ledger_cash_settled ledger_cash_steps ledger_own_money ledger_read_balances
     ledger_read_lines ledger_stock_setup_read stock_finish_lines line_cost_read tax_report_page`,
   oneEntry: `
+    bank_entry_left bank_match_undo bank_match_whole bank_totals_follow currency_paper open_item_post_alone
     bank_reverse_post currency_apply_exchange_void ledger_account_taxes ledger_cash_sound
     ledger_companies_together ledger_entry_balanced ledger_hand_tax_line_agrees
     ledger_intercompany_reverse ledger_mark_copied_before_credits ledger_mark_derived ledger_own_result_entries ledger_plan_mirrors

@@ -488,6 +488,65 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   RETURN NEW; END $$;
 CREATE TRIGGER card_home_money BEFORE INSERT ON platform.card_collections FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_home_money();
 
+-- Every paper in another currency that is in the books, with its rate, what is open of it, what that
+-- carries at home, and what its uses gained or lost. Signed as it stands on what is owed: a payment
+-- and a credit stand below nothing. The gate of the books answers who may read it.
+CREATE FUNCTION north_star_internal.currency_source_papers(company uuid, released uuid, pinned_fence bigint, epoch text, only_asks boolean)
+RETURNS TABLE (entity text, record uuid, direction text, currency text, home text, rate numeric, rate_day date, left_open numeric, carried numeric, gained numeric)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT coalesce(platform.ledger_report_access(company, released, pinned_fence, epoch), false) THEN
+    IF only_asks THEN RETURN; END IF;
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::numeric, NULL::date, NULL::numeric, NULL::numeric, NULL::numeric; RETURN; END IF;
+  RETURN QUERY
+    WITH uses AS (SELECT p.entity, p.record, sum(s.amount) AS amount, sum(p.home) AS home,
+          sum(CASE WHEN a.kind_role_id = 'northstar.ledger:role.payable' THEN s.target_home - s.source_home ELSE s.source_home - s.target_home END) AS gained
+        FROM platform.open_item_settlements s JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+          = (s.tenant_id, s.environment_id, s.company_id, s.control_account_id)
+        CROSS JOIN LATERAL (VALUES (s.source_entity, s.source_id, s.source_home), (s.target_entity, s.target_id, s.target_home)) p(entity, record, home)
+        WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, currency_source_papers.company) AND s.undone_on IS NULL GROUP BY 1, 2)
+    SELECT d.entity_id, d.record_id, split_part(l.role_id, ':role.', 2), x.currency_code, c.home_currency, trim_scale(x.rate), x.rate_day,
+        round(w.sign * (l.amount - coalesce(u.amount, 0)) / 10::numeric ^ k.minor_unit, k.minor_unit),
+        round(w.sign * (l.home_amount - coalesce(u.home, 0)) / 10::numeric ^ h.minor_unit, h.minor_unit), round(coalesce(u.gained, 0) / 10::numeric ^ h.minor_unit, h.minor_unit)
+      FROM platform.ledger_companies c
+      JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id) = (c.tenant_id, c.environment_id, c.company_id) AND x.currency_code <> c.home_currency
+      JOIN platform.open_item_post_dispositions d ON (d.tenant_id, d.environment_id, d.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+        AND d.reason_code IN ('openItem.issue', 'openItem.carryIn')
+      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+        AND l.role_id IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable')
+      JOIN platform.ledger_currencies k ON k.currency_code = x.currency_code JOIN platform.ledger_currencies h ON h.currency_code = c.home_currency
+      CROSS JOIN LATERAL (SELECT CASE WHEN (l.role_id = 'northstar.ledger:role.payable') = (l.side = 'C') THEN 1 ELSE -1 END AS sign) w
+      LEFT JOIN uses u ON (u.entity, u.record) = (d.entity_id, d.record_id)
+      WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, currency_source_papers.company)
+        -- A paper that was voided carries nothing any more.
+        AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id)
+          = (d.tenant_id, d.environment_id, d.entity_id, d.record_id) AND v.reason_code IN ('openItem.void', 'openItem.carryInVoid')); END $$;
+
+-- What the end of a month put on top of what is owed at home, through a day: turned back the next
+-- day, so it is there on the last day of a month alone.
+CREATE FUNCTION north_star_internal.currency_source_month_ends(company uuid, released uuid, pinned_fence bigint, epoch text, as_of date)
+RETURNS TABLE (direction text, currency text, amount numeric)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT coalesce(platform.ledger_report_access(company, released, pinned_fence, epoch), false) THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY SELECT split_part(a.kind_role_id, ':role.', 2), x.currency_code,
+      round(sum(CASE WHEN (a.kind_role_id = 'northstar.ledger:role.payable') = (l.side = 'C') THEN l.home_amount ELSE -l.home_amount END) / 10::numeric ^ h.minor_unit, h.minor_unit)
+    FROM platform.ledger_companies c JOIN platform.ledger_currencies h ON h.currency_code = c.home_currency
+    JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id) = (c.tenant_id, c.environment_id, c.company_id)
+      AND x.reason_code IN ('currency.monthEnd', 'currency.monthEndBack') AND x.accounting_date <= as_of
+    JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+      AND a.kind_role_id IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable')
+    WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, currency_source_month_ends.company) GROUP BY 1, 2, h.minor_unit; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean),
+  north_star_internal.currency_source_month_ends(uuid, uuid, bigint, text, date) FROM PUBLIC, north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean),
+  north_star_internal.currency_source_month_ends(uuid, uuid, bigint, text, date) TO north_star_module_runtime;
+
 REVOKE ALL ON FUNCTION north_star_internal.currency_paper(uuid, text, uuid), north_star_internal.currency_use_shares(uuid, text, uuid, text, jsonb),
   north_star_internal.currency_use_lines(uuid, uuid, boolean), north_star_internal.currency_uses_stored(uuid, jsonb, uuid[]),
   north_star_internal.currency_owed(uuid, jsonb, uuid, text), north_star_internal.open_item_settlement_whole(), north_star_internal.open_item_settlement_named(),

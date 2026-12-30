@@ -268,22 +268,39 @@ registerEngineSourceReader({
           })
           .join(' UNION ALL ');
         const net = direction === 'receivable' ? 'b.net' : '-b.net';
+        const netHome =
+          direction === 'receivable' ? 'b.home_net' : '-b.home_net';
+        // CURRENCY-1: at home a paper in the money of the books carries itself.
+        const carried = `CASE WHEN l.home IS NULL THEN NULL WHEN l.home = coalesce(p.currency, l.currency) THEN coalesce(p.amount, 0) ELSE coalesce(q.carried, 0) END`;
         return `SELECT '${direction}/' || c.currency AS row_id, '${OWED_WHAT[direction]}' AS what, c.currency, c.own, c.books, c.own - c.books AS difference,
+            c.carried, c.books_home, c.on_top, c.carried - c.books_home + c.on_top AS difference_home, c.home,
             ${bind(CURE[direction])}::text AS cure, ${own}::text AS company
-          FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books
+          FROM (SELECT coalesce(p.currency, l.currency) AS currency, coalesce(p.amount, 0) AS own, coalesce(l.amount, 0) AS books,
+              ${carried} AS carried, l.books_home, CASE WHEN l.home IS NOT NULL THEN coalesce(m.amount, 0) END AS on_top, l.home
             FROM (SELECT x.currency, sum(x.amount) AS amount FROM (${papers}) x GROUP BY 1) p
-            FULL JOIN (SELECT b.currency, sum(${net}) AS amount
+            FULL JOIN (SELECT b.currency, sum(${net}) AS amount, sum(${netHome}) AS books_home, min(b.home_currency) AS home
               FROM north_star_internal.ledger_source_balances($1, $2, $3, $4, ${day}::date) b WHERE b.kind = '${direction}' GROUP BY 1) l
-              ON l.currency = p.currency) c
-          WHERE c.own <> 0 OR c.books <> 0`;
+              ON l.currency = p.currency
+            LEFT JOIN (SELECT a.currency, sum(a.carried) AS carried FROM abroad a WHERE a.direction = '${direction}' GROUP BY 1) q
+              ON q.currency = coalesce(p.currency, l.currency)
+            LEFT JOIN north_star_internal.currency_source_month_ends($1, $2, $3, $4, ${day}::date) m
+              ON (m.direction, m.currency) = ('${direction}', coalesce(p.currency, l.currency))) c
+          WHERE c.own <> 0 OR c.books <> 0 OR c.books_home <> 0`;
       })
       .join('\nUNION ALL\n');
     return text
       ? {
           kind: 'statement',
+          steps:
+            'abroad AS MATERIALIZED (SELECT * FROM north_star_internal.currency_source_papers($1, $2, $3, $4, false))',
           text,
           values,
           columns: {
+            carried: OWED_BESIDE.carried,
+            books_home: OWED_BESIDE.booksHome,
+            on_top: OWED_BESIDE.onTop,
+            difference_home: OWED_BESIDE.differenceHome,
+            home: OWED_BESIDE.home,
             what: OWED_BESIDE.what,
             own: OWED_BESIDE.own,
             books: OWED_BESIDE.books,
