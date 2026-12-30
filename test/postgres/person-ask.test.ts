@@ -91,7 +91,7 @@ function renames(results: readonly string[]): Asked[] | string {
     return [
       {
         name: 'erp_query',
-        input: { queryId: PARTIES, companyIds: [COMPANY] },
+        input: { queryId: PARTIES },
       },
     ];
   if (results.length === 1)
@@ -173,7 +173,6 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
             name: 'erp_query',
             input: {
               queryId: look === 'look, ' ? PARTIES : ORDERS,
-              companyIds: [COMPANY],
             },
           },
         ]
