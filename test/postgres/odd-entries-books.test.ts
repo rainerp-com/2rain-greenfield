@@ -11,6 +11,18 @@ import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
 import { BOOKS_COLUMNS as C } from '../../packages/canonical-model/src/books-sources.js';
+import type { ProvidedSource } from '../../packages/canonical-model/src/engine-sources.js';
+import type { OddRule } from '../../packages/canonical-model/src/odd-rules.js';
+import {
+  ODD,
+  ODD_PROVIDER,
+  ODD_SOURCE,
+  oddPartId,
+} from '../../packages/canonical-model/src/odd-source.js';
+import {
+  engineSourceReader,
+  registerEngineSourceReader,
+} from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { opened } from '../helpers/books-proof-world.js';
 import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
@@ -193,6 +205,85 @@ test(
             );
             await bill();
             assert.equal((await under('Booked twice')).length, before + 1);
+          },
+        );
+
+        await t.test(
+          'a name that is hidden in a row is not compared',
+          async () => {
+            // A made-up engine that says "Behind a door" where it hides a name.
+            const fog = (local: string) => `fog.engine:column.${local}`;
+            const FOG = 'fog.engine:source.sightings';
+            const source: ProvidedSource = {
+              provider: 'fog.engine',
+              sourceId: FOG,
+              label: 'Sightings',
+              row: 'one sighting',
+              columns: [
+                { columnId: fog('day'), label: 'Day', value: { kind: 'date' } },
+                { columnId: fog('who'), label: 'Who', value: { kind: 'text' } },
+                {
+                  columnId: fog('how_many'),
+                  label: 'How many',
+                  value: { kind: 'count', unit: 'birds' },
+                },
+              ],
+              parts: [],
+              companies: 'one',
+              speaksOf: 'period',
+              order: [],
+              limits: { rows: 100 },
+            };
+            registerEngineSourceReader({
+              provider: 'fog.engine',
+              source: (at) =>
+                Promise.resolve({
+                  kind: 'statement',
+                  text: `SELECT * FROM (VALUES ('1',$1::date,'Heron',4),('2',$1::date,'Heron',4),
+                    ('3',$1::date,'Behind a door',7),('4',$1::date,'Behind a door',7)) v(row_id,day,who,many)`,
+                  values: [at.period!.to],
+                  columns: {
+                    day: fog('day'),
+                    who: fog('who'),
+                    many: fog('how_many'),
+                  },
+                  keptAs: ['Behind a door'],
+                }),
+            });
+            const rule: OddRule = {
+              id: 'fog.engine:odd.twice',
+              label: 'Seen twice',
+              sourceId: FOG,
+              day: fog('day'),
+              figure: fog('how_many'),
+              months: 1,
+              is: { kind: 'twice', same: [fog('who')], days: 0 },
+            };
+            const answer = await engineSourceReader(ODD_PROVIDER).source!(
+              {
+                client: w.pool,
+                view: {},
+                storage: { entities: [] },
+                companies: [{ company, day: ago(0) }],
+                period: { from: ago(10), to: ago(0) },
+                declared: {
+                  detail: {
+                    rules: [rule],
+                    bases: { [FOG]: source },
+                    rightLists: {},
+                  },
+                },
+              } as never,
+              ODD_SOURCE,
+              [oddPartId(rule)],
+            );
+            assert.ok(answer.kind === 'rows');
+            assert.deepEqual(
+              answer.rows.map(({ values }) => values[ODD.about]),
+              ['Who: Heron'],
+              'two hidden names were taken for one',
+            );
+            assert.equal(answer.partly, true, 'nothing says what is missing');
           },
         );
 

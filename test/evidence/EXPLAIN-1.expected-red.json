@@ -3,19 +3,114 @@
   "packet": "EXPLAIN-1",
   "entries": [
     {
-      "name": "declare-odd-rule-first-party-refused",
-      "claim": "declareOddRule never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-odd-rule.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "xp1-kept-column",
+      "claim": "A rule tells nothing to who may not read a column it goes by. The mutant asks the rights of the source alone.",
+      "file": "packages/canonical-model/src/odd-source.ts",
+      "original": "rests && used.has(columnId) ? [rests] : [],",
+      "replacement": "rests && used.has(columnId) && false ? [rests] : [],",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "who may not read what a rule goes by is told nothing of it",
+          "expected": "a rule was told by a column that is kept"
+        }
+      ]
+    },
+    {
+      "name": "xp1-part-of-a-list",
+      "claim": "A rule never judges from a part: whoever is kept to their own records gets nothing of it. The mutant lets it judge from those.",
+      "file": "packages/canonical-model/src/odd-source.ts",
+      "original": "return { ...rests, wholeQueryIds: rests.queryIds };",
+      "replacement": "return { ...rests, wholeQueryIds: [] };",
       "test": {
         "files": ["test/unit/declare-odd-rule-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-odd-rule-customize.test.ts",
-          "name": "declareOddRule refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "the source is there with its first rule, rests on whole lists, and never on itself",
+          "expected": "a rule judges from a part of a list"
+        }
+      ]
+    },
+    {
+      "name": "xp1-old-mark",
+      "claim": "An entry that changed after somebody said that it is right is worth a look again. The mutant leaves the figure out of the mark.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "        plainNumber(of.figure),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "an entry that changed is worth a look again",
+          "expected": "a changed entry was kept away by an old mark"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "who may not read what a rule goes by is told nothing of it",
+          "expected": "a rule was told by a column that is kept"
+        }
+      ]
+    },
+    {
+      "name": "xp1-said-in-silence",
+      "claim": "What is said to be right is counted beside the list and never dropped in silence. The mutant drops it.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "  return marked.map(({ one, per, mark }) => {",
+      "replacement": "  return marked.filter(({ mark }) => !said.has(mark)).map(({ one, per, mark }) => {",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "said to be right, it stands in its own view with name and reason",
+          "expected": "what was left out is not counted beside the list"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a mark made by hand is counted, not hidden",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "xp1-taken-back",
+      "claim": "What was taken back does not count as booked. The mutant counts it.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "WHERE NOT back AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`",
+      "replacement": "WHERE NOT back)`",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "taken back and booked again is neither twice nor below zero",
+          "expected": "what was taken back counts as booked"
+        }
+      ]
+    },
+    {
+      "name": "xp1-hidden-is-same",
+      "claim": "Two names that are hidden from a person are not the same thing. The mutant compares them.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "      words?.length && compared.length\n",
+      "replacement": "      words?.length && !compared.length\n",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "a name that is hidden in a row is not compared",
+          "expected": "two hidden names were taken for one"
         }
       ]
     }
