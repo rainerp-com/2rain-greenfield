@@ -261,10 +261,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     anchored: 1,
     '<button class="primary-action" name="stepStage" value="review">': 1,
     // Review, yes, and to go on with an act done in parts.
-    '<button class="primary-action">': 3,
+    // BATCH-295: to go on past an open list, with the reason.
+    '<button class="primary-action">': 4,
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
-    '<button class="secondary-action">': 5,
+    // BATCH-295: to look again whether a list is empty now, or to edit.
+    '<button class="secondary-action">': 7,
     // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
     '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
