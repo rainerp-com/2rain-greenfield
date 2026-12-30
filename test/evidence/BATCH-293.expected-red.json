@@ -36,6 +36,40 @@
           "expected": "begin"
         }
       ]
+    },
+    {
+      "name": "b293-many-shelves-one-held-number",
+      "claim": "What is free on many shelves asked at once leaves out a held number on its own shelf alone. The mutant takes off only what lies in a held place.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "      : free - (kept.get(shelf(item, location)) ?? 0n);",
+      "replacement": "      : free - 0n * (kept.get(shelf(item, location)) ?? 0n);",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "many shelves in one question: each loses only what is held there",
+          "expected": "a shelf of many tells what is held as free"
+        }
+      ]
+    },
+    {
+      "name": "b293-menu-of-the-company-before",
+      "claim": "The numbers of a menu are kept for the company the person works in: on a page of no company, too, nobody is sent the number of a page that only the company before has. The mutant forgets the company chosen last.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "): string => JSON.stringify([company, rememberedCompany(view) ?? null]);",
+      "replacement": "): string => JSON.stringify([company, view && null]);",
+      "test": {
+        "files": ["test/postgres/menu-count-own-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/menu-count-own-page.test.ts",
+          "name": "who changes company is told nothing of a page of the company before, on a page of no company either",
+          "expected": "the number of a page of the company before"
+        }
+      ]
     }
   ]
 }

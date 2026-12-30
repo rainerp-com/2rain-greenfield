@@ -189,6 +189,7 @@ import {
   loadShellMenu,
   loadSidePanel,
   MENU_COUNTS_PARAMETER,
+  menuStandsIn,
   readMenuCounts,
   renderMyResult,
   renderOpenAccounts,
@@ -1824,7 +1825,7 @@ async function handleRequest(
             ? menuCountMemory.ask(
                 view,
                 sessionNow(),
-                company,
+                menuStandsIn(view, company),
                 () => response.destroyed,
                 (gone, begins) =>
                   menuTurns.menu(gone, begins, (one) =>
