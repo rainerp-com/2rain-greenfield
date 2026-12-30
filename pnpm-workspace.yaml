@@ -17,11 +17,12 @@ overrides:
   brace-expansion: 5.0.12
   # GHSA-5p4m-2wfm-xmqj / CVE-2026-59870 — quadratic CPU in !!omap resolution,
   # patched from 4.3.1. GHSA-2883-xcg3-v3hh then reached 4.3.1 itself and is
-  # patched in 4.3.2, so the floor moves rather than the bound.
+  # patched in 4.3.2; GHSA-2xrw-5p2q-h55j reached 4.3.2 and is patched in 4.3.3.
+  # So the floor moves rather than the bound.
   # Dev-only reach (eslint / typescript-eslint). Held inside the 4.x major
-  # deliberately: a bare '>=4.3.2' resolves to 5.2.3, and a major bump of
+  # deliberately: a bare '>=4.3.3' resolves to 5.2.3, and a major bump of
   # eslint's YAML config loader is a wider change than either advisory asks for.
-  js-yaml: '>=4.3.2 <5'
+  js-yaml: '>=4.3.3 <5'
   # GHSA-mrhx-c7xc-m3w5 — memory exhaustion validating oversized constrained
   # collections; patched in 4.6.6. The pin stays exact, as the declared 4.1.12
   # was: the first patched release, not the latest. Reach: the canonical model's
