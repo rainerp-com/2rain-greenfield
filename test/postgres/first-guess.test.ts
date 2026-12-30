@@ -35,6 +35,7 @@ import {
 import { openLinkStartShop } from '../helpers/link-start-shop.js';
 
 const PLANTINGS = 'custom_plantings';
+const SHEDS = 'custom_sheds';
 const ROWS = `${PLANTINGS}_lines`;
 const N = 'northstar.app:';
 const of = (local: string) => field(`${PLANTINGS}_${local}`);
@@ -77,6 +78,13 @@ const shop = () =>
       link(PLANTINGS, 'party', 'Customer'),
       link(PLANTINGS, PEOPLE, 'Grower'),
       {
+        kind: 'addRecordType',
+        label: 'Sheds',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      link(PLANTINGS, SHEDS, 'Shed'),
+      {
         kind: 'addLineTable',
         entity: entity(PLANTINGS),
         label: 'Rows',
@@ -89,6 +97,7 @@ const shop = () =>
     changeSet([
       guessing(PLANTINGS, BED, CUSTOMER, { recordDay: of('planted_on') }),
       guessing(PLANTINGS, GROWER, CUSTOMER),
+      guessing(PLANTINGS, relation(`${PLANTINGS}_shed`), CUSTOMER),
       guessing(PLANTINGS, SOIL, CUSTOMER),
       guessing(ROWS, CODE, field(`${ROWS}_what`), { suggest: 'yes' }),
     ]),
@@ -293,13 +302,18 @@ test('a second company has its own list, its own case, and nothing of ours', asy
   const customer = await s.customer();
   const { companyB } = s.w;
   await s.create(PLANTINGS, { soil: 'Loam of ours' }, { customer });
+  await s.create(SHEDS, { name: 'Shed of ours' });
+  await s.create(SHEDS, { name: 'Shed of theirs' }, {}, { company: companyB });
   const ours = await guess(s, await s.customer(), () => null);
   assert.match(JSON.stringify(ours.asked), /Loam of ours/u);
+  assert.match(JSON.stringify(ours.asked), /Shed of ours/u);
+  assert.doesNotMatch(JSON.stringify(ours.asked), /Shed of theirs/u);
   const theirs = await guess(s, customer, () => null, undefined, {
     company: companyB,
   });
   assert.equal(theirs.asked.length, 1);
   assert.doesNotMatch(JSON.stringify(theirs.asked), /Loam of ours/u);
+  assert.doesNotMatch(JSON.stringify(theirs.asked), /Shed of ours/u);
   // Our no is not their no.
   const other = await s.customer();
   await s.create(PLANTINGS, {}, { customer: other }, { leftEmpty: [BED] });

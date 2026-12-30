@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "FIRST-GUESS-1",
+  "entries": [
+    {
+      "name": "first-guess-only-from-the-list",
+      "claim": "A guess is an entry of the list that code read, whatever the model says.",
+      "file": "packages/postgres-provider/src/first-guess.ts",
+      "original": "question.lists.get(fieldId)!.list[Number(entry) - 1]",
+      "replacement": "(question.lists.get(fieldId)!.list[Number(entry) - 1] ?? question.lists.get(fieldId)!.list[0])",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "only an entry of the list counts, whatever the model says, and without one nothing is guessed",
+          "expected": "entry"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-a-no-is-kept",
+      "claim": "What a person left empty for the same case is not guessed again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "said[n]!.includes(null) || down[n]",
+      "replacement": "said[n]!.includes(null)",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "a yes is remembered and asks no more; a no is remembered too",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-forgotten",
+      "claim": "What was forgotten for a case is not guessed for it.",
+      "file": "packages/postgres-provider/src/first-guess.ts",
+      "original": "!asked.not?.[fieldId]?.includes(Number(entry))",
+      "replacement": "asked.wants.length > 0",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "what was forgotten for a case is not guessed for it again",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-old-beats-new",
+      "claim": "What a file brought in never beats what was chosen here since.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "(i.channel = 'IMPORT' AND x.revision = 1)",
+      "replacement": "(i.channel = 'IMPORT' AND x.revision = 0)",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "old records count with their own day, and never beat what was chosen here since",
+          "expected": "shade"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-old-after-forget",
+      "claim": "An old record that comes later does not bring back what was forgotten.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": ": old <= through.on)",
+      "replacement": ": old < '')",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "an old record that comes after \"Forget\" does not bring the choice back",
+          "expected": "shade"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-other-company",
+      "claim": "Records of another company are on no list.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "`s.${quoted(target.legalEntity.column)} = ${parameter(values, company)}::uuid`",
+      "replacement": "`${parameter(values, company)}::uuid IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "a second company has its own list, its own case, and nothing of ours",
+          "expected": "Shed of theirs"
+        }
+      ]
+    },
+    {
+      "name": "first-guess-records-of-others",
+      "claim": "A linked record this person may not open is on no list.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "...own.map((plan) => ownRecordsCondition(storage, plan, values, 's')),",
+      "replacement": "...own.slice(own.length).map((plan) => ownRecordsCondition(storage, plan, values, 's')),",
+      "test": {
+        "files": ["test/postgres/first-guess-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess-rights.test.ts",
+          "name": "a linked record that is not theirs is on no list, and its name is told to nobody",
+          "expected": "Job of Ana"
+        }
+      ]
+    }
+  ]
+}
