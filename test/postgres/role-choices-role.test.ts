@@ -133,6 +133,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['roleSends', 'sendPapers'],
           ['roleMonthPrepare', 'prepareMonth'],
           ['rolePartiesAdd', 'addParties'],
+          ['eraseRules', 'holdErasing'],
         ] as const;
         const never = ['ownResult'];
         const first = (await visit(builder)).html;

@@ -57,6 +57,11 @@ export const OTHER_UPSERTS: Readonly<
     count: 1,
     reason: 'A staff ceremony row (platform table).',
   },
+  'apps/api/src/staff-erasing.ts': {
+    count: 1,
+    reason:
+      'How long backups stay and where the copy stands, by the installer (platform table).',
+  },
   'apps/api/src/staff-decisions.ts': {
     count: 1,
     reason:

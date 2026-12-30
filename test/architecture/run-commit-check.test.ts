@@ -123,6 +123,7 @@ const ALONE: Listed = {
   'apps/api/src/staff-publisher.ts': [3, 'The publisher’s own login.'],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
   'apps/api/src/receipt-sealer.ts': [6, 'The sealer’s own login.'],
+  'apps/api/src/staff-erasing.ts': [3, 'The installer’s own login.'],
   'apps/api/src/staff-protocol.ts': [2, 'A person signs in.'],
   'apps/api/src/staff-erp-transport.ts': [1, 'A person signs in.'],
   'apps/api/src/staff-identity.ts': [2, 'A person signs in.'],

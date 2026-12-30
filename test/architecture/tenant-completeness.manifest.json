@@ -2429,14 +2429,14 @@
       "schema": "north_star_internal",
       "table": "erasing_tables",
       "classification": "tenant-independent",
-      "reasonCode": "kernel-integrity-witness",
+      "reasonCode": "shared-immutable-catalog",
       "reason": "Says of every table of the platform whether a row in it holds the record it names. It contains names of tables and reasons, no tenant and no record."
     },
     {
       "schema": "north_star_internal",
       "table": "erasing_columns",
       "classification": "tenant-independent",
-      "reasonCode": "kernel-integrity-witness",
+      "reasonCode": "shared-immutable-catalog",
       "reason": "Says of every column of the platform whether it may carry words of a record. It contains names of columns only."
     }
   ]

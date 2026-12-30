@@ -45,6 +45,9 @@ const tenantIndependentV1TableAuthorities: ReadonlyMap<
   ],
   ['north_star_internal.card_guard_registry', 'kernel-integrity-witness'],
   ['north_star_internal.workflow_start_limits', 'kernel-integrity-witness'],
+  // OUTSIDE-1, E: which tables and columns may hold words; defined by migrations.
+  ['north_star_internal.erasing_columns', 'shared-immutable-catalog'],
+  ['north_star_internal.erasing_tables', 'shared-immutable-catalog'],
   ['north_star_internal.module_storage_elements', 'shared-immutable-catalog'],
   ['north_star_internal.schema_migrations', 'migration-history'],
   ['north_star_internal.staff_store_mode', 'kernel-integrity-witness'],

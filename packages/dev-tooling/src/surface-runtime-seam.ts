@@ -671,6 +671,9 @@ function scanForBypass(
     'apps/web/src/step-button.ts',
     // OUTSIDE-1: any page made of parts for people outside.
     'apps/web/src/outside-page.ts',
+    // OUTSIDE-1, E: the page of any rule on how long something is kept and of one
+    // record it holds, rendered only by surface-runtime.ts; it reads nothing.
+    'apps/web/src/erasing-page.ts',
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
