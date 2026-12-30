@@ -1,6 +1,6 @@
 # YEAR-SLIPS-1: a paper for each row of a report
 
-Status: DESIGN (parts A and B are built; part C waits for a yes on the answers below)
+Status: PAUSED (the owner's order of 30 December 2026; parts A and B are built, part C is not begun)
 CI tier: pull request
 Branch `packet/YEAR-SLIPS-1` from main b4d5630f7b. A company adds this by choosing, in Customize, "A paper for each row" on a report of its own and a layout; it sees then a button that makes the papers; without it no report shows such a button.
 
@@ -45,3 +45,13 @@ Two tables, `report_paper_sets` and `report_papers`: no login reads or writes th
 
 ## Done when (made-up types, no name in code)
 40 suppliers paid over two years, each payment in the year it was made, papers and left out together the lines of the bank account. A made-up type without money, by the same block. A second company sees nothing. Set up, changed and taken off by clicks and by the assistant. 2,000 records by twelve months and two figures, with the time it took in this record.
+
+## Where this stands (PAUSED)
+- **Done and tested, A:** links, the record itself and the party of the books as columns of kind `record`. Green: `report-record-columns` 1/1 (new), `source-report-books` 9/9, `source-rights-everywhere` 2/2, `source-report-stock`, `role-choices-source-report`, `when-paid-real`, `company-query`, `company-query-own`.
+- **Done and tested, B:** the layout, its blocks `row` and `company`, `papers` on the report, form, assistant, words for the approver, reader 293, closed in program and database (migration 0408). Green: `row-paper-layout` 6/6 (new, unit), `row-paper-clicks` 1/1 (new, Chromium), `linked-paper`, `paper-names`, `staff-open-kinds`, `staff-closed-go-live-notice`, `migrations` 10/10. Whole-tree types and `regen-shared --check`: clean. Four older controls follow moved lines and were run red.
+- **Written, not tested:** the refusals of "Generate PDF", email, links and signatures (only the record page without the layout is proven); the assistant by its draft functions only, not with a model.
+- **Red:** `repository-hygiene` test 35 alone; it needs a real Docker. The full unit suite and prettier over the whole tree were not run.
+- **Not begun, C:** making, keeping, opening. A report that names a layout shows no button yet.
+- **A draft of C** from before the design read stands in history (`git show e21e5f24a5`): tables, functions, the run without page limits. It never ran whole and does not meet musts 2, 3, 5 and 6: take ideas from it, not the code.
+- **Next step:** a yes or no on "Answers to the six musts"; no note has answered them yet. Then C in this order: the run without page limits, with the fields read in its snapshot; `EngineRests` kept and asked; tables and `report_papers_make`; the source; the look and the yes; the two "done when" tests; 2,000 records.
+- **For C:** reports write a unit as `UNIT_M` today; a paper needs its word. Migration number, reader and shards are provisional.
