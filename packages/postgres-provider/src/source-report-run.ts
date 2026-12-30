@@ -52,7 +52,10 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { companyBookYear } from './company-book-year.js';
 import { companyDays } from './condition-sql.js';
-import { activeReportCompany } from './grouped-report.js';
+import {
+  activeReportCompanies,
+  activeReportCompany,
+} from './grouped-report.js';
 import {
   engineSourceReader,
   type EngineReadAt,
@@ -61,6 +64,7 @@ import {
 import './books-source-read.js';
 import './record-source-read.js';
 import './stock-source-read.js';
+import './together-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { personOf } from './engine-read-common.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
@@ -81,6 +85,8 @@ export interface SourceRun {
   readonly storage: (client: PoolClient) => Promise<StorageTargetPayloadV1>;
   /** What this person may have of what something rests on, in this company. */
   readonly ask: ReturnType<typeof restsAsker>;
+  /** The same in another company of the same person. */
+  readonly askIn: (company: string) => ReturnType<typeof restsAsker>;
   readonly queries: SemanticQueryGateway;
   readonly remaining: () => number;
   /** Lines and groups one page shows. */
@@ -88,7 +94,7 @@ export interface SourceRun {
 }
 
 /** What this person may see of a source: the parts, and the columns kept. */
-async function seen({ ask }: SourceRun, source: ProvidedSource) {
+async function seen({ ask }: Pick<SourceRun, 'ask'>, source: ProvidedSource) {
   const partIds: string[] = [];
   const own = new Map<string, readonly OwnRecordsPlan[]>();
   const names = new Set<string>();
@@ -111,6 +117,29 @@ async function seen({ ask }: SourceRun, source: ProvidedSource) {
   };
 }
 type Seen = Awaited<ReturnType<typeof seen>>;
+
+/**
+ * TOGETHER-1: a source of several companies is asked in each company by itself.
+ * A company in which a part is not this person's is none of theirs here; a
+ * column that is kept in one of the others is kept in all, because its figures
+ * would be added to those of that one.
+ */
+async function seenInEach(
+  { askIn }: SourceRun,
+  source: ProvidedSource,
+  companies: readonly string[],
+): Promise<{ readonly ids: readonly string[]; readonly kept: Set<string> }> {
+  const ids: string[] = [];
+  const kept = new Set<string>();
+  for (const company of companies) {
+    const may = await seen({ ask: askIn(company) }, source);
+    if (may.partly || [...may.own.values()].some((plans) => plans.length))
+      continue;
+    ids.push(company);
+    may.kept.forEach((columnId) => kept.add(columnId));
+  }
+  return { ids, kept };
+}
 
 /** Whether there is anything of the source for this person here. */
 export async function sourceReadable(
@@ -204,8 +233,28 @@ export async function runSourceReport(
           ...report.choices,
           keep: withDays(report.choices.keep, asked.days),
         };
-  const mine = await seen(run, source);
+  const here = await seen(run, source);
   const theirs = stood && (await seen(run, stood));
+  const { pool, view, company, remaining, queries } = run;
+  const context = trustedContextForRequestRuntimeView(view);
+  const several =
+    source.companies === 'several' && here.partIds.length
+      ? await seenInEach(
+          run,
+          source,
+          await withTrustedRequestRead(pool, context, async (client) => {
+            const { entities } = await run.storage(client);
+            return withModuleRuntimeRole(client, async () =>
+              (await activeReportCompanies(client, entities, view)).map(
+                ({ id }) => id,
+              ),
+            );
+          }),
+        )
+      : undefined;
+  const mine: Seen = several
+    ? { ...here, kept: new Set([...here.kept, ...several.kept]) }
+    : here;
   const used = usedSourceColumns(source, choices);
   const kept = new Set([...mine.kept].filter((id) => used.has(id)));
   if (
@@ -215,8 +264,6 @@ export async function runSourceReport(
   )
     return { kind: 'hidden' };
   const hidden = new Set([...figureIds(choices)].filter((id) => kept.has(id)));
-  const { pool, view, company, remaining, queries } = run;
-  const context = trustedContextForRequestRuntimeView(view);
   const budget = async (client: PoolClient) => {
     await client.query(
       "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
@@ -320,6 +367,7 @@ export async function runSourceReport(
               queryGateway: queries,
               sourceId: source.sourceId,
               partIds: mine.partIds,
+              ...(several && { companies: several.ids }),
             }),
           )
         : null,
@@ -371,7 +419,10 @@ export async function runSourceReport(
         if (relation.kind === 'statement')
           for (const [code, why] of Object.entries(relation.refusals ?? {}))
             refusals.set(code, why);
-        if (relation.kind === 'rows' && (relation.partly || relation.unread))
+        if (
+          relation.partly ||
+          (relation.kind === 'rows' && relation.unread?.length)
+        )
           partly = true;
         if (relation.kind === 'rows') workedOut ??= relation.workedOut;
         await budget(client);

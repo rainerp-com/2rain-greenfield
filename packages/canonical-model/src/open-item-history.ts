@@ -313,6 +313,34 @@ export function paidAheadAt(
     });
 }
 
+/** TOGETHER-1: what each of these papers alone had open at the end of a day, by
+ * its record; one that did not stand that day is not in it. */
+export function openPapersOf(
+  history: OpenItemHistory,
+  day: string,
+  records: ReadonlySet<string>,
+): ReadonlyMap<
+  string,
+  {
+    readonly number: string;
+    readonly currency: string | null;
+    readonly amount: string;
+  }
+> {
+  return new Map(
+    openItemsAt(history, day)
+      .filter(({ item }) => records.has(item.recordId))
+      .map(({ item, open }) => [
+        item.recordId,
+        {
+          number: item.number,
+          currency: item.currency,
+          amount: renderDecimal(open, history.scale),
+        },
+      ]),
+  );
+}
+
 /** INTERCO-BILL-1: what these papers still had open at the end of `day`, by
  * currency; one that names no currency is not one of them. A payment or a credit
  * of the same party that is not on a paper yet counts too: of what a party's
@@ -649,6 +677,8 @@ export type OpenAccountsAnswer =
       readonly unposted: readonly string[];
       /** BILL-CONTROL-1: only where a type keeps money paid before the bill. */
       readonly paidAhead?: readonly PaidAhead[];
+      /** TOGETHER-1: each of the papers that were asked for, by its record. */
+      readonly openPapers?: ReturnType<typeof openPapersOf>;
       /** INTERCO-BILL-1: of the papers that were asked for alone. */
       readonly open?: readonly {
         readonly currency: string;

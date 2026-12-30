@@ -46,10 +46,12 @@ export type OwnBillsWorld = Awaited<ReturnType<typeof ownWorld>>;
 export const withOwnBills = (
   slug: string,
   run: (w: OwnBillsWorld) => Promise<void>,
+  /** What this company added besides. */
+  more: readonly Record<string, unknown>[] = [],
 ) =>
   withMonthlyBooks(
     slug,
-    ownBillsDesign().changes.map((c) => c.patch) as never,
+    [...ownBillsDesign().changes.map((c) => c.patch), ...more] as never,
     async (w) => run(await ownWorld(w)),
   );
 

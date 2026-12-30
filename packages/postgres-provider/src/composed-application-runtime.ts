@@ -229,10 +229,7 @@ import {
   taxSettingsScreens,
   type TaxSettingsScreens,
 } from './tax-settings-page.js';
-import {
-  createCompaniesTogetherGateway,
-  type CompaniesTogetherGateway,
-} from './companies-together.js';
+import { type CompaniesTogetherGateway } from './companies-together.js';
 import { createTaxReportGateway, type TaxReportGateway } from './tax-report.js';
 
 const compiledApplicationVersion =
@@ -723,6 +720,7 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      companiesTogether,
       workflowAnswers,
       engines,
       ledgerFiles,
@@ -878,11 +876,7 @@ export async function createComposedApplicationRuntime(
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
-      companiesTogether: createCompaniesTogetherGateway({
-        pool: runtimePool,
-        linkedOwed: (view, seller, buyer, day) =>
-          ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, day),
-      }),
+      companiesTogether,
       draftProofs: draftProofsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),

@@ -48,6 +48,7 @@ import { storageOf } from './charge-so-far.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import type { LinkedPapers } from './companies-together.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import {
   commitConfirmedSteps,
@@ -1145,6 +1146,9 @@ export function ownCompanyBills(
            * day; null where the company's papers and its books do not agree. */
           readonly sellerBooks: string | null;
           readonly buyerBooks: string | null;
+          /** TOGETHER-1: the invoices and their bills that were not open for the
+           * same that day. */
+          readonly papers: readonly LinkedPapers[];
         }[]
       | null
     > {
@@ -1189,6 +1193,22 @@ export function ownCompanyBills(
           ? row.ledger
           : null;
       };
+      const papersIn = (currency: string): LinkedPapers[] =>
+        own.flatMap(({ invoice, bill }) => {
+          const [one, other] = [
+            receivable.openPapers?.get(invoice),
+            payable.openPapers?.get(bill),
+          ].map((paper) => (paper?.currency === currency ? paper : undefined));
+          const open = [one, other].map((paper) => paper?.amount ?? '0');
+          return Number(open[0]) === Number(open[1])
+            ? []
+            : [
+                {
+                  invoice: { number: one?.number ?? null, open: open[0]! },
+                  bill: { number: other?.number ?? null, open: open[1]! },
+                },
+              ];
+        });
       return [...new Set([...to, ...by].map((r) => r.currency))]
         .sort()
         .map((currency) => ({
@@ -1197,6 +1217,7 @@ export function ownCompanyBills(
           owedByBuyer: amount(by, currency),
           sellerBooks: books(receivable, currency),
           buyerBooks: books(payable, currency),
+          papers: papersIn(currency),
         }));
     },
 

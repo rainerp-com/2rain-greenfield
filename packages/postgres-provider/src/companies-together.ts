@@ -102,6 +102,19 @@ export interface TogetherLine extends TogetherAmounts {
   /** The one company this account belongs to; null when several share it. */
   readonly only: string | null;
 }
+/** TOGETHER-1: one account of one company, and what is taken out of it. An
+ * account is null for what a company earned and has not closed yet. */
+export interface TogetherAccount {
+  readonly company: string;
+  readonly account: string | null;
+  readonly class: StatementClass;
+  readonly group: string | null;
+  readonly code: string;
+  readonly label: string;
+  /** As its statement writes it: each class above zero on its own side. */
+  readonly amount: string;
+  readonly out: string;
+}
 /** What one company says another owes it, and what the other says. */
 export interface TogetherOwed {
   readonly owed: string;
@@ -120,6 +133,8 @@ export interface TogetherOwed {
 export type TogetherLinked = {
   readonly seller: string;
   readonly buyer: string;
+  /** Of these, the ones that are not open for the same on both sides. */
+  readonly papers?: readonly LinkedPapers[];
 } & (
   | {
       /** Null: the papers or books of the two could not be read whole. */
@@ -137,6 +152,12 @@ export type TogetherLinked = {
       | { readonly taken: null; readonly why: 'books' | 'accounts' }
     ))
 );
+/** An invoice and the bill made from it, with what each has open that day; a
+ * bill that is not booked, or no more, has no number. */
+export interface LinkedPapers {
+  readonly invoice: { readonly number: string | null; readonly open: string };
+  readonly bill: { readonly number: string | null; readonly open: string };
+}
 /** The same as it is read; `rows` null: not known. */
 export interface LinkedOwed {
   readonly seller: string;
@@ -148,6 +169,7 @@ export interface LinkedOwed {
         readonly owedByBuyer: string;
         readonly sellerBooks: string | null;
         readonly buyerBooks: string | null;
+        readonly papers?: readonly LinkedPapers[];
       }[]
     | null;
 }
@@ -192,6 +214,8 @@ export interface CompaniesTogether {
   readonly unset: readonly (readonly [string, string])[];
   readonly steps: readonly TogetherStep[];
   readonly linked: readonly TogetherLinked[];
+  /** Every account that holds something or that something is taken out of. */
+  readonly accounts: readonly TogetherAccount[];
 }
 export type CompaniesTogetherAnswer =
   | CompaniesTogether
@@ -233,6 +257,11 @@ type Counted = Sum & {
   readonly code: string;
   readonly label: string;
   readonly held: Set<number>;
+};
+type Held = Omit<TogetherAccount, 'amount' | 'out'> & {
+  readonly line: Counted;
+  readonly amount: bigint;
+  out: bigint;
 };
 const total = (sum: Sum) =>
   sum.companies.reduce((all, one) => all + one, sum.between);
@@ -287,16 +316,36 @@ export function addTogether(
     return line;
   };
   /** What each company's account holds, and the line it stands in. */
-  const accounts = new Map<string, { line: Counted; amount: bigint }>();
+  const accounts = new Map<string, Held>();
+  const heldBy = (
+    company: string,
+    row: Parameters<typeof lineOf>[0] & { readonly account_id: string | null },
+    amount: bigint,
+  ): Held => {
+    // What is not closed yet is no account: its name tells it apart.
+    const key = `${company} ${row.account_id ?? JSON.stringify([row.class, row.label])}`;
+    const known = accounts.get(key);
+    if (known) return known;
+    const { class: kind, group, code, label, account_id: account } = row;
+    const held = {
+      ...{ company, account, class: kind, group, code, label },
+      ...{ line: lineOf(row), amount, out: 0n },
+    };
+    accounts.set(key, held);
+    return held;
+  };
+  /** Takes an amount off one account, and so off the line it stands in. */
+  const takeOff = (held: Held, amount: bigint) => {
+    held.out -= amount;
+    held.line.between -= amount;
+  };
   for (const [n, { income, balance }] of facts.companies.entries())
     for (const row of [...income.rows, ...balance.rows]) {
       const amount = BigInt(row.current);
       if (amount === 0n) continue;
-      const line = lineOf(row);
+      const { line } = heldBy(ids[n]!, row, amount);
       line.companies[n]! += amount;
       line.held.add(n);
-      if (row.account_id)
-        accounts.set(`${ids[n]!} ${row.account_id}`, { line, amount });
     }
 
   // What two of them owe each other, each direction by itself: the account of
@@ -309,7 +358,7 @@ export function addTogether(
   const takeOut = (company: string, account: string | undefined) => {
     const held = account && accounts.get(`${company} ${account}`);
     if (!held) return 0n;
-    held.line.between -= held.amount;
+    takeOff(held, held.amount);
     return held.amount;
   };
   for (const one of ids)
@@ -347,21 +396,25 @@ export function addTogether(
     const [only, ...more] = rows;
     return {
       total: rows.reduce((all, row) => all + BigInt(row.current), 0n),
-      line:
+      held:
         only?.account_id && !more.length
-          ? accounts.get(`${company} ${only.account_id}`)!.line
+          ? accounts.get(`${company} ${only.account_id}`)!
           : null,
     };
   };
   const linked = linkedOwed.flatMap(
     ({ seller, buyer, rows }): TogetherLinked[] => {
-      const between = { seller, buyer };
-      if (!rows) return [{ ...between, taken: null, why: 'unread' }];
+      if (!rows) return [{ seller, buyer, taken: null, why: 'unread' }];
       return rows.flatMap((row): TogetherLinked[] => {
+        const between = {
+          seller,
+          buyer,
+          ...(row.papers?.length && { papers: row.papers }),
+        };
         const cents = (amount: string) =>
           minorOf(amount, unit?.minor_unit ?? 2);
         const [to, by] = [cents(row.owedToSeller), cents(row.owedByBuyer)];
-        if (to === 0n && by === 0n) return [];
+        if (to === 0n && by === 0n && !row.papers?.length) return [];
         if (to === null || by === null || row.currency !== unit?.currency_code)
           return [{ ...between, taken: null, why: 'unread' }];
         const said = {
@@ -382,10 +435,10 @@ export function addTogether(
           cents(row.buyerBooks) !== theirs.total
         )
           return [{ ...said, taken: null, why: 'books' }];
-        if (!mine.line || !theirs.line)
+        if (!mine.held || !theirs.held)
           return [{ ...said, taken: null, why: 'accounts' }];
-        mine.line.between -= taken;
-        theirs.line.between -= taken;
+        takeOff(mine.held, taken);
+        takeOff(theirs.held, taken);
         return [{ ...said, taken: money(taken) }];
       });
     },
@@ -394,9 +447,9 @@ export function addTogether(
   // An income of one that is a cost of the other counts twice: both go.
   const steps = facts.steps.map(({ day: on, undone, sides }): TogetherStep => {
     for (const taken of sides) {
-      const line = lineOf(taken);
-      line.between -= BigInt(taken.amount);
-      line.held.add(at.get(taken.company)!);
+      const held = heldBy(taken.company, taken, 0n);
+      takeOff(held, BigInt(taken.amount));
+      held.line.held.add(at.get(taken.company)!);
     }
     const shown = (kind: 'income' | 'expense'): TogetherStepSide => {
       const { company, code, label, amount } = sides.find(
@@ -481,6 +534,15 @@ export function addTogether(
     unset,
     steps,
     linked,
+    accounts: [...accounts.values()]
+      .filter(({ amount, out }) => amount !== 0n || out !== 0n)
+      .map(
+        ({ company, account, class: kind, group, code, label, ...held }) => ({
+          ...{ company, account, class: kind, group, code, label },
+          amount: money(held.amount),
+          out: money(held.out),
+        }),
+      ),
   };
 }
 
