@@ -108,6 +108,12 @@ export interface ExpectedPapers {
   readonly side?: 'cost' | 'income';
   /** Its own credit: it lowers what came and is no paper that came. */
   readonly credit?: true;
+  /** The stages in which it stands in the books, or did once. In any other it
+   * waits to be posted. */
+  readonly posted?: {
+    readonly stageFieldId: string;
+    readonly stageIds: readonly string[];
+  };
   readonly amount?: ExpectedAmount;
   /** Its party and its stage stand on the record it is a line of. */
   readonly parent?: {
@@ -233,6 +239,10 @@ export function papersWithParty(def: unknown): readonly ExpectedPapers[] {
     );
     if (!type || !listQueryId || !party || !item.documentDateFieldId) return [];
     const cost = item.direction === 'payable';
+    const states = item.states as Json;
+    const machine = rows(def, 'stateMachines').find(
+      ({ machineId }) => machineId === states.machineId,
+    );
     return [
       {
         entityId,
@@ -243,6 +253,14 @@ export function papersWithParty(def: unknown): readonly ExpectedPapers[] {
         side: cost ? 'cost' : 'income',
         // Of a supplier too a charge is a debit, and what settles it a credit.
         ...(item.side !== 'debit' && { credit: true }),
+        posted: {
+          stageFieldId: String(
+            (machine?.stateField as Json | undefined)?.fieldId,
+          ),
+          stageIds: ['open', 'partiallySettled', 'settled', 'void'].map(
+            (state) => String(states[state]),
+          ),
+        },
       },
     ];
   });

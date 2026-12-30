@@ -48,6 +48,16 @@ const DESIGN = [
     ],
   },
   {
+    kind: 'declareLifecycle',
+    entity: WORK,
+    initial: 'Planned',
+    states: ['Planned', 'Done', 'Dropped'].map((label) => ({ label })),
+    transitions: [
+      { label: 'Finish', from: 'Planned', to: 'Done' },
+      { label: 'Drop', from: 'Done', to: 'Dropped', cancels: true },
+    ],
+  },
+  {
     kind: 'addLink',
     entity: WORK,
     label: 'Done by',
@@ -77,6 +87,10 @@ const RULES = [
     quantity: glaze('hours'),
     price: glaze('rate'),
     billed: NAMES,
+    // Dropped is called off: naming it makes nothing owed.
+    stages: ['done', 'dropped'].map(
+      (stage) => `${NS}:state.custom_glaze_job_${stage}`,
+    ),
   },
   {
     kind: 'declareExpected',
@@ -116,6 +130,7 @@ test(
           company: string,
           day: string | null,
           hours = '12',
+          moves: readonly ('finish' | 'drop')[] = ['finish'],
         ) => {
           const recordId = randomUUID();
           const made = await w.world.invoke('custom_glaze_job_create', {
@@ -130,6 +145,13 @@ test(
             relations: { [DONE_BY]: w.party },
           });
           assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+          for (const [i, move] of moves.entries()) {
+            const moved = await w.world.invoke(
+              `custom_glaze_job_action_${move}`,
+              { recordId, expectedRevision: i + 1 },
+            );
+            assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
+          }
           return recordId;
         };
         const named = async (
@@ -190,6 +212,19 @@ test(
             // The account is known now; another job asks no more for it.
             await work(company, dayIn(-1, '20'), '2');
             await drafted(company);
+          },
+        );
+
+        await t.test(
+          'work in a stage the company did not choose is not owed, nor is work that is called off',
+          async () => {
+            const company = await open();
+            await work(company, dayIn(-1, '12'), '12', []);
+            assert.deepEqual(await rows(company), [], 'it is only planned');
+            await work(company, dayIn(-1, '13'), '12', ['finish', 'drop']);
+            assert.deepEqual(await rows(company), [], 'it is called off');
+            await work(company, dayIn(-1, '14'), '2');
+            assert.match((await rows(company)).join(), /Not here \| 190\.00$/u);
           },
         );
 

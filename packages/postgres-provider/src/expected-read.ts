@@ -255,7 +255,10 @@ function tableOf(
     return null;
   const column = (fieldId: string | undefined) => {
     const named = (e: typeof entity, alias: string) => {
-      const found = e.columns.find((c) => c.canonicalFieldId === fieldId);
+      // A stage has a column of its own kind; without it no stage would count.
+      const found =
+        e.columns.find((c) => c.canonicalFieldId === fieldId) ??
+        e.derivedStateFields.find((c) => c.fieldId === fieldId);
       return found && `${alias}.${q(found.physicalName)}`;
     };
     return named(entity, 'x') ?? (parent && named(parent, 'h'));
@@ -400,24 +403,20 @@ async function draftsOf(
   since: string,
 ): Promise<readonly Line[]> {
   const table = tableOf(view, storage, one);
-  if (!table?.day) return [];
-  const state = table.column(stageFieldOf(view, one.entityId));
-  // What was posted, also what was taken back since, is no draft.
+  if (!table?.day || !one.posted) return [];
+  const state = table.column(one.posted.stageFieldId);
+  if (!state) throw new Error(`${one.entityId} has no column for its stage`);
   const { rows } = await client.query<Line>(
-    `WITH posted AS MATERIALIZED (SELECT DISTINCT from_record FROM north_star_internal.ledger_source_lines($1,$5,$6,$7,$2::date,'9999-12-31'::date) WHERE from_type=$3)
-     SELECT ${table.selected},to_char(${table.day},'YYYY-MM-DD') AS day,NULL AS code,NULL AS currency,NULL AS net
+    `SELECT ${table.selected},to_char(${table.day},'YYYY-MM-DD') AS day,NULL AS code,NULL AS currency,NULL AS net
        FROM ${table.from} WHERE ${table.where} AND ${table.live} AND ${table.day}>=$2::date
-        AND NOT EXISTS (SELECT FROM posted WHERE from_record=${table.id})
-        ${state ? `AND (${state} IS NULL OR NOT ${state}=ANY($4::text[]))` : 'AND $4::text[] IS NOT NULL'}
-      LIMIT ${String(PAPERS_MOST + 1)}`,
+        AND (${state} IS NULL OR NOT ${state}=ANY($3::text[])) LIMIT ${String(PAPERS_MOST + 1)}`,
     [
       company,
       since,
-      one.entityId,
-      cancelledStagesIn(view, storage, one.entityId),
-      view.release.releaseId,
-      view.pointer.fence,
-      view.entryPolicyVersion,
+      [
+        ...one.posted.stageIds,
+        ...cancelledStagesIn(view, storage, one.entityId),
+      ],
     ],
   );
   return limited(rows);

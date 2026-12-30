@@ -279,6 +279,23 @@
           "expected": "did not match the regular expression"
         }
       ]
+    },
+    {
+      "name": "ac1-any-stage",
+      "claim": "Finished work counts only in the stages the company chose, and never once it is called off. Without the stage, work that is only planned would be owed.",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "const state = table.column(own ?? stageFieldOf(view, staged));",
+      "replacement": "const state = table.column(own && undefined);",
+      "test": {
+        "files": ["test/postgres/expected-done.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-done.test.ts",
+          "name": "work in a stage the company did not choose is not owed, nor is work that is called off",
+          "expected": "it is only planned"
+        }
+      ]
     }
   ]
 }
