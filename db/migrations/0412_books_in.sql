@@ -1,7 +1,8 @@
 -- BOOKS-IN-1 (docs/execution/packets/BOOKS-IN-1.md): entries with their lines from a file, posted as they come in.
 --
--- One new function that reads, for whoever may post the journal, and two functions of 0411 said anew: one with a
--- condition more, one with an argument more, for the same callers. No table, role, right or login.
+-- One new function that reads, for whoever may post the journal, and five functions of 0410 and 0411 said anew: one with
+-- a condition more, one with an argument more, three for the one new column, for the same callers. No table, role, right
+-- or login.
 
 -- What stands against posting a journal that is ready, line by line, so that a list of a thousand names its wrong ones
 -- by row. The ledger's own Post asks all of it again and is the last word. NULL: no such journal here. It tells of the
@@ -9,7 +10,7 @@
 CREATE FUNCTION platform.ledger_entry_doubts(released uuid, operation text, company uuid, draft_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  b record; books platform.ledger_companies; head record; minor smallint; answer jsonb; BEGIN
+  b record; books platform.ledger_companies; head record; minor smallint; answer jsonb; one record; BEGIN
   SELECT * INTO b FROM north_star_internal.ledger_document_binding(released, operation);
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
       WHERE (ptr.tenant_id, ptr.environment_id, ptr.release_id) = (t, e, released))
@@ -44,6 +45,26 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       north_star_internal.ledger_bound_column(b.line, b.binding#>>'{roles,amount}'), b.line->>'physicalTableName',
       b.relation#>>'{relationColumn,physicalName}', b.line#>>'{archive,archivedAtColumn}')
     INTO answer USING t, e, company, draft_id, b.binding#>>'{options,debit}', b.binding#>>'{options,credit}', minor;
+  -- A line on the account of a sales tax, or one that names a tax: the ledger's own question, asked of each by itself.
+  FOR one IN EXECUTE format('SELECT * FROM (SELECT row_number() OVER (ORDER BY x.%1$I) AS place, x.%2$I AS code, x.%3$I::text AS amount,'
+      ' a.account_id, jsonb_build_object(''account'', x.%2$I%4$s) AS line'
+      ' FROM north_star_module.%5$I x LEFT JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = ($1, $2, $3, x.%2$I)'
+      ' WHERE (x.tenant_id, x.environment_id, x.legal_entity_id, x.%6$I) = ($1, $2, $3, $4) AND x.%7$I IS NULL) l'
+      ' WHERE l.account_id IS NOT NULL AND ($5 OR EXISTS (SELECT FROM north_star_internal.ledger_account_taxes($3, l.account_id))) ORDER BY l.place',
+      north_star_internal.ledger_bound_column(b.line, b.binding#>>'{roles,number}'),
+      north_star_internal.ledger_bound_column(b.line, b.binding#>>'{roles,account}'),
+      north_star_internal.ledger_bound_column(b.line, b.binding#>>'{roles,amount}'),
+      CASE WHEN b.binding ? 'handTax' THEN format(', ''taxName'', x.%I, ''taxUse'', x.%I',
+        north_star_internal.ledger_bound_column(b.line, b.binding#>>'{handTax,taxFieldId}'),
+        north_star_internal.ledger_bound_column(b.line, b.binding#>>'{handTax,useFieldId}')) ELSE '' END, b.line->>'physicalTableName',
+      b.relation#>>'{relationColumn,physicalName}', b.line#>>'{archive,archivedAtColumn}')
+    USING t, e, company, draft_id, b.binding ? 'handTax' LOOP
+    BEGIN PERFORM north_star_internal.ledger_hand_tax(company, one.account_id, b.binding->'handTax', one.line);
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM !~ '^ledger\.handTax[A-Za-z]+: ' THEN RAISE; END IF;
+      IF NOT EXISTS (SELECT FROM jsonb_array_elements(answer->'lines') l WHERE (l->>'line')::bigint = one.place) THEN
+        answer := jsonb_set(answer, '{lines}', (answer->'lines') || jsonb_build_object('line', one.place, 'account', one.code,
+          'amount', one.amount, 'doubt', substring(SQLERRM FROM '^ledger\.([A-Za-z]+): '))); END IF; END; END LOOP;
   RETURN answer || jsonb_build_object('day', head.day, 'currency', head.currency, 'places', minor,
     'booksStart', to_char(books.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(books.closed_through, 'YYYY-MM-DD')); END $$;
 REVOKE ALL ON FUNCTION platform.ledger_entry_doubts(uuid,text,uuid,uuid) FROM PUBLIC;
@@ -87,13 +108,88 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
   GET DIAGNOSTICS more=ROW_COUNT;
   IF kept+more<>jsonb_array_length(records) THEN RAISE EXCEPTION 'import.reviewChanged'; END IF; END $$;
 
--- As 0411, with one argument more: a later day that the person names for what could not go back on its own (its month
--- was closed since). It stands in the job, and only then what stayed the first time is tried again.
+-- Why a record stayed when its import was taken back, where that is a reason the program goes by: `closed`, the month of
+-- its own day was closed since. It is a mark of its own; `why` holds words for a person, and nothing reads them again.
+ALTER TABLE platform.bulk_job_records ADD COLUMN stays text CHECK (stays='closed'),
+  ADD CONSTRAINT bulk_job_records_stays_of_one_that_stayed CHECK (stays IS NULL OR state IN ('skipped','failed'));
+
+-- As 0411; new: that mark is set together with what became of the record.
+CREATE OR REPLACE FUNCTION north_star_internal.bulk_job_kept() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ DECLARE was jsonb; becomes jsonb; BEGIN
+  IF TG_OP='UPDATE' AND TG_LEVEL='ROW' THEN was:=to_jsonb(OLD); becomes:=to_jsonb(NEW);
+    IF TG_TABLE_NAME='bulk_jobs' THEN
+      IF (OLD.state NOT IN ('stopped','done') AND OLD.emptied_at IS NULL
+          AND becomes-ARRAY['state','why','start_key','deed','total','done','skipped','failed','began_at','ended_at']
+            =was-ARRAY['state','why','start_key','deed','total','done','skipped','failed','began_at','ended_at']
+          AND (OLD.state='shown' OR becomes->'deed' IS NOT DISTINCT FROM was->'deed'))
+        -- A job that was stopped still takes in what was already sent.
+        OR (OLD.state='stopped' AND OLD.emptied_at IS NULL AND becomes-ARRAY['done','skipped','failed']=was-ARRAY['done','skipped','failed']) THEN
+        IF NEW.state='paused' AND OLD.state<>'paused' THEN NEW.keep_until:=clock_timestamp()+interval '90 days'; END IF;
+        -- What changed a field can be put back; nothing else can, and an undo is not itself undone.
+        IF NEW.ended_at IS NOT NULL THEN NEW.keep_until:=NEW.ended_at+CASE WHEN NEW.undo_of IS NULL AND NEW.done>0 AND (NEW.description->'change'<>'{}' OR NEW.description ? 'file')
+          THEN interval '90 days' ELSE interval '1 day' END; END IF;
+        RETURN NEW; END IF;
+      IF OLD.ended_at IS NOT NULL AND NEW.keep_until<OLD.keep_until AND becomes-'keep_until'=was-'keep_until' THEN RETURN NEW; END IF;
+      IF OLD.emptied_at IS NULL AND NEW.emptied_at IS NOT NULL AND OLD.keep_until<=clock_timestamp()
+        AND becomes-ARRAY['description','deed','emptied_at']=was-ARRAY['description','deed','emptied_at'] THEN RETURN NEW; END IF;
+    ELSE
+      -- Nothing of it was shown yet, and nobody said yes: a row of a file becomes what its check finds.
+      IF (NEW.tenant_id,NEW.environment_id,NEW.job_id,NEW.ordinal)=(OLD.tenant_id,OLD.environment_id,OLD.job_id,OLD.ordinal) AND EXISTS(SELECT FROM platform.bulk_jobs b
+        WHERE (b.tenant_id,b.environment_id,b.job_id,b.state)=(OLD.tenant_id,OLD.environment_id,OLD.job_id,'gathering') AND b.description ? 'file') THEN RETURN NEW; END IF;
+      IF OLD.state IN ('open','alone','begun')
+        AND becomes-ARRAY['state','why','stays','left_revision','held_until']=was-ARRAY['state','why','stays','left_revision','held_until'] THEN RETURN NEW; END IF;
+      IF becomes=was||'{"before":{},"after":{},"label":null,"why":null,"seen":null}' AND EXISTS(SELECT FROM platform.bulk_jobs b
+        WHERE (b.tenant_id,b.environment_id,b.job_id)=(OLD.tenant_id,OLD.environment_id,OLD.job_id) AND b.emptied_at IS NOT NULL) THEN RETURN NEW; END IF; END IF; END IF;
+  RAISE EXCEPTION 'bulk.kept' USING ERRCODE='55000'; END $$;
+
+-- As 0410; new: `marks` may say `stays`.
+CREATE OR REPLACE FUNCTION platform.bulk_job_mark(c uuid,job uuid,marks jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE j platform.bulk_jobs; n record; BEGIN
+  PERFORM north_star_internal.bulk_job_of(c,job,false);
+  WITH m AS (SELECT (x->>'ordinal')::integer AS ordinal,x->>'state' AS state,x->>'why' AS why,x->>'stays' AS stays,(x->>'revision')::bigint AS revision FROM jsonb_array_elements(marks) x),
+    y AS (UPDATE platform.bulk_job_records r SET state=m.state,why=left(m.why,2000),stays=CASE WHEN m.state IN ('skipped','failed') THEN m.stays END,left_revision=CASE WHEN m.state='done' THEN m.revision END,held_until=NULL FROM m
+      WHERE (r.tenant_id,r.environment_id,r.job_id,r.ordinal)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),job,m.ordinal)
+        AND r.state IN ('open','alone','begun') AND m.state IN ('open','alone','done','skipped','failed') RETURNING r.state)
+    SELECT (count(*) FILTER (WHERE y.state='done'))::integer AS done,(count(*) FILTER (WHERE y.state='skipped'))::integer AS skipped,
+      (count(*) FILTER (WHERE y.state='failed'))::integer AS failed INTO n FROM y;
+  -- The row of the job last and only for a moment: pieces that run beside each other wait for each other here alone.
+  j:=north_star_internal.bulk_job_of(c,job,true);
+  IF n.done+n.skipped+n.failed=0 THEN RETURN north_star_internal.bulk_job_said(j); END IF;
+  UPDATE platform.bulk_jobs b SET done=b.done+n.done,skipped=b.skipped+n.skipped,failed=b.failed+n.failed,
+      state=CASE WHEN b.state IN ('running','paused') AND b.done+n.done+b.skipped+n.skipped+b.failed+n.failed=b.total THEN 'done' ELSE b.state END,
+      why=CASE WHEN b.state IN ('running','paused') AND b.done+n.done+b.skipped+n.skipped+b.failed+n.failed=b.total THEN NULL ELSE b.why END,
+      ended_at=CASE WHEN b.state IN ('running','paused') AND b.done+n.done+b.skipped+n.skipped+b.failed+n.failed=b.total THEN clock_timestamp() ELSE b.ended_at END
+    WHERE (b.tenant_id,b.environment_id,b.job_id)=(j.tenant_id,j.environment_id,job) RETURNING b.* INTO j;
+  -- All of another job is back as it was: its values are of no more use.
+  IF j.state='done' AND j.undo_of IS NOT NULL THEN
+    UPDATE platform.bulk_jobs b SET keep_until=j.ended_at+interval '1 day'
+      WHERE (b.tenant_id,b.environment_id,b.job_id)=(j.tenant_id,j.environment_id,j.undo_of) AND b.emptied_at IS NULL AND b.keep_until>j.ended_at+interval '1 day'
+        AND NOT EXISTS(SELECT FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id,r.state)=(b.tenant_id,b.environment_id,b.job_id,'done')
+          AND NOT EXISTS(SELECT FROM platform.bulk_jobs x JOIN platform.bulk_job_records u USING (tenant_id,environment_id,job_id)
+            WHERE (x.tenant_id,x.environment_id,x.undo_of,u.record_id,u.state)=(b.tenant_id,b.environment_id,b.job_id,r.record_id,'done'))); END IF;
+  RETURN north_star_internal.bulk_job_said(j); END $$;
+
+-- As 0410; new: it tells `stays`.
+CREATE OR REPLACE FUNCTION platform.bulk_job_rows(c uuid,job uuid,states text[],after_ordinal integer,most integer) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); BEGIN
+  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',x.ordinal,'recordId',x.record_id,'label',x.label,'before',x.before,'after',x.after,
+      'state',x.state,'why',x.why,'stays',x.stays,'underWay',coalesce(x.held_until>clock_timestamp(),false)) ORDER BY x.ordinal),'[]') FROM (SELECT r.* FROM platform.bulk_job_records r
+    WHERE (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,job) AND r.state=ANY(states) AND r.ordinal>after_ordinal
+      ORDER BY r.ordinal LIMIT least(most,1000)) x); END $$;
+
+-- As 0411, with one argument more: a later day that the person names for what could not go back on its own, because the
+-- month of that day was closed since. The day stands in the job, and `late` on each record that goes back on it: only one
+-- that stayed for that reason the last time it was tried. All others are tried on their own day, also those whose turn
+-- never came. What stayed for a reason that may be over by now (a right, another version of the application, something
+-- that rested on it) is tried again too, where a step was run on each record.
 DROP FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text);
 CREATE FUNCTION platform.bulk_job_undo(c uuid,of_job uuid,job uuid,asked text,at_once boolean,unread text,later date DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); file boolean:=d.description ? 'file'; last integer; BEGIN
-  IF later IS NOT NULL AND NOT (file AND (d.description->'file') ? 'step') THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
+DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); file boolean:=d.description ? 'file'; last integer;
+  stepped boolean:=coalesce((d.description->'file') ? 'step',false); BEGIN
+  IF later IS NOT NULL AND NOT stepped THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
   IF d.state NOT IN ('done','stopped') THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
   -- Nothing of it may still be under way: a piece holds its records until its transaction ends, and one by itself was
   -- written down as sent. It does not wait for them: they need the job's row, which is held here.
@@ -109,14 +205,19 @@ DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); fi
   SELECT max(r.ordinal) INTO last FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id)=(d.tenant_id,d.environment_id,of_job);
   INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,state,why)
     SELECT d.tenant_id,d.environment_id,job,CASE WHEN file THEN last+1-r.ordinal ELSE r.ordinal END,CASE WHEN NOT at_once THEN d.total+1-r.wave END,r.record_id,coalesce(r.left_revision,r.revision),r.label,
-        CASE WHEN NOT x.known THEN '{}' WHEN file THEN r.after-ARRAY['w','c'] ELSE r.after END,CASE WHEN x.known THEN r.before ELSE '{}' END,
+        CASE WHEN NOT x.known THEN '{}' WHEN file THEN (r.after-ARRAY['w','c'])||CASE WHEN later IS NOT NULL AND tried.stays='closed' THEN '{"late":true}'::jsonb ELSE '{}' END
+          ELSE r.after END,CASE WHEN x.known THEN r.before ELSE '{}' END,
         CASE WHEN x.known THEN 'open' ELSE 'skipped' END,CASE WHEN NOT x.known THEN unread END
       FROM platform.bulk_job_records r CROSS JOIN LATERAL (SELECT r.left_revision IS NOT NULL AND r.after<>'{}'
         AND (file OR NOT EXISTS(SELECT FROM jsonb_object_keys(r.after) k WHERE NOT r.before ? k)) AS known) x
+      -- What became of it the last time that taking back got to it.
+      LEFT JOIN LATERAL (SELECT u.stays FROM platform.bulk_jobs b JOIN platform.bulk_job_records u USING (tenant_id,environment_id,job_id)
+        WHERE stepped AND (b.tenant_id,b.environment_id,b.undo_of,u.record_id)=(d.tenant_id,d.environment_id,of_job,r.record_id)
+          AND b.began_at IS NOT NULL AND u.state IN ('skipped','failed') ORDER BY b.began_at DESC LIMIT 1) tried ON true
       WHERE (r.tenant_id,r.environment_id,r.job_id,r.state)=(d.tenant_id,d.environment_id,of_job,'done')
         AND NOT EXISTS(SELECT FROM platform.bulk_jobs b JOIN platform.bulk_job_records u USING (tenant_id,environment_id,job_id)
           WHERE (b.tenant_id,b.environment_id,b.undo_of,u.record_id)=(d.tenant_id,d.environment_id,of_job,r.record_id)
-            AND b.began_at IS NOT NULL AND u.state IN ('done',CASE WHEN later IS NULL THEN 'skipped' END));
+            AND b.began_at IS NOT NULL AND u.state IN ('done',CASE WHEN NOT stepped THEN 'skipped' END));
   RETURN platform.bulk_job_show(c,job); END $$;
 REVOKE ALL ON FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text,date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.bulk_job_undo(uuid,uuid,uuid,text,boolean,text,date) TO north_star_runtime;

@@ -18,6 +18,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalize } from '@north-star/canonical-model';
+import { repeatDayWords } from '../../canonical-model/src/monthly-books.js';
 import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
 import { detectSpreadsheet } from '@north-star/runtime/file-table';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
@@ -66,6 +67,7 @@ import {
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationPolicyDeniedError,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -73,6 +75,7 @@ import type {
   SemanticQueryGateway,
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { booksRefused } from './books-refused.js';
 import {
   connectionLost,
   type BulkDoer,
@@ -95,6 +98,7 @@ import {
   archivedByHand,
   archivedWords,
   besideEarlier,
+  inWithAnotherDay,
   recordsOfContent,
   wentBack,
   type RowStands,
@@ -118,7 +122,7 @@ import {
 import { rowStepNow } from './file-import-part.js';
 import { recordNamed } from './record-by-name.js';
 import type { StepEngineKind } from '../../canonical-model/src/step-catalog.js';
-import type { StepEngines } from './step-engines.js';
+import type { StepEngines, StepRefused } from './step-engines.js';
 import type {
   Linked,
   Replacing,
@@ -175,7 +179,7 @@ export interface FileOfJob {
   readonly kinds?: readonly string[];
   /** The type of the role beside each record. */
   readonly kindType?: string;
-  /** The day a person named for what could not go back on its own. */
+  /** The day a person named for what stayed because its month was closed. */
   readonly undoDay?: string;
   /** What runs on each record it makes, and what undoes that. */
   readonly step?: { readonly run: string; readonly undo: string | null };
@@ -212,6 +216,8 @@ interface RecordOfJob extends Partial<RowOfJob> {
   readonly o?: number;
   /** An import brought it in before, and was taken back. */
   readonly r?: true;
+  /** Taken back: it goes on the later day a person named (`bulk_job_undo`). */
+  readonly late?: true;
   /** One record of several rows, which are its lines. */
   readonly rows?: readonly RowOfJob[];
   /** Its key, where rows belong to one record by it. */
@@ -226,6 +232,8 @@ interface RecordOfJob extends Partial<RowOfJob> {
    * currency. */
   readonly after?: string;
   readonly t?: readonly (readonly [string, string, string])[];
+  /** What it books: amount, currency. */
+  readonly a?: readonly [string, string];
   /** Names of accounts and the like that a line has and nobody knows. */
   readonly miss?: readonly string[];
   /** Amounts of the record that the file does not say. */
@@ -706,6 +714,7 @@ export function fileImportJobs(parts: FileJobParts): {
     ...(t.lines && { lineFields: t.lines.fieldIds }),
     ...(storage && { unique: uniqueFields(storage, t.input.entityId) }),
     ...(file.repeats && { repeats: file.repeats }),
+    ...(file.joined && { joined: file.joined }),
     totals: (t.part.totals ?? []).flatMap(({ column }) =>
       (file.typed?.[column] ?? '').trim() ? [column] : [],
     ),
@@ -720,6 +729,7 @@ export function fileImportJobs(parts: FileJobParts): {
       readonly problem?: string;
       readonly asks?: readonly ColumnAsk[];
       readonly repeated?: PlanHead['repeated'];
+      readonly apart?: PlanHead['apart'];
     } = {},
   ): Promise<FileImportState> {
     const held = await heldFile(view, t, file);
@@ -759,6 +769,7 @@ export function fileImportJobs(parts: FileJobParts): {
       ...(file.reads && fits && { reads: file.reads }),
       ...(more.asks?.length && { asks: more.asks }),
       ...(more.repeated && { repeated: more.repeated }),
+      ...(more.apart && { apart: more.apart }),
     };
   }
 
@@ -811,12 +822,15 @@ export function fileImportJobs(parts: FileJobParts): {
           if (
             head.asks.length ||
             stops.length ||
-            (head.repeated.groups > 0 && !file.repeats)
+            (head.repeated.groups > 0 && !file.repeats) ||
+            (head.apart.count > 0 && !file.joined)
           ) {
             stopped = {
               asks: head.asks,
               ...(head.repeated.groups > 0 &&
                 !file.repeats && { repeated: head.repeated }),
+              ...(head.apart.count > 0 &&
+                !file.joined && { apart: head.apart }),
               ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
             };
             return;
@@ -1767,7 +1781,7 @@ export function fileImportJobs(parts: FileJobParts): {
           {},
           { filled: false, search: {} },
         );
-        if (now.kind === 'refused' && now.reason === 'already')
+        if (now.kind === 'refused' && now.reason === 'already' && !now.planned)
           gone.add(recordId);
       }
     return gone;
@@ -1789,6 +1803,7 @@ export function fileImportJobs(parts: FileJobParts): {
   interface Heard {
     totals: (readonly [string, string, string])[];
     missing: string[];
+    moves?: readonly [string, string];
   }
   /** The step of the page on the record that was just made with its lines, in
    * the same transaction: what it would do is its mark, and doing it is part of
@@ -1866,6 +1881,8 @@ export function fileImportJobs(parts: FileJobParts): {
           throw new FollowRefused(
             'It could not be read again after this step, so it is not kept.',
           );
+        const { moves } = reading;
+        if (moves) heard.moves = [moves.amount, moves.currency];
         heard.totals = reading.parts.flatMap((part) =>
           part.kind === 'totals'
             ? part.rows.map(
@@ -1977,6 +1994,7 @@ export function fileImportJobs(parts: FileJobParts): {
         ...(seen.followed !== undefined && {
           after: seen.followed,
           t: heard.totals,
+          ...(heard.moves && { a: heard.moves }),
         }),
         kept: seen.kept,
         ...(seen.differs.length && {
@@ -2321,16 +2339,17 @@ export function fileImportJobs(parts: FileJobParts): {
   async function undoStep(
     view: RequestRuntimeView,
     job: BulkJob,
-    { ordinal, recordId, revision }: BulkTaken,
+    { ordinal, recordId, revision, before }: BulkTaken,
   ): Promise<BulkMark | null> {
     const { entityId, step, undoDay } = fileOf(job);
-    const stays = (why?: string): BulkMark => ({
+    // Only one that stayed because its month was closed has another day.
+    const later =
+      (before as unknown as Partial<RecordOfJob>).late === true && undoDay;
+    const stays = (why: string = SAYS.notAsLeft, closed = false): BulkMark => ({
       ordinal,
       state: 'skipped',
-      why: (
-        why ??
-        'It is no longer as the import left it: something stands on it, or its books are closed.'
-      ).slice(0, 1990),
+      why: why.slice(0, 1990),
+      ...((closed || later) && { stays: 'closed' as const }),
     });
     const now = rowStepNow(view, entityId, step!.run);
     const engine =
@@ -2339,9 +2358,21 @@ export function fileImportJobs(parts: FileJobParts): {
       rows.derived(['northstar.file-import.undo/v1', job.jobId, ordinal, part]);
     const undone = async (
       child: RequestRuntimeView,
-    ): Promise<string | null> => {
+    ): Promise<StepRefused | null> => {
+      const no = (reason: string, sentence: string): StepRefused => ({
+        kind: 'refused',
+        reason,
+        sentence,
+      });
+      const undo = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).some(
+        (one) => one.operationId === step!.undo && one.lifecycle === 'active',
+      );
+      if (!undo || (!now && step!.undo === step!.run))
+        return no('changed', SAYS.notNow);
       if (now?.undoneBy) {
-        if (!engine) return 'This cannot be undone here.';
+        if (!engine) return no('unavailable', SAYS.notNow);
         const thing = {
           entityId,
           company: job.companyId,
@@ -2349,11 +2380,11 @@ export function fileImportJobs(parts: FileJobParts): {
           rowId: null,
         };
         const answers =
-          undoDay && now.undoneBy.day
-            ? { [now.undoneBy.day]: undoDay }
+          later && now.undoneBy.day
+            ? { [now.undoneBy.day]: later }
             : now.undoneBy.answers;
         if (!(await engine.may(child, thing, answers)))
-          return 'You do not have the right to undo this here.';
+          return no('notAllowed', SAYS.mayNotUndo);
         const reading = await engine.read(child, thing, answers, {
           filled: true,
           search: {},
@@ -2363,8 +2394,8 @@ export function fileImportJobs(parts: FileJobParts): {
           throw new DoneAlready();
         if (reading.kind !== 'review')
           return reading.kind === 'refused'
-            ? (reading.sentence ?? stays().why!)
-            : stays().why!;
+            ? reading
+            : no('changed', SAYS.notAsLeft);
         const mark = digest(reading.agreed);
         const done = await reading.run({
           requestKey: idOf('undo'),
@@ -2372,7 +2403,7 @@ export function fileImportJobs(parts: FileJobParts): {
           carry: null,
           stillAgreed: (again) => digest(again) === mark,
         });
-        return done.kind === 'refused' ? (done.sentence ?? stays().why!) : null;
+        return done.kind === 'refused' ? done : null;
       }
       const input = { recordId, expectedRevision: revision, arguments: {} };
       const done = await operations.invoke(
@@ -2390,7 +2421,9 @@ export function fileImportJobs(parts: FileJobParts): {
         },
         mediation.issueInvocation(child, 'UI', job.companyId),
       );
-      return done.outcome === 'succeeded' ? null : stays().why!;
+      return done.outcome === 'succeeded'
+        ? null
+        : no('changed', SAYS.notAsLeft);
     };
     try {
       await commitConfirmedSteps(
@@ -2420,12 +2453,30 @@ export function fileImportJobs(parts: FileJobParts): {
       );
       return { ordinal, state: 'done' };
     } catch (error) {
-      if (error instanceof StaysAsItIs) return stays(error.message);
+      if (error instanceof StaysAsItIs) {
+        const { reason, sentence } = error.refused;
+        return stays(
+          sentence ??
+            {
+              notAllowed: SAYS.mayNotUndo,
+              unavailable: SAYS.notNow,
+            }[reason],
+          reason === 'closed',
+        );
+      }
+      if (error instanceof SemanticOperationPolicyDeniedError)
+        return stays(SAYS.mayNotUndo);
       if (error instanceof DoneAlready) return { ordinal, state: 'done' };
       // It ended without an answer, or something else holds what it needs.
       if (uncertainFailure(error)) throw error;
       const { sentence } = error as { readonly sentence?: unknown };
-      return stays(typeof sentence === 'string' ? sentence : undefined);
+      return stays(
+        typeof sentence === 'string'
+          ? sentence
+          : closedMonth(error)
+            ? SAYS.monthClosed
+            : (booksRefused(error) ?? undefined),
+      );
     }
   }
 
@@ -2806,7 +2857,9 @@ export function fileImportJobs(parts: FileJobParts): {
       { sum: ExactDecimal; filled: ExactDecimal; without: number }
     >();
     const comes = new Map<string, ExactDecimal>();
+    const books = movesTogether();
     const missing = new Set<string>();
+    const called: { row: number; key: Record<string, string> }[] = [];
     const examples: { row: number; cells: string[]; more?: number }[] = [];
     const changes: FileJobReview['changes'][number][] = [];
     const differs: string[] = [];
@@ -2820,6 +2873,7 @@ export function fileImportJobs(parts: FileJobParts): {
         if (record.r) again++;
         for (const one of record.miss ?? []) missing.add(one);
         if (k !== 'new' && k !== 'change') continue;
+        books.add(record);
         const all = (record.rows ?? [record as RowOfJob]).map(cellsOf);
         lines.records += record.rows?.length ?? 0;
         for (const [fieldId, name] of Object.entries(record.m ?? {}))
@@ -2860,6 +2914,19 @@ export function fileImportJobs(parts: FileJobParts): {
           }
           sums.set(at, now);
         }
+        if (k === 'new' && t.part.step && t.part.same)
+          called.push({
+            row: record.n,
+            key: Object.fromEntries(
+              t.part.same.columns.map((column) => {
+                const at = chosen.findIndex((f) => f?.fieldId === column);
+                return [
+                  column,
+                  all.map((cells) => cells[at] ?? '').find(Boolean) ?? '',
+                ];
+              }),
+            ),
+          });
         if (k === 'new' && examples.length < 5)
           examples.push({
             row: record.n,
@@ -2884,6 +2951,15 @@ export function fileImportJobs(parts: FileJobParts): {
           besideEarlier(client, t),
         )
       : null;
+    const otherDay = called.length
+      ? await inWithAnotherDay(
+          (ask) => withTrustedRequestRead(pool, context(view), ask),
+          t,
+          await storageFor(view),
+          called,
+          (ids) => goneOf(view, t, ids),
+        )
+      : null;
     return {
       new: count.new,
       change: count.change,
@@ -2899,7 +2975,7 @@ export function fileImportJobs(parts: FileJobParts): {
       examples,
       changes,
       differs: { records: differing, some: differs },
-      ...(t.part.step && { does: t.part.step.says }),
+      ...(t.part.step && { does: t.part.step.says, ...books.said() }),
       ...(missing.size && { missing: [...missing].sort().slice(0, LISTED) }),
       ...(comes.size && {
         follows: [...comes].map(([key, sum]) => {
@@ -2926,7 +3002,11 @@ export function fileImportJobs(parts: FileJobParts): {
         }),
       })),
       typed: file.typed ?? [],
-      notes: [...(file.notes ?? []), ...(beside ? [beside] : [])],
+      notes: [
+        ...(file.notes ?? []),
+        ...(beside ? [beside] : []),
+        ...(otherDay ? [otherDay] : []),
+      ],
       leftOut: file.leftOut ?? [],
       leftOutCount: file.leftOutCount ?? 0,
       ignored: headers.filter((_, at) => !chosen[at]),
@@ -3020,6 +3100,8 @@ export function fileImportJobs(parts: FileJobParts): {
     state: job.state,
     ...(job.why && { why: job.why }),
     ...(job.undoOf && { undo: true as const }),
+    ...(job.undoOf &&
+      fileOf(job).undoDay && { laterDay: fileOf(job).undoDay! }),
     ...(job.gathered && {
       checked: job.gathered.rows - job.gathered.waiting,
       of: fileOf(job).count ?? job.gathered.rows,
@@ -3032,16 +3114,55 @@ export function fileImportJobs(parts: FileJobParts): {
     madeAt: job.madeAt,
   });
 
-  /** Whether what stayed of this one can be tried on a day a person names. */
-  const anotherDayOf = (view: RequestRuntimeView, job: BulkJob): boolean => {
+  /** Whether something of this one stayed because its month was closed, and can
+   * be tried on a day a person names. */
+  const anotherDayOf = async (
+    view: RequestRuntimeView,
+    job: BulkJob,
+  ): Promise<boolean> => {
     const { step, entityId } = fileOf(job);
-    return (
-      job.undoOf !== null &&
-      (job.state === 'done' || job.state === 'stopped') &&
-      job.skipped > 0 &&
-      step !== undefined &&
-      rowStepNow(view, entityId, step.run)?.undoneBy?.day !== undefined
-    );
+    if (
+      job.undoOf === null ||
+      (job.state !== 'done' && job.state !== 'stopped') ||
+      job.skipped === 0 ||
+      step === undefined ||
+      rowStepNow(view, entityId, step.run)?.undoneBy?.day === undefined
+    )
+      return false;
+    for await (const some of allOf(view, job, ['skipped']))
+      if (some.some(({ stays }) => stays === 'closed')) return true;
+    return false;
+  };
+  /** What the yes to taking back is given to: how many go on their own day, and
+   * how many on the later one that a person named. */
+  const goingBack = async (view: RequestRuntimeView, job: BulkJob) => {
+    const { step, entityId, undoDay } = fileOf(job);
+    const now = step && rowStepNow(view, entityId, step.run);
+    const records = job.total - job.skipped;
+    let late = 0;
+    const books = movesTogether();
+    if (step)
+      for await (const some of allOf(view, job, ['open', 'alone']))
+        for (const { before } of some) {
+          const record = before as unknown as RecordOfJob;
+          if (record.late) late++;
+          books.add(record);
+        }
+    return {
+      records,
+      ...(step && books.said()),
+      ...(step && { how: now?.undoes ?? SAYS.ownWayBack }),
+      ...(late > 0 && {
+        later: {
+          records: late,
+          day: undoDay!,
+          how: (now?.undoesLater ?? SAYS.laterDay).replaceAll(
+            '{day}',
+            repeatDayWords(undoDay!),
+          ),
+        },
+      }),
+    };
   };
 
   async function shown(
@@ -3053,7 +3174,7 @@ export function fileImportJobs(parts: FileJobParts): {
     const over = job.state === 'done' || job.state === 'stopped';
     const some =
       !job.undoOf && (job.state === 'shown' || over || job.failed > 0);
-    const [review, not, stays] = await Promise.all([
+    const [review, not, stays, undo, anotherDay] = await Promise.all([
       t && job.state === 'shown' ? reviewOf(view, t, job) : null,
       some && job.skipped + job.failed > 0 ? notSaved(view, job) : null,
       job.undoOf && job.skipped + job.failed > 0
@@ -3066,28 +3187,16 @@ export function fileImportJobs(parts: FileJobParts): {
             LISTED,
           )
         : null,
+      job.undoOf && job.state === 'shown' ? goingBack(view, job) : null,
+      anotherDayOf(view, job),
     ]);
-    const ranBy = job.undoOf ? fileOf(job).step : undefined;
-    const undoing =
-      job.undoOf && job.state === 'shown'
-        ? {
-            undo: {
-              records: job.total - job.skipped,
-              ...(ranBy && {
-                how:
-                  rowStepNow(view, fileOf(job).entityId, ranBy.run)?.undoes ??
-                  'What was done with each record is undone by its own way back, under the right to that. One that something rests on stays and is named.',
-              }),
-            },
-          }
-        : {};
     return {
       ...(t ? rows.companyOf(t) : {}),
       stage: 'job',
       job: summaryOf(job),
       ...(review && { review }),
-      ...undoing,
-      ...(anotherDayOf(view, job) && { anotherDay: true as const }),
+      ...(undo && { undo }),
+      ...(anotherDay && { anotherDay: true as const }),
       ...(not && {
         refused: not.refused,
         ...(not.givenBack && { givenBack: not.givenBack }),
@@ -3128,7 +3237,7 @@ export function fileImportJobs(parts: FileJobParts): {
       case 'undoOn': {
         if (
           !pressed.undoOf ||
-          !anotherDayOf(view, pressed) ||
+          !(await anotherDayOf(view, pressed)) ||
           !/^\d{4}-\d{2}-\d{2}$/u.test(day ?? '')
         )
           throw new FileImportUnavailable();
@@ -3221,6 +3330,7 @@ export function fileImportJobs(parts: FileJobParts): {
           ? PIECE_BACK_WITH_LINES
           : PIECE_BACK,
     beside: (job) => job.undoOf !== null || !fileOf(job).ordered,
+    laterDay: (job) => fileOf(job).undoDay ?? null,
     backTogether: (job) => fileOf(job).step === undefined,
     mayNotGoBack: (job) => {
       const { step } = fileOf(job);
@@ -3280,6 +3390,10 @@ export function fileImportJobs(parts: FileJobParts): {
         state,
         entityId: file.entityId,
         page: file.page,
+        ...(file.step &&
+          (job.undoOf ? file.step.undo !== null : true) && {
+            act: job.undoOf ? file.step.undo! : file.step.run,
+          }),
         types: [
           ...new Set([
             file.entityId,
@@ -3331,17 +3445,59 @@ const SAYS = {
     'It could not be checked: something else held what it needs for too long. Bring it again.',
   busy: 'Something else held what it needs each time it was its turn, so nothing was done to it. Do it again.',
   otherwise: 'It came out differently from what you read. It was not saved.',
+  notAsLeft:
+    'It is no longer as the import left it: something stands on it, or it was changed since.',
+  mayNotUndo:
+    'You do not have the right to undo this now, so nothing was done to it. Whoever gives you the right back, take the import back again.',
+  ownWayBack:
+    'What was done with each record is undone by its own way back, under the right to that. One that something rests on stays and is named.',
+  laterDay:
+    'What was done with each is undone on {day}, because the month of its own day is closed.',
+  monthClosed:
+    'The books of its day are closed now, so nothing was done to it. Whoever may can open that month again; then take the import back again.',
+  notNow:
+    'The application was changed, and what undoes this is not there now. Nothing was done to it. Once it is there again, take the import back again.',
 } as const;
 /** A row of several was refused after a name had been made for it. */
 class Together extends Error {}
 class KeyUsed extends Error {}
 /** Its way back says no, in words; nothing of it was done. */
-class StaysAsItIs extends Error {}
+class StaysAsItIs extends Error {
+  constructor(readonly refused: StepRefused) {
+    super(refused.sentence ?? refused.reason);
+  }
+}
 class DoneAlready extends Error {}
 /** The database gave up waiting: for a lock, for another transaction that waits
  * for this one, or for its time. Nothing was done. A lost connection is told. */
 const heldUp = (error: unknown): boolean =>
   uncertainFailure(error) && !connectionLost(error);
+const closedMonth = (error: unknown): boolean => {
+  for (let one = error; one instanceof Error; one = one.cause)
+    if (one.message.startsWith('ledger.closedBooks')) return true;
+  return false;
+};
+/** What records book, added up by currency; nothing where one does not say it. */
+function movesTogether() {
+  const sums = new Map<string, ExactDecimal>();
+  let known = true;
+  return {
+    add: ({ a }: Pick<RecordOfJob, 'a'>) => {
+      const amount = a && parseStoredNumber(a[0]);
+      if (!a || !amount) known = false;
+      else sums.set(a[1], add(sums.get(a[1]) ?? ZERO, amount));
+    },
+    said: () =>
+      known && sums.size
+        ? {
+            moves: [...sums].map(([currency, sum]) => ({
+              currency,
+              total: toDecimalString(sum),
+            })),
+          }
+        : {},
+  };
+}
 class RowFailed extends Error {
   readonly sentence: string;
   constructor(marks: readonly BulkMark[]) {

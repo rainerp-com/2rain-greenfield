@@ -53,6 +53,17 @@ const LINE = {
   notPositive: () => 'the amount has to be more than 0.',
   decimals: (_: string, amount: string) =>
     `${amount} has more decimals than its currency.`,
+  // The ledger's own names for a line on the account of a sales tax (0317).
+  handTaxNoPlace: (code: string) =>
+    `account ${code} is the account of a sales tax, and these lines have no place to say which tax. Add “Tax on journal lines” in Customize first, or use another account.`,
+  handTaxMissing: (code: string) =>
+    `account ${code} is the account of a sales tax. Say on this line which tax, and whether it was claimed back or is a payment.`,
+  handTaxUnknown: (code: string) =>
+    `account ${code} is not the account of the tax this line names. Write the tax by its name, or use the account of that tax.`,
+  handTaxAmbiguous: (code: string) =>
+    `two taxes of this name use account ${code}, so the line cannot say which one it means. Give one of them an account of its own first.`,
+  handTaxElsewhere: (code: string) =>
+    `the line names a sales tax, and account ${code} is no tax account. Leave the tax out, or use the account of that tax.`,
 } as const;
 
 const refused = (reason: string, sentence: string): StepRefused => ({
@@ -101,11 +112,13 @@ function problemOf(found: Doubts): StepRefused | null {
       kind: 'refused',
       reason: 'refused',
       sentence: 'Some of its lines cannot be posted.',
-      lines: found.lines.map(({ line, account, amount, doubt }) => ({
-        line,
-        says: LINE[doubt](account, amount),
-        ...(doubt === 'unknown' && { missing: account }),
-      })),
+      lines: [...found.lines]
+        .sort((a, b) => a.line - b.line)
+        .map(({ line, account, amount, doubt }) => ({
+          line,
+          says: LINE[doubt](account, amount),
+          ...(doubt === 'unknown' && { missing: account }),
+        })),
     };
   const [debit, credit] = [found.debit, found.credit].map(tenThousandths) as [
     bigint,
@@ -291,6 +304,7 @@ export function postJournalEngine(options: {
               ],
             },
           ],
+          moves: { currency, amount: amount(debit) },
           agreed: { day, currency, debit, credit, input },
           locks: null,
           run: async (yes) => {

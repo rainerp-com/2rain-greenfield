@@ -80,6 +80,9 @@ export interface RowStep {
   };
   /** What its way back does, for whoever presses it. */
   readonly undoes?: string;
+  /** The same of those that go back on another day (`undoneBy.day`), which
+   * stands in it as `{day}`. */
+  readonly undoesLater?: string;
   /** What it does, for whoever approves it. */
   readonly says: string;
   /** A page for its rows to start from, which a company then changes. */

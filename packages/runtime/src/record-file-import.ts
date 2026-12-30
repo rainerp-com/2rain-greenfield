@@ -170,6 +170,8 @@ export interface FileJobSummary {
   readonly why?: string;
   /** It takes an import back. */
   readonly undo?: true;
+  /** The later day of those whose own month was closed, as a person named it. */
+  readonly laterDay?: string;
   /** While its rows are checked: how many are, of how many. */
   readonly checked?: number;
   readonly of?: number;
@@ -222,6 +224,9 @@ export interface FileJobReview {
     readonly currency: string;
     readonly sum: string;
   }[];
+  /** What the step books for all of them, by currency. Absent: there is no
+   * step, or of one record nobody can say it. */
+  readonly moves?: readonly FileMoves[];
   /** What wrong rows name and nobody has, each once. */
   readonly missing?: readonly string[];
   readonly typed: readonly {
@@ -234,6 +239,10 @@ export interface FileJobReview {
   readonly leftOutCount: number;
   readonly ignored: readonly string[];
 }
+export interface FileMoves {
+  readonly currency: string;
+  readonly total: string;
+}
 export interface FileJobState {
   readonly stage: 'job';
   readonly job: FileJobSummary;
@@ -244,6 +253,15 @@ export interface FileJobState {
     readonly records: number;
     /** How what was done with them is undone; none: they are archived. */
     readonly how?: string;
+    /** Of them, those that go back on the later day a person named, because the
+     * month of their own day is closed. */
+    readonly later?: {
+      readonly records: number;
+      readonly day: string;
+      readonly how: string;
+    };
+    /** What was booked with them and is undone, as in the review. */
+    readonly moves?: readonly FileMoves[];
   };
   readonly refused?: readonly FileImportRefusedRow[];
   readonly givenBack?: FileImportGivenBack;
@@ -277,8 +295,12 @@ export interface FileJobRead {
   readonly page: string;
   /** Every type of which it makes, changes or archives a record. */
   readonly types: readonly string[];
+  /** The operation that runs on each record beside that: the step of the page,
+   * or, when it is taken back, what undoes the step instead of archiving. */
+  readonly act?: string;
 }
-/** `undoOn`: what stayed goes back on a later day that the person names. */
+/** `undoOn`: what stayed because its month was closed goes back on a later day
+ * that the person names; anything else that is left, on its own day. */
 export type FileJobPress =
   'undoOn' | 'begin' | 'pause' | 'goOn' | 'stop' | 'rest' | 'undo';
 
@@ -331,6 +353,7 @@ export type FileImportState = {
         readonly groups: number;
         readonly some: readonly (readonly number[])[];
       };
+      readonly apart?: FileRowsApart;
     }
   | {
       readonly stage: 'check';
@@ -422,6 +445,9 @@ export interface FileImportFile {
   readonly choices?: readonly (string | null)[];
   /** Rows repeated in the file: each its own record, or one of each. */
   readonly repeats?: 'each' | 'one';
+  /** What the person said of records whose rows may be there twice. It is there
+   * once they were asked, also when they answered nothing. */
+  readonly joined?: FileJoined;
   /** One per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
   /** How the numbers are written, where the file does not say it. */
@@ -430,6 +456,29 @@ export interface FileImportFile {
   readonly typed?: Readonly<Record<string, string>>;
   /** What each of them is (customer, supplier), where the type has such roles. */
   readonly kinds?: readonly string[];
+}
+
+/** Records of several rows of which nobody can tell whether they were written
+ * once: their rows do not stand together, or some of them are the same. */
+export interface FileRowsApart {
+  readonly count: number;
+  readonly some: readonly {
+    /** The first of its rows: what an answer about it alone goes by. */
+    readonly row: number;
+    readonly rows: readonly number[];
+    /** What names it, as its first row has it. */
+    readonly name: string;
+    /** Some of its rows are the same; otherwise they only stand apart. */
+    readonly same: boolean;
+  }[];
+}
+/** `one`: all its rows are one record. `twice`: it was written more than once,
+ * and comes in once. Without an answer it stays out. */
+export type FileRowsJoined = 'one' | 'twice';
+export interface FileJoined {
+  readonly all?: FileRowsJoined;
+  /** For one of them, by its first row; `out`: it stays out whatever `all`. */
+  readonly rows?: Readonly<Record<string, FileRowsJoined | 'out'>>;
 }
 
 /** One proposed field, drafted and reviewed exactly as the Builder does it. */

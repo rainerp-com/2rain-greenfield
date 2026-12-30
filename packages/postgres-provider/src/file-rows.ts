@@ -43,6 +43,10 @@ import {
   type KeptSheet,
 } from '../../runtime/src/import-profile/sheet-table.js';
 import { FileReadRefusal } from '../../runtime/src/file-read.js';
+import type {
+  FileJoined,
+  FileRowsApart,
+} from '../../runtime/src/record-file-import.js';
 import { readSpreadsheet } from './file-intake.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
@@ -172,6 +176,8 @@ export interface PlanRequest {
     readonly folded: boolean;
   }[];
   readonly repeats?: 'each' | 'one';
+  /** What a person said of records whose rows may be there twice. */
+  readonly joined?: FileJoined;
   /** The columns whose sum a person typed. */
   readonly totals?: readonly string[];
 }
@@ -207,6 +213,8 @@ export interface PlanHead {
     readonly groups: number;
     readonly some: readonly (readonly number[])[];
   };
+  /** Records of several rows that stand apart, or of which some are the same. */
+  readonly apart: FileRowsApart;
   readonly stops: readonly string[];
   readonly leftOut: readonly { readonly row: number; readonly kind: string }[];
   readonly leftOutCount: number;
@@ -224,6 +232,28 @@ export interface PlannedFile {
   readonly records: readonly PlannedRecord[];
 }
 const NAMED = 50;
+
+/** Which rows are left when a record was written more than once: one part of a
+ * list that is the same part several times over, else one of each. Two equal
+ * lines inside such a part stay two. */
+export function onceOf(rows: readonly string[]): readonly number[] {
+  for (let part = 1; part <= rows.length / 2; part++)
+    if (
+      rows.length % part === 0 &&
+      rows.every((row, at) => row === rows[at % part])
+    )
+      return Array.from({ length: part }, (_, at) => at);
+  const times = new Map<string, number>();
+  for (const row of rows) times.set(row, (times.get(row) ?? 0) + 1);
+  const common = (a: number, b: number): number => (b ? common(b, a % b) : a);
+  const share = [...times.values()].reduce(common);
+  const had = new Map<string, number>();
+  return rows.flatMap((row, at) => {
+    const now = (had.get(row) ?? 0) + 1;
+    had.set(row, now);
+    return now <= (share > 1 ? times.get(row)! / share : 1) ? [at] : [];
+  });
+}
 
 /** What a row says, whatever the order of its columns: what it is known by
  * where nothing else tells two rows apart. */
@@ -285,6 +315,7 @@ export function plannedFile(
     notes: [...read.notes, ...(wide?.notes ?? [])],
     asks: read.asks,
     repeated: { groups: 0, some: [] },
+    apart: { count: 0, some: [] },
     stops: sided?.stops ?? wide?.stops ?? [],
     leftOut: [],
     leftOutCount: 0,
@@ -429,6 +460,55 @@ export function plannedFile(
           );
       }
 
+  // One key brings rows together wherever they stand. Where they stand apart, or
+  // some of them are the same, two lists may be pasted under each other: then the
+  // person says whether it is one record, and without a word it stays out.
+  const apart: { rows: readonly number[]; same: boolean }[] = [];
+  const twice = new Map<number, number>();
+  const staysOut = new Map<number, string>();
+  if (request.lineFields) {
+    const at = new Map(data.map((row, place) => [row, place]));
+    const saysOf = (row: number) =>
+      JSON.stringify(
+        chosen.map((field, column) =>
+          field ? (cellsOf.get(row)?.[column] ?? '').trim() : '',
+        ),
+      );
+    for (const group of groups) {
+      const { rows: own } = group;
+      if (own.length < 2 || own.some((row) => why.has(row))) continue;
+      const says = own.map(saysOf);
+      const same = new Set(says).size < says.length;
+      const together = own.every(
+        (row, next) =>
+          next === 0 || at.get(row)! === at.get(own[next - 1]!)! + 1,
+      );
+      if (together && !same) continue;
+      apart.push({ rows: own, same });
+      const answer =
+        request.joined?.rows?.[String(placeOf(own[0]!))] ??
+        request.joined?.all ??
+        'out';
+      const places = [...new Set(own.map(placeOf))].join(', ');
+      if (answer === 'one') continue;
+      if (answer === 'twice' && same) {
+        const once = new Set(onceOf(says));
+        const first = new Map(
+          [...once].map((place) => [says[place]!, own[place]!]),
+        );
+        for (const [place, row] of own.entries())
+          if (!once.has(place)) twice.set(row, first.get(says[place]!)!);
+        group.rows = own.filter((_, place) => once.has(place));
+      } else
+        staysOut.set(
+          own[0]!,
+          answer === 'twice'
+            ? `Rows ${places} have the same ${keyed!.map(({ at: column }) => headers[column]!).join(' and ')}, and none of them is there twice. So it was not written twice: say that they are one record, or tell them apart in the file.`
+            : `Rows ${places} have the same ${keyed!.map(({ at: column }) => headers[column]!).join(' and ')} and ${same ? 'some of them are the same' : 'do not stand together'}. Nobody said whether they are one record or it was written twice, so it stays out.`,
+        );
+    }
+  }
+
   // Rows that are the same in every cell are asked about where no key tells.
   const alike = keyed
     ? []
@@ -447,11 +527,15 @@ export function plannedFile(
       const content = key ?? fileRowContent(headers, words[own[0]! - 2]!);
       const same = key === null ? (seen.get(content) ?? 0) + 1 : 1;
       if (key === null) seen.set(content, same);
-      const reasons = own.flatMap((row) =>
-        (why.get(row) ?? []).map((reason) =>
-          own.length > 1 ? `Row ${String(placeOf(row))}, ${reason}` : reason,
+      const whole = staysOut.get(own[0]!);
+      const reasons = [
+        ...(whole === undefined ? [] : [whole]),
+        ...own.flatMap((row) =>
+          (why.get(row) ?? []).map((reason) =>
+            own.length > 1 ? `Row ${String(placeOf(row))}, ${reason}` : reason,
+          ),
         ),
-      );
+      ];
       return {
         content,
         same,
@@ -468,6 +552,8 @@ export function plannedFile(
   const sideAt = chosen.findIndex(
     (field) => field && field.fieldId === request.sides?.side,
   );
+  // What was written twice counts once, as it comes in.
+  const once = data.filter((row) => !twice.has(row));
   const sums = Object.fromEntries(
     (request.totals ?? []).map((column) => {
       // A side of an amount is added up by itself.
@@ -483,8 +569,8 @@ export function plannedFile(
       const option = chosen[sideAt]?.options?.[side ?? 0];
       const counted =
         side === undefined
-          ? data
-          : data.filter((row) =>
+          ? once
+          : once.filter((row) =>
               [option?.label, option?.optionId].some(
                 (one) =>
                   one?.toLowerCase() ===
@@ -513,7 +599,7 @@ export function plannedFile(
       row: read.places[at]!,
       kind: 'nothing on either side',
     })),
-    ...[...copies].map(([row, first]) => ({
+    ...[...copies, ...twice].map(([row, first]) => ({
       row: placeOf(row),
       kind: `the same as row ${String(placeOf(first))}`,
     })),
@@ -536,6 +622,18 @@ export function plannedFile(
       repeated: {
         groups: alike.length,
         some: alike.slice(0, 20).map((group) => group.map(placeOf)),
+      },
+      apart: {
+        count: apart.length,
+        some: apart.slice(0, NAMED).map(({ rows: own, same }) => ({
+          row: placeOf(own[0]!),
+          rows: [...new Set(own.map(placeOf))],
+          name: keyed!
+            .map(({ at }) => cellsOf.get(own[0]!)?.[at] ?? '')
+            .join(', ')
+            .slice(0, 100),
+          same,
+        })),
       },
       leftOut: leftOut.slice(0, NAMED),
       leftOutCount: leftOut.length,

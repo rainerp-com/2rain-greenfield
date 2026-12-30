@@ -183,6 +183,9 @@ export interface StepRefused {
   readonly sentence?: string;
   /** Where to put it right. */
   readonly wayOut?: StepRecord;
+  /** BOOKS-IN-1: with `already`: it was not undone by anybody. It ended on a day
+   * it had named itself from the start, so it counts as one that is there. */
+  readonly planned?: true;
   /** Everything that stands in the way, where it is more than a sentence. */
   readonly parts?: readonly StepPart[];
   /** BOOKS-IN-1: which lines of the record, counted from 1 as it keeps them, and
@@ -292,6 +295,9 @@ export interface StepReading {
   /** What the run locks; null where it cannot be said beforehand, and then the
    * act runs for one thing at a time only. */
   readonly locks: readonly StepLock[] | null;
+  /** What it books, where that is one amount: what a limit with an amount is
+   * asked about. Absent: it books none, or nobody can say one. */
+  readonly moves?: { readonly currency: string; readonly amount: string };
   /** A grant for the write, where its operation wants one. */
   readonly proof?: () => string;
   readonly run: (yes: StepYes) => Promise<StepDone | StepRefused>;

@@ -143,6 +143,7 @@ export function fileOfWords(
     ...(said.repeats === 'each' || said.repeats === 'one'
       ? { repeats: said.repeats }
       : {}),
+    ...joinedOf(said.joined),
     ...(Array.isArray(said.kinds) && {
       kinds: said.kinds.map((kind) => {
         const found = match.kinds?.find(
@@ -160,6 +161,27 @@ export function fileOfWords(
       totals.map(([name, value]) => [fieldOf(name)!, String(value)]),
     ),
   };
+}
+/** What the person said of records whose rows may be there twice: one answer for
+ * all, or one for each by its first row. */
+function joinedOf(
+  value: ImmutableJsonValue | undefined,
+): Pick<FileImportFile, 'joined'> {
+  if (value === undefined || value === null) return {};
+  const is = (one: ImmutableJsonValue): one is 'one' | 'twice' | 'out' =>
+    one === 'one' || one === 'twice' || one === 'out';
+  const given = isBag(value) ? value : { all: value };
+  const rows: Record<string, 'one' | 'twice' | 'out'> = {};
+  let all: 'one' | 'twice' | undefined;
+  for (const [row, answer] of Object.entries(given)) {
+    if (!is(answer!) || !(row === 'all' || /^\d{1,7}$/u.test(row)))
+      throw new BulkWordsError(
+        'joined: one, twice or out for all of them, or {first row: one, twice or out, "all": ...}',
+      );
+    if (row !== 'all') rows[row] = answer;
+    else if (answer !== 'out') all = answer;
+  }
+  return { joined: { ...(all && { all }), rows } };
 }
 const READS: Readonly<Record<keyof ColumnReads, readonly string[]>> = {
   percent: ['whole', 'fraction'],
@@ -241,7 +263,20 @@ export function notReadAnswer(
         some: state.repeated.some.map((rows) => [...rows]),
       },
     }),
-    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "kinds": [...]}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
+    ...(state.apart && {
+      maybeTwice: {
+        records: state.apart.count,
+        some: state.apart.some
+          .slice(0, 20)
+          .map(({ row, rows, name, same }) => ({
+            firstRow: row,
+            rows: rows.slice(0, 20),
+            name,
+            found: same ? 'some rows are the same' : 'its rows stand apart',
+          })),
+      },
+    }),
+    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...]}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
   };
 }
 
@@ -255,8 +290,27 @@ export function fileCard(
 ): Pick<PlannedFile, 'sentence' | 'review' | 'more'> | null {
   if (undo) {
     const rest = job.skipped + job.failed - stay.length;
+    const { how, later, moves = [] } = undo;
+    const own = undo.records - (later?.records ?? 0);
+    const plain = (text: string) => text.replace(/\.$/u, '');
     return {
-      sentence: `takes “${job.name}” back: ${records(undo.records)}. What the file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named`,
+      sentence: how
+        ? [
+            `takes “${job.name}” back: ${records(undo.records)}`,
+            ...(own > 0
+              ? [`${later ? `${n(own)} of them: ` : ''}${plain(how)}`]
+              : []),
+            ...(later
+              ? [
+                  `${n(later.records)} of them stayed because the month was closed: ${plain(later.how)}`,
+                ]
+              : []),
+            ...moves.map(
+              ({ currency, total }) =>
+                `Together ${money(total, currency)} is undone`,
+            ),
+          ].join('. ')
+        : `takes “${job.name}” back: ${records(undo.records)}. What the file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named`,
       review: { columns: [], rows: [] },
       more: [
         ...stay.map(
@@ -305,9 +359,26 @@ export function fileCard(
           `In ${records(review.differs.records)} your own setup says something else than the file: ${review.differs.some.join('; ')}`,
         ]
       : []),
+    ...(review.does && review.new + review.change > 0
+      ? [review.does.replace(/\.$/u, '')]
+      : []),
+    ...(review.follows ?? []).map(
+      ({ label, currency, sum }) => `${label} together ${money(sum, currency)}`,
+    ),
+    // Where the step shows a table and no sums, this is what it books.
+    ...(review.follows?.length
+      ? []
+      : (review.moves ?? []).map(
+          ({ currency, total }) => `Books ${money(total, currency)} together`,
+        )),
+    ...(review.missing?.length
+      ? [
+          `Rows name these, and nobody has them here: ${review.missing.join(', ')}`,
+        ]
+      : []),
     ...(review.leftOutCount
       ? [
-          `${n(review.leftOutCount)} rows left out as totals or repeated headings`,
+          `${n(review.leftOutCount)} rows left out as totals, repeated headings or rows that are there twice`,
         ]
       : []),
     ...(review.ignored.length

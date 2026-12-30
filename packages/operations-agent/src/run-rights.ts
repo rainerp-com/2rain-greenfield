@@ -176,6 +176,9 @@ function added(
 /** A deed as whoever plans it knows it. */
 export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
   readonly kind: ConfirmationClass;
+  /** The other kinds of the same deed: a file makes records and books them. Its
+   * amount counts once. */
+  readonly also?: readonly ConfirmationClass[];
   /** BULK-1: one deed that changes many records. */
   readonly bulk?: true;
 };
@@ -183,10 +186,11 @@ export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
 /** Its own kind, and "many at once" where it is one of many, or a job over
  * many records. */
 export const kindsOf = (
-  { kind, bulk }: Pick<PlannedFacts, 'kind' | 'bulk'>,
+  { kind, also = [], bulk }: Pick<PlannedFacts, 'kind' | 'also' | 'bulk'>,
   size: number,
 ): readonly ConfirmationClass[] => [
   kind,
+  ...also,
   ...(bulk
     ? (['bulk'] as const)
     : planConfirmationClasses(

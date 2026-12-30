@@ -154,6 +154,8 @@ export interface BulkRecord {
   readonly after: Readonly<Record<string, ImmutableJsonValue>>;
   readonly state: BulkRecordState;
   readonly why: string | null;
+  /** Why it stayed, where the program goes by it (`BulkMark`). */
+  readonly stays: 'closed' | null;
   /** It was sent, and its answer may still come. */
   readonly underWay: boolean;
 }
@@ -212,6 +214,9 @@ export interface BulkMark {
   readonly ordinal: number;
   readonly state: Exclude<BulkRecordState, 'begun'>;
   readonly why?: string;
+  /** Of one that stays when it is taken back: the month of its own day was
+   * closed since, so a later day can be named for it. */
+  readonly stays?: 'closed';
   readonly revision?: number | null;
 }
 
@@ -257,6 +262,9 @@ export interface BulkDoer {
   ): Promise<BulkMark | null> | undefined;
   /** Whether what is taken back goes many together; absent: it does. */
   readonly backTogether?: (job: Pick<BulkJob, 'description'>) => boolean;
+  /** The later day that a person named when this was taken back; what is left of
+   * it goes on with the same one. */
+  readonly laterDay?: (job: Pick<BulkJob, 'description'>) => string | null;
   /** What a person is told who may not take it back. */
   readonly mayNotGoBack?: (job: Pick<BulkJob, 'description'>) => string;
   /** A job of what a stopped one did not do. */
@@ -1239,7 +1247,12 @@ export class BulkJobs {
     if (doer) return this.#shown(view, await doer.rest(view, over), null);
     // An undo that takes what this one did not.
     return undoOf
-      ? this.undo(view, companyId, undoOf)
+      ? this.undo(
+          view,
+          companyId,
+          undoOf,
+          this.#doerOf(over)?.laterDay?.(over) ?? null,
+        )
       : this.#prepare(view, companyId, description, jobId);
   }
 
@@ -1252,7 +1265,8 @@ export class BulkJobs {
     view: RequestRuntimeView,
     companyId: string,
     jobId: string,
-    /** BOOKS-IN-1: a later day for what could not go back on its own. */
+    /** BOOKS-IN-1: a later day for what stayed because the month of its own day
+     * was closed. Everything else is tried on its own day. */
     later: string | null = null,
   ): Promise<BulkPreview> {
     const over = await this.#over(view, companyId, jobId);

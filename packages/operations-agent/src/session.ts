@@ -262,6 +262,8 @@ export interface PlanForApproval {
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
+  /** The other kinds of the same deed, as of a file. */
+  readonly also?: readonly ConfirmationClass[];
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount; else `null`. Of
@@ -1776,7 +1778,10 @@ export class OperationsAgentSession {
     ];
     return {
       amount: deedAmount(money?.currency, money?.total),
-      kind: confirmationClassOf(step.operation, step.risk),
+      // A file is one deed of several kinds: it makes, changes, and books.
+      kind:
+        step.file?.kinds[0] ?? confirmationClassOf(step.operation, step.risk),
+      ...(step.file && { also: step.file.kinds.slice(1) }),
       ...(step.bulk ? { bulk: true as const } : {}),
       recordTypeIds: [
         ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
@@ -3079,13 +3084,7 @@ export class OperationsAgentSession {
           : 'needsYes';
       // Asked of the company's limits, not of the model. The person's own Undo
       // is theirs to press.
-      const facts = steps.flatMap((step) => {
-        const one = this.#factsOf(step, partOf);
-        // A file may add and change: each is asked of the limits.
-        return step.file
-          ? step.file.kinds.map((kind) => ({ ...one, kind }))
-          : [one];
-      });
+      const facts = steps.map((step) => this.#factsOf(step, partOf));
       const may = personsUndo
         ? null
         : keeper
@@ -4621,13 +4620,14 @@ export class OperationsAgentSession {
           undoOf && intent.turn === 'undo' ? undoOf : jobId,
         )
       ).job.jobId;
-    const { state, entityId, page, types } = await files.jobs.read(
+    const { state, entityId, page, types, act } = await files.jobs.read(
       view,
       companyId,
       jobId,
       0,
     );
     const { job } = state;
+    const { moves } = state.undo ?? state.review ?? {};
     const card = fileCard(
       state,
       businessWords(view, catalog).typeLabel(entityId),
@@ -4675,9 +4675,11 @@ export class OperationsAgentSession {
       file: {
         ...card,
         ...(offered && { href: `${offered.href}&importJob=${jobId}` }),
-        kinds: this.#fileKinds(catalog, state, types, risk),
+        kinds: this.#fileKinds(catalog, state, types, risk, act),
         types,
       },
+      // In several currencies nobody can say how much it is together.
+      ...(moves?.length === 1 ? { amount: moves[0]! } : {}),
       targetLabel: `every row of “${job.name}”`,
     };
   }
@@ -4688,7 +4690,16 @@ export class OperationsAgentSession {
     { undo, review }: FileJobState,
     types: readonly string[],
     risk: PlanStep['risk'],
+    /** What runs on each record beside that, or undoes it when it goes back. */
+    act: string | undefined,
   ): readonly ConfirmationClass[] {
+    const runs = act === undefined ? undefined : catalog.operation(act);
+    const own =
+      act === undefined
+        ? []
+        : // One that is not in the catalogue is of the riskiest kind.
+          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];
+    if (undo && act !== undefined) return own;
     const effects = undo
       ? ['archiveRecordEffect', 'updateRecordEffect']
       : [
@@ -4696,15 +4707,16 @@ export class OperationsAgentSession {
           ...(review?.change ? ['updateRecordEffect'] : []),
         ];
     return [
-      ...new Set(
-        catalog.operations
+      ...new Set([
+        ...catalog.operations
           .filter(
             (one) =>
               types.includes(catalog.operationEntity(one)) &&
               effects.includes(effectKind(one)),
           )
           .map((one) => confirmationClassOf(one, risk)),
-      ),
+        ...own,
+      ]),
     ];
   }
 

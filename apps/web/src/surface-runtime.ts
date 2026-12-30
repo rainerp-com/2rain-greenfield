@@ -360,6 +360,7 @@ import {
   type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
+  type FileJoined,
   type FileImportTarget,
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
@@ -8393,6 +8394,23 @@ export async function renderFileImport(
     const repeats = (['each', 'one'] as const).find(
       (answer) => answer === form?.repeats,
     );
+    // Once it was asked, no answer is one too: then those records stay out.
+    const joinedAs = (answer: string | undefined) =>
+      (['one', 'twice'] as const).find((one) => one === answer);
+    const all = joinedAs(form?.joined);
+    const joined: FileJoined | undefined =
+      form?.joinedAsked === 'yes'
+        ? {
+            ...(all && { all }),
+            rows: Object.fromEntries(
+              Object.entries(form).flatMap(([key, value]) => {
+                const row = /^joined-(\d{1,7})$/u.exec(key)?.[1];
+                const answer = value === 'out' ? 'out' : joinedAs(value);
+                return row && answer ? [[row, answer]] : [];
+              }),
+            ),
+          }
+        : undefined;
     const currencies = choices.map(
       (_, i) => form?.['currency-' + String(i + 1)] || null,
     );
@@ -8436,6 +8454,7 @@ export async function renderFileImport(
       ...(choices.length ? { choices, currencies } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(joined ? { joined } : {}),
       ...(style ? { style } : {}),
       typed,
     };
@@ -8450,6 +8469,7 @@ export async function renderFileImport(
       saidCurrency,
       ...(style ? { style } : {}),
       ...(repeats ? { repeats } : {}),
+      ...(joined ? { joined } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>

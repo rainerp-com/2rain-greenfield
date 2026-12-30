@@ -16,8 +16,10 @@ import type {
   FileJobReview,
   FileJobState,
   FileJobSummary,
+  FileRowsApart,
   FileSheetsChosen,
 } from '../../../packages/runtime/src/record-file-import.js';
+import { repeatDayWords } from '../../../packages/canonical-model/src/monthly-books.js';
 import { escapeHtml as h } from './html.js';
 
 export const FILE_JOB_PRESSES = [
@@ -71,6 +73,23 @@ export const columnAsks = (
         `<fieldset data-import-ask="${about}"><legend>${h(headers[column] ?? '')}</legend><p>${h(QUESTION[about](example))} (row ${n(row)}, and the same for the whole column):</p>${answers.map(({ value, becomes }) => `<label><input type="radio" name="${about}-${String(column + 1)}" value="${h(value)}" required> ${h(becomes)}</label>`).join('')}</fieldset>`,
     )
     .join('');
+
+const some = (rows: readonly number[]) =>
+  rows.length > 12
+    ? `${rows.slice(0, 12).map(n).join(', ')} and ${n(rows.length - 12)} more`
+    : rows.map(n).join(', ');
+/** Records whose rows may be there twice. One answer for all of them, and one of
+ * its own for each where that is not right; without any, they stay out. */
+export const rowsApart = ({ count, some: named }: FileRowsApart): string => {
+  const answers = (name: string, label: string, open: string, out: boolean) =>
+    `<select name="${h(name)}" aria-label="${h(label)}"><option value="">${h(open)}</option><option value="one">One record with all these rows</option><option value="twice">Written twice: take it once</option>${out ? '<option value="out">Leave it out</option>' : ''}</select>`;
+  return `<fieldset data-import-apart>${hidden('joinedAsked', 'yes')}<legend>${h(`${records(count)} may be there twice`)}</legend><p>Their rows do not stand together, or some of the rows are the same. That can be right, or two lists were put under each other. What nobody answers stays out, and is named.</p><label class="field">All of them ${answers('joined', 'All of them', 'Leave them out', false)}</label><table><caption>${h(count > named.length ? `The first ${n(named.length)} of ${n(count)}` : 'Each of them')}</caption><thead><tr><th scope="col">Record</th><th scope="col">Rows</th><th scope="col">What was found</th><th scope="col">This one</th></tr></thead><tbody>${named
+    .map(
+      ({ row, rows, name, same }) =>
+        `<tr data-import-apart-row="${String(row)}"><th scope="row">${h(name)}</th><td>${h(some(rows))}</td><td>${same ? 'Some rows are the same' : 'The rows stand apart'}</td><td>${answers(`joined-${String(row)}`, `${name}, rows ${some(rows)}`, 'As all of them', true)}</td></tr>`,
+    )
+    .join('')}</tbody></table></fieldset>`;
+};
 
 const STATE: Readonly<Record<FileJobSummary['state'], string>> = {
   gathering: 'is being checked',
@@ -279,9 +298,11 @@ function reviewStep(
 function undoStep(state: FileJobState, parts: FileJobParts): string {
   const { job, undo, stay = [] } = state;
   const count = undo?.records ?? 0;
+  const later = undo?.later;
+  const own = count - (later?.records ?? 0);
   return `<section class="panel" data-import-undo><h2>${h(`Take “${job.name}” back: ${records(count)}`)}</h2>${
     count
-      ? `<p>${h(undo?.how ?? 'What this file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named.')}</p>${form(job.jobId, [button('begin', `Take back ${records(count)}`, true)])}`
+      ? `${later ? `<p data-import-undo-later>${h(`${own ? `${records(later.records)} of them` : later.records === 1 ? 'It' : 'They'} stayed because the month was closed: ${later.how}`)}</p>` : ''}${own ? `<p data-import-undo-how>${later ? h(`The other ${records(own)}: `) : ''}${h(undo?.how ?? 'What this file made is archived: it no longer shows in lists, is kept, and can be brought back. What it changed gets its old values again. A record that something uses, or that somebody changed or worked on since, stays and is named.')}</p>` : ''}${form(job.jobId, [button('begin', `Take back ${records(count)}`, true)])}`
       : '<p>Nothing is left to take back.</p>'
   }${stays(stay, job)}<p><a href="${h(parts.startHref)}">Back</a></p></section>`;
 }
@@ -325,9 +346,9 @@ function standing(
     job.undo
       ? `Taken back: ${n(job.done)}. Stay: ${n(job.skipped + job.failed)}.`
       : `Saved: ${n(job.done)}. Not saved: ${n(job.skipped + job.failed)}.`,
-  )}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${
+  )}</p>${job.laterDay ? `<p data-import-undo-day>${h(`What stayed before because its month was closed goes back on ${repeatDayWords(job.laterDay)}; that month stays as it is. All else goes back on its own day.`)}</p>` : ''}${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${
     state.anotherDay
-      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
+      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day; that month then stays as it is. Only this goes on that day: anything else that is left is tried on its own day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
       : ''
   }${notSaved(state, parts)}`;
 }

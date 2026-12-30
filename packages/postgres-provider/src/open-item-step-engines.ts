@@ -342,6 +342,7 @@ export function carryInEngine(
           },
           follows,
         ],
+        moves: { currency, amount: outstanding },
         agreed,
         locks: null,
         run: async (yes) =>
@@ -399,6 +400,12 @@ export function issueEngine(options: Acting): StepEngine {
             rows: review.rows.map((row) => row.map(String)),
           },
         ],
+        ...(review.money && {
+          moves: {
+            currency: review.money.currency,
+            amount: review.money.total,
+          },
+        }),
         agreed,
         locks: null,
         run: async (yes) =>

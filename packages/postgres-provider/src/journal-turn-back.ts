@@ -24,6 +24,7 @@ import { storageOf } from './charge-so-far.js';
 import { ledgerDimensionColumns } from './ledger-capability-executor.js';
 import { queryOf } from './line-stock-position-read.js';
 import { withRecordRead } from './record-writer-transaction.js';
+import { hasValue } from './row-matches.js';
 import type {
   FormReceipts,
   StepEngine,
@@ -156,6 +157,34 @@ export function turnBackEngine(options: {
     const [row] = rows;
     return row === 'withheld' ? row : (row?.told ?? null);
   };
+  /** Whether the journal itself names the day it is reversed on. A person who
+   * turns one back writes nothing on it. */
+  const saysItself = async (
+    view: RequestRuntimeView,
+    thing: StepThing,
+  ): Promise<boolean> => {
+    const { roles } = (
+      postOf(view, thing.entityId) as unknown as {
+        readonly documentPosting: {
+          readonly roles: { readonly reverseOn?: string };
+        };
+      }
+    ).documentPosting;
+    if (roles.reverseOn === undefined) return false;
+    const storage = await storageOf(options.pool, view);
+    return withRecordRead(
+      options.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        hasValue(
+          client,
+          storage,
+          thing.entityId!,
+          thing.recordId!,
+          roles.reverseOn!,
+        ),
+    );
+  };
   /** Its lines are on the review, so it is shown to who reads every journal and
    * every line of one: a person kept to their own is not told a part. */
   const may = async (view: RequestRuntimeView, thing: StepThing) => {
@@ -213,6 +242,8 @@ export function turnBackEngine(options: {
       const found = await read(view, thing, filled ? (day ?? null) : null);
       if (found === 'withheld') return refused('notAllowed');
       if (!found) return refused('notPosted');
+      if (found.state === 'posted' && (await saysItself(view, thing)))
+        return { ...settledAs(found), planned: true };
       if (found.state !== 'open') return settledAs(found);
       const { entryNumber, postedOn, today, closedThrough } = found;
       if (!filled || !day)
