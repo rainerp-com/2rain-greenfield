@@ -327,7 +327,7 @@ export async function readPapers(
 ): Promise<readonly OpenPaper[]> {
   const storage = new LineStockStorage(target);
   const party = target.entities.find((one) => one.entityId === partyEntityId)!;
-  const partyName = party.columns.find(
+  const nameColumn = party.columns.find(
     ({ canonicalFieldId }) => canonicalFieldId === nameFieldId,
   )!.physicalName;
   const found: OpenPaper[] = [];
@@ -346,7 +346,7 @@ export async function readPapers(
       Omit<OpenPaper, 'left'> & { readonly left: string | null }
     >(
       `SELECT $2::text AS "entityId", x.${storage.id(entity)}::text AS "recordId", x.${storage.revision(entity)}::int AS revision,
-              p."${party.recordIdentity.column}"::text AS "partyId", p."${partyName}"::text AS party,
+              p."${party.recordIdentity.column}"::text AS "partyId", p."${nameColumn}"::text AS party,
               coalesce(${column(item.numberFieldId)}::text, '') AS number, to_char(${day}, 'YYYY-MM-DD') AS day,
               trim_scale(${column(item.balanceFieldId)} * 10::numeric ^ $3::int)::text AS "left"
          FROM ${storage.table(entity)} x

@@ -225,6 +225,7 @@ const NO_RECORD = [
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions bulk_jobs
     assistant_chat_openings assistant_spending_calls assistant_spending_limits
+    choice_memory_forgotten
     bank_deposit_items bank_deposits bank_imports bank_line_posts bank_lines
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
