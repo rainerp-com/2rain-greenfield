@@ -10,7 +10,7 @@
       "replacement": "}) !== ('never' as string)",
       "test": {
         "files": ["test/unit/asked-when.test.ts"],
-        "namePattern": "asked|told|day"
+        "namePattern": "above the value asks|never left out|beside today"
       },
       "kills": [
         {
@@ -38,7 +38,7 @@
       "replacement": "}) === ('never' as string)",
       "test": {
         "files": ["test/unit/asked-when.test.ts"],
-        "namePattern": "asked|told|day"
+        "namePattern": "above the value asks|never left out|beside today"
       },
       "kills": [
         {
