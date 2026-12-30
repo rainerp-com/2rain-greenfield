@@ -191,6 +191,107 @@ test('what a move waits for is the answer of a person, on a new record too', () 
   assert.equal(act(with_(free, saved), 'create')!.fields.length, 3);
 });
 
+test('what lets a record of another type be saved is the answer of a person', () => {
+  const checked = {
+    ...type('Zibbet'),
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Checked', type: 'yesNo' },
+    ],
+  };
+  const QUILLON = `${NS}entity.custom_quillon`;
+  const quillon = {
+    kind: 'addRecordType',
+    label: 'Quillon',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  };
+  const toZibbet = {
+    kind: 'addLink',
+    entity: QUILLON,
+    label: 'Zibbet',
+    target: ZIBBET,
+  };
+  // It is saved only when “Checked” on the record that this link names is Yes.
+  const asks = (entity: string, saves: string, relationId: string) => ({
+    kind: 'addValidation',
+    whenThen: true,
+    rule: {
+      kind: 'validationRule',
+      schemaVersion: 'v6',
+      ruleId: `${NS}rule.custom_only_when_checked`,
+      targetId: entity,
+      boundOperationIds: [saves],
+      trigger: { kind: 'afterDefaultsOrChangedFields', schemaVersion: 'v6' },
+      absence: { kind: 'validationThreeValued', schemaVersion: 'v6' },
+      effect: 'refuse',
+      existingRecords: 'grandfather',
+      message: 'Somebody has to check it first.',
+      fieldAnchors: [relationId],
+      predicate: {
+        schemaVersion: 'v6',
+        kind: 'comparison',
+        operator: 'equal',
+        left: {
+          schemaVersion: 'v6',
+          kind: 'path',
+          relationIds: [relationId],
+          fieldId: field('checked'),
+        },
+        right: {
+          schemaVersion: 'v6',
+          kind: 'literal',
+          scalar: { kind: 'boolean', value: true },
+        },
+      },
+    },
+  });
+  const linkOf = (design: Row, entity: string) =>
+    String(
+      (design.relations as Row[]).find(
+        ({ sourceEntity }) => (sourceEntity as Row).targetId === entity,
+      )!.relationId,
+    );
+  const before = designOf(checked, stages, quillon, toZibbet);
+  assert.deepEqual(names(act(before, 'create')!.fields), ['checked', 'name']);
+  const rule = asks(
+    QUILLON,
+    `${NS}operation.custom_quillon_create`,
+    linkOf(before, QUILLON),
+  );
+  const after = designOf(checked, stages, quillon, toZibbet, rule);
+  assert.deepEqual(names(act(after, 'create')!.fields), ['name']);
+  // The same where the rule looks at a value of its own that is worked out from it.
+  const worked = with_(before, {
+    formulaRules: [
+      { boundOperationIds: rule.rule.boundOperationIds, reads: 'mark_of_it' },
+    ],
+    derivedDecimals: [
+      {
+        fieldId: 'mark_of_it',
+        entityId: QUILLON,
+        expression: rule.rule.predicate.left,
+      },
+    ],
+  });
+  assert.deepEqual(names(act(worked, 'create')!.fields), ['name']);
+  // A line that reads the record it stands in reads the same draft.
+  const lined = designOf(checked, stages, lines);
+  const own = asks(
+    LINES,
+    String(
+      (lined.operations as Row[]).find(({ operationId }) =>
+        /zibbet_lines_create$/u.test(String(operationId)),
+      )!.operationId,
+    ),
+    linkOf(lined, LINES),
+  );
+  assert.deepEqual(
+    names(act(designOf(checked, stages, lines, own), 'create')!.fields),
+    ['checked', 'name'],
+  );
+});
+
 test('of a record that is there an app never changes what it amounts to', () => {
   const measured = (...more: object[]) =>
     designOf(

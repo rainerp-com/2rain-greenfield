@@ -253,8 +253,10 @@ const WORKED_OUT = [
 ] as const;
 
 /** Every ID that a gate looks at: the condition of an act or a button, a condition
- * of a move, a rule that is asked at a move. Not a rule that is asked when a record
- * is saved: that one can only refuse. */
+ * of a move, a rule that is asked at a move. A rule that is asked when a record is
+ * saved can only refuse that record; but what it reads of ANOTHER one, through a
+ * link, lets a colleague's next record pass, so that counts too. Not what a line
+ * reads of the record it stands in: that is the same draft. */
 function gateIds(design: unknown): ReadonlySet<string> {
   const found = new Set<string>();
   const take = (value: unknown): void => {
@@ -281,13 +283,38 @@ function gateIds(design: unknown): ReadonlySet<string> {
         : [],
     ),
   );
-  for (const rule of rowsOf(design, 'formulaRules'))
-    if (
-      Array.isArray(rule.boundOperationIds) &&
-      rule.boundOperationIds.some((id) => !saves.has(id))
-    )
-      take(rule);
   const worked = WORKED_OUT.flatMap((section) => rowsOf(design, section));
+  const toItsHeader = new Set(
+    rowsOf(design, 'relations')
+      .filter(({ ownership }) => ownership === 'parentScopedChild')
+      .map(({ relationId }) => relationId),
+  );
+  /** The fields of other records that a rule reads, itself or by a value of its own
+   * record that is worked out from them. */
+  const takeLinked = (rule: Row): void => {
+    const seen = new Set<Row>();
+    const walk = (value: unknown): void => {
+      if (typeof value === 'string') {
+        for (const one of worked)
+          if (one.fieldId === value && !seen.has(one)) {
+            seen.add(one);
+            walk(one);
+          }
+      } else if (Array.isArray(value)) value.forEach(walk);
+      else if (isRow(value)) {
+        const { fieldId, relationIds } = value;
+        if (!Array.isArray(relationIds)) Object.values(value).forEach(walk);
+        else if (relationIds.every((id) => toItsHeader.has(id))) walk(fieldId);
+        else take(fieldId);
+      }
+    };
+    walk(rule);
+  };
+  for (const rule of rowsOf(design, 'formulaRules'))
+    if (Array.isArray(rule.boundOperationIds)) {
+      if (rule.boundOperationIds.some((id) => !saves.has(id))) take(rule);
+      else takeLinked(rule);
+    }
   for (let before = -1; before !== found.size;) {
     before = found.size;
     for (const one of worked) if (found.has(String(one.fieldId))) take(one);
