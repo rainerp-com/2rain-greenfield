@@ -331,6 +331,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The books of this company already hold an entry, so the day they start can no longer change.',
   'ledger.chartBeforeBooksStart':
     'This company needs its accounts and its calendar before the books can start. Set them up on the company page first.',
+  'ledger.openingRefused':
+    'What the books hold does not agree with this list any more. Nothing was booked. Check the list again.',
+  'ledger.historyUnpaired':
+    'A month of old books is booked only together with its exact opposite on the day before the books start. Nothing was booked. Bring the list in again.',
   'ledger.openingDateRefused':
     'Opening amounts are booked on the day before the books start. Use that day.',
   'ledger.openingNotYet':
