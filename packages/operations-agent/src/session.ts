@@ -2374,6 +2374,7 @@ export class OperationsAgentSession {
     if (!answer) return null;
     this.#workedOut = {
       ...(answer.from && { from: answer.from }),
+      ...(answer.asks && { asks: answer.asks }),
       ...(answer.rowIds && { rowIds: answer.rowIds }),
     };
     // By its full name, whatever short one was asked.

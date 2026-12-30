@@ -19,11 +19,17 @@ import { reportQueryId } from '../../packages/canonical-model/src/declared-repor
 import { seenFields } from '../../packages/postgres-provider/src/seen-by-person.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-import { KETTLE, KETTLES, kettle } from '../helpers/books-ask-design.js';
+import {
+  applied,
+  KETTLE,
+  KETTLES,
+  kettle,
+} from '../helpers/books-ask-design.js';
 import { fill, person, withoutRight } from '../helpers/books-ask-world.js';
 import {
   DID,
   does,
+  largestOf,
   BY_MAKER,
   MADE_BY,
   ofKettles,
@@ -36,6 +42,7 @@ import {
   type Told,
   withMakers,
 } from '../helpers/books-proof-world.js';
+import type { Json } from '../helpers/monthly-books-designs.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -464,6 +471,35 @@ test(
           },
         );
 
+        // Each change is made on the design as the one before left it.
+        let design = authored as Json;
+        const live = async (
+          customize: Awaited<ReturnType<typeof placed>>,
+          change: (now: Json) => unknown,
+        ) => {
+          const patch = change(design);
+          await customize.live(patch);
+          design = applied(design, [patch as Json]);
+        };
+        await t.test(
+          'a report that asks something else now gives no difference',
+          async () => {
+            const customize = await placed(w, 'books-proof');
+            // The same list and fields, but the largest in place of the sum.
+            await live(customize, largestOf);
+            await customize.close();
+            const since = 'The report was changed since';
+            assert.deepEqual(
+              twins(await readOn()),
+              [
+                ['10.00 CAD', '10.00 CAD', since],
+                ['20.00 CAD', '20.00 CAD', since],
+              ],
+              'another sum stands as if the records had changed',
+            );
+          },
+        );
+
         await t.test(
           'a report that reads something else now tells its old figures to who asked alone',
           async () => {
@@ -471,8 +507,8 @@ test(
               rows.find(({ row }) => row === 'Sales');
             assert.equal(sales(await readOn())!.then, '7250.00 CAD');
             const customize = await placed(w, 'books-proof');
-            await customize.live(ofMetal(authored));
-            await customize.live(ofKettles(authored, 'How we did'));
+            await live(customize, ofMetal);
+            await live(customize, (now) => ofKettles(now, 'How we did'));
             await customize.close();
             const mine = await readOn();
             assert.deepEqual(twins(mine), [
