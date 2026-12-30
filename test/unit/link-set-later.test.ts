@@ -261,6 +261,14 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/send-paper.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
+  // BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+  // carry marks. It is given only for the digest of every line and the day that
+  // the person read, which the ledger compares before it posts.
+  assert.deepEqual(callers('issueTurnBackGrant'), [
+    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
+    // digest of the very lines that were read.
+    'packages/postgres-provider/src/journal-turn-back.ts',
+  ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
@@ -271,9 +279,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // yes to all of them, over the day, currency and sums that were read, for
     // the lines the list holds; one that comes out otherwise is not made.
     'packages/postgres-provider/src/journal-post-step.ts',
-    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
-    // digest of the very lines that were read.
-    'packages/postgres-provider/src/journal-turn-back.ts',
     // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
     // journal it writes, marks ready and posts, all in one transaction.
     'packages/postgres-provider/src/money-move-step.ts',

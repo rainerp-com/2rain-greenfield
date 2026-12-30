@@ -267,6 +267,41 @@ test('what a list of entries is told, and what the press asks again', async (t) 
         },
       );
 
+      await t.test(
+        'the yes to turning an entry back is given for what was read alone',
+        async () => {
+          const { entry, operationMediation } = w.app.runtime;
+          const asked = (operation: string, more: object = {}) =>
+            entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                Promise.resolve(
+                  operationMediation.issueTurnBackGrant(
+                    view,
+                    `${NS}:operation.${operation}`,
+                    {
+                      recordId: randomUUID(),
+                      expectedRevision: 3,
+                      arguments: {
+                        reversalDigest: 'a'.repeat(64),
+                        reverseOn: day,
+                        ...more,
+                      },
+                    },
+                  ),
+                ),
+            );
+          assert.ok(await asked('bookkeeping_draft_post'));
+          for (const no of [
+            () => asked('bookkeeping_draft_post', { reversalDigest: '' }),
+            () => asked('bookkeeping_draft_post', { reverseOn: 'soon' }),
+            () => asked('bookkeeping_draft_post', { application: {} }),
+            () => asked('bookkeeping_draft_archive'),
+          ])
+            await assert.rejects(no, /requires a server-issued confirmation/u);
+        },
+      );
+
       await t.test('a posting that was stopped is taken up again', async () => {
         const list = listOf(
           Array.from({ length: 40 }, (_, at) => ({
