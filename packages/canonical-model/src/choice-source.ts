@@ -22,7 +22,7 @@ import {
 
 const P = 'northstar.choices';
 export const CHOICES_PROVIDER = P;
-export const CHOICES_LIMIT = 5_000;
+export const CHOICES_LIMIT = 50_000;
 export const CHOICES = {
   /** The first link it goes by: the way in from that record's own page. */
   about: `${P}:column.about`,
