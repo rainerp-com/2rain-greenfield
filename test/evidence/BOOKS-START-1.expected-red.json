@@ -6,7 +6,7 @@
       "name": "bs1-answers-without-every-right",
       "claim": "Who lacks one of the rights of a set reads no answer and no amount. The mutant answers them as anybody.",
       "file": "db/migrations/0408_ready_sets.sql",
-      "original": "  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL); END IF;\n",
+      "original": "  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL,'passed',passed); END IF;\n",
       "replacement": "  missing:='{}';\n",
       "test": {
         "files": ["test/postgres/ready-set-people.test.ts"]
@@ -43,10 +43,10 @@
     },
     {
       "name": "bs1-an-assistant-says-yes",
-      "claim": "An AI employee never says yes to a set, whatever rights it holds.",
+      "claim": "Neither an AI employee nor a robot ever says yes to a set, whatever rights it holds.",
       "file": "db/migrations/0408_ready_sets.sql",
-      "original": "  IF platform.is_ai_employee(tn,en,me) OR EXISTS",
-      "replacement": "  IF false OR EXISTS",
+      "original": "  IF north_star_internal.is_not_a_person(tn,en,me) THEN",
+      "replacement": "  IF false THEN",
       "test": {
         "files": ["test/postgres/ready-set-people.test.ts"]
       },
@@ -118,8 +118,8 @@
       "name": "bs1-another-companys-run",
       "claim": "What was filled in and done in one company is not there in another.",
       "file": "db/migrations/0408_ready_sets.sql",
-      "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),company,wanted) AND",
-      "replacement": "    WHERE (r.tenant_id,r.environment_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),wanted) AND",
+      "original": "    WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),company,wanted)\n      AND",
+      "replacement": "    WHERE (r.tenant_id,r.environment_id,r.set_id)=(north_star_internal.trusted_tenant_id(),\n        north_star_internal.trusted_environment_id(),wanted)\n      AND",
       "test": {
         "files": ["test/postgres/ready-set-clicks.test.ts"]
       },
@@ -128,6 +128,158 @@
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "another company sees and gets nothing of it",
           "expected": "began this"
+        }
+      ]
+    },
+    {
+      "name": "bs1-taken-back-in-another-order",
+      "claim": "What stands is told in the order it was done, also halfway a taking back. The mutant tells it from the plan as it lies.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "CASE WHEN state='back' THEN -s.at ELSE s.at END",
+      "replacement": "s.at",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "stopped halfway, what is left is read again and goes",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "a second person finishes the taking back of the first",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "the answer to the last step is lost, and the set can begin again",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "'entry'"
+        }
+      ]
+    },
+    {
+      "name": "bs1-a-taking-back-that-never-ends",
+      "claim": "Once nothing is left to take back the company may begin again. The mutant keeps the run.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "(v.state<>'back' OR EXISTS",
+      "replacement": "(true OR EXISTS",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "a second person finishes the taking back of the first",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "the answer to the last step is lost, and the set can begin again",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "'entry'"
+        }
+      ]
+    },
+    {
+      "name": "bs1-taken-back-while-used",
+      "claim": "What the books use by now stays on. The mutant does not listen to the answer of the ledger.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "if (used !== null) throw",
+      "replacement": "if (used === '') throw",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what the books use by now stays, with the reason",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "used between the yes and the step, it stays too, and that ends it",
+          "expected": "no form for save"
+        }
+      ]
+    },
+    {
+      "name": "bs1-used-told-to-anybody",
+      "claim": "Only who may set up the accounts learns whether one is used.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  IF NOT coalesce(north_star_internal.ledger_may(",
+      "replacement": "  IF false AND NOT coalesce(north_star_internal.ledger_may(",
+      "test": {
+        "files": ["test/postgres/ready-set-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "only who may set up the accounts learns that one is used",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bs1-rights-of-the-set-of-today-alone",
+      "claim": "Who lacks a right to what was done reads nothing, also when the set was changed since. The mutant asks what its caller names.",
+      "file": "db/migrations/0408_ready_sets.sql",
+      "original": "  missing:=north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]'));",
+      "replacement": "  missing:=north_star_internal.ready_set_missing(company,needs);",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "who lacks the right to what was done reads none of it",
+          "expected": "\\+ +run:|\\+ +answers"
+        }
+      ]
+    },
+    {
+      "name": "bs1-another-act-in-the-same-place",
+      "claim": "Another act that is put in the same place of a set is a step of its own. The mutant names a step by its place alone.",
+      "file": "packages/canonical-model/src/ready-set.ts",
+      "original": "[one(`${step.stepId}:${step.act}`, null)]",
+      "replacement": "[one(step.stepId, null)]",
+      "test": {
+        "files": ["test/postgres/ready-set-changed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-changed.test.ts",
+          "name": "another act in the same place is not done yet",
+          "expected": "did not match"
         }
       ]
     }

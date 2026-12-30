@@ -202,6 +202,28 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
       (view) =>
         Promise.resolve(trustedContextForRequestRuntimeView(view).principalId),
     );
+  /** What the database answers this person by itself, whoever calls it. */
+  const asPerson = async (
+    actor: string,
+    sql: string,
+    values: readonly unknown[],
+  ) => {
+    const client = await w.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                set_config('north_star.principal_id',$3,true)`,
+        [w.tenantId, w.environmentId, await principalOf(actor)],
+      );
+      await client.query('SET LOCAL ROLE north_star_runtime');
+      return (await client.query<{ out: unknown }>(sql, [...values])).rows[0]
+        ?.out;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
   /** An entry of the company itself, on two of its accounts. */
   const entry = (debit: string, credit: string) =>
     w.asOwner(
@@ -234,7 +256,7 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     cutAt,
     lostAfter,
     entry,
-    principalOf,
+    asPerson,
     chosen,
   };
 }

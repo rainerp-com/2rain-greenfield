@@ -117,14 +117,21 @@ test(
               assert.match(other.text, /the right to “Put account”/u);
               assert.doesNotMatch(other.html, /1710|Mooring\b/u);
               // The database says so too, whatever its caller leaves out.
-              const { rows } = await w.pool.query<{ needs: unknown }>(
-                `SELECT v.needs FROM platform.ready_set_versions v JOIN platform.ready_set_runs r USING (tenant_id,environment_id,run_id)
-                  WHERE r.set_id=$1 AND v.state='agreed'`,
-                [MORE_ID],
+              const { rows } = await w.pool.query<{ r: string }>(
+                'SELECT DISTINCT resource_id AS r FROM platform.current_policy_permission_grants WHERE permission_id=$1',
+                [START],
               );
-              assert.match(
-                JSON.stringify(rows[0]!.needs),
-                new RegExp(PUT, 'u'),
+              assert.deepEqual(
+                await s.asPerson(
+                  'buyer',
+                  'SELECT platform.ready_set_read($1,$2,$3::jsonb) AS out',
+                  [
+                    COMPANY,
+                    MORE_ID,
+                    JSON.stringify([{ p: START, r: rows[0]!.r }]),
+                  ],
+                ),
+                { missing: [PUT], begun: true, passed: false },
               );
             },
           );

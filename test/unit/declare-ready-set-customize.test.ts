@@ -6,6 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+
+import { readySetPage } from '../../apps/web/src/ready-set-screen.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   actsForSets,
@@ -124,6 +126,13 @@ test('what a set may not be is refused in words', () => {
       },
       /not there any more/u,
     ],
+    [
+      {
+        ...YARD,
+        offered: { noneIn: 'northstar.app:source.no_such_list', says: 'x' },
+      },
+      /no such list/u,
+    ],
   ] as const)
     assert.match(
       refusalOf(base, { kind: 'declareReadySet', show: true, set }),
@@ -162,11 +171,11 @@ test('the answers come to steps, a row by its own number, and go back last first
     'accounts.2.name': 'Savings',
     'accounts.2.other': 'not asked',
     stranger: 'x',
-    '-accounts.2': 'yes',
+    '-accounts:putAccount.2': 'yes',
     '-nothing': 'yes',
   });
   assert.deepEqual(Object.keys(answers).sort(), [
-    '-accounts.2',
+    '-accounts:putAccount.2',
     'accounts.0.code',
     'accounts.0.name',
     'accounts.2.code',
@@ -176,7 +185,7 @@ test('the answers come to steps, a row by its own number, and go back last first
   const steps = plannedSteps(set, answers);
   assert.deepEqual(
     steps.map(({ key }) => key),
-    ['start', 'accounts.0', 'accounts.2'],
+    ['start:setBooksStart', 'accounts:putAccount.0', 'accounts:putAccount.2'],
   );
   assert.deepEqual(steps[1]!.answers, {
     active: 'yes',
@@ -190,14 +199,14 @@ test('the answers come to steps, a row by its own number, and go back last first
   assert.deepEqual(
     backOf(steps.slice(1)).map(({ key, back }) => [key, 'act' in back]),
     [
-      ['accounts.2', true],
-      ['accounts.0', true],
+      ['accounts:putAccount.2', true],
+      ['accounts:putAccount.0', true],
     ],
   );
   const whole = backOf(steps);
   assert.deepEqual(
     whole.map(({ key }) => key),
-    ['accounts.2', 'accounts.0', 'start'],
+    ['accounts:putAccount.2', 'accounts:putAccount.0', 'start:setBooksStart'],
   );
   assert.ok(whole.every(({ back }) => 'stays' in back));
   assert.match(JSON.stringify(whole[0]), /“First day” stays and needs it/u);
@@ -270,4 +279,36 @@ test('the form and the assistant make the same set from a choice of acts', async
   // The acts and what they ask stand in its second step, never in the first.
   assert.doesNotMatch(JSON.stringify(seen[0]), /expectedPrior|"asks"/u);
   assert.match(JSON.stringify(seen[1]), /putAccount/u);
+});
+
+test('it goes on by itself only after a yes or "Go on", never for who looks at it', async () => {
+  const shown = {
+    set: YARD,
+    revision: 2,
+    answers: {},
+    state: 'doing',
+    mine: true,
+    by: null,
+    steps: [
+      { key: 'a', label: 'A', does: '', effects: [], parts: [], state: 'todo' },
+    ],
+    stop: null,
+  };
+  const said = () => Promise.resolve(shown);
+  const page = async (submission: Record<string, string> | null) => {
+    const answer = await readySetPage(
+      { open: said, yes: said, goOn: said } as never,
+      {} as never,
+      { setId: YARD_ID, company: '10000000-0000-4000-8000-0000000000aa' },
+      submission,
+      { url: '/', parts: () => '' },
+    );
+    assert.ok(answer && 'html' in answer);
+    return answer.html.includes('data-step-go-on');
+  };
+  const pressed = { setRevision: '2', setThen: 'yes' };
+  assert.equal(await page(null), false);
+  assert.equal(await page({ ...pressed, setStage: 'open' }), false);
+  for (const setStage of ['yes', 'yesBack', 'goOn'])
+    assert.equal(await page({ ...pressed, setStage }), true, setStage);
 });

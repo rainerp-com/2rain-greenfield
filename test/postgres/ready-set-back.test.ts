@@ -203,28 +203,12 @@ test(
         await t.test(
           'only who may set up the accounts learns that one is used',
           async () => {
-            const asked = async (actor: string, company: string) => {
-              const principal = await s.principalOf(actor);
-              const client = await w.pool.connect();
-              try {
-                await client.query('BEGIN');
-                await client.query(
-                  `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
-                          set_config('north_star.principal_id',$3,true)`,
-                  [w.tenantId, w.environmentId, principal],
-                );
-                await client.query('SET LOCAL ROLE north_star_runtime');
-                return (
-                  await client.query<{ used: string | null }>(
-                    "SELECT platform.ledger_account_used($1,'1410') AS used",
-                    [company],
-                  )
-                ).rows[0]!.used;
-              } finally {
-                await client.query('ROLLBACK');
-                client.release();
-              }
-            };
+            const asked = (actor: string, company: string) =>
+              s.asPerson(
+                actor,
+                "SELECT platform.ledger_account_used($1,'1410') AS out",
+                [company],
+              );
             assert.equal(await asked('manager', NEW_YARD), 'entry');
             await s.holds('buyer', null, [
               'northstar.ledger:permission.books_configure',
