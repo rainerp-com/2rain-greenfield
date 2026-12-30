@@ -38,6 +38,7 @@ export type CcaRefusalCode =
   | 'cca.taxYearInvalid'
   | 'cca.dayOutsideTaxYear'
   | 'cca.dayInvalid'
+  | 'cca.acquiredDayMissing'
   | 'cca.amountInvalid'
   | 'cca.claimExceedsMaximum'
   | 'cca.claimNotAllowed';
@@ -55,6 +56,8 @@ export interface CcaAddition {
   readonly costMinor: bigint;
   /** Civil day the property became available for use (inside the tax year). */
   readonly availableForUseDay: string;
+  /** Civil day it was acquired; a catalog that goes by it asks for it. */
+  readonly acquiredDay?: string;
   /** The person marks the property ineligible for the accelerated treatment. */
   readonly acceleratedIneligible?: boolean;
 }
@@ -179,8 +182,26 @@ export function ccaClassFor(
 }
 
 function factorFor(row: CcaClassRow, addition: CcaAddition): Ratio {
-  const matches = row.firstYearFactors.filter((factor: CcaFirstYearFactor) =>
-    within(addition.availableForUseDay, factor.from, factor.to),
+  const { acquiredDay } = addition;
+  if (acquiredDay !== undefined)
+    dayNumber(acquiredDay, 'acquired day', 'cca.dayInvalid');
+  // Without the day nobody can say which row counts: asked, never assumed.
+  else if (
+    row.firstYearFactors.some((one) => one.acquiredFrom ?? one.acquiredTo)
+  )
+    throw new CcaRefusal(
+      'cca.acquiredDayMissing',
+      `class ${row.classId} goes by the day acquired in catalog version ${row.catalogVersion}`,
+    );
+  const matches = row.firstYearFactors.filter(
+    (factor: CcaFirstYearFactor) =>
+      within(addition.availableForUseDay, factor.from, factor.to) &&
+      (acquiredDay === undefined ||
+        within(
+          acquiredDay,
+          factor.acquiredFrom ?? null,
+          factor.acquiredTo ?? null,
+        )),
   );
   if (matches.length !== 1)
     throw new CcaRefusal(
