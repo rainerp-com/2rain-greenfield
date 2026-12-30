@@ -85,6 +85,9 @@ import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
+import './agent-trail-read.js';
+import { AgentTrail } from './agent-trail.js';
+import { takeActBackEngine } from './agent-trail-action.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -1343,6 +1346,13 @@ export function composeServingGateways(
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    // BOOKS-PROOF-1: an act of the assistant, by the step that takes it back.
+    takeActBackEngine({
+      ...acting,
+      trail: new AgentTrail(runtimePool),
+      queryGateway,
+      engineOf: (kind) => engines.of(kind),
+    }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),

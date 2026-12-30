@@ -1,6 +1,6 @@
 # BOOKS-PROOF-1: every answer and act of the assistant shows how
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
 
 After the read of 29 December (five musts, each taken over; no second read of the design). Same branch as BOOKS-ASK-1.

@@ -661,6 +661,7 @@ const suiteDefinitions = [
       'test/unit/timeline-chart.test.ts',
       'test/unit/totals-kept.test.ts',
       'test/unit/totals-shown.test.ts',
+      'test/unit/trail-black-out.test.ts',
       'test/unit/ui-gaps-1.test.ts',
       'test/unit/unique-scope.test.ts',
       'test/unit/unit-down.test.ts',

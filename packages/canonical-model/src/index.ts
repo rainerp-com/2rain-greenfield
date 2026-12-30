@@ -234,6 +234,7 @@ export * from './record-parts.js';
 export * from './record-part-defaults.js';
 export * from './service-due-source.js';
 export * from './ai-limits-source.js';
+export * from './ai-trail-source.js';
 export * from './ai-chats-source.js';
 export * from './side-place-defaults.js';
 export * from './bulk-jobs-source.js';

@@ -126,7 +126,13 @@ import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversi
 import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
 import type { PostingRuleCatalogEntry } from '../../canonical-model/src/posting-rule.js';
-import { sumSentence } from './limit-words.js';
+import { blackedOut } from './trail-black-out.js';
+import {
+  amountWords,
+  HOW_WORDS,
+  sumSentence,
+  WHEN_WORDS,
+} from './limit-words.js';
 import {
   deedAmount,
   deedMay,
@@ -194,6 +200,7 @@ export type AgentRuntime = Pick<
       | 'partOfTypes'
       | 'ownMoney'
       | 'bulkJobs'
+      | 'agentTrail'
     >
   >;
 
@@ -315,6 +322,8 @@ export interface KeptPlan {
   readonly shown: PlanForApproval;
   /** The change that this plan takes back, for an Undo. */
   readonly undoes?: string;
+  /** BOOKS-PROOF-1: what had been read when it was made. */
+  readonly rests?: TrailAt;
 }
 
 export interface KeptPlanState {
@@ -385,6 +394,13 @@ export interface SessionNews {
   /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
    * What was saved before that has none. */
   readonly used?: readonly string[];
+  /** BOOKS-PROOF-1: where what is read for this request is written down. */
+  readonly trail?: TrailAt | null;
+}
+/** A proof of reads, and how many parts it has by now. */
+export interface TrailAt {
+  readonly proofId: string;
+  readonly parts: number;
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -424,6 +440,8 @@ export interface OperationsAgentSessionOptions {
    */
   readonly immediateEdits: readonly ImmediateEditDeclaration[];
   readonly mintId?: () => string;
+  /** BOOKS-PROOF-1: the kept chat it speaks in, for the proof. */
+  readonly runId?: string;
   /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
   readonly keeper?: DeedKeeper;
   /**
@@ -623,6 +641,7 @@ interface StoredPlan {
   status: 'waiting' | 'approved' | 'declined' | 'executed' | 'failed';
   readonly shown: PlanForApproval;
   undoes?: string;
+  readonly rests?: TrailAt;
   /** Without a keeper: the limits whose sums stood on its card. */
   readonly showed?: ReadonlySet<string>;
   /** Of a kept plan: steps of which it is already known how they ended. */
@@ -702,6 +721,11 @@ export class OperationsAgentSession {
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
+  /** BOOKS-PROOF-1: the reads of this request, as far as they are written. */
+  #trail: TrailAt | null = null;
+  #trailMoved = false;
+  /** The records that were given to the AI since the last read began. */
+  #given = new Map<string, TrailRecord>();
   constructor(options: OperationsAgentSessionOptions) {
     // What the host changes in its options later still counts.
     this.#options = Object.create(options, {
@@ -780,9 +804,11 @@ export class OperationsAgentSession {
   ): Promise<ImmutableJsonValue> {
     switch (tool as OperationsAgentToolId) {
       case 'erp_discover':
-        return this.#discover(input);
+        return input.mode === 'resolve'
+          ? this.#proven(input, () => this.#discover(input))
+          : this.#discover(input);
       case 'erp_query':
-        return this.#query(input);
+        return this.#proven(input, () => this.#query(input));
       case 'erp_plan':
         return this.#plan(input, false, undefined, signal);
       case 'erp_execute':
@@ -791,6 +817,56 @@ export class OperationsAgentSession {
         return this.#verify(input, signal, leave);
       default:
         throw new ToolInputError(`no such tool ${tool}`);
+    }
+  }
+
+  /**
+   * BOOKS-PROOF-1: what a read gave is written down before the AI has it, so an
+   * answer that rests on it has its proof before a word of it is shown. The
+   * values are kept as they were given; one that the list of changes blacks out
+   * is blacked out here too. Where it cannot be written, the AI says so.
+   */
+  async #proven(
+    asked: Record<string, ImmutableJsonValue>,
+    read: () => Promise<ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const { agentTrail } = this.#options.runtime;
+    this.#given = new Map();
+    const said = await read();
+    if (!agentTrail) return said;
+    const told = this.#bounded(said);
+    const records = [...this.#given.values()];
+    try {
+      const { proofId } = this.#trail ?? { proofId: this.#mint() };
+      const parts = await this.#run((view) =>
+        agentTrail.write(
+          view,
+          this.#options.companyId,
+          proofId,
+          {
+            kind: 'answer',
+            ...(this.#options.runId && { runId: this.#options.runId }),
+          },
+          {
+            asked,
+            said: blackedOut(told, pinnedCatalog(view)),
+            ...(records.length && {
+              records: records as unknown as ImmutableJsonValue,
+            }),
+          },
+        ),
+      );
+      this.#trail = { proofId, parts };
+      this.#trailMoved = true;
+      return said;
+    } catch {
+      return isRecord(said)
+        ? {
+            ...said,
+            noProof:
+              'What was read here could not be written down. Say that this answer has no proof.',
+          }
+        : said;
     }
   }
 
@@ -1125,7 +1201,10 @@ export class OperationsAgentSession {
    * The person's words for this turn. Only the currency codes named in them
    * are kept: a plan may use a currency the person named.
    */
-  noteRequest(text: string): void {
+  noteRequest(text: string, reads: TrailAt | null = null): void {
+    // What is read for the new one has a proof of its own.
+    if (this.#trail !== reads) this.#trailMoved = true;
+    this.#trail = reads;
     // A currency named in an earlier request does not carry over.
     this.#requestCurrencies = new Set();
     for (const match of text.matchAll(/\b[A-Z]{3}\b/gu)) {
@@ -1164,6 +1243,11 @@ export class OperationsAgentSession {
   ): void {
     for (const record of records) {
       const key = `${entityId}/${record.recordId}`;
+      this.#given.set(record.recordId, {
+        typeId: entityId,
+        recordId: record.recordId,
+        revision: record.revision,
+      });
       if (record.recordId === exactId) this.#identify(key, 'exact');
       else this.#noteCandidate(entityId, record.recordId);
       for (const [fieldId, value] of Object.entries(record.values)) {
@@ -1444,7 +1528,10 @@ export class OperationsAgentSession {
         return record ? [record] : [];
       }),
       used: [...this.#newUsed],
+      ...(this.#trailMoved && { trail: this.#trail }),
     } satisfies SessionNews;
+    const moved = this.#trailMoved;
+    this.#trailMoved = false;
     this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
@@ -1452,7 +1539,7 @@ export class OperationsAgentSession {
     return news.identities.length +
       news.currencies.length +
       news.touched.length +
-      news.used.length
+      news.used.length || moved
       ? news
       : null;
   }
@@ -1484,7 +1571,8 @@ export class OperationsAgentSession {
   keptPlan(planId: string): (KeptPlan & Pick<KeptPlanState, 'status'>) | null {
     const plan = this.#plans.get(planId);
     if (!plan) return null;
-    const { steps, release, digest, riskClass, shown, undoes, status } = plan;
+    const { steps, release, digest, riskClass, shown, undoes, rests, status } =
+      plan;
     return {
       planId,
       steps,
@@ -1493,6 +1581,7 @@ export class OperationsAgentSession {
       riskClass,
       shown,
       ...(undoes === undefined ? {} : { undoes }),
+      ...(rests && { rests }),
       status:
         status === 'waiting' || status === 'declined' ? status : 'approved',
     };
@@ -1511,6 +1600,7 @@ export class OperationsAgentSession {
       approvedByPerson: state.byPerson,
       status: state.status,
       known: state.results,
+      ...(kept.rests && { rests: kept.rests }),
       ...(undoes === undefined ? {} : { undoes }),
     };
     this.#plans.set(planId, plan);
@@ -3394,6 +3484,7 @@ export class OperationsAgentSession {
           riskClass,
           shown: presentation,
           approvedByPerson: personsUndo,
+          ...(this.#trail && { rests: this.#trail }),
           status: atOnce ? 'approved' : 'waiting',
         });
         if (atOnce)
@@ -3439,6 +3530,7 @@ export class OperationsAgentSession {
         shown: presentation,
         ...(signal ? { approvalSignal: signal } : {}),
         showed: new Set(showed),
+        ...(this.#trail && { rests: this.#trail }),
         approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
@@ -4358,15 +4450,13 @@ export class OperationsAgentSession {
           let input = operationInput;
           let grant = step.issue?.grant;
           const { limits } = this.#options;
-          const facts =
+          const looked =
             keeper || limits
-              ? await this.#factsNow(
-                  view,
-                  step,
-                  recordId,
-                  await (keeper ? keeper.limits() : limits!.read()),
-                )
+              ? await (keeper ? keeper.limits() : limits!.read())
               : null;
+          const facts = looked
+            ? await this.#factsNow(view, step, recordId, looked)
+            : null;
           const shown = amountsOf(step);
           if (facts) notBegun = await asked(facts, shown);
           if (notBegun !== null) return null;
@@ -4404,36 +4494,54 @@ export class OperationsAgentSession {
                 );
             }
           }
-          return this.#options.runtime.operationGateway.invoke(
-            view,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId: step.operation.operationId,
-              input,
-              idempotencyKey,
-              confirmationGrant:
-                grant ??
-                (step.operation.confirmation === 'humanRequired'
-                  ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
-                      view,
-                      step.operation.operationId,
-                      input,
-                    )
-                  : null),
+          // BOOKS-PROOF-1: written down first, under the key of the act, and
+          // tied to it by the database in the act's own transaction.
+          await this.#proveAct(view, plan, step, idempotencyKey, {
+            recordId,
+            looked,
+            content: {
+              given: input,
+              ...(step.prior && { before: step.prior }),
+              ...(step.amount && { amount: { ...step.amount } }),
             },
-            this.#options.runtime.operationMediation.issueInvocation(
+          });
+          const act = () =>
+            this.#options.runtime.operationGateway.invoke(
               view,
-              'AGENT',
-              'booking' in step.operation &&
-                step.operation.booking?.bindingVersion === 'booking.exactSet/v1'
-                ? this.#options.companyId
-                : undefined,
-              // Only a person's own yes covers what the step opens.
-              plan.approvedByPerson && step.opening
-                ? { entityId: step.opening.entityId, moves: step.opening.moves }
-                : undefined,
-            ),
-          );
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: step.operation.operationId,
+                input,
+                idempotencyKey,
+                confirmationGrant:
+                  grant ??
+                  (step.operation.confirmation === 'humanRequired'
+                    ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
+                        view,
+                        step.operation.operationId,
+                        input,
+                      )
+                    : null),
+              },
+              this.#options.runtime.operationMediation.issueInvocation(
+                view,
+                'AGENT',
+                'booking' in step.operation &&
+                  step.operation.booking?.bindingVersion ===
+                    'booking.exactSet/v1'
+                  ? this.#options.companyId
+                  : undefined,
+                // Only a person's own yes covers what the step opens.
+                plan.approvedByPerson && step.opening
+                  ? {
+                      entityId: step.opening.entityId,
+                      moves: step.opening.moves,
+                    }
+                  : undefined,
+              ),
+            );
+          const { agentTrail } = this.#options.runtime;
+          return agentTrail ? agentTrail.during(idempotencyKey, act) : act();
         }, plan.approvedByPerson);
         if (changedTo || linesChanged || notWarned || notBegun || !result) {
           stopped = true;
@@ -4838,6 +4946,15 @@ export class OperationsAgentSession {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
     let job = await this.#run(async (view) => {
+      await this.#proveAct(view, plan, step, jobId, {
+        looked: await (this.#options.keeper?.limits() ??
+          this.#options.limits?.read() ??
+          null),
+        content: {
+          change: { job: jobId, records: step.bulk!.job.total },
+          ...(step.amount && { amount: { ...step.amount } }),
+        },
+      });
       const { kind, also, recordTypeIds, steps, stepTypes } = this.#factsOf(
         view,
         step,
@@ -4871,6 +4988,65 @@ export class OperationsAgentSession {
         bulkStanding(job, [], []),
       ),
     };
+  }
+
+  /** BOOKS-PROOF-1: the proof of an act, before it is done. Not written, not
+   * done: the error says so, and nothing was sent. */
+  async #proveAct(
+    view: RequestRuntimeView,
+    plan: StoredPlan,
+    step: PlanStep,
+    proofId: string,
+    {
+      recordId,
+      looked,
+      content,
+    }: {
+      readonly recordId?: string;
+      readonly looked: readonly AiLimit[] | null;
+      readonly content: ImmutableJsonValue;
+    },
+  ): Promise<void> {
+    const { agentTrail } = this.#options.runtime;
+    if (!agentTrail) return;
+    try {
+      await agentTrail.write(
+        view,
+        this.#options.companyId,
+        proofId,
+        {
+          kind: 'act',
+          ...(this.#options.runId && { runId: this.#options.runId }),
+          operationId: step.operation.operationId,
+          recordTypeId: step.entity,
+          ...(recordId === undefined ? { many: true as const } : { recordId }),
+          under: {
+            how: this.#undoPlans.has(plan.planId)
+              ? 'undo'
+              : plan.approvedByPerson
+                ? 'yes'
+                : 'alone',
+            ...(looked?.length && {
+              limits: looked.map(({ how, above, when }) => ({
+                how: HOW_WORDS[how],
+                when: WHEN_WORDS[when],
+                ...(above && { above: amountWords(above) }),
+              })),
+            }),
+          },
+          ...(plan.rests && {
+            readsOf: plan.rests.proofId,
+            readsThrough: plan.rests.parts,
+          }),
+        },
+        blackedOut(content, pinnedCatalog(view)),
+        true,
+      );
+    } catch {
+      throw new ToolInputError(
+        'The proof of this act could not be written down, so it was not done. Nothing was changed.',
+      );
+    }
   }
 
   /** Does its pieces here until it is over or the time is. A person's Stop of
@@ -5097,6 +5273,12 @@ export class OperationsAgentSession {
 
 // ------------------------------------------------------------------ helpers
 
+/** The state a record was in when the AI was given it. */
+interface TrailRecord {
+  readonly typeId: string;
+  readonly recordId: string;
+  readonly revision: number;
+}
 type AskableSources = Awaited<
   ReturnType<AgentRuntime['queryGateway']['askableSources']>
 >;

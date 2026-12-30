@@ -1,0 +1,286 @@
+// postgres-suite: postgres-864 (estimate 90 s)
+/**
+ * BOOKS-PROOF-1: every answer and act of the assistant shows how. On kettles, a
+ * type the test makes, and on the books: the proof and the act are there
+ * together or not at all, nobody can change it, a figure of last month still
+ * shows what was read then beside what has changed since, each value goes only
+ * to who may read it, and one press takes an act back where its engine can.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { TRAIL_READS_SOURCE } from '../../packages/canonical-model/src/ai-trail-source.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { KETTLE, KETTLES, kettle } from '../helpers/books-ask-design.js';
+import { fill, person, withoutRight } from '../helpers/books-ask-world.js';
+import {
+  DID,
+  does,
+  opened,
+  READ,
+  trailReaders,
+  type Told,
+  withTrail,
+} from '../helpers/books-proof-world.js';
+import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+import { withResultMarks } from '../helpers/result-marks-world.js';
+
+const LINES = 'northstar.ledger:source.posted_lines';
+const NS = 'northstar.app';
+const PRICE = kettle('price');
+const edit = (target: string, price: string) => ({
+  operationId: `${NS}:operation.custom_kettle_update`,
+  target,
+  patch: { [PRICE]: price },
+});
+
+test(
+  'BOOKS-PROOF-1: every answer and act of the assistant shows how',
+  { timeout: 900_000 },
+  async (t) => {
+    await withResultMarks(
+      'books-proof',
+      'bill',
+      async (w) => {
+        const { company } = await fill(w);
+        const app = await opened(w, 'books-proof');
+        const { list, ofRecord, as, back } = trailReaders(app.runtime);
+        const { session, query } = person(
+          { app: app.runtime } as never,
+          company,
+          {
+            approve: () => Promise.resolve(true),
+          },
+        );
+        const count = async (table: string) =>
+          Number(
+            (
+              await w.pool.query<{ n: string }>(
+                `SELECT count(*)::text AS n FROM platform.${table}`,
+              )
+            ).rows[0]!.n,
+          );
+        const priceOf = async (recordId: string) =>
+          (await query(KETTLES.replace('_list', '_get'), { recordId }))
+            .records[0].values[PRICE];
+        const all = await query(KETTLES);
+        assert.equal(all.noProof, undefined, 'the proof was not written');
+        const { recordId } = (
+          all.records as readonly { readonly recordId: string }[]
+        ).find((one) => JSON.stringify(one).includes('Kettle 1'))!;
+
+        await t.test('an act and its proof, in one transaction', async () => {
+          session.noteRequest('What did steel cost in May? Then make it 130.');
+          const steel = await query(LINES, {
+            from: '2025-05',
+            through: '2025-05',
+            by: ['Account'],
+            figures: ['net'],
+            conditions: [
+              { fieldId: 'account_kind', is: 'equal', value: 'Cost of sales' },
+            ],
+          });
+          assert.equal(steel.outcome, 'exact', JSON.stringify(steel));
+          await priceOf(recordId);
+          const done = await does(session, [edit(recordId, '130')]);
+          assert.match(JSON.stringify(done), /succeeded/u);
+          const [act, answer] = (await list(DID, company)) as readonly Told[];
+          assert.deepEqual(
+            [act!.kind, act!.record_name, act!.under_what, act!.reads],
+            ['Did something', 'Kettle 1', 'Your yes', '2'],
+          );
+          assert.equal(act!.what, 'Change: Kettle');
+          assert.equal(act!.taking_back, 'The old values are written again');
+          assert.deepEqual(
+            [answer!.kind, answer!.record, answer!.taking_back],
+            ['Answered', null, 'Nothing was changed'],
+          );
+          assert.equal(await count('agent_trail_ties'), 1);
+          // The words of the person are kept nowhere in it.
+          const { rows: found } = await w.pool.query(
+            "SELECT 1 FROM platform.agent_trail_contents WHERE body::text LIKE '%What did steel cost%'",
+          );
+          assert.equal(found.length, 0, 'the person’s own sentence was kept');
+        });
+
+        const steelOn = async (record: string, actor?: string) =>
+          (await ofRecord(
+            TRAIL_READS_SOURCE,
+            company,
+            KETTLE,
+            record,
+            actor,
+          ))!.find(({ row }) => row === '5000 Steel');
+        await t.test('a figure as it was, beside what changed', async () => {
+          await (
+            await w.journal(
+              company,
+              [
+                ['5000', 'debit', '100.01'],
+                ['1010', 'credit', '100.01'],
+              ],
+              {},
+              { date: '2025-05-29' },
+            )
+          ).post();
+          const steel = (await steelOn(recordId))!;
+          assert.deepEqual(
+            [steel.then, steel.now, steel.changed_by],
+            ['3460.74 CAD', '3560.75 CAD', '100.01 CAD'],
+          );
+          assert.equal(steel.for_which_days, '2025-05-01 to 2025-05-31');
+          const seen = (await ofRecord(
+            TRAIL_READS_SOURCE,
+            company,
+            KETTLE,
+            recordId,
+          ))!.find(({ figure }) => figure === 'Version 1')!;
+          assert.match(seen.then!, /Metal: Copper; Price: 120\.1/u);
+          assert.deepEqual(
+            [seen.now, seen.changed_by],
+            ['Version 2', 'Price: 130.00'],
+          );
+        });
+
+        await t.test('nobody can change or take away a proof', async () => {
+          for (const sql of [
+            "UPDATE platform.agent_trail SET under='{}'",
+            'DELETE FROM platform.agent_trail',
+            'TRUNCATE platform.agent_trail CASCADE',
+            "UPDATE platform.agent_trail_contents SET body='{}'",
+            'DELETE FROM platform.agent_trail_contents',
+            'UPDATE platform.agent_trail_ties SET revision=9',
+            'DELETE FROM platform.agent_trail_ties',
+          ])
+            await assert.rejects(
+              w.pool.query(sql),
+              /agent\.proofKept/u,
+              `a proof was changed: ${sql}`,
+            );
+          const { rows } = await w.pool.query<{ may: boolean }>(
+            `SELECT bool_or(has_table_privilege(r,'platform.'||t,p)) AS may
+               FROM unnest(ARRAY['north_star_runtime','north_star_workflow_worker']) r,
+                 unnest(ARRAY['agent_trail','agent_trail_contents','agent_trail_ties']) t,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE']) p`,
+          );
+          assert.equal(rows[0]!.may, false);
+        });
+
+        const { operationGateway, operationMediation, agentTrail } =
+          app.runtime;
+        /** The assistant's own way to the gateway, without its session. */
+        const direct = (price: string, expectedRevision: number) =>
+          as('manager', async (view) => {
+            const operationId = `${NS}:operation.custom_kettle_update`;
+            const input = {
+              recordId,
+              expectedRevision,
+              patch: { [PRICE]: price },
+            };
+            const done = await operationGateway.invoke(
+              view as never,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input,
+                idempotencyKey: randomUUID(),
+                confirmationGrant: null,
+              },
+              operationMediation.issueInvocation(view as never, 'AGENT'),
+            );
+            return done.outcome;
+          });
+        await t.test('no act without its proof', async () => {
+          const acts = await count('agent_trail_ties');
+          await assert.rejects(
+            agentTrail.during(randomUUID(), () => direct('1', 2)),
+            () => true,
+            'an act was done under a proof that is not there',
+          );
+          assert.equal(await count('agent_trail_ties'), acts);
+          assert.equal(await priceOf(recordId), '130');
+          // By a way that names none, the row says so itself.
+          assert.equal(await direct('131', 2), 'succeeded');
+          const [bare] = await list(DID, company);
+          assert.equal(bare!.under_what, 'Its proof was not written down');
+          assert.equal(bare!.record_name, 'Kettle 1');
+          assert.equal(await direct('130', 3), 'succeeded');
+        });
+
+        await t.test('one press takes it back, once', async () => {
+          const mine = (await list(DID, company)).find(
+            ({ under_what }) => under_what === 'Your yes',
+          )!;
+          const early = await (await back(company, mine.rowId)).read();
+          assert.equal(early?.kind, 'refused', JSON.stringify(early));
+          assert.match(
+            JSON.stringify(early),
+            /was changed after the assistant did this/u,
+          );
+          await priceOf(recordId);
+          await does(session, [edit(recordId, '140')]);
+          const [last] = await list(DID, company);
+          const button = await back(company, last!.rowId);
+          const seen = await button.read();
+          assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+          assert.match(JSON.stringify(seen), /140\.00.*130\.00/u);
+          const done = await button.yes(seen as never);
+          assert.equal(done?.kind, 'done', JSON.stringify(done));
+          assert.equal(await priceOf(recordId), '130');
+          const again = await (await back(company, last!.rowId)).read();
+          assert.equal(again?.kind, 'refused');
+        });
+
+        await t.test('told only to who may read it today', async () => {
+          const colleague = await list(DID, company, 'buyer');
+          assert.ok(colleague.length > 0, 'a colleague sees no act at all');
+          assert.ok(
+            colleague.every(({ kind }) => kind !== 'Answered'),
+            'a colleague was told of an answer',
+          );
+          const without = withoutRight(w);
+          await without(
+            `${NS}:permission.bookkeeping_report_read`,
+            async () => {
+              const rows = (await ofRecord(
+                TRAIL_READS_SOURCE,
+                company,
+                KETTLE,
+                recordId,
+              ))!;
+              assert.ok(rows.length > 0);
+              assert.doesNotMatch(
+                JSON.stringify(rows),
+                /3460\.74|3560\.75|5000 Steel/u,
+                'a figure was told to who may not read it',
+              );
+              assert.match(JSON.stringify(rows), /Not shown to you/u);
+            },
+          );
+          await without(`${NS}:permission.custom_kettle_read`, async () => {
+            const rows = await list(DID, company);
+            assert.ok(
+              rows.every(({ kind }) => kind === 'Answered'),
+              'an act on a record that may not be read was told',
+            );
+            assert.doesNotMatch(
+              JSON.stringify(await list(READ, company)),
+              /120\.1|Kettle 1/u,
+              'a record was told to who may not read it',
+            );
+          });
+          assert.deepEqual(
+            await list(DID, await w.company()),
+            [],
+            'another company was told of it',
+          );
+        });
+        await app.close();
+      },
+      false,
+      LINEAGE_INSTALL_VOLUME,
+      withTrail,
+    );
+  },
+);

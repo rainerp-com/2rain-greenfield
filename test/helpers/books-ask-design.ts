@@ -23,7 +23,7 @@ export const KETTLE = `${NS}:entity.custom_kettle`;
 export const KETTLES = `${NS}:query.custom_kettle_list`;
 export const kettle = (local: string) => `${NS}:field.custom_kettle_${local}`;
 
-const applied = (authored: Json, patches: readonly unknown[]): Json => {
+export const applied = (authored: Json, patches: readonly unknown[]): Json => {
   const done = applyCustomizationPatches(
     authored,
     patches.map((patch) => CustomizationPatchSchema.parse(patch)),
