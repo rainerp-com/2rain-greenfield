@@ -49,11 +49,18 @@ export const SURFACE_CLIENT_SCRIPT =
         said.textContent = 'File ' + (at + 1) + ' of ' + links.length;
         const answer = await fetch(link.href).catch(() => null);
         if (!answer || !answer.ok) { missing += 1; continue; }
+        const file = await answer.blob();
+        const source = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(file);
+        });
+        if (!source) { missing += 1; continue; }
         const save = document.createElement('a');
-        save.href = URL.createObjectURL(await answer.blob());
+        save.href = source;
         save.download = link.textContent + '.pdf';
         save.click();
-        setTimeout(() => URL.revokeObjectURL(save.href), 60000);
       }
       said.textContent = missing ? missing + ' of ' + links.length + ' files did not come. Open them below.' : 'All ' + links.length + ' files are saved.';
       button.disabled = false;
