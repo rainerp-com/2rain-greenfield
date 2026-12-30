@@ -551,6 +551,13 @@ test(
         );
 
         await t.test('one long look at a time for a person', async () => {
+          const seen = await at.look();
+          const running = at.look();
+          await assert.rejects(
+            at.make(seen),
+            /You are looking at papers already/u,
+          );
+          await running;
           const done = await Promise.allSettled([at.look(), at.look()]);
           assert.deepEqual(done.map(({ status }) => status).sort(), [
             'fulfilled',

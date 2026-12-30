@@ -223,6 +223,9 @@ test('what such a layout cannot be is refused in words', () => {
     said({ layout: revision.layout.filter(({ kind }) => kind !== 'row') })!,
     /says once where the figures of the row stand/u,
   );
+  // Its number would be printed nowhere: a number is one of its fields.
+  assert.match(said({ identityFieldId: NAME })!, /no number at the top/u);
+  assert.throws(() => layout({ identityField: NAME }), /no number at the top/u);
   assert.match(
     said({ documentKind: 'workOrder' })!,
     /only on a layout for a row/u,
