@@ -119,6 +119,16 @@
           "file": "test/postgres/asked-when.test.ts",
           "name": "by what its own steps bring about",
           "expected": "OUTSIDE-1-A1 own steps"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "a file only of some",
+          "expected": "OUTSIDE-1-A1 file"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "of many records at once, each by itself",
+          "expected": "OUTSIDE-1-A1 many"
         }
       ]
     },
@@ -173,6 +183,137 @@
           "file": "test/unit/asked-when.test.ts",
           "name": "it is closed for whoever signs in, also where rules on an action are open",
           "expected": "OUTSIDE-1-A1 closed"
+        }
+      ]
+    },
+    {
+      "name": "aw-clock-of-the-others",
+      "claim": "A clock rule that asks only of some leaves the built-in check for running clocks to the others (time).",
+      "file": "packages/postgres-provider/src/record-finish.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.askedWhen === undefined,",
+      "replacement": "        one.otherwise === 'refuse',",
+      "test": {
+        "files": ["test/postgres/asked-when-kept.test.ts"],
+        "namePattern": "a rule of some leaves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "a job the rule leaves out is not finished with a clock running",
+          "expected": "OUTSIDE-1-A1 clock 500"
+        }
+      ]
+    },
+    {
+      "name": "aw-who-waits-of-the-others",
+      "claim": "A rule on bookings that asks only of some does not silence our own word on who waits (bookings).",
+      "file": "packages/canonical-model/src/record-hold.ts",
+      "original": "c.kind === 'notBooked' && !c.askedWhen",
+      "replacement": "c.kind === 'notBooked'",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"],
+        "namePattern": "tells who waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "a move into such a stage tells who waits; into another, only where the owner asked",
+          "expected": "OUTSIDE-1-A1 who waits"
+        }
+      ]
+    },
+    {
+      "name": "aw-older-rule-stays",
+      "claim": "A wider rule asked only of some never takes the place of the older one asked of all (bookings).",
+      "file": "packages/customization/src/guard-move.ts",
+      "original": "older >= 0 && (ofSome || had.some(isNobodyHas))",
+      "replacement": "older >= 0 && had.some(isNobodyHas)",
+      "test": {
+        "files": ["test/postgres/asked-when-booked.test.ts"],
+        "namePattern": "the older rule is asked of every one still"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-booked.test.ts",
+          "name": "one of 20,000 with a booking is not sold",
+          "expected": "OUTSIDE-1-A1 booked"
+        }
+      ]
+    },
+    {
+      "name": "aw-behind-a-bill",
+      "claim": "The work a rule asked for stays behind the bill, also where the rule asks only of some (money).",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": ".filter((one) => one.whenNone !== 'allow')\n",
+      "replacement": ".filter((one) => one.whenNone !== 'allow' && !one.askedWhen)\n",
+      "test": {
+        "files": ["test/postgres/asked-when-kept.test.ts"],
+        "namePattern": "a rule of some leaves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "the work behind a bill stays where the rule asked for it, or nobody can tell",
+          "expected": "OUTSIDE-1-A1 behind 5000"
+        },
+        {
+          "file": "test/postgres/asked-when-kept.test.ts",
+          "name": "nor is a bill issued once that work is called off",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "aw-closed-in-a-set",
+      "claim": "No name opens it inside a set of a ready form, by our list (permissions).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "(one.kind === 'guardMove' && carries(one, 'askedWhen')) ||",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/asked-when.test.ts"],
+        "namePattern": "it is closed for whoever signs in"
+      },
+      "kills": [
+        {
+          "file": "test/unit/asked-when.test.ts",
+          "name": "it is closed for whoever signs in, also where rules on an action are open",
+          "expected": "OUTSIDE-1-A1 set"
+        }
+      ]
+    },
+    {
+      "name": "aw-row-in-the-database",
+      "claim": "The database keeps it closed too, alone (permissions).",
+      "file": "db/migrations/0421_words_agreed_closed.sql",
+      "original": "      ('guardMove','$.**.askedWhen'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A1 row"
+        }
+      ]
+    },
+    {
+      "name": "aw-set-in-the-database",
+      "claim": "The database keeps it closed too, inside a set (permissions).",
+      "file": "db/migrations/0420_asked_when_closed.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"guardMove\").**.askedWhen')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/asked-when.test.ts"],
+        "namePattern": "asked only when"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "closed in the database, alone and in a set",
+          "expected": "OUTSIDE-1-A1 set"
         }
       ]
     }

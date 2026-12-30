@@ -252,7 +252,11 @@ export function moveConditionProblem(
                           ? `words:${c.consent.title.toLowerCase()}`
                           : c.kind === 'hasLine'
                             ? `any:${c.relationId}`
-                            : c.kind,
+                            : // OUTSIDE-1-A1: "nothing has it" of some records
+                              // beside "not booked" of every one.
+                              c.kind === 'notBooked' && c.nobodyHas
+                              ? 'nobodyHas'
+                              : c.kind,
           ),
         ).size !== conditions.length
       )

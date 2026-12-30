@@ -204,6 +204,21 @@ export const PLONK_AGREED = {
   link: relation('custom_zibbet_plonk'),
   states: ['Agreed'],
 };
+/** A set of a ready form: a rule that waits for a signature, and what goes with
+ * it. Its kinds are admitted, so of which records it is asked is looked at. */
+export const SET = {
+  signed: {
+    kind: 'guardMove',
+    entity: ZIBBET,
+    action: 'Send',
+    requires: { kind: 'signed', field: field('custom_zibbet_signature') },
+  },
+  beside: {
+    kind: 'addField',
+    entity: ZIBBET,
+    field: { label: 'Handed over on', type: 'date' },
+  },
+} as const;
 /** The stage of the linked record. */
 export const PLONK_IS_AGREED = compares(
   {

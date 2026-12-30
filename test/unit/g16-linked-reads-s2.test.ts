@@ -1067,6 +1067,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     .filter((file) => /^(?:packages|apps)\/[^/]+\/src\//u.test(file))
     .sort();
   assert.deepEqual(files, [
+    // OUTSIDE-1-A1: which records changed last, by their IDs only.
+    'packages/postgres-provider/src/asked-of-last.ts',
     // HIRE-CORRECT-1: whether two agreed dates were ever changed, yes or no.
     'packages/postgres-provider/src/billing-corrected.ts',
     // LAST-RULES-1: whether a line stood on a record when a bill was written; see below.
@@ -1121,6 +1123,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/verification-leftovers.ts',
     // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
     'packages/postgres-provider/src/waiting-stock.ts',
+    // OUTSIDE-1-A4: whether words were agreed to, yes or no; see below.
+    'packages/postgres-provider/src/words-agreed.ts',
     // SHOP-PLAN-2: whether the plan's own press left a date; see below.
     'packages/postgres-provider/src/work-plan-dates.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
@@ -1300,6 +1304,23 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     ],
     [null, ['SELECT FROM platform.trust_business_change_documents d']],
     'who made a line is told as more than yes or no',
+  );
+  // OUTSIDE-1-A4: it asks whether an entry is there by its key, which holds a
+  // digest, and selects neither the words nor who agreed.
+  const agreed = source('words-agreed');
+  assert.deepEqual(
+    [
+      agreed.match(/\bd\.changes\b[^\n]*|\b(?:oldState|newState)\b/gu),
+      agreed.match(/SELECT[^\n]*/gu),
+    ],
+    [
+      ['d.changes @> $3::jsonb) AS agreed`,'],
+      [
+        'SELECT EXISTS (',
+        'SELECT FROM platform.trust_business_change_documents d',
+      ],
+    ],
+    'what was agreed to is told as more than yes or no',
   );
   // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
   const waiting = source('waiting-stock');

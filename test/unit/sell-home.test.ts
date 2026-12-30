@@ -12,7 +12,11 @@ import {
 } from '../../apps/web/src/customize-screen.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import { NOBODY_HAS_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import {
+  moveConditionProblem,
+  NOBODY_HAS_OPERATION_READER,
+} from '../../packages/canonical-model/src/move-condition.js';
+import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
 import {
   stockBesideMove,
   stockBesideMoveWords,
@@ -100,6 +104,59 @@ test('the wider rule takes the place of the older one, and never makes a refusal
     /already looks at this/u,
   );
   assert.match(refused(free('Sell'), booked('Sell')), /already looks at this/u);
+});
+
+test('OUTSIDE-1-A1: asked only of some, it stands beside the older one, which is asked of all', () => {
+  const some = (name: string, otherwise?: 'warn') => ({
+    ...free('Sell', 'sale', otherwise),
+    askedWhen: {
+      kind: 'comparison',
+      schemaVersion: 'v6',
+      operator: 'equal',
+      left: {
+        kind: 'field',
+        schemaVersion: 'v6',
+        fieldId: `northstar.app:field.${PUMP}_name`,
+        select: 'value',
+      },
+      right: {
+        kind: 'literal',
+        schemaVersion: 'v6',
+        scalar: { kind: 'text', value: name },
+      },
+    },
+  });
+  const older = { kind: 'notBooked', otherwise: 'refuse' };
+  const before = made(authored, booked('Sell'));
+  for (const otherwise of [undefined, 'warn'] as const) {
+    const after = made(before, some('P-1', otherwise));
+    for (const action of ['Sell', 'Sell from check', 'Sell from repair']) {
+      const [first, second, ...more] = conditionsOf(after, action) as Json[];
+      assert.deepEqual(first, older, 'OUTSIDE-1-A1 both');
+      assert.equal(second!.nobodyHas, true);
+      assert.ok(second!.askedWhen);
+      assert.equal(more.length, 0);
+    }
+    // And the release takes both.
+    assert.equal(
+      moveConditionProblem(after, guardableMachineIds(after as never)),
+      null,
+      'OUTSIDE-1-A1 both compiled',
+    );
+    const said = lines(before, after);
+    assert.match(
+      said,
+      /anything else has it.*It is asked only when Name is P-1/su,
+    );
+    assert.doesNotMatch(said, /Until now/u);
+  }
+  // Said again it is the same rule; of every record it is a second time.
+  const both = made(before, some('P-1'), some('P-2'));
+  assert.equal((conditionsOf(both, 'Sell') as Json[]).length, 2);
+  assert.match(
+    refused(booked('Sell'), some('P-1'), free('Sell', 'sale')),
+    /already looks at this/u,
+  );
 });
 
 test('it is offered only where it means something', () => {

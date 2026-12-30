@@ -65,6 +65,7 @@ import {
   PLONK_NAMED,
   QUILLON,
   relation,
+  SET,
   someLine,
   text,
   through,
@@ -416,6 +417,36 @@ test('of which records is said anew, taken off again, and never twice the same',
   );
 });
 
+test('an action added later does not ask it, and that is said', () => {
+  const again = {
+    kind: 'extendLifecycle',
+    entity: ZIBBET,
+    states: [],
+    transitions: [{ label: 'Send again', from: 'Draft', to: 'Sent' }],
+  };
+  const agreed = { ...PLONK_AGREED, whenEmpty: 'allow' };
+  // As a guard rule, and as a condition of the action.
+  for (const rule of [PLONK_NAMED, PLONK_AGREED, agreed])
+    for (const [first, when] of [
+      [undefined, DEAR()],
+      [DEAR(), DEAR('7')],
+      [DEAR(), null],
+    ] as const)
+      for (const action of ['Send', 'Send again'])
+        assert.match(
+          refused(asks(rule, first), again, asks(rule, when, { action })),
+          /do not all ask this: one was added or taken off since/u,
+          'OUTSIDE-1-A1 later',
+        );
+  // A text is asked for by its own action alone.
+  const both = authored(
+    asks(NOTE),
+    again,
+    asks(NOTE, TOTAL_ABOVE('1000'), { action: 'Send again' }),
+  );
+  assert.equal((moveOf(both).conditions as Row[])[0]!.askedWhen, undefined);
+});
+
 test('what it cannot go by is refused in words', () => {
   const stage = String(machineOf(BASE).machineId).split(':')[1]!;
   assert.match(
@@ -635,6 +666,16 @@ test('it is closed for whoever signs in, also where rules on an action are open'
   assert.equal(everyKindOpened(some, open), false, 'OUTSIDE-1-A1 closed');
   assert.equal(everyKindOpened(again, open), false);
   assert.equal(partWaits(some, open), false, 'no name opens it');
+  // Inside a set no name opens it either, whatever the reader of the set says.
+  const inSet = (...patches: readonly object[]) =>
+    partWaits({ kind: 'changeSet', patches }, open);
+  assert.equal(inSet(SET.signed, SET.beside), false);
+  for (const when of [TOTAL_ABOVE('1000'), null])
+    assert.equal(
+      inSet({ ...SET.signed, askedWhen: when }, SET.beside),
+      true,
+      'OUTSIDE-1-A1 set',
+    );
   // A set of a ready form is admitted by its kinds: it holds none of this.
   const signed = {
     kind: 'guardMove',
