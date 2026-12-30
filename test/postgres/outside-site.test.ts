@@ -32,7 +32,11 @@ import {
   OF_JOB,
   VIEW,
 } from '../helpers/outside-lines-world.js';
-import { ALL_VIEW, RESULT } from '../helpers/outside-parts-world.js';
+import {
+  ALL_VIEW,
+  partsWorld,
+  RESULT,
+} from '../helpers/outside-parts-world.js';
 import {
   addressOf,
   DUE,
@@ -254,8 +258,19 @@ siteTest(
   'a host gives the pages of its own company and never of another',
   async (w) => {
     const east = await w.open(w.ben, w.east);
-    assert.deepEqual(await w.site(WEST), NONE);
-    assert.equal(await w.page(FIRST, WEST), null);
+    // Another tenant has a company of the very same ID, and its pages are open.
+    const { pool, connection } = await database;
+    const other = await partsWorld(pool, connection, siteShop);
+    try {
+      await other.addCompany(w.west, 'Another Tenant');
+      const twin = await other.open(other.ana, w.west);
+      assert.ok(await other.goesOut(twin));
+      assert.deepEqual(await w.site(WEST), NONE);
+      assert.equal(await w.page(FIRST, WEST), null);
+    } finally {
+      await other.close(other.ana, w.west);
+      await other.end();
+    }
     const theirs = await w.site(EAST);
     assert.deepEqual(theirs?.state === 'open' && [theirs.name, theirs.door], [
       'Eastern Pumps',

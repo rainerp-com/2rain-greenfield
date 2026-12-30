@@ -164,7 +164,9 @@ export function siteHandler(options: {
     };
     // Styles and fonts are the same for every host, and tell of none.
     const asset =
-      req.method === 'GET' ? staticAsset((req.url ?? '').split('?')[0]!) : null;
+      req.method === 'GET' || req.method === 'HEAD'
+        ? staticAsset((req.url ?? '').split('?')[0]!)
+        : null;
     if (asset) {
       const encoding = (['br', 'gzip'] as const).find(
         (one) =>

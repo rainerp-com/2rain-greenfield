@@ -235,10 +235,11 @@ visitorTest(
     // One without a name is left out, also with a yes.
     await rename()();
     const again = await w.open();
-    assert.ok(
-      !JSON.stringify(await w.record(again, id, VIEWS.places)).includes(
-        'Floor space',
+    assert.deepEqual(
+      (await w.record(again, id, VIEWS.places))!.fields.find(
+        ({ label }) => label === 'Floor space',
       ),
+      { kind: 'quantity', label: 'Floor space' },
     );
   },
 );
