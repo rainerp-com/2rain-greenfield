@@ -17,7 +17,7 @@ import {
   BOOKS_ACTS,
   type BooksAct,
 } from '../../canonical-model/src/books-acts.js';
-import { tickedIn } from '../../canonical-model/src/ask-list.js';
+import { pickWords, tickedIn } from '../../canonical-model/src/ask-list.js';
 import { tickTotals } from '../../canonical-model/src/amount-totals.js';
 import { dayText } from '../../canonical-model/src/day-text.js';
 import type {
@@ -506,6 +506,11 @@ export function companyActEngines(options: {
               ],
             ),
           );
+        /** What its own review lists only a part of. */
+        const writtenToo = (picked: Picked): readonly string[] =>
+          Object.entries(picked?.inputs ?? {}).flatMap(([id, one]) =>
+            one.typed ? [id] : [],
+          );
         const asking = async (
           problem: string | null,
           choices: StepAsking['choices'] = {},
@@ -532,6 +537,7 @@ export function companyActEngines(options: {
             parts: [],
             hints: [...(picked ? [picked.note] : []), ...(now?.hints ?? [])],
             starts: { ...now?.starts, ...(company && { company }) },
+            partly: [...(now?.partly ?? []), ...writtenToo(picked)],
             choices: {
               company: companies,
               ...now?.choices,
@@ -617,6 +623,49 @@ export function companyActEngines(options: {
           all[id] = now.without.digest;
           calls[id] = now.without.says;
         }
+        // What was picked is called as it stands on its list at this moment, and
+        // the yes is to those words: another line under the same number is
+        // another yes, and one that is there no more is none.
+        const picked = act.proposed ? null : await pickedFor(company);
+        const offers = { ...now?.choices, ...choicesOf(picked) };
+        const partly = [...(now?.partly ?? []), ...writtenToo(picked)];
+        const words: Record<string, string> = {};
+        for (const {
+          id,
+          label,
+          type,
+          from,
+          company: other,
+          options,
+        } of act.asks) {
+          const list = offers[id];
+          if (
+            !list?.length ||
+            !answers[id] ||
+            other ||
+            options ||
+            !['choice', 'several'].includes(type ?? '')
+          )
+            continue;
+          const said = tickedIn(answers[id]).map((one) => {
+            const there = list.find((each) => each.id === one);
+            // What an account holds may move; what was picked did not.
+            return there && (from ? there.label : pickWords(there));
+          });
+          if (said.some((one) => one === undefined) && !partly.includes(id))
+            // An account without a statement is the ledger's own to refuse.
+            if (from) continue;
+            else
+              return asking(
+                `What was chosen for “${label}” is not there any more. Choose again.`,
+                {},
+                id,
+              );
+          words[id] = said
+            .map((one, at) => one ?? tickedIn(answers[id]!)[at]!)
+            .join('; ');
+          calls[id] = words[id];
+        }
         if (act.splits && all[act.splits.of]?.includes(':')) {
           const [first = '', second = ''] = all[act.splits.of]!.split(':');
           all[act.splits.of] = first;
@@ -683,7 +732,7 @@ export function companyActEngines(options: {
                 ]
               : []),
           ],
-          agreed: input,
+          agreed: { input, picked: words },
           // The ledger finds what it locks under its own first lock.
           locks: null,
           run: async ({ requestKey }: StepYes) => {

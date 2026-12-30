@@ -32,7 +32,7 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
-import { choicesFrom } from './ask-choices.js';
+import { choicesFrom, MOST_CHOICES, readOnce } from './ask-choices.js';
 import { bankDecimal, type MatchReview } from './bank-completion-review.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import {
@@ -51,6 +51,8 @@ export interface BooksAsked {
     Record<string, { readonly value: string; readonly says: string }>
   >;
   readonly hints: readonly StepHint[];
+  /** Questions whose choices are not all there are: another answer is written. */
+  readonly partly?: readonly string[];
   /** What a person has to read before the yes. */
   readonly notices?: readonly string[];
   /** Papers that are not in the books yet, for an act that goes on without them
@@ -77,6 +79,11 @@ const monthBefore = (day: string) => moved(firstOfMonth(day), -1);
 const real = (day: string | undefined): day is string =>
   /^\d{4}-\d{2}-\d{2}$/u.test(day ?? '') &&
   !Number.isNaN(Date.parse(`${day!}T00:00:00Z`));
+/** So many months after one, or before it: 2026-01 and -1 is 2025-12. */
+const monthAfter = (month: string, count: number): string => {
+  const [year = 0, of = 1] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, of - 1 + count, 1)).toISOString().slice(0, 7);
+};
 const monthName = (month: string) =>
   new Intl.DateTimeFormat('en', {
     month: 'long',
@@ -102,15 +109,20 @@ interface Asset {
   readonly currency: string;
   readonly netShown: string;
   readonly status: string;
+  readonly inService: string;
+  readonly periodsPosted: number;
 }
-interface Entry {
-  readonly entry_number: string;
-  readonly line_number: number;
-  readonly day: string;
-  readonly currency_code: string;
-  readonly minor_unit: number;
-  readonly dr: string;
-  readonly label: string;
+/** What was bought and is not in use yet (`ledger_bought_things`). */
+interface Bought {
+  readonly more: boolean;
+  readonly lines: readonly {
+    readonly entry: number | string;
+    readonly line: number;
+    readonly day: string;
+    readonly account: string;
+    readonly currency: string;
+    readonly amount: string;
+  }[];
 }
 
 export function booksActAsks(options: {
@@ -118,6 +130,18 @@ export function booksActAsks(options: {
   /** The one reader of every source. */
   readonly rowsOfRecord: SourceRowsOfRecord;
 }): (act: BooksAct, at: At) => Promise<BooksAsked> {
+  return (act, at) =>
+    booksAsked(
+      { pool: options.pool, rowsOfRecord: readOnce(options.rowsOfRecord) },
+      act,
+      at,
+    );
+}
+async function booksAsked(
+  options: { readonly pool: Pool; readonly rowsOfRecord: SourceRowsOfRecord },
+  act: BooksAct,
+  at: At,
+): Promise<BooksAsked> {
   const { pool, rowsOfRecord } = options;
   const L = (name: string) => `northstar.ledger:capability.ledger_${name}`;
 
@@ -169,16 +193,19 @@ export function booksActAsks(options: {
     );
     return found.kind === 'offered' ? found.choices : null;
   };
-  /** The currency most of the books are in; none where nothing is posted. */
-  const currency = async (at: At): Promise<string> => {
-    const rows = await rowsOfRecord(at.view, {
+  /** The rows of the list of accounts, by the bound every list has. */
+  const everyAccount = (at: At) =>
+    rowsOfRecord(at.view, {
       sourceId: ACCOUNTS_SOURCE,
       company: at.company,
-      most: 1_000,
+      most: MOST_CHOICES,
     }).catch((error: unknown) => {
       if (uncertainFailure(error)) throw error;
       return null;
     });
+  /** The currency most of the books are in; none where nothing is posted. */
+  const currency = async (at: At): Promise<string> => {
+    const rows = await everyAccount(at);
     const count = new Map<string, number>();
     for (const { values } of rows?.rows ?? []) {
       const one = values[ACCOUNTS_COLUMNS.currency];
@@ -219,24 +246,21 @@ export function booksActAsks(options: {
       const date = at.answers.date || proposed;
       const findings = real(date) ? (await standsAt(at, date))?.findings : null;
       const count = findings?.exceptionCount ?? 0;
-      const known = {
-        ...closedNow(stands),
-        ...((!findings || count === 0) && {
-          acknowledged: {
-            value: '',
-            says: 'Every paper up to that day is in the books.',
-          },
-        }),
-      };
-      if (!findings?.digest)
+      if (!findings?.digest || count === 0)
         return {
           ...NONE,
           starts: { date: proposed },
-          // Nothing is said of papers where nobody knows of them.
-          known:
-            findings && count === 0
-              ? known
-              : { ...closedNow(stands), acknowledged: { value: '', says: '' } },
+          known: {
+            ...closedNow(stands),
+            acknowledged: {
+              value: '',
+              says: !real(date)
+                ? ''
+                : findings?.exceptionCount === 0
+                  ? 'Every paper up to that day is in the books.'
+                  : 'It is not known here whether every paper up to that day is in the books.',
+            },
+          },
         };
       const listed = await told<{
         rows?: readonly {
@@ -255,7 +279,7 @@ export function booksActAsks(options: {
       return {
         ...NONE,
         starts: { date: proposed },
-        known,
+        known: closedNow(stands),
         hints: [{ ask: 'acknowledged', says: papers }],
         without: { digest: findings.digest, says: papers },
       };
@@ -341,28 +365,31 @@ export function booksActAsks(options: {
     `${String(one.entryNumber)}${one.lineNumber === 1 ? '' : `:${String(one.lineNumber)}`}`;
   type Line = NonNullable<MatchReview['lines']>[number];
 
-  const assets = async (at: At, those: (one: Asset) => boolean) => {
-    const review = await told<{ register: readonly Asset[] | null }>(
-      at,
-      "platform.fixed_asset_review($1,$2,$3,'register','{}')",
-      [],
-      true,
-    );
-    return (
-      review?.register?.flatMap((one): StepChoice[] =>
-        one.assetNumber !== null && those(one)
-          ? [
-              {
-                id: String(one.assetNumber),
-                label:
-                  `${String(one.assetNumber)} ${one.description ?? ''}`.trim(),
-                detail: `${one.netShown} ${one.currency}, ${one.status}`,
-              },
-            ]
-          : [],
-      ) ?? null
-    );
-  };
+  const register = async (at: At): Promise<readonly Asset[] | null> =>
+    (
+      await told<{ register: readonly Asset[] | null }>(
+        at,
+        "platform.fixed_asset_review($1,$2,$3,'register','{}')",
+        [],
+        true,
+      )
+    )?.register ?? null;
+  const assets = (
+    all: readonly Asset[] | null,
+    those: (one: Asset) => boolean,
+  ) =>
+    all?.flatMap((one): StepChoice[] =>
+      one.assetNumber !== null && those(one)
+        ? [
+            {
+              id: String(one.assetNumber),
+              label:
+                `${String(one.assetNumber)} ${one.description ?? ''}`.trim(),
+              detail: `${one.netShown} ${one.currency}, ${one.status}`,
+            },
+          ]
+        : [],
+    ) ?? null;
   const inUse = ({ status }: Asset) =>
     status !== 'withdrawn' && status !== 'disposed';
   const offer = (id: string, choices: readonly StepChoice[] | null) =>
@@ -411,18 +438,22 @@ export function booksActAsks(options: {
             expectedActive: { value: '', says: '' },
           },
         };
-      const rows = await rowsOfRecord(at.view, {
-        sourceId: ACCOUNTS_SOURCE,
-        company: at.company,
-        most: 1_000,
-      });
-      const row = rows?.rows.find(
+      const row = (await everyAccount(at))?.rows.find(
         ({ values }) => values[ACCOUNTS_COLUMNS.code] === now.id,
       );
-      const kind = row?.values[ACCOUNTS_COLUMNS.kind] ?? '';
-      const active =
-        row?.values[ACCOUNTS_COLUMNS.inUse] === 'true' ? 'yes' : 'no';
       const name = now.label.slice(now.id.length).trim();
+      // Whether it is in use is not known then, and it is asked.
+      if (!row)
+        return {
+          ...NONE,
+          starts: { label: name },
+          known: {
+            expectedLabel: { value: name, says: `${now.label} is there.` },
+          },
+        };
+      const kind = row.values[ACCOUNTS_COLUMNS.kind] ?? '';
+      const active =
+        row.values[ACCOUNTS_COLUMNS.inUse] === 'true' ? 'yes' : 'no';
       return {
         ...NONE,
         starts: { label: name, active },
@@ -522,22 +553,21 @@ export function booksActAsks(options: {
           ...left.choices.flatMap(({ id, label, amount: of }) => {
             const [entryNumber = '', at = '1'] = id.split('/');
             const entry = entryName({ entryNumber, lineNumber: Number(at) });
-            return of?.value === money(line.amount) && !known.has(entry)
+            return of?.value === money(line.amount) &&
+              of.currency === review.currency &&
+              !known.has(entry)
               ? [{ id: entry, books: `Entry ${entry} of ${label}` }]
               : [];
           }),
         ];
       };
       const open = lines.filter(({ match }) => !match);
-      /** Of these lines the review counts more entries than anybody lists. */
-      const more =
-        left?.kind === 'offered'
-          ? []
-          : open.filter(
-              (line) =>
-                Number(line.candidateCount ?? 0) > line.candidates.length,
-            );
       const meant = open.map((line) => ({ line, entries: candidates(line) }));
+      /** Of these lines there are more entries than stand here. */
+      const more = meant.filter(
+        ({ line, entries }) =>
+          Number(line.candidateCount ?? 0) > entries.length,
+      );
       /** One line and one entry that fit each other alone. */
       const sure = meant.flatMap(({ line, entries }) =>
         entries.length === 1 &&
@@ -598,9 +628,9 @@ export function booksActAsks(options: {
         },
         hints: [
           ...asked.hints,
-          ...more.map((line) => ({
+          ...more.map(({ line, entries }) => ({
             ask: 'others',
-            says: `${String(line.line)} is ${said(line)}: ${String(Number(line.candidateCount) - line.candidates.length)} more entries have this amount.`,
+            says: `${String(line.line)} is ${said(line)}: ${String(Number(line.candidateCount) - entries.length)} more entries have this amount.`,
           })),
           ...lines.flatMap((line) =>
             line.match || line.candidates.length
@@ -642,10 +672,13 @@ export function booksActAsks(options: {
       const account = asked.choices.bankAccountId?.find(
         ({ id }) => id === bank,
       )?.label;
-      const items =
+      const month =
         bank &&
         (await told<{
-          items?: readonly {
+          readonly refused?: string;
+          readonly currency?: string;
+          readonly periodEnd?: string;
+          readonly items?: readonly {
             entryNumber: number | string;
             lineNumber: number;
           }[];
@@ -660,102 +693,158 @@ export function booksActAsks(options: {
           ],
           true,
         ));
-      if (!items || !account) return asked;
-      // What counts by itself is not asked; only an older one has to be named.
-      const counted = new Set((items.items ?? []).map(entryName));
-      const left = await choicesFrom(rowsOfRecord, at.view, at.company, {
+      // One can always be named: what an earlier month left out is on no list.
+      const always = {
+        partly: ['outstanding'],
+        hints: [
+          ...asked.hints,
+          {
+            ask: 'outstanding',
+            says: 'What counts by itself is not asked; the review shows it. Name another one by its entry only where the month does not come out, such as 12 or 12:3.',
+          },
+        ],
+      };
+      if (!month || month.refused || !account) return { ...asked, ...always };
+      const counted = new Set((month.items ?? []).map(entryName));
+      const left = await rowsOfRecord(at.view, {
         sourceId: BANK_LEFT_SOURCE,
-        says: [BANK_LEFT.day, BANK_LEFT.words],
-        amount: BANK_LEFT.amount,
-        only: { [BANK_LEFT.where]: ['books'], [BANK_LEFT.account]: [account] },
+        company: at.company,
+        most: MOST_CHOICES,
+      }).catch((error: unknown) => {
+        if (uncertainFailure(error)) throw error;
+        return null;
       });
-      const older =
-        left.kind === 'offered'
-          ? left.choices
-              .map((one) => {
-                const [entryNumber = '', line = '1'] = one.id.split('/');
-                return {
-                  ...one,
-                  id: entryName({ entryNumber, lineNumber: Number(line) }),
-                };
-              })
-              .filter(({ id }) => !counted.has(id))
+      const older = (left?.rows ?? []).flatMap(({ rowId, values }) => {
+        const [entryNumber = '', line = '1'] = rowId.split('/');
+        const id = entryName({ entryNumber, lineNumber: Number(line) });
+        const day = values[BANK_LEFT.day] ?? '';
+        const value = values[BANK_LEFT.amount];
+        return values[BANK_LEFT.where] === 'books' &&
+          values[BANK_LEFT.account] === account &&
+          values[BANK_LEFT.currency] === month.currency &&
+          day <= (month.periodEnd ?? '') &&
+          !counted.has(id)
+          ? [
+              {
+                id,
+                label: `${dayText(day)} · ${values[BANK_LEFT.words] ?? ''}`,
+                ...(value && {
+                  amount: { value, currency: month.currency! },
+                }),
+                cells: [
+                  { label: 'Day', value: dayText(day) },
+                  {
+                    label: 'In the books',
+                    value: values[BANK_LEFT.words] ?? '',
+                  },
+                  {
+                    label: 'Amount',
+                    value: `${value ?? ''} ${month.currency!}`,
+                    figures: true as const,
+                  },
+                ],
+              },
+            ]
           : [];
+      });
       return {
         ...asked,
+        ...always,
         choices: { ...asked.choices, outstanding: older },
-        known: {
-          ...asked.known,
-          ...(!older.length && {
-            outstanding: { value: '', says: 'None that has to be named.' },
-          }),
-        },
       };
     },
     [BANK_CAPABILITY_IDS.discard]: async (at) =>
       (await statement(at))?.asked ?? NONE,
     [FIXED_ASSET_CAPABILITY_IDS.register]: async (at) => {
-      const costs = await accounts(at, 'fixed_asset');
-      const rows: Entry[] = [];
-      const stands = await standsAt(at, '1900-01-01');
-      if (costs?.length && stands) {
-        const page = await told<{ rows?: readonly Entry[] }>(
-          at,
-          "platform.ledger_report_page($1,$2,$3,$4,true,NULL,$5,NULL,NULL,false,'ordinary',NULL,50)",
-          [at.view.entryPolicyVersion, stands.booksStart],
-        );
-        const known = new Set(costs.map(({ id }) => id));
-        rows.push(
-          ...(page?.rows ?? []).filter(
-            (one) =>
-              known.has((one as unknown as { code: string }).code) &&
-              BigInt(one.dr) > 0n,
-          ),
-        );
-      }
+      const bought = await told<Bought>(
+        at,
+        'platform.ledger_bought_things($1,$2,$3,$4)',
+        [at.view.entryPolicyVersion],
+      );
+      const lines = bought?.lines ?? [];
       return {
         ...NONE,
-        starts: { inService: stands?.today ?? '' },
+        starts: { inService: (await today(at)) ?? '' },
         choices: {
-          entryNumber: rows.map((one) => ({
-            id: entryName({
-              entryNumber: one.entry_number,
-              lineNumber: one.line_number,
-            }),
-            label: `${dayText(one.day)} · ${one.label}`,
-            // Two alike of one entry are told apart by their line.
-            detail: `${bankDecimal(one.dr, one.minor_unit)} ${one.currency_code}, entry ${one.entry_number}${rows.some((other) => other !== one && other.entry_number === one.entry_number) ? `, line ${String(one.line_number)}` : ''}`,
-          })),
-          ...offer('withdrawAssetNumber', await assets(at, inUse)),
+          ...(bought && {
+            entryNumber: lines.map((one) => ({
+              // The line always goes along: it is that very one.
+              id: `${String(one.entry)}:${String(one.line)}`,
+              label: `${dayText(one.day)} · ${one.account}`,
+              // Two alike of one entry are told apart by their line.
+              detail: `${one.amount} ${one.currency}, entry ${String(one.entry)}${lines.some((other) => other !== one && other.entry === one.entry) ? `, line ${String(one.line)}` : ''}`,
+            })),
+          }),
+          ...offer('withdrawAssetNumber', assets(await register(at), inUse)),
         },
-        known: {
-          lineNumber: { value: '', says: '' },
-        },
+        partly: bought?.more || !lines.length ? ['entryNumber'] : [],
+        hints: bought?.more
+          ? [
+              {
+                ask: 'entryNumber',
+                says: `The newest ${String(lines.length)} stand here. An older one is written: its entry and line, such as 12:3.`,
+              },
+            ]
+          : lines.length
+            ? []
+            : [
+                {
+                  ask: 'entryNumber',
+                  says: 'Nothing that was bought waits to be put in use, or you may not see it. Another one is written: its entry and line, such as 12:3.',
+                },
+              ],
+        known: { lineNumber: { value: '', says: '' } },
       };
     },
     [FIXED_ASSET_CAPABILITY_IDS.run]: async (at) => {
-      const now = await today(at);
-      if (!now) return NONE;
+      const [now, all] = [await today(at), await register(at)];
+      // The first month of each thing that is not booked yet.
+      const due = (all ?? []).flatMap((one) =>
+        one.status === 'in service'
+          ? [monthAfter(one.inService.slice(0, 7), one.periodsPosted)]
+          : [],
+      );
+      const first = due.sort()[0];
+      const things = offer('reverseAssetNumber', assets(all, inUse));
+      if (!now)
+        return {
+          ...NONE,
+          starts: { ...(first && { month: first }) },
+          choices: things,
+          hints: [
+            {
+              ask: 'month',
+              says: 'The months are not listed for you. Write one as year and month, such as 2026-11.',
+            },
+          ],
+        };
       const last = monthBefore(now).slice(0, 7);
+      // From the first that is due, and the two years that can be taken back.
+      const from = [first ?? last, monthAfter(last, -23)].sort()[0]!;
       const months: string[] = [];
-      for (let day = now; months.length < 24; day = monthBefore(day))
-        months.push(day.slice(0, 7));
+      for (
+        let month = now.slice(0, 7);
+        month >= from;
+        month = monthAfter(month, -1)
+      )
+        months.push(month);
       return {
         ...NONE,
-        starts: { month: last },
+        // The books take them one after the other.
+        starts: { month: first && first < last ? first : last },
         choices: {
           month: months.map((month) => ({
             id: month,
             label: monthName(month),
           })),
-          ...offer('reverseAssetNumber', await assets(at, inUse)),
+          ...things,
         },
       };
     },
     [FIXED_ASSET_CAPABILITY_IDS.dispose]: async (at) => ({
       ...NONE,
       starts: { date: (await today(at)) ?? '' },
-      choices: offer('assetNumber', await assets(at, inUse)),
+      choices: offer('assetNumber', assets(await register(at), inUse)),
     }),
     [L('intercompany_designate')]: async (at) => ({
       ...NONE,
@@ -797,30 +886,29 @@ export function booksActAsks(options: {
             })),
           },
         }),
-        hints: found?.more
-          ? ['The last 200 stand here. An older one is not listed.']
-          : [],
+        ...(found?.more && {
+          partly: ['transactionId'],
+          hints: [
+            {
+              ask: 'transactionId',
+              says: `The last ${String(found.steps.length)} stand here. An older one is written by its ID.`,
+            },
+          ],
+        }),
       };
     },
   };
-  return async (act, at) => {
-    const help =
-      act.capabilityId === L('books_close')
-        ? closing(act.says?.span === 'year')
-        : by[act.capabilityId];
-    const found = help ? await help(at) : NONE;
-    const fixed = Object.fromEntries(
-      act.asks.flatMap(({ id, options: of }) =>
-        of && !found.choices[id]
-          ? [
-              [
-                id,
-                Object.entries(of).map(([one, label]) => ({ id: one, label })),
-              ],
-            ]
-          : [],
-      ),
-    );
-    return { ...found, choices: { ...fixed, ...found.choices } };
-  };
+  const help =
+    act.capabilityId === L('books_close')
+      ? closing(act.says?.span === 'year')
+      : by[act.capabilityId];
+  const found = help ? await help(at) : NONE;
+  const fixed = Object.fromEntries(
+    act.asks.flatMap(({ id, options: of }) =>
+      of && !found.choices[id]
+        ? [[id, Object.entries(of).map(([one, label]) => ({ id: one, label }))]]
+        : [],
+    ),
+  );
+  return { ...found, choices: { ...fixed, ...found.choices } };
 }

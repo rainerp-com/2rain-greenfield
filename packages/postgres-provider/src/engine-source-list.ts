@@ -287,6 +287,7 @@ export function createSourceListReader(options: {
         async () =>
           (await reader.prepare?.({
             ...at,
+            declared: { ...source, columns },
             sourceId,
             partIds,
             own,
@@ -536,6 +537,7 @@ export function createSourceListReader(options: {
                 own: may.own,
                 hidden: may.hidden,
                 remaining,
+                declared: { ...may.source, columns: may.columns },
                 ...(text !== undefined && { text }),
               })) ?? null,
           );

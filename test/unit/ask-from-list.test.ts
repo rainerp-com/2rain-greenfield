@@ -558,7 +558,7 @@ const formed = async (more: Record<string, string>, revision?: Json) => {
     },
   } as never;
   const at = `/?customize&popup=${encodeURIComponent(popupOptionId(offered))}&button=${encodeURIComponent(String(revision?.actionId ?? ''))}`;
-  const shown = (await renderCustomizeScreen(service, at)).html;
+  const shown = (await renderCustomizeScreen(service, at, null)).html;
   const { html } = await renderCustomizeScreen(service, at, {
     action: 'draft',
     kind: 'addPopupActionRevision',

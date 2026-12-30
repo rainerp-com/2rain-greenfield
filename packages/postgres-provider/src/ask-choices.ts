@@ -22,6 +22,18 @@ export const MOST_CHOICES = 20_000;
  * letters, and the server finds what has them. */
 export const MOST_SENT = 500;
 
+/** The same read for one look at a form: several questions out of one list ask
+ * for it once. It is made anew for each look, so nothing older is ever told. */
+export function readOnce(read: SourceRowsOfRecord): SourceRowsOfRecord {
+  const known = new Map<string, ReturnType<SourceRowsOfRecord>>();
+  return (view, asked) => {
+    const key = JSON.stringify(asked);
+    const before = known.get(key) ?? read(view, asked);
+    known.set(key, before);
+    return before;
+  };
+}
+
 /** The list; or that there is none for this person, or none that fits. */
 export type AskChoices =
   | {

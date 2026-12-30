@@ -47,6 +47,8 @@ export type { StepButtonGateway, StepButtonShown };
 const SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */
 const TICKED = '@';
+/** What is written beside the ticks: more of them, by what they are sent as. */
+const WRITTEN = '+';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 
@@ -107,8 +109,9 @@ export function readStepSubmission(
     const [id, one] = name.startsWith(ANSWER)
       ? name.slice(ANSWER.length).split(TICKED)
       : [];
-    if (id && one && value)
-      ticked[id] = ticked[id] ? `${ticked[id]}, ${one}` : one;
+    const added = one === WRITTEN ? value.trim() : one;
+    if (id && added && value)
+      ticked[id] = ticked[id] ? `${ticked[id]}, ${added}` : added;
   }
   return {
     actionId,
@@ -234,7 +237,8 @@ function picked(
 ): string {
   const choices = ask.choices ?? [];
   const menu = `<select ${name}><option value="">Choose</option>${optionsOf(ask.value)(choices)}</select>`;
-  if (!ask.letters && !ask.many && choices.length <= MENU_MOST) return menu;
+  if (!ask.letters && !ask.many && !ask.open && choices.length <= MENU_MOST)
+    return menu;
   const now = choices.find(({ id }) => id === ask.value);
   const list = `offers-${ask.list ?? ask.id}`;
   const few =
@@ -246,7 +250,7 @@ function picked(
     return `<datalist id="${h(listId)}">${choices.map((one) => `<option value="${h(boxWords(one, choices))}">${h(pickWords(one))}</option>`).join('')}</datalist>`;
   };
   const box = (attributes: string) =>
-    `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : search))}">${offers()}`;
+    `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : (ask.open && ask.value) || search))}">${offers()}`;
   // Several lines of one group pick from one list, which stands there once; one
   // that letters made shorter is its own.
   const find = `name="${h(SEARCH + ask.id)}"`;
@@ -262,9 +266,13 @@ function tickedRows(
   under: { readonly describedBy: string },
 ): string {
   const choices = ask.choices ?? [];
-  if (!choices.length)
-    return '<p data-step-none>There is nothing to tick here now.</p>';
   const now = tickedIn(ask.value);
+  const known = new Set(choices.map(({ id }) => id));
+  const more = !ask.open
+    ? ''
+    : `<p class="ask-written"><label>${h(choices.length ? 'Another one, by its number' : 'By its number')} <input name="${h(`${ANSWER}${ask.id}${TICKED}${WRITTEN}`)}" autocomplete="off" value="${h(now.filter((one) => !known.has(one)).join(', '))}"></label></p>${ask.many ? `<p class="form-field__hint">The first ${String(choices.length)} of ${String(ask.many)} stand here.</p>` : ''}`;
+  if (!choices.length)
+    return `${hidden(ANSWER + ask.id, '')}<p data-step-none>There is nothing to tick here now.</p>${more}`;
   const heads = [
     ...new Map(
       choices.flatMap(({ cells = [] }) =>
@@ -290,7 +298,7 @@ function tickedRows(
     }</tr>`;
   });
   // The box itself says nothing where none is ticked: this says it was asked.
-  return `${hidden(ANSWER + ask.id, '')}<div class="data-table-wrap"><table data-step-ticks><thead><tr><th scope="col"><span class="sr-only">Tick</span></th>${heads.length ? heads.map(({ label, figures }) => `<th scope="col"${figures ? ' class="numeric"' : ''}>${h(label)}</th>`).join('') : `<th scope="col">${h(ask.label)}</th>`}</tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="ask-ticked"><output data-step-ticked>${h(tickedWords(choices, now))}</output> <button class="secondary-action" name="stepStage" value="edit" formnovalidate>Add up</button></p>`;
+  return `${hidden(ANSWER + ask.id, '')}<div class="data-table-wrap"><table data-step-ticks><thead><tr><th scope="col"><span class="sr-only">Tick</span></th>${heads.length ? heads.map(({ label, figures }) => `<th scope="col"${figures ? ' class="numeric"' : ''}>${h(label)}</th>`).join('') : `<th scope="col">${h(ask.label)}</th>`}</tr></thead><tbody>${rows.join('')}</tbody></table></div><p class="ask-ticked"><output data-step-ticked>${h(tickedWords(choices, now))}</output> <button class="secondary-action" name="stepStage" value="edit" formnovalidate>Add up</button></p>${more}`;
 }
 function control(
   ask: StepAskShown,
@@ -566,7 +574,13 @@ export function stepPage(
             : ''
         }${form(
           '',
-          `${askFields(
+          `${
+            // Enter in a box goes on, and does not only add up.
+            answer.asks.some(({ type }) => type === 'several') &&
+            !answer.asks.some(({ type }) => type === 'record')
+              ? '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage" value="review"></button>'
+              : ''
+          }${askFields(
             answer.asks
               .map((ask) =>
                 ask.type === 'lines' ? drawnLines(ask) : drawnAsk(ask),

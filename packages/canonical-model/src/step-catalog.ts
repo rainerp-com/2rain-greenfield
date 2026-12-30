@@ -338,6 +338,10 @@ export interface StepAsk {
    * them. Where they may not, a choice is typed as text. What an engine offers
    * for the same ask goes first; and what is sent is no proof of anything. */
   readonly from?: AskList;
+  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
+   * well. Where nothing is offered, or the engine says that its list is not whole
+   * (`StepAsking.partly`), it is written, and the engine judges it. */
+  readonly written?: true;
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {
@@ -3576,6 +3580,7 @@ function companyAct({
             optional,
             most,
             from,
+            options,
             after = 'company',
           }): StepAsk => ({
             id,
@@ -3586,6 +3591,8 @@ function companyAct({
             ...(type === 'text' && { maximumLength: most ?? 200 }),
             ...((type === 'choice' || type === 'several') && { after }),
             ...(from && { from }),
+            ...((type === 'choice' || type === 'several') &&
+              !options && { written: true as const }),
           }),
         ),
       ],

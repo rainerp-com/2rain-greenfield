@@ -78,6 +78,7 @@ import {
   choicesFrom,
   MOST_CHOICES,
   MOST_SENT,
+  readOnce,
   type AskChoices,
 } from './ask-choices.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
@@ -236,6 +237,9 @@ export interface StepAsking {
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
   readonly hints?: readonly StepHint[];
+  /** BOOKS-EASE-1: asks whose choices are not all there are. Where a person can
+   * write the answer (`StepAsk.written`), what is not found goes on as written. */
+  readonly partly?: readonly string[];
   /** Another act of the catalogue that has to come first, filled in as far as
    * it is known: offered where the page has a button of it for this person. */
   readonly instead?: {
@@ -519,6 +523,8 @@ export interface StepAskShown {
   readonly letters?: string;
   /** BOOKS-EASE-1: what others offer hangs on it, and is not there yet. */
   readonly leads?: true;
+  /** BOOKS-EASE-1: not all there is stands on its list: another can be written. */
+  readonly open?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -1294,9 +1300,24 @@ export function createStepButtonGateway(options: {
     return null;
   };
 
-  /** A question that names a source which tells this person nothing. */
-  const untold = (ask: StepAsk, choices: readonly StepChoice[] | undefined) =>
-    ask.from !== undefined && ask.type !== 'record' && choices === undefined;
+  /** A question that names a source which tells this person nothing, or one with
+   * nothing to pick whose answer a person can write as well. */
+  const untold = (
+    ask: StepAsk,
+    choices: readonly StepChoice[] | undefined,
+    /** What it hangs on is not answered yet: then its list is still to come. */
+    waits = false,
+  ) =>
+    ask.type !== 'record' &&
+    ask.type !== 'several' &&
+    ((ask.from !== undefined && choices === undefined) ||
+      (ask.written === true && !waits && !choices?.length));
+  /** Whether what a question hangs on has no answer yet. */
+  const waiting = (
+    { after }: StepAsk,
+    answers: StepAnswers,
+    starts: StepAnswers,
+  ) => after !== undefined && !(answers[after] || starts[after]);
   const narrowed = (
     choices: readonly StepChoice[],
     letters: string | undefined,
@@ -1312,6 +1333,16 @@ export function createStepButtonGateway(options: {
           choices: choices.filter(({ id }) => id === chosen),
           many: choices.length,
         };
+  /** Rows to tick have no letters: the first of them stand there, and all that
+   * are ticked. */
+  const rowsSent = (choices: readonly StepChoice[], chosen: string) => {
+    if (choices.length <= MOST_SENT) return { choices };
+    const ticked = new Set(tickedIn(chosen));
+    return {
+      choices: choices.filter(({ id }, at) => at < MOST_SENT || ticked.has(id)),
+      many: choices.length,
+    };
+  };
   const BLANK_LINES = 5;
   const asked = (
     button: Button,
@@ -1331,11 +1362,12 @@ export function createStepButtonGateway(options: {
       key: string,
       offeredAs: string,
       choices: readonly StepChoice[] | undefined,
+      waits = waiting(ask, answers, asking.starts),
     ): StepAskShown => ({
       id: key,
       label,
       // Without a list for this person it is typed.
-      type: untold(ask, choices) ? 'text' : ask.type,
+      type: untold(ask, choices, waits) ? 'text' : ask.type,
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
@@ -1351,8 +1383,18 @@ export function createStepButtonGateway(options: {
                 : ''
               : ''))),
       ...(['choice', 'several', 'record', 'company'].includes(ask.type) &&
-        !untold(ask, choices) &&
-        sent(narrowed(choices ?? [], letters[key]), answers[key] ?? '')),
+        !untold(ask, choices, waits) &&
+        (ask.type === 'several' ? rowsSent : sent)(
+          narrowed(choices ?? [], letters[key]),
+          answers[key] ?? asking.starts[key] ?? '',
+        )),
+      ...(ask.written &&
+        (asking.partly?.includes(ask.id) ||
+          (ask.type === 'several' &&
+            !waits &&
+            (!choices?.length || choices.length > MOST_SENT))) && {
+          open: true as const,
+        }),
       list: offeredAs,
       ...(letters[key] && { letters: letters[key] }),
       ...(worded.top.some(
@@ -1369,7 +1411,28 @@ export function createStepButtonGateway(options: {
       kind: 'ask',
       button: shown(button),
       parts: asking.parts,
-      hints: asking.hints ?? [],
+      hints: [
+        ...(asking.hints ?? []),
+        // Never an empty menu: it is written, and that is said.
+        ...worded.top.flatMap(({ ask, open }) =>
+          open &&
+          ask.type !== 'lines' &&
+          ask.written &&
+          !Object.hasOwn(asking.closed ?? {}, ask.id) &&
+          !asking.choices?.[ask.id]?.length &&
+          !waiting(ask, answers, asking.starts) &&
+          !asking.hints?.some(
+            (one) => typeof one !== 'string' && one.ask === ask.id,
+          )
+            ? [
+                {
+                  ask: ask.id,
+                  says: 'Nothing is listed here for you. Write it if you know it.',
+                },
+              ]
+            : [],
+        ),
+      ],
       problem,
       ...(problem !== null && problemAt !== undefined && { problemAt }),
       ...(asking.closed && {
@@ -1448,15 +1511,17 @@ export function createStepButtonGateway(options: {
       ),
     );
   /** The same words whatever was sent: they never tell what is on the list. */
-  const noListWords = (label: string, why: 'kept' | 'tooMany') =>
-    why === 'kept'
-      ? `“${label}” is picked from a list that you may not see, or that is not there any more, so it cannot be answered here.`
-      : `“${label}” is picked from a list with more than ${String(MOST_CHOICES)} rows, which is too long to pick from.`;
+  const noListWords = (label: string, why: 'kept' | 'tooMany' | 'empty') =>
+    why === 'empty'
+      ? `“${label}” is picked from a list with nothing on it that you may see, so it cannot be answered here yet.`
+      : why === 'kept'
+        ? `“${label}” is picked from a list that you may not see, or that is not there any more, so it cannot be answered here.`
+        : `“${label}” is picked from a list with more than ${String(MOST_CHOICES)} rows, which is too long to pick from.`;
 
   /** BOOKS-EASE-1: the lists the questions of a button name, read once for one
    * press and company; an engine's own offer for the same ask goes first. */
   const listsOf = (view: RequestRuntimeView, button: Button) => {
-    const read = options.rowsOfRecord;
+    const read = options.rowsOfRecord && readOnce(options.rowsOfRecord);
     const known = new Map<string, Promise<AskChoices>>();
     const { top, of: within } = wordedAsks(button);
     const asks = top.flatMap(({ ask, listed = false, label }) =>
@@ -1511,9 +1576,13 @@ export function createStepButtonGateway(options: {
           ...seen.closed,
           ...Object.fromEntries(
             all.flatMap(({ id, listed, label, offered }) =>
-              listed && offered.kind !== 'offered'
-                ? [[id, noListWords(label, offered.kind)]]
-                : [],
+              !listed
+                ? []
+                : offered.kind !== 'offered'
+                  ? [[id, noListWords(label, offered.kind)]]
+                  : offered.choices.length
+                    ? []
+                    : [[id, noListWords(label, 'empty')]],
             ),
           ),
         },
@@ -1582,9 +1651,17 @@ export function createStepButtonGateway(options: {
       seen ??= await offers(next);
       if (!seen) break;
       const choices = seen.choices?.[offeredAs] ?? [];
-      const having = pickedByWords(choices, words);
-      if (having.length === 1) {
-        next = { ...next, [key]: having[0]!.id };
+      const partly =
+        ask.written === true &&
+        (!choices.length || seen.partly?.includes(offeredAs) === true);
+      // A number that is not on a list of a part is that number: no other one
+      // that begins like it is taken in its place.
+      const having =
+        partly && /^\d[\d:-]*$/u.test(words)
+          ? choices.filter(({ id }) => id === words)
+          : pickedByWords(choices, words);
+      if (having.length === 1 || (partly && !having.length)) {
+        next = { ...next, [key]: having[0]?.id ?? words };
         // What hangs on it is offered anew.
         if (top.some(({ ask: one }) => 'after' in one && one.after === ask.id))
           seen = null;
@@ -1706,7 +1783,7 @@ export function createStepButtonGateway(options: {
         if (!all) continue;
         const ids = tickedIn(answers[of.id]!);
         const those = all.filter(({ id }) => ids.includes(id));
-        if (those.length < ids.length)
+        if (those.length < ids.length && !of.written)
           return {
             rows: [],
             parts: [],

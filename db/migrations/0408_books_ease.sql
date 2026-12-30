@@ -1,5 +1,5 @@
--- BOOKS-EASE-1. Two lists that a form offers in place of a number typed from
--- memory. Both only read; no table, role or right is new.
+-- BOOKS-EASE-1. Three lists that a form offers in place of a number typed from
+-- memory. All only read; no table, role or right is new.
 
 -- Every account of one company: its number, its name, its kind and whether it is
 -- in use. No amount is in it, so it never grows with the entries. The gate is
@@ -19,8 +19,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- The steps between this company and another own one that were not reversed,
 -- newest first. Only those whose other company this person may post such a step
--- in too: nobody else may reverse one (0189), and nobody else is told of it. At
--- most 200; that more stand is said.
+-- in too: nobody else may reverse one (0189), and nobody else is told of it. The
+-- right there is asked once for each company, not for each step. At most 5,000;
+-- that more stand is said.
 CREATE FUNCTION platform.ledger_intercompany_steps(company uuid, released uuid, pinned_fence bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
@@ -28,7 +29,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(t,e,released,pinned_fence))
     OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')
     OR north_star_internal.ledger_company_live(company,false) IS NULL THEN RETURN NULL; END IF;
-  RETURN (WITH those AS (
+  RETURN (WITH partners AS MATERIALIZED (
+      SELECT p.other FROM (SELECT DISTINCT CASE company WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END AS other
+          FROM platform.ledger_intercompany_transactions x
+          WHERE (x.tenant_id,x.environment_id)=(t,e) AND company IN (x.from_company_id,x.to_company_id)) p
+        WHERE north_star_internal.ledger_may(p.other,'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')),
+    those AS (
       SELECT x.transaction_id,x.from_company_id=company AS ours,
           CASE company WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END AS other,
           x.currency_code,x.amount,x.recorded_at,u.minor_unit,j.accounting_date,j.entry_number
@@ -39,16 +45,45 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (x.tenant_id,x.environment_id)=(t,e) AND company IN (x.from_company_id,x.to_company_id)
           AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_reversals v
             WHERE (v.tenant_id,v.environment_id,v.transaction_id)=(t,e,x.transaction_id))
-          AND north_star_internal.ledger_may(CASE company WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END,
-            'northstar.ledger:permission.intercompany_post','northstar.ledger:capability.journal')
-        ORDER BY x.recorded_at DESC,x.transaction_id LIMIT 201), shown AS (
-      SELECT * FROM those ORDER BY recorded_at DESC,transaction_id LIMIT 200)
-    SELECT jsonb_build_object('more',(SELECT count(*)>200 FROM those),'steps',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+          AND CASE company WHEN x.from_company_id THEN x.to_company_id ELSE x.from_company_id END IN (SELECT p.other FROM partners p)
+        ORDER BY x.recorded_at DESC,x.transaction_id LIMIT 5001), shown AS (
+      SELECT * FROM those ORDER BY recorded_at DESC,transaction_id LIMIT 5000)
+    SELECT jsonb_build_object('more',(SELECT count(*)>5000 FROM those),'steps',(SELECT coalesce(jsonb_agg(jsonb_build_object(
         'id',s.transaction_id,'other',s.other,'ours',s.ours,'day',to_char(s.accounting_date,'YYYY-MM-DD'),'entry',s.entry_number,
         'currency',s.currency_code,'amount',round(s.amount/10::numeric^s.minor_unit,s.minor_unit)::text)
         ORDER BY s.recorded_at DESC,s.transaction_id),'[]') FROM shown s))); END $$;
 
+-- What was bought and can be put in use as an asset: each debit on an account of
+-- things that are kept, newest first, but for one that is in use already or whose
+-- entry was taken back. For who may read the journals and choose such things: the
+-- same two rights that putting one in use asks (0344). At most 500; that more
+-- stand is said.
+CREATE FUNCTION platform.ledger_bought_things(company uuid, released uuid, pinned_fence bigint, epoch text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE
+    OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.assets_configure','northstar.ledger:capability.fixed_assets')
+    THEN RETURN NULL; END IF;
+  RETURN (WITH those AS (
+      SELECT x.entry_number,l.line_number,x.accounting_date,a.account_code,a.label,l.currency_code,l.amount,u.minor_unit
+        FROM platform.ledger_accounts a
+        JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.company_id,l.account_id)=(a.tenant_id,a.environment_id,a.company_id,a.account_id)
+        JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id)=(l.tenant_id,l.environment_id,l.company_id,l.entry_id)
+        JOIN platform.ledger_currencies u ON u.currency_code=l.currency_code
+        WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)=(t,e,company,'northstar.ledger:role.fixed_asset') AND l.side='D'
+          AND NOT EXISTS (SELECT FROM platform.fixed_assets f
+            WHERE (f.tenant_id,f.environment_id,f.source_entry_id,f.source_line_number)=(t,e,l.entry_id,l.line_number) AND f.withdrawn_at IS NULL)
+          AND north_star_internal.fixed_asset_entry_stands(company,x.entry_id)
+        ORDER BY x.entry_number DESC,l.line_number LIMIT 501), shown AS (
+      SELECT * FROM those ORDER BY entry_number DESC,line_number LIMIT 500)
+    SELECT jsonb_build_object('more',(SELECT count(*)>500 FROM those),'lines',(SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'entry',s.entry_number,'line',s.line_number,'day',to_char(s.accounting_date,'YYYY-MM-DD'),'account',s.account_code||' '||s.label,
+        'currency',s.currency_code,'amount',round(s.amount/10::numeric^s.minor_unit,s.minor_unit)::text)
+        ORDER BY s.entry_number DESC,s.line_number),'[]') FROM shown s))); END $$;
+
 REVOKE ALL ON FUNCTION platform.ledger_account_list(uuid,uuid,bigint,text),
-  platform.ledger_intercompany_steps(uuid,uuid,bigint) FROM PUBLIC;
+  platform.ledger_intercompany_steps(uuid,uuid,bigint),
+  platform.ledger_bought_things(uuid,uuid,bigint,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_account_list(uuid,uuid,bigint,text),
-  platform.ledger_intercompany_steps(uuid,uuid,bigint) TO north_star_runtime;
+  platform.ledger_intercompany_steps(uuid,uuid,bigint),
+  platform.ledger_bought_things(uuid,uuid,bigint,text) TO north_star_runtime;

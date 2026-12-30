@@ -418,13 +418,9 @@ test(
           }),
         );
         // Taken back once, it is offered no more.
-        assert.deepEqual(
-          wordsOf(
-            (await open('reverseBetweenCompanies')).html,
-            'transactionId',
-          ),
-          [],
-        );
+        const none = await open('reverseBetweenCompanies');
+        assert.doesNotMatch(none.text, /to NEAP/u);
+        assert.match(none.html, /<input[^>]*name="ask:transactionId"/u);
       });
 
       await t.test('things the company keeps', async () => {

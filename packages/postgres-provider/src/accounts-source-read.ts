@@ -66,7 +66,12 @@ async function accounts({
   pool,
   view,
   company,
+  declared,
 }: EnginePrepareAsk): Promise<EngineRelation> {
+  // Who may not see what an account holds is not told its currencies either:
+  // for them each account is one row.
+  const figures =
+    declared?.columns.some(({ columnId }) => columnId === C.holds) !== false;
   const access = [
     company,
     view.release.releaseId,
@@ -88,7 +93,10 @@ async function accounts({
       if (listed.accounts.length > MOST_ACCOUNTS) return { kind: 'tooMany' };
       const holds = new Map<string, z.infer<typeof Held>[]>();
       let amounts = true;
-      for (let last: z.infer<typeof Held> | undefined; listed.started;) {
+      for (
+        let last: z.infer<typeof Held> | undefined;
+        figures && listed.started;
+      ) {
         const { answer } = (
           await client.query<{ answer: unknown }>(
             "SELECT platform.ledger_report_page($1,$2,$3,$4,false,NULL,NULL,NULL,NULL,false,'ordinary',$5,$6) AS answer",

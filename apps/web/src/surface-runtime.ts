@@ -11814,6 +11814,19 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : {};
   let notPicked: FormFieldRefusal | null = null;
+  // What the record holds already stays as it is, also when its list does not
+  // offer it any more.
+  const held =
+    intent === 'update' && submission.recordId && Object.keys(pickedFrom).length
+      ? await readShownRecord(
+          view,
+          selection.surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          submission.recordId,
+          ownCompany ?? '',
+        )
+      : null;
   for (const [fieldId, choices] of Object.entries(pickedFrom)) {
     const part = input.values ? 'values' : 'patch';
     const values = input[part] as
@@ -11821,6 +11834,7 @@ async function submitSurfaceRuntimeIntentInContext(
       | undefined;
     const typed = values?.[fieldId];
     if (typeof typed !== 'string' || !typed) continue;
+    if (typed === held?.values[fieldId]) continue;
     const found = pickedValue(choices, typed);
     if ('value' in found)
       input = { ...input, [part]: { ...values, [fieldId]: found.value } };
