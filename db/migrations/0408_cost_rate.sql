@@ -85,7 +85,7 @@ DECLARE kind text := field->>'kind'; home text := entity; spec jsonb; form text;
   SELECT y.value->>'postgresqlType' INTO form FROM jsonb_array_elements(storage->'entities') x CROSS JOIN LATERAL jsonb_array_elements(x.value->'columns') y
     WHERE x.value->>'entityId'=home AND y.value->>'canonicalFieldId'=field->>'fieldId';
   -- No word a column would read in its own way ("tomorrow", "1e3"), and none it would cut or round.
-  IF form IS NULL OR form !~ '^(boolean|date|text|varchar[(][0-9]+[)]|numeric([(][0-9]+,[0-9]+[)])?)$' 
+  IF form IS NULL OR form !~ '^(boolean|date|text|varchar[(][0-9]+[)]|numeric([(][0-9]+,[0-9]+[)])?)$'
     OR said !~ (CASE kind WHEN 'tick' THEN '^(true|false)$' WHEN 'day' THEN '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
       WHEN 'number' THEN '^-?[0-9]{1,30}([.][0-9]{1,18})?$' WHEN 'text' THEN '.' ELSE '^$' END) THEN RETURN NULL; END IF;
   -- Asked anew each time: pg_input_is_valid keeps the type of its first call where it is asked for a variable one.
