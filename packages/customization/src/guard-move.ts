@@ -226,9 +226,13 @@ export type GuardMovePatch = z.infer<typeof GuardMovePatch>;
 /**
  * SIGNED-MOVE-1: the guard a change set may hold, so a design never goes live
  * with its signature slot and without the rule that waits for it. A move that
- * waits for a linked record keeps its own draft.
+ * waits for a linked record keeps its own draft. OUTSIDE-1-A1: and so does
+ * one that is asked only of some records: a set of a ready form is admitted by
+ * its kinds, and this waits for a review of its own.
  */
-export const SignedMoveMember = GuardMovePatch.extend({
+export const SignedMoveMember = GuardMovePatch.omit({
+  askedWhen: true,
+}).extend({
   requires: signedRequirement,
 });
 

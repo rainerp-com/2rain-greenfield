@@ -198,7 +198,8 @@ export function stageBook(
       to: effect.toStateId,
       cancels: effect.cancels === true,
       waitsFor: waitsOf(effect)
-        .filter((one) => one.whenNone !== 'allow')
+        // OUTSIDE-1-A1: one that is asked only of some waits for none for sure.
+        .filter((one) => one.whenNone !== 'allow' && !one.askedWhen)
         .map((one) => ({
           relationId: one.relationId,
           entityId: one.sourceEntityId,

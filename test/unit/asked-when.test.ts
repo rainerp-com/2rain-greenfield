@@ -591,4 +591,18 @@ test('it is closed for whoever signs in, also where rules on an action are open'
   assert.equal(everyKindOpened(some, open), false, 'OUTSIDE-1-A1 closed');
   assert.equal(everyKindOpened(again, open), false);
   assert.equal(partWaits(some, open), false, 'no name opens it');
+  // A set of a ready form is admitted by its kinds: it holds none of this.
+  const signed = {
+    kind: 'guardMove',
+    entity: ZIBBET,
+    action: 'Send',
+    requires: { kind: 'signed', field: field('x') },
+  };
+  const set = (one: object) =>
+    parseCustomizationPatch({
+      kind: 'changeSet',
+      patches: [one, ZIBBET_DESIGN[0]],
+    }).status;
+  assert.equal(set(signed), 'parsed');
+  assert.equal(set({ ...signed, askedWhen: TOTAL_ABOVE('1') }), 'invalid');
 });
