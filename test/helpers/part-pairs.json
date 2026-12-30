@@ -581,7 +581,18 @@
     ["raise.once","stage.plain","step.follows","record.codes","approval.values"],
     ["record.codes","books.bill","booking.tracked","price.booked","view.charge"],
     ["stage.plain","paper.template","paper.decideDays","record.codes","paper.email","paper.decide"],
-    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"]
+    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"],
+    ["view.no_bill_yet","stock.bought","stock.costPlan","stock.madePlan","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.linkedHere"],
+    ["view.no_bill_yet","stage.plain","stock.stage","rule.partsTaken","rule.partsBack","approval.edits","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.planned","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","time.jobCorrect","time.day","time.dayStart","time.asks"],
+    ["books.lineAccount","view.no_bill_yet","stage.locked","approval.order","booking.scheduled","booking.set","time.order","time.task","time.taskNamed","time.log","raise.once","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","books.order","books.orderEnds","owed.carryIn","owed.ownCompanies","owed.days","owed.payment","owed.credit","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight"],
+    ["calc.jobCount","calc.totalLinked","view.no_bill_yet","stock.lines","books.bill","raise.billTaken","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","paper.readDays","auto.created","calc.totalPlain","calc.amount","calc.total","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list"],
+    ["stage.plain","paper.template","paper.signature","rule.signed","view.no_bill_yet","stock.hold","stock.plannedLeft","raise.lines","books.overTime","paper.email","paper.consent","paper.sign","auto.moved","stage.late","view.board","view.metric","view.changes","form.farDates","view.fileImport","record.codes","view.budget","view.books","view.arrange","step.unit","step.field","step.ownField","step.makes","step.takes","step.opens","record.starts","record.links"],
+    ["books.bill","booking.tracked","price.booked","view.no_bill_yet","booking.stock","stock.partBack","raise.perLine","view.rows","view.charge","step.unitIfItCan","step.handOver","step.return"],
+    ["view.no_bill_yet","stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","rule.billsPaid","role.own","step.bills"],
+    ["view.no_bill_yet","stage.plain","approval.order","role.new","approval.role","step.order","step.agree"],
+    ["view.no_bill_yet","raise.once","stage.plain","step.follows","approval.values"],
+    ["view.no_bill_yet","stage.plain","paper.template","paper.decideDays","paper.decide"],
+    ["view.no_bill_yet","time.job","step.clock","calc.totalTime"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1811,7 +1822,17 @@
     ["rule.signed","record.codes"],
     ["step.makes","record.codes"],
     ["record.codes","rule.billsPaid"],
-    ["time.asks","record.codes"]
+    ["time.asks","record.codes"],
+    ["approval.lines","view.no_bill_yet"],
+    ["view.no_bill_yet","books.lineJob"],
+    ["paper.retired","view.no_bill_yet"],
+    ["view.map","view.no_bill_yet"],
+    ["view.no_bill_yet","raise.credit"],
+    ["due.use","view.no_bill_yet"],
+    ["view.plan","view.no_bill_yet"],
+    ["stock.cost","view.no_bill_yet"],
+    ["view.no_bill_yet","raise.billTime"],
+    ["view.no_bill_yet","cost.labour"]
   ],
   "differs": [
     ["stage.plain","record.field"],

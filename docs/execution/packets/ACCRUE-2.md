@@ -43,11 +43,11 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/re
 - Two different jobs of one supplier on one day with one name cannot be told apart once one of them is archived.
 
 ## Checks
-- **PostgreSQL, on this code, all green:** `no-bill-yet` 5, `-carry` 6, `-twice` 8, `-done` 12, `-hours` 6, `-lists` 3, `-merged` 4, `-taken-back` 16, `-corrected` 14 (each with its frame), `-customize`, `books-gaps-journals`, `source-rights-everywhere`.
-- **Controls:** all 26 of ACCRUE-1 and the 7 here, red as declared and restored. Two old ones redden a new test as well and now say so (`ac1-paid-hours-again`, `ac1-any-stage`).
-- **No database:** both type projects, exit 0; lint and format of the files touched; language coverage; `regen-shared --check`; `check-expected-red.sh`. The unit files beside it are green but `link-set-later` "only the listed doors", red in ACCRUE-1 already.
-- **Architecture:** 548 tests. `record-names` was red by this piece and is cured: its list admits one read more, the name of a bill. Eight are red here for the machine: four want real Docker, two "cannot record its lease" (both named by ACCRUE-1), two look for older commits this shallow copy does not have.
+- **PostgreSQL, on this code, all green (with each file's frame):** `no-bill-yet` 5, `-carry` 6, `-twice` 8, `-done` 15, `-hours` 8, `-lists` 3, `-merged` 4, `-taken-back` 17, `-corrected` 14, `-customize`, `books-gaps-journals`, `source-rights-everywhere`. The snapshot of the schema was made again on PostgreSQL 16: only names moved.
+- **Controls:** all 26 of ACCRUE-1 and the 9 here, red as declared and restored. `ac2-pay-again` breaks "Look first" now and shows 1,200.00; new are `ac2-two-accounts` and `ac2-says-so`. Seven redden a new test as well and say so.
+- **No database:** both type projects, exit 0; lint and format of the files touched; `regen-shared --check`; `check-expected-red.sh`; language coverage (its obligations; the receipts of a whole run are not here). The unit files that read this piece or the catalogues it stands in, all green. `part-pairs` asked since ACCRUE-1 for the answers of this new part beside every other one (366 orders): they are made now by its own script, and every pair works, none is refused. Its ten shares were not run whole: only the answers of this part are new, and the script tried those.
+- **Architecture:** all 56 files, 547 tests. Five are red for the machine and known from ACCRUE-1: three "matrix pre-lock" and one "matrix lock" want real Docker, one "cannot record its lease".
 - **Not tested:** clicks in a browser; the speed with 10,000 records was not measured again, and finished work reads one statement more. `main` is not merged in.
 
 ## Test it yourself
-Customize, "What is expected": add the finished work of a supplier. Finish a job of last month, post its bill of last month, call the job off and enter it again: the list "Expected and not here" asks for nothing. Enter it with another day: "Look first" names the bill.
+Customize, "What is expected": add the finished work of a supplier. Finish a job of last month, post its bill of last month, call the job off and enter it again: "To look at" asks for nothing, and "Everything" says why. Enter it with another day: "Look first" names the bill.
