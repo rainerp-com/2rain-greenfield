@@ -387,6 +387,23 @@
           "expected": "!== 3|null|undefined"
         }
       ]
+    },
+    {
+      "name": "bs1-begun-over-issued-papers",
+      "claim": "Books are not begun by a set over papers that were issued before and stand in no books, also when one is issued after the set was begun.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "      ...(held ? [held] : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "who issued papers already is told why not",
+          "expected": "200 !== 422"
+        }
+      ]
     }
   ]
 }

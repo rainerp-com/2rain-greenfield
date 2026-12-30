@@ -10,7 +10,8 @@ import {
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
-import { active, rows, target, type Json } from './record-fact.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import { active, rows, type Json } from './record-fact.js';
 
 export const START_PROVIDER = 'northstar.start';
 export const START_ACCOUNTS_SOURCE = `${START_PROVIDER}:source.accounts`;
@@ -41,19 +42,24 @@ registerEngineSourceProvider({
         ((one.effect as Json | undefined)?.capability as Json | undefined)
           ?.targetId === 'northstar.ledger:capability.ledger_books_start',
     );
-    // The act stands on the company, so its page and list are what it rests on.
-    const read = rows(definition, 'queries').find(
-      ({ queryId }) => queryId === target(start?.readBack),
+    // As every list of the books does, it rests on the journals of the company.
+    const journals = listsOf(
+      definition,
+      rows(definition, 'operations').flatMap((one) => {
+        const binding = one.documentPosting as Json | undefined;
+        return active(one) && binding?.engine === JOURNAL_ENGINE
+          ? [String((binding.header as Json).entity)]
+          : [];
+      }),
     );
-    const companies = listsOf(definition, [String(target(read?.sourceEntity))]);
-    if (!start || !companies.length) return [];
+    if (!start || !journals.length) return [];
     const same = {
       parts: [
         {
           partId: `${START_PROVIDER}:part.books`,
           label: 'The beginning of the books',
           rests: {
-            queryIds: companies,
+            queryIds: journals,
             fieldIds: [],
             operationIds: [String(start.operationId)],
           },
@@ -91,6 +97,22 @@ registerEngineSourceProvider({
         order: [
           { columnId: START_COLUMNS.place, direction: 'ascending' },
           { columnId: START_COLUMNS.code, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Accounts to begin with',
+            views: [
+              {
+                label: 'All',
+                columns: [
+                  START_COLUMNS.place,
+                  START_COLUMNS.code,
+                  START_COLUMNS.name,
+                  START_COLUMNS.kind,
+                ],
+              },
+            ],
+          },
         ],
       },
       {

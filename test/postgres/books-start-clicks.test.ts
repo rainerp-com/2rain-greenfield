@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { START_THE_BOOKS } from '../../packages/domain/src/starters/start-the-books.js';
+import { START_ACCOUNTS_SOURCE } from '../../packages/canonical-model/src/books-start-source.js';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import {
   firstOf,
@@ -19,6 +20,8 @@ import {
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { addTo, partOn, withoutBooks } from '../helpers/no-books-design.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readyList } from '../helpers/source-lists.js';
 import { NEW_YARD, readySetWorld } from '../helpers/ready-set-world.js';
 
 const INVOICE = 'custom_yard_invoice';
@@ -43,6 +46,7 @@ const invoiceType = {
   ),
 };
 const OTHER_YARD = '10000000-0000-4000-8000-0000000000ac';
+const THIRD_YARD = '10000000-0000-4000-8000-0000000000ad';
 const NS = 'northstar.app';
 
 test(
@@ -54,17 +58,22 @@ test(
       [],
       async (w) => {
         const s = await readySetWorld(w);
-        const made = await w.world.invoke('legal_entity_create', {
-          recordId: OTHER_YARD,
-          relations: {},
-          values: {
-            [`${NS}:field.legal_entity_name`]: 'Second Yard',
-            [`${NS}:field.legal_entity_code`]: 'SECOND',
-            [`${NS}:field.legal_entity_is_default`]: false,
-            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
-          },
-        } as never);
-        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        for (const [recordId, name] of [
+          [OTHER_YARD, 'Second Yard'],
+          [THIRD_YARD, 'Third Yard'],
+        ] as const) {
+          const made = await w.world.invoke('legal_entity_create', {
+            recordId,
+            relations: {},
+            values: {
+              [`${NS}:field.legal_entity_name`]: name,
+              [`${NS}:field.legal_entity_code`]: name.slice(0, 5).toUpperCase(),
+              [`${NS}:field.legal_entity_is_default`]: false,
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+            },
+          } as never);
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        }
         const customer = await w.supplier('Heron Boats');
         const invoice = (name: string, amount: string, company: string) =>
           w.bill(
@@ -108,32 +117,51 @@ test(
           return at.yes(review);
         };
 
-        await t.test('nobody is offered it before it was taken', async () => {
-          assert.doesNotMatch((await s.today()).text, /books/iu);
-          assert.equal((await start.open()).status, 404);
-        });
-
-        await t.test('it comes with the books of a small shop', async () => {
+        type Service = Awaited<
+          ReturnType<typeof openCustomizeService>
+        >['service'];
+        /** One change, drafted, approved and published. */
+        const publish = async <
+          T extends {
+            readonly outcome: Awaited<ReturnType<Service['draft']>>;
+          },
+        >(
+          draft: (service: Service) => Promise<T>,
+        ): Promise<T> => {
           const customize = await openCustomizeService({
             compiledApplication: w.compiledApplication,
             databaseUrl: w.databaseUrl,
             tenantSlug: 'books-start-clicks',
           });
           try {
-            const { outcome, steps } = await customize.service.draftStarter(
-              'small-shop',
-              ['books', 'bank'].map((step) => ({ step })),
-            );
+            const drafted = await draft(customize.service);
+            const { outcome } = drafted;
             assert.ok(
               outcome.status === 'drafted',
               JSON.stringify(outcome).slice(0, 900),
             );
-            assert.equal(steps.length, 2);
             await customize.service.approve(outcome.patchId);
             await customize.service.activate(outcome.patchId);
+            return drafted;
           } finally {
             await customize.close();
           }
+        };
+
+        await t.test('nobody is offered it before it was taken', async () => {
+          assert.doesNotMatch((await s.today()).text, /books/iu);
+          assert.equal((await start.open()).status, 404);
+        });
+
+        await t.test('it comes with the books of a small shop', async () => {
+          const steps = await publish(async (service) => {
+            const { outcome, steps } = await service.draftStarter(
+              'small-shop',
+              ['books', 'bank'].map((step) => ({ step })),
+            );
+            return { outcome, steps };
+          });
+          assert.equal(steps.steps.length, 2);
           assert.match(
             (await s.today()).text,
             /The books of this company have not begun yet\. Start them\?/u,
@@ -147,6 +175,20 @@ test(
           const kept = await there.save(await there.open(), { place: 'CA' });
           assert.equal(kept.status, 409, kept.text.slice(0, 500));
           assert.match(kept.text, /has issued papers already/u);
+          // Begun before, and a paper issued since: known before the yes.
+          const third = s.at(START_THE_BOOKS.setId, THIRD_YARD);
+          const begun = await third.save(await third.open(), {
+            day,
+            place: 'CA',
+          });
+          await invoice('In the meantime', '12', THIRD_YARD);
+          const review = await third.save(
+            begun,
+            { day, place: 'CA' },
+            'review',
+          );
+          assert.equal(review.status, 422);
+          assert.match(review.text, /has issued papers already/u);
         });
 
         await t.test('the accounts of its place are proposed', async () => {
@@ -226,6 +268,60 @@ test(
             '6100': '450',
           });
         });
+
+        await t.test(
+          'the accounts to begin with are a list like any other, for who may read them',
+          async () => {
+            await publish(async (service) => ({
+              outcome: await service.draft(
+                readyList(START_ACCOUNTS_SOURCE)(
+                  addTo(
+                    withoutBooks(),
+                    invoiceType,
+                    partOn('books', 'legal_entity'),
+                  ),
+                ) as never,
+                'visualBuilder',
+              ),
+            }));
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view),
+                ),
+              company: NEW_YARD,
+            });
+            assert.deepEqual(asked, ['northstar.start:source.accounts']);
+            // The database asks for itself: nobody who is not signed in here,
+            // and nobody without the right to set up the books.
+            const told = async (principal: string) => {
+              const client = await w.pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                          set_config('north_star.principal_id',$3,true)`,
+                  [w.tenantId, w.environmentId, principal],
+                );
+                await client.query('SET LOCAL ROLE north_star_module_runtime');
+                const { rows } = await client.query<{ a: number; b: number }>(
+                  `SELECT (SELECT count(*)::int FROM north_star_internal.published_start_rows()) AS a,
+                          (SELECT count(*)::int FROM north_star_internal.ledger_start_stands($1)) AS b`,
+                  [OTHER_YARD],
+                );
+                return [rows[0]!.a > 0, rows[0]!.b];
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            };
+            assert.deepEqual(await told(''), [false, 0]);
+            assert.deepEqual(await told(OTHER_YARD), [true, 0]);
+          },
+        );
       },
       addTo(withoutBooks(), invoiceType) as never,
     );

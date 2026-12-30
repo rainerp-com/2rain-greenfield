@@ -945,7 +945,10 @@ export function createReadySetGateway(options: {
     );
     const stands = new Map(standing.map((one) => [one.key, one]));
     const wanted = all.filter(({ key }) => !left.has(key) && !stands.has(key));
+    // What holds it back may have come since it was begun.
+    const held = standing.length ? null : await heldBack(view, at.company, set);
     const problems = [
+      ...(held ? [held] : []),
       ...missingAnswers(set, answers),
       ...(all.length > READY_SET_STEPS
         ? [
