@@ -995,7 +995,7 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             });
             const change = await list.review('sayYes', moved);
             assert.ok(
-              change.says.includes(`Customer ${customer}`),
+              change.says.includes(`party id ${customer}`),
               change.says,
             );
             assert.match(change.says, /Cedar Ltd \(CEDAR-1\).*writes/u);

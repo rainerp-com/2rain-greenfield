@@ -305,7 +305,7 @@ test('a question asks for no password, no file and no ticks on a list', () => {
         },
       }) ?? 'accepted',
       /what a page cannot ask/u,
-      type,
+      `it asks what a page cannot ask: ${type}`,
     );
 });
 
