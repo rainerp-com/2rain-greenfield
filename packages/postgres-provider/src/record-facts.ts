@@ -396,6 +396,54 @@ const hasLineFact: Answer<'hasLine'> = async ({
   return may ? tells(sentence, condition.lineEntityId, 0) : hidden(sentence);
 };
 
+/** BANK-MATCH-1: whether the bank showed what the linked records booked, as the ledger keeps it. */
+const bankMatchedFact: Answer<'bankMatched'> = async ({
+  client,
+  storage,
+  given,
+  condition,
+  names,
+}) => {
+  const link = storage.relations.find(
+    (one) => one.relationId === condition.relationId,
+  );
+  const own = storage.entities.find((one) => one.entityId === given.entityId);
+  const other = storage.entities.find(
+    (one) => one.entityId === condition.entityId,
+  );
+  if (!link || !own || !other?.legalEntity)
+    throw new Error(`move condition ${condition.relationId} has no storage`);
+  const column = q(link.relationColumn.physicalName);
+  // Its books are those of its own company.
+  const { rows } = await client.query<{ matched: boolean }>(
+    `SELECT coalesce(north_star_internal.bank_record_matched(o.${q(other.legalEntity.column)}, $2, o.${q(other.recordIdentity.column)}), false) AS matched
+       FROM north_star_module.${q(other.physicalTableName)} o
+      WHERE o.tenant_id = north_star_internal.trusted_tenant_id()
+        AND o.environment_id = north_star_internal.trusted_environment_id()
+        AND ${
+          condition.here
+            ? `o.${column} = $1 AND o.${q(other.archive.archivedAtColumn)} IS NULL`
+            : `o.${q(other.recordIdentity.column)} = (SELECT s.${column} FROM north_star_module.${q(own.physicalTableName)} s
+                 WHERE s.tenant_id = o.tenant_id AND s.environment_id = o.environment_id AND s.${q(own.recordIdentity.column)} = $1)`
+        }`,
+    [given.recordId, condition.entityId],
+  );
+  const open = rows.filter(({ matched }) => !matched).length;
+  if (rows.length && !open) return null;
+  const may = names.mayRead(condition.readQueryId);
+  const sentence = MOVE_CONDITION_SENTENCES.notMatched(
+    given.subject,
+    condition.label,
+    rows.length,
+    open,
+    // How many there are is not told to who sees only their own.
+    may && !names.onlyTheirs(condition.entityId),
+  );
+  return may && !names.onlyTheirs(condition.entityId)
+    ? tells(sentence, condition.entityId, open)
+    : hidden(sentence);
+};
+
 /** GREEN-TAG-1: lines whose parts were asked for and not taken, or taken and
  * no longer asked for, by the same read the Take draft decides by. */
 const partsFact: Answer<'partsTaken'> = async ({
@@ -1015,6 +1063,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   countedInFull: countedFact,
   textGiven: textFact,
   hasLine: hasLineFact,
+  bankMatched: bankMatchedFact,
   noOther: (asked) => noOtherFact(asked),
   partsBack: partsOutFact,
   partsBilled: partsOutFact,
