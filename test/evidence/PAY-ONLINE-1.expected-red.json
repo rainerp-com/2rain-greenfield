@@ -373,12 +373,32 @@
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "north-pay: paid, booked, brought and ended; connected again nothing is new",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\+\\s+6,|\\+\\s+12,"
         },
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "south-money: paid, booked, brought and ended; connected again nothing is new",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "\\+\\s+6,|\\+\\s+12,"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "ended knowingly with 500.00 booked: connected again its payout comes, once, and 0.00 is left",
+          "expected": "Cannot read properties of undefined"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "north-pay: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "It holds money from before this company connected the account"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
+          "expected": "It holds money from before this company connected the account"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "an answer that was on its way when the account changed hands is nobody’s",
+          "expected": "part payment"
         }
       ]
     },
@@ -395,12 +415,12 @@
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "north-pay: another company connects it: it is told nothing of before, and books nothing of it",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "123.00 CAD|before this company connected"
         },
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "123.00 CAD|before this company connected"
         }
       ]
     },
@@ -417,12 +437,12 @@
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "north-pay: another company connects it: it is told nothing of before, and books nothing of it",
-          "expected": "x"
+          "expected": "Expected values to be strictly deep-equal"
         },
         {
           "file": "test/postgres/online-account-again.test.ts",
           "name": "south-money: another company connects it: it is told nothing of before, and books nothing of it",
-          "expected": "x"
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -439,7 +459,7 @@
         {
           "file": "test/postgres/online-payout-odd.test.ts",
           "name": "paid twice on one link, the slower one with the earlier time: a person looks at each",
-          "expected": "twice"
+          "expected": "This link was paid twice"
         }
       ]
     },
@@ -473,7 +493,7 @@
         {
           "file": "test/postgres/online-payout-odd.test.ts",
           "name": "a robot without the yes of a person books nothing, takes nothing back and brings nothing",
-          "expected": "pay"
+          "expected": "SELECT platform.pay_book_done"
         }
       ]
     },
@@ -507,7 +527,17 @@
         {
           "file": "test/postgres/online-payment-book.test.ts",
           "name": "a payment that is made void waits again, and is booked once more",
-          "expected": "x"
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/online-payment-book.test.ts",
+          "name": "north-pay: a part goes back, then the rest: the paper is open again for just that",
+          "expected": "one entry per transaction"
+        },
+        {
+          "file": "test/postgres/online-payment-book.test.ts",
+          "name": "south-money: a part goes back, then the rest: the paper is open again for just that",
+          "expected": "one entry per transaction"
         }
       ]
     }

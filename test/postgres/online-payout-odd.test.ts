@@ -260,7 +260,7 @@ test(
         await t.test(
           'an invoice that was paid online is not ticked beforehand for the money of its payout',
           async () => {
-            const one = await paid(at, 10000, 0, false);
+            const one = await paid(at, 12345, 0, false);
             const [mine] = await w.asOwner<{ number: string }>(
               'SELECT north_star_internal.pay_paper(north_star_internal.pay_shape($1,$2),$3,$4,false)->>$5 AS number',
               [
@@ -272,7 +272,7 @@ test(
               ],
             );
             const words = `ADA MOSS ${mine!.number}`;
-            const of = await line(10000, today(), words);
+            const of = await line(12345, today(), words);
             const checked = async () => {
               const { html } = await http.open(
                 paths.lines,
@@ -289,13 +289,12 @@ test(
             assert.equal(now.ticked, false);
             assert.match(
               now.says,
-              /100\.00 CAD came for it online and waits to be booked/u,
+              /123\.45 CAD came for it online and waits to be booked/u,
             );
             assert.match(
               now.says,
               /money came online already and waits to be booked\. This may be that very money/u,
             );
-            // The same line for an invoice that nobody paid online is ticked, as before.
             await press(paths.payments, acts.book, await payment(one), {
               use: 'yes',
             });

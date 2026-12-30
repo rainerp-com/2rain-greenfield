@@ -220,53 +220,64 @@ test(
               stood,
             );
 
-            // A payout holds one of its own beside two from before: it says that, and no more.
-            const own = second.there.payWithoutPage(7000n, 'CAD');
-            own.at = new Date(Date.now() + 2_000);
-            const mixed = second.there.payOut([left, strange, own]);
-            mixed.at = new Date(Date.now() + 3_000);
+            // Two payouts hold one of its own beside one from before, that the first company knows,
+            // or that nobody here ever heard of: they say that, and no more.
+            const own = [7000n, 9000n].map((amount) =>
+              Object.assign(second.there.payWithoutPage(amount, 'CAD'), {
+                at: new Date(Date.now() + 2_000),
+              }),
+            );
+            const mixed = [left, strange].map((one, n) =>
+              Object.assign(second.there.payOut([one, own[n]!]), {
+                at: new Date(Date.now() + 3_000),
+              }),
+            );
             await w.wait(1, second);
             await Promise.all([w.work(second.there), w.work(second.there)]);
-            const [only, ...more] = await listed('payouts', other);
-            assert.deepEqual(more, []);
+            const held = await listed('payouts', other);
+            const why =
+              'It holds money from before this company connected the account, so it is not brought here';
             assert.deepEqual(
-              [
-                PAYOUT.reference,
-                PAYOUT.why,
-                PAYOUT.payments,
-                PAYOUT.returned,
-                PAYOUT.fees,
-                PAYOUT.charges,
-                PAYOUT.many,
-              ].map((one) => only!.text[one] ?? null),
-              [
-                mixed.id,
-                'It holds money from before this company connected the account, so it is not brought here',
-                null,
-                null,
-                null,
-                null,
-                null,
-              ],
+              held
+                .map(({ text }) =>
+                  [
+                    PAYOUT.reference,
+                    PAYOUT.why,
+                    PAYOUT.payments,
+                    PAYOUT.returned,
+                    PAYOUT.fees,
+                    PAYOUT.charges,
+                    PAYOUT.many,
+                  ].map((one) => text[one] ?? null),
+                )
+                .sort(),
+              mixed
+                .map(({ id }) => [id, why, null, null, null, null, null])
+                .sort(),
             );
-            assert.match(
-              only!.text[PAYOUT.way]!,
-              /^Book what arrived, 393\.00 CAD, with a journal entry, and match it with the line of the bank\.$/u,
+            assert.deepEqual(held.map(({ text }) => text[PAYOUT.way]).sort(), [
+              'Book what arrived, 213.00 CAD, with a journal entry, and match it with the line of the bank.',
+              'Book what arrived, 270.00 CAD, with a journal entry, and match it with the line of the bank.',
+            ]);
+            const only = held.find(
+              ({ text }) => text[PAYOUT.reference] === mixed[0]!.id,
             );
             // Of the payments it sees its own and no other.
             assert.deepEqual(
-              (await listed('payments', other)).map(({ text }) => [
-                text[PAY.amount],
-                text[PAY.stands],
-              ]),
-              [['70.00 CAD', 'Paid, waits to be booked']],
+              (await listed('payments', other))
+                .map(({ text }) => [text[PAY.amount], text[PAY.stands]])
+                .sort(),
+              [
+                ['70.00 CAD', 'Paid, waits to be booked'],
+                ['90.00 CAD', 'Paid, waits to be booked'],
+              ],
             );
             const [stands] = await w.asPerson<{ told: Json | null }>(
               'SELECT platform.pay_payout_review($1,$2,$3) AS told',
               [other, w.releaseId, only!.rowId],
             );
             assert.equal(stands!.told!.refused, 'pay.payoutBefore');
-            const told = JSON.stringify([stands, only]);
+            const told = JSON.stringify([stands, held]);
             for (const one of [left, strange, brought])
               assert.ok(!told.includes(one.id), told);
 
@@ -322,8 +333,8 @@ test(
 
             // The other way round: it comes back to the first, whose own money it still knows.
             assert.equal(await w.end(second, true), 'ended');
-            // Let the service never have sent that one: else this money would go out twice.
-            first.there.payouts.delete(mixed.id);
+            // Let the service never have sent those: else this money would go out twice.
+            for (const { id } of mixed) first.there.payouts.delete(id);
             const third = await w.connect(first.there, {
               account: first.there.account,
             });
