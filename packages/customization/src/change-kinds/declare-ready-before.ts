@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   engineCatalogue,
+  type EngineCatalogue,
   type ProvidedSource,
 } from '../../../canonical-model/src/engine-sources.js';
 import {
@@ -97,8 +98,8 @@ const choices = (
 
 export function readyBeforeOffers(
   definition: Readonly<Row>,
+  { sources }: Pick<EngineCatalogue, 'sources'>,
 ): ReadyBeforeOffer[] {
-  const { sources } = engineCatalogue(definition);
   const can = pressesOf(definition);
   if (!can.length) return [];
   const waits = readyBeforeOf(definition);

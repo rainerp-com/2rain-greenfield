@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  GONE_PAST_SOURCE,
   OPEN_BEFORE_COLUMNS,
   OPEN_BEFORE_SOURCE,
 } from '../../packages/canonical-model/src/ready-before-source.js';
@@ -28,6 +29,7 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   CHORE,
   choreColumn,
@@ -39,6 +41,7 @@ import {
   readyBefore,
   tabOf,
 } from '../helpers/ready-before-world.js';
+import { readyList } from '../helpers/source-lists.js';
 
 const ORDER = 'custom_kiln_order';
 const chain = () => {
@@ -76,7 +79,7 @@ const chain = () => {
   ];
   const tab = tabOf(booksAuthored(made), choreList, 'Not done yet');
   const told = { who: choreColumn('has_it'), due: choreColumn('until') };
-  const waiting = [
+  const waiting: Json[] = [
     ...made,
     readyBefore('bookkeeping_books_close', choreList, tab, {
       ...told,
@@ -119,6 +122,7 @@ const chain = () => {
         },
       },
     ) as unknown as Json,
+    readyList(GONE_PAST_SOURCE)(authored) as Json,
   ];
 };
 
@@ -228,6 +232,15 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
           (await k.kept()).filter((one) => one.includes('Monday')),
           [`Kiln chore: Not done yet | 1 | ${through} | Counted on Monday`],
         );
+      });
+      await t.test('who went past, without one list each in turn', async () => {
+        const { asked } = await oneListAway({
+          admin: w.pool,
+          gateway: w.app.runtime.queryGateway,
+          run: (work) => k.as('manager', work as never),
+          company: COMPANY,
+        });
+        assert.deepEqual(asked, ['northstar.readiness:source.gone_past']);
       });
     } finally {
       await close();
