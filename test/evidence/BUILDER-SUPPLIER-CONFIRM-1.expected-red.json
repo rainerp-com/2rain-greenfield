@@ -6,8 +6,8 @@
       "name": "supplier-confirm-skipped",
       "claim": "A reopened AI-channel supplier settlement reaches review only with the screen's confirmation.",
       "file": "packages/postgres-provider/src/staff-field-preview.ts",
-      "original": "if (target.payable)",
-      "replacement": "if (false as boolean)",
+      "original": "target.payable || target.additions\n                ?",
+      "replacement": "target.additions\n                ?",
       "test": {
         "files": ["test/postgres/staff-supplier-shared-review.test.ts"],
         "namePattern": "reuses its patch, submits with a fresh confirmation"

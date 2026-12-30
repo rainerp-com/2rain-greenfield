@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { digest } from '../../apps/api/src/staff-protocol.js';
+import { CustomizationServiceRefusal } from '../../packages/postgres-provider/src/customization-service.js';
 import { staffApprovalDraft } from '../../packages/postgres-provider/src/staff-approval-draft.js';
 import {
   staffRequestEntry,
@@ -87,11 +88,15 @@ test('the approval form shows an author only what they may read, and one approva
       const review = f.review!;
       const { pool, realm } = f;
       const { tenantId, environmentId } = realm;
-      const formOf = async (handle: string) => {
+      const formOf = async (
+        handle: string,
+        write: typeof review.drafting.draftStaffPreview = review.drafting
+          .draftStaffPreview,
+      ) => {
         const { entry, queryGateway } = await staffDocumentGateway(f, handle);
         const draft = staffApprovalDraft(review.runtime, queryGateway, {
           key: randomBytes(32),
-          write: review.drafting.draftStaffPreview,
+          write,
           submit: review.drafting.requestStaffReview,
         });
         return (request?: Parameters<typeof draft>[2]) =>
@@ -229,6 +234,22 @@ test('the approval form shows an author only what they may read, and one approva
       );
       const shown = await owner(choice);
       assert.ok(shown?.status === 'preview');
+      // ONE-COPY-4: pressed while a change goes live, as on the other forms.
+      const waiting = await formOf(ownerHandle, () =>
+        Promise.reject(
+          new CustomizationServiceRefusal(
+            'CUSTOMIZE_RELEASE_BUSY',
+            'Try again in a minute.',
+          ),
+        ),
+      );
+      const held = await waiting(choice);
+      assert.ok(held?.status === 'preview');
+      assert.deepEqual(
+        await held.draft.save(held.draft.token),
+        { status: 'notSent', message: 'Try again in a minute.' },
+        'a save while a change goes live is not told why',
+      );
       const saved = await shown.draft.save(shown.draft.token);
       assert.equal(
         (await stored()).length,

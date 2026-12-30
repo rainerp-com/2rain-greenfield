@@ -609,6 +609,7 @@ const suiteDefinitions = [
       'test/unit/source-report.test.ts',
       'test/unit/staff-activation-failure-text.test.ts',
       'test/unit/staff-customize.test.ts',
+      'test/unit/staff-draft-steps.test.ts',
       'test/unit/staff-drafting-setting.test.ts',
       'test/unit/staff-housekeeping.test.ts',
       'test/unit/staff-names.test.ts',

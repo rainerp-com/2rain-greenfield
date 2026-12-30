@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
 import {
@@ -31,17 +30,18 @@ import {
   STAFF_PART_CLOSED,
   STAFF_PRICE_PART_CLOSED,
 } from './staff-review-kinds.js';
-import {
-  staffReviewNotSent,
-  staffReviewOffer,
-  submitConfirmedStaffChange,
-} from './staff-refund-draft.js';
 import { issuedBeforeSentence } from './issued-before.js';
 import {
-  ACTIVE_STAFF_DEFINITION_SQL,
   pairedBuilderEntity,
   type PairedTarget,
+  activeStaffDefinition,
 } from './staff-field-preview.js';
+import {
+  staffDraftSteps,
+  staffPreviewBase,
+  pairSigned,
+} from './staff-draft-steps.js';
+import { submitConfirmed } from './staff-refund-draft.js';
 
 /**
  * APPROVAL-FORM-1: the approval of one move, set on the signed-in Customize
@@ -111,18 +111,8 @@ export function staffApprovalDraft(
       context,
       async (client, snapshot) => {
         if (!snapshot) return null;
-        const { rows } = await client.query<{ desired_state: Buffer }>(
-          ACTIVE_STAFF_DEFINITION_SQL,
-          [
-            context.tenantId,
-            context.environmentId,
-            view.pointer.pointerId,
-            view.pointer.fence,
-            view.release.releaseId,
-            view.release.contentHash,
-          ],
-        );
-        if (rows.length !== 1) return null;
+        const bytes = await activeStaffDefinition(client, context, view);
+        if (!bytes) return null;
         // The author's own newest approval drafts on this release, from this
         // page or the AI drafter: prefill only, checked again below.
         const saved =
@@ -153,7 +143,7 @@ export function staffApprovalDraft(
               )
             : { rows: [] };
         return {
-          definition: rows[0]!.desired_state,
+          definition: bytes,
           policyEpoch: snapshot.policyVersion,
           saved: saved.rows.map(({ change }) => change),
         };
@@ -331,37 +321,8 @@ export function staffApprovalDraft(
         }),
       },
     };
-    const generation = {
-      policyEpoch: source.policyEpoch,
-      pointerId: view.pointer.pointerId,
-      releaseId: view.release.releaseId,
-      fence: view.pointer.fence,
-    };
-    const token = createHmac('sha256', drafts.key)
-      .update('northstar.staff-approval-draft/v1\0')
-      .update(
-        JSON.stringify([
-          context.tenantId,
-          context.environmentId,
-          context.principalId,
-          generation,
-          [
-            target.recordSurfaceId,
-            target.builderSurfaceId,
-            target.queryId,
-            target.entityId,
-          ],
-          composed.change,
-        ]),
-      )
-      .digest();
-    const reviewSignature = (patchId: string) =>
-      createHmac('sha256', drafts.key)
-        .update('northstar.staff-approval-review/v1\0')
-        .update(token)
-        .update(patchId)
-        .digest();
-    const submit = drafts.submit;
+    const generation = staffPreviewBase(view, source.policyEpoch);
+    const { submit } = drafts;
     return {
       status: 'preview' as const,
       ...offer,
@@ -373,79 +334,31 @@ export function staffApprovalDraft(
         ...(before ? [before] : []),
         ...nobody,
       ],
-      draft: {
-        token: token.toString('hex'),
-        async save(supplied: string) {
-          if (!/^[a-f0-9]{64}$/u.test(supplied)) return 'refused' as const;
-          if (!timingSafeEqual(Buffer.from(supplied, 'hex'), token))
-            return 'stale' as const;
-          const outcome = await drafts.write(
-            composed.change,
-            context,
-            generation,
-          );
-          if (outcome.status === 'refused')
-            // Nothing was saved, and the page says why in the service's words.
-            return outcome.code === 'CUSTOMIZE_DRAFT_STALE'
-              ? ('stale' as const)
-              : { status: 'notSent' as const, message: outcome.message };
-          if (outcome.status !== 'drafted') return 'refused' as const;
-          const status = outcome.reused
-            ? ('reused' as const)
-            : ('saved' as const);
-          if (!submit) return status;
-          return staffReviewOffer(
-            status,
-            outcome.patchId,
-            context,
-            drafts.withheld,
-            () =>
-              outcome.patchId +
-              '.' +
-              reviewSignature(outcome.patchId).toString('hex'),
-          );
+      draft: staffDraftSteps({
+        key: drafts.key,
+        signedAs: {
+          draft: 'northstar.staff-approval-draft/v1',
+          review: 'northstar.staff-approval-review/v1',
         },
-        ...(submit && {
-          async submit(supplied: string) {
-            const parts =
-              /^([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\.([a-f0-9]{64})$/u.exec(
-                supplied,
-              );
-            if (!parts) return 'refused' as const;
-            const patchId = parts[1]!;
-            if (
-              !timingSafeEqual(
-                Buffer.from(parts[2]!, 'hex'),
-                reviewSignature(patchId),
-              )
-            )
-              return 'stale' as const;
-            try {
-              // Only now, with this request's review token verified for this
-              // patch, confirm the change this request rebuilt (an approval
-              // the assistant saved needs it; it proves bytes, never grants).
-              await submitConfirmedStaffChange(
-                patchId,
-                composed.change,
-                context,
-                generation,
-                (proof) => submit(patchId, context, generation, proof),
-              );
-              return 'submitted' as const;
-            } catch (error) {
-              if (
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'CUSTOMIZE_DRAFT_STALE'
-              )
-                return 'stale' as const;
-              const notSent = staffReviewNotSent(error);
-              if (notSent) return notSent;
-              throw error;
-            }
-          },
-        }),
-      },
+        context,
+        generation,
+        previewed: [pairSigned(target), composed.change],
+        write: () => drafts.write(composed.change, context, generation),
+        send:
+          // Confirm the change this request rebuilt (an approval the assistant
+          // saved needs it; it proves bytes, never grants).
+          submit &&
+          ((patchId) =>
+            submitConfirmed(
+              submit,
+              patchId,
+              context,
+              generation,
+              composed.change,
+            )),
+        withheld: drafts.withheld,
+        says: ({ status }) => status === 'refused',
+      }),
     };
   };
 }
