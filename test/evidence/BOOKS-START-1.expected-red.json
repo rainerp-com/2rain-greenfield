@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/ready-set-people.test.ts",
           "name": "who lacks a right learns which, and no answer",
-          "expected": "."
+          "expected": "began this on"
         }
       ]
     },
@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/ready-set-clicks.test.ts",
           "name": "all it does is read before the one yes",
-          "expected": "."
+          "expected": "not known yet|All of it is done"
         }
       ]
     },
