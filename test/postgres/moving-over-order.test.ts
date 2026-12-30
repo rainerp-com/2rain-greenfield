@@ -141,6 +141,13 @@ test('old months stand on each other', { timeout: 1_200_000 }, async (t) =>
       for (let turn = 0; turn < turns; turn++)
         await now((view) => bulkJobs.advance(view, COMPANY, jobId, 1));
       await now((view) => bulkJobs.turn(view, COMPANY, jobId, 'stop'));
+      // The server does jobs too: what it took as the job was stopped comes to
+      // its end.
+      do await new Promise((resolve) => setTimeout(resolve, 1_500));
+      while (
+        (await now((view) => bulkJobs.records(view, COMPANY, jobId, ['begun'])))
+          .length
+      );
       const { done, rest } = await now((view) =>
         bulkJobs.look(view, COMPANY, jobId),
       );
@@ -236,7 +243,8 @@ test('old months stand on each other', { timeout: 1_200_000 }, async (t) =>
       assert.match(second.text, /New 4 records/u, second.text);
       assert.match(
         (await w.begun(OLD_BOOKS, second)).text,
-        /Saved: 4\. Not saved: 0\./u,
+        // The first two are in already.
+        /Saved: 4\. Not saved: 2\./u,
       );
       await ends(asListed);
       const held = await w.back(OLD_BOOKS, first.jobId);
@@ -281,19 +289,19 @@ test('old months stand on each other', { timeout: 1_200_000 }, async (t) =>
     await t.test('accounts: stopped, and gone on with', async () => {
       const page = await w.brought(COMPANIES, [
         ['Number', 'Name', 'Kind'],
-        ...Array.from({ length: 30 }, (_, n) => [
+        ...Array.from({ length: 90 }, (_, n) => [
           String(7000 + n),
           `Cost ${String(n)}`,
           'Costs',
         ]),
       ]);
-      assert.match(page.text, /New 30 records/u, page.text);
+      assert.match(page.text, /New 90 records/u, page.text);
       const { done, rest, asked, over } = await stoppedAndGoneOn(
         COMPANIES,
         page.jobId,
         1,
       );
-      assert.ok(done > 0 && rest > 0 && done + rest === 30, String(done));
+      assert.ok(done > 0 && rest > 0 && done + rest === 90, String(done));
       assert.match(asked.text, new RegExp(`New ${String(rest)} record`, 'u'));
       assert.match(
         over.text,
@@ -301,34 +309,34 @@ test('old months stand on each other', { timeout: 1_200_000 }, async (t) =>
       );
       assert.equal(
         (await w.chart()).filter(({ code }) => code.startsWith('70')).length,
-        30,
+        90,
       );
     });
     await t.test('open papers: stopped, and gone on with', async () => {
       const page = await w.brought(PAYMENT, [
         ['Customer', 'Number', 'Date', 'Amount left'],
-        ...Array.from({ length: 30 }, (_, n) => [
+        ...Array.from({ length: 90 }, (_, n) => [
           'Aspen',
           `P-${String(100 + n)}`,
           '2026-07-10',
           '2.00',
         ]),
       ]);
-      assert.match(page.text, /New 30 records/u, page.text);
+      assert.match(page.text, /New 90 records/u, page.text);
       const { done, rest, asked, over } = await stoppedAndGoneOn(
         PAYMENT,
         page.jobId,
         1,
       );
-      assert.ok(done > 0 && rest > 0 && done + rest === 30, String(done));
+      assert.ok(done > 0 && rest > 0 && done + rest === 90, String(done));
       assert.match(asked.text, new RegExp(`New ${String(rest)} record`, 'u'));
       assert.match(
         over.text,
         new RegExp(`Saved: ${String(rest)}\\. Not saved: 0\\.`, 'u'),
         over.text,
       );
-      // 30 credits of 2.00, each once.
-      assert.equal((await w.net())['1100'], -6000);
+      // 90 credits of 2.00, each once.
+      assert.equal((await w.net())['1100'], -18000);
     });
   }),
 );
