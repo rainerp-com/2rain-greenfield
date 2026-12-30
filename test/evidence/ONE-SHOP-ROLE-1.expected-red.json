@@ -46,6 +46,11 @@
           "file": "test/postgres/own-result.test.ts",
           "name": "a shop renamed keeps its amounts under its new name; one out of use shows nothing",
           "expected": "1,800"
+        },
+        {
+          "file": "test/postgres/own-result.test.ts",
+          "name": "the year that is over, asked in January by its last day alone (NEW-YEAR-1)",
+          "expected": "1,800"
         }
       ]
     },
