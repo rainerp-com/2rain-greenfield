@@ -53,6 +53,7 @@ const local = (id: string) =>
 const NOT_SHOWN = 'Not shown to you';
 const ERASED = 'Emptied: the words of that chat were erased';
 const GONE = 'Cannot be asked again';
+const ASKS_OTHERWISE = 'The report was changed since';
 const ONE_ROW = 'One row';
 const MOST = 2_000;
 const TEN_YEARS = 3_660 * 86_400_000;
@@ -699,7 +700,13 @@ async function readsShown(
       shown.set(rowId, {
         ...title,
         [T.now]: what,
-        [T.change]: same && !other ? changeOf(then, what) : null,
+        // Two different questions have no difference: the books did not move it.
+        [T.change]:
+          now && today.asks !== part.body.asks
+            ? ASKS_OTHERWISE
+            : same && !other
+              ? changeOf(then, what)
+              : null,
       });
       continue;
     }
