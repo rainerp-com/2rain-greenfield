@@ -28,8 +28,9 @@ import { fieldLabel } from './supplied-line-words.js';
  *   what is beyond them is said to be there, never counted.
  */
 const LOOKED_UP = 50;
-/** Records told in a sentence of their own, over the whole press. */
-const IN_FULL = 5;
+/** Records told in a sentence of their own, over the whole press. A refusal has
+ * less room than a note: there it is as many as leave the others counted. */
+export const IN_FULL = 5;
 /** Names in the one sentence about records without a customer. */
 const NAMED = 3;
 
@@ -64,6 +65,14 @@ const quoted = (text: string) => `“${text}”`;
 const anyOf = (labels: Iterable<string>) =>
   [...new Set(labels)].map(quoted).join(' or ');
 
+/** What was found, said with so many records in full and the rest by number. */
+export interface BlankSaid {
+  readonly sentences: (inFull: number) => readonly PressSentence[];
+  /** The names in them, as they stand there. */
+  readonly names: readonly string[];
+}
+export const NOTHING_BLANK: BlankSaid = { sentences: () => [], names: [] };
+
 export async function blankBillables(
   client: PoolClient,
   asked: {
@@ -77,11 +86,7 @@ export async function blankBillables(
     /** The record types the person may read. */
     readonly readable: ReadonlySet<string>;
   },
-): Promise<{
-  readonly sentences: readonly PressSentence[];
-  /** The names in them, as they stand there. */
-  readonly names: readonly string[];
-}> {
+): Promise<BlankSaid> {
   const { view, currency } = asked;
   const found: Blank[] = [];
   /** Where more were there than were looked up. */
@@ -128,7 +133,7 @@ export async function blankBillables(
       }
     }
   });
-  if (!found.length) return { sentences: [], names: [] };
+  if (!found.length) return NOTHING_BLANK;
 
   const words = approvalFieldWords(view);
   // Asked once for each field: it is looked for on every page.
@@ -164,7 +169,7 @@ export async function blankBillables(
     asked.readable.has(source.entity.entityId),
   );
   const mine = told.filter((row) => !row.nobody);
-  const sentences = mine.slice(0, IN_FULL).map((row): PressSentence => {
+  const inFull = (row: Blank): PressSentence => {
     const its = missing(row).map(quoted);
     const { src } = row.source;
     const kept =
@@ -178,16 +183,25 @@ export async function blankBillables(
       plain: PLAIN,
       about: about([row]),
     };
-  });
-  const rest = mine.slice(IN_FULL);
-  if (rest.length) {
+  };
+  const sentences = (full: number): readonly PressSentence[] => {
+    const rest = mine.slice(full);
     const one = rest.length === 1 && !more.mine;
-    sentences.push({
-      text: `${String(rest.length)} more ${one ? 'record' : 'records'} of this customer${more.mine ? ', and more beyond them,' : ''} ${one ? 'has' : 'have'} no ${anyOf(rest.flatMap(missing))}, so ${one ? 'it is' : 'they are'} on no bill.`,
-      plain: PLAIN,
-      about: about(rest),
-    });
-  }
+    return [
+      ...mine.slice(0, full).map(inFull),
+      ...(rest.length
+        ? [
+            {
+              text: `${String(rest.length)}${full ? ' more' : ''} ${one ? 'record' : 'records'} of this customer${more.mine ? ', and more beyond them,' : ''} ${one ? 'has' : 'have'} no ${anyOf(rest.flatMap(missing))}, so ${one ? 'it is' : 'they are'} on no bill.`,
+              plain: PLAIN,
+              about: about(rest),
+            },
+          ]
+        : []),
+      ...others,
+    ];
+  };
+  const others: PressSentence[] = [];
   const nobody = told.filter((row) => row.nobody);
   if (nobody.length) {
     const one = nobody.length === 1;
@@ -198,15 +212,15 @@ export async function blankBillables(
       ),
     );
     const names = nobody.slice(0, NAMED).map((row) => quoted(nameOf(row)));
-    const others = left > 0 ? ` and ${String(left)} more` : '';
-    sentences.push({
-      text: `${more.nobody ? 'More than ' : ''}${String(nobody.length)} ${one ? 'record that can be billed has' : 'records that can be billed have'} no ${label}, so ${one ? 'it is' : 'they are'} on no bill: ${names.join(', ')}${more.nobody ? ' and more' : others}. Fill in ${label} and collect again.`,
+    const further = left > 0 ? ` and ${String(left)} more` : '';
+    others.push({
+      text: `${more.nobody ? 'More than ' : ''}${String(nobody.length)} ${one ? 'record that can be billed has' : 'records that can be billed have'} no ${label}, so ${one ? 'it is' : 'they are'} on no bill: ${names.join(', ')}${more.nobody ? ' and more' : further}. Fill in ${label} and collect again.`,
       plain: PLAIN,
       about: about(nobody),
     });
   }
   // Of a type this person may not read: without a name or a number.
   if (told.length < found.length)
-    sentences.push({ text: PLAIN, plain: PLAIN, about: [] });
+    others.push({ text: PLAIN, plain: PLAIN, about: [] });
   return { sentences, names: told.map(nameOf) };
 }

@@ -63,6 +63,7 @@ import type { PostgresCapabilityOperationExecutorContext } from './capability-op
 import {
   briefName,
   oneSentenceEach,
+  REFUSAL_CHARACTERS,
   sourceStateFieldId,
 } from './docgen-bill.js';
 import {
@@ -99,7 +100,12 @@ import {
   wordlessNote,
   wordsOfRows,
 } from './supplied-line-words.js';
-import { blankBillables } from './docgen-collect-blank.js';
+import {
+  type BlankSaid,
+  blankBillables,
+  IN_FULL,
+  NOTHING_BLANK,
+} from './docgen-collect-blank.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -757,20 +763,33 @@ export async function executeCollect(
           'A record of this customer cannot be billed as it stands.',
         );
       /** COLLECT-SAYS-1: what can be billed and no press finds. */
-      let unfound: Awaited<ReturnType<typeof blankBillables>> = {
-        sentences: [],
-        names: [],
-      };
-      const refuseWith = (sentences: readonly PressSentence[]): never =>
-        refused(
-          oneSentenceEach(
-            sayFor(sentences, readable).map(({ text }) => text),
-            [
-              ...candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
-              ...unfound.names,
-            ],
-          ),
+      let unfound: BlankSaid = NOTHING_BLANK;
+      /** The reasons, then what no press finds, then what stays elsewhere. A
+       * refusal is short: fewer are told in full before the sentences that
+       * count them would be cut, and if nothing helps those come first. */
+      const refuseWith = (
+        reasons: readonly PressSentence[],
+        elsewhere: readonly PressSentence[] = [],
+      ): never => {
+        const said = (inFull: number, counted = false) => {
+          const blanks = unfound.sentences(inFull);
+          return sayFor(
+            counted
+              ? [...blanks, ...reasons, ...elsewhere]
+              : [...reasons, ...blanks, ...elsewhere],
+            readable,
+          ).map(({ text }) => text);
+        };
+        const fits = Array.from({ length: IN_FULL + 1 }, (_, n) =>
+          said(IN_FULL - n),
+        ).find((all) => all.join(' ').length <= REFUSAL_CHARACTERS);
+        return refused(
+          oneSentenceEach(fits ?? said(0, true), [
+            ...candidates.map((c) => briefName(blank(c.name) ?? 'A record')),
+            ...unfound.names,
+          ]),
         );
+      };
 
       /**
        * RATED-SOURCES-1: the price of one candidate: as read, or its formula
@@ -1315,7 +1334,7 @@ export async function executeCollect(
         readable,
       });
       if (!lines.length && !withdraw.length) {
-        if (refusals.length) refuseWith([...refusals, ...unfound.sentences]);
+        if (refusals.length) refuseWith(refusals);
         if (skipped && skipped === pending.length)
           refuseWith([
             {
@@ -1324,15 +1343,14 @@ export async function executeCollect(
                 'Nothing was billed. Ask someone who may read the records billed here.',
               about: pending.map((c) => c.entity.entityId),
             },
-            ...unfound.sentences,
           ]);
         const none = 'Nothing new to collect for this customer and period.';
-        refuseWith([
-          ...(unfound.sentences.length
-            ? unfound.sentences
-            : [{ text: none, plain: none, about: [] }]),
-          ...held,
-        ]);
+        refuseWith(
+          unfound.sentences(IN_FULL).length
+            ? []
+            : [{ text: none, plain: none, about: [] }],
+          held,
+        );
       }
       // The core writes one line set per call: copied cells must agree, so
       // lines of types that copy different fields go in separate calls.
@@ -1553,7 +1571,7 @@ export async function executeCollect(
         withdrawn: withdraw.length,
         ...storedPressNotes(
           sayFor(
-            [...notes, ...held, ...refusals, ...unfound.sentences],
+            [...notes, ...held, ...refusals, ...unfound.sentences(IN_FULL)],
             readable,
           ),
         ),

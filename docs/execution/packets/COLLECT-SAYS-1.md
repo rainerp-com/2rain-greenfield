@@ -10,11 +10,11 @@ Collect finds a record by its customer, its currency and the day it was earned. 
 ## Now (`docgen-collect-blank.ts`, asked by `docgen-collect.ts`)
 1. The press also looks for records that can be billed, are not archived, are on no bill or draft, and have an empty day, customer or currency. It bills none and says them, in the notes and instead of "Nothing new to collect", with the company's own names of field and stage: `“Dayless” is “Signed off” and has no “Dived on”, so it is on no bill. Fill in “Dived on” and collect again.`
 2. An empty day or currency is told only for this customer. Without a customer: one sentence for all of them, with their number and at most three names. A line that this very press takes off its draft, because its day was emptied, is told too: it is on no bill from then on.
-3. Work in another currency than the bill is told as well, with where it belongs: "collect it on a bill in USD". Else nobody would hear of it.
+3. Work in another currency than the bill is told as well where its day is empty too, with where it belongs: "collect it on a bill in USD". **Work in another currency that HAS a day is not told**: two hours at USD 40.00, dated inside the period, for a customer billed in CAD, are named by no press, as before this packet.
 4. **Rights:** by `PressSentence.about` and `readable`, as before; others read one plain sentence without a name or number, also of a stored note. Reading the type is reading each of its records: a role kept to its own records is refused beside such a button, in either order (tested).
 
 ## Limits and time
-- Five in full over the whole press, the rest by number. Looked up: 50 of this customer and 50 without a customer for each record type, so that many of one kind never hide the other; beyond them "and more".
+- Five in full over the whole press, the rest by number. In a refusal, which holds 600 characters, as many fewer as leave the sentences that count uncut (BATCH-296). Looked up: 50 of this customer and 50 without a customer for each record type, so that many of one kind never hide the other; beyond them "and more".
 - **The press is 5 to 6 ms slower, about 12 percent.** 10,000 records of one customer, 20 without a day, the middle of 50 presses each way in turn, measured twice: 47.9 ms without the question and 53.8 with it; 47.3 and 52.7. Reading the table is 2.4 ms of it, the rest is trips to the database. No index: it would cost every save of every such type more than it gives here.
 
 ## Every other reader of the same declaration: none needed the helper

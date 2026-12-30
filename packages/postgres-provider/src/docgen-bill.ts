@@ -272,7 +272,7 @@ export function oneSentenceEach(
   }
   return [...said, `${String(left)} more like this.`, last].join(' ');
 }
-const REFUSAL_CHARACTERS = 600;
+export const REFUSAL_CHARACTERS = 600;
 const BRIEFEST_NAME = 24;
 const cut = (text: string, length: number): string =>
   text.length > length

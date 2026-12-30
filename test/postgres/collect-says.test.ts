@@ -216,6 +216,32 @@ const redate = (id: string, on: string | null) =>
   w.act(w.ana, DIVE, 'update', id, {
     patch: { [field(`${DIVE}_dived_on`)]: on },
   });
+/** The same dive as a record of the other company. */
+const toCompanyB = async (id: string) => {
+  const { rows } = await w.admin.query<{ name: string }>(
+    `SELECT c.relname::text AS name FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+      WHERE c.relnamespace = 'north_star_module'::regnamespace AND c.relkind = 'r'
+        AND a.attname IN ('record_id', 'legal_entity_id') GROUP BY 1 HAVING count(*) = 2`,
+  );
+  const owner = await w.admin.connect();
+  let moved = 0;
+  try {
+    await owner.query('BEGIN');
+    await owner.query('SET LOCAL session_replication_role = replica');
+    for (const { name } of rows)
+      moved +=
+        (
+          await owner.query(
+            `UPDATE north_star_module.${escapeIdentifier(name)} SET legal_entity_id = $2 WHERE record_id = $1`,
+            [id, w.companyB],
+          )
+        ).rowCount ?? 0;
+    await owner.query('COMMIT');
+  } finally {
+    owner.release();
+  }
+  assert.equal(moved, 1);
+};
 /** `n` more rows like this one. */
 const copies = async (local: string, id: string, n: number) => {
   const { rows } = await w.admin.query<{ name: string; columns: string[] }>(
@@ -346,6 +372,37 @@ test('COLLECT-SAYS-1: five are told in full and the rest by number, to fifty', a
     (await press(await invoice(who))).notes[0],
     '45 more records of this customer, and more beyond them, have no “Dived on”, so they are on no bill.',
   );
+});
+
+test('BATCH-296: a press that only refuses still says how many there are', async () => {
+  const who = await client('Alone');
+  const first = await work('Dive', { who, on: null });
+  await copies(DIVE, first, 51);
+  const lost = await work('Lost', { on: null });
+  const said = await refusal(await invoice(who));
+  assert.ok(said.length <= 600, String(said.length));
+  // 52 dives of CAD 80.00: three in full, 47 more of the fifty looked up.
+  assert.equal(
+    said,
+    [
+      lacks('Dive', 'Dived on'),
+      lacks('Dive', 'Dived on'),
+      lacks('Dive', 'Dived on'),
+      '47 more records of this customer, and more beyond them, have no “Dived on”, so they are on no bill.',
+      '1 record that can be billed has no “Diver”, so it is on no bill: “Lost”. Fill in “Diver” and collect again.',
+    ].join(' '),
+  );
+  await archive(lost);
+});
+
+test('BATCH-296: nothing of another company is told, with a customer or without', async () => {
+  const who = await client('Two companies');
+  for (const id of [
+    await work('Of the other company', { who, on: null }),
+    await work('Also there', { on: null }),
+  ])
+    await toCompanyB(id);
+  assert.equal(await refusal(await invoice(who)), NOTHING);
 });
 
 test('COLLECT-SAYS-1: a name and a number are told only to who may read the type', async () => {

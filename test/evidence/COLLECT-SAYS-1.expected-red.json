@@ -41,6 +41,11 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: a name and a number are told only to who may read the type",
           "expected": "\\+ .Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*"
         }
       ]
     },
@@ -75,6 +80,11 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
           "expected": "\\+ .Nothing new to collect"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*47 more records|\\+ .*“Dive”"
         }
       ]
     },
@@ -127,6 +137,16 @@
           "file": "test/postgres/collect-says.test.ts",
           "name": "COLLECT-SAYS-1: without a customer, one sentence for all of them",
           "expected": "\\+ .*“Unpriced”"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: a press that only refuses still says how many there are",
+          "expected": "\\+ .*"
+        },
+        {
+          "file": "test/postgres/collect-says.test.ts",
+          "name": "BATCH-296: nothing of another company is told, with a customer or without",
+          "expected": "\\+ .*"
         }
       ]
     },
@@ -202,7 +222,7 @@
       "name": "collect-says-beside",
       "claim": "Money never billed: told beside good work too, in the notes of a press that drafted lines.",
       "file": "packages/postgres-provider/src/docgen-collect.ts",
-      "original": "            [...notes, ...held, ...refusals, ...unfound.sentences],\n",
+      "original": "            [...notes, ...held, ...refusals, ...unfound.sentences(IN_FULL)],\n",
       "replacement": "            [...notes, ...held, ...refusals],\n",
       "test": {
         "files": ["test/postgres/collect-says.test.ts"]
