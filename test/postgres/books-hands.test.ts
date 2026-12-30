@@ -205,6 +205,7 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       const open = await b.refused(issue());
       assert.match(open, /"1000 Till", "1010 Bank"/u);
       assert.match(open, /Ask the person/u);
+      assert.match(open, /waits for their yes/u);
       assert.match(await b.refused(issue('2500 Loan')), /none of the choices/u);
       assert.match(
         await b.refused({
@@ -224,6 +225,11 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       await b.does(issue('bank'));
       const card = b.cards.at(-1)!.steps[0]!;
       assert.match(JSON.stringify(card.review), /1010 Bank/u);
+      // Nobody said it: the card says that the assistant thought of it.
+      assert.match(
+        b.cards.at(-1)!.reasons!.join(' '),
+        /Nobody said which account.*proposes 1010 Bank/u,
+      );
       const theirPayment = await hand.payment(supplier, '1100', '1010');
       assert.deepEqual(await legs(w, paid!), await legs(w, theirPayment));
       assert.ok((await legs(w, paid!)).includes('1010 C 110000 CAD'));

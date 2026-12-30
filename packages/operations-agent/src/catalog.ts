@@ -521,7 +521,7 @@ function openItemArguments(operation: RegisteredOperationDefinition): string {
       isOpenItemTargetIssue(binding)
         ? 'required: {"source": "<record id of the credit it uses>"}, and '
         : 'none, or '
-    }{"account": "<number or name>"} where money goes through one of several cash or bank accounts; the person says which, never you. Amounts and accounts are read by the host`;
+    }{"account": "<number or name>"} where money goes through one of several cash or bank accounts; the one the person said, or that a record says. If you propose one yourself, they see it on a card and nothing is booked before their yes. Amounts and accounts are read by the host`;
   return 'operation-specific arguments object (optional)';
 }
 
