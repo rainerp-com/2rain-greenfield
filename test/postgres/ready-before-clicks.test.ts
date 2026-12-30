@@ -8,13 +8,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  OPEN_BEFORE_COLUMNS,
+  OPEN_BEFORE_SOURCE,
+} from '../../packages/canonical-model/src/ready-before-source.js';
+import { layoutCommand } from '../../packages/customization/src/index.js';
+import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import {
+  OperationsAgentSession,
+  type PlanForApproval,
+} from '../../packages/operations-agent/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import {
   booksAuthored,
   firstOf,
   NS,
   withMonthlyBooks,
+  type Json,
 } from '../helpers/monthly-books-world.js';
 import {
   CHORE,
@@ -64,7 +76,7 @@ const chain = () => {
   ];
   const tab = tabOf(booksAuthored(made), choreList, 'Not done yet');
   const told = { who: choreColumn('has_it'), due: choreColumn('until') };
-  return [
+  const waiting = [
     ...made,
     readyBefore('bookkeeping_books_close', choreList, tab, {
       ...told,
@@ -74,6 +86,39 @@ const chain = () => {
       ...told,
       link: `${NS}:relation.${CHORE}_firing`,
     }),
+  ];
+  // The company places what holds a firing back on the page of a firing.
+  const authored = booksAuthored(waiting) as Json & {
+    surfaces: { surfaceId: string }[];
+  };
+  const PAGE = `${NS}:surface.${FIRING}_detail`;
+  return [
+    ...waiting,
+    layoutCommand(
+      {
+        ...layoutOf(authored, PAGE, 'detail'),
+        known: knownForPages(authored)(
+          authored.surfaces.find(
+            ({ surfaceId }) => surfaceId === PAGE,
+          ) as never,
+        ),
+      },
+      {
+        action: 'addPart',
+        part: {
+          label: 'Before it is fired',
+          entries: [
+            {
+              source: OPEN_BEFORE_SOURCE,
+              show: 'table' as const,
+              columns: OPEN_BEFORE_COLUMNS.map(({ columnId }) => ({
+                columnId,
+              })),
+            },
+          ],
+        },
+      },
+    ) as unknown as Json,
   ];
 };
 
@@ -106,9 +151,45 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
         );
         assert.match(rows[0]!.state, /_asked$/u);
       });
+      await t.test(
+        'the assistant says it before it asks for a yes',
+        async () => {
+          const shown: PlanForApproval[] = [];
+          const assistant = new OperationsAgentSession({
+            runtime: w.app.runtime,
+            personHeaders: { cookie: 'northstar-demo-actor=manager' },
+            companyId: COMPANY,
+            approve: (plan) => {
+              shown.push(plan);
+              return Promise.resolve(false);
+            },
+          });
+          await assistant.call('erp_query', {
+            queryId: `${NS}:query.${FIRING}_get`,
+            arguments: { recordId: firing },
+          });
+          await assistant.call('erp_plan', {
+            intents: [
+              {
+                operationId: `${NS}:operation.${FIRING}_action_fire`,
+                target: firing,
+              },
+            ],
+          });
+          assert.match(
+            shown[0]?.steps[0]?.warnings?.[0] ?? '',
+            /^Fire waits\. Kiln chore: Not done yet: 1 open \(Sweep the flue, Ada, by [\d-]+\)\.$/u,
+          );
+        },
+      );
       await t.test('an action that nobody goes past', async () => {
         const at = w.recordUrl(FIRING, firing);
         await page.goto(at);
+        // The part the company placed says it before anybody presses.
+        assert.match(
+          await o.text(),
+          /Before it is fired[\s\S]*Fire[\s\S]*Sweep the flue[\s\S]*Ada/u,
+        );
         await o.press('Fire');
         const text = await o.text();
         assert.match(text, /Sweep the flue, Ada, by \d{4}-\d{2}-\d{2}/u);
@@ -124,6 +205,7 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
           expectedRevision: 1,
         });
         await page.goto(at);
+        assert.match(await o.text(), /Nothing holds this back/u);
         await o.press('Fire');
         await o.press('Confirm Fire');
         assert.match(await o.text(), /Fired/u);

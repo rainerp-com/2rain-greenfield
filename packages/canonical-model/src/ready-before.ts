@@ -743,6 +743,11 @@ export const READY_SENTENCES = Object.freeze({
   notPassable: (label: string) => `“${label}” cannot be gone past.`,
   waits: (press: string, said: readonly string[]) =>
     `${press} waits. ${said.join(' ')} Nothing was changed.`,
+  /** The same before anybody pressed. */
+  before: (press: string, said: readonly string[]) =>
+    `${press} waits. ${said.join(' ')}`,
+  passOnPage:
+    'Somebody who may do it can go past it with a reason, on the page of the record.',
 });
 export const standingWords = (
   label: string,
