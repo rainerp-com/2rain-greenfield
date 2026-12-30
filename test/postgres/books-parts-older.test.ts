@@ -1,14 +1,17 @@
-// postgres-suite: postgres-859 (estimate 120 s)
+// postgres-suite: postgres-859 (estimate 200 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL: a company that was set up while the books' acts
  * were Tasks of its page keeps every one of them. The next version is not taken
  * before the company has added them itself; the page says so, one press writes
- * the change, and after its yes the version is taken with all of them. Once for
- * a company that never changed anything, and once for one that did.
+ * the change, and after its yes the version is taken with all of them. Gone back
+ * from it, every button is there again. Once for a company that never changed
+ * anything, and once for one that did.
  */
 import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import type { Pool } from 'pg';
 
 import {
   openCustomizeService,
@@ -16,10 +19,14 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { enginePart } from '../../packages/canonical-model/src/engine-parts.js';
 import { canonicalAuthoredProjection } from '../../packages/canonical-model/src/index.js';
+import {
+  BOOKS_ACTS,
+  booksAct,
+} from '../../packages/canonical-model/src/books-acts.js';
 import { onlyKeepsActs } from '../../packages/customization/src/acts-that-go.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { booksActCalled, calledAct } from '../helpers/books-act-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -46,17 +53,59 @@ const authoredBefore = canonicalAuthoredProjection(
   ) as never,
 ) as unknown as Record<string, unknown>;
 
-const ACTS = [
-  'Set books start',
-  'Put account',
-  'Set up chart',
-  'Close books through',
-  'Deposit receipts',
-  'Start bank reconciliation',
-  'Set intercompany accounts',
+/** All of them: what its Task was called, and what its button is called now. */
+const ACTS = Object.values(
+  JSON.parse(
+    readFileSync('test/helpers/books-act-names.json', 'utf8'),
+  ) as Record<string, { readonly kind: string; readonly label: string }>,
+).map(({ kind, label }) => ({ task: label, button: booksAct(kind)!.label }));
+const STATEMENTS = [
+  'trial_balance',
+  'gl_detail',
+  'income_statement',
+  'balance_sheet',
 ];
-/** What their buttons are called on the new version. */
-const NOW = ACTS.map((act) => calledAct(booksActCalled(act)!.kind));
+
+/** The rights of some acts are in no role until an owner names them: here one
+ * role of the demo manager names them, so that every button can be looked for. */
+async function namesEveryRight(pool: Pool): Promise<void> {
+  const { rowCount } = await pool.query(
+    `WITH manager AS (
+       SELECT m.tenant_id,m.environment_id,m.principal_id,gen_random_uuid() AS role_id
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+        WHERE r.role_key='local-demo-manager' AND m.revoked_at IS NULL LIMIT 1
+     ), role AS (
+       INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+       SELECT tenant_id,environment_id,role_id,'test-names-the-books' FROM manager
+     ), member AS (
+       INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
+       SELECT tenant_id,environment_id,gen_random_uuid(),principal_id,role_id FROM manager
+     )
+     INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,g.permission,g.resource FROM manager,
+       (SELECT 'northstar.app:permission.bookkeeping_'||one,'northstar.app:entity.legal_entity'
+          FROM unnest($1::text[]) one
+        UNION ALL
+        SELECT 'northstar.ledger:permission.'||one,'northstar.ledger:capability.books'
+          FROM unnest($2::text[]) one
+        UNION ALL
+        SELECT 'northstar.ledger:permission.assets_'||one,'northstar.ledger:capability.fixed_assets'
+          FROM unnest($3::text[]) one) g(permission,resource)`,
+    [
+      [
+        'stock_setup',
+        'recognition_run',
+        'fixed_asset_configure',
+        'fixed_asset_depreciate',
+        'fixed_asset_dispose',
+      ],
+      ['stock_setup', 'recognition_run'],
+      ['configure', 'depreciate', 'dispose'],
+    ],
+  );
+  assert.equal(rowCount, 10);
+}
 
 for (const [name, changed] of [
   ['books-older-as-it-was', false],
@@ -68,7 +117,7 @@ for (const [name, changed] of [
     async () => {
       await withEphemeralPostgres(
         name,
-        async ({ connection: c }) => {
+        async ({ connection: c, pool }) => {
           const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
           const at = { databaseUrl, tenantSlug: name };
           const page = async (app: {
@@ -80,10 +129,28 @@ for (const [name, changed] of [
             );
             return answer.text();
           };
-          const all = (html: string, what: string, acts = ACTS) => {
-            for (const act of acts)
-              assert.ok(html.includes(`>${act}<`), `${act} is gone: ${what}`);
+          // A Task that asks nothing said “Review …” on its button.
+          const times = (html: string, words: string) =>
+            html.split(`>${words}<`).length -
+            1 +
+            (html.split(`>Review ${words}<`).length - 1);
+          const all = (
+            html: string,
+            what: string,
+            by: readonly ('task' | 'button')[] = ['task'],
+          ) => {
+            const gone = by.flatMap((one) =>
+              ACTS.map((act) => act[one]).filter(
+                (words) => !times(html, words),
+              ),
+            );
+            assert.deepEqual(gone, [], what);
             assert.match(html, /surface\.bookkeeping_draft_list/u, what);
+            for (const one of STATEMENTS)
+              assert.ok(
+                html.includes(`query.bookkeeping_${one}`),
+                `${one} is gone: ${what}`,
+              );
           };
           const customize = async (
             work: (
@@ -105,8 +172,12 @@ for (const [name, changed] of [
             compiledApplication: older as never,
             port: 0,
           });
-          all(await page(first), 'as it was set up');
-          await first.close();
+          try {
+            await namesEveryRight(pool);
+            all(await page(first), 'as it was set up');
+          } finally {
+            await first.close();
+          }
           if (changed)
             await customize(
               async (service) => {
@@ -146,6 +217,7 @@ for (const [name, changed] of [
                 );
               const shown = await screen();
               assert.match(shown.html, /<form[^>]* data-keep-buttons/u);
+              assert.match(shown.html, /each of them stands there twice/u);
               // Nothing else is drafted on the older version.
               await assert.rejects(
                 service.draft(
@@ -184,19 +256,44 @@ for (const [name, changed] of [
           const after = await startComposedApplication({ ...at, port: 0 });
           try {
             const html = await page(after);
-            all(html, 'on the new version', NOW);
+            all(html, 'on the new version', ['button']);
             // As buttons of its own now, each once.
-            for (const act of NOW)
-              assert.equal(html.split(`>${act}<`).length - 1, 1, act);
+            for (const { button } of ACTS)
+              assert.equal(times(html, button), 1, button);
             assert.doesNotMatch(html, /:action\.bookkeeping_/u);
           } finally {
             await after.close();
+          }
+          // And back once: the version before, with its Tasks and what was kept.
+          await customize(async (service) => {
+            const status = await service.status();
+            assert.ok(status.rollbackAvailable, JSON.stringify(status));
+            await service.rollback();
+          });
+          const back = await startComposedApplication({ ...at, port: 0 });
+          try {
+            all(await page(back), 'gone back', ['task', 'button']);
+          } finally {
+            await back.close();
           }
         },
         LINEAGE_INSTALL_VOLUME,
       );
     },
   );
+
+test('the acts and statements looked at are all there are', () => {
+  assert.deepEqual(
+    ACTS.map(({ button }) => button).sort(),
+    BOOKS_ACTS.map(({ label }) => label).sort(),
+  );
+  assert.equal(ACTS.length, 24);
+  const { statements } = enginePart('northstar.ledger:part.books')!;
+  assert.deepEqual(
+    [...statements!(authoredBefore)].sort(),
+    STATEMENTS.map((one) => `northstar.app:query.bookkeeping_${one}`).sort(),
+  );
+});
 
 test('the one change that goes ahead of a new version is that one alone', () => {
   const part = {

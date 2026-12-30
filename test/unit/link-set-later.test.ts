@@ -255,6 +255,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
+    // review showed, inside the run of the person's own yes, spent at once.
+    'packages/postgres-provider/src/company-act-step.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.
