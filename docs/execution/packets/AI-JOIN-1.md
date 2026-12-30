@@ -1,6 +1,6 @@
 # AI-JOIN-1: the five AI packets, and the forms of buttons, as one branch
 
-Status: CODE FINAL (second step, on main; the first step is ACCEPTED at 24ca2bebca, `claude/review-AI-JOIN-1-join`)
+Status: BUILT (with the cure after the second step; second step, on main; the first step is ACCEPTED at 24ca2bebca, `claude/review-AI-JOIN-1-join`)
 CI tier: pull request
 Branch `packet/AI-JOIN-1` from `packet/BATCH-287` 1144b05546 (it holds batch 286). Merged, each in a commit of its own and in this order: BUTTON-FORMS-1 274ca0cd1a, AI-BASE-1 62ef5e1a36, PAGES-1 c563d73d57, CHAT-BLOCK-1 aa75ca19f8, ASK-PERSON-1 b4af75048e, BULK-1 cc67407b22. **Second step:** main b4d5630f7b (batches 287 and 288, BUILT-IN-OUT-1) merged into it in one commit, 5362121a9d; see 'Second step: on main'. What stands above that part tells of the first step, but for the numbers and the owner's part, which are of today.
 
@@ -107,7 +107,15 @@ Both pictures of the database were made anew: that of the kernel is what the mer
 4. Two sentences: the hint in `ai-limits-action.ts`, the line for pages in `declare-first-page.ts`.
 5. The tests on own types: `barrel-orders.ts`, `bulk-stock-days`, `bulk-agent`; the new case in `figure-lists-cases.ts`; the measure in `own-pages-speed`; the control `bulk-shipped-stock-in-its-order`.
 6. FOR THE OWNER: the sentence on amounts held back, "asks before every change", and the last paragraph.
+7. The cure of the empty part: `engineRows` in `page-part-answers.ts`, and the case `workflow-off-and-back.ts`.
 The four migrations are the same bytes under new numbers. No right, login or function is new.
+
+## Cure after the second step: a part that nothing can stand in
+- **Cause.** Since ASK-PERSON-1 the source of what is asked of a person is there in every design that keeps something for each company, also without a workflow; it then names no record. The page went on to ask it for the rows of its own record, the read refused that ("changed"), and the part stayed, empty, with the words that it could not be read. Seen red on f97f08017a: `workflow-proposals-clicks`, step 4, one part where none was due.
+- **The lines.** `engineRows` in `apps/web/src/page-part-answers.ts`: a source of which no column names a record of the page's type (`narrowsTo`) gives nothing there, for everybody, as a source that is gone. It goes by what the source says of itself. It is the same for every source, also where a workflow on another type stays. Lists, the menu, rights and what is offered did not change.
+- **The new case**, `test/helpers/workflow-off-and-back.ts`, in the same file on the same database: the list "Asked of you" in the menu, an open question in it, parts on the pages of two made-up types. Without the workflow: no part, the list and the question stay. Put back: one part on each page. Taken off again: gone, the question stays.
+- One stub of a source in `company-code-joined` said nothing of its columns, which no real one can; it now names its record. The older click test is as it was.
+- **Ran:** `workflow-proposals-clicks` 8 of 8 (red before the cure, 3 of 5), `person-ask` 17, `own-pages` 20, `workflow-proposals-design` 4, `record-parts-rows` 5, `company-code-joined` 11; types (both projects), eslint and prettier on the files touched, `regen-shared --check`, `check-expected-red`. `company-rule` was not run: no offered part moved. No full CI; no migration, right, login or function.
 
 ## FOR THE OWNER: everything new, in one place (it takes the place of the tables of the five)
 Nothing lands before your yes. "The pages" is the program that answers a person's browser; "the worker" is the program that goes on in the background. Both have a login since long.

@@ -100,6 +100,10 @@ const escaped = (part: string) =>
   part.trim().replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 /** What stands before the account that money goes through. */
 const THROUGH = String.raw`(?<![\p{L}\p{N}])(?:from|out\s+of|through|via|into|use|using|with)\s+(?:(?:the|our|my)\s+)?`;
+/** What may stand after it. Any other word names something else: a bank
+ * statement, the fee of the bank. Too narrow costs a card, too wide a booking. */
+const ENDS =
+  /^(?:\s+account)?(?:\s*$|\s*\n\s*\n|\s*[.,;:!?)]+(?:\s|$)|\s+(?:today|please|and|on|for|to)(?![\p{L}\p{N}'’-]))/iu;
 const NOT = /(?:\b(?:not|never|without|cannot)\b|n['’]t\b)[^.,;:!?\n]*$/iu;
 
 /**
@@ -107,7 +111,7 @@ const NOT = /(?:\b(?:not|never|without|cannot)\b|n['’]t\b)[^.,;:!?\n]*$/iu;
  * answer, or as what the money goes through ("from the bank", "via account
  * 1010"). Narrow on purpose: what is not found here is asked on a card. A bare
  * number may be an amount, and a name inside a longer one ("Bank Street
- * Supplies") is somebody else.
+ * Supplies", "the bank statement") is something else.
  */
 export function saidIn(
   words: string,
@@ -130,37 +134,45 @@ export function saidIn(
         ),
       ].flatMap((match) => {
         const to = match.index + match[0].length;
-        return NOT.test(words.slice(0, match.index)) ||
-          /^[\s-]+\p{Lu}/u.test(words.slice(to))
+        return NOT.test(words.slice(0, match.index))
           ? []
           : [{ id, from: match.index, to }];
       }),
     );
   });
   // "Bank" at the beginning of "Bank savings" is not meant.
+  const meant = found.filter(
+    (one) =>
+      !found.some((other) => other.from === one.from && other.to > one.to),
+  );
+  // One that goes on as something else names nothing alone. Beside another one
+  // it still counts: two were spoken of, and the card asks.
   return new Set(
-    found
-      .filter(
-        (one) =>
-          !found.some((other) => other.from === one.from && other.to > one.to),
-      )
-      .map(({ id }) => id),
+    meant.some(({ to }) => to < 0 || ENDS.test(words.slice(to)))
+      ? meant.map(({ id }) => id)
+      : [],
   );
 }
 
 /** A field in which a record says an account of the company. */
 const SAYS_ACCOUNT = /_account(?:_code|_number)?$/u;
 
-/** The choices that these values of a record name, each whole. */
+/** The choices that these values of a record name, each whole. On a record that
+ * is only linked a bare number may be somebody else's: our number there. */
 export function recordedIn(
   values: Readonly<Record<string, unknown>>,
   question: ReviewQuestion,
+  linked: boolean,
 ): readonly string[] {
   return question.ask !== 'account'
     ? []
     : Object.entries(values).flatMap(([fieldId, value]) => {
         if (!SAYS_ACCOUNT.test(fieldId) || typeof value !== 'string') return [];
         const found = chosenOf(question, value);
-        return 'choice' in found ? [found.choice.id] : [];
+        if (!('choice' in found)) return [];
+        const { id, number } = found.choice;
+        return linked && number !== undefined && plain(value) === plain(number)
+          ? []
+          : [id];
       });
 }

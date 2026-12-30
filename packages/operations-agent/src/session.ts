@@ -435,6 +435,9 @@ export interface SessionNews {
   /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
    * What was saved before that has none. */
   readonly used?: readonly string[];
+  /** BOOKS-HANDS-1: every record it wrote and every job over many it began. */
+  readonly wrote?: readonly string[];
+  readonly jobs?: readonly string[];
   /** BOOKS-PROOF-1: where what is read for this request is written down. */
   readonly trail?: TrailAt | null;
 }
@@ -909,6 +912,13 @@ export class OperationsAgentSession {
   /** By its ID each read and act that was asked; `?` where none was named. */
   readonly #used = new Set<string>();
   readonly #newUsed = new Set<string>();
+  /** BOOKS-HANDS-1: every record this run wrote, and every job over many
+   * records that it began. Never shortened: what is forgotten here would count
+   * as somebody else's word. */
+  readonly #wrote = new Set<string>();
+  readonly #newWrote = new Set<string>();
+  readonly #jobs = new Set<string>();
+  readonly #newJobs = new Set<string>();
   /** Keys of `#identities` and `#touched` that nobody has fetched yet. */
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
@@ -1920,9 +1930,13 @@ export class OperationsAgentSession {
       }),
       used: [...this.#newUsed],
       ...(this.#trailMoved && { trail: this.#trail }),
+      wrote: [...this.#newWrote],
+      jobs: [...this.#newJobs],
     } satisfies SessionNews;
     const moved = this.#trailMoved;
     this.#trailMoved = false;
+    this.#newWrote.clear();
+    this.#newJobs.clear();
     this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
@@ -1930,7 +1944,9 @@ export class OperationsAgentSession {
     return news.identities.length +
       news.currencies.length +
       news.touched.length +
-      news.used.length || moved
+      news.used.length +
+      news.wrote.length +
+      news.jobs.length || moved
       ? news
       : null;
   }
@@ -1942,7 +1958,10 @@ export class OperationsAgentSession {
     for (const code of news.currencies) this.#recordCurrencies.add(code);
     // A talk that was saved before there were questions has none.
     for (const id of news.used ?? []) this.#used.add(id);
+    for (const id of news.wrote ?? []) this.#wrote.add(id);
+    for (const id of news.jobs ?? []) this.#jobs.add(id);
     for (const record of news.touched) {
+      if (record.wrote) this.#wrote.add(record.recordId);
       this.#touched.delete(record.recordId);
       this.#touched.set(record.recordId, record);
     }
@@ -1952,6 +1971,18 @@ export class OperationsAgentSession {
     if (this.#used.has(id)) return;
     this.#used.add(id);
     this.#newUsed.add(id);
+  }
+
+  #noteWrote(recordId: string): void {
+    if (this.#wrote.has(recordId)) return;
+    this.#wrote.add(recordId);
+    this.#newWrote.add(recordId);
+  }
+
+  #noteJob(jobId: string): void {
+    if (this.#jobs.has(jobId)) return;
+    this.#jobs.add(jobId);
+    this.#newJobs.add(jobId);
   }
 
   /** Every read and act so far, of the sessions before this one too. */
@@ -1995,6 +2026,12 @@ export class OperationsAgentSession {
       ...(undoes === undefined ? {} : { undoes }),
     };
     this.#plans.set(planId, plan);
+    // The process may have ended before it could say what it wrote.
+    for (const { recordId, outcome } of state.results)
+      if (outcome === 'succeeded' && recordId) this.#noteWrote(recordId);
+    if (state.status === 'approved')
+      for (const { bulk } of kept.steps)
+        if (bulk) this.#noteJob(bulk.job.jobId);
     if (state.over) this.#finish(plan, planId, state.results);
     if (state.verified) this.#verified.add(planId);
     if (undoes !== undefined) {
@@ -2465,6 +2502,7 @@ export class OperationsAgentSession {
       wrote: wrote || (existing?.wrote ?? false),
     });
     this.#newTouched.add(record.recordId);
+    if (wrote) this.#noteWrote(record.recordId);
     while (this.#touched.size > 50)
       this.#touched.delete(this.#touched.keys().next().value!);
   }
@@ -5203,8 +5241,8 @@ export class OperationsAgentSession {
   /**
    * What the records say that a paper rests on: the paper itself and those it
    * is linked to, as they stand now and as this person may read them. One that
-   * the assistant wrote itself, before or in this plan, says nothing: it would
-   * be its own word.
+   * the assistant wrote itself in this run, by a job over many records or in
+   * this plan says nothing: it would be its own word.
    */
   async #recorded(
     view: RequestRuntimeView,
@@ -5217,9 +5255,7 @@ export class OperationsAgentSession {
     if (question.ask !== 'account') return found;
     const catalog = pinnedCatalog(view);
     const wrote = new Set([
-      ...[...this.#touched.values()].flatMap((one) =>
-        one.wrote ? [one.recordId] : [],
-      ),
+      ...this.#wrote,
       ...steps.flatMap((one) =>
         typeof one.recordId === 'string' && (one.values ?? one.patch)
           ? [one.recordId]
@@ -5241,12 +5277,14 @@ export class OperationsAgentSession {
           ).catch(() => null)
         : null;
     };
-    const add = (record: SemanticRecordDto | null) => {
-      if (record && !wrote.has(record.recordId))
-        for (const id of recordedIn(record.values, question)) found.add(id);
+    const add = async (record: SemanticRecordDto | null, linked: boolean) => {
+      if (!record || wrote.has(record.recordId)) return;
+      const says = recordedIn(record.values, question, linked);
+      if (says.length && !(await this.#wroteByJob(view, record.recordId)))
+        for (const id of says) found.add(id);
     };
     const type = catalog.operationEntity(operation);
-    add(await read(type, recordId));
+    await add(await read(type, recordId), false);
     const links = new Map(
       catalog.operations
         .filter((one) => catalog.operationEntity(one) === type)
@@ -5258,9 +5296,28 @@ export class OperationsAgentSession {
       const linked = (await read(type, recordId, relationId))?.relationLabels?.[
         relationId
       ]?.recordId;
-      if (linked) add(await read(target, linked));
+      if (linked) await add(await read(target, linked), true);
     }
     return found;
+  }
+
+  /** Whether a job that this run began wrote it, or may have. Asked when it
+   * counts: a large one goes on after the answer that began it. */
+  async #wroteByJob(
+    view: RequestRuntimeView,
+    recordId: string,
+  ): Promise<boolean> {
+    for (const jobId of this.#jobs)
+      if (
+        await this.#bulkJobs.wrote(
+          view,
+          this.#options.companyId,
+          jobId,
+          recordId,
+        )
+      )
+        return true;
+    return false;
   }
 
   /** BOOKS-HANDS-1: the documents a step puts money on, or takes it off. */
@@ -5759,7 +5816,7 @@ export class OperationsAgentSession {
           const read = step.uses?.line ?? step.entity;
           this.#touch(read, result.readBack, true);
           this.#learn(read, [result.readBack]);
-        }
+        } else this.#noteWrote(recordId);
         results.push({
           step: step.step,
           operationId: step.operation.operationId,
@@ -6123,6 +6180,7 @@ export class OperationsAgentSession {
   ): Promise<StepResult> {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
+    this.#noteJob(jobId);
     let job = await this.#run(async (view) => {
       await this.#proveAct(view, plan, step, jobId, {
         looked: await (this.#options.keeper?.limits() ??

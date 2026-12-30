@@ -321,6 +321,9 @@ function newest(all: readonly SessionNews[]): SessionNews {
     // All of them: what is forgotten here would count as never seen.
     used: [...new Set(all.flatMap(({ used = [] }) => used))],
     trail: all.findLast(({ trail }) => trail !== undefined)?.trail ?? null,
+    // As well: it would count as somebody else's.
+    wrote: [...new Set(all.flatMap(({ wrote = [] }) => wrote))],
+    jobs: [...new Set(all.flatMap(({ jobs = [] }) => jobs))],
   };
 }
 
