@@ -22418,6 +22418,24 @@ async function bookingSetTask(
       !links.some((one) => one.slotId === slotId && one.mayBeEmpty),
   );
   const title = d.op.label ?? 'Reserve resources';
+  // Said before anyone fills in times: a link that has to be filled is empty.
+  // One that leads where the person may not look is left to the writer.
+  const unnamed = declared.filter(({ slotId }) =>
+    links.some((one) => {
+      const says = owner.relationLabels?.[one.relationId];
+      return (
+        one.slotId === slotId &&
+        !one.mayBeEmpty &&
+        says?.recordId === null &&
+        says.label === null
+      );
+    }),
+  );
+  if (unnamed.length && !s.confirmationGrant)
+    return {
+      title,
+      html: `<p role="alert">${escapeHtml(`This ${label} does not say yet what to book for ${unnamed.map(({ roleLabel }) => roleLabel).join(', ')}. Fill that in on the ${label} first, then come back.`)}</p>`,
+    };
   const base = setHidden('bookingSet', d.op.operationId);
   let message = '',
     review = '';

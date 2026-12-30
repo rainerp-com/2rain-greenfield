@@ -224,8 +224,9 @@ DECLARE
             (t,e,group_id_arg,(m->>'bookingId')::uuid,(plan->>'ownerKey')::uuid,(plan->>'diary')::uuid,(m->>'bookingRevision')::integer)
             AND c.state IN ('hold','confirmed') RETURNING * INTO inserted;
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF;
-        IF to_jsonb(inserted)-ARRAY['agreed_interval','occupied_interval','entered_interval','deadline']
-            IS DISTINCT FROM expected-ARRAY['agreed_interval','occupied_interval','entered_interval','deadline']
+        -- The plan of the thing (its working hours) is written anew by booking_guard_plan, and may have changed since.
+        IF (to_jsonb(inserted)-ARRAY['agreed_interval','occupied_interval','entered_interval','deadline'])#-'{binding,resourcePlan}'
+            IS DISTINCT FROM (expected-ARRAY['agreed_interval','occupied_interval','entered_interval','deadline'])#-'{binding,resourcePlan}'
           OR (inserted.agreed_interval,inserted.occupied_interval,inserted.entered_interval,inserted.deadline)
             IS DISTINCT FROM (term.agreed,term.occupied,m->'interval',kit_deadline)
           THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
@@ -238,7 +239,7 @@ DECLARE
             (t,e,group_id_arg,(m->>'bookingId')::uuid,(plan->>'ownerKey')::uuid,(plan->>'diary')::uuid,(m->>'bookingRevision')::integer)
             AND (c.state='hold' OR (command='cancel' AND c.state='confirmed')) RETURNING * INTO inserted;
         IF NOT FOUND THEN RAISE EXCEPTION 'booking.staleRevision'; END IF;
-        IF to_jsonb(inserted) IS DISTINCT FROM expected THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF; END IF; END LOOP;
+        IF to_jsonb(inserted)#-'{binding,resourcePlan}' IS DISTINCT FROM expected#-'{binding,resourcePlan}' THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF; END IF; END LOOP;
     IF command='hold' THEN
       UPDATE platform.booking_commitments c SET deadline=kit_deadline WHERE (c.tenant_id,c.environment_id,c.group_id)=(t,e,group_id_arg);
       GET DIAGNOSTICS n=ROW_COUNT;

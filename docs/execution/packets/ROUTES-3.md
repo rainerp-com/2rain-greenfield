@@ -87,7 +87,7 @@ Entries of `STEP_CATALOG` with an engine half (`step-engines.ts`), behind button
 
 ## 3B-1, built: the booking writer, for every company's sets
 1. **A fourth act, `changeInterval`:** all members at once, each to its own time. Same group, same locks in one order, each member's own right and stage limit, the free time asked without its own old time, one receipt. The record's own two dates are written once; roles that stand by one date get one time.
-2. **A role books what a link names.** Where the company says so it is left out exactly while that link is empty. Read by the writer from the locked record, at hold, confirm and change; Cancel is always there. Fewer than two left: the one role is booked by its own hold and confirm.
+2. **A role books what a link names, when all are booked together** (its own Hold can still book another one). Where the company says so it is left out exactly while that link is empty. Read by the writer from the locked record, at hold, confirm and change; Cancel is always there. Fewer than two left: the one role is booked by its own hold and confirm.
 3. **A trailer that joins** a booked trip: later.
 
 ## Must 2 and 3: one yes, in this order, in one outer transaction (`commitConfirmedSteps`)
@@ -95,7 +95,7 @@ Entries of `STEP_CATALOG` with an engine half (`step-engines.ts`), behind button
 2. The trip, every stop that is written and the work `FOR UPDATE NOWAIT`, all else the plan reads `FOR SHARE NOWAIT`. The work must still be in no trip.
 3. The plan is read anew and compared with what the person read. Not the same, or not "holds: yes": all goes back.
 4. Each edit through its own ordinary door, with history and what follows.
-**What is booked is compared with the trip**, by the list, "holds" and the Leave rule alike: another one than the link names, a link filled and nothing booked, booked and the link empty, begins earlier or ends later than booked. Each is "does not hold", in words. An ordinary edit stands; "Book the new times" puts the booking right, or says who is in the way as far as the person may read it. Longer than needed is said and only warns.
+**What is booked is compared with the trip**, by the list, "holds" and the Leave rule alike, and with EVERY live booking of the trip in a named role, not only with those of the set (a role's own Hold does not look at the link): another one than the link names, a link filled and nothing booked, booked and the link empty, begins earlier or ends later than booked. Each is "does not hold", in words. An ordinary edit stands; "Book the new times" puts the booking right, or says who is in the way as far as the person may read it. Longer than needed is said and only warns.
 
 ## Must 4: what is hidden stays hidden
 A time or a name of another booking only for who may read it; else "not free then". Offers and reasons rest on `planRests` with the lines' lists, on the bookings of the trip, and on what "must match" reads. Trips left out: "some are not shown", with no count and no name. The order of the places uses minutes only.
