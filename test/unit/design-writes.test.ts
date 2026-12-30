@@ -416,6 +416,9 @@ const WRITTEN = [
   'documentGenerations[].target(create).lines.map[].to',
   'documentGenerations[].target(create).lines.shortfall.toFieldId',
   'documentGenerations[].target(create).mark.fieldId',
+  'documentGenerations[].target(create).moreLines[].backLinkRelationId',
+  'documentGenerations[].target(create).moreLines[].map[].to',
+  'documentGenerations[].target(create).moreLines[].shortfall.toFieldId',
   'documentGenerations[].target(create).ownLine.map[].to',
   'documentGenerations[].target(create).ownLine.unit.toFieldId',
   'documentGenerations[].target(create).stampFieldIds[]',
@@ -459,6 +462,8 @@ const WRITTEN = [
   'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
+  'an answer that a copied choice becomes, no field':
+    'documentGenerations[].target(create).header[].options[].to documentGenerations[].target(create).lines.map[].options[].to documentGenerations[].target(create).moreLines[].map[].options[].to',
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',

@@ -319,6 +319,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moreLines',
       'only',
       'answers',
+      'kind=answers',
       'addresses',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.

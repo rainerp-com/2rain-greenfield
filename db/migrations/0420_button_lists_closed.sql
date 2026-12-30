@@ -1,4 +1,4 @@
--- OUTSIDE-1-A5: north_star_internal.staff_member_closed_part, 0415's text and four lines more.
+-- OUTSIDE-1-A5: north_star_internal.staff_member_closed_part, 0415's text and five lines more.
 -- A button that makes a record may copy several lists of lines, only the lines with a chosen answer,
 -- choices and addresses. Each of the four stays closed in the real sign-in until its own review.
 -- No table, role, right or grant.
@@ -26,6 +26,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareDocumentGeneration','$.**.moreLines'),
       ('declareDocumentGeneration','$.**.only'),
       ('declareDocumentGeneration','$.**.answers'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "answers")'),
       ('declareDocumentGeneration','$.**.addresses'),
       -- SMALL-GAPS-275: what is still to bill, on one list; a number an action gives.
       ('declareDocumentGeneration','$.**.kind ? (@ == "ready")'),
