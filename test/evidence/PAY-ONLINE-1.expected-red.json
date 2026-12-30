@@ -257,8 +257,8 @@
       "name": "pay-told-fee-to-the-cent",
       "claim": "Wrong amount: above the limit of the company only that is booked which the confirmed payout itself says the service kept; without the comparison any amount goes to the account for differences.",
       "file": "db/migrations/0415_online_payments.sql",
-      "original": "= ($2#>>'{0,amount}')::bigint AND $3 = o.net - d.total) $$;",
-      "replacement": "= ($2#>>'{0,amount}')::bigint) $$;",
+      "original": "= ($2#>>'{0,amount}')::bigint AND $3 = o.net - d.total)",
+      "replacement": "= ($2#>>'{0,amount}')::bigint)",
       "test": {
         "files": ["test/postgres/online-payout.test.ts"]
       },
