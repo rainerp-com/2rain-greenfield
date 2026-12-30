@@ -441,6 +441,7 @@ async function basket() {
     await import('../../test/helpers/outside-guest-world.js');
   const { addressOf, FIND, siteShop, startedSite } =
     await import('../../test/helpers/outside-site-world.js');
+  const { NAME } = await import('../../test/helpers/outside-visitor-world.js');
   const { makeLineTables } =
     await import('../../test/helpers/outside-lines-world.js');
   const { loadMigrations, runMigrations } =
@@ -465,7 +466,8 @@ async function basket() {
       const w = await guestWorld(pool, connection);
       await w.open();
       const ids: string[] = [];
-      for (let n = 0; n < 50; n += 1) ids.push(await w.machine());
+      for (let n = 0; n < 50; n += 1)
+        ids.push(await w.machine({ [NAME]: `Saw ${String(n + 10)}` }));
       const few = await w.came(ids[0]!);
       const many = await w.came(ids[0]!);
       for (const id of ids.slice(1)) await w.keep(many, id);
