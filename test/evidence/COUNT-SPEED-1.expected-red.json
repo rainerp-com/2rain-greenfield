@@ -27,13 +27,13 @@
       "original": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) OR n<>(SELECT count(*) FROM jsonb_object_keys(lines)) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
       "replacement": "IF n=0 OR n<>(SELECT count(DISTINCT k) FROM unnest(taken) k) THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;\n  SELECT coalesce(jsonb_object_agg(k,v),'{}') INTO costs",
       "test": {
-        "files": ["test/postgres/count-speed.test.ts"],
-        "namePattern": "COUNT-SPEED-1 in the books"
+        "files": ["test/postgres/stock-books-receive.test.ts"],
+        "namePattern": "COUNT-SPEED-1: a goods receipt"
       },
       "kills": [
         {
-          "file": "test/postgres/count-speed.test.ts",
-          "name": "a confirmed line without a movement is refused",
+          "file": "test/postgres/stock-books-receive.test.ts",
+          "name": "COUNT-SPEED-1: a goods receipt in the books asks once for all its lines",
           "expected": "a receipt was posted"
         }
       ]

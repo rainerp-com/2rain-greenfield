@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 60 s)
+// postgres-suite: postgres-817 (estimate 150 s)
 /**
  * COUNT-SPEED-1: posting a stock document asks and writes for all its lines
  * together. What is held here is not a time, which a busy machine decides, but
@@ -7,80 +7,27 @@
  * the same stock twice in one document, a line that is refused, two documents
  * over the same items at one moment, a second press.
  */
-import '../helpers/use-orders-design.js';
+import {
+  asMany,
+  movementFacts,
+  oneLineMore,
+  sent,
+} from '../helpers/posting-statements.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import pg from 'pg';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
-import { COMPANY } from '../agent/agent-world.js';
 import { countBooks, type Step } from '../helpers/count-books-world.js';
 import { countOrder } from '../helpers/count-order-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
-import { stockReceipts } from '../helpers/stock-books-fixture.js';
-
-/** One key for each stock is taken one by one, in their order: that stays. */
-const STOCK_KEY = /pg_advisory_xact_lock\(\$1::integer, \$2::integer\)/u;
-
-/** What this process sends while somebody listens. Set before the first
- * connection: the program keeps a client's `query` as it is then. */
-let listening: string[] | null = null;
-/** What the program states of a confirmed document, changed on its way. */
-let restate: ((review: { lines: Record<string, object> }) => void) | null =
-  null;
-const proto = pg.Client.prototype as unknown as {
-  query: (...given: unknown[]) => unknown;
-};
-const real = proto.query;
-proto.query = function (this: unknown, ...given) {
-  const [first] = given;
-  const text =
-    typeof first === 'string'
-      ? first
-      : (first as { text?: string } | undefined)?.text;
-  if (text !== undefined && !STOCK_KEY.test(text)) listening?.push(text);
-  if (restate && text?.includes('platform.stock_attest_legacy(')) {
-    const values = [...(given[1] as unknown[])];
-    const review = JSON.parse(String(values.at(-1))) as Parameters<
-      typeof restate
-    >[0];
-    restate(review);
-    values[values.length - 1] = JSON.stringify(review);
-    return real.call(this, first, values, ...given.slice(2));
-  }
-  return real.apply(this, given);
-};
-async function sent(run: () => Promise<unknown>): Promise<string[]> {
-  const texts: string[] = [];
-  listening = texts;
-  try {
-    await run();
-  } finally {
-    listening = null;
-  }
-  assert.ok(
-    texts.some((text) => /^\s*INSERT INTO "north_star_module"/u.test(text)),
-    'the posting itself was heard',
-  );
-  return texts;
-}
-
-/** The same statements for few lines as for many: names what grew. */
-function asMany(few: readonly string[], many: readonly string[], of: string) {
-  const count = (texts: readonly string[]) => {
-    const seen = new Map<string, number>();
-    for (const text of texts) seen.set(text, (seen.get(text) ?? 0) + 1);
-    return seen;
-  };
-  const before = count(few);
-  const grown = [...count(many)].flatMap(([text, times]) =>
-    times > (before.get(text) ?? 0) + 1
-      ? [`${String(before.get(text) ?? 0)} -> ${String(times)}: ${text}`]
-      : [],
-  );
-  assert.deepEqual(grown, [], `${of}: a statement for each line`);
-}
+import { togetherDesign } from '../helpers/batch-288-design.js';
+import { countOwn } from '../helpers/count-own-world.js';
+import { madeCostWorld } from '../helpers/made-cost-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
 
 test('COUNT-SPEED-1 outside the books', { timeout: 600_000 }, async (t) =>
   withStockDocuments('part', async (w) => {
@@ -231,78 +178,50 @@ test('COUNT-SPEED-1 outside the books', { timeout: 600_000 }, async (t) =>
   }),
 );
 
-test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
-  withStockDocuments(
-    'part',
-    async (w) => {
-      const p = await partReturns(w, true);
-      const c = await countBooks(w, p);
-      await c.account();
-      const { rows: parties } = await w.pool.query<{ id: string }>(
-        `SELECT record_id::text AS id FROM ${fulfillmentTable(
-          w.f.storage.entities.find(({ entityId }) =>
-            entityId.endsWith(':entity.party'),
-          )!,
-        )} LIMIT 1`,
+test('COUNT-SPEED-1 in the books', { timeout: 900_000 }, async (t) =>
+  withEphemeralPostgres(
+    'count-speed-books',
+    async ({ connection, pool }) => {
+      const w = await madeCostWorld(
+        'count-speed-books',
+        connection,
+        pool,
+        togetherDesign(),
       );
-      const supplier = parties[0]!.id;
-      const received = async (count: number) => {
-        const item = await p.newItem();
-        const receipts = stockReceipts({ ...w, item }, supplier);
-        // Thirds of a cent, so that a share that is off would show.
-        const drafted = await receipts.draft(
-          Array.from({ length: count }, (_, k) => ({
-            quantity: '3',
-            unitCost: `${String(k + 1)}.3333`,
-          })),
-          COMPANY,
-        );
-        const posted = await sent(async () => {
-          const done = await receipts.submit(drafted.input);
-          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-        });
-        return { item, posted };
-      };
-      const counted = async (list: readonly string[], physical: string) => {
-        const step = await c.reviewed(list.map((item) => ({ item, physical })));
-        const shown = await c.preview(step);
-        const posted = await sent(async () => {
-          const done = await c.confirm(step, shown);
-          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-        });
-        return { step, posted };
+      t.after(() => w.runtime.close());
+      const { c } = await countOwn(w, pool);
+      let made = 0;
+      const stocked = async (quantity: string, cost: string) => {
+        const item = await w.item(`SPEED-${String((made += 1))}`);
+        await w.shelf([[item, quantity, cost]]);
+        return item;
       };
 
       await t.test('as many for twelve lines as for three', async () => {
-        await received(1);
-        const few = await received(3);
-        const many = await received(12);
-        asMany(few.posted, many.posted, 'a receipt');
-        const list = async (count: number) => {
-          const made: string[] = [];
-          for (let k = 0; k < count; k += 1) {
-            const item = await p.newItem();
-            await p.receive(item, [['7', '2.67']]);
-            made.push(item);
-          }
-          return made;
+        const counted = async (count: number) => {
+          const list: string[] = [];
+          for (let k = 0; k < count; k += 1)
+            list.push(await stocked('7', '2.5'));
+          const step = await c.reviewed(
+            list.map((item) => ({ item, physical: '6' })),
+          );
+          const shown = await c.preview(step);
+          return sent(async () => {
+            const done = await c.confirm(step, shown);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          });
         };
-        await counted(await list(1), '6');
-        asMany(
-          (await counted(await list(3), '6')).posted,
-          (await counted(await list(12), '6')).posted,
-          'a count in the books',
-        );
-        await p.agrees('after the counts');
+        // The first posting of a process also reads what is kept afterwards.
+        await counted(1);
+        asMany(await counted(3), await counted(12), 'a count in the books');
+        await w.nothingApart();
       });
 
       await t.test(
         'the check reads its columns beside the posting',
         async () => {
-          const item = await p.newItem();
-          await p.receive(item, [['7', '2.67']]);
-          const other = await p.newItem();
-          await p.receive(other, [['4', '1.01']]);
+          const item = await stocked('7', '2.5');
+          const other = await stocked('4', '1.5');
           // One line with a difference, and one that moves nothing and has no fact.
           const step = await c.reviewed([
             { item, physical: '6' },
@@ -310,17 +229,17 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
           ]);
           await c.post(step);
           assert.deepEqual(await c.entry(step.recordId), [
-            'stock.difference D stock_differences 267',
-            'stock.difference C inventory_asset 267',
+            'stock.difference D stock_differences 250',
+            'stock.difference C inventory_asset 250',
           ]);
-          const { rows } = await w.pool.query<{ tab: string; moved: unknown }>(
+          const { rows } = await pool.query<{ tab: string; moved: unknown }>(
             `SELECT p.movement_table::text AS tab, p.moved
              FROM platform.inventory_legacy_posts p
              JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
             WHERE m.source_record_id = $1`,
             [step.recordId],
           );
-          const movement = w.f.storage.entities.find(({ entityId }) =>
+          const movement = w.storage.entities.find(({ entityId }) =>
             entityId.endsWith(':entity.inventory_movement'),
           )!;
           const column = (local: string) =>
@@ -346,49 +265,21 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
       await t.test(
         'a confirmed line without a movement is refused',
         async () => {
-          const item = await p.newItem();
-          await p.receive(item, [['7', '2.67']]);
+          const item = await stocked('7', '2.5');
           const step = await c.reviewed([{ item, physical: '6' }]);
           const shown = await c.preview(step);
-          const facts = async () =>
-            (
-              await w.pool.query<{ n: string }>(
-                'SELECT count(*)::text AS n FROM platform.inventory_movement_facts',
-              )
-            ).rows[0]!.n;
-          const before = await facts();
-          const oneMore = async (run: () => Promise<unknown>, what: string) => {
-            restate = ({ lines }) => {
-              lines['999'] = Object.values(lines)[0]!;
-            };
-            try {
-              await assert.rejects(
-                run(),
-                /INVENTORY_STOCK_ACCOUNTING_INCOMPLETE/u,
-                `${what} was posted`,
-              );
-            } finally {
-              restate = null;
-            }
-            assert.equal(await facts(), before, what);
-          };
-          await oneMore(() => c.confirm(step, shown), 'a count');
-          const receipts = stockReceipts({ ...w, item }, supplier);
-          const drafted = await receipts.draft(
-            [{ quantity: '3', unitCost: '1.01' }],
-            COMPANY,
+          await oneLineMore(
+            () => c.confirm(step, shown),
+            'a count',
+            () => movementFacts(pool),
           );
-          await oneMore(async () => {
-            const done = await receipts.submit(drafted.input);
-            assert.equal(done.outcome, 'succeeded');
-          }, 'a receipt');
           // And as it was confirmed, it posts.
           assert.equal((await c.confirm(step, shown)).outcome, 'succeeded');
         },
       );
 
       await t.test('nobody states the columns: the database does', async () => {
-        const db = await w.pool.connect();
+        const db = await pool.connect();
         try {
           await db.query('BEGIN');
           const { rows: was } = await db.query<{ grant: string; own: unknown }>(
@@ -438,7 +329,7 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
             for (const right of ['INSERT', 'UPDATE', 'DELETE'])
               assert.equal(
                 (
-                  await w.pool.query<{ may: boolean }>(
+                  await pool.query<{ may: boolean }>(
                     `SELECT has_table_privilege($1, 'platform.' || $2, $3)
                          OR has_any_column_privilege($1, 'platform.' || $2, 'UPDATE') AS may`,
                     [login, tab, right],
@@ -449,7 +340,6 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
               );
       });
     },
-    true,
-    'enrol',
+    LINEAGE_INSTALL_VOLUME,
   ),
 );
