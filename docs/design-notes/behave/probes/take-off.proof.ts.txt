@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { hireRelease } from '../helpers/company-rule-fixture.js';
+import { code, designOf, field, operation, type, wickPrice } from '../helpers/config-made-up.js';
+import { ConfigDriver, withConfigWorld } from '../helpers/config-world.js';
+
+test('is there a way out of a calculation that never ends?', { timeout: 300_000 }, async (t) => {
+  const never = wickPrice({ body: 'if (input.hours > 100) { while (true) { /* never ends */ } } return { length: input.hours * 2 };' });
+  const design = designOf([
+    type('Wick', [{ label: 'Hours', type: 'number' }, { label: 'Length', type: 'number' }]),
+    code(never),
+  ]);
+  await withConfigWorld('take-off', design, hireRelease(design), async (at) => {
+    const driver = new ConfigDriver(at, design, checkConfig(design));
+    const make = () =>
+      driver.invoke(driver.owner(), operation('wick_create'),
+        { recordId: randomUUID(), legalEntityId: COMPANY, values: { [field('wick_name')]: 'W', [field('wick_hours')]: '101' }, relations: {} }, false);
+    const before = await make();
+    t.diagnostic(`live: ${before}`);
+    assert.match(before, /longer than allowed/u);
+    const removed = await Promise.resolve(at.publish({ kind: 'removeCompanyRule', logicBlockId: 'wick-length' })).then(() => 'published', (e: Error) => e.message);
+    t.diagnostic(`removeCompanyRule: ${removed.slice(0, 200)}`);
+    const { uses: _uses, ...loose } = never as Record<string, unknown>;
+    const off = await Promise.resolve(at.publish(code(loose))).then(() => 'published', (e: Error) => e.message);
+    t.diagnostic(`saved again without its use: ${off.slice(0, 300)}`);
+    const after = await make();
+    t.diagnostic(`a save after it: ${after}`);
+    const mended = await Promise.resolve(at.publish(code(wickPrice({ body: 'return { length: input.hours * 2 };' })))).then(() => 'published', (e: Error) => e.message);
+    t.diagnostic(`saved again, mended: ${mended.slice(0, 300)}`);
+    t.diagnostic(`a save after it: ${await make()}`);
+  });
+});

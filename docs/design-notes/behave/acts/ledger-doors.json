@@ -1,0 +1,7 @@
+{
+  "act": "ledger, by its executor (the manifest names three read files only)",
+  "entry": [
+    "packages/postgres-provider/src/ledger-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/ledger-capability-executor.ts#execute"
+  ]
+}

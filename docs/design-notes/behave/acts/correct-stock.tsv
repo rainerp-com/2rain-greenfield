@@ -1,0 +1,511 @@
+kind	value	sorted by	at	in	code
+guard		script	db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope
+guard		hand	db/migrations/0073_business_calendar.sql:170	business_day	calendar.undeclared
+guard		script, a hand agrees	db/migrations/0073_business_calendar.sql:192	inventory_business_period	INVENTORY_TRUSTED_SCOPE_MISMATCH
+guard		hand	db/migrations/0073_business_calendar.sql:202	inventory_business_period	INVENTORY_TENANT_CALENDAR_UNDECLARED
+guard		script, a hand agrees	db/migrations/0073_business_calendar.sql:215	ledger_business_day	ledger.companyUnavailable
+guard		script	db/migrations/0073_business_calendar.sql:290	business_calendar_read	calendar.readUnavailable
+guard		hand	db/migrations/0075_record_transition_occurrences.sql:54	record_transitions	record transition outside a governed write
+guard		hand	db/migrations/0075_record_transition_occurrences.sql:56	record_transitions	record transition after its command was sealed
+guard		hand	db/migrations/0075_record_transition_occurrences.sql:59	record_transitions	record transition names a non-canonical ID
+guard		hand	db/migrations/0075_record_transition_occurrences.sql:61	record_transitions	record transition names no company, record or move
+guard		script, a hand agrees	db/migrations/0075_record_transition_occurrences.sql:78	record_transitions	a claimed record transition is not stored in this scope
+guard		script	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope
+guard		script	db/migrations/0121_legacy_approval_upgrade_freeze.sql:45	freeze_legacy_approval_switch	The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.
+guard		hand	db/migrations/0156_ai_employee_accounts.sql:487	ai_change_attribution_guard	ai_employee.attribution
+guard		script	db/migrations/0158_line_fill_append_source.sql:26	seal_line_fill	lineFill.claimMismatch
+guard		hand	db/migrations/0245_standing_authority.sql:425	standing_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:434	standing_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:435	standing_attribution_guard	standing.needsAPerson
+guard		hand	db/migrations/0245_standing_authority.sql:439	standing_attribution_guard	standing.otherCompany
+guard		hand	db/migrations/0245_standing_authority.sql:441	standing_attribution_guard	standing.notListed
+guard		hand	db/migrations/0245_standing_authority.sql:445	standing_attribution_guard	standing.notOpen
+guard		hand	db/migrations/0245_standing_authority.sql:458	standing_change_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:488	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:491	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:518	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:520	ai_attribution_guard	ai_employee.stopped
+guard		script	db/migrations/0246_document_stock_return_place.sql:27	stock_return_within_issue	inventory.returnIsolation
+guard		script	db/migrations/0246_document_stock_return_place.sql:37	stock_return_within_issue	inventory.returnMismatch
+moment		script	db/migrations/0246_document_stock_return_place.sql:40	stock_return_within_issue	inventory.returnExceedsIssue
+guard		hand	db/migrations/0261_stock_cost_additions.sql:626	stock_cost_outcome_guard	stockCost.returnLeavesCost
+guard		hand	db/migrations/0299_stock_differences.sql:33	stock_difference_account	stockDifference.noAccount
+guard		hand	db/migrations/0299_stock_differences.sql:34	stock_difference_account	stockDifference.manyAccounts
+guard		hand	db/migrations/0299_stock_differences.sql:64	stock_posted_of_nothing	stockAccounting.incomplete
+moment		hand	db/migrations/0299_stock_differences.sql:387	stock_require_append	stockAccounting.costOrder
+moment		hand	db/migrations/0299_stock_differences.sql:398	stock_require_append	stockAccounting.beforeFunding
+moment		hand	db/migrations/0299_stock_differences.sql:428	stock_require_receipt_returnable	stockAccounting.receiptInUse
+moment		hand	db/migrations/0299_stock_differences.sql:864	stock_difference_value	stockDifference.costUnknown
+moment		hand	db/migrations/0299_stock_differences.sql:871	stock_difference_value	stockDifference.costKnown
+must	unitCost	hand	db/migrations/0299_stock_differences.sql:887	stock_difference_value	stockDifference.costNeeded
+must	unitCost	hand	db/migrations/0299_stock_differences.sql:889	stock_difference_value	stockDifference.costInvalid
+must	unitCost	hand	db/migrations/0299_stock_differences.sql:891	stock_difference_value	stockDifference.costInvalid
+moment		hand	db/migrations/0299_stock_differences.sql:894	stock_difference_value	stockDifference.otherCurrency: %
+moment		hand	db/migrations/0299_stock_differences.sql:899	stock_difference_value	stockDifference.currencies
+moment		hand	db/migrations/0299_stock_differences.sql:902	stock_difference_value	stockDifference.changed
+moment		hand	db/migrations/0299_stock_differences.sql:953	stock_difference_day	stockAccounting.beforeBooks
+moment		script, a hand agrees	db/migrations/0299_stock_differences.sql:954	stock_difference_day	stockDifference.closed: % %
+guard		hand	db/migrations/0309_opening_stock.sql:29	stock_opening_account	stockOpening.noAccount
+guard		hand	db/migrations/0309_opening_stock.sql:30	stock_opening_account	stockOpening.manyAccounts
+moment		hand	db/migrations/0309_opening_stock.sql:46	stock_opening_instant	stockAccounting.beforeBooks
+moment		hand	db/migrations/0309_opening_stock.sql:50	stock_opening_instant	stockOpening.day
+moment		hand	db/migrations/0309_opening_stock.sql:70	stock_opening_day	stockDifference.changed
+moment		hand	db/migrations/0309_opening_stock.sql:71	stock_opening_day	stockOpening.notReached: %
+moment		hand	db/migrations/0309_opening_stock.sql:72	stock_opening_day	stockOpening.sealed
+moment		script, a hand agrees	db/migrations/0309_opening_stock.sql:73	stock_opening_day	stockDifference.closed: % %
+guard		hand	db/migrations/0309_opening_stock.sql:85	stock_opening_alone	%
+guard		hand	db/migrations/0309_opening_stock.sql:94	stock_opening_value	stockOpening.onlyAdds
+must	unitCost	hand	db/migrations/0309_opening_stock.sql:96	stock_opening_value	stockOpening.costNeeded
+must	unitCost	hand	db/migrations/0309_opening_stock.sql:98	stock_opening_value	stockDifference.costInvalid
+must	unitCost	hand	db/migrations/0309_opening_stock.sql:100	stock_opening_value	stockDifference.costInvalid
+moment		hand	db/migrations/0309_opening_stock.sql:102	stock_opening_value	stockDifference.otherCurrency: %
+moment		hand	db/migrations/0309_opening_stock.sql:103	stock_opening_value	stockDifference.currencies
+moment		hand	db/migrations/0309_opening_stock.sql:109	stock_opening_value	stockDifference.changed
+guard		hand	db/migrations/0309_opening_stock.sql:121	stock_check_fresh	stockOpening.notOpen
+guard		script, a hand agrees	db/migrations/0309_opening_stock.sql:123	stock_check_fresh	stockAccounting.approvalRequired
+guard		hand	db/migrations/0309_opening_stock.sql:128	stock_check_fresh	stockDifference.notOpen
+guard		script, a hand agrees	db/migrations/0309_opening_stock.sql:130	stock_check_fresh	stockAccounting.approvalRequired
+guard		hand	db/migrations/0309_opening_stock.sql:139	stock_check_fresh	stockAccounting.valuedRefused
+guard		script, a hand agrees	db/migrations/0309_opening_stock.sql:140	stock_check_fresh	stockAccounting.approvalRequired
+guard		script	db/migrations/0330_goods_marks.sql:58	stock_marks_of	ledger.dimensionUnavailable
+moment		hand	db/migrations/0330_goods_marks.sql:250	stock_book_difference	stockDifference.changed
+guard		hand	db/migrations/0330_goods_marks.sql:266	stock_book_difference	stockAccounting.partialReversal
+moment		hand	db/migrations/0330_goods_marks.sql:272	stock_book_difference	stockDifference.leftSince
+moment		hand	db/migrations/0330_goods_marks.sql:283	stock_book_difference	stockDifference.leftSince
+guard		hand	db/migrations/0330_goods_marks.sql:316	stock_book_difference	stockAccounting.incomplete
+guard		hand	db/migrations/0331_stock_speed.sql:203	stock_ship_relief	stockAccounting.costHoldRefused
+guard		hand	db/migrations/0331_stock_speed.sql:228	stock_ship_relief	stockAccounting.deliveredCost
+guard		hand	db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists
+guard		hand	db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep
+guard		hand	db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest
+guard		hand	db/migrations/0376_numbers_many.sql:381	stock_cost_movement_guard	stockCost.receiptHasCost
+moment		hand	db/migrations/0376_numbers_many.sql:384	stock_cost_movement_guard	stockAccounting.costOrder
+guard		hand	db/migrations/0376_numbers_many.sql:395	stock_cost_movement_guard	%: % %
+guard		script, a hand agrees	db/migrations/0413_finish_cost.sql:326	stock_finish_difference	stockAccounting.approvalRequired
+guard		script, a hand agrees	db/migrations/0413_finish_cost.sql:335	stock_finish_difference	stockAccounting.approvalRequired
+guard		hand	db/migrations/0413_finish_cost.sql:339	stock_finish_difference	stockDifference.costRight
+moment		hand	db/migrations/0413_finish_cost.sql:342	stock_finish_difference	stockDifference.unread
+guard		hand	db/migrations/0413_finish_cost.sql:347	stock_finish_difference	stockAccounting.incomplete
+guard		hand	db/migrations/0413_finish_cost.sql:363	stock_finish_difference	stockAccounting.incomplete
+guard		hand	db/migrations/0413_finish_cost.sql:377	stock_finish_difference	stockAccounting.incomplete
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:225	appendCanonical	CANON_NUMBER_NOT_SAFE_INTEGER
+guard		script, a hand agrees	packages/canonical-model/src/canonicalize.ts:257	appendCanonical	CANON_VALUE_UNSUPPORTED
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:291	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+guard		hand	packages/canonical-model/src/canonicalize.ts:304	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+guard		script	packages/postgres-provider/src/document-stock-cost-inputs.ts:395	column	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/document-stock-cost-inputs.ts:398	afterItsArrival	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		hand	packages/postgres-provider/src/document-stock.ts:688	transitionDocumentStock	INVENTORY_DOCUMENT_REVIEW_CHANGED
+guard		hand	packages/postgres-provider/src/document-stock.ts:706	transitionDocumentStock	INVENTORY_DOCUMENT_REVIEW_CHANGED
+guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:307	#readDraft	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:312	#readDraft	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:323	#readDraft	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:330	#readDraft	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:347	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:378	prepareAuthorization	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:383	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:391	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:400	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:414	prepareAuthorization	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:608	execute	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:616	execute	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:660	execute	!request.definition.stockBinding && (await companyKeepsStockInBooks( this.context, request
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:686	execute	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:766	#adjusted	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:786	#refusedDifference	(await companyKeepsStockInBooks( this.context, request, document.company, ).catch(() => fa
+guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1391	postingRoute	INVENTORY_POSTING_INPUT_INVALID
+must	reasonNarrative	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1421	commandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1440	adjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1508	reasonCode	INVENTORY_POSTING_INPUT_INVALID
+must	day	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1514	momentOf	INVENTORY_POSTING_INPUT_INVALID
+must	day	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1515	momentOf	INVENTORY_POSTING_INPUT_INVALID
+must	quantity	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1578	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1581	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1586	assertDocumentLines	INVENTORY_POSTING_INPUT_INVALID
+moment		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1627	assertOpeningIntoEmptyStock	INVENTORY_POSTING_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1630	assertOpeningIntoEmptyStock	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1667	hydrateInventoryDraft	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1671	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1688	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1717	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1724	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1729	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1730	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1731	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1740	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1744	hydrateInventoryDraft	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1757	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1758	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1760	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1763	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1771	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1773	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1775	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1792	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1799	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1822	inventoryDraftBinding	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1855	physicalField	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1855	physicalField	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1862	canonicalFieldId	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1927	nullableText	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1971	nullableUuid	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-capability-executor.ts:1979	quoted	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:886	observed	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2126	#familyFor	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:2161	#post	assertTrustedRequestContext(context)
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:2162	#post	assertTrustedActorEnvelope(actorEnvelope)
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2163	#post	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:2290	#post	The live release changed before this change was saved; nothing was saved, retry it
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2301	#post	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2304	#post	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:2480	#post	INVENTORY_DOCUMENT_REVIEW_CHANGED
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2513	#post	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2596	#post	INVENTORY_POSTING_RELEASE_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2639	#post	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:2677	#post	INVENTORY_TRANSACTION_STATE_CONFLICT
+moment		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:3177	#post	INVENTORY_BACKDATE_LIMIT_EXCEEDED
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:3255	#post	INVENTORY_DOCUMENT_APPROVAL_REQUIRED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:3291	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:3295	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:3301	#post	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:3536	#post	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:3683	#post	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:3818	#post	inventory posting and rollback both failed
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:3868	#post	sendsBack && !legacyApproval && refusal instanceof InventoryPostingError && refusal.code.s
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4161	lockReviewedStockPolicy	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4263	validateRegistration	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:4268	validateRegistration	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4270	validateRegistration	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:4276	validateRegistration	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4289	validateRegistration	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4305	entity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4312	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4313	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4314	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4315	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4316	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4321	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4326	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4327	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4328	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4329	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4337	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4352	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4356	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4360	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4361	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4365	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4369	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4370	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4371	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4372	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4376	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4409	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4581	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4596	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4598	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4605	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4610	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4615	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4619	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4629	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4630	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4634	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4638	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4642	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4646	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4650	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4655	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4659	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4668	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4669	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4671	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4673	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4674	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4676	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4679	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4681	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4683	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4699	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4702	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4703	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4710	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4715	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4721	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4723	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4724	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4725	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4729	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4734	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4739	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4742	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4746	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4750	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4754	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4759	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4763	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4767	resolvePostingStorage	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4838	claim	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4855	derivePostingWriterInventory	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4889	derivePostingWriterInventory	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4895	derivePostingWriterInventory	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4900	derivePostingWriterInventory	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4950	assertPostingWriterInventoryRegistered	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4961	assertPostingWriterInventoryRegistered	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4982	assertPostingWriterInventoryRegistered	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:4991	assertPostingWriterInventoryRegistered	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5010	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5018	required	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5027	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5029	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5030	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5031	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5032	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5033	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5035	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5039	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5040	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5042	movementEffectReservationBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5051	postedStockProjectionBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5052	postedStockProjectionBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5054	postedStockProjectionBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5058	postedStockProjectionBinding	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5079	uniqueEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5107	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5115	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5132	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5137	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5145	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5151	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5158	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5168	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5171	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5188	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5193	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:5201	resolvePostingFamilies	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:5207	resolvePostingFamilies	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:5217	resolvePostingFamilies	INVENTORY_DOCUMENT_UNAVAILABLE
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5233	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5234	resolvePostingFamilies	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5285	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5292	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5296	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5302	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5303	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5308	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5310	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5311	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5312	bindEntity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:5395	movementPostingRole	INVENTORY_POSTING_CAPABILITY_MISMATCH
+must	item	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5464	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	number	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5478	validateAdjustmentCommand	INVENTORY_TRACKING_NUMBER_INVALID
+must	fromPlace/toPlace	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5479	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	quantity	hand	packages/postgres-provider/src/inventory-posting-service.ts:5481	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5482	validateAdjustmentCommand	INVENTORY_POSTING_INPUT_INVALID
+must	press	hand	packages/postgres-provider/src/inventory-posting-service.ts:5837	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5839	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5840	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5841	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	day	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5842	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5843	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5844	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5846	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5851	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5852	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	hand	packages/postgres-provider/src/inventory-posting-service.ts:5854	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5859	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	press	hand	packages/postgres-provider/src/inventory-posting-service.ts:5862	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5864	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	reasonNarrative	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5866	validateCommandEnvelope	INVENTORY_POSTING_INPUT_INVALID
+must	item	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5893	validateLineIdentity	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5895	validateLineIdentity	INVENTORY_POSTING_INPUT_INVALID
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5897	validateLineIdentity	INVENTORY_POSTING_INPUT_INVALID
+must	unit	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:5898	validateLineIdentity	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6050	plannedMovement	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6178	assertRuntimeLogin	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6205	assumeModuleRole	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6221	resetModuleRole	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6246	assertActiveRelease	INVENTORY_POSTING_RELEASE_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6269	assertActiveRelease	INVENTORY_POSTING_RELEASE_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6322	assertRegisteredCapabilityVersionIsDeclared	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6340	assertRegisteredCapabilityVersionIsDeclared	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6348	assertRegisteredCapabilityVersionIsDeclared	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6371	businessPeriodFor	INVENTORY_POSTING_STORAGE_INVALID
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:6428	assertPostingMasters	INVENTORY_DOCUMENT_REVIEW_CHANGED
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6429	assertPostingMasters	INVENTORY_ITEM_MERGED
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6471	assertPostingMasters	INVENTORY_LEGAL_ENTITY_INACTIVE
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6481	assertPostingMasters	INVENTORY_ITEM_INACTIVE
+must	unit	hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6489	assertPostingMasters	INVENTORY_ITEM_UNIT_MISMATCH
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6510	assertPostingMasters	INVENTORY_LOCATION_INACTIVE
+must	number	hand	packages/postgres-provider/src/inventory-posting-service.ts:6537	assertPostingMasters	INVENTORY_TRACKING_SWITCH_OFF
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6572	enforceTrackingHistory	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6600	enforceTrackingHistory	INVENTORY_TRACKING_HISTORY_MISMATCH
+must	number	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6624	enforceTrackingNumber	INVENTORY_TRACKING_NUMBER_NOT_TRACKED
+must	number	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6632	enforceTrackingNumber	INVENTORY_TRACKING_NUMBER_REQUIRED
+must	quantity	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6645	enforceTrackingNumber	INVENTORY_TRACKING_UNIT_QUANTITY
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6719	enforceTrackedUnits	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6720	enforceTrackedUnits	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6740	enforceTrackedUnits	INVENTORY_POSTING_STORAGE_REJECTED
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:6758	enforceTrackedUnits	INVENTORY_TRACKING_UNIT_DUPLICATE
+must	reasonCode	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6799	enforceReasonAndApproval	INVENTORY_ADJUSTMENT_REASON_REQUIRED
+moment		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6831	enforceReasonAndApproval	INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6855	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6855	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6868	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:6868	sayLateStock	INVENTORY_POSTING_INPUT_INVALID
+moment		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6870	sayLateStock	INVENTORY_BACKDATE_LIMIT_EXCEEDED
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6913	enforceForwardDate	INVENTORY_POSTING_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/inventory-posting-service.ts:6914	enforceForwardDate	INVENTORY_POSTING_INPUT_INVALID
+moment		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6929	enforceForwardDate	INVENTORY_FORWARD_DATE_REFUSED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6953	enforcePeriodLock	INVENTORY_POSTING_STORAGE_INVALID
+moment		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:6966	enforcePeriodLock	INVENTORY_PERIOD_CLOSED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7032	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7033	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7034	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7035	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7036	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7037	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7039	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7044	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7045	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:7109	enforceNegativeStock	INVENTORY_RECORDED_AT_REGRESSION
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7123	enforceNegativeStock	INVENTORY_POSTING_STORAGE_REJECTED
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:7150	enforceNegativeStock	INVENTORY_STOCK_NEGATIVE
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7196	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7201	enforceNegativeStock	INVENTORY_POSTING_STORAGE_INVALID
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:7221	enforceNegativeStock	FULFILLMENT_RESERVATION_SHORTAGE
+moment		script	packages/postgres-provider/src/inventory-posting-service.ts:7242	enforceNegativeStock	FULFILLMENT_RESERVATION_SHORTAGE
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7271	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7277	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7278	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7279	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7298	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7303	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7307	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7320	currentReservedAtIdentity	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:7325	currentReservedAtIdentity	FULFILLMENT_RESERVATION_STATE_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:7352	fulfillmentRowForPosting	FULFILLMENT_RESERVATION_STATE_CONFLICT
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:7501	assertPersistedRowVerified	`${subject} read-back returned no inspectable row`
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:7510	assertPersistedRowVerified	`${subject} ${reason}`
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:7524	assertPersistedRowVerified	`${subject} was verified twice on one column`
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:7549	assertPersistedRowVerified	`${subject} carries persisted columns no read-back compares: ${unaccounted.sort().join(', ')}${ derived.length > 0 ? `; ${String(derived.length)} of them are generated columns whose source column is itself uncompared` : '' }`
+guard		hand	packages/postgres-provider/src/inventory-posting-service.ts:7561	assertPersistedRowVerified	`${subject} was verified on columns its read-back did not observe: ${unobserved.sort().join(', ')}`
+must	number	hand	packages/postgres-provider/src/inventory-posting-service.ts:7579	insertMovement	INVENTORY_TRACKING_NUMBER_NOT_TRACKED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:7631	insertMovement	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:10564	lockInventoryTransactionHeader	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10580	assertInventoryDraftHeader	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10584	assertInventoryDraftHeader	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10588	assertInventoryDraftHeader	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10592	assertInventoryDraftHeader	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10596	assertInventoryDraftHeader	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:10621	assertInventoryDraftHeader	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:10631	assertInventoryDraftHeader	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:10657	captureInventoryLineSetDigest	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:10695	assertInventoryLineSet	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:10709	assertInventoryLineSet	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:11587	assertAuthoredTransactionPersisted	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11640	assertAuthoredTransactionPersisted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11655	transitionTransactionToPosted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11659	transitionTransactionToPosted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11663	transitionTransactionToPosted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11667	transitionTransactionToPosted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11671	transitionTransactionToPosted	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:11700	transitionTransactionToPosted	INVENTORY_POSTING_CAPABILITY_MISMATCH
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:11711	transitionTransactionToPosted	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:11722	transitionTransactionToPosted	INVENTORY_TRANSACTION_STATE_CONFLICT
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11901	assertObservedWriteSetIsDerived	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11911	assertObservedWriteSetIsDerived	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11961	assertExecutedVerifiersCoverWriteSet	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11974	assertExecutedVerifiersCoverWriteSet	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11985	assertExecutedVerifiersCoverWriteSet	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:11995	assertExecutedVerifiersCoverWriteSet	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12037	assertMovementEffectReservations	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12051	assertMovementEffectReservations	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12062	assertMovementEffectReservations	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12157	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12158	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12159	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12160	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12161	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12162	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12163	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12164	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12165	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12166	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12167	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12168	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12169	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12170	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12171	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12193	readBackMovements	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12209	readBackMovements	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12266	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12271	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12277	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12284	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12289	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12295	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12306	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12312	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12318	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12324	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12332	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12339	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12362	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12367	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12374	readBackMovements	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12414	readBackMovements	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12541	capturePostedStockBalances	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12602	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12603	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12604	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12608	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12609	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12626	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12677	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12695	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12696	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12786	assertPostedStockBalancesReconcile	INVENTORY_POSTING_STORAGE_REJECTED
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12809	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12810	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12811	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12812	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12813	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12814	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12815	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12823	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12824	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12825	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12826	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:12827	findNaturalReplay	INVENTORY_POSTING_STORAGE_INVALID
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:12859	findNaturalReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:12869	findNaturalReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:12897	findNaturalReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:12903	findNaturalReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:12977	validateReceiptReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13092	withRecordedAuthorization	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13706	digestCommand	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13710	digestCommand	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13711	digestCommand	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13728	recordedResultForReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13752	recordedResultForReplay	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+guard		script	packages/postgres-provider/src/inventory-posting-service.ts:13792	requiredRecordedPostingRole	INVENTORY_POSTING_IDEMPOTENCY_CONFLICT
+must	quantity	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:13910	decimalToScaled	INVENTORY_POSTING_INPUT_INVALID
+must	quantity	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:13916	decimalToScaled	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:13939	normalizeDatabaseDecimal	INVENTORY_POSTING_STORAGE_REJECTED
+must	press	script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:13991	exactKeys	INVENTORY_POSTING_INPUT_INVALID
+must	press	hand	packages/postgres-provider/src/inventory-posting-service.ts:13999	exactKeys	INVENTORY_POSTING_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/inventory-posting-service.ts:14027	quoted	INVENTORY_POSTING_STORAGE_INVALID
+guard		hand	packages/postgres-provider/src/open-item-detail.ts:32	companyAccountHorizon	Company calendar unavailable
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:166	writerConnection	Record writer transaction belongs to a different request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:168	writerConnection	Record writer children must run in order
+guard		hand, against the script	packages/postgres-provider/src/stock-difference.ts:240	differenceApproval	INVENTORY_POSTING_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/stock-difference.ts:246	differenceApproval	INVENTORY_POSTING_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/stock-difference.ts:252	differenceApproval	INVENTORY_STOCK_ACCOUNTING_REFUSED
+guard		script, a hand agrees	packages/postgres-provider/src/stock-difference.ts:262	differenceApproval	INVENTORY_DOCUMENT_APPROVAL_REQUIRED
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:102	acquireStockIdentityLocks	at least one stock identity is required
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:141	validateAndCopyIdentity	canonicalUuid(identity.environmentId, 'environmentId')
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:142	validateAndCopyIdentity	canonicalUuid(identity.itemId, 'itemId')
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:143	validateAndCopyIdentity	canonicalUuid(identity.legalEntityId, 'legalEntityId')
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:144	validateAndCopyIdentity	canonicalUuid(identity.locationId, 'locationId')
+guard		hand, against the script	packages/postgres-provider/src/stock-serializer.ts:145	validateAndCopyIdentity	canonicalUuid(identity.tenantId, 'tenantId')
+guard		hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer

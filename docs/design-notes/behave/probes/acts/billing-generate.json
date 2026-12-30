@@ -1,0 +1,73 @@
+{
+  "act": "make the bill that is due (billing, generate)",
+  "entry": [
+    "packages/postgres-provider/src/billing-generate.ts#prepareAuthorization",
+    "packages/postgres-provider/src/billing-generate.ts#execute"
+  ],
+  "fixed": {},
+  "stop": {
+    "^sql:north_star_internal\\.(?:ledger_\\w+|stock_\\w+|booking_\\w+|fixed_asset_\\w+|bill_\\w+|supplier_\\w+|tax_\\w+|open_item_\\w+|bank_\\w+|card_\\w+)$": "another engine"
+  },
+  "sorted": [
+    {
+      "code": "BILLING_SOURCE_FIELDS_REQUIRED",
+      "kind": "must",
+      "value": "customer, currency, start or end, on the record that is billed"
+    },
+    {
+      "code": "billing\\.(?:startNotAgreed|endNotAgreed)",
+      "kind": "must",
+      "value": "the agreed start or end, on the record or its booking"
+    },
+    {
+      "code": "billing\\.(?:pricedItemMissing|pendingReadings)",
+      "kind": "must",
+      "value": "the item that is priced, or a reading"
+    },
+    {
+      "says": ".*Incomplete billing meter source.*",
+      "kind": "must",
+      "value": "a reading of the meter"
+    },
+    {
+      "says": ".*(?:No published rate table|Missing assignment publication).*",
+      "kind": "must",
+      "value": "a price, given on the price page"
+    },
+    {
+      "says": ".*Billing quantity is not.*",
+      "kind": "must",
+      "value": "how many"
+    },
+    {
+      "in": "suppliedOf|suppliedLineCells",
+      "kind": "must",
+      "value": "the tax code, on the item"
+    },
+    {
+      "code": "billing\\..*",
+      "kind": "moment"
+    },
+    {
+      "code": "openItem\\.supplyTargetChanged",
+      "kind": "moment"
+    },
+    {
+      "in": "refuseHeld|reviewMember|refuseAnothersDraft|requireLiveNames",
+      "kind": "moment"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+      "kind": "moment"
+    },
+    {
+      "says": ".*(?:The amount is|More than|Nothing was drafted|cancelled|stale|Unbound|disagrees).*",
+      "kind": "moment"
+    },
+    {
+      "in": ".*",
+      "kind": "guard"
+    }
+  ]
+}
