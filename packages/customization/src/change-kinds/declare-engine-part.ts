@@ -234,7 +234,7 @@ export const enginePartKind = defineChangeKind({
       : {
           ...asked,
           writes: {
-            buttons: [...plan.buttons],
+            buttons: plan.buttons.map((one) => EngineButtonSchema.parse(one)),
             lists: [...plan.lists],
             things: [...plan.things],
           },

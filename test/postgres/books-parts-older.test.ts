@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 120 s)
+// postgres-suite: postgres-859 (estimate 200 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL: a company that was set up while the books' acts
  * were Tasks of its page keeps every one of them. The next version is not taken
@@ -11,6 +11,7 @@ import '../helpers/use-shipped-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import type { Pool } from 'pg';
 
 import {
   openCustomizeService,
@@ -65,6 +66,47 @@ const STATEMENTS = [
   'balance_sheet',
 ];
 
+/** The rights of some acts are in no role until an owner names them: here one
+ * role of the demo manager names them, so that every button can be looked for. */
+async function namesEveryRight(pool: Pool): Promise<void> {
+  const { rowCount } = await pool.query(
+    `WITH manager AS (
+       SELECT m.tenant_id,m.environment_id,m.principal_id,gen_random_uuid() AS role_id
+         FROM platform.current_policy_memberships m
+         JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+        WHERE r.role_key='local-demo-manager' AND m.revoked_at IS NULL LIMIT 1
+     ), role AS (
+       INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+       SELECT tenant_id,environment_id,role_id,'test-names-the-books' FROM manager
+     ), member AS (
+       INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id)
+       SELECT tenant_id,environment_id,gen_random_uuid(),principal_id,role_id FROM manager
+     )
+     INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+     SELECT tenant_id,environment_id,role_id,g.permission,g.resource FROM manager,
+       (SELECT 'northstar.app:permission.bookkeeping_'||one,'northstar.app:entity.legal_entity'
+          FROM unnest($1::text[]) one
+        UNION ALL
+        SELECT 'northstar.ledger:permission.'||one,'northstar.ledger:capability.books'
+          FROM unnest($2::text[]) one
+        UNION ALL
+        SELECT 'northstar.ledger:permission.assets_'||one,'northstar.ledger:capability.fixed_assets'
+          FROM unnest($3::text[]) one) g(permission,resource)`,
+    [
+      [
+        'stock_setup',
+        'recognition_run',
+        'fixed_asset_configure',
+        'fixed_asset_depreciate',
+        'fixed_asset_dispose',
+      ],
+      ['stock_setup', 'recognition_run'],
+      ['configure', 'depreciate', 'dispose'],
+    ],
+  );
+  assert.equal(rowCount, 10);
+}
+
 for (const [name, changed] of [
   ['books-older-as-it-was', false],
   ['books-older-changed', true],
@@ -75,7 +117,7 @@ for (const [name, changed] of [
     async () => {
       await withEphemeralPostgres(
         name,
-        async ({ connection: c }) => {
+        async ({ connection: c, pool }) => {
           const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
           const at = { databaseUrl, tenantSlug: name };
           const page = async (app: {
@@ -87,19 +129,22 @@ for (const [name, changed] of [
             );
             return answer.text();
           };
+          // A Task that asks nothing said “Review …” on its button.
           const times = (html: string, words: string) =>
-            html.split(`>${words}<`).length - 1;
+            html.split(`>${words}<`).length -
+            1 +
+            (html.split(`>Review ${words}<`).length - 1);
           const all = (
             html: string,
             what: string,
             by: readonly ('task' | 'button')[] = ['task'],
           ) => {
-            for (const act of ACTS)
-              for (const one of by)
-                assert.ok(
-                  times(html, act[one]),
-                  `${act[one]} is gone: ${what}`,
-                );
+            const gone = by.flatMap((one) =>
+              ACTS.map((act) => act[one]).filter(
+                (words) => !times(html, words),
+              ),
+            );
+            assert.deepEqual(gone, [], what);
             assert.match(html, /surface\.bookkeeping_draft_list/u, what);
             for (const one of STATEMENTS)
               assert.ok(
@@ -127,8 +172,12 @@ for (const [name, changed] of [
             compiledApplication: older as never,
             port: 0,
           });
-          all(await page(first), 'as it was set up');
-          await first.close();
+          try {
+            await namesEveryRight(pool);
+            all(await page(first), 'as it was set up');
+          } finally {
+            await first.close();
+          }
           if (changed)
             await customize(
               async (service) => {
