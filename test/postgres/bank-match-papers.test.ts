@@ -247,8 +247,9 @@ test(
           id: string,
           names: readonly string[],
           more: Readonly<Record<string, string>> = {},
+          actor?: string,
         ) => {
-          const answer = await http().post(linesAt, {
+          const answer = await http(actor).post(linesAt, {
             stepButton: tie.actionId,
             stepRow: id,
             stepStage: 'review',
@@ -258,10 +259,15 @@ test(
           });
           return { ...answer, text: text(answer.html) };
         };
-        const yes = async (at: string, html: string, stepKey?: string) =>
+        const yes = async (
+          at: string,
+          html: string,
+          stepKey?: string,
+          actor?: string,
+        ) =>
           text(
             (
-              await http().post(at, {
+              await http(actor).post(at, {
                 ...engineForm(html, 'review'),
                 ...(stepKey && { stepKey }),
               })
@@ -925,6 +931,112 @@ test(
           },
         );
 
+        /** An entry nobody has a paper for: so much came to that account. */
+        const entryAlone = (
+          account: string,
+          amount: number,
+          currency = 'CAD',
+        ) =>
+          w.asOwner(
+            `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,$6,$4,$5,NULL) FROM set_config('north_star.ledger_entry_written','',true)`,
+            [
+              w.releaseId,
+              COMPANY,
+              JSON.stringify({ civil: DAY }),
+              JSON.stringify([
+                { accountId: account, side: 'D', amount },
+                {
+                  accountId: w.accounts.get(`${COMPANY} 4000`),
+                  side: 'C',
+                  amount,
+                },
+              ]),
+              JSON.stringify({
+                operationReceiptId: randomUUID(),
+                entryOrdinal: 1,
+              }),
+              currency,
+            ],
+          );
+        const RECONCILE = ['legal_entity_read', 'bookkeeping_bank_reconcile'];
+        /** A line of 1.50 less than its entry, matched by who holds only the right of the bank;
+         * and one of the whole of it, matched by who has only the tick of the month. */
+        const byRight = async (
+          account: string,
+          currency: string,
+          cents: number,
+          worth: RegExp | null,
+        ) => {
+          const whole = `${String(cents / 100)}.00`;
+          const pressed = async (words: string, amount: number) => {
+            await entryAlone(account, cents, currency);
+            const id = await line(amount, words, DAY, account, currency);
+            const names = async () =>
+              (await open(id, 'buyer')).boxes
+                .filter(
+                  ({ says }) => /Entry/u.test(says) && says.includes(whole),
+                )
+                .map(({ name }) => name);
+            return {
+              id,
+              names,
+              read: async () => review(id, await names(), {}, 'buyer'),
+            };
+          };
+          const short = await pressed(`SHORT ${currency}`, cents - 150);
+          await g.holdsOnly('buyer', null, ['legal_entity_read']);
+          assert.deepEqual(
+            await short.names(),
+            [],
+            'a line shown without a right',
+          );
+          await g.holdsOnly('buyer', null, RECONCILE);
+          const read = await short.read();
+          assert.match(
+            read.text,
+            worth ??
+              /The difference of 1\.50 is booked on 6000 Rent, dated [\d-]+\. The whole match/u,
+            `who may match cannot: ${read.text}`,
+          );
+          const at = await w.entries();
+          assert.match(
+            await yes(linesAt, read.html, undefined, 'buyer'),
+            /The line is matched/u,
+          );
+          assert.equal(await w.entries(), at + 1);
+
+          const even = await pressed(`EVEN ${currency}`, cents);
+          await g.holdsOnly(
+            'buyer',
+            COMPANY,
+            ['legal_entity_read'],
+            ['prepareMonth'],
+          );
+          const seen = await even.read();
+          assert.match(
+            seen.text,
+            /Nothing is written into the books/u,
+            seen.text,
+          );
+          // The code stands beside the figures only where it is another currency.
+          assert.equal(
+            /Matched, USD Left after it, USD/u.test(seen.text),
+            worth !== null,
+          );
+          assert.match(
+            await yes(linesAt, seen.html, undefined, 'buyer'),
+            /The line is matched/u,
+          );
+          // The tick matches and books nothing, as before, in any currency.
+          const kept = await pressed(`KEPT ${currency}`, cents - 150);
+          assert.match((await kept.read()).text, /your role does not do that/u);
+          assert.equal(await w.entries(), at + 3);
+        };
+        await t.test(
+          'CURRENCY-1: who holds only the right of the bank matches with a small difference, and by the tick without one, in a company of one currency',
+          () => byRight(bank, 'CAD', 8100, null),
+        );
+
         await t.test(
           'CURRENCY-1: a line in dollars says its rate and what the invoice loses before the yes, and another rate since is told',
           async () => {
@@ -1068,7 +1180,7 @@ test(
             // The difference says its rate as the payment does.
             assert.match(
               read.text,
-              /The difference of 2\.00 is booked on 6000 Rent, dated [\d-]+\. USD 2\.00 at 1\.28 of [\d-]+: CAD 2\.56\./u,
+              /The difference of USD 2\.00 is booked on 6000 Rent, dated [\d-]+\. USD 2\.00 at 1\.28 of [\d-]+: CAD 2\.56\./u,
             );
             const done = await yes(linesAt, read.html);
             assert.match(done, /The line is matched/u, done);
@@ -1097,27 +1209,7 @@ test(
           async () => {
             await rate('1.3');
             const dollars = await dollarsAt();
-            const written = randomUUID();
-            await w.asOwner(
-              `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'USD',$4,$5,NULL) FROM set_config('north_star.ledger_entry_written','',true)`,
-              [
-                w.releaseId,
-                COMPANY,
-                JSON.stringify({ civil: DAY }),
-                JSON.stringify([
-                  { accountId: dollars, side: 'D', amount: 7000 },
-                  {
-                    accountId: w.accounts.get(`${COMPANY} 4000`),
-                    side: 'C',
-                    amount: 7000,
-                  },
-                ]),
-                JSON.stringify({
-                  operationReceiptId: written,
-                  entryOrdinal: 1,
-                }),
-              ],
-            );
+            await entryAlone(dollars, 7000, 'USD');
             const id = await line(6850, 'ALONE', DAY, dollars, 'USD');
             const { boxes } = await open(id);
             const names = boxes
@@ -1144,10 +1236,23 @@ test(
             const read = await review(id, names);
             assert.match(
               read.text,
-              /The difference of 1\.50 is booked on 6000 Rent, dated [\d-]+\. USD 1\.50 at 1\.2 of [\d-]+: CAD 1\.80\./u,
+              /The difference of USD 1\.50 is booked on 6000 Rent, dated [\d-]+\. USD 1\.50 at 1\.2 of [\d-]+: CAD 1\.80\./u,
             );
             assert.match(await yes(linesAt, read.html), /The line is matched/u);
             assert.equal(await w.entries(), at + 1);
+          },
+        );
+
+        await t.test(
+          'CURRENCY-1: the same in dollars, where the difference says its rate',
+          async () => {
+            await rate('1.3');
+            await byRight(
+              await dollarsAt(),
+              'USD',
+              8200,
+              /The difference of USD 1\.50 is booked on 6000 Rent, dated [\d-]+\. USD 1\.50 at 1\.3 of [\d-]+: CAD 1\.95\./u,
+            );
           },
         );
 

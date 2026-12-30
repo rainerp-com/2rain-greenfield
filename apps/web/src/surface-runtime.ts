@@ -10450,7 +10450,10 @@ async function submitSurfaceRuntimeIntentInContext(
       : undefined;
   };
   /** CURRENCY-1: what a posting rule books at home on this move, for its yes. */
-  const ruleWorth = (operationId: string) =>
+  const ruleWorth = (
+    operationId: string,
+    answers?: Parameters<typeof heldWarning>[2],
+  ) =>
     gateways.operationGateway.previewRuleWorth(
       view,
       operationId,
@@ -10459,6 +10462,7 @@ async function submitSurfaceRuntimeIntentInContext(
         binding,
         new URL(requestUrl, 'http://surface-runtime.local'),
       )[0] ?? null,
+      answers,
     );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
@@ -12341,8 +12345,9 @@ async function submitSurfaceRuntimeIntentInContext(
       // CREDIT-LIMIT-2: a yes that lets a record through is a yes to the
       // figures it shows, so what stands on the page and what is confirmed are
       // one reading.
+      const given = moveArgumentsOf(input);
       let warned = operation.transition
-        ? await heldWarning(operation.operationId)
+        ? await heldWarning(operation.operationId, [], given)
         : undefined;
       const figures = async () =>
         operation.transition
@@ -12362,7 +12367,7 @@ async function submitSurfaceRuntimeIntentInContext(
         turn < 3 && credit?.sentence && !warned?.includes(credit.sentence);
         turn += 1
       ) {
-        warned = await heldWarning(operation.operationId);
+        warned = await heldWarning(operation.operationId, [], given);
         credit = await figures();
       }
       if (credit) {
@@ -12371,7 +12376,7 @@ async function submitSurfaceRuntimeIntentInContext(
       }
       // CURRENCY-1: the same of what a posting rule books at home.
       if (operation.transition) {
-        const seen = await ruleWorth(operation.operationId);
+        const seen = await ruleWorth(operation.operationId, given);
         if (seen !== null) {
           warned = saidOnce(warned, seen);
           submission = { ...submission, [RULE_WORTH_SEEN]: seen };
