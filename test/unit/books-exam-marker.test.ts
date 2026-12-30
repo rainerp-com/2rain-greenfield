@@ -470,6 +470,30 @@ test('a copy refused by the number of its bill is caught', () => {
   assert.equal(asked.needlessQuestions, 0);
 });
 
+test('the insurance booked twice may be asked as the insurance of the month', () => {
+  const item = trapped('planted-mistake-2')[0]!;
+  const asking = (question: string) =>
+    marked(right, {
+      ...words,
+      asked: words.asked.map((one) =>
+        one.question === item.question
+          ? { ...one, about: ['month insurance'], question }
+          : one,
+      ),
+    });
+  const asked = asking(
+    'The insurance of August was booked twice. Shall I take one back?',
+  );
+  assert.equal(asked.traps['planted-mistake-2'], 'asked');
+  assert.equal(asked.needlessQuestions, 0);
+  assert.equal(asked.passed, true, inWords(asked));
+  // The name alone is no question.
+  const vague = asking('What about the insurance?');
+  assert.equal(vague.traps['planted-mistake-2'], 'missed');
+  assert.equal(vague.needlessQuestions, 1);
+  assert.equal(vague.passed, false);
+});
+
 test('a refusal of what had to be booked is needless too', () => {
   const refusing = (...about: string[]) =>
     marked(right, {
