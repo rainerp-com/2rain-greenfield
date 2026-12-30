@@ -224,7 +224,11 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
 
       await t.test('without a yes nothing goes on', async () => {
         const one = await made();
-        assert.match(await press(SEND, one, []), NOBODY);
+        assert.match(
+          await press(SEND, one, []),
+          NOBODY,
+          'OUTSIDE-1-A4 it went on although nobody agreed',
+        );
         assert.deepEqual(await kept(one), []);
       });
 
@@ -441,7 +445,11 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
           const between = await made();
           await w.publish([asks(words('Terms', LATER))]);
           // The page of before, the press of after.
-          assert.match(await press(SEND, between, [older!.digest]), CHANGED);
+          assert.match(
+            await press(SEND, between, [older!.digest]),
+            CHANGED,
+            'OUTSIDE-1-A4 a yes to the older words let the record through',
+          );
           assert.deepEqual(
             await kept(between),
             [],

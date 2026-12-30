@@ -269,7 +269,11 @@ test('only a press on a page agrees, and only to the words as they are now', () 
       [],
       `OUTSIDE-1-A4 ${channel} agreed for a person`,
     );
-  assert.deepEqual(press('UI', ['0'.repeat(64)]), []);
+  assert.deepEqual(
+    press('UI', ['0'.repeat(64)]),
+    [],
+    'OUTSIDE-1-A4 other words are kept than were shown',
+  );
   for (const none of [digest, [1], ['yes'], undefined, null])
     assert.deepEqual(wordsReadOf(none), []);
   // The history tells what was kept, whatever the design says now.
