@@ -2258,7 +2258,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ],
     reads: [
       'what the app reads now, and what the role lets it read',
-      'how many changes a day it may make by itself; left empty: no limit',
+      'how many changes a day it may make by itself: a new app starts with 1,000; left empty: no limit',
     ],
     again: 'A second press chooses the same role and gives nothing more.',
     undo: { entry: 'chooseAppRole' },

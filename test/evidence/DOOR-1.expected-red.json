@@ -1415,6 +1415,57 @@
           "expected": "Cannot read properties of undefined"
         }
       ]
+    },
+    {
+      "name": "door-2-an-app-ticks-the-box",
+      "claim": "What a rule on saving reads of another record, through a link, is never written alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "      else takeLinked(rule);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "what lets a record of another type be saved is the answer of a person",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-new-record-was-something",
+      "claim": "The history of a new record says of nothing that it was there before.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "WHERE c->'oldState' IS DISTINCT FROM '{\"state\": \"ABSENT\"}')) THEN RAISE",
+      "replacement": "WHERE c->'oldState' IS NULL)) THEN RAISE",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-2-the-list-shuts",
+      "claim": "What apps did opens however much there is, and Undo with it.",
+      "file": "packages/postgres-provider/src/program-app-did.ts",
+      "original": "found.slice(0, A_LIST_OF_CHANGES)",
+      "replacement": "found.slice()",
+      "test": {
+        "files": ["test/postgres/program-app-told.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-told.test.ts",
+          "name": "more changes than a list holds: the newest, and Undo beside them",
+          "expected": "SOURCE_LIST_TOO_MANY"
+        }
+      ]
     }
   ]
 }

@@ -50,6 +50,8 @@ export const DID = {
   title: `${P}:column.did_title`,
   what: `${P}:column.did_what`,
 } as const;
+/** The most changes one list holds; of more, the newest. */
+export const A_LIST_OF_CHANGES = 50_000;
 export const UNUSUAL = {
   app: `${P}:column.unusual_app`,
   today: `${P}:column.unusual_today`,
@@ -258,7 +260,7 @@ registerEngineSourceProvider({
         label: 'What apps did',
         row: 'One change that an app made by itself.',
         explains:
-          'The last 90 days, also of an app that is ended. Only the owner sees it. Undo puts a new record away, or puts the values back that stood there before.',
+          'The last seven days, or as many as you choose for this list in Customize, up to 90; also of an app that is ended. Of more than 50,000 changes the newest are here. Only the owner sees it. Undo puts a new record away, or puts the values back that stood there before.',
         columns: [
           column(DID.when, 'When', INSTANT),
           column(DID.app, 'App', TEXT),
@@ -276,7 +278,8 @@ registerEngineSourceProvider({
           column(DID.what, 'What it wrote', TEXT),
         ],
         standsFor: { columnId: DID.record },
-        limits: { rows: 50_000 },
+        reaches: { column: { columnId: DID.when }, days: 7, most: 90 },
+        limits: { rows: A_LIST_OF_CHANGES },
         order: newest(DID.when).order,
         ready: [
           {

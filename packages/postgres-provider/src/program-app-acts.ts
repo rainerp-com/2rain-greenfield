@@ -340,12 +340,18 @@ export function programAppEngines({
           return {
             kind: 'ask',
             parts: [ofApp(app)],
-            starts: app.a_day ? { aDay: String(app.a_day) } : {},
+            // An app that nobody signed for starts with a number; whoever emptied it
+            // finds it empty.
+            starts: {
+              aDay: String(
+                (app.stands === 'needsPasskey' ? A_DAY : app.a_day) ?? '',
+              ),
+            },
             choices: {
               role: roles.map(({ version, label }) => ({ id: version, label })),
             },
             hints: [
-              'Leave the number of changes a day empty for no limit. A burst far above what the app usually does is told to you either way.',
+              'A new app starts with 1,000 changes a day. Change the number, or leave it empty for no limit: then one key can make up to about 170,000 changes a day. A burst far above what the app usually does is told to you either way.',
             ],
             problem: !filled
               ? null
@@ -538,6 +544,8 @@ export function programAppEngines({
     }),
   ];
 }
+/** What a new app starts with; the owner reads it, and may change or empty it. */
+const A_DAY = 1_000;
 const aDayWords = (most: number | null): string =>
   most === null ? 'No limit' : `At most ${String(most)}`;
 /** A whole number above nothing; undefined for anything else. */

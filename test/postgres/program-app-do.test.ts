@@ -501,6 +501,12 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       const joined = { ...honest, fieldId: 'mergedInto' };
       await assert.rejects(told({ changes: [honest, joined] }), falsely);
       await assert.rejects(told({ changes: [honest, honest] }), falsely);
+      // A new record was nothing before.
+      const wasBirch = { state: 'VALUE', value: 'Birch' };
+      await assert.rejects(
+        told({ changes: [{ ...honest, oldState: wasBirch }] }),
+        falsely,
+      );
       await assert.rejects(told({ record: made }), falsely);
       await assert.rejects(told({ outcome: 'DENIED' }), falsely);
       for (const twice of ['before', 'after'] as const)

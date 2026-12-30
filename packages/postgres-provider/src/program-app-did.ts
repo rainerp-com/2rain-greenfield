@@ -6,7 +6,10 @@
  */
 import type { Pool } from 'pg';
 
-import { DID } from '../../canonical-model/src/program-source.js';
+import {
+  A_LIST_OF_CHANGES,
+  DID,
+} from '../../canonical-model/src/program-source.js';
 import { uncheckedWords } from '../../canonical-model/src/program-source-ids.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -80,30 +83,36 @@ interface Named {
   }[];
 }
 const DID_SQL =
-  'SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[])';
+  'SELECT act_id::text, name, done_at, operation, makes, record_type, record_id, changes FROM north_star_internal.program_did_read($1, $2::uuid[], $3::date::timestamp AT TIME ZONE $4, $5)';
 
-/** The lines of a change that name a field of the record. */
-const fieldsOf = <F extends { readonly fieldId: string }>(
-  { changes }: Did,
+/** The lines of a change that name a field of the record. The fields are taken once,
+ * however many changes there are. */
+const readerOf = <F extends { readonly fieldId: string }>(
   fields: readonly F[],
 ) => {
   const byName = new Map(fields.map((one) => [auditFieldId(one.fieldId), one]));
-  return changes.flatMap((change) => {
-    const field = byName.get(change.fieldId);
-    return field ? [{ field, change }] : [];
-  });
+  return ({ changes }: Did) =>
+    changes.flatMap((change) => {
+      const field = byName.get(change.fieldId);
+      return field ? [{ field, change }] : [];
+    });
 };
 
-/** One row for each change, in the words of the company as they are now. */
+/** One row for each change, in the words of the company as they are now. Of more than
+ * a list holds, the newest: whoever has to take something back finds it there. */
 export async function didRelation(
   at: EngineReadAt,
   rowIds: readonly string[] | null,
 ): Promise<EngineRelation> {
-  const company = at.companies[0]!.company;
-  const { rows } = await at.client.query<Did>(
-    `${DID_SQL} ORDER BY done_at DESC LIMIT 50001`,
-    [company, rowIds?.filter((id) => UUID.test(id)) ?? null],
-  );
+  const { company, zone } = at.companies[0]!;
+  const { rows: found } = await at.client.query<Did>(DID_SQL, [
+    company,
+    rowIds?.filter((id) => UUID.test(id)) ?? null,
+    at.period?.from ?? null,
+    zone,
+    A_LIST_OF_CHANGES + 1,
+  ]);
+  const rows = found.slice(0, A_LIST_OF_CHANGES);
   if (!rows.length) return { kind: 'rows', rows: [] };
   const design = (
     await at.client.query<{ design: Named }>(
@@ -122,21 +131,21 @@ export async function didRelation(
       )?.label,
     ]),
   );
+  const fieldsOf = readerOf(design.fields);
   return {
     kind: 'rows',
+    ...(found.length > rows.length && { onlyNewest: true as const }),
     rows: rows.map((did) => {
-      const wrote = fieldsOf(did, design.fields).flatMap(
-        ({ field, change }) => {
-          const { value } = change.newState;
-          if (value === undefined || value === null || value === '')
-            return did.makes ? [] : [`${field.label}: empty`];
-          const said =
-            field.fieldType?.options?.find(({ optionId }) => optionId === value)
-              ?.label ??
-            (value === true ? 'Yes' : value === false ? 'No' : String(value));
-          return [`${field.label}: ${said}`];
-        },
-      );
+      const wrote = fieldsOf(did).flatMap(({ field, change }) => {
+        const { value } = change.newState;
+        if (value === undefined || value === null || value === '')
+          return did.makes ? [] : [`${field.label}: empty`];
+        const said =
+          field.fieldType?.options?.find(({ optionId }) => optionId === value)
+            ?.label ??
+          (value === true ? 'Yes' : value === false ? 'No' : String(value));
+        return [`${field.label}: ${said}`];
+      });
       const type = types.get(did.record_type) ?? did.record_type;
       const [first] = wrote;
       return {
@@ -195,7 +204,13 @@ export function appUndoEngine({
     { company, rowId }: StepThing,
   ) => {
     if (!company || !rowId || !UUID.test(rowId)) return null;
-    const [did] = await reading<Did>(view, DID_SQL, [company, [rowId]]);
+    const [did] = await reading<Did>(view, DID_SQL, [
+      company,
+      [rowId],
+      null,
+      'UTC',
+      1,
+    ]);
     const operation =
       did &&
       parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -297,7 +312,7 @@ export function appUndoEngine({
             ? (operation.inputContract?.fields ?? [])
             : []
         ) as readonly { readonly fieldId: string }[];
-        const wrote = fieldsOf(did, fields).map(({ field, change }) => ({
+        const wrote = readerOf(fields)(did).map(({ field, change }) => ({
           fieldId: field.fieldId,
           before: change.oldState.value ?? null,
           after: change.newState.value ?? null,

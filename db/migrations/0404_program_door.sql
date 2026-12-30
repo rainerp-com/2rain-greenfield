@@ -477,8 +477,9 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   PERFORM north_star_internal.staff_consume_membership(proof, jsonb_build_object('targets', jsonb_build_array(jsonb_build_object('staff', c.service_principal),
     jsonb_build_object('roleVersion', y.role_version, 'roleKey', y.role_key, 'permissions', y.grants)))); END $$;
 -- The owner chooses a role for an app. It gives nothing until the passkey, but where it is
--- no more than what was signed: that holds at once, on the yes that is there.
-CREATE FUNCTION platform.program_app_role_put(scope_company uuid, scope_connection uuid, chosen uuid, most_a_day integer DEFAULT NULL) RETURNS text
+-- no more than what was signed: that holds at once, on the yes that is there. Whoever names
+-- no number gets the one the page starts with; no limit is said as NULL.
+CREATE FUNCTION platform.program_app_role_put(scope_company uuid, scope_connection uuid, chosen uuid, most_a_day integer DEFAULT 1000) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; role record; last platform.connection_program_rights;
   y platform.connection_program_rights; proof platform.staff_decision_proofs; BEGIN
@@ -849,6 +850,7 @@ CREATE TABLE platform.connection_acts (
   FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
 );
 CREATE INDEX connection_acts_of ON platform.connection_acts (connection_id, opened_at DESC);
+CREATE INDEX connection_acts_newest ON platform.connection_acts (tenant_id, environment_id, company_id, opened_at DESC, act_id) WHERE stands = 'done';
 CREATE INDEX connection_acts_made ON platform.connection_acts (record_id) WHERE makes;
 CREATE INDEX connection_acts_open ON platform.connection_acts (writer_xid) WHERE stands <> 'done';
 ALTER TABLE platform.connection_acts ENABLE ROW LEVEL SECURITY; ALTER TABLE platform.connection_acts FORCE ROW LEVEL SECURITY;
@@ -1244,7 +1246,9 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); i p
   IF EXISTS (SELECT FROM jsonb_array_elements(history->'changes') c GROUP BY c->>'fieldId' HAVING count(*) > 1) OR EXISTS (SELECT FROM jsonb_array_elements(history->'changes') c
       WHERE NOT (a.before IS NULL AND (c->>'fieldId', c #>> '{newState,value}') IN (('recordLifecycle', 'created'), ('legalEntityId', a.company_id::text)))
         AND c->>'fieldId' NOT IN (SELECT north_star_internal.program_act_field(f->>'canonicalFieldId') FROM jsonb_array_elements(target->'columns') f
-          UNION ALL SELECT north_star_internal.program_act_field(l.value->>'relationId') FROM jsonb_each(target->'links') l)) THEN RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
+          UNION ALL SELECT north_star_internal.program_act_field(l.value->>'relationId') FROM jsonb_each(target->'links') l))
+    -- A new record had nothing before.
+    OR (a.before IS NULL AND EXISTS (SELECT FROM jsonb_array_elements(history->'changes') c WHERE c->'oldState' IS DISTINCT FROM '{"state": "ABSENT"}')) THEN RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
   FOR x IN SELECT c->>'physicalName' AS col, north_star_internal.program_act_field(c->>'canonicalFieldId') AS id, c->>'postgresqlType' AS kind FROM jsonb_array_elements(target->'columns') c
       UNION ALL SELECT l.key, north_star_internal.program_act_field(l.value->>'relationId'), 'uuid' FROM jsonb_each(target->'links') l LOOP
     SELECT c INTO said FROM jsonb_array_elements(history->'changes') c WHERE c->>'fieldId' = x.id;
@@ -1311,16 +1315,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE (may.owner OR may.manages) AND d.done > greatest(50, 5 * coalesce(o.ordinary, 0))
 $$;
 -- What each app did, for the owner: the act, its record and what was changed,
--- also after the app ended.
-CREATE FUNCTION north_star_internal.program_did_read(company uuid, only_these uuid[]) RETURNS TABLE (act_id uuid, connection_id uuid, name text, done_at timestamptz, operation text, makes boolean,
+-- also after the app ended. The newest first and no more than `most`, since a moment that
+-- is at most 90 days back: cut here, before a history is read.
+CREATE FUNCTION north_star_internal.program_did_read(company uuid, only_these uuid[], since timestamptz, most integer) RETURNS TABLE (act_id uuid, connection_id uuid, name text, done_at timestamptz, operation text, makes boolean,
   record_type text, record_id text, revision bigint, changes jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.act_id, a.connection_id, x.name, a.opened_at, a.operation, a.makes, a.record_type, a.record_id::text, d.revision, d.changes
     FROM north_star_internal.program_app_rights(company) may
-    JOIN platform.connection_acts a ON (a.tenant_id, a.environment_id, a.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND a.stands = 'done'
+    CROSS JOIN LATERAL (SELECT * FROM platform.connection_acts y
+        WHERE (y.tenant_id, y.environment_id, y.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company) AND y.stands = 'done'
+          AND (only_these IS NULL OR y.act_id = ANY (only_these)) AND y.opened_at >= greatest(since, clock_timestamp() - interval '90 days')
+        ORDER BY y.opened_at DESC, y.act_id LIMIT most) a
     JOIN platform.connection_programs x USING (connection_id)
     JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.invocation_id) = (a.tenant_id, a.environment_id, a.invocation_id)
-   WHERE may.owner AND (only_these IS NULL OR a.act_id = ANY (only_these)) AND a.opened_at > clock_timestamp() - interval '90 days'
+   WHERE may.owner ORDER BY a.opened_at DESC, a.act_id
 $$;
 -- The word on a record that no person looked at since an app wrote it: who made it, or
 -- changed it last. Nothing once somebody else changed it, moved it on or added a line.
@@ -1343,6 +1351,6 @@ GRANT EXECUTE ON FUNCTION platform.program_act_open(text, uuid, uuid, uuid, bigi
   platform.program_act_days(uuid, timestamptz, integer[]) TO north_star_program;
 -- Whose customer the call is, as its own transaction says: the reads of the writer ask it.
 GRANT EXECUTE ON FUNCTION north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id() TO north_star_program;
-GRANT EXECUTE ON FUNCTION north_star_internal.program_unusual_read(uuid), north_star_internal.program_did_read(uuid, uuid[]), north_star_internal.program_unchecked(text, uuid) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.program_unusual_read(uuid), north_star_internal.program_did_read(uuid, uuid[], timestamptz, integer), north_star_internal.program_unchecked(text, uuid) TO north_star_module_runtime;
 
 SELECT north_star_internal.program_reads_tables();

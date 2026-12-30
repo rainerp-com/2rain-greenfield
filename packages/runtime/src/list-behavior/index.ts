@@ -411,8 +411,9 @@ export interface SharedListCoverage {
   /** Parts of the source, by name, that this person may read and that could not
    * be read just now: never one that is kept from them. */
   readonly unread?: readonly string[];
-  /** What waits for this person on records they may not open: how many, in the
-   * words of the source, and nothing else. It is part of no count and no sum. */
+  /** What is no row here, as a sentence, and part of no count and no sum: how many
+   * wait for this person on records they may not open, in the words of the source
+   * and nothing else; or that only the newest of too many are here. */
   readonly untold?: string;
   /** The rows go back only so far: always said beside them. */
   readonly reaches?: { readonly days: number; readonly since: string };

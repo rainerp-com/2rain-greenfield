@@ -135,18 +135,18 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
       [tenant, environment, seat, randomBytes(32)],
     );
     await signed.member(seat, owners[0]!.id, null);
-    const rows = (list: keyof typeof LISTS, label: string) =>
-      app.runtime.entry
-        .run({ headers: OWNER }, (view) =>
-          readSourceView(
-            app.runtime.queryGateway,
-            view,
-            LISTS[list],
-            label,
-            company,
-          ),
-        )
-        .then((read) => read.rows);
+    const read = (list: keyof typeof LISTS, label: string) =>
+      app.runtime.entry.run({ headers: OWNER }, (view) =>
+        readSourceView(
+          app.runtime.queryGateway,
+          view,
+          LISTS[list],
+          label,
+          company,
+        ),
+      );
+    const rows = async (list: keyof typeof LISTS, label: string) =>
+      (await read(list, label)).rows;
     const press = async (
       list: keyof typeof LISTS,
       action: StepEngineKind,
@@ -233,6 +233,93 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
         const away = await press('did', 'undoAppAct', elder.rowId);
         assert.match(away.says, /It is undone/u);
         assert.equal((await nameOf(elder.recordId!)).gone, true);
+      },
+    );
+
+    await t.test(
+      'more changes than a list holds: the newest, and Undo beside them',
+      async () => {
+        const alder = await make('Hazel');
+        assert.equal(alder.status, 200, JSON.stringify(alder.body));
+        const [old] = (await rows('did', 'All')).filter(
+          ({ recordId }) => recordId === alder.body.record,
+        );
+        // As a stolen key would leave them: 60,000 in this hour, and one of each day
+        // before it. Copies of one real change, so the rows are as long as real ones.
+        const copies = async (many: number, ago: string) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query("SET LOCAL session_replication_role='replica'");
+            await client.query(
+              `CREATE TEMP TABLE told ON COMMIT DROP AS
+                 SELECT n, gen_random_uuid() AS act, gen_random_uuid() AS trail, clock_timestamp()-(n*$2::interval) AS at FROM generate_series(1,$1::int) n`,
+              [many, ago],
+            );
+            const copy = async (table: string, changed: string) => {
+              const { rows: columns } = await client.query<{ all: string }>(
+                "SELECT string_agg(quote_ident(attname), ', ') AS all FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' AND attidentity=''",
+                [`platform.${table}`],
+              );
+              const all = columns[0]!.all;
+              await client.query(
+                `INSERT INTO platform.${table}(${all}) SELECT ${all.replaceAll(/\w+/gu, 'n.$&')}
+                   FROM told t, platform.connection_acts a JOIN platform.trust_business_change_documents d USING (tenant_id,environment_id,invocation_id),
+                     LATERAL jsonb_populate_record(NULL::platform.${table}, ${changed}) n WHERE a.act_id=$1`,
+                [old!.rowId],
+              );
+            };
+            await copy(
+              'trust_business_change_documents',
+              "to_jsonb(d)||jsonb_build_object('change_document_id',gen_random_uuid(),'invocation_id',t.trail,'domain_event_id',gen_random_uuid(),'outbox_id',gen_random_uuid(),'request_id',gen_random_uuid())",
+            );
+            await copy(
+              'connection_acts',
+              "to_jsonb(a)||jsonb_build_object('act_id',t.act,'invocation_id',t.trail,'call_hash','\\x'||replace(t.act::text,'-',''),'act_key',t.act,'opened_at',t.at)",
+            );
+            await client.query('COMMIT');
+          } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+          } finally {
+            client.release();
+          }
+          await pool.query('ANALYZE platform.connection_acts');
+        };
+        await copies(30, '1 day');
+        const week = await read('did', 'All');
+        assert.equal(week.reaches?.days, 7);
+        assert.equal(week.leftOut, undefined);
+        const before = (await rows('did', 'All')).length;
+        assert.equal(week.total, before);
+        assert.ok(before < 20, `${String(before)}: the days before it too`);
+        await copies(60_000, '50 milliseconds');
+        const elm = await make('Elm');
+        assert.equal(elm.status, 200, JSON.stringify(elm.body));
+        const flood = await read('did', 'All');
+        assert.equal(flood.total, 50_000);
+        assert.match(
+          flood.leftOut!,
+          /Only the newest 50,000 are here.*the older ones are not shown/u,
+        );
+        const [first] = flood.rows;
+        assert.equal(first!.recordId, elm.body.record);
+        const page = await fetch(
+          new URL(
+            (await press('did', 'undoAppAct', first!.rowId)).path,
+            app.baseUrl,
+          ),
+          { headers: OWNER },
+        );
+        assert.match(await page.text(), /Only the newest 50,000 are here/u);
+        assert.equal((await nameOf(elm.body.record!)).gone, true);
+        // One that is not shown any more is still a change that can be taken back.
+        const late = await press('did', 'undoAppAct', old!.rowId);
+        assert.match(late.says, /It is undone/u);
+        assert.equal((await nameOf(alder.body.record!)).gone, true);
+        await pool.query(
+          "SET session_replication_role='replica'; DELETE FROM platform.connection_acts WHERE act_key=act_id; RESET session_replication_role",
+        );
       },
     );
 
