@@ -6,7 +6,7 @@
  * model, no key, no network.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -26,7 +26,10 @@ import {
 import { scanStage } from '../../packages/postgres-provider/src/document-scan-stage.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { withWorkflowTransaction } from '../../packages/postgres-provider/src/workflow-consumer.js';
-import { startByFile } from '../../packages/postgres-provider/src/workflow-mail.js';
+import {
+  startByFile,
+  startByMail,
+} from '../../packages/postgres-provider/src/workflow-mail.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import type { TrustedRequestContext } from '../../packages/runtime/src/request-context.js';
 import {
@@ -80,6 +83,8 @@ const trayDesign = [
   filesField(PUT_ON, 'Put on'),
   filesField(OTHER, 'Other'),
 ];
+const { sender: _nobody, ...FILL } = reedFill();
+void _nobody;
 const FIXED = '00000000-0000-4000-8000-000000000081';
 const reads = (
   workflowId: string,
@@ -93,7 +98,12 @@ const reads = (
     recordTypeId: entity(type),
     fieldId,
   },
-  grants: { operations: [], queries: [], papers: [reedFill()] },
+  // Nobody sent it, so there is no sender to compare.
+  grants: {
+    operations: [],
+    queries: [],
+    papers: [FILL],
+  },
   body: `sdk.readPaper({ file: 1, as: ${J(entity(SLIP))} });`,
   fixtures: [
     {
@@ -221,6 +231,17 @@ test(
             ] as never,
             `hands-in-${name}`,
           );
+          await pool.query(
+            `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+             VALUES($1,$2,$3,$4,$5,'attended','active')`,
+            [
+              desk.tenantId,
+              desk.environmentId,
+              who.principalId,
+              randomBytes(32),
+              name,
+            ],
+          );
           return who;
         };
         /** As the page of a record keeps a file: put there, checked, and on it. */
@@ -314,6 +335,14 @@ test(
               )
             ).rows[0].n,
           );
+        /** Somebody may open files, or may not any more. */
+        const opens = (who: TrustedRequestContext, may: boolean) =>
+          pool.query(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at = CASE WHEN $3 THEN NULL ELSE clock_timestamp() END
+               FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.role_id) = (g.tenant_id, g.environment_id, g.role_id)
+                AND (m.principal_id, g.permission_id) = ($1, $2)`,
+            [who.principalId, DOCUMENT_PERMISSIONS.download, may],
+          );
         const begin = (workflow: string) =>
           desk.press(ada, 'startAtMailbox', workflow);
         const when = async (workflow: string) =>
@@ -334,6 +363,30 @@ test(
           const second = await make(TRAY, { name: 'Tuesday' });
           const dot = await somebody('dot');
           const early = await hand(dot, 'early', tray);
+          await desk.automate({
+            workflowId: 'growers',
+            trigger: {
+              kind: 'recordCreated',
+              triggerVersion: 'v1',
+              recordTypeId: entity('reed_grower'),
+            },
+            grants: { operations: [], queries: [] },
+            body: 'sdk.now();',
+            fixtures: [
+              {
+                event: {
+                  type: 'recordCreated',
+                  eventId: FIXED,
+                  recordTypeId: entity('reed_grower'),
+                  recordId: FIXED,
+                  legalEntityId: COMPANY,
+                },
+                effects: [
+                  { call: { kind: 'now' }, result: '2027-01-04T12:00:00.000Z' },
+                ],
+              },
+            ],
+          });
           const draft = await desk.automate(reads('trays', TRAY, PUT_ON));
 
           await t.test(
@@ -480,6 +533,16 @@ test(
               const person = await copy(dot.principalId);
               assert.deepEqual(await became(person), ['trays: waits']);
               await go();
+              // Under no company, as the files of a type that all of them share.
+              const { rows } = await pool.query<{ link_id: string }>(
+                `WITH blob AS (INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
+                    SELECT b.tenant_id, b.environment_id, 'shared', b.digest, b.content_type, b.bytes FROM platform.document_blobs b JOIN platform.document_versions v USING (tenant_id, environment_id, owner_scope, digest) WHERE v.link_id = $1)
+                 INSERT INTO platform.document_versions SELECT (jsonb_populate_record(v, jsonb_build_object('link_id', gen_random_uuid(),
+                     'version_id', gen_random_uuid(), 'upload_id', gen_random_uuid(), 'owner_scope', 'shared'))).*
+                   FROM platform.document_versions v WHERE v.link_id = $1 RETURNING link_id`,
+                [first],
+              );
+              assert.deepEqual(await became(rows[0]!.link_id), []);
             },
           );
 
@@ -488,7 +551,9 @@ test(
             async () => {
               papers.set('kept', slip('S-3'));
               const file = await hand(dot, 'kept', tray);
-              await desk.right(ada, [TRAY, 'read'], false);
+              const calls = asked.length;
+              await startByFile(desk.worker, desk.scope);
+              await opens(ada, false);
               const run = async () =>
                 (
                   await pool.query(
@@ -496,14 +561,22 @@ test(
                     [file],
                   )
                 ).rows[0];
-              await go();
+              await desk.work();
               const stands = await run();
               assert.deepEqual(
                 [stands.status, stands.reason],
                 ['SUSPENDED', 'clock-person-no-right'],
               );
               assert.equal(await reading(file), undefined);
-              await desk.right(ada, [TRAY, 'read'], true);
+              assert.equal(asked.length, calls);
+              // Its turn comes while they may not: no run, and the start stays.
+              const meanwhile = await hand(dot, 'meanwhile', tray);
+              await go();
+              assert.deepEqual(await became(meanwhile), ['trays: noRight']);
+              assert.equal(await when('trays'), 'When a file is handed in.');
+              // Nor could they begin one now.
+              assert.doesNotMatch((await begin('trays')).said, /yours/u);
+              await opens(ada, true);
               await desk.goOn(ada, stands.id);
               await desk.work();
               assert.equal((await reading(file))?.outcome, 'made');
@@ -530,11 +603,36 @@ test(
               await desk.work();
               assert.equal(await reading(late), undefined);
               assert.equal(asked.length, calls);
+              // Between the answer and the draft.
+              const many = await drafts();
+              papers.set('answered', slip('S-31'));
+              const answered = await hand(dot, 'answered', tray);
+              await startByFile(desk.worker, desk.scope);
+              for (
+                let pass = 0;
+                pass < 5 && asked.length === calls;
+                pass += 1
+              ) {
+                await desk.execution.tick(desk.scope);
+                await desk.papers!.settled();
+              }
+              assert.equal(asked.length, calls + 1);
+              await off(answered);
+              await desk.work();
+              assert.equal((await reading(answered))!.outcome, null);
+              assert.equal(await drafts(), many);
+              const { rows } = await pool.query(
+                `SELECT DISTINCT r.status, r.reason FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id) WHERE i.file_id = ANY($1)`,
+                [[late, answered]],
+              );
+              assert.deepEqual(rows, [
+                { status: 'SUSPENDED', reason: 'file-gone' },
+              ]);
             },
           );
 
           await t.test(
-            'the list shows all of a row to who handed it in and whose start it is, to nobody else a word',
+            'the list shows a whole row only to who may open the file and see what is made of it',
             async () => {
               papers.set('sum', slip('S-4', { Total: '99.00' }));
               const file = await hand(dot, 'sum', tray);
@@ -562,8 +660,8 @@ test(
                 ],
                 'A draft was made',
               );
-              const eve = await somebody('eve');
-              assert.deepEqual(await listed(eve), []);
+              // Who handed them in may see no slip: no row, no count, no reason.
+              assert.deepEqual(await listed(dot), []);
               await desk
                 .person('Bo', [
                   [SLIP, 'read'],
@@ -582,6 +680,98 @@ test(
                     assert.doesNotMatch(J(rows), /99\.00|not a Reed slip/u);
                   }),
                 );
+            },
+          );
+
+          await t.test(
+            'files and mail share one part of the starts, files the smaller one, and a record still starts its workflow',
+            async () => {
+              await desk.stopAll();
+              const full = await make(TRAY, { name: 'Full' });
+              const waiting = await hand(dot, 'many', full);
+              await pool.query(
+                `INSERT INTO platform.document_versions SELECT (jsonb_populate_record(v, jsonb_build_object('link_id', gen_random_uuid(),
+                     'version_id', gen_random_uuid(), 'upload_id', gen_random_uuid()))).* FROM platform.document_versions v, generate_series(1, 70) WHERE v.link_id = $1`,
+                [waiting],
+              );
+              // Runs that emails began, as many as asked for; none came here.
+              const mail = (many: number) =>
+                pool.query(
+                  `SET session_replication_role = replica;
+                   WITH one AS (SELECT i.*, r.run_id FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id) WHERE i.file_id = '${first}'),
+                   made AS (INSERT INTO platform.workflow_instances (tenant_id, environment_id, instance_id, workflow_id, legal_entity_id, schedule_id, mail_id, planned_at, trigger_principal_id)
+                     SELECT tenant_id, environment_id, gen_random_uuid(), workflow_id, legal_entity_id, schedule_id, gen_random_uuid(), planned_at, trigger_principal_id
+                       FROM one, generate_series(1, ${String(many)}) RETURNING *)
+                   INSERT INTO platform.workflow_runs SELECT (jsonb_populate_record(r, jsonb_build_object('run_id', gen_random_uuid(), 'instance_id', m.instance_id,
+                       'status', 'RUNNABLE', 'created_at', clock_timestamp() - interval '2 hours'))).* FROM made m, one JOIN platform.workflow_runs r ON r.run_id = one.run_id;
+                   SET session_replication_role = origin;`,
+                );
+              const running = async () =>
+                Number(
+                  (
+                    await pool.query(
+                      "SELECT count(*) AS n FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id) WHERE i.file_id IS NOT NULL AND r.status = 'RUNNABLE'",
+                    )
+                  ).rows[0].n,
+                );
+              await mail(95);
+              for (let pass = 0; pass < 2; pass += 1)
+                await startByFile(desk.worker, desk.scope);
+              assert.equal(await running(), 5);
+              // Mail asks for the same: with 100 of both it is given nothing.
+              await pool.query(
+                `SET session_replication_role = replica;
+                 INSERT INTO platform.mail_starts (tenant_id, environment_id, company_id, connection_id, message_id, workflow_id, schedule_id, became, came_at)
+                   SELECT tenant_id, environment_id, company_id, gen_random_uuid(), gen_random_uuid(), workflow_id, schedule_id, 'waits', came_at FROM platform.file_starts WHERE file_id = '${first}';
+                 SET session_replication_role = origin;`,
+              );
+              const looked = async () => {
+                await startByMail(desk.worker, desk.scope);
+                return (
+                  await pool.query('SELECT became FROM platform.mail_starts')
+                ).rows[0].became as string;
+              };
+              assert.equal(await looked(), 'waits');
+              // A record is no part of it.
+              await desk.world.create('custom_reed_grower', { name: 'Late' });
+              await desk.claim();
+              assert.equal(
+                Number(
+                  (
+                    await pool.query(
+                      "SELECT count(*) AS n FROM platform.workflow_runs WHERE workflow_id = 'growers'",
+                    )
+                  ).rows[0].n,
+                ),
+                1,
+              );
+              await desk.stopAll();
+              assert.notEqual(await looked(), 'waits');
+              for (let pass = 0; pass < 2; pass += 1)
+                await startByFile(desk.worker, desk.scope);
+              assert.equal(await running(), 50);
+              await desk.stopAll();
+              await pool.query(
+                "UPDATE platform.file_starts SET became = 'ended' WHERE became = 'waits'",
+              );
+            },
+          );
+
+          await t.test(
+            'another field is another start, which nobody said yes to yet',
+            async () => {
+              const { rows } = await pool.query<{
+                same: boolean;
+                bound: string;
+              }>(
+                `SELECT platform.workflow_definition_digest(d) = platform.workflow_definition_digest(jsonb_populate_record(d, jsonb_build_object('field_id', $1::text))) AS same,
+                    w.definition_bindings -> 'trays' ->> 'fieldId' AS bound
+                   FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id, environment_id, release_id)
+                   JOIN platform.workflow_activation_watermarks w ON (w.tenant_id, w.environment_id, w.pointer_id, w.fence) = (p.tenant_id, p.environment_id, p.pointer_id, p.fence)
+                  WHERE d.workflow_id = 'trays'`,
+                [OTHER],
+              );
+              assert.deepEqual(rows, [{ same: false, bound: PUT_ON }]);
             },
           );
 
@@ -666,6 +856,10 @@ test(
               assert.equal(
                 await when('trays'),
                 'When a file is handed in (paused).',
+              );
+              assert.match(
+                (await desk.list(ada)).get('trays')!.last!,
+                /nothing was made of \d+, handed in while it was paused/u,
               );
               await hold('goOn');
               papers.set('goes-on', slip('S-7'));

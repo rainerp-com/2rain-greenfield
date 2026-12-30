@@ -82,18 +82,14 @@ export class PostgresWorkflowWorker {
         // deferred (surfaced above); running runs still advance.
         if (!(error instanceof WorkflowDateRowsDeferred)) continue;
       }
-      // MAIL-2: what an email starts, goes on in the same pass.
-      try {
-        await startByMail(this.workerPool, scope);
-      } catch (error) {
-        failures.push(error);
-      }
-      // BILL-IN-1: so does what a handed-in file starts.
-      try {
-        await startByFile(this.workerPool, scope);
-      } catch (error) {
-        failures.push(error);
-      }
+      // BILL-IN-1, MAIL-2: what a handed-in file or an email starts, goes on in
+      // the same pass. Files first: a flood of mail keeps nobody's photo waiting.
+      for (const start of [startByFile, startByMail])
+        try {
+          await start(this.workerPool, scope);
+        } catch (error) {
+          failures.push(error);
+        }
       // BILL-IN-1: the words of a paper that was read go after a year.
       try {
         await withWorkflowTransaction(this.workerPool, scope, (client) =>

@@ -542,6 +542,7 @@ test('each member raises the reader floor to its own rung', () => {
     'clock',
     'conditionOnRecord',
     'engineFactChanged',
+    'file',
     'mail',
     'recordCreated',
     'recordTransitioned',

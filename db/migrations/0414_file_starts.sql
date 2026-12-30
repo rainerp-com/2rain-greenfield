@@ -7,19 +7,26 @@
 -- (0408), and so is every right of its run: those of that person today, cut to
 -- what was approved. Who handed the file in gives the run no right.
 --
--- ONLY A PERSON'S FILE counts: not one that a workflow or another robot put there,
--- not one of a customer's page, not a paper made here. So a draft that is given
--- its own file starts nothing.
+-- ONLY A PERSON'S FILE counts, by what the row of the file says: no paper made here,
+-- put there by an account of staff that is no robot. So a draft that is given its
+-- own file starts nothing, and neither does what a customer's page takes in.
 --
 -- DECIDED ONCE, in the transaction that puts the file on the record: one row for
 -- each workflow it starts. ONE START for each row: the run and the row's mark stand
 -- in one transaction, and a key stands behind them.
 --
--- A SHARE OF ITS OWN beside that of mail, under 0067's lock and within its limits.
+-- MAY IT HAVE THE FILE: file_kept_from, asked at its turn, before each step, when
+-- the bytes are opened, when a paper is settled and at the last look before a write.
+-- It puts the person in for the question and asks the file store's own functions.
+--
+-- ONE SHARE WITH MAIL, under 0067's lock and within its limits, and of that share
+-- files alone have at most 100 starts an hour and 50 runs at once.
 --
 -- New for a login: north_star_runtime may call platform.file_start_put;
--- north_star_workflow_worker may call platform.file_start_next and
--- platform.file_start_failed. No role, right or login is new.
+-- north_star_workflow_worker may call platform.file_start_next,
+-- platform.file_start_failed and platform.file_of_run. No role, right or login is
+-- new. Type and field of the start stand in the columns that 0040 and 0097 made,
+-- which the digest of a definition and the approval of a release hold already.
 
 -- ---------------------------------------------------------------------------
 -- The definition.
@@ -100,7 +107,7 @@ CREATE UNIQUE INDEX workflow_instances_file_once ON platform.workflow_instances
 CREATE TABLE platform.file_starts (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   file_id uuid NOT NULL, workflow_id text NOT NULL, schedule_id uuid NOT NULL,
-  became text NOT NULL CHECK (became IN ('waits','started','paused','ended','holder','otherVersion','gone','failed')),
+  became text NOT NULL CHECK (became IN ('waits','started','paused','ended','holder','noRight','otherVersion','gone','failed')),
   tries integer NOT NULL DEFAULT 0, due_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   came_at timestamptz NOT NULL, decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id,environment_id,file_id,workflow_id),
@@ -124,29 +131,49 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id,environment_id,release_id)
     WHERE (p.tenant_id,p.environment_id,d.workflow_id)=(t,e,workflow) AND d.event_type = 'northstar.runtime:event.file-handed-in'
       AND (typ IS NULL OR (d.record_type,d.field_id)=(typ,field))) $$;
--- Handed in by a person of this customer: a role of theirs reaches the company. An
--- account of a customer's page has none, and a robot is no person.
+-- Handed in by a person of this customer. All three are needed: the account of a
+-- customer's page is no robot, and has none of staff.
 CREATE FUNCTION north_star_internal.file_by_person(v platform.document_versions) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT v.generated_source IS NULL AND NOT north_star_internal.is_not_a_person(v.tenant_id,v.environment_id,v.actor_id)
-    AND EXISTS (SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id,m.environment_id,m.principal_id)=(v.tenant_id,v.environment_id,v.actor_id)
-      AND m.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id::text = v.owner_scope)) $$;
+    AND EXISTS (SELECT FROM platform.staff_accounts a WHERE (a.tenant_id,a.environment_id,a.principal_id)=(v.tenant_id,v.environment_id,v.actor_id)) $$;
+-- What a person may open of the files of a type, by the file store's own rule, which
+-- asks whoever the connection says it is: they are put in for this one question.
+CREATE FUNCTION north_star_internal.file_opened_by(person uuid,company uuid,typ text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE prior text := current_setting('north_star.principal_id',true); fields jsonb; BEGIN
+  PERFORM set_config('north_star.principal_id',person::text,true);
+  fields := platform.document_fields(company::text,typ,'download');
+  PERFORM set_config('north_star.principal_id',coalesce(prior,''),true);
+  RETURN fields; END $$;
+-- Why a file may not be had by whose start it is, now; null: it may.
+CREATE FUNCTION north_star_internal.file_kept_from(t uuid,e uuid,company uuid,person uuid,file uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v platform.document_versions; fields jsonb; BEGIN
+  SELECT * INTO v FROM platform.document_versions x WHERE (x.tenant_id,x.environment_id,x.link_id,x.owner_scope)=(t,e,file,company::text);
+  IF NOT FOUND OR platform.document_link_off(t,e,v.link_id)
+     OR platform.document_record_revision(t,e,platform.document_storage(t,e),v.entity_id,v.owner_scope,v.record_id) IS NULL THEN RETURN 'file-gone'; END IF;
+  fields := north_star_internal.file_opened_by(person,company,v.entity_id);
+  IF fields IS NULL OR (SELECT platform.document_file_policy(fields,v.field_id,v.category_id,b.content_type,b.byte_length) FROM platform.document_blobs b
+      WHERE (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=(t,e,v.owner_scope,v.digest)) IS NULL THEN RETURN 'clock-person-no-right'; END IF;
+  RETURN NULL; END $$;
 -- With the file, in one transaction, whichever way a person put it there.
 CREATE FUNCTION north_star_internal.file_starts_decide() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT north_star_internal.file_by_person(NEW) THEN RETURN NULL; END IF;
   INSERT INTO platform.file_starts (tenant_id,environment_id,company_id,file_id,workflow_id,schedule_id,became,came_at)
     SELECT NEW.tenant_id,NEW.environment_id,s.company_id,NEW.link_id,s.payload #>> '{starts,id}',s.schedule_id,
         CASE s.state WHEN 'active' THEN 'waits' WHEN 'paused' THEN 'paused' ELSE 'holder' END,NEW.created_at
       FROM platform.schedules s WHERE (s.tenant_id,s.environment_id,s.company_id)=(NEW.tenant_id,NEW.environment_id,NEW.owner_scope::uuid)
         AND s.payload ? 'files' AND s.state <> 'ended'
         AND north_star_internal.file_starts_it(NEW.tenant_id,NEW.environment_id,s.payload #>> '{starts,id}',NEW.entity_id,NEW.field_id)
-        AND north_star_internal.file_by_person(NEW)
     ON CONFLICT DO NOTHING;
   RETURN NULL; END $$;
 CREATE TRIGGER file_starts_decide AFTER INSERT ON platform.document_versions
   FOR EACH ROW WHEN (NEW.field_id IS NOT NULL AND NEW.owner_scope <> 'shared') EXECUTE FUNCTION north_star_internal.file_starts_decide();
 
--- 0408's question whether a clock may be set, for a start by a file.
+-- 0408's question whether a clock may be set, for a start by a file: the same people,
+-- on a workflow that a file may start, and they may open the files of its type.
 CREATE FUNCTION north_star_internal.file_start_set() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'pilot')
@@ -155,6 +182,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   IF NEW.payload #>> '{starts,kind}' IS DISTINCT FROM 'workflow'
      OR NOT north_star_internal.file_starts_it(NEW.tenant_id,NEW.environment_id,NEW.payload #>> '{starts,id}',NULL,NULL) THEN
     RAISE EXCEPTION 'schedule.startRefused'; END IF;
+  IF north_star_internal.file_opened_by(NEW.owner_principal_id,NEW.company_id,(SELECT d.record_type FROM platform.active_release_pointers p
+      JOIN platform.workflow_definitions d USING (tenant_id,environment_id,release_id)
+      WHERE (p.tenant_id,p.environment_id,d.workflow_id)=(NEW.tenant_id,NEW.environment_id,NEW.payload #>> '{starts,id}'))) IS NULL THEN
+    RAISE EXCEPTION 'schedule.unavailable'; END IF;
   RETURN NEW; END $$;
 DROP TRIGGER workflow_clock_set ON platform.schedules;
 CREATE TRIGGER workflow_clock_set BEFORE INSERT OR UPDATE OF revision ON platform.schedules
@@ -189,23 +220,28 @@ CREATE FUNCTION platform.file_start_next() RETURNS TABLE (file_id uuid,workflow_
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  limits north_star_internal.workflow_start_limits%ROWTYPE; every record; lane record; f platform.file_starts; v platform.document_versions;
+  limits north_star_internal.workflow_start_limits%ROWTYPE; share integer; every record; lane record; f platform.file_starts; v platform.document_versions;
   s platform.schedules; why text; BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'workflow capacity requires read committed'; END IF;
   IF EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'pilot')
      OR NOT EXISTS (SELECT FROM platform.file_starts x WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.became = 'waits' AND x.due_at <= clock_timestamp()) THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock(north_star_internal.workflow_limit_key(t,e));
   SELECT * INTO STRICT limits FROM north_star_internal.workflow_start_limits;
+  -- The share of mail (0412), which files are a part of.
+  SELECT greatest(300,least(500,coalesce(max(x.starts_hour),0))) INTO share FROM platform.mailboxes x WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.ended_at IS NULL;
   SELECT count(*) FILTER (WHERE r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')) AS open,
       count(*) FILTER (WHERE r.status = 'RUNNABLE') AS runs,
       count(*) FILTER (WHERE r.created_at > clock_timestamp() - interval '1 hour') AS started,
-      count(*) FILTER (WHERE i.file_id IS NOT NULL AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')) AS file_open,
+      count(*) FILTER (WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')) AS both_open,
+      count(*) FILTER (WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status = 'RUNNABLE') AS both_runs,
+      count(*) FILTER (WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.created_at > clock_timestamp() - interval '1 hour') AS both_started,
       count(*) FILTER (WHERE i.file_id IS NOT NULL AND r.status = 'RUNNABLE') AS file_runs,
       count(*) FILTER (WHERE i.file_id IS NOT NULL AND r.created_at > clock_timestamp() - interval '1 hour') AS file_started
     INTO every FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     WHERE (r.tenant_id,r.environment_id)=(t,e) AND (r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED') OR r.created_at > clock_timestamp() - interval '1 hour');
   IF every.runs >= limits.runnable OR every.open >= limits.open_runs OR every.started >= limits.starts_per_hour
-     OR every.file_runs >= 100 OR every.file_open >= 5000 OR every.file_started >= 300 THEN RETURN; END IF;
+     OR every.both_runs >= 100 OR every.both_open >= 5000 OR every.both_started >= share
+     OR every.file_runs >= 50 OR every.file_started >= 100 THEN RETURN; END IF;
   -- Each workflow by itself: one that is full holds up no other.
   FOR lane IN SELECT x.workflow_id,min(x.came_at) AS oldest FROM platform.file_starts x
       WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.became = 'waits' AND x.due_at <= clock_timestamp() GROUP BY 1 ORDER BY 2,1 LOOP
@@ -224,8 +260,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHEN s.state <> 'active' OR NOT north_star_internal.workflow_clock_may(t,e,s.owner_principal_id,s.company_id,f.workflow_id) THEN 'holder'
         -- The version that is live now may ask for another field, or for no file.
         WHEN NOT north_star_internal.file_starts_it(t,e,f.workflow_id,v.entity_id,v.field_id) THEN 'otherVersion'
-        WHEN platform.document_link_off(t,e,v.link_id)
-          OR platform.document_record_revision(t,e,platform.document_storage(t,e),v.entity_id,v.owner_scope,v.record_id) IS NULL THEN 'gone' END;
+        ELSE CASE north_star_internal.file_kept_from(t,e,s.company_id,s.owner_principal_id,v.link_id)
+          WHEN 'file-gone' THEN 'gone' WHEN 'clock-person-no-right' THEN 'noRight' END END;
       UPDATE platform.file_starts x SET became = coalesce(why,'started'), decided_at = clock_timestamp()
         WHERE (x.tenant_id,x.environment_id,x.file_id,x.workflow_id)=(t,e,f.file_id,f.workflow_id);
       IF why IS NULL THEN
@@ -242,6 +278,16 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 
       became = CASE WHEN x.tries >= 4 THEN 'failed' ELSE x.became END, decided_at = clock_timestamp()
     WHERE (x.tenant_id,x.environment_id,x.file_id,x.workflow_id,x.became)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),file,workflow,'waits') $$;
+
+-- The one file a run began with, for the worker that is about to make its next step,
+-- asked anew each time: an empty answer, or why it is not to be had.
+CREATE FUNCTION platform.file_of_run(run uuid) RETURNS jsonb
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN k.why IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('why',k.why) END
+    FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
+    CROSS JOIN LATERAL (SELECT north_star_internal.file_kept_from(i.tenant_id,i.environment_id,i.legal_entity_id,i.trigger_principal_id,i.file_id) AS why) k
+    WHERE (r.tenant_id,r.environment_id,r.run_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),run)
+      AND r.status = 'RUNNABLE' AND i.file_id IS NOT NULL $$;
 
 -- The worker names a start and a file; whose it is, which record the file stands on
 -- and that all belong together is read here, once more.
@@ -301,34 +347,52 @@ DO $$ DECLARE standing text; BEGIN
      AND i.instance_id = instance AND i.file_id IS NOT NULL');
   EXECUTE north_star_internal.body_with('north_star_internal.paper_call(uuid,uuid,text)',
     '''message'', i.mail_id,','''message'', i.mail_id, ''file'', i.file_id,',
-    'AND i.mail_id IS NOT NULL AND','AND num_nonnulls(i.mail_id, i.file_id) = 1 AND');
+    'AND i.mail_id IS NOT NULL AND','AND num_nonnulls(i.mail_id, i.file_id) = 1
+     AND (i.file_id IS NULL OR north_star_internal.file_kept_from(i.tenant_id, i.environment_id, i.legal_entity_id, i.trigger_principal_id, i.file_id) IS NULL) AND',
+    E'LANGUAGE sql\n STABLE',E'LANGUAGE sql\n VOLATILE');
+  -- The last look before a write, as for the email of a run.
+  EXECUTE north_star_internal.body_with('platform.workflow_lock_runnable_effect(uuid,uuid,uuid,bigint,uuid)',
+    'RAISE EXCEPTION ''the mailbox of this run is being changed'' USING ERRCODE=''PZ003''; END IF; END IF; END IF;',
+    'RAISE EXCEPTION ''the mailbox of this run is being changed'' USING ERRCODE=''PZ003''; END IF; END IF;
+    IF clock_of.file_id IS NOT NULL AND north_star_internal.file_kept_from(clock_of.tenant_id, clock_of.environment_id, clock_of.legal_entity_id,
+        clock_of.trigger_principal_id, clock_of.file_id) IS NOT NULL THEN
+      RAISE EXCEPTION ''the file of this run is not to be had any more'' USING ERRCODE=''PZ003''; END IF; END IF;');
+  -- Mail and files are one share.
+  EXECUTE north_star_internal.body_with('platform.mail_start_next()',
+    '(WHERE i.mail_id IS NOT NULL AND r.status NOT IN (''COMPLETED'',''CANCELLED'',''QUARANTINED'')) AS mail_open','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN (''COMPLETED'',''CANCELLED'',''QUARANTINED'')) AS mail_open',
+    '(WHERE i.mail_id IS NOT NULL AND r.status = ''RUNNABLE'') AS mail_runs','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status = ''RUNNABLE'') AS mail_runs',
+    '(WHERE i.mail_id IS NOT NULL AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started');
   EXECUTE north_star_internal.body_with('platform.file_reading_begin(uuid,uuid,text,text,text,text,text,text,bigint)',
     'run_id, effect_id, message_id, record_type, digest, question,','run_id, effect_id, message_id, file_id, record_type, digest, question,',
     '(c->>''message'')::uuid,','(c->>''message'')::uuid, (c->>''file'')::uuid,');
   EXECUTE north_star_internal.body_with('north_star_internal.file_readings_kept()',
     'NEW.message_id,','coalesce(NEW.message_id, NEW.file_id),','OLD.message_id,','coalesce(OLD.message_id, OLD.file_id),');
-  -- All of a row of a handed-in paper: who handed it in and whose start read it,
-  -- while they may open the files of that type. Others as before.
+  -- All of a row of a handed-in paper: who may open that very file and may see the
+  -- files of the type it was read into, for what is said of it compares it with
+  -- records there. Handing in alone shows nothing. Others as before.
   EXECUTE north_star_internal.body_with('north_star_internal.file_readings_read(uuid,date,uuid[],uuid[])',
     'AND b.keep_days IS NOT NULL)','AND b.keep_days IS NOT NULL),
-  handed AS MATERIALIZED (SELECT z.entity_id FROM (SELECT DISTINCT v.entity_id FROM me
+  handed AS MATERIALIZED (SELECT z.entity_id, z.record_type, platform.document_fields(company::text, z.entity_id, ''download'') AS opens
+    FROM (SELECT DISTINCT v.entity_id, q.record_type FROM me
       JOIN platform.file_readings q ON (q.tenant_id, q.environment_id, q.company_id) = (me.t, me.e, company) AND q.file_id IS NOT NULL
       JOIN platform.document_versions v ON (v.tenant_id, v.environment_id, v.link_id) = (q.tenant_id, q.environment_id, q.file_id)) z
-    WHERE platform.document_fields(company::text, z.entity_id, ''download'') IS NOT NULL)',
+    WHERE platform.document_fields(company::text, z.record_type, ''view'') IS NOT NULL)',
     'LEFT JOIN boxes b ON b.connection_id = m.connection_id',
     'LEFT JOIN LATERAL (SELECT x.mine FROM boxes x WHERE x.connection_id = m.connection_id
-      UNION ALL SELECT true FROM platform.document_versions v JOIN handed h ON h.entity_id = v.entity_id
+      UNION ALL SELECT true FROM platform.document_versions v JOIN handed h ON (h.entity_id, h.record_type) = (v.entity_id, f.record_type)
+        JOIN platform.document_blobs o USING (tenant_id, environment_id, owner_scope, digest)
         WHERE (v.tenant_id, v.environment_id, v.link_id) = (f.tenant_id, f.environment_id, f.file_id)
-          AND (v.actor_id = me.p OR EXISTS (SELECT FROM platform.workflow_instances i
-            WHERE (i.tenant_id, i.environment_id, i.instance_id, i.trigger_principal_id) = (r.tenant_id, r.environment_id, r.instance_id, me.p)))) b ON true');
+          AND NOT platform.document_link_off(v.tenant_id, v.environment_id, v.link_id)
+          AND platform.document_file_policy(h.opens, v.field_id, v.category_id, o.content_type, o.byte_length) IS NOT NULL) b ON true');
   -- The list of clocks: also what a file starts.
   standing := north_star_internal.body_with('platform.workflow_standing(uuid)',
-    'mail_waiting integer, mail_failed integer)','mail_waiting integer, mail_failed integer, by_file boolean, at_files boolean)',
+    'mail_waiting integer, mail_failed integer)','mail_waiting integer, mail_failed integer, by_file boolean, at_files boolean, files_lost integer)',
     'd.mail IS NOT NULL AS by_mail,','d.mail IS NOT NULL AS by_mail, d.event_type = ''northstar.runtime:event.file-handed-in'' AS by_file,',
     'coalesce(l.by_mail,false) AS by_mail,','coalesce(l.by_mail,false) AS by_mail, coalesce(l.by_file,false) AS by_file,',
-    'coalesce(by_mail.failed,0)::integer','coalesce(by_mail.failed,0)::integer, f.by_file, coalesce(f.payload ? ''files'',false)',
+    'coalesce(by_mail.failed,0)::integer','coalesce(by_mail.failed,0)::integer, f.by_file, coalesce(f.payload ? ''files'',false), coalesce(by_mail.lost,0)::integer',
     'FROM platform.mail_starts x WHERE f.payload ? ''mailbox'' AND',
-    'FROM (SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.mail_starts y
+    ', count(*) FILTER (WHERE x.became IN (''paused'',''gone'',''otherVersion'')) AS lost
+      FROM (SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.mail_starts y
           UNION ALL SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.file_starts y) x
         WHERE f.payload ?| ARRAY[''mailbox'',''files''] AND');
   DROP FUNCTION platform.workflow_standing(uuid);
@@ -338,7 +402,8 @@ GRANT EXECUTE ON FUNCTION platform.workflow_standing(uuid) TO north_star_runtime
 DROP FUNCTION north_star_internal.body_with(regprocedure,text[]);
 
 REVOKE ALL ON FUNCTION north_star_internal.file_starts_it(uuid,uuid,text,text,text), north_star_internal.file_by_person(platform.document_versions),
+  north_star_internal.file_opened_by(uuid,uuid,text), north_star_internal.file_kept_from(uuid,uuid,uuid,uuid,uuid), platform.file_of_run(uuid),
   north_star_internal.file_starts_decide(), north_star_internal.file_start_set(), north_star_internal.workflow_file_instance(),
   platform.file_start_put(uuid,text,uuid,uuid,boolean), platform.file_start_next(), platform.file_start_failed(uuid,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.file_start_put(uuid,text,uuid,uuid,boolean) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION platform.file_start_next(), platform.file_start_failed(uuid,text) TO north_star_workflow_worker;
+GRANT EXECUTE ON FUNCTION platform.file_start_next(), platform.file_start_failed(uuid,text), platform.file_of_run(uuid) TO north_star_workflow_worker;

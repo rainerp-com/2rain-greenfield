@@ -97,6 +97,11 @@ export class WorkflowTriggerBindingError extends Error {
   }
 }
 
+const entitiesOf = (storagePayload: unknown): readonly CatalogEntry[] => {
+  const entities = (storagePayload as { entities?: unknown } | null)?.entities;
+  return Array.isArray(entities) ? (entities as CatalogEntry[]) : [];
+};
+
 /**
  * ADR-0073 A1 admission for general members: the record type is a stored
  * entity of the release with exactly one owning company per record, because a
@@ -110,7 +115,6 @@ export function workflowTriggerRecordTypes(
   storagePayload: unknown,
   operationsPayload: unknown,
 ): ReadonlySet<string> {
-  const entities = (storagePayload as { entities?: unknown } | null)?.entities;
   const operations = (operationsPayload as { operations?: unknown } | null)
     ?.operations;
   const created = new Set(
@@ -128,7 +132,7 @@ export function workflowTriggerRecordTypes(
       ),
   );
   return new Set(
-    (Array.isArray(entities) ? (entities as CatalogEntry[]) : [])
+    entitiesOf(storagePayload)
       .filter(
         (entity) =>
           entity.lifecycle === 'active' &&
@@ -399,13 +403,25 @@ export function assertWorkflowTriggers(
   );
   const engineMoves = engineTransitionMoves(operationsPayload);
   const transitions = workflowTransitionTargets(revision, engineMoves);
-  for (const { trigger } of workflows) {
+  for (const { trigger, grants } of workflows) {
     // MAIL-2: an email names no record type of the design.
     if (typeof trigger === 'string' || trigger.kind === 'mail') continue;
     if (trigger.kind === 'clock') {
       if (trigger.each) assertClockView(trigger.each, revision, storagePayload);
       continue;
     }
+    if (
+      trigger.kind === 'file' &&
+      entitiesOf(storagePayload).some(
+        ({ entityId, legalEntity }) =>
+          entityId === trigger.recordTypeId && !legalEntity,
+      )
+    )
+      throw new WorkflowTriggerBindingError(
+        trigger.recordTypeId,
+        trigger.recordTypeId,
+        'Files of this type belong to no company, so they can start nothing. Choose a type that belongs to a company.',
+      );
     if (!admitted.has(trigger.recordTypeId))
       throw new WorkflowTriggerBindingError(trigger.recordTypeId);
     if (trigger.kind === 'scheduledOnField') {
@@ -424,6 +440,12 @@ export function assertWorkflowTriggers(
           trigger.recordTypeId,
           trigger.fieldId,
           'Workflow trigger field is not a files field of this record type.',
+        );
+      if (grants.papers?.some(({ sender }) => sender))
+        throw new WorkflowTriggerBindingError(
+          trigger.recordTypeId,
+          trigger.fieldId,
+          'A file that is handed in has no sender to compare. Leave the sender out.',
         );
       continue;
     }

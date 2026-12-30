@@ -495,21 +495,29 @@ export class WorkflowPapers {
       async (client) => {
         const of = [company, recordTypeId, recordId];
         // The list leaves out what was taken off; the read does not.
+        let versionId: string | undefined;
+        for (let after: string | null = null, more = true; more;) {
+          const listed: {
+            readonly rows: readonly { link: string; version: string }[];
+          } = await client.query(
+            `SELECT l.metadata->>'linkId' AS link, l.metadata->>'versionId' AS version FROM platform.list_document_versions($1,$2,$3,$4,100) l`,
+            [...of, after],
+          );
+          versionId ??= listed.rows.find(
+            ({ link }) => link === fileId,
+          )?.version;
+          after = listed.rows.at(-1)?.link ?? null;
+          more = !versionId && listed.rows.length === 100;
+        }
+        if (!versionId) return null;
         const { rows } = await client.query<{
-          metadata: {
-            readonly linkId: string;
-            readonly fileName: string;
-            readonly contentType: string;
-          };
+          metadata: { readonly fileName: string; readonly contentType: string };
           bytes: Buffer;
-        }>(
-          `SELECT r.metadata, r.bytes FROM platform.document_versions v
-             CROSS JOIN LATERAL platform.read_document_version($1,$2,$3,v.link_id,v.version_id) r
-            WHERE v.link_id = $4::uuid AND EXISTS (SELECT FROM platform.list_document_versions($1,$2,$3,
-              (SELECT b.link_id FROM platform.document_versions b WHERE (b.owner_scope,b.entity_id,b.record_id) = ($1,$2,$3)
-                AND b.link_id < $4::uuid ORDER BY b.link_id DESC LIMIT 1), 1) l WHERE l.metadata->>'linkId' = v.link_id::text)`,
-          [...of, fileId],
-        );
+        }>('SELECT * FROM platform.read_document_version($1,$2,$3,$4,$5)', [
+          ...of,
+          fileId,
+          versionId,
+        ]);
         const one = rows[0];
         return one
           ? {
@@ -665,8 +673,7 @@ export class WorkflowPapers {
     marks.push(...left);
 
     const { sender, account } = call.fill;
-    // Whoever handed a file in may add files there: no address is asked.
-    if (sender && call.from.kind === 'mail') {
+    if (sender) {
       const linked = given.links?.[sender.relationId];
       const ours =
         typeof linked === 'string'

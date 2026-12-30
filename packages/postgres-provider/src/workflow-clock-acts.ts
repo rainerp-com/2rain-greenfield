@@ -151,6 +151,7 @@ const mailWords = ({
   started,
   waiting,
   failed,
+  lost,
 }: NonNullable<ClockStanding['mail']>) =>
   [
     `${started === 0 ? `No ${THING[of]}` : started === 1 ? `One ${THING[of]}` : `${String(started)} ${THING[of]}s`} started it in the last seven days`,
@@ -158,6 +159,11 @@ const mailWords = ({
     ...(failed
       ? [
           `${String(failed)} did not start it, because whose start it is may not any more, or something went wrong`,
+        ]
+      : []),
+    ...(lost
+      ? [
+          `nothing was made of ${String(lost)}, handed in while it was paused or taken off before their turn`,
         ]
       : []),
   ].join(', ') + '.';

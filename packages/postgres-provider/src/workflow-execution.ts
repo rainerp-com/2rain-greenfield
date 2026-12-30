@@ -185,6 +185,8 @@ interface Run extends Omit<WorkflowRunPin, keyof TriggerScope> {
   readonly definition_mail: { readonly where?: unknown } | null;
   /** MAIL-2: read anew at every look, and never written down here. */
   readonly mail: MailOfRun | null;
+  /** BILL-IN-1: why the file it began with is not to be had; null: no such run. */
+  readonly file: { readonly why?: string } | null;
   readonly retry_authorized: boolean;
   readonly workflow_id: string;
   readonly status:
@@ -439,7 +441,12 @@ export class PostgresWorkflowExecution {
           : 'why' in run.mail
             ? run.mail.why
             : null
-        : null;
+        : // BILL-IN-1: so is the file it began with.
+          scopedRun?.kind === 'file'
+          ? run.file
+            ? (run.file.why ?? null)
+            : 'file-gone'
+          : null;
     const pending = run.retry_authorized ? pendingDispatch(run, journal) : null;
     const recovered = pending && (await this.#readReceipt(pending));
     const attempts: string[] = [];
@@ -1449,7 +1456,8 @@ async function loadRun(
              d.from_state AS definition_from_state, d.fact_id AS definition_fact_id,
              d.field_id AS definition_field_id, d.schedule AS definition_schedule,
              d.condition AS definition_condition, d.clock AS definition_clock, d.mail AS definition_mail,
-             CASE WHEN i.mail_id IS NOT NULL THEN platform.mail_of_run(r.run_id) END AS mail, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
+             CASE WHEN i.mail_id IS NOT NULL THEN platform.mail_of_run(r.run_id) END AS mail,
+             CASE WHEN i.file_id IS NOT NULL THEN platform.file_of_run(r.run_id) END AS file, d.executable, d.sdk_digest, d.grants, d.engine_build, d.host_version, d.sdk_version,
              d.automation_principal_id,
              (r.execution_fence = r.initial_fence OR retry.fence IS NOT NULL) AS retry_authorized,
              CASE WHEN change.record_id IS NOT NULL THEN jsonb_build_object(

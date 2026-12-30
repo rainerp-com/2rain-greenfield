@@ -88,6 +88,9 @@ export interface ClockStanding {
     readonly started: number;
     readonly waiting: number;
     readonly failed: number;
+    /** Files that came to nothing: handed in while it was paused, or gone before
+     * their turn. Of mail none is told here. */
+    readonly lost: number;
   } | null;
   /** The mailboxes this person reads. */
   readonly mailboxes: readonly {
@@ -138,6 +141,7 @@ interface Row {
   readonly mail_failed: number;
   readonly by_file: boolean;
   readonly at_files: boolean;
+  readonly files_lost: number;
 }
 
 /** The company's own zone at a moment, and its day and time there. */
@@ -277,6 +281,7 @@ export function createWorkflowClocks(pool: Pool) {
                 started: row.mail_started,
                 waiting: row.mail_waiting,
                 failed: row.mail_failed,
+                lost: row.at_files ? row.files_lost : 0,
               }
             : null,
         mailboxes: row.mailboxes ?? [],
