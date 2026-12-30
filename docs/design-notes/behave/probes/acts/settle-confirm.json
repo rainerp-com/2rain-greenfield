@@ -1,0 +1,59 @@
+{
+  "act": "confirm an order (settlement)",
+  "entry": [
+    "packages/postgres-provider/src/settlement-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/settlement-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "prepared.action": "confirm",
+    "action": "confirm",
+    "named[1] === 'post' && spec.fields.statedTotal": false
+  },
+  "stop": {
+    "settlement-capability-executor\\.ts##(?:post|void|settle|reopen)$": "the other acts of the same switch: the script does not read `fixed` in a switch",
+    "^sql:north_star_internal\\.(?:docgen_\\w+|lines_stand_elsewhere|booking_\\w*stock\\w*|booking_kind_\\w+|booking_number_keep|record_creations|reservation_stock_keep)$": "what a cancelled or raised record or booked stock asks: not this move"
+  },
+  "sorted": [
+    {
+      "says": "authorizationUnbound|spec\\.refusalReason",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:prepareAuthorization|#row|#target)",
+      "kind": "guard"
+    },
+    {
+      "in": "#confirm",
+      "says": "confirmRequired",
+      "kind": "must",
+      "value": "counterparty and currency"
+    },
+    {
+      "in": "#confirm",
+      "says": "customerOnHold|creditLimitExceeded|confirmState",
+      "kind": "moment"
+    },
+    {
+      "in": "#confirm",
+      "says": "creditCurrencyMismatch|creditUnstated",
+      "kind": "must",
+      "value": "the currency of the limit, on the customer"
+    },
+    {
+      "in": "#exposure|limitUnits|billedOf",
+      "kind": "moment"
+    },
+    {
+      "in": "assertRecordStateMove|requireBookingsReleased|requireNothingOut",
+      "kind": "moment"
+    },
+    {
+      "in": "(?:column|at|ownCredit|settlementExposure|orderField|lineField|field|documentField|partyField|table|documentState|documentLineField|settlementOrderTotals|progressByOrderLine)",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:booking_|record_holds_of).*",
+      "kind": "guard"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "act": "correct stock, by blocks",
+  "entry": [
+    "packages/postgres-provider/src/stock-correct-behavior.ts#correctStock"
+  ],
+  "stop": {
+    "(?:fulfillment|inventory-write-invariants)\\.ts#": "reads what the release says of its own storage"
+  }
+}

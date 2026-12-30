@@ -1,0 +1,14 @@
+1 settlement confirm begin 19:31:56
+1 settlement confirm end 19:33:22
+2 open-item unapply begin 19:33:22
+2 open-item unapply end 19:34:39
+3 docgen create begin 19:34:39
+3 docgen create end 19:35:19
+4 ledger close begin 19:35:19
+4 ledger close end 19:35:59
+5 workflow say-yes begin 19:35:59
+5 workflow say-yes end 19:36:59
+6 billing generate begin 19:36:59
+6 billing generate end 19:38:08
+kind 1 files begin 19:40:31
+whole read: 19:13:59 to 19:49:14, 2026-12-30

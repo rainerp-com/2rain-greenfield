@@ -1,0 +1,223 @@
+{
+  "act": "correct stock",
+  "entry": [
+    "packages/postgres-provider/src/inventory-posting-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/inventory-posting-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "route !== 'document'": false,
+    "draft.kind": "adjustment",
+    "command.kind": "adjustment",
+    "posting.postingRole": "adjustment",
+    "movement.postingRole": "adjustment",
+    "postingRole": "adjustment",
+    "isDocumentPosting(posting)": false,
+    "isUnitTransfer(posting)": false,
+    "isMerge(posting)": false,
+    "isReceiptPosting(posting)": false,
+    "isStockCountPosting(posting)": false,
+    "isReviewedDocument(posting)": false,
+    "moving": false,
+    "joined": false,
+    "joined?.as": false,
+    "sendsBack": false,
+    "companionOrigin": false,
+    "storedReturn": false,
+    "giving.length + waiting.length": false,
+    "moving?.ownEquipment": false,
+    "leads.size": false,
+    "request.definition.stockBinding": false,
+    "reviewsStockTransfer(request.definition)": false,
+    "legacyApproval.difference": true
+  },
+  "stop": {
+    "packages/postgres-provider/src/inventory-posting-service\\.ts#verify(?:GoodsReceipt|Shipment|LineStockHold|Quantity|Document|Unit|Merge)": "the readers of another family, named in the same table",
+    "packages/postgres-provider/src/inventory-posting-service\\.ts#(?:#carryOn|#whereReturnsLead|readBackStockCountEvidence|applyReliefs|serve)$": "a return, a count or a hold: not this act",
+    "packages/postgres-provider/src/inventory-posting-service\\.ts#(?:priorHoldRows|writeCompanion\\w*|assertCompanionIdentitiesPersisted|writeShipmentConsequences)$": "another family",
+    "packages/postgres-provider/src/(?:line-stock-\\w+|fulfillment-lifecycle|record-holds|record-state-move|record-merge-carry|stock-count-route|goods-receipt|fulfillment)\\.ts#": "another act, or what the storage of another act must look like",
+    "^sql:north_star_internal\\.ledger_write_entry$": "the ledger, an engine of its own, given a finished entry",
+    "^sql:platform\\.(?:own_equipment_apply|stock_finish_legacy|stock_finish_company_move)$": "own equipment, a receipt, a move between companies",
+    "^sql:north_star_internal\\.(?:stock_books_receive|stock_books_send_back|booking_\\w+|fixed_asset_\\w+|workflow_\\w+|outside_\\w+)$": "another act or engine, behind a trigger on a shared table"
+  },
+  "sorted": [
+    {
+      "code": "INVENTORY_POSTING_STORAGE_(?:INVALID|REJECTED)",
+      "kind": "guard"
+    },
+    {
+      "code": "INVENTORY_(?:PERIOD_CLOSED|BACKDATE_LIMIT_EXCEEDED|FORWARD_DATE_REFUSED)",
+      "kind": "moment"
+    },
+    {
+      "in": "decimalToScaled",
+      "kind": "must",
+      "value": "quantity"
+    },
+    {
+      "in": "exactKeys",
+      "kind": "must",
+      "value": "press"
+    },
+    {
+      "in": "assertPersistedRowVerified|writerConnection|companyAccountHorizon",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:standing_|ai_)\\w*guard|.*\\.standing_\\w+",
+      "kind": "guard"
+    },
+    {
+      "in": ".*record_transitions|.*engine_facts",
+      "kind": "guard"
+    },
+    {
+      "code": "CANON_.*",
+      "kind": "guard"
+    },
+    {
+      "in": ".*(?:business_day|inventory_business_period)",
+      "kind": "guard"
+    },
+    {
+      "code": "stockDifference\\.costNeeded|stockDifference\\.costInvalid|stockOpening\\.costNeeded",
+      "kind": "must",
+      "value": "unitCost"
+    },
+    {
+      "code": "stockDifference\\.(?:costUnknown|changed|closed.*|leftSince|unread|costKnown|currencies|otherCurrency.*)|stockOpening\\.(?:notReached.*|sealed|day)",
+      "kind": "moment"
+    },
+    {
+      "code": "stockAccounting\\.(?:beforeBooks|beforeFunding|receiptInUse|costOrder)",
+      "kind": "moment"
+    },
+    {
+      "code": "stockDifference\\.(?:noAccount|manyAccounts|notOpen|costRight)|stockOpening\\.(?:noAccount|manyAccounts|notOpen|onlyAdds)|stockAccounting\\..*|stockCost\\..*|%.*",
+      "kind": "guard"
+    },
+    {
+      "in": "assertOpeningIntoEmptyStock",
+      "kind": "moment"
+    },
+    {
+      "in": "differenceApproval",
+      "kind": "moment",
+      "code": "INVENTORY_STOCK_ACCOUNTING_REFUSED"
+    },
+    {
+      "in": "differenceApproval|transitionDocumentStock|companyKeepsStockInBooks|#refusedDifference|postingRoute|inventoryDraftBinding|execute",
+      "kind": "guard"
+    },
+    {
+      "in": "prepareAuthorization",
+      "kind": "guard"
+    },
+    {
+      "says": "reason_narrative|reason\\.narrative",
+      "kind": "must",
+      "value": "reasonNarrative"
+    },
+    {
+      "says": "reason_code|reason\\.code",
+      "kind": "must",
+      "value": "reasonCode"
+    },
+    {
+      "says": "effective_at|effectiveAt",
+      "kind": "must",
+      "value": "day"
+    },
+    {
+      "in": "assertDocumentLines",
+      "says": "opening stock only adds",
+      "kind": "must",
+      "value": "quantity"
+    },
+    {
+      "in": "assertDocumentLines",
+      "kind": "must",
+      "value": "fromPlace/toPlace"
+    },
+    {
+      "says": "adjustmentLines\\(draft\\)|line\\.locationId",
+      "kind": "must",
+      "value": "fromPlace/toPlace"
+    },
+    {
+      "in": "hydrateInventoryDraft|physicalField|canonicalFieldId|nullable\\w+|quoted|safeIdentifier|validateAndCopyIdentity|acquireStockIdentityLocks|holdBusinessWriteFence|validateRegistration|plannedMovement|enforceForwardDate",
+      "code": "(?:INVENTORY_POSTING_INPUT_INVALID)?",
+      "kind": "guard"
+    },
+    {
+      "in": "#post",
+      "code": "INVENTORY_DOCUMENT_REVIEW_CHANGED|INVENTORY_STOCK_ACCOUNTING_|",
+      "kind": "guard"
+    },
+    {
+      "in": "validateAdjustmentCommand",
+      "says": "at least one line",
+      "kind": "must",
+      "value": "item"
+    },
+    {
+      "in": "validateAdjustmentCommand",
+      "code": "INVENTORY_TRACKING_NUMBER_INVALID",
+      "kind": "must",
+      "value": "number"
+    },
+    {
+      "says": "quantityDelta",
+      "kind": "must",
+      "value": "quantity"
+    },
+    {
+      "in": "validateLineIdentity",
+      "says": "line\\.itemId",
+      "kind": "must",
+      "value": "item"
+    },
+    {
+      "in": "validateLineIdentity",
+      "says": "line\\.unitId",
+      "kind": "must",
+      "value": "unit"
+    },
+    {
+      "in": "validateCommandEnvelope|validateLineIdentity|validateAdjustmentCommand",
+      "kind": "must",
+      "value": "press"
+    },
+    {
+      "in": "assertPostingMasters",
+      "code": "INVENTORY_DOCUMENT_REVIEW_CHANGED",
+      "kind": "guard"
+    },
+    {
+      "in": "assertPostingMasters",
+      "code": "INVENTORY_ITEM_UNIT_MISMATCH",
+      "kind": "must",
+      "value": "unit"
+    },
+    {
+      "code": "INVENTORY_TRACKING_(?:SWITCH_OFF|NUMBER_NOT_TRACKED|NUMBER_REQUIRED)",
+      "kind": "must",
+      "value": "number"
+    },
+    {
+      "code": "INVENTORY_TRACKING_UNIT_QUANTITY",
+      "kind": "must",
+      "value": "quantity"
+    },
+    {
+      "in": "enforceReasonAndApproval",
+      "kind": "must",
+      "value": "reasonCode",
+      "code": ".*REASON_REQUIRED"
+    },
+    {
+      "in": "enforceReasonAndApproval",
+      "kind": "moment",
+      "code": ".*APPROVAL_REQUIRED"
+    }
+  ]
+}
