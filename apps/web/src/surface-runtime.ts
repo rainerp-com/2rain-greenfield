@@ -8607,9 +8607,8 @@ export async function renderFileImport(
           // An amount whose currency nobody said yet is asked, not refused.
           const { money } = state;
           if (
-            own.every(
-              (id) => id !== null && (!money.includes(id) || saidCurrency[id]),
-            )
+            own.every((id) => id !== null) &&
+            own.every((id) => !money.includes(id) || saidCurrency[id])
           ) {
             const more = {
               choices: own,

@@ -117,10 +117,7 @@ test('entries from a list are posted with their lines, and all of them go back',
         importId: jobId,
       });
 
-      const done = await w.settle(
-        JOURNAL,
-        await w.pressJob(JOURNAL, undo, 'begin'),
-      );
+      await w.settle(JOURNAL, await w.pressJob(JOURNAL, undo, 'begin'));
 
       assert.deepEqual(await w.balances(), {
         '1010': '0',

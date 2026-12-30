@@ -1,9 +1,5 @@
 import { goodsMarkColumns } from './result-marks.js';
-import {
-  deadlockRetryNotice,
-  withManyReads,
-  withTrustedRequestRead,
-} from './request-context.js';
+import { deadlockRetryNotice, withManyReads } from './request-context.js';
 import {
   agentDelegationOf,
   standingAuthorityOf,
