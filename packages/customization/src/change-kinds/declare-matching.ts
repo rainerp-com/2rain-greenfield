@@ -86,7 +86,7 @@ export const matchingKind = defineChangeKind({
   drafter: {
     input: MatchingPatch,
     guidance:
-      'What a match of a bank line may miss. days: how many days later than the bank an entry may be dated. most and differenceAccount: the largest difference that is booked together with the match, and the number of the income or cost account it goes to. Examples: "bank fees up to 2.50 may be taken off a payment, book them on 6100", "our card company keeps back up to 40, that goes to 6150; only for account 1050". Never guess an account number: ask for it. Without a difference the parts of a match must add up to the cent. It gives nobody a right and books nothing by itself.',
+      'What a bank match may miss. days: how many days later than the bank an entry may be dated. most and differenceAccount: the largest difference that is booked together with the match, and the number of the income or cost account it goes to. Examples: "bank fees up to 2.50 may be taken off a payment, book them on 6100", "our card company keeps back up to 40, that goes to 6150; only for account 1050". Never guess an account number: ask for it. Without a difference the parts of a match must add up to the cent. It gives nobody a right and books nothing by itself.',
     examples: [
       {
         kind: 'declareMatching',
