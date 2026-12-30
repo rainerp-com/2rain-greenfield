@@ -4,7 +4,7 @@ JOIN-RULES-1230.md of this folder is binding; read it first. Make the NEW branch
 
 ## The pieces, all accepted, in this order
 1. BANK-MATCH-1 56c0e1d31f. It holds BANK-LINES-1 and an older form of the assistant's pieces (0408 to 0411): there batch 293's text is the newer one; only its bank parts (0412 to 0415) are new here.
-2. CHOICE-MEMORY-1 fa38b65abe.
+2. CHOICE-MEMORY-1 b885c221c5.
 3. PAY-FILE-1 4a05268136.
 4. BANK-LINK-1 c78ff2e59d.
 Not here: CARD-1 and BANK-RULES-1 (being corrected), CURRENCY-1, PAY-ONLINE-1.
