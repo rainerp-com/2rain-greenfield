@@ -74,6 +74,11 @@ const shop = () =>
           { label: 'Remark', type: 'text' },
         ],
       },
+      {
+        kind: 'addField',
+        entity: entity(PEOPLE),
+        field: { label: 'Nickname', type: 'text' },
+      },
       link(SLIPS, 'party', 'Customer'),
       link(SLIPS, PEOPLE, 'Helper'),
       {
@@ -87,6 +92,7 @@ const shop = () =>
       },
     ]),
     changeSet([
+      remember(PEOPLE, field(`${PEOPLE}_nickname`), [field(`${PEOPLE}_name`)]),
       remember(SLIPS, REASON, [CUSTOMER]),
       remember(SLIPS, field(`${SLIPS}_bay`), [
         CUSTOMER,
@@ -316,6 +322,29 @@ test('a second company sees and gets nothing', async () => {
       'counted over companies',
     );
   }
+});
+
+test('a type every company shares has one memory, asked in either company', async () => {
+  const s = await shop();
+  const add = (nickname?: string) =>
+    s.create(PEOPLE, { name: 'Pine', ...(nickname && { nickname }) });
+  await add('Soft');
+  await add('Hard');
+  const NICKNAME = field(`${PEOPLE}_nickname`);
+  for (const company of [COMPANY, s.w.companyB]) {
+    const [one] = await s.w.run(s.w.ana.actor, (view) =>
+      s.w.world.runtime.operationGateway.proposeChoices(view, {
+        entityId: entity(PEOPLE),
+        fieldId: NICKNAME,
+        company,
+        same: [{ [field(`${PEOPLE}_name`)]: 'pine' }],
+      }),
+    );
+    assert.deepEqual([one?.value, one?.times], ['Hard', 1]);
+    assert.match(String(one?.last), /^\d{4}-\d\d-\d\d$/u);
+  }
+  const id = await add();
+  assert.equal((await s.read(PEOPLE, id)).values[NICKNAME], 'Hard');
 });
 
 test('a line goes by the record it stands on, saved or still typed, and is only suggested', async () => {
