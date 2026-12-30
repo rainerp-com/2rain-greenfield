@@ -7,6 +7,7 @@
  * catalogue, so an act that is new is in it by itself.
  */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -340,6 +341,12 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
               [],
               `${kind} rests on an act that the assistant did not do here`,
             );
+          if ('does' in answer)
+            assert.ok(
+              answer.does.length ||
+                (answer.seenIn && existsSync(answer.seenIn)),
+              `${kind}: nothing shows that the assistant does it`,
+            );
           // What an owner alone may do is never the assistant's.
           const { button } = STEP_CATALOG[kind];
           if (typeof button !== 'string' && button.ownerOnly)
@@ -352,7 +359,7 @@ test('the assistant does, leaves to a person or cannot do each act as it is writ
         // The three numbers of the record: does, a person's, not yet.
         assert.deepEqual(
           count(kinds.map((kind) => STEP_ANSWERS[kind])),
-          [9, 15, 43],
+          [10, 15, 42],
         );
         assert.deepEqual(
           count(operations.map((one) => OPERATION_ANSWERS[actOf(one)]!)),

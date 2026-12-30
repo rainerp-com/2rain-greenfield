@@ -1,38 +1,61 @@
 # BOOKS-HANDS-1: the assistant can book what a person can book
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
-Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. A company adds nothing for this: it is a repair of what the assistant is refused where a person at the same screen is not. No new button, field, list, page, migration or grant.
+Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: ACCEPT at 1163bc5045 with two additions, both built. A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
 
-**RULE ZERO.** Which blocks make this: none is new. The five tools stay five. They read the operation's own binding (what kind of act it is), never a record type, page or trade. A company can build the same papers itself in Customize; the proof runs on types made up in the test.
+## For the owner
+- The assistant now books a bill, a journal, a payment from a named bank account, and that payment on several bills, equal to the cent to a person's clicks. Your yes is asked where it was asked before.
+- **Of the 42 operations on papers that post: 38 it does, 4 stay with a person** (three voids and "bill it again": their page shows what becomes due), **0 are missing.**
+- **Of the 67 acts a button or a step can have: 9 it does, 15 stay with a person** (an answer they are asked for, what an owner alone may do, access for somebody, what opens on their own screen), **43 it cannot yet.**
 
-## What is refused today, and why (read in the code)
-1. **Currency** (`session.ts`, `#unsupportedValue`): a code passes only when a screen offers it as a choice. Where none does, even the word of the person does not help: the code is not in `offered`, so it is "not a currency code".
-2. **Two bank accounts:** the review throws `CashAccountChoiceNeeded` with the choices in it. The page draws them; the assistant gets `ledger.ambiguousRole` and has no argument for the answer.
-3. **Money on its paper:** the plan refuses any list in `arguments`. Using a payment is `{lines: [...]}`, taking it back `{applicationIds: [...]}`.
-4. **Seen beside it:** a refusal of the books that a page says in words reaches the assistant as a bare code (`ledger.unbalanced`). The table of words lies in the web part.
+**RULE ZERO.** Which blocks make this: none is new. The five tools read what kind of act an operation is, never a type, page or trade. The proof runs on types made up in the test.
 
-## What is widened
-**1. Currency.** Known to the program = the currency the screens start with (as today), those the books of this company hold, and those of the price lists of the design.
-- Books: the balance sheet read and the read of the company's own cash and bank accounts, both there already, both under this person's own right. Whoever may read neither is told nothing by this way.
-- Price lists: the design names them itself (a starting price says where its currency stands); read as a list, as this person.
-- One known currency is told as the default. Several: all are told, none as the default, and the assistant asks which when nothing it read says so. Known ones need no word of the person. Any other real code (the ISO list of the import) needs the person's word in this request or a record that carries it. A made-up code is refused whoever says it.
-- A company without an entry, price list or screen that says a currency has none: the assistant asks once.
+## What changed
+| | Before | Now |
+|---|---|---|
+| Currency | refused unless a screen offered it, even when the person said it | what the books and price lists of the company use needs no word; one is told as the default |
+| Two currencies | | the order or bill it comes from, the bank account that was named, the customer's or supplier's own decide; silent or not agreeing: asked once for the chat |
+| Several bank accounts | `ambiguousRole`, no way to name one | `{"account": "1010"}` or its name, whole; without it refused with all of them by name |
+| Money on its paper | no list allowed | `{"lines": [{target, amount}]}`, each paper by number on the card with what is open; and off again |
+| A refusal | a bare code | with the sentence the pages say, from their one table |
+| Found by the walk | an archived record could not be brought back; a day told as an instant was refused | both work |
 
-**2. The account.** `arguments: {"account": "1010 Bank"}`: its number, its name or both. The host finds it among the choices of the review itself, so only an account this person is offered can be meant. None given: refused with every choice by name and how to answer; the assistant asks the person and never picks. Two of the same name: the number is asked for. An account given where nothing is to choose is refused, never dropped in silence. The card names the account. A kept plan (AI-BASE-1) is reviewed again before it runs, with the same account; another posting than was shown does not run.
-- The same way for the other list a review offers: which cost ends early. Whether what a credit takes back whole is billed again stays on its page, as with a void (MONEY-ASKS-1): the page shows the lines that become due, the card does not.
+- **Where a home currency goes** (CURRENCY-1): `home` in `#companyCurrencies`, one place.
+- **An account is its ID** in the plan and on the card. Under a new name it is still the same one, closed it is refused; both tried with a kept plan and without.
+- A real currency is one of `CURRENCY_MINOR_UNITS_V0` (as AI-JOIN-1 e9552dd16f), or one the books hold.
+- **Rights:** the two reads (`ledger_own_money`, `ledger_statement_page`) and the list of accounts (`open_item_cash_choices`) are there already and ask the person's right themselves. Who holds none is told nothing. Another company's papers and accounts are not found.
 
-**3. Lists.** One schema for each binding that has a list, in the canonical model beside the binding: the use of money and its taking back. The booking set keeps its own. Any other list or object stays refused.
-- The assistant writes `{"lines": [{"target": id, "amount": "500.00"}]}`. The host mints the number of each line. Every target must be a record it looked up, of the type the binding names. Papers named twice, an amount of nothing or with too many places: refused in words before the card.
-- Before the yes the host reads the money and each paper as this person: same currency, not more than is open on the paper, not more in all than is left of the money. The card shows a row for each: paper by number, open, put on it. The engine decides again under its locks, as for a person.
+## The walk
+`books-hands-walk.test.ts` takes every operation of made-up posting types out of the release and every entry of `STEP_CATALOG`, tries the first with right values, and holds both against `books-hands-answers.ts`. A new act without an answer turns it red.
 
-**4. Words.** The program that opens the session hands it the table of refusals the pages read (`refusal-words.ts`); there is one table.
+| Cannot yet | Piece |
+|---|---|
+| Turn a journal back | SAY-ENTRY-1 |
+| Write off what is left | TAX-ENDS-1 |
+| Bring in from before the books | BOOKS-IN-1 |
+| Whole ledger as a file | BOOKS-ASK-1 |
+| Bill at the other company, own company | TOGETHER-1 |
+| Prepare what is due | BOOKS-RUN-1 |
+| Send a paper or a reminder | AI-SEND-1 |
+| The other 34: stock, bookings, time, codes, billing from work | **no piece has them**: the assistant pressing a company's own button (BUTTON-FORMS-1 left that open) |
 
-## Fixed
-Confirmation, rights and company are asked where they are asked today: `prepareIssueConfirmation`, the ordinary grant at the yes, the gateway's own policy. Issue and use of money stay "needs a yes". The company is always the host's. Once-only: the key of the plan's step, as before; the numbers of the lines are made at the plan, so a repeat is the same press. Nothing opens in the real sign-in. Cost: the two reads of the books and one list for each price list type, once for a session and release, only where the screens name no default or a plan names another code.
+**A question for the plan:** should those 34 get a piece of their own?
 
-## The walk (point "the rest of the same kind")
-A test drawn from the catalogue: every entry of `STEP_CATALOG` and every operation of a made-up posting type is put into one of: does it, asks a person on purpose (with the reason), cannot (with the piece it belongs to). A new act without an answer makes the test red.
+## Limits
+- Whether what a credit takes back whole is billed again stays on its page, as with a void. The assistant issues such a credit as before: the lines stay billed, and the card says so.
+- In a company with two currencies a restart of the chat may ask for the currency once more.
+- The currency of the bank account is known only after something was booked on it.
+- Two uses of the same payment are two plans: the second needs the payment as the first left it.
+- The balance sheet is read for the currency only by who may not post journals; above 500 lines it says nothing.
+- `session.ts` is also changed by BOOKS-ASK-1. Here `#query` has one line more (`archived`).
+- The test takes the currency choices off the order forms of this base; on main those forms are gone.
 
-## Refusals and proof
-Each of bill, journal, payment from the second account and its use on two bills: planned, confirmed, carried out by the five tools; entries equal to the cent to those of a person's clicks beside it; each refused in words for a wrong value; a second company gets nothing and its accounts and papers cannot be named. Controls: an account of no choice, more than is open, a paper of another company, a changed posting after the yes, a currency nobody said.
+## Controls (`test/evidence/BOOKS-HANDS-1.expected-red.json`)
+`bh1-account-picked`, `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reason and green again.
+
+## Gates (sandbox, 4 cores, PostgreSQL 16)
+GATES
+
+## Test it yourself
+In a company with two bank accounts say "Pay Slate Hollow 100.00". It asks from which account. Say "from the bank". Read the card: the account stands on it by number and name. Then "Put it on their two oldest bills" and read both on the card.

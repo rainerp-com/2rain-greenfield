@@ -1206,6 +1206,8 @@ export class OperationsAgentSession {
     if (this.#requestCurrencies.size)
       this.#lastCurrencies = this.#requestCurrencies;
     this.#requestWords = text;
+    // The books may hold another one by now.
+    this.#currencies.clear();
   }
 
   #noteCandidate(entity: string, id: string): void {
@@ -1277,8 +1279,8 @@ export class OperationsAgentSession {
   /**
    * BOOKS-HANDS-1: the currencies this company uses without anybody saying so:
    * those its books hold and those of its price lists, each read as this
-   * person. Kept for one release; nothing found is looked for again, because
-   * the first entry of a company makes one.
+   * person. Kept for one request and release; nothing found is looked for
+   * again, because the first entry of a company makes one.
    */
   async #companyCurrencies(
     view: RequestRuntimeView,

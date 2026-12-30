@@ -72,6 +72,11 @@
           "file": "test/postgres/books-hands-choices.test.ts",
           "name": "the bank account that was named says it",
           "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "two that disagree are asked about",
+          "expected": "planId"
         }
       ]
     }

@@ -23,7 +23,11 @@ export function actOf(operation: RegisteredOperationDefinition): string {
 
 export type Answer =
   /** It does it with its five tools, by these acts, each tried in the walk. */
-  | { readonly does: readonly string[] }
+  | {
+      readonly does: readonly string[];
+      /** Not an act on a paper that posts: the test that lets it do this. */
+      readonly seenIn?: string;
+    }
   /** Kept for a person's own hand; why. */
   | { readonly person: string }
   /** Not yet; the piece of the plan it belongs to. */
@@ -70,6 +74,10 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   moveMoney: { does: ['createRecordEffect', 'transitionStateEffect', 'post'] },
   markSent: { does: ['send sent'] },
   takeBackSent: { does: ['send notSent'] },
+  return: {
+    does: [],
+    seenIn: 'test/postgres/returned-unit-assistant.test.ts',
+  },
   // A person's own.
   approveRequest: THEIR_ANSWER,
   sendBackRequest: THEIR_ANSWER,
@@ -97,7 +105,6 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   emailPaper: { cannot: 'AI-SEND-1' },
   sendReminder: { cannot: 'AI-SEND-1' },
   handOver: { cannot: BUTTON },
-  return: { cannot: BUTTON },
   makeSlip: { cannot: BUTTON },
   billLines: { cannot: BUTTON },
   billTime: { cannot: BUTTON },
