@@ -481,8 +481,10 @@ export class WorkflowPapers {
     }: Extract<PaperCall['from'], { readonly kind: 'file' }>,
   ): Promise<Found | null> {
     try {
+      // Files of that type, but not this very record: a right that is missing, as
+      // below. That the file or its record is gone was asked before this step.
       if (!(await valuesOf(queries, person, company, recordTypeId, recordId)))
-        return null;
+        throw new WorkflowEffectRefusal(CLOCK_NO_RIGHT);
     } catch (error) {
       // Told to who looks after it, who lets it go on when the right is back.
       if (error instanceof SemanticQueryPolicyDeniedError)

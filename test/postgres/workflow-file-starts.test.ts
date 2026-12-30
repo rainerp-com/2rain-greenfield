@@ -249,7 +249,12 @@ test(
           who: TrustedRequestContext,
           mark: string,
           on: string,
-          { type = TRAY, to = PUT_ON, category = null as string | null } = {},
+          {
+            type = TRAY,
+            to = PUT_ON,
+            category = null as string | null,
+            company = COMPANY as string,
+          } = {},
         ) => {
           const view = await desk.gateway.loadView(who);
           const bytes = textPdf([`PAPER ${mark}`]);
@@ -265,7 +270,7 @@ test(
           await as(
             'SELECT platform.stage_document_upload($1,$2,$3,$4,$5,$6,$7,$8,$9) AS got',
             [
-              COMPANY,
+              company,
               entity(type),
               on,
               upload,
@@ -288,7 +293,7 @@ test(
           );
           const { rows } = await pool.query<{ at: string }>(
             'SELECT platform.document_record_revision($1,$2,platform.document_storage($1,$2),$3,$4,$5) AS at',
-            [desk.tenantId, desk.environmentId, entity(type), COMPANY, on],
+            [desk.tenantId, desk.environmentId, entity(type), company, on],
           );
           return (
             await as<{ linkId: string }>(
@@ -343,8 +348,15 @@ test(
                 AND (m.principal_id, g.permission_id) = ($1, $2)`,
             [who.principalId, DOCUMENT_PERMISSIONS.download, may],
           );
-        const begin = (workflow: string) =>
-          desk.press(ada, 'startAtMailbox', workflow);
+        const begin = (workflow: string, company: string = COMPANY) =>
+          desk.press(ada, 'startAtMailbox', workflow, {}, undefined, company);
+        /** Many more files with the bytes of one, put there by the same person. */
+        const copies = (file: string, many: number) =>
+          pool.query(
+            `INSERT INTO platform.document_versions SELECT (jsonb_populate_record(v, jsonb_build_object('link_id', gen_random_uuid(),
+                 'version_id', gen_random_uuid(), 'upload_id', gen_random_uuid()))).* FROM platform.document_versions v, generate_series(1, $2::int) WHERE v.link_id = $1`,
+            [file, many],
+          );
         const when = async (workflow: string) =>
           (await desk.list(ada)).get(workflow)!.when;
         try {
@@ -666,6 +678,15 @@ test(
               );
               // Who handed them in may see no slip: no row, no count, no reason.
               assert.deepEqual(await listed(dot), []);
+              // Nor that anything ran for it, though they read that tray.
+              const ran = async (who: TrustedRequestContext) =>
+                (
+                  await desk.answers.runs(await desk.gateway.loadView(who), {
+                    record: tray,
+                  })
+                ).runs;
+              assert.ok((await ran(ada)).length > 0);
+              assert.deepEqual(await ran(dot), []);
               await desk
                 .person('Bo', [
                   [SLIP, 'read'],
@@ -693,18 +714,15 @@ test(
               await desk.stopAll();
               const full = await make(TRAY, { name: 'Full' });
               const waiting = await hand(dot, 'many', full);
-              await pool.query(
-                `INSERT INTO platform.document_versions SELECT (jsonb_populate_record(v, jsonb_build_object('link_id', gen_random_uuid(),
-                     'version_id', gen_random_uuid(), 'upload_id', gen_random_uuid()))).* FROM platform.document_versions v, generate_series(1, 70) WHERE v.link_id = $1`,
-                [waiting],
-              );
-              // Runs that emails began, as many as asked for; none came here.
-              const mail = (many: number) =>
+              await copies(waiting, 70);
+              // Runs that emails or files began in some other company, as many as
+              // asked for; none came here.
+              const others = (by: 'mail_id' | 'file_id', many: number) =>
                 pool.query(
                   `SET session_replication_role = replica;
                    WITH one AS (SELECT i.*, r.run_id FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id) WHERE i.file_id = '${first}'),
-                   made AS (INSERT INTO platform.workflow_instances (tenant_id, environment_id, instance_id, workflow_id, legal_entity_id, schedule_id, mail_id, planned_at, trigger_principal_id)
-                     SELECT tenant_id, environment_id, gen_random_uuid(), workflow_id, legal_entity_id, schedule_id, gen_random_uuid(), planned_at, trigger_principal_id
+                   made AS (INSERT INTO platform.workflow_instances (tenant_id, environment_id, instance_id, workflow_id, legal_entity_id, schedule_id, ${by}, planned_at, trigger_principal_id${by === 'file_id' ? ', record_type, trigger_record_id' : ''})
+                     SELECT tenant_id, environment_id, gen_random_uuid(), workflow_id, gen_random_uuid(), schedule_id, gen_random_uuid(), planned_at, trigger_principal_id${by === 'file_id' ? ', record_type, trigger_record_id' : ''}
                        FROM one, generate_series(1, ${String(many)}) RETURNING *)
                    INSERT INTO platform.workflow_runs SELECT (jsonb_populate_record(r, jsonb_build_object('run_id', gen_random_uuid(), 'instance_id', m.instance_id,
                        'status', 'RUNNABLE', 'created_at', clock_timestamp() - interval '2 hours'))).* FROM made m, one JOIN platform.workflow_runs r ON r.run_id = one.run_id;
@@ -719,7 +737,7 @@ test(
                   ).rows[0].n,
                 );
               try {
-                await mail(95);
+                await others('mail_id', 95);
                 for (let pass = 0; pass < 2; pass += 1)
                   await startByFile(desk.worker, desk.scope);
                 assert.equal(await running(), 5);
@@ -752,13 +770,14 @@ test(
                 );
                 await desk.stopAll();
                 assert.notEqual(await looked(), 'waits');
+                await others('file_id', 45);
                 for (let pass = 0; pass < 2; pass += 1)
                   await startByFile(desk.worker, desk.scope);
                 assert.equal(await running(), 50);
               } finally {
                 await desk.stopAll();
                 await pool.query(
-                  "UPDATE platform.file_starts SET became = 'ended' WHERE became = 'waits'",
+                  "UPDATE platform.file_starts SET became = 'ended', decided_at = clock_timestamp() - interval '8 days' WHERE became = 'waits'",
                 );
               }
             },
@@ -853,6 +872,160 @@ test(
           );
 
           await t.test(
+            'a workflow whose papers wait keeps no other waiting, nor itself in another company',
+            async () => {
+              await pool.query(
+                "UPDATE platform.workflow_runs SET created_at = created_at - interval '2 hours'",
+              );
+              await pool.query(
+                "UPDATE platform.file_starts SET decided_at = decided_at - interval '2 hours'",
+              );
+              const yard = await desk.secondCompany('Third yard');
+              const theirTray = randomUUID();
+              const stands = await desk.world.invoke(`custom_${TRAY}_create`, {
+                recordId: theirTray,
+                legalEntityId: yard,
+                values: { [field(`${TRAY}_name`)]: 'Theirs' },
+                relations: {},
+              });
+              assert.equal(stands.outcome, 'succeeded', J(stands));
+              assert.match((await begin('trays', yard)).said, /yours/u);
+              // The papers of the day are used up, in this company.
+              const day = (when: string) =>
+                pool.query(
+                  `SET session_replication_role = replica;
+                   UPDATE platform.file_readings SET asked_at = ${when} WHERE file_name = 'used.pdf';
+                   SET session_replication_role = origin;`,
+                );
+              await pool.query(
+                `SET session_replication_role = replica;
+                 INSERT INTO platform.file_readings SELECT (jsonb_populate_record(f, jsonb_build_object('reading_id', gen_random_uuid(),
+                     'effect_id', gen_random_uuid(), 'asked_at', clock_timestamp(), 'file_name', 'used.pdf'))).*
+                   FROM platform.file_readings f, generate_series(1, 200) WHERE f.file_id = '${first}';
+                 SET session_replication_role = origin;`,
+              );
+              const running = async (workflow: string, company: string) =>
+                (
+                  await pool.query<{ run_id: string; waits: string | null }>(
+                    `SELECT r.run_id, f.waits FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id)
+                       LEFT JOIN platform.file_readings f ON f.run_id = r.run_id
+                      WHERE i.file_id IS NOT NULL AND r.status = 'RUNNABLE' AND (i.workflow_id, i.legal_entity_id) = ($1, $2)`,
+                    [workflow, company],
+                  )
+                ).rows;
+              try {
+                papers.set('flood', slip('S-8'));
+                const flooded = await make(TRAY, { name: 'Flooded' });
+                await copies(await hand(dot, 'flood', flooded), 70);
+                await startByFile(desk.worker, desk.scope);
+                const waits = async () =>
+                  (await running('trays', COMPANY)).filter(
+                    (one) => one.waits === 'dayFull',
+                  );
+                for (let pass = 0; pass < 5; pass += 1) {
+                  if ((await waits()).length) break;
+                  await desk.execution.tick(desk.scope);
+                  await desk.papers!.settled();
+                }
+                assert.ok((await waits()).length > 0);
+                const theirs = await hand(dot, 'theirs', theirTray, {
+                  company: yard,
+                });
+                const made = (await reading(first))!.record_id!;
+                const beside = await hand(ada, 'beside', made, {
+                  type: SLIP,
+                  to: field(`${SLIP}_paper`),
+                  category: 'northstar.app:category.custom_reed_slip_paper',
+                });
+                // In the same pass, though seventy older ones wait.
+                await startByFile(desk.worker, desk.scope);
+                assert.deepEqual(
+                  [await became(theirs), await became(beside)],
+                  [['trays: started'], ['slips: started']],
+                );
+                assert.equal((await running('trays', COMPANY)).length, 10);
+
+                // One that waits is enough to pass it over.
+                const [one] = await waits();
+                await pool.query(
+                  `UPDATE platform.workflow_runs SET status = 'CANCELLED', reason = 'stopped-by-person' WHERE status = 'RUNNABLE' AND run_id <> $1`,
+                  [one!.run_id],
+                );
+                await startByFile(desk.worker, desk.scope);
+                assert.equal((await running('trays', COMPANY)).length, 1);
+
+                // What a person reads of such a run, and how it is stopped.
+                const stopped = await desk.press(
+                  ada,
+                  'stopRun',
+                  `${one!.run_id}.1`,
+                );
+                assert.match(J(stopped.picture), /A file that is handed in/u);
+                assert.doesNotMatch(J(stopped), /email|looked at the time/u);
+                assert.match(stopped.parts, /It began to read a file/u);
+
+                // Nothing in the way: they take turns, the oldest is not always first.
+                await day("clock_timestamp() - interval '2 days'");
+                await desk.stopAll();
+                const next = await hand(dot, 'next', theirTray, {
+                  company: yard,
+                });
+                await assert.rejects(
+                  withWorkflowTransaction(
+                    desk.worker,
+                    desk.scope,
+                    async (client) => {
+                      const { rows } = await client.query<{ file_id: string }>(
+                        'SELECT * FROM platform.file_start_next()',
+                      );
+                      assert.equal(rows[0]?.file_id, next);
+                      throw new Error('only looked');
+                    },
+                  ),
+                  /only looked/u,
+                );
+              } finally {
+                await day("clock_timestamp() - interval '2 days'");
+                await desk.stopAll();
+                await pool.query(
+                  "UPDATE platform.file_starts SET became = 'ended', decided_at = clock_timestamp() - interval '8 days' WHERE became = 'waits'",
+                );
+              }
+            },
+          );
+
+          await t.test(
+            'whose start it is may not open that very record: it stands still, and is not refused unheard',
+            async () => {
+              const file = await hand(dot, 'unseen', tray);
+              const asks = desk.papers!;
+              const step = asks.step.bind(asks);
+              const calls = asked.length;
+              // As a read answers of a record that is not theirs to see.
+              asks.step = (call) =>
+                step({
+                  ...call,
+                  queries: {
+                    invoke: async () => ({ outcome: 'complete', records: [] }),
+                  } as never,
+                });
+              try {
+                await go();
+              } finally {
+                asks.step = step;
+              }
+              const { rows } = await pool.query(
+                'SELECT r.status, r.reason FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id, environment_id, instance_id) WHERE i.file_id = $1',
+                [file],
+              );
+              assert.deepEqual(rows, [
+                { status: 'SUSPENDED', reason: 'clock-person-no-right' },
+              ]);
+              assert.equal(asked.length, calls);
+            },
+          );
+
+          await t.test(
             'paused, going on and ended by hand; what was made and read stays',
             async () => {
               const hold = (what: string) =>
@@ -877,6 +1050,20 @@ test(
               await hold('end');
               await go();
               assert.deepEqual(await became(waiting), ['trays: ended']);
+              // No start is left, and it still says what became of them, and why.
+              await pool.query(
+                "UPDATE platform.file_starts SET became = 'otherVersion' WHERE file_id = $1",
+                [paused],
+              );
+              const last = (await desk.list(ada)).get('trays')!.last!;
+              assert.match(
+                last,
+                /of 1, because the start they waited for ended/u,
+              );
+              assert.match(
+                last,
+                /of 1, because the workflow now asks for another/u,
+              );
               assert.deepEqual(
                 await became(await hand(dot, 'after', tray)),
                 [],

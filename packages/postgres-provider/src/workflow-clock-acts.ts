@@ -40,6 +40,7 @@ import type {
 import type {
   ClockAnswer,
   ClockStanding,
+  FileLost,
   WorkflowClocks,
 } from './workflow-clocks.js';
 import type { Pool } from 'pg';
@@ -151,7 +152,6 @@ const mailWords = ({
   started,
   waiting,
   failed,
-  lost,
 }: NonNullable<ClockStanding['mail']>) =>
   [
     `${started === 0 ? `No ${THING[of]}` : started === 1 ? `One ${THING[of]}` : `${String(started)} ${THING[of]}s`} started it in the last seven days`,
@@ -161,15 +161,30 @@ const mailWords = ({
           `${String(failed)} did not start it, because whose start it is may not any more, or something went wrong`,
         ]
       : []),
-    ...(lost
-      ? [
-          `nothing was made of ${String(lost)}, handed in while it was paused or taken off before their turn`,
-        ]
-      : []),
   ].join(', ') + '.';
-const lastWords = ({ last, mail }: ClockStanding): string | null => {
-  if (mail) return mailWords(mail);
-  if (!last) return null;
+const LOST: Readonly<Record<FileLost, string>> = {
+  paused: 'handed in while it was paused',
+  ended: 'because the start they waited for ended or was replaced',
+  gone: 'taken off before their turn',
+  otherVersion: 'because the workflow now asks for another field',
+};
+/** Of files that started nothing, with each reason; also once no start is left. */
+const lostWords = ({ filesLost }: ClockStanding): string | null => {
+  const each = (Object.keys(LOST) as FileLost[]).flatMap((why) =>
+    filesLost[why] ? [`of ${String(filesLost[why])}, ${LOST[why]}`] : [],
+  );
+  return each.length
+    ? `In the last seven days nothing was made ${each.join('; ')}.`
+    : null;
+};
+const lastWords = (standing: ClockStanding): string | null => {
+  const { last, mail } = standing;
+  if (mail || !last)
+    return (
+      [mail && mailWords(mail), lostWords(standing)]
+        .filter(Boolean)
+        .join(' ') || null
+    );
   if (last.state === 'claimed' || last.state === 'due')
     return `${last.day}: it is starting.`;
   if (last.state !== 'done')

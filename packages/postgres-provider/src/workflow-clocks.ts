@@ -88,16 +88,20 @@ export interface ClockStanding {
     readonly started: number;
     readonly waiting: number;
     readonly failed: number;
-    /** Files that came to nothing: handed in while it was paused, or gone before
-     * their turn. Of mail none is told here. */
-    readonly lost: number;
   } | null;
+  /** How many files of the last seven days started nothing, by the reason; also
+   * those of a start that ended or was replaced before their turn. Of mail none
+   * is told here. */
+  readonly filesLost: Readonly<Partial<Record<FileLost, number>>>;
   /** The mailboxes this person reads. */
   readonly mailboxes: readonly {
     readonly id: string;
     readonly address: string;
   }[];
 }
+
+/** Why a file that was handed in started nothing. */
+export type FileLost = 'paused' | 'ended' | 'gone' | 'otherVersion';
 
 /** `changed`: somebody was there first. */
 export type ClockAnswer = 'done' | 'changed' | 'notAllowed' | 'noCalendar';
@@ -141,7 +145,7 @@ interface Row {
   readonly mail_failed: number;
   readonly by_file: boolean;
   readonly at_files: boolean;
-  readonly files_lost: number;
+  readonly files_lost: Readonly<Partial<Record<FileLost, number>>>;
 }
 
 /** The company's own zone at a moment, and its day and time there. */
@@ -281,9 +285,9 @@ export function createWorkflowClocks(pool: Pool) {
                 started: row.mail_started,
                 waiting: row.mail_waiting,
                 failed: row.mail_failed,
-                lost: row.at_files ? row.files_lost : 0,
               }
             : null,
+        filesLost: row.files_lost,
         mailboxes: row.mailboxes ?? [],
       }));
     },

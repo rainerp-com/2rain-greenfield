@@ -440,11 +440,33 @@ test(
                   one.endsWith(what),
                 ).length;
               assert.equal(await count('waits'), 125);
-              for (let pass = 0; pass < 4; pass += 1) await starts();
-              // A hundred that run at once are the most mail may have.
-              assert.equal(await count('started'), 100);
-              await desk.stopAll();
+              // Ninety-five run already, by the mail of some other company.
+              await pool.query(
+                `SET session_replication_role = replica;
+                 WITH one AS (SELECT i.*, r.run_id FROM platform.workflow_instances i JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id)
+                     JOIN platform.mail_received m ON m.message_id = i.mail_id WHERE m.subject = 'Order 7'),
+                 made AS (INSERT INTO platform.workflow_instances (tenant_id, environment_id, instance_id, workflow_id, legal_entity_id, schedule_id, mail_id, planned_at, trigger_principal_id)
+                   SELECT tenant_id, environment_id, gen_random_uuid(), workflow_id, gen_random_uuid(), schedule_id, gen_random_uuid(), planned_at, trigger_principal_id
+                     FROM one, generate_series(1, 95) RETURNING *)
+                 INSERT INTO platform.workflow_runs SELECT (jsonb_populate_record(r, jsonb_build_object('run_id', gen_random_uuid(), 'instance_id', m.instance_id,
+                     'status', 'RUNNABLE', 'created_at', clock_timestamp() - interval '2 hours'))).* FROM made m, one JOIN platform.workflow_runs r ON r.run_id = one.run_id;
+                 SET session_replication_role = origin;`,
+              );
               for (let pass = 0; pass < 2; pass += 1) await starts();
+              // A hundred that run at once are the most mail may have.
+              assert.equal(await count('started'), 5);
+              await desk.stopAll();
+              // One workflow in one company has ten of them at once, and while it
+              // has them another one starts.
+              await starts();
+              await comes('Beside', { words: 'please ask first' });
+              await starts();
+              assert.deepEqual(await became('Beside'), ['asks-first: started']);
+              assert.equal(await count('started'), 15);
+              for (let pass = 0; pass < 12; pass += 1) {
+                await desk.stopAll();
+                await starts();
+              }
               // And 120 an hour the most of one workflow (0067).
               assert.equal(await count('started'), 120);
               assert.equal(await count('waits'), 5);

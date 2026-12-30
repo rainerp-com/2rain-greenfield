@@ -268,6 +268,8 @@ export interface FlowRunTold {
   readonly clock: { readonly plannedAt: string; readonly late: boolean } | null;
   /** MAIL-2: an email began it. Which one is told only where it stands. */
   readonly byMail: boolean;
+  /** BILL-IN-1: a file that was handed in on its record began it. */
+  readonly byFile: boolean;
   /** A record began it that this person may not open: it is said, not named. */
   readonly kept: boolean;
   /** It is this person's to look after. */
@@ -348,6 +350,15 @@ const namedOf = ({
   record_type === null || record_id === null
     ? null
     : { recordTypeId: record_type, recordId: record_id };
+/** An email or a file: the moment it came, and no lateness as a clock has. */
+const beganByWhatCame = ({
+  planned_at,
+  late,
+}: Pick<RunRow, 'planned_at' | 'late'>) => planned_at !== null && late === null;
+/** A file stands on a record; an email on none. */
+const beganByFile = (
+  row: Pick<RunRow, 'planned_at' | 'late' | 'record_type'>,
+) => beganByWhatCame(row) && row.record_type !== null;
 /** The steps that say more than what kind they are: words, a reason, a time. */
 const SAYS_MORE: ReadonlySet<string> = new Set([
   'propose',
@@ -1241,7 +1252,8 @@ export function createWorkflowAnswers(options: {
                 late: row.late,
               }
             : null,
-        byMail: row.planned_at !== null && row.late === null,
+        byMail: beganByWhatCame(row) && row.record_type === null,
+        byFile: beganByFile(row),
         mine: row.mine === true,
         ownerName: row.owner_name,
         mayGoOn: row.may_go_on === true,
@@ -1257,6 +1269,9 @@ export function createWorkflowAnswers(options: {
       });
       for (const row of rows.slice(0, FLOW_ROWS)) {
         const own = mayStop || row.mine === true;
+        // Whoever may hand in a file reads its record, and is told nothing of
+        // what is made of it: as of a run by an email.
+        if (beganByFile(row) && !own) continue;
         const reads: { call: { id: string } }[] = [];
         /** Of the run, or of what a step of it does on its record. */
         const told = (step?: RunRow['steps'][number]) =>

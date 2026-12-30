@@ -22,6 +22,11 @@
 -- ONE SHARE WITH MAIL, under 0067's lock and within its limits, and of that share
 -- files alone have at most 100 starts an hour and 50 runs at once.
 --
+-- NO WORKFLOW KEEPS ANOTHER WAITING, nor one company another: what waits is served
+-- by workflow AND company, in turns (the fewest starts of the last hour first), and
+-- one that has ten runs under way, or a paper that waits for its day, the limit of
+-- the month or the reader, is passed over (start_lane_full). So for mail (0412).
+--
 -- New for a login: north_star_runtime may call platform.file_start_put;
 -- north_star_workflow_worker may call platform.file_start_next,
 -- platform.file_start_failed and platform.file_of_run. No role, right or login is
@@ -214,6 +219,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO platform.schedule_revisions (tenant_id,environment_id,company_id,schedule_id,revision,recurrence,payload,actor_principal_id)
     VALUES (t,e,company,key,1,'{}',said,p); END $$;
 
+-- Whether a workflow in one company has enough under way: ten runs that go on, a
+-- paper of one that waits for a limit or for the reader (one is enough to find out
+-- when it goes on), or 500 that are open. For emails and for files.
+CREATE FUNCTION north_star_internal.start_lane_full(t uuid,e uuid,workflow text,company uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT count(*) >= 500 OR count(*) FILTER (WHERE r.status = 'RUNNABLE') >= 10
+      OR coalesce(bool_or(r.status = 'RUNNABLE' AND EXISTS (SELECT FROM platform.file_readings f
+        WHERE (f.tenant_id,f.environment_id,f.run_id)=(r.tenant_id,r.environment_id,r.run_id) AND f.waits IS NOT NULL AND f.outcome IS NULL)),false)
+    FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
+    WHERE (r.tenant_id,r.environment_id,r.workflow_id,i.legal_entity_id)=(t,e,workflow,company)
+      AND num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED') $$;
+
 -- The next start, already marked, as 0412's for an email: the worker makes its run
 -- in this very transaction. None: nothing waits, or a limit is reached.
 CREATE FUNCTION platform.file_start_next() RETURNS TABLE (file_id uuid,workflow_id text,schedule_id uuid,company_id uuid)
@@ -242,16 +259,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF every.runs >= limits.runnable OR every.open >= limits.open_runs OR every.started >= limits.starts_per_hour
      OR every.both_runs >= 100 OR every.both_open >= 5000 OR every.both_started >= share
      OR every.file_runs >= 50 OR every.file_started >= 100 THEN RETURN; END IF;
-  -- Each workflow by itself: one that is full holds up no other.
-  FOR lane IN SELECT x.workflow_id,min(x.came_at) AS oldest FROM platform.file_starts x
-      WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.became = 'waits' AND x.due_at <= clock_timestamp() GROUP BY 1 ORDER BY 2,1 LOOP
+  -- Each workflow in each company by itself, in turns: one that is full is passed over.
+  FOR lane IN SELECT x.workflow_id,x.company_id,min(x.came_at) AS oldest,(SELECT count(*) FROM platform.file_starts y
+        WHERE (y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.became)=(t,e,x.company_id,x.workflow_id,'started')
+          AND y.decided_at > clock_timestamp() - interval '1 hour') AS had FROM platform.file_starts x
+      WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.became = 'waits' AND x.due_at <= clock_timestamp() GROUP BY 1,2 ORDER BY 4,3,1,2 LOOP
     CONTINUE WHEN (SELECT count(*) FROM platform.workflow_runs r WHERE (r.tenant_id,r.environment_id,r.workflow_id)=(t,e,lane.workflow_id)
         AND r.created_at > clock_timestamp() - interval '1 hour') >= limits.workflow_per_hour
-      OR (SELECT count(*) FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-        WHERE (r.tenant_id,r.environment_id,r.workflow_id)=(t,e,lane.workflow_id) AND i.file_id IS NOT NULL
-          AND r.status NOT IN ('COMPLETED','CANCELLED','QUARANTINED')) >= 500;
+      OR north_star_internal.start_lane_full(t,e,lane.workflow_id,lane.company_id);
     FOR n IN 1..200 LOOP
-      SELECT x.* INTO f FROM platform.file_starts x WHERE (x.tenant_id,x.environment_id,x.workflow_id,x.became)=(t,e,lane.workflow_id,'waits')
+      SELECT x.* INTO f FROM platform.file_starts x WHERE (x.tenant_id,x.environment_id,x.workflow_id,x.company_id,x.became)=(t,e,lane.workflow_id,lane.company_id,'waits')
         AND x.due_at <= clock_timestamp() ORDER BY x.came_at,x.file_id LIMIT 1 FOR UPDATE SKIP LOCKED;
       EXIT WHEN NOT FOUND;
       SELECT * INTO STRICT v FROM platform.document_versions x WHERE (x.tenant_id,x.environment_id,x.link_id)=(t,e,f.file_id);
@@ -357,11 +374,19 @@ DO $$ DECLARE standing text; BEGIN
     IF clock_of.file_id IS NOT NULL AND north_star_internal.file_kept_from(clock_of.tenant_id, clock_of.environment_id, clock_of.legal_entity_id,
         clock_of.trigger_principal_id, clock_of.file_id) IS NOT NULL THEN
       RAISE EXCEPTION ''the file of this run is not to be had any more'' USING ERRCODE=''PZ003''; END IF; END IF;');
-  -- Mail and files are one share.
+  -- Mail and files are one share, and no lane of mail keeps another waiting either.
+  -- A lane there is a workflow at a mailbox, and a mailbox has one company.
   EXECUTE north_star_internal.body_with('platform.mail_start_next()',
     '(WHERE i.mail_id IS NOT NULL AND r.status NOT IN (''COMPLETED'',''CANCELLED'',''QUARANTINED'')) AS mail_open','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status NOT IN (''COMPLETED'',''CANCELLED'',''QUARANTINED'')) AS mail_open',
     '(WHERE i.mail_id IS NOT NULL AND r.status = ''RUNNABLE'') AS mail_runs','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.status = ''RUNNABLE'') AS mail_runs',
-    '(WHERE i.mail_id IS NOT NULL AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started');
+    '(WHERE i.mail_id IS NOT NULL AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started','(WHERE num_nonnulls(i.mail_id,i.file_id) = 1 AND r.created_at > clock_timestamp() - interval ''1 hour'') AS mail_started',
+    'SELECT x.workflow_id,x.connection_id,min(x.came_at) AS oldest FROM platform.mail_starts x','SELECT x.workflow_id,x.connection_id,x.company_id,min(x.came_at) AS oldest,(SELECT count(*) FROM platform.mail_starts y
+        WHERE (y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.connection_id,y.became)=(t,e,x.company_id,x.workflow_id,x.connection_id,''started'')
+          AND y.decided_at > clock_timestamp() - interval ''1 hour'') AS had FROM platform.mail_starts x',
+    'GROUP BY 1,2 ORDER BY 3,1,2 LOOP','GROUP BY 1,2,3 ORDER BY 5,4,1,2 LOOP',
+    'OR (SELECT count(*) FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
+        WHERE (r.tenant_id,r.environment_id,r.workflow_id)=(t,e,lane.workflow_id) AND i.mail_id IS NOT NULL
+          AND r.status NOT IN (''COMPLETED'',''CANCELLED'',''QUARANTINED'')) >= 500','OR north_star_internal.start_lane_full(t,e,lane.workflow_id,lane.company_id)');
   EXECUTE north_star_internal.body_with('platform.file_reading_begin(uuid,uuid,text,text,text,text,text,text,bigint)',
     'run_id, effect_id, message_id, record_type, digest, question,','run_id, effect_id, message_id, file_id, record_type, digest, question,',
     '(c->>''message'')::uuid,','(c->>''message'')::uuid, (c->>''file'')::uuid,');
@@ -386,22 +411,26 @@ DO $$ DECLARE standing text; BEGIN
           AND platform.document_file_policy(h.opens, v.field_id, v.category_id, o.content_type, o.byte_length) IS NOT NULL) b ON true');
   -- The list of clocks: also what a file starts.
   standing := north_star_internal.body_with('platform.workflow_standing(uuid)',
-    'mail_waiting integer, mail_failed integer)','mail_waiting integer, mail_failed integer, by_file boolean, at_files boolean, files_lost integer)',
+    'mail_waiting integer, mail_failed integer)','mail_waiting integer, mail_failed integer, by_file boolean, at_files boolean, files_lost jsonb)',
     'd.mail IS NOT NULL AS by_mail,','d.mail IS NOT NULL AS by_mail, d.event_type = ''northstar.runtime:event.file-handed-in'' AS by_file,',
     'coalesce(l.by_mail,false) AS by_mail,','coalesce(l.by_mail,false) AS by_mail, coalesce(l.by_file,false) AS by_file,',
-    'coalesce(by_mail.failed,0)::integer','coalesce(by_mail.failed,0)::integer, f.by_file, coalesce(f.payload ? ''files'',false), coalesce(by_mail.lost,0)::integer',
+    'coalesce(by_mail.failed,0)::integer','coalesce(by_mail.failed,0)::integer, f.by_file, coalesce(f.payload ? ''files'',false), lost.why',
     'FROM platform.mail_starts x WHERE f.payload ? ''mailbox'' AND',
-    ', count(*) FILTER (WHERE x.became IN (''paused'',''gone'',''otherVersion'')) AS lost
-      FROM (SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.mail_starts y
+    'FROM (SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.mail_starts y
           UNION ALL SELECT y.tenant_id,y.environment_id,y.company_id,y.workflow_id,y.schedule_id,y.became,y.decided_at FROM platform.file_starts y) x
-        WHERE f.payload ?| ARRAY[''mailbox'',''files''] AND');
+        WHERE f.payload ?| ARRAY[''mailbox'',''files''] AND',
+    'OR x.became=''waits'')) by_mail ON true','OR x.became=''waits'')) by_mail ON true
+    -- Files that started nothing, by the reason: also those of a start that ended or was replaced.
+    LEFT JOIN LATERAL (SELECT coalesce(jsonb_object_agg(z.became,z.many),''{}''::jsonb) AS why FROM (SELECT x.became,count(*) AS many FROM platform.file_starts x
+      WHERE (x.tenant_id,x.environment_id,x.company_id,x.workflow_id)=(me.t,me.e,company,f.workflow_id) AND x.became IN (''paused'',''ended'',''gone'',''otherVersion'')
+        AND x.decided_at > clock_timestamp() - interval ''7 days'' GROUP BY 1) z) lost ON true');
   DROP FUNCTION platform.workflow_standing(uuid);
   EXECUTE standing; END $$;
 REVOKE ALL ON FUNCTION platform.workflow_standing(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_standing(uuid) TO north_star_runtime;
 DROP FUNCTION north_star_internal.body_with(regprocedure,text[]);
 
-REVOKE ALL ON FUNCTION north_star_internal.file_starts_it(uuid,uuid,text,text,text), north_star_internal.file_by_person(platform.document_versions),
+REVOKE ALL ON FUNCTION north_star_internal.start_lane_full(uuid,uuid,text,uuid), north_star_internal.file_starts_it(uuid,uuid,text,text,text), north_star_internal.file_by_person(platform.document_versions),
   north_star_internal.file_opened_by(uuid,uuid,text), north_star_internal.file_kept_from(uuid,uuid,uuid,uuid,uuid), platform.file_of_run(uuid),
   north_star_internal.file_starts_decide(), north_star_internal.file_start_set(), north_star_internal.workflow_file_instance(),
   platform.file_start_put(uuid,text,uuid,uuid,boolean), platform.file_start_next(), platform.file_start_failed(uuid,text) FROM PUBLIC;

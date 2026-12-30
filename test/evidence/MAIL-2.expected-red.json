@@ -212,7 +212,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "a flood stays in its own rows, and stops no other workflow",
-          "expected": "120 !== 100"
+          "expected": "10 !== 5"
         }
       ]
     },
