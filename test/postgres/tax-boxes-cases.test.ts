@@ -471,7 +471,7 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
             // The older rent note alone; the older payment is no question.
             assert.match(
               review.text,
-              /Older than the first return kept here[^:]*: 1 ?Paper/u,
+              /reported before\? Ask your accountant: 1 ?Paper/u,
             );
             await file(shop.id, Q2);
             const {
