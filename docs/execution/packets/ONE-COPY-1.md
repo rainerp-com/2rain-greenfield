@@ -1,6 +1,6 @@
 # ONE-COPY-1 — exact amounts are written and read in one place
 
-Status: IN WORK (cut again from `main` after BATCH-295, then BUILT)
+Status: BUILT (rides in BATCH-296, no pull request of its own)
 CI tier: pull request
 Tier: Critical (money). No migration, right, screen or database function. RULE ZERO: no page, nothing to ask.
 Asked by the owner on 30 December 2026: what is copied has to be cured and checked in every copy.
@@ -10,7 +10,7 @@ Asked by the owner on 30 December 2026: what is copied has to be cured and check
 1. `packages/canonical-model/src/money-text.ts` holds five functions beside `moneyText`: `minorText`, `centsText`, `trimmedText`, `readMinor`, `groupedText`.
 2. Twenty helpers in nineteen files use them and say what they said before (commit e28b628cf8). The commit before it (df08dd95b1) ran them beside the shared ones, most on about 6,000 edge and random values at 0, 2 and 3 places. The reader ran old beside new again, on 43,000 numbers and 30,000 texts at 0 to 6 places: no difference.
 3. Seven more spoiled the minus of an amount below zero (compared before only from zero up, two of them only up to 999): -0.05 was `0.-5`, and -12.50 of a credit `-12.-50`. They keep it now (3277a4ebe6, seen red first).
-4. An agreed deposit that cannot be read in cents stops the press; it was counted as 0.00 (353e9ec1f9, seen red first).
+4. An agreed deposit that cannot be read in cents stops the press; it was counted as 0.00 (353e9ec1f9, seen red first). An empty or blank one is still nothing agreed, as before.
 5. `test/architecture/one-copy.test.ts` lists by file where an amount is still worked out by hand in the spellings it knows: 93 places. A copy written another way it does not see. It only lists: `strict` is false until the orchestrator says so.
 
 ## What each version does with an awkward amount
@@ -39,7 +39,7 @@ From text, two places. All read `12.50`, `12.5`, `12`, `12.5000` and `-0.05` ali
 | ledger-budget `minorOf` | null | null | null | null | readMinor |
 | settle-rows `units` | throws | throws | throws | throws | readMinor, throws |
 | return-credit-plan `cents` | throws, null is 0 | throws | throws | 1250 | readMinor after trim, throws |
-| bill-rules-read `minor` | 0 | **0** | **0** | 1250 | claim 4; only null is 0 |
+| bill-rules-read `minor` | 0 | **0** | **0** | 1250 | claim 4; empty, blank and null are 0 |
 
 Grouped: approval-card `groupedAmount` is `moneyText` (1234 is 1,234.00); open-accounts `groupedAmount` is `groupedText` (1234 is 1,234). They share a name and differ, so they stay two.
 
@@ -63,8 +63,10 @@ Grouped: approval-card `groupedAmount` is `moneyText` (1234 is 1,234.00); open-a
 
 On this laptop: `money-text` and `bill-rules` tests; the 50 unit test files that name a changed file of claim 2 (595 green, before claims 3 and 4); types of the changed files with all they import; lint, format, boundaries; three controls red and restored; 9,032 older control texts still found.
 Red here and not by this packet: `pause-rent-amounts` test 20, also on b8ffbb94cf (the quote digest holds the time zone data of the machine; green on GitHub), and `repository-hygiene` test 19 (another session had a test database running).
-**Not run:** PostgreSQL, compiler, integration and browser suites, and the whole type check. They run on GitHub when the pull request opens.
+**Not run:** PostgreSQL, compiler, integration and browser suites, and the whole type check. They run on GitHub in the full run of BATCH-296.
 
 ## Read
 
 One fresh independent read of b8ffbb94cf..d1dac5e5c1: ACCEPT, no musts, seven shoulds. Six are answered in this record and in the two spellings added to the listing check after it; the seventh, a sentence that names the deposit, is left. The commit title of e28b628cf8 counts files, not helpers.
+
+The orchestrator then read the two changes of behaviour, the new helpers and the two later commits: one point. Since 353e9ec1f9 an empty agreed amount stopped the press, where it had been 0; that is put right, seen red first. `cents` of return-credit-plan stops on an empty text too, but it always did, so it is left.
