@@ -603,6 +603,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/assistant-acts.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -663,6 +664,7 @@ export const reachabilityProducers = [
     'test/unit/surface-assets.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/divide-amount.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -723,6 +725,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/said-entry.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

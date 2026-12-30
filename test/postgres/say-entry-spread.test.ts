@@ -1,4 +1,4 @@
-// postgres-suite: postgres-872 (estimate 60 s)
+// postgres-suite: postgres-867 (estimate 60 s)
 /**
  * SAY-ENTRY-1 on PostgreSQL: a cost over several months has one way. On a bill
  * of a type made up here the two fields of its line are filled and the bill books

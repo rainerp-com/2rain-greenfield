@@ -10,12 +10,15 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { pinnedCatalog } from '../../packages/operations-agent/src/catalog.js';
+import { saidIn } from '../../packages/operations-agent/src/review-asks.js';
+import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import {
   assistantOf,
   byHand,
   DOCKET,
+  entity,
   legs,
   ORDER,
   orderChanges,
@@ -36,6 +39,44 @@ type Told = {
   offered: string[];
   accounts?: string[];
 };
+
+test('only what the money goes through is an account that the person named', () => {
+  const account = (number: string, name: string) => ({
+    id: number,
+    label: `${number} ${name}`,
+    names: [number, name],
+    number,
+  });
+  const choices = [
+    account('1000', 'Till'),
+    account('1010', 'Bank'),
+    account('1020', 'US bank'),
+    account('1030', 'Bank savings'),
+  ];
+  for (const [words, ...named] of [
+    ['Pay Slate Hollow 100.00 from the bank', '1010'],
+    ['Pay it from the US bank, please', '1020'],
+    ['Pay it out of Bank savings.', '1030'],
+    ['Pay 1000 via account 1010', '1010'],
+    ['Pay 5 from 1020 US bank today', '1020'],
+    ['1020', '1020'],
+    ['Bank.', '1010'],
+    ['Pay Slate Hollow\n\n1010 Bank', '1010'],
+    ["Don't wait: pay it from the till", '1000'],
+    // Two of them, an amount, somebody else, the other way round, nothing.
+    ['Move it from the bank through the till', '1000', '1010'],
+    ['Pay Slate Hollow 1010'],
+    ['Change it from 1010 to 900'],
+    ['Pay Bank Street Supplies 100'],
+    ['Take what is due from Bank Street Supplies'],
+    ['Pay 100 to their bank account'],
+    ['Pay it, but not from the bank'],
+    ["Don't take it from the bank"],
+    ['Pay it from the savings'],
+    [''],
+  ] as const)
+    assert.deepEqual([...saidIn(words, { choices })].sort(), named, words);
+});
 
 test('several currencies and accounts: what a paper rests on decides, else the person, once', async (t) => {
   await withMonthlyBooks('books-hands-choices', orderChanges(), async (w) => {
@@ -181,6 +222,7 @@ test('several currencies and accounts: what a paper rests on decides, else the p
       async () => {
         for (const kept of [false, true]) {
           const a = await ready({ kept });
+          a.session.noteRequest('Pay it from the US bank');
           const paper = await hand.payment(supplier, '20', null, {
             currency: 'USD',
           });
@@ -207,6 +249,7 @@ test('several currencies and accounts: what a paper rests on decides, else the p
             );
           const closed = await a.plan(issue('1020'));
           assert.equal(typeof closed.planId, 'string', JSON.stringify(closed));
+          if (kept) assert.equal(closed.waits, false);
           await account('US bank', false);
           const stopped = await run(closed, 'closed');
           assert.deepEqual(await legs(w, paper), [], stopped);
@@ -227,6 +270,220 @@ test('several currencies and accounts: what a paper rests on decides, else the p
           );
           await account('US bank');
         }
+      },
+    );
+
+    await t.test(
+      'an account that nobody named waits for a yes in every chat',
+      async () => {
+        const paper = await hand.payment(supplier, '20', null);
+        const issue = (account: string, target: string = paper): Json => ({
+          operationId: op(`${PAID}_action_issue`),
+          target,
+          arguments: { account },
+        });
+        const a = await ready({ kept: true });
+        await a.look(PAID, paper);
+        const waits = async (words: string, step: Json) => {
+          a.session.noteRequest(words);
+          const said = await a.plan(step);
+          assert.equal(typeof said.planId, 'string', JSON.stringify(said));
+          const { reasons = [] } = a.session.keptPlan(
+            String(said.planId),
+          )!.shown;
+          assert.equal(reasons.length, said.waits ? 1 : 0, words);
+          return { planId: String(said.planId), reasons, waits: said.waits };
+        };
+        const pays = 'Pay Slate Hollow 20.00';
+        const open = await waits(pays, issue('1010'));
+        assert.equal(open.waits, true);
+        assert.match(open.reasons[0]!, /Nobody said.*proposes 1010 Bank/u);
+        const early = await a.session.carryOut(open.planId);
+        assert.match(JSON.stringify(early), /did not approve/u);
+        assert.deepEqual(await legs(w, paper), []);
+        // Another one than the person said is no less a proposal.
+        for (const [words, waiting] of [
+          [`${pays} from the US bank`, true],
+          [`${pays} from the bank`, false],
+          // Said for that payment, not for the next one.
+          [pays, true],
+        ] as const)
+          assert.equal((await waits(words, issue('1010'))).waits, waiting);
+
+        // An AI employee that may do everything asks for this as well.
+        for (const [words, cards] of [
+          [pays, 1],
+          [`${pays} from the bank`, 0],
+        ] as const) {
+          const e = await ready({ employee: true, yes: () => false });
+          await e.look(PAID, paper);
+          e.session.noteRequest(words);
+          await e.planned(issue('1010'));
+          assert.equal(e.cards.length, cards, words);
+        }
+
+        // What a record says that it rests on is said, by who wrote it.
+        const made = async (values: Json, relations: Json = {}) => {
+          const recordId = randomUUID();
+          await hand.made(`${PAID}_create`, {
+            recordId,
+            legalEntityId: COMPANY,
+            values: hand.own(PAID, {
+              name: 'By hand',
+              currency: 'CAD',
+              document_date: today(),
+              amount: '20',
+              ...values,
+            }),
+            relations: {
+              [hand.link(PAID, 'supplier')]: supplier,
+              ...relations,
+            },
+          });
+          await a.look(PAID, recordId);
+          return recordId;
+        };
+        const from = randomUUID();
+        await hand.made(`${ORDER}_create`, {
+          recordId: from,
+          legalEntityId: COMPANY,
+          values: hand.own(ORDER, {
+            name: 'Says it',
+            currency: 'CAD',
+            account: 'Bank',
+          }),
+          relations: {},
+        });
+        const linked = { [hand.link(PAID, 'order')]: from };
+        for (const [target, waiting] of [
+          [await made({ account: '1010' }), false],
+          [await made({}, linked), false],
+          [await made({ account: '1000 Till' }), true],
+          [await made({ account: '1000 Till' }, linked), true],
+          [await made({ account: 'The usual one' }), true],
+        ] as const)
+          assert.equal(
+            (await waits(pays, issue('1010', target))).waits,
+            waiting,
+          );
+        const [own] = await (async () => {
+          a.session.noteRequest('Write a payment of 20 in CAD');
+          const { planId } = await a.plan({
+            operationId: op(`${PAID}_create`),
+            values: {
+              name: 'By the assistant',
+              currency: 'CAD',
+              document_date: today(),
+              amount: '20',
+              account: '1010',
+            },
+            relations: { supplier },
+          });
+          await a.session.carryOut(String(planId));
+          return a.session
+            .executedPlans()
+            .find((one) => one.planId === planId)!
+            .results.map(({ recordId }) => recordId!);
+        })();
+        assert.equal((await waits(pays, issue('1010', own))).waits, true);
+
+        // And the yes books it there.
+        a.session.decide(open.planId, true);
+        const done = JSON.stringify(await a.session.carryOut(open.planId));
+        assert.deepEqual(
+          await legs(w, paper),
+          ['1010 C 2000 CAD', '2000 D 2000 CAD'],
+          done,
+        );
+      },
+    );
+
+    await t.test(
+      'a limit on the lines of money holds for putting it on and taking it off',
+      async () => {
+        const bill = await hand.docket(supplier, 'Limited', ['30']);
+        const money = await hand.payment(supplier, '30', '1010');
+        await hand.use(money, [[bill, '10']]);
+        const { records } = (await (
+          await ready()
+        ).call('erp_query', {
+          queryId: `${NS}:query.${PUT}_list`,
+        })) as unknown as { records: { recordId: string }[] };
+        const [line] = records;
+        assert.equal(records.length, 1);
+        const put = op(`${PUT}_create`);
+        const off = op(`${PUT}_archive`);
+        const steps: readonly Json[] = [
+          {
+            operationId: put,
+            target: money,
+            arguments: { lines: [{ target: bill, amount: '5' }] },
+          },
+          {
+            operationId: off,
+            target: money,
+            arguments: { applicationIds: [line!.recordId] },
+          },
+        ];
+        const limit = (more: Partial<AiLimit>): AiLimit => ({
+          limitId: 'lines',
+          kinds: 'all',
+          recordTypeIds: [entity(PUT)],
+          how: 'never',
+          when: 'always',
+          above: null,
+          ...more,
+        });
+        for (const kept of [false, true])
+          for (const step of steps) {
+            const named = {
+              steps: [String(step.operationId)],
+              stepsThen: [put, off],
+            };
+            const other = {
+              steps: [step === steps[0] ? off : put],
+              stepsThen: [put, off],
+            };
+            for (const [more, answer] of [
+              [{}, 'never'],
+              [named, 'never'],
+              [{ how: 'ask' }, 'ask'],
+              [{ ...named, how: 'ask' }, 'ask'],
+              [other, 'do'],
+              [{ recordTypeIds: [entity(ORDER)] }, 'do'],
+            ] as const) {
+              const why = JSON.stringify([kept, step.operationId, more]);
+              const a = await ready({
+                kept,
+                limits: [limit(more)],
+                yes: () => false,
+              });
+              await a.look(PAID, money);
+              await a.look(DOCKET, bill);
+              await a.call('erp_query', {
+                queryId: `${NS}:query.${PUT}_list`,
+              });
+              if (answer === 'never') {
+                assert.match(
+                  await a.refused(step),
+                  /does not let the AI/u,
+                  why,
+                );
+                continue;
+              }
+              const said = await a.plan(step);
+              assert.equal(typeof said.planId, 'string', JSON.stringify(said));
+              if (kept) assert.equal(said.waits, answer === 'ask', why);
+              const reasons = kept
+                ? a.session.keptPlan(String(said.planId))!.shown.reasons
+                : a.cards.at(-1)!.reasons;
+              assert.equal(
+                /wants a person to say yes/u.test((reasons ?? []).join(' ')),
+                answer === 'ask',
+                why,
+              );
+            }
+          }
       },
     );
 
@@ -262,6 +519,24 @@ test('several currencies and accounts: what a paper rests on decides, else the p
           }),
           /did not come from a lookup|cannot see/u,
         );
+        // Its books know one currency by now. An order in another goes first.
+        const abroad = randomUUID();
+        await hand.made(`${ORDER}_create`, {
+          recordId: abroad,
+          legalEntityId: second,
+          values: hand.own(ORDER, { name: 'Abroad', currency: 'USD' }),
+          relations: {},
+        });
+        const one = assistantOf(w, { company: second });
+        await one.look('party', supplier);
+        await one.look(ORDER, abroad);
+        assert.equal((await told(one)).default, 'CAD');
+        await one.planned(docket('CAD'));
+        assert.match(
+          await one.refused(docket('CAD', abroad)),
+          /rests on is in USD, not in CAD/u,
+        );
+        await one.planned(docket('USD', abroad));
         const paper = await hand.payment(supplier, '6', null, {
           company: second,
         });

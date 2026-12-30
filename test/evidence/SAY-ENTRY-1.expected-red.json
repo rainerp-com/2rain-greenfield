@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "packet": "SAY-ENTRY-1",
+  "entries": [
+    {
+      "name": "se1-cent-lost",
+      "claim": "The parts of an amount add up to the whole. The mutant rounds each part down by itself.",
+      "file": "packages/operations-agent/src/divide.ts",
+      "original": "    const minor = now - before;",
+      "replacement": "    const minor = (of.whole * share) / sum;",
+      "test": { "files": ["test/unit/divide-amount.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/divide-amount.test.ts",
+          "name": "over shares, equal parts and amounts, to the cent",
+          "expected": "0.03"
+        }
+      ]
+    },
+    {
+      "name": "se1-share-not-whole",
+      "claim": "Shares that are not the whole are refused. The mutant divides by whatever they come to.",
+      "file": "packages/operations-agent/src/divide.ts",
+      "original": "  if (!equal && sum !== full)",
+      "replacement": "  if (!equal && sum > full * 1000n)",
+      "test": { "files": ["test/unit/divide-amount.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/divide-amount.test.ts",
+          "name": "what does not add up is refused with the figures",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "se1-two-on-a-day",
+      "claim": "Where the words fit two journals of one day, neither is turned back before a person said which. The mutant takes the one the assistant named.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      alike.length > 1 &&",
+      "replacement": "      alike.length > 99 &&",
+      "test": { "files": ["test/postgres/say-entry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry.test.ts",
+          "name": "two on one day: it asks which, and names both",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "se1-word-is-proof",
+      "claim": "A chat that goes on by itself books no journal on words alone. The mutant lets it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        steps.some((step) => step.act ?? sidedPaper(step.operation));",
+      "replacement": "        steps.some((step) => step.act && !step.act);",
+      "test": { "files": ["test/postgres/say-entry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry.test.ts",
+          "name": "words alone are no proof: a chat that goes on by itself waits",
+          "expected": "waits"
+        }
+      ]
+    },
+    {
+      "name": "se1-act-not-listed",
+      "claim": "Only an act that the catalogue opens to the assistant is done by it. The mutant offers every act that a design has on its records.",
+      "file": "packages/postgres-provider/src/assistant-acts.ts",
+      "original": "      entry.byAssistant && !entry.button.ownerOnly && offer.entityId",
+      "replacement": "      !entry.button.ownerOnly && offer.entityId",
+      "test": { "files": ["test/unit/assistant-acts.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/assistant-acts.test.ts",
+          "name": "only the acts that are opened are the assistant's",
+          "expected": "turnBack"
+        }
+      ]
+    },
+    {
+      "name": "se1-other-reading",
+      "claim": "What is done is what the person read. The mutant does not compare the two readings.",
+      "file": "packages/postgres-provider/src/assistant-acts.ts",
+      "original": "      if (read.digest !== digest)",
+      "replacement": "      if (read.digest === '')",
+      "test": { "files": ["test/unit/assistant-acts.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/assistant-acts.test.ts",
+          "name": "a reading that differs from the card is refused before anything is done",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "se1-limit-not-told",
+      "claim": "A limit on a type that an act writes is about the act. The mutant tells the limits only the type it was asked on.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      ...(step.act?.writes ?? []),",
+      "replacement": "      ...[],",
+      "test": { "files": ["test/postgres/say-entry-limits.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "turnBack, in a chat that goes on: never, and asks first",
+          "expected": "bookkeeping_draft_line"
+        },
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "turnBack, in the panel: never, and asks first",
+          "expected": "bookkeeping_draft_line"
+        },
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "repeat, in a chat that goes on: never, and asks first",
+          "expected": "bookkeeping_draft_line"
+        },
+        {
+          "file": "test/postgres/say-entry-limits.test.ts",
+          "name": "repeat, in the panel: never, and asks first",
+          "expected": "bookkeeping_draft_line"
+        }
+      ]
+    },
+    {
+      "name": "se1-cost-twice",
+      "claim": "No journals are written for the months of a bill that books them by itself. The mutant writes them.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    if (!over.length) return null;",
+      "replacement": "    if (over.length) return null;",
+      "test": { "files": ["test/postgres/say-entry-spread.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/say-entry-spread.test.ts",
+          "name": "beside such a bill no journals are written",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "se1-own-sum-unmarked",
+      "claim": "An amount that the assistant worked out itself is marked on the card. The mutant takes it for one the program divided.",
+      "file": "packages/operations-agent/src/said-entry.ts",
+      "original": "        (divided !== undefined && bare(divided) === bare(amount))",
+      "replacement": "        divided !== null",
+      "test": { "files": ["test/unit/said-entry.test.ts"] },
+      "kills": [
+        {
+          "file": "test/unit/said-entry.test.ts",
+          "name": "what the assistant came to by itself is told from what was said",
+          "expected": "amount"
+        }
+      ]
+    }
+  ]
+}
