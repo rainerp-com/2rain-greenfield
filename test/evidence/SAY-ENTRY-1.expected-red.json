@@ -62,8 +62,8 @@
       "name": "se1-word-is-proof",
       "claim": "A chat that goes on by itself books no journal on words alone. The mutant lets it.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "        steps.some((step) => step.act ?? sidedPaper(step.operation));",
-      "replacement": "        steps.some((step) => step.act && !step.act);",
+      "original": "          step.act ? !step.act.alone : sidedPaper(step.operation),\n",
+      "replacement": "          step.act ? false : undefined,\n",
       "test": {
         "files": ["test/postgres/say-entry.test.ts"]
       },
@@ -84,8 +84,8 @@
       "name": "se1-act-not-listed",
       "claim": "Only an act that the catalogue opens to the assistant is done by it. The mutant offers every act that a design has on its records.",
       "file": "packages/postgres-provider/src/assistant-acts.ts",
-      "original": "      entry.byAssistant && !entry.button.ownerOnly && offer.entityId",
-      "replacement": "      !entry.button.ownerOnly && offer.entityId",
+      "original": "      entry.byAssistant === 'withYes' &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/assistant-acts.test.ts"]
       },

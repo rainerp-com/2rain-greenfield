@@ -111,8 +111,8 @@
       "name": "tell-proof-no-words",
       "claim": "The proof of a message holds neither its words nor who got it.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "content: { many: act!.deed.many },",
-      "replacement": "content: { many: act!.deed.many, ...act!.asked.answers },",
+      "original": "? { many: step.act.alone.deed.many }",
+      "replacement": "? { many: step.act.alone.deed.many, ...step.act.answers }",
       "test": {
         "files": ["test/postgres/person-tell.test.ts"]
       },

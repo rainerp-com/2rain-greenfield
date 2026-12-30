@@ -6,8 +6,8 @@
       "name": "b293-limit-forgets-the-lines",
       "claim": "A limit of the company on a kind of line holds a record that the AI makes with its lines at once. The mutant tells the limits only of the record.",
       "file": "packages/operations-agent/src/session.ts",
-      "original": "      ...(step.opening ? [step.opening.entityId] : []),\n      ...lines.map((one) => catalog.operationEntity(one)),\n    ];",
-      "replacement": "      ...(step.opening ? [step.opening.entityId] : []),\n    ];",
+      "original": "      ...lines.map((one) => catalog.operationEntity(one)),\n      ...(step.act?.writes ?? []),\n",
+      "replacement": "      ...(step.act?.writes ?? []),\n",
       "test": {
         "files": ["test/agent/assistant-endpoint.test.ts"],
         "namePattern": "a limit on the lines counts"
