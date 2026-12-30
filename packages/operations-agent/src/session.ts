@@ -921,6 +921,9 @@ export class OperationsAgentSession {
   #trailMoved = false;
   /** The records that were given to the AI since the last read began. */
   #given = new Map<string, TrailRecord>();
+  /** What the figures of that read were worked out from, and their rows by ID:
+   * for the proof alone, never said to the AI. */
+  #workedOut: Record<string, ImmutableJsonValue> = {};
   constructor(options: OperationsAgentSessionOptions) {
     this.#bare = options.runtime;
     // What the host changes in its options later still counts.
@@ -1047,6 +1050,7 @@ export class OperationsAgentSession {
   ): Promise<ImmutableJsonValue> {
     const { agentTrail } = this.#options.runtime;
     this.#given = new Map();
+    this.#workedOut = {};
     const said = await read();
     if (!agentTrail) return said;
     const records = [...this.#given.values()];
@@ -1064,6 +1068,7 @@ export class OperationsAgentSession {
           {
             asked,
             said: blackedOut(said, pinnedCatalog(view)),
+            ...this.#workedOut,
             ...(records.length && {
               records: records as unknown as ImmutableJsonValue,
             }),
@@ -2806,6 +2811,10 @@ export class OperationsAgentSession {
       },
     );
     if (!answer) return null;
+    this.#workedOut = {
+      ...(answer.from && { from: answer.from }),
+      ...(answer.rowIds && { rowIds: answer.rowIds }),
+    };
     // By its full name, whatever short one was asked.
     this.#note(String(answer.content.queryId));
     for (const { typeId, recordId, label } of answer.records) {
@@ -3132,7 +3141,11 @@ export class OperationsAgentSession {
         letters: this.#room,
       },
     );
-    for (const id of stringList(content.namesOf, 'namesOf')) this.#note(id);
+    const lists = stringList(content.namesOf, 'namesOf');
+    for (const id of lists) this.#note(id);
+    this.#workedOut = {
+      from: [`report ${query.queryId}`, ...lists.map((id) => `list ${id}`)],
+    };
     if (record) {
       this.#touch(query.sourceEntityId, record, false);
       this.#learn(query.sourceEntityId, [record], recordId);

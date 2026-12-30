@@ -6,8 +6,8 @@
       "name": "bp1-figure-for-all",
       "claim": "A figure in a proof is told only to who may read today all that it was worked out from. The mutant tells it to whoever sees the row.",
       "file": "packages/postgres-provider/src/agent-trail-read.ts",
-      "original": "const may = await sees(String(answer.queryId));",
-      "replacement": "const may = (await sees(String(answer.queryId))) || true;",
+      "original": "        ? today.whole\n        : row.mine;",
+      "replacement": "        ? today.whole || true\n        : row.mine;",
       "test": {
         "files": ["test/postgres/books-proof.test.ts"]
       },
@@ -118,6 +118,74 @@
           "file": "test/postgres/books-proof.test.ts",
           "name": "nobody can change or take away a proof",
           "expected": "a proof was changed"
+        }
+      ]
+    },
+    {
+      "name": "bp1-newest-only",
+      "claim": "An act is looked up by the ID of its proof, however many are newer. The mutant gives the newest ones.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        proofIds: rows.map(({ rowId }) => rowId),\n",
+      "replacement": "        since: new Date(0).toISOString(),\n",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "an act of any age is taken back",
+          "expected": "an act that is not among the newest is told as no change"
+        }
+      ]
+    },
+    {
+      "name": "bp1-hidden-link",
+      "claim": "A report that groups by a linked record which is kept from somebody is not theirs whole. The mutant calls it whole as soon as the report opens.",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "return !!report && report.linkLists.every(({ hidden }) => !hidden);",
+      "replacement": "return !!report;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report by a linked record that is kept is not whole",
+          "expected": "a name was told to who may not read that record"
+        }
+      ]
+    },
+    {
+      "name": "bp1-other-source",
+      "claim": "An old figure of a report that reads something else now is told to who asked alone. The mutant goes by the right to what it reads now.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        ? today.whole\n        : row.mine;",
+      "replacement": "        ? today.whole\n        : today.whole || row.mine;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report that reads something else now tells its old figures to who asked alone",
+          "expected": "an old figure was told by a right to what the report reads now"
+        }
+      ]
+    },
+    {
+      "name": "bp1-same-name",
+      "claim": "“Now” is the figure of the very record. The mutant goes by its name.",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "(was.is === null ? one.row === was.row : one.is === was.is);",
+      "replacement": "one.row === was.row;",
+      "test": {
+        "files": ["test/postgres/books-proof.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "two of one name are told apart",
+          "expected": "a figure of another record of the same name stands as “now”"
         }
       ]
     }

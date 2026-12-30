@@ -3,7 +3,7 @@
 Status: CODE FINAL
 CI tier: pull request
 
-Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f and, for the second piece, up to c6267798e0. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
+Base: packet/AI-JOIN-1 at 24ca2bebca, merged again at e9552dd16f and, for the second piece, up to f97f08017a. The design read is on `claude/review-BOOKS-ASK-1-design`: no must for this piece, its shoulds are built. BOOKS-PROOF-1 has its own page, `BOOKS-PROOF-1.md`.
 
 **A company adds this by** adding a report, or a list or part over what an engine lists, in Customize. **It sees then** answers of its assistant with figures and the way down to the entries. **Without it** the assistant has nothing about that source: not its name, not its columns. Taken off, it is gone from the assistant too.
 
@@ -23,7 +23,7 @@ No new table, login, right or kind of change. What the assistant may read is wha
 - **The way down:** each row says how to ask for it alone, by columns and IDs; a name somebody typed becomes a mark (`sameAs`), so it never stands among what to do. Single rows say which record opens.
 - **Posted lines** have the paper an entry came from, which opens, and one column for each mark the company named.
 - **Statements** take their days (`inquiry`), and every kind of query says what it did not use (`notUsed`).
-- **A question to a colleague** (ASK-PERSON-1) knows figures of reports and sources: one from there is not sent to who may not read all it was worked out from.
+- **A question to a colleague** (ASK-PERSON-1) knows figures of reports and sources: one from there is not sent to who may not read all it was worked out from, a linked record that the report groups by included.
 
 ## Limits of an answer, said to the assistant
 25 rows, at most 100, and 15,000 letters: what does not fit goes to "others". More than 2,000 rows to sort, 2 MB, 2 seconds for a statement or 5 for all: "too much for one answer", and nothing is told. The map names reports and sources only, at most 8,000 letters; their columns are in the contract.

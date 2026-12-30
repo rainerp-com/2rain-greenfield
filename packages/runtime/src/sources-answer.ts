@@ -15,10 +15,12 @@ import {
   effectiveMeasures,
   reportColumnFor,
 } from '../../canonical-model/src/declared-report.js';
-import type {
-  EngineColumnDeclaration,
-  EngineSourceIndex,
-  ProvidedSource,
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import {
+  restsTogether,
+  type EngineColumnDeclaration,
+  type EngineSourceIndex,
+  type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { recordSourceId } from '../../canonical-model/src/record-sources.js';
@@ -74,6 +76,7 @@ import type {
   RequestRuntimeView,
 } from './request-runtime-view.js';
 import type { restsAsker } from './engine-rests.js';
+import { reportBodyFields, reportCollection } from './report-authorization.js';
 import {
   givenSoFar,
   holdMark,
@@ -122,6 +125,9 @@ export interface SourceAnswerHost {
   readonly sources: EngineSourceIndex | null;
   /** Whether this person may open that report, with its own right. */
   mayReport(queryId: string): Promise<boolean>;
+  /** Whether it also shows this person all it groups by: no linked record in it
+   * is kept from them. For a report over the fields of a list. */
+  mayWhole(queryId: string): Promise<boolean>;
   /** Whether there is anything of the source for this person here. */
   readable(report: SourceReport): Promise<boolean>;
   run(
@@ -173,7 +179,12 @@ function fitted(
   };
 }
 /** A row as a mark is held against it. */
-const heldRow = ({ kind, names, cells }: AnswerRow) => [kind, names, cells];
+const heldRow = ({ kind, id, names, cells }: AnswerRow) => [
+  kind,
+  id ?? null,
+  names,
+  cells,
+];
 const refusedMark = (
   queryId: string,
   reads: string,
@@ -187,6 +198,11 @@ export interface SourceAnswer {
   readonly content: Readonly<Record<string, ImmutableJsonValue>>;
   /** Records that a row of it stands for. */
   readonly records: readonly (SourceRecord & { readonly label: string })[];
+  /** BOOKS-PROOF-1: what the rows of `content` stand for, by IDs, where the
+   * content does not say it: names that are twice are told apart by it. */
+  readonly rowIds?: readonly (string | null)[];
+  /** BOOKS-PROOF-1: what it was worked out from, as the design has it now. */
+  readonly from?: readonly string[];
 }
 
 const local = (id: string) =>
@@ -390,14 +406,25 @@ export async function seesWhole(
   host: SourceAnswerHost,
   ask: ReturnType<typeof restsAsker>,
   id: string,
-): Promise<{ readonly label: string; readonly whole: boolean }> {
+): Promise<{
+  readonly label: string;
+  readonly whole: boolean;
+  /** What it is worked out from today; empty: it is not there any more. */
+  readonly from: readonly string[];
+}> {
   const found = lookedUp(host, id);
   // What is not there any more can be asked of nobody.
-  if (!found) return { label: 'something that was read', whole: false };
+  if (!found)
+    return { label: 'something that was read', whole: false, from: [] };
+  const from = workedOutFrom(found);
   if (found.report && !(await host.mayReport(found.report.queryId)))
-    return { label: 'a report', whole: false };
+    return { label: 'a report', whole: false, from };
   if (found.kind === 'grouped')
-    return { label: found.report.label, whole: true };
+    return {
+      label: found.report.label,
+      whole: await host.mayWhole(found.report.queryId),
+      from,
+    };
   const { source, label } = found;
   for (const { rests } of [...source.parts, ...source.columns]) {
     if (!rests) continue;
@@ -407,11 +434,47 @@ export async function seesWhole(
       may.hidden.size > 0 ||
       [...may.own.values()].some((plans) => plans.length > 0)
     )
-      return { label, whole: false };
+      return { label, whole: false, from };
   }
   // One that judges its rows itself, or gives each person their own, is told
   // to nobody else.
-  return { label, whole: !source.judged && source.rows !== 'mine' };
+  return { label, whole: !source.judged && source.rows !== 'mine', from };
+}
+/** What a figure of it is worked out from: the list or the source, and every
+ * field, link and right that is asked before it is told. Kept with an old
+ * figure, it says whether the rights of today are still about the same. */
+export function workedOutFrom(found: Found): readonly string[] {
+  if (found.kind === 'grouped') {
+    const { report } = found;
+    return [
+      ...new Set([
+        `list ${reportCollection(report).queryId}`,
+        ...(report.links ?? []).map(
+          ({ via, queryId }) => `link ${via.join('>')} ${queryId}`,
+        ),
+        ...reportBodyFields(report).map(({ via = [], fieldId }) =>
+          ['field', ...via, fieldId].join(' '),
+        ),
+        ...(report.measures ?? []).flatMap(({ approved, measureId }) =>
+          approved ? [`measure ${measureId}`] : [],
+        ),
+      ]),
+    ].sort();
+  }
+  const { source } = found;
+  const rests = restsTogether(
+    [...source.parts, ...source.columns].flatMap(({ rests }) => rests ?? []),
+  );
+  return [
+    `source ${source.sourceId}`,
+    // Each person's own, or judged row by row: no right to a list says it.
+    ...(source.judged || source.rows === 'mine' ? ['for who asks alone'] : []),
+    ...Object.entries(rests).flatMap(([kind, all]) =>
+      (all as readonly unknown[]).map(
+        (one) => `${kind} ${typeof one === 'string' ? one : canonicalize(one)}`,
+      ),
+    ),
+  ].sort();
 }
 
 type Found =
@@ -544,10 +607,21 @@ export async function answerSource(
   host: SourceAnswerHost,
   question: SourceQuestion,
 ): Promise<SourceAnswer | null> {
-  const { queryId, words, mark = null, most, letters } = question;
+  const found = lookedUp(host, question.queryId);
+  return (
+    found && {
+      ...(await answerFound(host, found, question)),
+      from: workedOutFrom(found),
+    }
+  );
+}
+async function answerFound(
+  host: SourceAnswerHost,
+  found: Found,
+  question: SourceQuestion,
+): Promise<SourceAnswer> {
+  const { words, mark = null, most, letters } = question;
   const offset = mark?.place ?? question.offset;
-  const found = lookedUp(host, queryId);
-  if (!found) return null;
   const { report } = found;
   if (report && !(await host.mayReport(report.queryId)))
     return none(report.queryId, { kind: 'hidden' }, 'a report');
@@ -1035,6 +1109,7 @@ function listedAnswer(
   const unknown = answer.sums.filter(({ unknown: n }) => n > 0);
   return {
     records: records.slice(0, 10),
+    rowIds: answer.rows.map(({ rowId }) => rowId),
     content: {
       ...head,
       outcome: answer.count ? 'exact' : 'nothing-there',
@@ -1198,6 +1273,7 @@ async function answerGrouped(
         if (!keys.has(id(row))) keys.set(id(row), row);
     return [...keys].map(([key, row]): AnswerRow => ({
       kind,
+      id: key,
       names: first.dimensionLabels.map((_, i) => {
         const key = row.keys[i] ?? null;
         return kind === 'total'
@@ -1238,11 +1314,12 @@ async function answerGrouped(
   }
   const left = Math.min(most, Math.max(0, held.length - offset));
   return fitted(left, letters, (rows): SourceAnswer => {
-    const { next, ordered: _all, ...table } = tableOf(rows);
+    const { next, ids, ordered: _all, ...table } = tableOf(rows);
     void _all;
     const { others, ...without } = table;
     return {
       records: [],
+      ...(ids && { rowIds: ids }),
       content: {
         queryId: report.queryId,
         reads: report.label,

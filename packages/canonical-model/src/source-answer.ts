@@ -15,6 +15,8 @@ export interface AnswerRow {
   readonly names: readonly (string | null)[];
   /** How to ask for this row alone. */
   readonly is?: Readonly<Record<string, unknown>>;
+  /** What it stands for, by IDs, where `is` does not say it. */
+  readonly id?: string;
   /** For each time, for each figure. */
   readonly cells: readonly (readonly SourceCell[])[];
   /** What nobody could sort, by its number, for the first time. */
@@ -53,6 +55,8 @@ export interface AnswerTable {
   readonly next?: number;
   /** All rows in the order they are given in, for the check of a mark. */
   readonly ordered: readonly AnswerRow[];
+  /** The `id` of each of the rows, where they have one. */
+  readonly ids?: readonly (string | null)[];
 }
 export const NOT_SHOWN = 'Not shown to you';
 export const NOT_GIVEN = 'Not given';
@@ -294,6 +298,9 @@ export function answerTable(
         },
       }),
     ...(next < ordered.length && { next }),
+    ...(shown.some(({ id }) => id !== undefined) && {
+      ids: shown.map(({ id }) => id ?? null),
+    }),
   };
 }
 

@@ -69,14 +69,22 @@ export async function seesRead(
   company: string,
   id: string,
   ask = asked(gateways, view, company),
-): Promise<{ readonly label: string; readonly whole: boolean }> {
+): Promise<{
+  readonly label: string;
+  readonly whole: boolean;
+  readonly from: readonly string[];
+}> {
   const report = queriesOf(view).find(
     (one) => one.queryId === id && one.readModel?.queries?.inquiryOwner,
   );
   if (!report)
     return gateways.queryGateway.seesSource(view as never, id, company);
   const { open, kept } = await ask(id);
-  return { label: wordsOf(id), whole: open && kept.size === 0 };
+  return {
+    label: wordsOf(id),
+    whole: open && kept.size === 0,
+    from: [`report ${id}`],
+  };
 }
 /** Whether they may read a list whole: its records may then be named to them. */
 export async function seesList(

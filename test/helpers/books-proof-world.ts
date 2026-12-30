@@ -15,7 +15,19 @@ import {
   TRAIL_READS_SOURCE,
 } from '../../packages/canonical-model/src/ai-trail-source.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
-import { applied, incomeReport, withKettles } from './books-ask-design.js';
+import {
+  draftReport,
+  draftSourceReport,
+  reportTargets,
+  sourceReportTargets,
+} from '../../packages/customization/src/report-revision.js';
+import {
+  applied,
+  incomeReport,
+  KETTLE,
+  kettle,
+  withKettles,
+} from './books-ask-design.js';
 import { engineGateway } from './engine-press.js';
 import type { person } from './books-ask-world.js';
 import { type Bag } from './books-ask-world.js';
@@ -55,6 +67,86 @@ export const withTrail = (authored: Json): Json => {
   return [incomeReport, TRAIL_LISTS.acts, TRAIL_LISTS.reads].reduce(
     (design, patch) => applied(design, [patch(design)]),
     own,
+  );
+};
+
+export const MAKER = 'northstar.app:entity.custom_maker';
+export const MADE_BY = 'northstar.app:relation.custom_kettle_maker';
+const MAKER_NAME = 'northstar.app:field.custom_maker_name';
+export const BY_MAKER = 'Kettles by maker';
+const priceBy = (dimension: object) =>
+  ({
+    dimensions: [dimension],
+    filters: [],
+    measures: [
+      {
+        kind: 'inline',
+        measureId: 'northstar.app:measure.kettle_worth',
+        label: 'Worth',
+        operator: { kind: 'sum', fieldId: kettle('price') },
+      },
+    ],
+    outputs: [{ kind: 'table' }],
+  }) as never;
+const kettleReports = (authored: Json) =>
+  reportTargets(authored as never).find(
+    ({ source }) => source.entityId === KETTLE,
+  )!;
+/** Beside it: who makes the kettles, a type of its own, and a report by them. */
+export const withMakers = (authored: Json): Json => {
+  const own = applied(withTrail(authored), [
+    {
+      kind: 'addRecordType',
+      label: 'Maker',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    },
+    { kind: 'addLink', label: 'Maker', entity: KETTLE, target: MAKER },
+  ]);
+  return applied(own, [
+    draftReport(
+      kettleReports(own),
+      BY_MAKER,
+      priceBy({ kind: 'link', via: [MADE_BY], fieldId: MAKER_NAME }),
+    ),
+  ]);
+};
+/** A report by its name, as the design it began with has it. */
+export const reportNamed = (authored: Json, label: string): string => {
+  const found = (
+    authored.surfaces as readonly {
+      label?: string;
+      report?: { reportId: string };
+    }[]
+  ).find((one) => one.report && one.label === label);
+  assert.ok(found?.report, `no report “${label}”`);
+  return found.report.reportId;
+};
+/** The same report, by its same ID, over something else from now on. */
+export const ofMetal = (authored: Json) =>
+  draftReport(
+    kettleReports(authored),
+    BY_MAKER,
+    priceBy({ kind: 'direct', fieldId: kettle('metal') }),
+    reportNamed(authored, BY_MAKER),
+  );
+export const ofKettles = (authored: Json, label: string) => {
+  const targets = sourceReportTargets(authored as never);
+  const reportId = reportNamed(authored, label);
+  const host = targets.hosts.find(({ reports }) =>
+    reports.some(({ revision }) => revision.reportId === reportId),
+  );
+  return draftSourceReport(
+    targets,
+    host!.source.listSurfaceId,
+    label,
+    {
+      sourceId: 'northstar.app:source.records_of_custom_kettle_list',
+      rows: { kind: 'by', columns: [{ columnId: kettle('metal') }] },
+      figures: [{ columnId: kettle('price'), label: 'Amount', show: 'net' }],
+      csv: false,
+    },
+    reportId,
   );
 };
 
