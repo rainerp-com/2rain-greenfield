@@ -23,7 +23,7 @@ Now it stops at once and stands under "Runs that failed", with these words: "It 
 - **A run that stood on WAITING before this change** is not looked at again until something wakes it, or a calendar comes, which wakes it as before. There is no tenant yet, so nothing is done for it.
 
 ## Tests
-`test/postgres/workflow-wait-day.test.ts`, two companies side by side, one with a calendar of its own. Seen red first: `WAITING`, no reason. Then: it stops and is told; let go on without a calendar it stops again with the same words; with one it waits for the same day and ends; the proposal is answered; the company with a calendar, a wait in milliseconds, a wait for an answer, and a wait where something is met already are as before. A wait for a changed record has no branch with a day either: the older `workflow-proposals` tests hold it.
+`test/postgres/workflow-wait-day.test.ts`, two companies side by side, one with a calendar of its own. Seen red first: `WAITING`, no reason. Then: it stops and is told; let go on without a calendar it stops again with the same words; with one it waits for the same day and ends; the proposal is answered; the company with a calendar, a wait in milliseconds, a wait for an answer, a wait for a changed record, and a wait where something is met already are as before.
 Control `wait-day-1-stops-without-a-calendar` takes the rule away: 3 tests red, restored 8 green.
 
 ## Read only: a workflow that STARTS on a day (not built)

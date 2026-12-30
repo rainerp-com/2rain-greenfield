@@ -178,6 +178,8 @@ test(
             'now or day': [{ milliseconds: 0 }, { day: THAT_DAY }],
             'two days': [{ milliseconds: 2 * DAY }],
             'an answer': [{ ticket: 1 }],
+            // Of the kettle itself, after it was made.
+            'a change': [{ recordTypeId: entity('kettle'), after: 1 }],
           };
           await desk.automate(waitsAsWritten());
           await desk.automate(startsOnItsDay());
@@ -229,7 +231,11 @@ test(
                 legalEntityId: company,
                 values: {
                   [field('kettle_name')]: name,
-                  [WAITS_FOR]: J(branches),
+                  [WAITS_FOR]: J(
+                    branches.map((one) =>
+                      'after' in one ? { ...one, recordId } : one,
+                    ),
+                  ),
                   [field('kettle_descale_on')]: day(1),
                 },
               });
@@ -303,6 +309,16 @@ test(
                 'WAITING',
                 null,
               ]);
+              const changing = without['a change']!;
+              assert.deepEqual(await stands(changing), ['WAITING', null]);
+              const changed = await desk.world.invoke('custom_kettle_update', {
+                recordId: changing,
+                expectedRevision: 1,
+                patch: { [field('kettle_name')]: 'changed' },
+              });
+              assert.equal(changed.outcome, 'succeeded', J(changed));
+              await desk.work();
+              assert.deepEqual(await stands(changing), ['COMPLETED', null]);
               assert.deepEqual(await stands(without['an answer']!), [
                 'WAITING',
                 null,
