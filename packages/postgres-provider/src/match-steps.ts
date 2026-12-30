@@ -10,6 +10,11 @@ import type { Pool, PoolClient } from 'pg';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { BANK_FITS } from '../../canonical-model/src/standing-open-sources.js';
+import type {
+  Answer,
+  Found,
+  Unsure,
+} from '../../canonical-model/src/find-parts.js';
 import { waitsFor, waitsWords } from '../../canonical-model/src/match-rule.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
@@ -300,6 +305,29 @@ const booksWords = (error: unknown) =>
 /** So many parts of an answer are kept beside a match: as many papers as one payment is used
  * on. The books take no longer proof than they can keep (0428). */
 const PARTS_KEPT = 100;
+type ProofOfMatch = Readonly<{
+  line: Pick<Line, 'day' | 'words'> & {
+    readonly amount: Line['left'];
+  };
+  sure: Found['sure'];
+  asked?: Unsure;
+  looked: {
+    readonly entries: number;
+    readonly papers: number;
+    readonly all: boolean;
+  };
+  answers: readonly {
+    readonly count: number;
+    readonly sum: number;
+    readonly difference: Answer['difference'];
+    readonly parts?: readonly Pick<
+      Answer['parts'][number],
+      'id' | 'amount' | 'namedBy' | 'apart'
+    >[];
+  }[];
+  rule: Line['rule'];
+  release: string;
+}>;
 /** What is kept of the reading beside the match: the best answer with its parts, and of each
  * other one only how many they are and what they come to. */
 export const proofOf = (
@@ -314,7 +342,7 @@ export const proofOf = (
     readonly papers: readonly unknown[];
   },
   release: string,
-) => ({
+): ProofOfMatch => ({
   line: { day: line.day, words: line.words, amount: line.left },
   sure: found.sure,
   ...(found.unsure && { asked: found.unsure }),
