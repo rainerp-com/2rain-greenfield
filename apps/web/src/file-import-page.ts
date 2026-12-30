@@ -286,7 +286,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       : '';
     // What the list as a whole is: nothing in it says so.
     const ways = match.ways
-      ? `<fieldset data-import-ways><legend>${h(match.ways.label)}</legend>${match.ways.choices.map(({ id, label }) => `<label><input type="radio" name="way" value="${h(id)}" required${(match.ways!.said ?? page.way) === id ? ' checked' : ''}> ${h(label)}</label>`).join('')}</fieldset>`
+      ? `<fieldset data-import-ways><legend>${h(match.ways.label)}</legend>${match.ways.choices.map(({ id, label }) => `<p><label><input type="radio" name="way" value="${h(id)}" required${(match.ways!.said ?? page.way) === id ? ' checked' : ''}> ${h(label)}</label></p>`).join('')}</fieldset>`
       : '';
     const kinds = match.kinds
       ? `<fieldset data-import-kinds><legend>What are the records of this file?</legend>${match.kinds.map((kind) => `<label><input type="checkbox" name="kind:${h(kind.optionId)}" value="yes"${page.kinds?.includes(kind.optionId) ? ' checked' : ''}> ${h(kind.label)}</label>`).join('')}</fieldset>`

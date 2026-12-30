@@ -35,6 +35,15 @@ const ANSWERS: Readonly<Record<string, string>> = {
   'openItem.void': 'paper',
   'openItem.carryIn': 'before',
   'openItem.carryInVoid': 'before',
+  // BOOKS-IN-1: balances and months of old books hold money and everything else
+  // in one entry. What the money was for is not in it: one line that is not
+  // sorted, never income or a cost of that day.
+  'opening.balances': 'not sorted',
+  'opening.balancesBack': 'not sorted',
+  'opening.history': 'not sorted',
+  'opening.historyOut': 'not sorted',
+  'opening.historyBack': 'not sorted',
+  'opening.historyBackOut': 'not sorted',
   'recognition.run': 'left out',
   'recognition.end': 'left out',
   'recognition.reverse': 'left out',

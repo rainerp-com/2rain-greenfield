@@ -27,6 +27,10 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 | 4 twelve months both ways, day C and every day after the same, back and in again, a refused month, an entry that would stand alone | `moving-over-months`; unit `old-books-turn` |
 | 4 who reads old books: seventeen readers asked with the months and without | `moving-over-read` |
 
+**Checked for part 2** (this cloud machine): types in full, lint, format, shared lists, boundaries, the shipped release (unchanged), the database picture (413 migrations), the evidence list; architecture but for three cases that ask `docker ps`, which the stand-in here does not have; the agent suite (115); **95 PostgreSQL files**, each installed anew: `moving-over*` (5), `books-in-*` (8), `ledger-*` (17), `supplier-money*`, `bill-control*`, `opening-bills`, `opening-stock`, `file-jobs*`, `file-import*`, `import-rows*`, `record-with-lines*`, `bulk-*`, `bank-reconciliation*`, `when-paid-*`, `tax-report`, `fixed-assets*`, `companies-together*` and the neighbours. Two of them were red once and rightly: `opening-bills` held that more than 50 papers are refused, which step 2 changes (it now holds that they become a job and add nothing by being looked at), and `when-paid-ways` asked when income of the six new reasons counts (answered: not sorted). UNIT_TEXT
+
+**For whoever joins this:** the branch carries one commit (ba8c70f78f) in which a type check had written compiled files beside the sources, and the next one (791447d41f) takes them out again. The net change is clean; a join as one commit leaves nothing of them.
+
 ### What part 1 rests on (from its first read, all cured)
 | Point | What is so now | Test (`test/postgres/`, or named) | Control |
 |---|---|---|---|
@@ -68,6 +72,8 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 | `record_file_import` (part 2, one phrase) | north_star_runtime, as today | writes, as today | as today | An import remembers where up to 1,500 lines of one record came from; until now 1,200 |
 | `bank_open_lines` (part 2, one phrase) | none, inside only | reads | as today | A bank statement is not offered old books |
 | `ledger_cash_parts`, `ledger_cash_steps` (part 2, one phrase each) | none, inside only | read | as today | What was paid when: a month of old books, and the balances, are one line "Money that is not sorted", never income that came in; and their sum of what customers owed is not held against papers |
+
+**Not on this list before it was built,** and so for the owner to look at first: `ledger_history_paired`, `opening_bills_read`, `record_file_import` (part 2), and the phrases in the six readers. The others stood here before their code.
 
 **One check is widened:** an entry of the kind opening may name the entry it undoes (`ledger_entries_reversal_shape`), for the three opposites above and no other; so the guards that look for an undone entry see them. Inside helpers that nobody can call: `ledger_may_move_in`, `ledger_opening_holder`, `ledger_holds`, `ledger_opening_stands`, `ledger_opening_left`, `ledger_history_stands`, `ledger_stood`, `ledger_stood_mark`, `ledger_year_of`, `ledger_amount_text`, `ledger_opening_plan`, `ledger_opening_back_plan`, `ledger_entry_called`.
 
