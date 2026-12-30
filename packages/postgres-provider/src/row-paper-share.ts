@@ -53,7 +53,8 @@ export function linesOf(text: string, size: number, room: number) {
   let units = 0;
   for (const paragraph of text.split('\n')) {
     const words: string[] = [];
-    for (const word of paragraph.match(/\S+\s*|\s+/gu) ?? []) {
+    // Only the ordinary space parts words: a no-break space belongs to its own.
+    for (const word of paragraph.match(/[^ ]+ *| +/gu) ?? []) {
       const last = words.at(-1);
       if (last !== undefined && (HOLDS.test(last.trimEnd()) || HELD.test(word)))
         words[words.length - 1] = last + word;

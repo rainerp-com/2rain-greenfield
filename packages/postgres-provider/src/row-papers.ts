@@ -49,6 +49,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   MOST_LONG_LOOKS,
+  MOST_LONG_LOOKS_OF_ONE,
   MOST_PAPERS_IN_A_FILE,
   ROW_PAPERS_MILLISECONDS,
   type RowPapersAsk,
@@ -133,13 +134,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const digestOf = (value: unknown) =>
   createHash('sha256').update(canonicalize(value)).digest('hex');
-const named = (names: readonly string[]) =>
+const named = (names: readonly string[], most = 5) =>
   `${names
-    .slice(0, 5)
+    .slice(0, most)
     .map((name) => `“${name}”`)
     .join(
       ', ',
-    )}${names.length > 5 ? ` and ${String(names.length - 5)} more` : ''}`;
+    )}${names.length > most ? ` and ${String(names.length - most)} more` : ''}`;
 
 interface PapersRelease {
   readonly storage: StorageTargetPayloadV1 | null;
@@ -230,8 +231,13 @@ interface Worked {
   readonly made: Readonly<Record<string, unknown>>;
 }
 
+const customerOf = (view: RequestRuntimeView) =>
+  `${view.tenantId} ${view.environmentId} `;
 const personOf = (view: RequestRuntimeView) =>
-  `${view.tenantId} ${view.environmentId} ${view.principalId}`;
+  `${customerOf(view)}${view.principalId}`;
+const sameAsk = (a: RowPapersAsk, b: RowPapersAsk) =>
+  digestOf([a.queryId, a.company, a.parameters]) ===
+  digestOf([b.queryId, b.company, b.parameters]);
 
 /** The word of a unit: a design keeps it as the end of an ID, `UNIT_SQ_FT`. */
 const unitWord = (per: string) =>
@@ -243,7 +249,10 @@ export class PostgresRowPapers implements RowPapersGateway {
   readonly #trust: PostgresTrustService;
   /** Who looks or makes now: one at a time for a person, and a few of all
    * together, so that they never hold every connection there is. */
-  readonly #looking = new Map<string, 'look' | 'make'>();
+  readonly #looking = new Map<
+    string,
+    { readonly what: 'look' | 'make'; readonly ask: RowPapersAsk }
+  >();
 
   constructor(
     private readonly pool: Pool,
@@ -262,7 +271,7 @@ export class PostgresRowPapers implements RowPapersGateway {
     ask: RowPapersAsk,
     deadline?: DocumentDeadline,
   ): Promise<RowPapersLook> {
-    return this.#alone(view, 'look', deadline, async (time) => {
+    return this.#alone(view, 'look', ask, deadline, async (time) => {
       const worked = await this.#work(view, ask, time);
       if (worked === 'again') throw new Error('Nobody said yes yet');
       return worked.look;
@@ -296,8 +305,10 @@ export class PostgresRowPapers implements RowPapersGateway {
       !(seen.last === null || uuid.test(seen.last))
     )
       return refuse(422, ROW_PAPERS_CHANGED);
-    if (this.#looking.get(personOf(view)) === 'make') return { kind: 'making' };
-    return this.#alone(view, 'make', deadline, async (time) => {
+    const now = this.#looking.get(personOf(view));
+    if (now?.what === 'make' && sameAsk(now.ask, ask))
+      return { kind: 'making' };
+    return this.#alone(view, 'make', ask, deadline, async (time) => {
       const worked = await this.#work(view, ask, time, seen);
       if (worked === 'again') return { kind: 'again' };
       if (worked.look.digest !== seen.digest || worked.look.last !== seen.last)
@@ -412,6 +423,7 @@ export class PostgresRowPapers implements RowPapersGateway {
   async #alone<T>(
     view: RequestRuntimeView,
     what: 'look' | 'make',
+    ask: RowPapersAsk,
     deadline: DocumentDeadline | undefined,
     work: (time: DocumentDeadline) => Promise<T>,
   ): Promise<T> {
@@ -420,16 +432,22 @@ export class PostgresRowPapers implements RowPapersGateway {
     if (now !== undefined)
       return refuse(
         429,
-        now === 'make'
+        now.what === 'make'
           ? 'Papers are being made for you by a press before this one. Wait until that is through, then look again.'
           : `You are looking at papers already. Wait until that is through. ${NOTHING_MADE}`,
       );
-    if (this.#looking.size >= MOST_LONG_LOOKS)
+    const ofOne = [...this.#looking.keys()].filter((one) =>
+      one.startsWith(customerOf(view)),
+    ).length;
+    if (
+      this.#looking.size >= MOST_LONG_LOOKS ||
+      ofOne >= MOST_LONG_LOOKS_OF_ONE
+    )
       return refuse(
         429,
         `Others are looking at papers at this moment. ${NOTHING_MADE} Try again in a moment.`,
       );
-    this.#looking.set(person, what);
+    this.#looking.set(person, { what, ask });
     try {
       return await this.#within(deadline, work);
     } finally {
@@ -1378,7 +1396,10 @@ const tooLong = (
 ): string => {
   const one = rows.length === 1;
   const most = Math.max(...rows.map(({ lines }) => lines.length));
-  return `${one ? 'The paper' : 'The papers'} of ${named(rows.map(({ title }) => title))} ${one ? 'is' : 'are'} longer than one that can be printed, which has at most ${String(DOCUMENT_PDF_PAPER_PAGES)} pages${most ? `; ${one ? 'it has' : 'the longest has'} ${String(most)} lines` : ''}. Divide the figures by fewer columns, or choose a shorter period. ${NOTHING_MADE}`;
+  return `${one ? 'The paper' : 'The papers'} of ${named(
+    rows.map(({ title }) => title),
+    40,
+  )} ${one ? 'is' : 'are'} longer than one that can be printed, which has at most ${String(DOCUMENT_PDF_PAPER_PAGES)} pages${most ? `; ${one ? 'it has' : 'the longest has'} ${String(most)} lines` : ''}. Divide the figures by fewer columns, choose a shorter period, or shorten a long text on ${one ? 'it' : 'them'}. To go on without ${one ? 'it' : 'them'}, leave ${one ? 'it' : 'them'} out in Customize, under “Which rows count” of this report; a report beside it, with fewer columns, can make ${one ? 'that paper' : 'those papers'}. ${NOTHING_MADE}`;
 };
 
 /** The newest papers by name, in files of which each can be drawn. */

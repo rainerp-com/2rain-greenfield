@@ -565,6 +565,60 @@ test(
           ]);
         });
 
+        await t.test(
+          'a press for other papers is told so, and one customer never takes every turn',
+          async () => {
+            const seen = await at.look();
+            // One view each: a turn is taken the moment it is asked for.
+            await w.as('manager', async (view) => {
+              const making = at.papers.make(view, at.ask, seen);
+              // The very same press, and one for the papers of another year.
+              assert.deepEqual(await at.papers.make(view, at.ask, seen), {
+                kind: 'making',
+              });
+              await assert.rejects(
+                at.papers.make(
+                  view,
+                  {
+                    ...at.ask,
+                    parameters: { from: '2025-01-01', through: '2025-12-31' },
+                  },
+                  seen,
+                ),
+                /Papers are being made for you by a press before this one/u,
+              );
+              await making;
+            });
+            const busy = /Others are looking at papers at this moment/u;
+            await w.as('buyer', (buyer) =>
+              w.as('manager', async (view) => {
+                const two = [
+                  at.papers.look(view, at.ask),
+                  at.papers.look(buyer, at.ask),
+                ];
+                const lookAs = (more: Readonly<Record<string, string>>) =>
+                  at.papers.look({ ...view, ...more } as typeof view, at.ask);
+                const third = lookAs({
+                  principalId: '00000000-0000-4000-8000-0000000000aa',
+                });
+                // Somebody of another customer still gets a turn; that they
+                // are nobody here is found out after it.
+                const elsewhere = lookAs({
+                  tenantId: '00000000-0000-4000-8000-0000000000bb',
+                });
+                await Promise.all([
+                  assert.rejects(third, busy),
+                  assert.rejects(
+                    elsewhere,
+                    (error: unknown) => !busy.test(String(error)),
+                  ),
+                  Promise.allSettled(two),
+                ]);
+              }),
+            );
+          },
+        );
+
         // ---- helpers of this test ------------------------------------------------
         async function withoutTriggers(sql: string) {
           const client = await pool.connect();

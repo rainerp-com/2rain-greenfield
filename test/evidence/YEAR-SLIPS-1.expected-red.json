@@ -154,6 +154,28 @@
           "expected": "a paper told a field that is hidden from the person"
         }
       ]
+    },
+    {
+      "name": "ys1-words-part-as-the-renderer-parts-them",
+      "claim": "A line of a paper ends only where the renderer can end it, never at a no-break space (silent harm: a paper with amounts written in French is kept and nobody can open it).",
+      "file": "packages/postgres-provider/src/row-paper-share.ts",
+      "original": "paragraph.match(/[^ ]+ *| +/gu)",
+      "replacement": "paragraph.match(/\\S+\\s*|\\s+/gu)",
+      "test": {
+        "files": ["test/unit/row-paper-share.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/row-paper-share.test.ts",
+          "name": "amounts written with no-break spaces: counted as drawn, and too long is refused",
+          "expected": "3 for 4"
+        },
+        {
+          "file": "test/unit/row-paper-share.test.ts",
+          "name": "no line is counted too few",
+          "expected": " for "
+        }
+      ]
     }
   ]
 }

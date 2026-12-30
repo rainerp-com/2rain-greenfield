@@ -91,14 +91,52 @@ test('what the renderer refuses is refused before', async () => {
   }
 });
 
-test('no line is counted too few', () => {
-  const PDFDocument = createRequire(
-    resolve('packages/postgres-provider/package.json'),
-  )('pdfkit') as new (options: object) => {
-    font(name: string): { fontSize(size: number): void };
-    heightOfString(text: string, options: object): number;
+const PDFDocument = createRequire(
+  resolve('packages/postgres-provider/package.json'),
+)('pdfkit') as new (options: object) => {
+  font(name: string): { fontSize(size: number): void };
+  heightOfString(text: string, options: object): number;
+};
+const pdf = new PDFDocument({ autoFirstPage: false });
+const drawnLines = (
+  text: string,
+  size: number,
+  width: number,
+  font = 'Helvetica',
+) => {
+  pdf.font(font).fontSize(size);
+  const line = (font === 'Helvetica' ? 1.156 : 1.19) * size;
+  return Math.round(pdf.heightOfString(text, { width }) / line);
+};
+
+test('amounts written with no-break spaces: counted as drawn, and too long is refused', async () => {
+  // As a layout in French (Canada) writes them.
+  const french = new Intl.NumberFormat('fr-CA', { minimumFractionDigits: 2 });
+  const amount = french.format(1_234_567.5).replaceAll('\u202f', '\u00a0');
+  assert.equal(amount, '1\u00a0234\u00a0567,50');
+  const cell = `${amount} CAD; ${amount} USD`;
+  const drawn = drawnLines(cell, 10, 80);
+  assert.equal(drawn, 4);
+  const counted = linesOf(cell, 10, 80).lines;
+  assert.ok(counted >= drawn, `${String(counted)} for ${String(drawn)}`);
+  // Six columns on Letter are 80 points wide.
+  const year = paper(300, 6, 'fuel');
+  const long: Paper = {
+    ...year,
+    blocks: year.blocks.map((block) =>
+      block.kind === 'table'
+        ? {
+            ...block,
+            rows: block.rows.map((row) => [...row.slice(0, 4), cell, cell]),
+          }
+        : block,
+    ),
   };
-  const pdf = new PDFDocument({ autoFirstPage: false });
+  assert.equal(rowPaperShare(long), null);
+  await assert.rejects(draw([long]), { status: 422 });
+});
+
+test('no line is counted too few', () => {
   // The same texts at each run.
   let seed = 7;
   const next = (n: number) =>
@@ -126,6 +164,8 @@ test('no line is counted too few', () => {
     '%',
     '10',
     '\u00a0',
+    '1\u00a0234\u00a0567,50',
+    '555\u00a00100\u00a0',
     '—',
     'fuel',
   ];
@@ -137,9 +177,7 @@ test('no line is counted too few', () => {
     const size = [9, 10, 11, 20][next(4)]!;
     const width = 50 + next(480);
     for (const font of ['Helvetica', 'Helvetica-Bold']) {
-      pdf.font(font).fontSize(size);
-      const line = (font === 'Helvetica' ? 1.156 : 1.19) * size;
-      const drawn = Math.round(pdf.heightOfString(text, { width }) / line);
+      const drawn = drawnLines(text, size, width, font);
       const counted = linesOf(text, size, width).lines;
       assert.ok(
         counted >= drawn,

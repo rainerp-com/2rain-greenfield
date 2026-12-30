@@ -178,7 +178,7 @@ function renderSource(
         }, 0);
         const widest = (size) => Math.max(0, ...words.flatMap((block) => {
           font(block.kind === 'heading' ? size + 1 : size, block.kind === 'heading', input.ink);
-          return block.text.split(/\\s+/).map((word) => pdf.widthOfString(word));
+          return block.text.split(/[ \\n]+/).map((word) => pdf.widthOfString(word));
         }));
         let size = Math.min(14, Math.max(8, pdf.page.height / 9));
         while (heightAt(size) > high || widest(size) > room) {
