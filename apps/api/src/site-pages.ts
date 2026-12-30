@@ -383,6 +383,12 @@ export const notDonePage = (
     why === 'notDone' ? undefined : 'notDone',
   );
 export const UNSURE = fixed('unsure', [toBasket]);
+const forget = { kind: 'press' as const, to: BASKET.forget, held: [] };
+/** "Empty and forget me" whose answer was lost: the same press again does no
+ * harm where it was done. */
+export const UNSURE_FORGOTTEN = fixed('unsure', [forget, toBasket]);
+/** The basket cannot be read; what stands there can be emptied all the same. */
+export const BASKET_SHORTLY = fixed('shortly', [{ ...forget, says: 'forget' }]);
 export const EMPTIED = fixed('emptied');
 /** It cannot be kept: it is not shown any more, or the basket is full. */
 export const NOT_KEPT = Object.freeze({

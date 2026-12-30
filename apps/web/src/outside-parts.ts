@@ -76,9 +76,11 @@ export type OutsideShown =
       readonly again: boolean;
       readonly days: number;
     }
-  /** Something pressed, sent once more as it was. */
+  /** Something pressed, sent once more as it was; or a press with a word of its
+   * own. */
   | {
       readonly kind: 'press';
+      readonly says?: 'forget';
       readonly to: string;
       readonly held: readonly (readonly [string, string])[];
     }
@@ -582,7 +584,7 @@ export function drawOutsidePage({
       case 'basket':
         return basket(part, say);
       case 'press':
-        return press(part.to, part.held, say.tryAgain);
+        return press(part.to, part.held, say[part.says ?? 'tryAgain']);
     }
   });
   return {

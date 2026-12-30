@@ -39,7 +39,12 @@ import {
   WEST,
 } from '../helpers/outside-site-world.js';
 import { viewIdOf } from '../helpers/outside-fixture.js';
-import { MACHINE, NAME } from '../helpers/outside-visitor-world.js';
+import {
+  columnOf,
+  MACHINE,
+  NAME,
+  PRICE,
+} from '../helpers/outside-visitor-world.js';
 import {
   type EphemeralPostgres,
   withEphemeralPostgres,
@@ -338,6 +343,101 @@ guestTest(
     assert.equal(await w.keep(key, digger, 0), 'kept');
     assert.equal(await w.keep(key, digger, 0), 'kept');
     assert.equal(await w.keep(key, more[49]!), 'kept');
+  },
+);
+
+guestTest(
+  'a price that changed after it was kept is shown as it is now',
+  async (w) => {
+    await w.open();
+    const digger = await w.machine({ [PRICE]: '120.50' });
+    const key = await w.came(digger);
+    const price = async () => {
+      const kept = await w.kept(key);
+      assert.ok(kept?.state === 'open' && kept.lines.length === 1);
+      const said = kept.lines[0]!.fields!.map(({ value }) => String(value));
+      return said.filter((value) => /^\d+(?:\.\d+)?$/u.test(value)).map(Number);
+    };
+    assert.deepEqual(await price(), [120.5]);
+    await w.change(MACHINE, digger, `"${columnOf(MACHINE, PRICE)}"=99`);
+    assert.deepEqual(await price(), [99]);
+  },
+);
+
+/** One question of this guest that is done and not committed yet, and another
+ * that comes in the middle of it; what the second one says. */
+async function inTheMiddle<T>(
+  w: GuestWorld,
+  [call, values]: readonly [string, readonly unknown[]],
+  second: () => Promise<T>,
+): Promise<T> {
+  const first = await w.guest.connect();
+  try {
+    await first.query('BEGIN');
+    await first.query(`SELECT platform.${call}`, [...values]);
+    const said = second();
+    // Whatever it says is awaited below, also when the wait here fails.
+    said.catch(() => undefined);
+    const end = performance.now() + 900;
+    for (let waits = false; !waits;) {
+      assert.ok(performance.now() < end, 'the second one does not wait');
+      const { rows } = await w.admin.query<{ waits: boolean }>(
+        `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
+            AND usename='north_star_guest' AND wait_event_type='Lock') AS waits`,
+      );
+      waits = rows[0]!.waits;
+    }
+    await first.query('COMMIT');
+    return await said;
+  } finally {
+    first.release(true);
+  }
+}
+const keepCall = (w: GuestWorld, key: Buffer, record: string) =>
+  [
+    'guest_keep($1,$2,$3,$4,$5)',
+    [WEST, w.number, key, FIND_VIEW, record],
+  ] as const;
+
+guestTest(
+  'a press that comes while another of the same guest is not finished waits for it, and both count',
+  async (w) => {
+    await w.open();
+    const key = await w.came(await w.machine());
+    const [saw, pump] = [
+      await w.machine({ [NAME]: 'Saw' }),
+      await w.machine({ [NAME]: 'Pump' }),
+    ];
+    assert.equal(
+      await inTheMiddle(w, keepCall(w, key, saw), () => w.keep(key, pump)),
+      'kept',
+    );
+    assert.deepEqual(
+      linesOf(await w.kept(key))!.map(([, , name]) => name),
+      ['Digger', 'Saw', 'Pump'],
+    );
+  },
+);
+
+guestTest(
+  'to be forgotten while a press is under way empties what that press kept, and a press after it finds nobody',
+  async (w) => {
+    await w.open();
+    const digger = await w.machine();
+    const saw = await w.machine({ [NAME]: 'Saw' });
+    const nothing = { key: false, emptied: true, lines: null };
+    const one = await w.came(digger);
+    await inTheMiddle(w, keepCall(w, one, saw), () => w.empty(one));
+    assert.deepEqual(await rowsOf(w), [nothing]);
+    assert.equal(await w.keep(one, saw), 'nobody');
+    const other = await w.came(digger);
+    assert.equal(
+      await inTheMiddle(w, ['guest_empty($1,$2)', [WEST, other]], () =>
+        w.keep(other, saw),
+      ),
+      'nobody',
+    );
+    assert.deepEqual(await rowsOf(w), [nothing, nothing]);
   },
 );
 

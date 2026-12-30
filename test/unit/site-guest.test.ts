@@ -232,6 +232,57 @@ test('a press that failed says that nothing was kept, one that nobody can tell o
     });
 });
 
+test('to be forgotten, and the answer was lost: nobody can tell, and the same press stands there again', async () => {
+  const cookie = cookieOf(newGuestKey());
+  for (const code of ['ECONNRESET', 'EPIPE'])
+    await asking({ empty: failing(code, true) }, async (ask, _, failures) => {
+      const lost = await ask('/b/forget', cookie, '');
+      assert.equal(lost.status, 503);
+      assert.match(lost.body, /We cannot tell whether that was done\./u);
+      assert.doesNotMatch(lost.body, /Nothing was kept or changed/u);
+      assert.match(lost.body, /<form method="post" action="\/b\/forget">/u);
+      assert.match(lost.body, /href="\/b\/"/u);
+      // The browser keeps its key, or the press could do nothing.
+      assert.equal(lost.cookie, undefined);
+      assert.deepEqual(failures, [code]);
+    });
+  // Refused by the database, or never sent: nothing was done.
+  for (const [code, sent] of [
+    ['55P03', true],
+    ['ECONNREFUSED', false],
+  ] as const)
+    await asking({ empty: failing(code, sent) }, async (ask) => {
+      const { status, body } = await ask('/b/forget', cookie, '');
+      assert.equal(status, 503);
+      assert.match(body, /Nothing was kept or changed\./u);
+      assert.doesNotMatch(body, /We cannot tell/u);
+    });
+});
+
+test('a basket that cannot be read can be emptied from its page', async () => {
+  const cookie = cookieOf(newGuestKey());
+  for (const kept of [
+    failing('57014', true),
+    () => Promise.resolve({ state: 'shortly' as const, language: 'en' }),
+  ])
+    await asking({ kept }, async (ask, calls) => {
+      const unread = await ask('/b/', cookie);
+      assert.equal(unread.status, 503);
+      assert.match(unread.body, /Back shortly\./u);
+      assert.match(
+        unread.body,
+        /<form method="post" action="\/b\/forget"><button[^>]*>Empty and forget me</u,
+      );
+      const gone = await ask('/b/forget', cookie, '');
+      assert.equal(gone.status, 200);
+      assert.match(gone.body, /we have forgotten it/u);
+      assert.match(gone.cookie ?? '', /Max-Age=0$/u);
+      assert.deepEqual(calls, ['kept', 'empty']);
+      // Without a key there is nothing to empty.
+      assert.doesNotMatch((await ask('/b/')).body, /<form/u);
+    });
+});
+
 test('too many presses say that nothing was kept, and the thirty-first of a guest is not asked of the database', () =>
   asking({}, async (ask, calls) => {
     const key = cookieOf(newGuestKey());

@@ -27,7 +27,7 @@ import {
   CHANGES_OF_PARTS,
   partsWorld,
 } from './outside-parts-world.js';
-import { NAME, SITE, shopWith, SIZE } from './outside-visitor-world.js';
+import { NAME, PRICE, SITE, shopWith, SIZE } from './outside-visitor-world.js';
 import { entity, field, JOB, MACHINE, TASK } from './role-reads-fixture.js';
 
 export const WEST = 'shop.harbour.test';
@@ -92,7 +92,7 @@ export const siteShop = shopWith(
     audience: 'everyone',
     title: FIND,
     onlyWhen: SITE,
-    fields: [NAME, SIZE, SITE],
+    fields: [NAME, SIZE, SITE, PRICE],
     orderBy: NAME,
     narrowBy: [SIZE],
     search: 'yes',

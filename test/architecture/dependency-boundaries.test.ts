@@ -296,11 +296,14 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
   const body = [
     'DELETE FROM platform.outside_begun b WHERE (b.tenant_id, b.environment_id, b.guest_id) = (g.tenant_id, g.environment_id, g.guest_id);',
     'DELETE FROM platform.outside_begun b WHERE b.guest_id = ANY(due);',
-    "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT 5);",
+    "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED);",
     'DELETE FROM platform.outside_begun;',
     'DELETE FROM platform.outside_guests;',
     'DELETE FROM platform.outside_guests o WHERE o.guest_id = ANY(due);',
     'DELETE FROM platform.outside_doors;',
+    // The same words, and a further condition behind them.
+    "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' OR g.key_digest IS NOT NULL LIMIT $1 FOR UPDATE SKIP LOCKED);",
+    "DELETE FROM platform.outside_guests o WHERE (o.tenant_id, o.environment_id, o.guest_id) IN (SELECT g.tenant_id, g.environment_id, g.guest_id FROM platform.outside_guests g WHERE g.key_digest IS NULL AND g.last_visit <= clock_timestamp() - interval '90 days' LIMIT $1 FOR UPDATE SKIP LOCKED) OR true;",
   ].join('\n');
   const approved = [
     'db/migrations/0415_outside_guest.sql',
@@ -317,8 +320,9 @@ test('only what empties a basket, and its snapshot, may delete what a guest of a
     );
     const lines = (path: string) =>
       deletes.filter((v) => v.file === path).map((v) => v.line);
-    for (const path of approved) assert.deepEqual(lines(path), [4, 5, 6, 7]);
-    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6, 7]);
+    for (const path of approved)
+      assert.deepEqual(lines(path), [4, 5, 6, 7, 8, 9]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   } finally {
     removeArchitectureFixture(root);
   }

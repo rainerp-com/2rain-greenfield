@@ -967,6 +967,7 @@ test('the words of the platform stand in one list for each language, and none is
         { kind: 'basket', guest: true, again: false, days: 4, lines: [] },
         { kind: 'basket', guest: false, again: true, days: 4, lines: [] },
         { kind: 'press', to: '/4', held: [['5', '6']] },
+        { kind: 'press', to: '/4', held: [], says: 'forget' },
         { kind: 'lines', title: '3', lines: [], more: false },
         { kind: 'lines', title: '3', lines: 'unread', more: true },
         { kind: 'lines', title: '3', lines: rows, more: true },

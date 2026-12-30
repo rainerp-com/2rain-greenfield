@@ -23,6 +23,7 @@ import { BASKET, MOST_KEPT } from '../../web/src/outside-parts.js';
 import { pressedHere } from './same-origin.js';
 import type { SiteAsked as GateAsked, SiteGate } from './site-limits.js';
 import {
+  BASKET_SHORTLY,
   drawingOfBasket,
   drawingOfPage,
   drawingOfRecord,
@@ -32,6 +33,7 @@ import {
   notDonePage,
   type PressedAgain,
   UNSURE,
+  UNSURE_FORGOTTEN,
   SHORTLY,
   sitePage,
   TOO_MANY,
@@ -311,6 +313,9 @@ export function siteHandler(options: {
     const over = page(429, notDonePage(again, 'tooMany'), {
       'retry-after': '60',
     });
+    const unread = key
+      ? page(503, BASKET_SHORTLY, { 'retry-after': RETRY_AFTER_SECONDS })
+      : shortly;
     const leave = await gate.enter('basket', address, known.of(key));
     if (!leave) return reading ? tooMany : over;
     let made: Buffer | null = null;
@@ -321,7 +326,7 @@ export function siteHandler(options: {
       const guests = options.guests(() => end - performance.now());
       if (reading) {
         const kept = await guests.kept(key);
-        if (kept?.state === 'shortly') return shortly;
+        if (kept?.state === 'shortly') return unread;
         if (kept?.state !== 'open') return notHere;
         if (key && kept.guest) known.add(key);
         else if (key) known.forget(key);
@@ -375,16 +380,17 @@ export function siteHandler(options: {
           return notHere;
       }
     } catch (error) {
-      if (reading) throw error;
       failed(codeOf(error));
+      if (reading) return unread;
       if (!unsureOf(error)) {
         undo?.();
         return notDone;
       }
-      // It may stand there: then this is its key.
+      // It may stand there: then this is its key. What may be forgotten keeps
+      // the one it has, so that the press can be sent again.
       return page(
         503,
-        line ? UNSURE : notDonePage(again),
+        line ? UNSURE : UNSURE_FORGOTTEN,
         made ? { 'set-cookie': guestCookie(made) } : {},
       );
     } finally {

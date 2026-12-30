@@ -129,6 +129,8 @@ export function siteGate(
   /** Of an address or a network in this hour, and of all in this day. */
   const begun = new Map<string, number>();
   let today = 0;
+  /** Whether a day runs: it begins with its first guest and ends once. */
+  let dayRuns = false;
   let left = limits.rushMs;
   let seen = now();
   /** How many of a kind may run now. Each that runs uses the time up, and what
@@ -296,10 +298,13 @@ export function siteGate(
       )
         return null;
       if (begun.size === 0) setTimeout(() => begun.clear(), hourMs).unref();
-      if (today === 0)
+      if (!dayRuns) {
+        dayRuns = true;
         setTimeout(() => {
           today = 0;
+          dayRuns = false;
         }, 24 * hourMs).unref();
+      }
       const add = (by: number) => {
         today = Math.max(0, today + by);
         for (const [key] of all)

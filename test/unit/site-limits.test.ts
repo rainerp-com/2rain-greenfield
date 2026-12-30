@@ -385,6 +385,34 @@ test('an address and a network begin so many guests an hour, and a few cannot us
   assert.ok(gate.begin('203.0.113.9'));
 });
 
+test('a day of new guests ends once, at its own time, also when its first guest was not made after all', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const gate = siteGate();
+  const { hourMs, day } = SITE_LIMITS.begun;
+  let come = 0;
+  const from = () => {
+    come += 1;
+    return `10.${String(come >> 16)}.${String((come >> 8) & 255)}.${String(come & 255)}`;
+  };
+  const through = (many: number) =>
+    Array.from({ length: many }, () => gate.begin(from())).filter(Boolean)
+      .length;
+  // The day begins with one that was not made; five hours later come others.
+  gate.begin(from())!();
+  t.mock.timers.tick(5 * hourMs);
+  assert.equal(through(day + 1), day);
+  t.mock.timers.tick(19 * hourMs - 1);
+  assert.equal(through(1), 0);
+  // It ends at its own time, and the next one begins with its first guest.
+  t.mock.timers.tick(1);
+  assert.equal(through(day), day);
+  // Where a second end of the first day would have stood.
+  t.mock.timers.tick(5 * hourMs);
+  assert.equal(through(1), 0);
+  t.mock.timers.tick(19 * hourMs);
+  assert.equal(through(1), 1);
+});
+
 test('no more than so many addresses are kept, and none after its minute', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const gate = siteGate({ ...SITE_LIMITS, counted: 2 });

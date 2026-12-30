@@ -895,6 +895,24 @@ siteTest(
     try {
       await pool.query('GRANT a_group TO north_star_visitor');
       assert.match(await start(w.number), /in no group/u);
+      await pool.query('REVOKE a_group FROM north_star_visitor');
+      // The setting of guests takes the login of guests alone, in the same way.
+      const guest = (login: string) =>
+        start(w.number, {
+          SITE_GUEST_DATABASE_URL: as(login).SITE_VISITOR_DATABASE_URL,
+        });
+      assert.equal(await guest('north_star_guest'), 'ok');
+      for (const login of [
+        'north_star_visitor',
+        'north_star_runtime',
+        'postgres',
+      ])
+        assert.match(await guest(login), /as north_star_guest alone/u, login);
+      await pool.query('GRANT a_group TO north_star_guest');
+      assert.match(
+        await guest('north_star_guest'),
+        /as north_star_guest alone, in no group/u,
+      );
     } finally {
       await pool.query('DROP ROLE a_group');
     }
