@@ -2268,7 +2268,7 @@ export function draftReceiptPayable(
     readonly product: string;
     readonly prefix: string;
   },
-) {
+): CustomizationPatch | null {
   if (
     !choice?.product ||
     typeof choice.prefix !== 'string' ||

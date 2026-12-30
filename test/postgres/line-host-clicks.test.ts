@@ -107,7 +107,7 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
     await o.visit(record);
     assert.match(
       await o.text(),
-      /Hours on tasks 0\.50 · With a clock still running \(0\.50 so far\)\. What is billed, paid or booked counts 0\.00\. Removed lines are not counted\. All hours 0\.5 · With a clock still running\. What is billed, paid or booked does not count it yet\./u,
+      /Hours on tasks 0\.50 · With a clock still running \(0\.50 so far\)\. What is billed, paid or booked counts 0\.00\. Removed lines are not counted\. All hours 0\.50 · With a clock still running\. What is billed, paid or booked does not count it yet\./u,
       'the record leaves out a running clock without a word',
     );
     await list('Job');

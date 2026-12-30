@@ -20,6 +20,7 @@ import {
   memberFixture,
   recorded,
 } from '../helpers/bom-fill-fixture.js';
+import { lineFillDraftProblem } from '../../packages/customization/src/apply/line-fill.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import {
   fill,
@@ -512,4 +513,34 @@ test('review 6: a source shared by every company is refused and not offered', ()
   assert.ok(refused.status === 'refused');
   assert.equal(refused.code, 'CUSTOMIZE_LINE_FILL_INVALID');
   assert.equal(refused.message, customization.LINE_FILL_SENTENCES.sourceShared);
+});
+
+test('a line with stages needs no stage from its fill: it begins in the first one', () => {
+  const lines = id('entity', 'sheet_lines');
+  const { authored } = memberFixture(fillMember(), [
+    {
+      kind: 'declareLifecycle',
+      entity: lines,
+      initial: 'Needed',
+      states: [{ label: 'Needed' }, { label: 'Skipped' }],
+      transitions: [{ label: 'Skip', from: 'Needed', to: 'Skipped' }],
+    },
+  ]);
+  // As the server asks it: there the stage is a field of the line.
+  const design = normalized(authored) as unknown as Record<string, unknown>;
+  const says = (from: string) => {
+    const member = fillMember() as { map: { from: string }[] };
+    return lineFillDraftProblem(design, [
+      customization.CustomizationPatchSchema.parse({
+        ...member,
+        map: member.map.filter((one) => one.from !== from),
+      }) as never,
+    ]);
+  };
+  assert.equal(says(''), null);
+  // What nobody gives a line is still asked for, and the stage is not named.
+  assert.match(
+    says(field('pattern_lines_line_number')) ?? '',
+    /^A line cannot be saved without “Line number”, and this leaves it out/u,
+  );
 });
