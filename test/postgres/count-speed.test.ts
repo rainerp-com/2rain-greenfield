@@ -26,6 +26,9 @@ const STOCK_KEY = /pg_advisory_xact_lock\(\$1::integer, \$2::integer\)/u;
 /** What this process sends while somebody listens. Set before the first
  * connection: the program keeps a client's `query` as it is then. */
 let listening: string[] | null = null;
+/** What the program states of a confirmed document, changed on its way. */
+let restate: ((review: { lines: Record<string, object> }) => void) | null =
+  null;
 const proto = pg.Client.prototype as unknown as {
   query: (...given: unknown[]) => unknown;
 };
@@ -37,6 +40,15 @@ proto.query = function (this: unknown, ...given) {
       ? first
       : (first as { text?: string } | undefined)?.text;
   if (text !== undefined && !STOCK_KEY.test(text)) listening?.push(text);
+  if (restate && text?.includes('platform.stock_attest_legacy(')) {
+    const values = [...(given[1] as unknown[])];
+    const review = JSON.parse(String(values.at(-1))) as Parameters<
+      typeof restate
+    >[0];
+    restate(review);
+    values[values.length - 1] = JSON.stringify(review);
+    return real.call(this, first, values, ...given.slice(2));
+  }
   return real.apply(this, given);
 };
 async function sent(run: () => Promise<unknown>): Promise<string[]> {
@@ -330,6 +342,73 @@ test('COUNT-SPEED-1 in the books', { timeout: 600_000 }, async (t) =>
           ]);
         },
       );
+
+      await t.test(
+        'a confirmed line without a movement is refused',
+        async () => {
+          const item = await p.newItem();
+          await p.receive(item, [['7', '2.67']]);
+          const step = await c.reviewed([{ item, physical: '6' }]);
+          const shown = await c.preview(step);
+          const facts = async () =>
+            (
+              await w.pool.query<{ n: string }>(
+                'SELECT count(*)::text AS n FROM platform.inventory_movement_facts',
+              )
+            ).rows[0]!.n;
+          const before = await facts();
+          const oneMore = async (run: () => Promise<unknown>, what: string) => {
+            restate = ({ lines }) => {
+              lines['999'] = Object.values(lines)[0]!;
+            };
+            try {
+              await assert.rejects(run(), undefined, `${what} was posted`);
+            } finally {
+              restate = null;
+            }
+            assert.equal(await facts(), before, what);
+          };
+          await oneMore(() => c.confirm(step, shown), 'a count');
+          const receipts = stockReceipts({ ...w, item }, supplier);
+          const drafted = await receipts.draft(
+            [{ quantity: '3', unitCost: '1.01' }],
+            COMPANY,
+          );
+          await oneMore(async () => {
+            const done = await receipts.submit(drafted.input);
+            assert.equal(done.outcome, 'succeeded');
+          }, 'a receipt');
+          // And as it was confirmed, it posts.
+          assert.equal((await c.confirm(step, shown)).outcome, 'succeeded');
+        },
+      );
+
+      await t.test('nobody states the columns: the database does', async () => {
+        const db = await w.pool.connect();
+        try {
+          await db.query('BEGIN');
+          const { rows: was } = await db.query<{ grant: string; own: unknown }>(
+            'SELECT grant_id::text AS grant, moved AS own FROM platform.inventory_legacy_posts LIMIT 1',
+          );
+          assert.ok(was[0]!.own);
+          const { rows } = await db.query<{ kept: unknown }>(
+            `WITH yes AS (INSERT INTO platform.inventory_legacy_grants
+                 SELECT (jsonb_populate_record(g, jsonb_build_object('grant_id', gen_random_uuid()))).*
+                   FROM platform.inventory_legacy_grants g WHERE g.grant_id = $1 RETURNING grant_id)
+             INSERT INTO platform.inventory_legacy_posts
+               SELECT (jsonb_populate_record(p, jsonb_build_object('grant_id', yes.grant_id,
+                 'transaction_id', gen_random_uuid(), 'invocation_id', gen_random_uuid(),
+                 'moved', '{"another":{"quantity":"another"}}'::jsonb))).*
+                 FROM platform.inventory_legacy_posts p CROSS JOIN yes WHERE p.grant_id = $1
+             RETURNING moved AS kept`,
+            [was[0]!.grant],
+          );
+          assert.deepEqual(rows[0]!.kept, was[0]!.own);
+        } finally {
+          await db.query('ROLLBACK');
+          db.release();
+        }
+      });
 
       await t.test('no login writes those columns', async () => {
         for (const tab of [
