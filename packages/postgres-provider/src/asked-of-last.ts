@@ -19,6 +19,8 @@ import {
 
 /** The records looked at: those that changed last. */
 const LAST = 100;
+/** How far back it looks for them, past those that are archived or gone. */
+const LOOKED_THROUGH = 1_000;
 
 export async function askedOfLastSentence(
   client: PoolClient,
@@ -46,7 +48,7 @@ export async function askedOfLastSentence(
       WHERE tenant_id = $1 AND environment_id = $2 AND record_type = $3
         AND invocation_outcome = 'SUCCEEDED'
       GROUP BY record_id ORDER BY max(stored_order) DESC LIMIT $4`,
-    [scope.tenantId, scope.environmentId, entityId, LAST],
+    [scope.tenantId, scope.environmentId, entityId, LOOKED_THROUGH],
   );
   const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const { legalEntity } = entity;
@@ -61,7 +63,9 @@ export async function askedOfLastSentence(
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
           AND environment_id = north_star_internal.trusted_environment_id()
           AND ${quoted(entity.archive.archivedAtColumn)} IS NULL
-          AND ${quoted(entity.recordIdentity.column)}::text = ANY($1::text[])`,
+          AND ${quoted(entity.recordIdentity.column)}::text = ANY($1::text[])
+        ORDER BY array_position($1::text[], ${quoted(entity.recordIdentity.column)}::text)
+        LIMIT ${String(LAST)}`,
       [last.map(({ id }) => id.toLowerCase())],
     );
     if (!there.length)

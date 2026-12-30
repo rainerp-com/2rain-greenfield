@@ -74,7 +74,7 @@ export const ZIBBET_DESIGN = [
     fields: [
       { label: 'What', type: 'text' },
       { label: 'Way', type: 'choice', options: ['Hired', 'Sold'] },
-      { label: 'Amount', ...CAD },
+      { label: 'Amount', ...CAD, required: true },
     ],
   },
   { kind: 'addLink', entity: ZIBBET_LINES, label: 'Gadget', target: GADGET },
@@ -204,3 +204,12 @@ export const PLONK_AGREED = {
   link: relation('custom_zibbet_plonk'),
   states: ['Agreed'],
 };
+/** The stage of the linked record. */
+export const PLONK_IS_AGREED = compares(
+  {
+    ...through('custom_zibbet_plonk', ''),
+    fieldId: `${NS}:derived_state_field.machine.custom_plonk`,
+  },
+  'equal',
+  text(`${NS}:state.custom_plonk_agreed`),
+);

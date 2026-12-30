@@ -386,9 +386,9 @@ export function compiledMoveConditions(
     if (!compiled) return [];
     if (!c.askedWhen)
       return [
-        'stays' in c && c.stays
+        ('stays' in c && c.stays
           ? { ...compiled, stays: compiledStays(machine, transition) }
-          : compiled,
+          : compiled) as CompiledMoveCondition,
       ];
     // Whoever only asks what an action looks at takes it as always asked.
     return [

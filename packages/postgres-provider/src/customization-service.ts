@@ -8598,10 +8598,16 @@ export class PostgresCustomizationService {
     const definition = parseNormalizedApplicationPackageJson(
       live.normalizedDefinitionBytes,
     );
-    const query = projectionBinding(
+    const { payload } = projectionBinding(
       live.compiled,
       PROJECTION_FAMILY_IDS.queryCatalog,
     );
+    const query = {
+      familyId: PROJECTION_FAMILY_IDS.queryCatalog,
+      payload,
+      payloadSchemaVersion: (payload as { readonly schemaVersion: string })
+        .schemaVersion,
+    };
     return withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
