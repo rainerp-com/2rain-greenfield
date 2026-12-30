@@ -12,6 +12,12 @@ export const SITE_LIMITS = Object.freeze({
    * and `waiting`: of everybody. */
   page: { address: 120, network: 600, open: 10, atOnce: 4, waiting: 50 },
   picture: { address: 600, network: 3_000, open: 30, atOnce: 2, waiting: 50 },
+  /** The time of the database for everybody together: so much for a rush, and
+   * in one that lasts so much of every second comes back. While it is used up
+   * there is one question of each kind at a time, so that staff keep the
+   * machine. */
+  rushMs: 3_000,
+  lasting: 0.5,
   minuteMs: 60_000,
   waitMs: 1_000,
   /** So many addresses are counted; what comes after them in the same minute is
@@ -53,12 +59,28 @@ export interface SiteGate {
   enter(asked: SiteAsked, address: string): Promise<(() => void) | null>;
 }
 
-export function siteGate(limits: Limits = SITE_LIMITS): SiteGate {
+export function siteGate(
+  limits: Limits = SITE_LIMITS,
+  /** Never the time of day, which can jump. */
+  now: () => number = () => performance.now(),
+): SiteGate {
   const counts = new Map<string, number>();
   const open = new Map<string, number>();
   const halls = {
     page: { running: 0, queue: [] as (() => void)[] },
     picture: { running: 0, queue: [] as (() => void)[] },
+  };
+  let left = limits.rushMs;
+  let seen = now();
+  /** How many of a kind may run now. Each that runs uses the time up, and what
+   * lasts of it comes back. Asked before each change of what runs. */
+  const roomFor = (asked: SiteAsked): number => {
+    const at = now();
+    const running = halls.page.running + halls.picture.running;
+    left += (at - seen) * (limits.lasting - running);
+    left = Math.min(limits.rushMs, Math.max(0, left));
+    seen = at;
+    return left > 0 ? limits[asked].atOnce : 1;
   };
   /** Whether it is one of those that may still ask in this minute. */
   const counted = (all: readonly (readonly [string, number])[]): boolean => {
@@ -78,28 +100,29 @@ export function siteGate(limits: Limits = SITE_LIMITS): SiteGate {
       const most = limits[asked];
       const { own, network } = sourcesOf(address);
       const key = `${asked} ${own}`;
-      const now = open.get(key) ?? 0;
+      const held = open.get(key) ?? 0;
       if (
-        now >= most.open ||
+        held >= most.open ||
         !counted([
           [key, most.address],
           ...(network ? [[`${asked} ${network}`, most.network] as const] : []),
         ])
       )
         return null;
-      open.set(key, now + 1);
+      open.set(key, held + 1);
       const leave = () => {
-        const left = open.get(key)! - 1;
-        if (left) open.set(key, left);
+        const others = open.get(key)! - 1;
+        if (others) open.set(key, others);
         else open.delete(key);
       };
       const hall = halls[asked];
-      if (hall.running >= most.atOnce) {
+      if (hall.running >= roomFor(asked)) {
         const come =
           hall.queue.length < most.waiting &&
           (await new Promise<boolean>((resolve) => {
             const next = () => {
               clearTimeout(late);
+              hall.running += 1;
               resolve(true);
             };
             const late = setTimeout(() => {
@@ -115,10 +138,10 @@ export function siteGate(limits: Limits = SITE_LIMITS): SiteGate {
       } else hall.running += 1;
       return () => {
         leave();
-        // Whoever waited longest takes the place over.
-        const next = hall.queue.shift();
-        if (next) next();
-        else hall.running -= 1;
+        const room = roomFor(asked);
+        hall.running -= 1;
+        // Whoever waited longest comes next, as many as there is room for.
+        while (hall.running < room && hall.queue.length) hall.queue.shift()!();
       };
     },
   };

@@ -145,6 +145,42 @@ test('the database gets so many questions at once, and one address does not fill
   assert.ok(again.every(Boolean));
 });
 
+test('a rush that lasts leaves the database to the staff: one question at a time once its share is used up', async () => {
+  let time = 0;
+  const { rushMs, lasting, page } = SITE_LIMITS;
+  const gate = siteGate({ ...SITE_LIMITS, waitMs: 20 }, () => time);
+  let n = 0;
+  const enter = () => gate.enter('page', `198.51.100.${String((n += 1))}`);
+  /** How many of six that come together are let in, and give their place back
+   * after so long. */
+  const six = async (takes: number) => {
+    const all = await Promise.all(Array.from({ length: 6 }, enter));
+    const places = all.filter((leave) => leave !== null);
+    time += takes;
+    for (const leave of places) leave();
+    return places.length;
+  };
+  // Six at once are a rush as every page brings one.
+  assert.equal(await six(100), page.atOnce);
+  assert.equal(await six(rushMs), page.atOnce);
+  // Now it is used up, and stays so while they go on.
+  for (let round = 0; round < 3; round += 1) {
+    const one = (await enter())!;
+    time += 50;
+    // Nor does another come beside one that runs, though time went by.
+    assert.equal(await six(0), 0, String(round));
+    one();
+  }
+  // The other kind has its one as well.
+  const picture = await gate.enter('picture', '203.0.113.7');
+  assert.ok(picture);
+  picture();
+  // However long it went on, it comes back with quiet, and as one rush alone.
+  time += (4 * rushMs) / lasting;
+  assert.equal(await six(rushMs), page.atOnce);
+  assert.equal(await six(0), 1);
+});
+
 test('no more than so many addresses are kept, and none after its minute', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const gate = siteGate({ ...SITE_LIMITS, counted: 2 });
