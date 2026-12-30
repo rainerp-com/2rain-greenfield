@@ -124,6 +124,8 @@ const STEP_EXEMPT: Exempt = {
     'nameStatementAccount bringInStatement takeStatementBack startFromLines',
   'a match is kept beside the line and the entry; no field of a record is written':
     'matchLine undoMatch',
+  'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
+    'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };

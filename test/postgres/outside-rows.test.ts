@@ -181,6 +181,15 @@ test('lines that come by a connection', { timeout: 600_000 }, async (t) => {
         assert.equal(after.said, 'bank.nothingNew');
         await w.pass(feed);
         assert.equal((await standing(c.id)).length, 4);
+        // An equal payment that the service shows later is one more.
+        c.service.put({
+          number: 'f-5',
+          day: dayOf(7),
+          value: -600,
+          words: 'Lunch',
+        });
+        await w.pass(feed);
+        assert.equal((await standing(c.id)).length, 5);
         assert.deepEqual(await w.lost(), []);
       },
     );

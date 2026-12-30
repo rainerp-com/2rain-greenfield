@@ -42,6 +42,7 @@ import {
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { giveOwnerSeat } from '../helpers/outside-rows-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import {
@@ -311,6 +312,22 @@ test(
               String(told[0]!.values[NOTICE.words]),
               /does not take the key any more.*by file meanwhile/u,
             );
+            // Whoever may not read one of the lists is told that, and never another value.
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.runtime.queryGateway,
+              run: (work) =>
+                w.app.runtime.entry.run({ headers: MANAGER }, (view) =>
+                  work(view as never),
+                ),
+              company: COMPANY,
+            });
+            for (const source of [
+              'northstar.outside:source.connections',
+              'northstar.outside:source.rows',
+              'northstar.notices:source.mine',
+            ])
+              assert.ok(asked.includes(source), `${source} was not asked`);
             assert.match(
               (await press('feeds', 'askRowsNow', {}, rowId)).says,
               /does not take the key any more/u,

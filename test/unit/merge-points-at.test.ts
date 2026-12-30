@@ -218,6 +218,8 @@ const NO_RECORD = [
     bank_statement_accounts
     bank_outstanding_items bank_reconciliation_events
     bank_entry_totals bank_line_totals bank_match_sets
+    outside_feeds outside_fetches outside_row_versions outside_rows
+    outside_services outside_takers
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
     billing_charge_lines billing_rate_tables booking_approval_grants
     booking_receipts boundary_lock_events business_calendar_versions
