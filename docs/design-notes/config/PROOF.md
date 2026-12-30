@@ -4,18 +4,20 @@
 
 - **How.** Each kind of block states, as data, what it needs, shows and fills in, who may do it and in which stage. One check walks the whole design and asks of each need: does it exist, who can give it, where, when, and does it wait for itself? It knows no block, trade or field by name.
 - **Three answers.** *Holds*, *does not hold* (with a short story and a cure), *not known* (and why). "Not known" is never shown as good.
-- **Can it be trusted?** We set it against the real application: a script did everything the check calls possible, as the person it names, in ten designs we already had and ten small new ones. 844 presses, none refused. The first runs were refused in places: the application found six things the check did not know. They are in now.
-- **What is wrong today.** In 121 designs of our own tests the check finds 46 different faults, in 60 designs. 40 are the one you described: *something is needed, and no box says so.*
+- **Can it be trusted?** We set it against the real application: a script did everything the check calls possible, as the person it names, in ten designs we already had and ten small new ones. 845 presses, none refused. The first runs were refused in places: the application found eight things the check did not know. They are in now.
+- **What is wrong today.** In 122 designs of our own tests the check finds 50 different faults, in 60 designs. 40 are the one you described: *something is needed, and no box says so.*
   1. "Take unit in" on a job is refused with "This record isn't linked to a fleet units". The form showed that box and did not say it would be needed.
   2. Somebody who works alone can ask for the approval of "Agree" and nobody can ever give it. The same happens when the last approver loses the role: today no word is said about it.
   3. A calculation of a company that never ends stops every save of that record, for the owner too. There is no way round it.
   4. A calculation can leave a must empty: it was stored. A person who does the same is refused.
 - **What the compiler lets through.** We put 31 faults into copies. The check names all of them. Today's compiler accepts 17.
 - **Own code.** Nobody can say what any program will do, so we do not try. The program states what it may answer and each reason for a no. The platform holds it to that at every run. And somebody named by role can always go on without it. Then the design holds, whatever the program does. We let programs misbehave in 12 ways: each was found before approval or caught at the run.
-- **What it cannot promise.** That a design is wise. That a person will do what they can do. What hangs on two stored values ("may happen"). The inside of our engines: that is the sister lane, BEHAVE-1. So today no design as a whole gets "holds", for each has an engine; its single record types do: 890 of 2,083 hold, 137 do not, 1,056 are not known.
+- **What it cannot promise.** That a design is wise. That a person will do what they can do. What hangs on two stored values ("may happen"). The inside of our engines: that is the sister lane, BEHAVE-1. So today no design as a whole gets "holds", for each has an engine; its single record types do: 904 of 2,096 hold, 138 do not, 1,054 are not known.
 - **How far it is.** Of 115 kinds of change in Customize, 56 state themselves completely from what they declare today, 8 more but for their engine, 40 need a hand, 11 were not tried.
 
-**One example to follow.** A trip links to a boat, and the link may stay empty. "Leave" also casts off the boat. The check says: *Somebody makes a Trip. It is Planned now. "Leave": "Boat" has to be filled in, because the action also does something there. The box in "New Trip" and "Edit Trip" may stay empty, and does not say that it is needed for "Leave". Cure: let the link be filled in where the record can still be edited, or let the step be left out when it is empty.* In the application the trip is saved without a word, and "Leave" is refused.
+**One example to follow.** A trip links to a boat, and the link may stay empty. "Leave" also casts off the boat. The check says: *Somebody makes a Trip. It is Planned now. "Leave": "Boat" has to be filled in, because the action also does something there. The box in "New Trip" may stay empty, and does not say that it is needed for "Leave". Cure: let the link be a must when the record is made, or take the step off the action.* In the application the trip is saved without a word, and "Leave" is refused.
+
+**When something does not hold, what then?** See “The cure”, at the end.
 
 **For you to decide:** (a) whether "needed, and no box says so" stops an approval or only warns; (b) your earlier ruling that a must of own code may hang on a box that may stay empty (`logic-block-use.ts:43`) goes against your new wish: reported, nothing changed; (c) who may go on without a program.
 
@@ -27,12 +29,12 @@ Marks: `RAN` (command beside it), `READ` (`file:line`), `NOT CHECKED`. `T` = `no
 | File | What |
 |---|---|
 | `canonical-model/src/config-contract.ts` | what a block states; the registry |
-| `config-blocks.ts` | the statements of today's blocks, 30 entries |
+| `config-blocks.ts` | the statements of today's blocks, 31 entries |
 | `config-condition.ts` | what a condition can still be, exactly |
 | `config-check.ts` | the walk; `checkConfig`, `configChange`, `unstated` |
 | `code-ring.ts`, `test/helpers/code-ring-run.ts` | the ring around own code |
 | `test/helpers/config-*.ts` | designs, faults, people, the driver on PostgreSQL |
-| `test/unit/config-*.test.ts`, `code-ring.test.ts`, `test/architecture/config-statements.test.ts` | 63 tests, about ten seconds but for the last file |
+| `test/unit/config-*.test.ts`, `code-ring.test.ts`, `test/architecture/config-statements.test.ts` | 63 tests, about ten seconds but for the last file; 49 more for the cure, 45 seconds |
 | `test/postgres/config-*.proof.ts` | run by hand; no shard carries them |
 
 `repository-hygiene.test.ts` is red on this branch in tests 3 and 4: the new test files are in no suite of `package.json`, which I did not touch. Test 10 (a lock's deadline) is red too; whether it is on the base here is NOT CHECKED.
@@ -85,7 +87,7 @@ RAN `H test/helpers/config-kinds.ts` (32 s): each of the 190 parts of `part-pair
 Proved on more than eight that differ, on made-up types (`config-made-up.ts`, `config-faults.ts`): must, link, move with a condition (five of sixteen), approval, linked step, button, check at a save, own code, lines and locked stages. A workflow with a wait and a paper that is sent: offline alone, not on PostgreSQL.
 
 ## 5. Real designs
-RAN `H test/helpers/config-designs.ts <folder>`, then `H test/helpers/config-run.ts <folder>`: 129 designs, 121 different (the shipped application, the ready-made company with every step, and every helper of the repository that makes a whole design by itself; 36 exports cannot stand alone and are named). Median 20 ms, longest 78 ms.
+RAN `H test/helpers/config-designs.ts <folder>`, then `H test/helpers/config-run.ts <folder>`: 129 designs, 121 different (the shipped application, the ready-made company with every step, and every helper of the repository that makes a whole design by itself; 36 exports cannot stand alone and are named). Median 20 ms, longest 78 ms. (CONFIG-2 ran it again: 122 different, 50 findings; the four more are links that a button leaves empty and nobody can fill in later. Why there is one design more is NOT CHECKED.)
 
 | | First run | Now |
 |---|---|---|
@@ -104,7 +106,7 @@ RAN `H test/helpers/config-designs.ts <folder>`, then `H test/helpers/config-run
 - The role taken from both approvers: what the owner reads before the yes names neither approvals nor "Send"; after it "Send" can be asked for and nobody can say yes.
 
 ## 6. The check against the application
-RAN `T test/postgres/config-check.proof.ts` (236 presses) and `config-real-designs.proof.ts` (608 presses in ten designs of ours, 66 record types of which the check says "holds"). Each act, in each stage, by each person named, all pressed through the ordinary gateway with real staff roles. **0 refused.**
+RAN `T test/postgres/config-check.proof.ts` (236 presses) and `config-real-designs.proof.ts` (609 presses in ten designs of ours, 66 record types of which the check says "holds"). Each act, in each stage, by each person named, all pressed through the ordinary gateway with real staff roles. **0 refused.**
 The other way round, RAN `config-faults-met.proof.ts`: four findings of made-up types are refused by the application.
 
 What the application taught the check, in the order it was found:
@@ -115,7 +117,10 @@ What the application taught the check, in the order it was found:
 5. What an action asks and what every save asks have to hold together.
 6. An act of an engine without a mark of its own was not told as "not known".
 
-Not pressed: changing a link in an existing record, engines' acts, workflows, papers, files.
+7. (CONFIG-2) An edit never takes a link (`module-runtime-interpreter.ts:31533`). A link may change later only where the owner says so, and only by somebody who can open the other record.
+8. (CONFIG-2) A check before an action reads the record as it stood. What the action itself asks for comes too late for it.
+
+Not pressed: engines' acts, workflows, papers, files.
 
 **31 faults on purpose**, RAN `T test/unit/config-check.test.ts`: all noticed by the right name. Of the first 29, five were missed at first: four because an action that was taken off was taken for an engine's, one because two rings were told apart wrongly. RAN `H test/helpers/config-compiler.ts`: 17 pass the compiler of today. It does find some already, two in good words (an approver without the right, `move-approvals.ts:264`; two records that wait for each other) and one in words no owner reads ("could not prove both a satisfying and violating create example", `formula-validation-plan.ts:585`). Some of the 14 are refused for their broken form, not for the fault.
 
@@ -196,10 +201,88 @@ Compiling the same designs takes seconds, so the check costs nothing beside it.
 4. **Words and cure** in whole sentences, without IDs.
 5. **Two designs on made-up types**: one that holds, one with a fault for each need. *Seen:* noticed by the right question.
 6. **Run all designs** (`config-run.ts`) and open each new finding by hand. A false alarm is cured in the statement, never in the walk.
-7. **Press it**: `ConfigDriver.everything` on both types and one real design. *Seen:* 0 refused, and the fault refused. **Do not leave this out**: all six errors of section 6 were found here and nowhere else.
+7. **Press it**: `ConfigDriver.everything` on both types and one real design. *Seen:* 0 refused, and the fault refused. **Do not leave this out**: all eight errors of section 6 were found here and nowhere else.
 
 Side by side: any kinds that write different places. One after the other: whoever adds a want or changes the walk. Before all: BEHAVE-1's contract and this one become one.
 
 **How they would join** (NOT BUILT): keep its `needs`, `shows`, `fills`, `refuses` as they are for the inside of an act, and put who, from, to, where and also around them. For one company its choices are answered; what is left of the act is then an ordinary act here, each need a `filled` with its refusal code, each fault of `checkAct` a `never`. That takes the place of today's `open` for that engine. Its `ownBehaviors` and my statement of own code say the same thing about a must on a box that may stay empty: one of them goes.
 
 **In a build, first**: the statements next to their blocks; the check after `candidate.ts:205`, warning only; the people's road; then `marked` shown on the forms, for that cures most of what was found. Then the ring in `applyLogicBlockUses`; and at once, without waiting for any of this, the must that a program can empty.
+
+## The cure
+**For the owner.** Yes: when something does not hold, the platform can propose what is needed and carry it out.
+- **How.** It tries the changes Customize already has on a copy, runs the whole check and the compiler again, and offers only what cures the fault and breaks nothing.
+- **What goes in by itself:** a cure that only adds, gives nobody a right, touches no money or stock and closes no way that was open. All others are asked, by name.
+- **Best before you approve.** An open change can be written better: all 48 faults we could try that way got a cure, 19 of them alone. A live design can only be added to: 27 of its 50 findings get none, because no change in Customize makes a live box a must or takes a rule off.
+- **Nothing you stored changes,** and a cure that went in as one change is taken back as one. We did both on a running company.
+- **It stops** after 24 tries for one fault and says so. It never guesses.
+- **One example to follow.** You add to Trip: "Drop" needs a "Reason". No box says so. The cure: *"Drop" asks for "Reason" itself, when somebody presses it.* It goes in with your change. Without it the form is silent and "Drop" is refused; with it the action takes the reason and goes.
+
+**For you to decide:** (a) should Customize learn to make a live box a must for new records, and to take a rule off an action? Most of the 27 wait for that. (b) May a cure go in without a question, or do you want to read each?
+
+### The counts
+RAN `H test/helpers/config-cure-run.ts` (faults on purpose, 40 s) and `H test/helpers/config-cure-designs.ts <found.json> <designs> <part> <of>` (ready-made designs; `found.json` is what `config-run.ts` writes). Every cure that is counted was compiled.
+
+| | cured alone | a choice | needs a yes | no cure |
+|---|---|---|---|---|
+| 31 faults on purpose, live | 2 | 0 | 14 | 15 |
+| 9 of them, as an open change | 3 | 2 | 4 | 0 |
+| 50 findings of ready-made designs, live | 1 | 0 | 22 | 27 |
+| 39 of them, as the open steps of their set | 16 | 5 | 18 | 0 |
+
+The other 11 findings are in designs that are not made of steps; five of them are the one that takes a list away on purpose. Of the 15 faults on purpose without a cure, the compiler refuses 10 as they stand, so an owner cannot get there.
+
+### How it is found
+| File in `packages/customization/src` | What |
+|---|---|
+| `config-cure.ts` | `cureOf` (one fault), `cureAll` (one after another), the ways |
+| `config-cure-changes.ts` | what a cure really changes, read from the two designs |
+| `config-cure-code.ts` | what a program states |
+
+`config-check.ts` stays the only check. There are eleven ways, each from what is asked (`Want`), where and by whom, to ordinary changes. None knows a block or a record type; a test brings a block nobody knows, and it gets its cure.
+
+| Question | Ways |
+|---|---|
+| WHAT | the missing answer or stage; a new box for a program; another step in the place of one that is gone |
+| WHO | a role gets the right; another approver; the right is put back; whoever asks may approve |
+| WHERE, `marked` | the box becomes a must; the button is shown only when the value is there |
+| WHEN | the action asks itself; the link may be filled in later; one more stage is open for editing; a way to the stage |
+| ORDER | one of two is no must any more. To turn a wait round: NOT BUILT |
+| last of all | the step, rule, check, workflow or approval goes |
+
+Two roads: an **open** change is written better (a member is changed, put elsewhere or left out); a **live** design only gets changes behind it. A box that no form shows has no cure: no change in Customize puts it back.
+
+### Which may go in alone
+Read from the two designs, never from the words of the cure (`readChanges`):
+- `drops`: a need, a step, a workflow or a value that fills itself is gone, or a new action goes round what an old one asks. `gives`: a role holds a right it did not hold. `money`: a money or stock section names the record type. `returns`: something somebody took off comes back. Any of these: **a yes**.
+- `closes`: a record that could be made and finished without the value no longer can, or the value is asked for before anybody knows it: **a choice**. Two that are equally small: also a choice.
+- None of these, and one is the smallest: **alone**.
+
+**Never offered** (`storedProblem`, tested with eight changes on purpose): a cure by which something live is gone or kept in another way, an action takes another right, a read no longer asks which company, or records change company. Nor one that brings a new fault, makes an act impossible that was possible, or that the compiler refuses. Who approves a design change is untouched.
+
+### On PostgreSQL
+RAN `T test/postgres/config-cure-open.proof.ts`, `config-cure-link.proof.ts`, `config-cure-yes.proof.ts` (80 s each, side by side; through the gateways, not through the pages). Seven acts that were refused go with the cure:
+1. "Leave" (its boat is a must now); 2. "Drop" (takes the reason); 3. "Stand down" (the crew is a must); 4. saving a Wick with its own calculation;
+5. "It came" on an order without a place, which is filled in on the saved order; 6. "Leave" without the step on the boat; 7. "Send" by an owner who works alone.
+
+For 5 to 7 the records were there before, and the cure was published through Customize's own service. All 426 tables were compared: no row that names these records had changed. Then it was rolled back: the rows stayed, and new records were refused as before.
+
+**What this found:**
+- The application refused my first cure of "Stand down": the check had taken it for good. Points 7 and 8 of section 6 come from this work.
+- A second step back is refused (`customization-service.ts:7341`). So a cure of several parts goes in as ONE change; otherwise an approval would be off for a moment, too. Where Customize takes no such set (a role, a program, a rule) the parts stay separate, and only the last can be taken back.
+- The page on which an action asks for a value puts no star at it (`surface-runtime.ts:24588`, READ) and cannot ask for a number (`move-questions.ts:20`, READ), so that is not offered for numbers.
+- The check's advice was wrong in one place: a step cannot be "left out when the link is empty". Customize has no such choice.
+
+### Own code
+What a program **states** can be cured: a no it never named, a help that names a box which is gone (`cureStatement`, tested). Who may go on without it is never filled in, for that gives a right. What it may answer only its author knows.
+A change **of the program** is written anew. What exists (READ): the assistant drafts one as `saveLogicBlock` (`ai-draft-kinds.ts:716`); its examples run at the draft, at approval and at release (`logic-block-runtime.ts:94`); a refused draft goes back to the assistant at most twice (`customization-service.ts:2777`). Missing: this check's finding as the reason for such a new try. NOT BUILT.
+
+### How it ends
+At most 24 proposals for one fault and 32 faults in one go (`MAX_CURE_TRIES`, `MAX_CURE_ROUNDS`). Each cure that goes in takes a fault away and brings none, so it cannot go in circles. After that the person gets the fault, what was tried, and why each was not enough. One fault takes about 1 s in the middle and 44 s at most, on the longest set of steps with other work on the machine.
+
+### What it does not promise
+- That the smallest cure is the one you want. "Alone" means nothing is lost by it, not that it is wise.
+- The page for the question and the yes is NOT BUILT; it would be the ordinary "read it and say yes" step.
+- That a new must for a program's box is right for old records, which lack it: NOT CHECKED.
+
+**In a build:** ask `cureAll` where the check stands (after `candidate.ts:205`); put what goes in alone into the same draft, told in one line; put the rest before whoever drafts.

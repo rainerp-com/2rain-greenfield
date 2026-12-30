@@ -30,3 +30,6 @@
 - 2026-12-30 18:37 6b: the 31 faults live: 2 cured alone, 14 need a yes, 15 no cure; 9 as an open change: 3 alone, 2 a choice, 4 a yes. Tests and the statements of own code next
 - 2026-12-30 18:44 6b on PostgreSQL, live: the same records go on after the cure, nothing stored of them changed. Found: only the last change can be taken back (customization-service.ts:7341), so a cure of several parts goes in as one change
 - 2026-12-30 18:46 6b: code, 49 unit tests and three PostgreSQL proofs written; the proofs of CONFIG-1 run again on the corrected check
+- 2026-12-30 18:50 6b: CONFIG-1's ten real designs pressed again, now with links changed later: the application refused one (a role cannot open a record every company shares, so it cannot link to it). Stated now
+- 2026-12-30 18:58 6b: counts taken on the last code: 31 faults live 2/0/14/15, 9 open 3/2/4/0; 50 findings of ready-made designs live 1/0/22/27, 39 open 16/5/18/0 (alone/choice/yes/none). PROOF.md: section 'The cure' written, eight sentences corrected; last runs repeated
+- 2026-12-30 18:59 CONFIG-2 done: 49 unit tests of the cure, 63 of CONFIG-1, the PostgreSQL proofs, types, lint and boundaries green on the last code

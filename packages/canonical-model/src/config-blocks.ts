@@ -362,13 +362,36 @@ registerConfigBlock({
                 ),
               )
           : undefined;
+      const own = person(design, op, narrowings(design));
+      const to = target(
+        rows(design, 'relations').find(
+          (r) => r.relationId === effect.relationId,
+        )?.targetEntity,
+      );
+      const read = live(design, 'queries').find(
+        (q) =>
+          q.queryType === 'get' &&
+          q.tier === 'q0' &&
+          !q.readModel &&
+          target(q.sourceEntity) === to,
+      );
       return [
         {
           actId: String(op.operationId),
           block: 'link later',
           label: String(op.label),
           entityId,
-          by: person(design, op, narrowings(design)),
+          // Whoever chooses the other record has to be able to open it; one
+          // that every company shares no role can (`sharedOp`).
+          by: {
+            ...own,
+            permissionIds: [
+              ...new Set([...own.permissionIds, target(read?.permission)]),
+            ].filter(Boolean),
+            ...(read && !read.legalEntityScope
+              ? { shared: true as const }
+              : {}),
+          },
           ...(from ? { from } : {}),
           shows: [{ id: String(effect.relationId), marked: false }],
           fills: [],
@@ -1070,7 +1093,7 @@ registerConfigBlock({
               where: OWN,
               want: { kind: 'filled' as const, id: String(step.relationId) },
               otherwise: 'refuse' as const,
-              cure: 'Let the link be filled in where the record can still be edited, or let the step be left out when it is empty.',
+              cure: 'Let the link be a must when the record is made, or take the step off the action.',
             },
           })),
         ),
