@@ -553,7 +553,6 @@ test(
               const file = await hand(dot, 'kept', tray);
               const calls = asked.length;
               await startByFile(desk.worker, desk.scope);
-              await opens(ada, false);
               const run = async () =>
                 (
                   await pool.query(
@@ -561,22 +560,27 @@ test(
                     [file],
                   )
                 ).rows[0];
-              await desk.work();
-              const stands = await run();
-              assert.deepEqual(
-                [stands.status, stands.reason],
-                ['SUSPENDED', 'clock-person-no-right'],
-              );
-              assert.equal(await reading(file), undefined);
-              assert.equal(asked.length, calls);
-              // Its turn comes while they may not: no run, and the start stays.
-              const meanwhile = await hand(dot, 'meanwhile', tray);
-              await go();
-              assert.deepEqual(await became(meanwhile), ['trays: noRight']);
-              assert.equal(await when('trays'), 'When a file is handed in.');
-              // Nor could they begin one now.
-              assert.doesNotMatch((await begin('trays')).said, /yours/u);
-              await opens(ada, true);
+              await opens(ada, false);
+              let stands: Awaited<ReturnType<typeof run>>;
+              try {
+                await desk.work();
+                stands = await run();
+                assert.deepEqual(
+                  [stands.status, stands.reason],
+                  ['SUSPENDED', 'clock-person-no-right'],
+                );
+                assert.equal(await reading(file), undefined);
+                assert.equal(asked.length, calls);
+                // Its turn comes while they may not: no run, and the start stays.
+                const meanwhile = await hand(dot, 'meanwhile', tray);
+                await go();
+                assert.deepEqual(await became(meanwhile), ['trays: noRight']);
+                assert.equal(await when('trays'), 'When a file is handed in.');
+                // Nor could they begin one now.
+                assert.doesNotMatch((await begin('trays')).said, /yours/u);
+              } finally {
+                await opens(ada, true);
+              }
               await desk.goOn(ada, stands.id);
               await desk.work();
               assert.equal((await reading(file))?.outcome, 'made');
