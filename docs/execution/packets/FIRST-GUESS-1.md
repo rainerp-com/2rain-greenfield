@@ -2,7 +2,9 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/FIRST-GUESS-1` on `packet/CHOICE-MEMORY-1` b885c221c5 (LAST) and `packet/BOOKS-EXAM-1`. Critical: money (an account is proposed), rights, company separation. **No migration, no new function, login, right or table.** Design read: REVISE at 96d6c7bb27; its four musts, shoulds and rulings are in the code and below.
+Branch `packet/FIRST-GUESS-1` on `packet/CHOICE-MEMORY-1` b885c221c5 (LAST) and `packet/BOOKS-EXAM-1`. Critical: money (an account is proposed), rights, company separation. Design read: REVISE at 96d6c7bb27; its four musts, shoulds and rulings are in the code and below.
+
+**For the owner: one migration, 0410 (number for the join to give), which only closes.** The function that says which parts of a change wait for a review of their own (`staff_member_closed_part`) is stated again with one line more: "propose a guess" stays closed in the real sign-in. No new function, login, right or table. The takeover found it: the check "every field of every kind has an answer" was red, and a guess reaches the AI service, so the harmless list was not true for it. A lane that states this function again has to keep the line.
 
 **A company adds this by** ticking "propose a guess where nothing was chosen before" on a field that starts from what was chosen before, **sees then** "A guess: ..." with one line why, already filled in on the form and not saved, **and without it** everything is as before.
 
@@ -29,7 +31,7 @@ Branch `packet/FIRST-GUESS-1` on `packet/CHOICE-MEMORY-1` b885c221c5 (LAST) and 
 - **Never proof:** `proposeChoices` (what BANK-MATCH-1 and BILL-IN-1 ask) never gives a guess. Beside it stands `guessChoices(view, { entityId, fieldId, company, cases: [{ same, words }] })`, which gives `null` or `{ value, guess: "why" }`: no count, no day, no name, so nobody can take it for a choice. **A guess is only shown to a person; no program writes it into a record, a draft, a rule or a proof.** `test/architecture/first-guess.test.ts` holds who asks and where each shows it: today the form and the document editor.
 
 ## 4. Closed, and the owner's list
-- No server gives the program a model for guesses (`guessWith` is called by tests only). The part `guess` is not on the list of closed parts, for that list stands in the database too.
+- No server gives the program a model for guesses (`guessWith` is called by tests only). The part `guess` is on the list of closed parts, in the program and in the database.
 - **For the owner:** with a guess, words of a record, names it links to and the company's own list go to the AI service at a save. Before it opens: a purpose and an agreement of its own, a small migration. As `chat`, only who may change the application would get guesses, a bookkeeper none.
 - Reader number 294 for `day` and `guess` (provisional): an older program refuses the rule instead of ordering old records wrongly.
 - **Cost of one question** (estimated tokens, dearest and cheaper model): 1 line and 28 entries 0.009 / 0.004 USD; 25 lines 0.037 / 0.018; 100 lines and 300 entries 0.15 / 0.08. A save waits 20 seconds at most; the true wait is not measured.

@@ -372,6 +372,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'moments',
     ],
     declareFollower: ['stopOf'],
+    // FIRST-GUESS-1: words of a record go to the AI service at a save.
+    declareStartingValue: ['guess'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     // SMART-LIST-1: or by the values it compares.
     // And a list of its own over rows an engine gives, a view that is changed
