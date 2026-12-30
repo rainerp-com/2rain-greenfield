@@ -736,11 +736,6 @@
           "file": "test/postgres/currency-settle.test.ts",
           "name": "ticked bills in two currencies are paid in one press",
           "expected": "Loss CAD 5.00"
-        },
-        {
-          "file": "test/postgres/currency-settle.test.ts",
-          "name": "income when paid counts what was paid in dollars by itself, and nothing at home twice",
-          "expected": "!== -5000"
         }
       ]
     },

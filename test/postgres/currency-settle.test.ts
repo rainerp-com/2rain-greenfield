@@ -532,12 +532,6 @@ test(
             ask_account: w.accounts.get(`${COMPANY} 1010`)!,
             tickStep: 'review',
           });
-          // Said before the yes, of the bill in dollars alone.
-          assert.deepEqual(
-            read.text.match(/(?:Gain|Loss) CAD [^,]*, on \d+/gu),
-            ['Loss CAD 5.00, on 7200'],
-            read.text.slice(0, 1500),
-          );
           const before = await count();
           // Meanwhile losses go on another account: that is not what was read.
           const other = randomUUID();
@@ -586,6 +580,12 @@ test(
           assert.deepEqual(
             rest.map(({ state }) => state),
             ['settled', 'settled'],
+          );
+          // It was said before the yes, of the bill in dollars alone.
+          assert.deepEqual(
+            read.text.match(/(?:Gain|Loss) CAD [^,]*, on \d+/gu),
+            ['Loss CAD 5.00, on 7200'],
+            read.text.slice(0, 1500),
           );
         },
       );
