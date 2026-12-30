@@ -169,6 +169,106 @@
           "expected": "bank.differenceNotZero"
         }
       ]
+    },
+    {
+      "name": "match-made-is-of-this-press",
+      "claim": "Lost payment: a match keeps as made with it only a payment that its own transaction wrote; without it the undo of the match makes void a payment that somebody else made and that stands for itself.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "    WHERE x.xmin = pg_current_xact_id()::xid;\n",
+      "replacement": "    WHERE true;\n",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "a payment is taken as made with the match only where this very transaction wrote it",
+          "expected": "would make somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-only-as-said",
+      "claim": "Money booked with nobody asked: what the AI books by itself is refused unless the company said so for that amount, whatever the engine thinks of it.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "  IF itself THEN\n    rule",
+      "replacement": "  IF false THEN\n    rule",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "the company let it book no gap"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-in-their-own-run",
+      "claim": "Wider rights: by itself a match is made only in an open run of the AI that belongs to the very person whose rights it uses; without the check the run of anybody carries it.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "         AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)\n",
+      "replacement": "\n",
+      "test": { "files": ["test/postgres/bank-match.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "a run of somebody else"
+        }
+      ]
+    },
+    {
+      "name": "match-not-where-the-text-names-another",
+      "claim": "The wrong paper is paid: a line whose words name the number of another open amount is never exact, whatever that one's amount or day; without the check the amount and the name alone book it on this one.",
+      "file": "packages/canonical-model/src/find-parts.ts",
+      "original": "    if (number !== undefined) return ask({ why: 'namesAnother', number });\n",
+      "replacement": "    void number;\n",
+      "test": {
+        "files": ["test/unit/find-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "asks where the text names the number of another open amount, whatever its amount, day or way",
+          "expected": "exact"
+        }
+      ]
+    },
+    {
+      "name": "match-found-again-behind-the-locks",
+      "claim": "Money booked on an answer that is no longer the only one: by itself the answer is found again behind the locks and has to be the same; without it what came since the first look is not seen.",
+      "file": "packages/postgres-provider/src/match-steps.ts",
+      "original": "        await again?.(client);\n",
+      "replacement": "        void again;\n",
+      "test": {
+        "files": ["test/postgres/bank-match-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-papers.test.ts",
+          "name": "by itself the answer is found again behind the locks: a second one that came meanwhile is asked about",
+          "expected": "it was booked though a second answer had come"
+        }
+      ]
+    },
+    {
+      "name": "match-without-a-press-says-its-run",
+      "claim": "Money booked with nobody asked: a match whose yes did not come from a press is held to all that is asked of one made by itself, also where its proof names no run; without the check it passes as a person's.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "  itself := coalesce(args->'proof' ? 'run', false) OR NOT EXISTS (",
+      "replacement": "  itself := coalesce(args->'proof' ? 'run', false) OR false AND NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/bank-match.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "passed as a press"
+        }
+      ]
     }
   ]
 }

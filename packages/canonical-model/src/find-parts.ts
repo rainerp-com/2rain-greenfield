@@ -11,6 +11,10 @@
  * and every day is within the company's days. Other answers are looked for
  * among sets of up to four parts (`PROOF_PARTS`); an answer of more parts is
  * proposed and never exact.
+ *
+ * It is not exact either where the text or something open points elsewhere: the
+ * text names the number of an open amount that is not in the answer; an equal
+ * answer lies outside the days; or a name is only a piece of a longer known one.
  */
 export interface Wanted {
   /** Whole cents, with its sign. */
@@ -46,6 +50,9 @@ export interface FindOptions {
     readonly amount: number;
     readonly day: string;
   }[];
+  /** Names that are known beside those of what is open. A longer one of them in
+   * the text takes a shorter one its proof. */
+  readonly knownNames?: readonly string[];
   /** Something open was not given (kept from the person, or too many). */
   readonly notAllGiven?: boolean;
   /** Steps the search may take, for all parties together. */
@@ -72,6 +79,16 @@ export interface Answer {
 
 export type Unsure =
   | { readonly why: 'nothing' }
+  /** The text says the number of something open that is not in the answer. */
+  | { readonly why: 'namesAnother'; readonly number: string }
+  /** The text says a longer name than that of the answer. */
+  | {
+      readonly why: 'longerName';
+      readonly name: string;
+      readonly longer: string;
+    }
+  /** An equal answer is open, but not within the days. */
+  | { readonly why: 'outsideDays'; readonly apart: number }
   | { readonly why: 'several'; readonly answers: number }
   /** Another open line could be the one: the same payment came twice, say. */
   | { readonly why: 'otherLine' }
@@ -120,30 +137,35 @@ const cents = (amount: number): number => {
   return amount;
 };
 
-/** Whether the text names it: a whole number of a paper, or a whole name. */
-function namer(wanted: Wanted): (open: OpenAmount) => NamedBy {
+/** What the text says: whole numbers of papers, and whole names. */
+function reader(wanted: Wanted): {
+  /** The first of these numbers that stands in the text. */
+  readonly numberIn: (numbers: readonly string[]) => string | undefined;
+  /** Those of these names that stand in the text, the longest first. */
+  readonly namesIn: (names: readonly string[]) => readonly string[];
+} {
   const text = ` ${words(wanted.text)} `;
   const digits = String(Math.abs(wanted.amount));
   // "TRANSFER 500" says the amount, not paper 500.
   const said = new Set([digits, digits.replace(/00$/, '')]);
-  return (open) => {
-    if (open.ruled) return 'rule';
-    for (const number of open.numbers ?? []) {
-      const one = words(number);
-      const digitsOf = one.replace(/\D/g, '');
-      if (digitsOf.length < 3 || said.has(one)) continue;
-      if (
-        text.includes(` ${one} `) ||
-        text.includes(` ${one.replace(/ /g, '')} `)
-      )
-        return 'number';
-    }
-    for (const name of open.names ?? []) {
-      const one = words(name);
-      if (one.replace(/ /g, '').length >= 4 && text.includes(` ${one} `))
-        return 'name';
-    }
-    return null;
+  return {
+    numberIn: (numbers) =>
+      numbers.find((number) => {
+        const one = words(number);
+        return (
+          one.replace(/\D/g, '').length >= 3 &&
+          !said.has(one) &&
+          (text.includes(` ${one} `) ||
+            text.includes(` ${one.replace(/ /g, '')} `))
+        );
+      }),
+    namesIn: (names) =>
+      names
+        .filter((name) => {
+          const one = words(name);
+          return one.replace(/ /g, '').length >= 4 && text.includes(` ${one} `);
+        })
+        .sort((a, b) => words(b).length - words(a).length),
   };
 }
 
@@ -283,7 +305,7 @@ export function findParts(
     );
   if (new Set(open.map(({ id }) => id)).size !== open.length)
     throw new RangeError('One open amount was given twice.');
-  const named = namer(wanted);
+  const { numberIn, namesIn } = reader(wanted);
   const before = new Map(open.map((one) => [one.id, one.before ?? 0]));
   // By their key, so that the order they come in changes nothing.
   const inOrder = [...open].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -296,7 +318,13 @@ export function findParts(
         size: Math.abs(one.amount),
         apart,
         inDays: apart >= -one.days.before && apart <= one.days.after,
-        namedBy: named(one),
+        namedBy: one.ruled
+          ? 'rule'
+          : numberIn(one.numbers ?? [])
+            ? 'number'
+            : namesIn(one.names ?? []).length
+              ? 'name'
+              : null,
       },
     ];
   });
@@ -410,6 +438,26 @@ export function findParts(
   const ask = (unsure: Unsure): Found => ({ answers, sure: 'ask', unsure });
 
   if (!best) return ask({ why: 'nothing' });
+  const inBest = new Set(best.parts.map(({ id }) => id));
+  // What the text itself says against it comes first: then nothing of it is a
+  // good guess either. A rule of the company does not get past it.
+  for (const one of inOrder) {
+    const number = inBest.has(one.id) ? undefined : numberIn(one.numbers ?? []);
+    if (number !== undefined) return ask({ why: 'namesAnother', number });
+  }
+  const said = namesIn([
+    ...(options.knownNames ?? []),
+    ...inOrder.flatMap(({ names }) => names ?? []),
+  ]);
+  for (const { id, namedBy } of best.parts) {
+    if (namedBy !== 'name') continue;
+    const name = namesIn(daysOf.get(id)!.open.names!)[0]!;
+    const own = words(name);
+    const longer = said.find(
+      (one) => words(one) !== own && ` ${words(one)} `.includes(` ${own} `),
+    );
+    if (longer !== undefined) return ask({ why: 'longerName', name, longer });
+  }
   if (best.how === 'piece') return ask({ why: 'piece' });
   if (!isNear(best)) {
     const far = best.parts
@@ -460,6 +508,36 @@ export function findParts(
   if (options.notAllGiven) return ask({ why: 'notAllGiven' });
   if (best.parties === 'several' && !several.all)
     return ask({ why: 'notAllTried' });
+  // An equal answer outside the days, of the same party or named: a month's bill
+  // that is still open beside the new one. Nothing within the days is left here.
+  const partyOf = (id: string) => daysOf.get(id)!.open.party ?? null;
+  const own = new Set(best.parts.map(({ id }) => partyOf(id)));
+  const ours = ({ open: { party } }: Row) => party != null && own.has(party);
+  const maybe = rows.filter((row) => row.namedBy !== null || ours(row));
+  const sets = maybe.every(({ inDays }) => inDays)
+    ? { sets: [], all: true }
+    : smallSets(maybe, total, allowed);
+  const outside = [
+    ...maybe.filter((row) => fits([row])).map((row) => [row]),
+    ...sets.sets,
+  ]
+    .filter(
+      (set) =>
+        set.some(({ inDays }) => !inDays) &&
+        (set.every(({ namedBy }) => namedBy !== null) ||
+          (ours(set[0]!) &&
+            set.every(({ open }) => open.party === set[0]!.open.party))),
+    )
+    .map((set) =>
+      Math.max(
+        ...set
+          .filter(({ inDays }) => !inDays)
+          .map(({ apart }) => Math.abs(apart)),
+      ),
+    );
+  if (outside.length > 0)
+    return ask({ why: 'outsideDays', apart: Math.min(...outside) });
+  if (!sets.all) return ask({ why: 'notAllTried' });
   return {
     answers,
     sure: best.difference === 0 ? 'exact' : 'exactWithDifference',

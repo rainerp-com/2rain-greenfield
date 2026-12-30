@@ -54,6 +54,12 @@ export function waitsWords(
   switch (waits.why) {
     case 'nothing':
       return 'Nothing that is open fits this amount.';
+    case 'namesAnother':
+      return `The text names ${waits.number}, which is open too. What fits is another one.`;
+    case 'longerName':
+      return `The text says ${waits.longer}, and what fits is of ${waits.name}.`;
+    case 'outsideDays':
+      return `Another answer fits this amount too, ${days(waits.apart)} apart and so outside the days you allow.`;
     case 'several':
       return `${String(waits.answers)} answers fit this amount.`;
     case 'otherLine':

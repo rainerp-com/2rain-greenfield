@@ -5,7 +5,7 @@
     {
       "name": "pay-came-counts",
       "claim": "Wrong amount: what came online and is not booked is never asked for again; without it a customer pays an invoice twice.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "(paper->>'left')::bigint - up.asked - up.came, 0)",
       "replacement": "(paper->>'left')::bigint - up.asked, 0)",
       "test": {
@@ -42,7 +42,7 @@
     {
       "name": "pay-ended-link-counts",
       "claim": "Wrong amount: a link that was ended counts until the service says it is closed; without it a second page is opened while the first can still take money.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') THEN 'closed' ELSE k.state END AS state",
       "replacement": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') OR k.end_why IS NOT NULL THEN 'closed' ELSE k.state END AS state",
       "test": {
@@ -81,7 +81,7 @@
     {
       "name": "pay-only-confirmed",
       "claim": "Money that is none: what only a message says is never told as paid.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' ELSE 'waits' END",
       "replacement": "CASE WHEN z.trial THEN 'trial' ELSE 'waits' END",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "pay-link-company",
       "claim": "Company separation: a link is ended in its own company alone.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.company_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "replacement": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "pay-ends-after-its-pages",
       "claim": "Money nobody hears of: a connection does not end while a page of it may still take money.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "  IF NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "replacement": "  IF false AND NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "pay-signing-key-apart",
       "claim": "A wider right: the worker that calls the service cannot read the key that checks its messages.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "     AND NOT (oc.takes_payments_in IS NOT NULL AND o.slot = 'signing')\n",
       "replacement": "",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "pay-trial-never-shown",
       "claim": "Money that is none: a page that is a trial, or of another account, is closed and never shown.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "    wrong := seen->>'account' IS DISTINCT FROM c.account_ref OR (seen->>'trial')::boolean;",
       "replacement": "    wrong := false;",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "pay-confirmed-stands",
       "claim": "Wrong amount: what the service confirmed never changes afterwards.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "     OR (OLD.state = 'confirmed' AND (NEW.state,",
       "replacement": "     OR (false AND (NEW.state,",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "pay-right-asked",
       "claim": "A wider right: nobody asks for money online without the right to it in that company.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.runtime:permission.payment_ask', 'northstar.runtime:connector.payments') THEN",
       "replacement": "  IF company IS NULL THEN",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "pay-payout-adds-up",
       "claim": "Wrong books: a payout whose parts do not come to what arrives waits for a person; without it a fee nobody told of is brought to the bank.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "<> (said->>'net')::bigint THEN 'sum'",
       "replacement": "IS NULL THEN 'sum'",
       "test": {
@@ -217,7 +217,7 @@
     {
       "name": "pay-payout-parts-once",
       "claim": "Counted twice: a payment in two payouts waits for a person; without it the same money is brought to the bank twice.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "OR bool_or(q.value->>'kind' = 'payment' AND EXISTS (",
       "replacement": "OR bool_or(false AND EXISTS (",
       "test": {
@@ -234,7 +234,7 @@
     {
       "name": "pay-payout-first-word",
       "claim": "Changed behind the books: when the service says another payout than it confirmed, a person is told; without it nobody sees it.",
-      "file": "db/migrations/0414_online_payments.sql",
+      "file": "db/migrations/0415_online_payments.sql",
       "original": "x.digest <> now_digest THEN",
       "replacement": "false THEN",
       "test": {

@@ -1487,7 +1487,7 @@ const matchEntry = (
 const MATCH_ENTRIES = {
   matchLine: matchEntry('matchLine', BANK_LINES_SOURCE, {
     label: 'Match with the books',
-    does: 'It ties a line of a statement to the entries it stands for. A small difference is booked with it, where the company said in Customize how much and on which account.',
+    does: 'It ties a line of a statement to what it stands for: entries of the books, or open invoices and bills, for which it books the payment. A small difference is booked with it, where the company said in Customize how much and on which account.',
     asks: [
       ask('entries', 'What this line stands for', 'several', {
         starts: 'now',
@@ -1498,13 +1498,15 @@ const MATCH_ENTRIES = {
         'yesNo',
       ),
     ],
-    reads: ['the line, and what is open in the books of its account'],
+    reads: [
+      'the line, what is open in the books of its account, and the open papers it may pay',
+    ],
     again: 'A line is matched once.',
-    undo: 'Undo the match, on its row under “Matches with the bank”.',
+    undo: 'Undo the match, on its row under “Matches with the bank”. A payment that was made with it goes too.',
   }),
   undoMatch: matchEntry('undoMatch', BANK_MATCHES_SOURCE, {
     label: 'Undo a match',
-    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it.',
+    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it. A payment it made is taken off its papers and made void.',
     asks: [],
     reads: ['the lines and entries of the match'],
     again: 'A match is undone once.',

@@ -7,7 +7,7 @@ import {
   findParts,
   type FindOptions,
   type OpenAmount,
-} from '../../packages/domain/src/matching/find-parts.js';
+} from '../../packages/canonical-model/src/find-parts.js';
 
 const DAY = '2026-04-15';
 const open = (
@@ -97,19 +97,115 @@ describe('findParts', () => {
     assert.deepEqual(found.unsure, { why: 'several', answers: 2 });
   });
 
-  it('does not take an equal amount outside the days as a second answer, and never as exact', () => {
-    const near = open('near', 85000, { names: ['Alder Works'] });
-    const far = open('far', 85000, {
-      names: ['Alder Works'],
-      day: '2026-04-03',
-    });
+  it('asks where the text names the number of another open amount, whatever its amount, day or way', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const fits = open('fits', 85000, { ...own, numbers: ['INV-1010'] });
+    const why = (more: OpenAmount, text = 'ALDER WORKS INV-1001') =>
+      find(85000, text, [fits, more]);
+    const other = { ...own, numbers: ['INV-1001'] };
+    for (const more of [
+      open('other', 120000, other),
+      open('other', 50000, other),
+      open('other', 85000, { ...other, day: '2026-01-02' }),
+      open('other', -20000, other),
+      // A rule of the company does not get past it, on either of the two.
+      open('other', 120000, { ...other, ruled: true }),
+    ]) {
+      const found = why(more);
+      assert.equal(found.sure, 'ask');
+      assert.deepEqual(found.unsure, {
+        why: 'namesAnother',
+        number: 'INV-1001',
+      });
+    }
+    assert.deepEqual(
+      find(85000, 'ALDER WORKS INV-1001', [
+        { ...fits, ruled: true },
+        open('other', 120000, other),
+      ]).unsure,
+      { why: 'namesAnother', number: 'INV-1001' },
+    );
+    // Its own number, or that of neither, leaves it as it was.
+    const more = open('other', 120000, other);
+    assert.equal(why(more, 'ALDER WORKS INV-1010').sure, 'exact');
+    assert.equal(why(more, 'ALDER WORKS').sure, 'exact');
+  });
+
+  it('asks where an equal amount of the same party, or a named one, lies outside the days', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const near = open('near', 85000, own);
+    const old = { day: '2026-04-03' };
+    const far = open('far', 85000, { ...own, ...old });
+    const why = (
+      rows: readonly OpenAmount[],
+      text = 'ALDER WORKS',
+      options?: FindOptions,
+    ) => find(85000, text, rows, options).unsure;
+    const outside = { why: 'outsideDays', apart: 12 };
+    // The near one stays the best guess.
     assert.deepEqual(ids(find(85000, 'ALDER WORKS', [far, near])), ['near']);
-    assert.equal(find(85000, 'ALDER WORKS', [far, near]).sure, 'exact');
-    assert.deepEqual(find(85000, 'ALDER WORKS', [far]).unsure, {
-      why: 'days',
-      apart: 12,
-      allowed: 5,
+    assert.deepEqual(why([far, near]), outside);
+    // Within the difference, and as a set, also with one that is near.
+    const most = { allowedDifference: 250 };
+    const less = open('far', 84750, { ...own, ...old });
+    assert.deepEqual(why([near, less], undefined, most), outside);
+    assert.equal(why([near, less]), null);
+    assert.deepEqual(
+      why([
+        near,
+        open('one', 50000, { ...own, ...old }),
+        open('two', 35000, own),
+      ]),
+      outside,
+    );
+    // The near one is named by its number, the other is only of the party.
+    const numbered = open('near', 85000, { ...own, numbers: ['INV-1010'] });
+    assert.deepEqual(why([numbered, far], 'INV-1010'), outside);
+    // Somebody else's: only where the text names them too.
+    const birch = open('far', 85000, { names: ['Birch Ltd'], ...old });
+    assert.deepEqual(why([near, birch], 'ALDER WORKS BIRCH LTD'), outside);
+    assert.equal(why([near, birch]), null);
+    assert.deepEqual(why([far]), { why: 'days', apart: 12, allowed: 5 });
+  });
+
+  it('asks where the name is only a piece of a longer known name in the text', () => {
+    const pier = open('pier', 50000, { names: ['North Pier'] });
+    const marina = open('marina', 70000, { names: ['North Pier Marina'] });
+    const longer = {
+      why: 'longerName',
+      name: 'North Pier',
+      longer: 'North Pier Marina',
+    };
+    const why = (text: string, options?: FindOptions, rows = [pier]) =>
+      find(50000, text, rows, options);
+    const found = why('NORTH PIER MARINA', undefined, [pier, marina]);
+    assert.equal(found.sure, 'ask');
+    assert.deepEqual(found.unsure, longer);
+    // The longer one owes nothing, and is known all the same.
+    const known = { knownNames: ['North Pier', 'NORTH-PIER Marina'] };
+    assert.deepEqual(why('NORTH PIER MARINA', known).unsure, {
+      ...longer,
+      longer: 'NORTH-PIER Marina',
     });
+    assert.equal(why('NORTH PIER 04', known).sure, 'exact');
+    // The longer one itself, and a name of the same party, are no doubt.
+    assert.equal(
+      find(70000, 'NORTH PIER MARINA', [pier, marina]).sure,
+      'exact',
+    );
+    const both = open('pier', 50000, {
+      names: ['North Pier', 'North Pier Marina'],
+    });
+    assert.equal(why('NORTH PIER MARINA', known, [both]).sure, 'exact');
+    // Named by its number, the name proves nothing and spoils nothing.
+    const numbered = open('pier', 50000, {
+      names: ['North Pier'],
+      numbers: ['INV-1042'],
+    });
+    assert.equal(
+      why('NORTH PIER MARINA INV-1042', known, [numbered]).sure,
+      'exact',
+    );
   });
 
   it('asks where another open line could take the answer, or a part of it', () => {

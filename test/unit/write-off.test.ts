@@ -237,5 +237,10 @@ test('a refusal of the books nobody listed is told with its reason; an error is 
     ),
     'The books refused it, and gave this reason: cost object missing. Nothing was posted.',
   );
+  // What a person can do about is said so.
+  assert.match(
+    booksRefused(new Error('bank.entryMatched'))!,
+    /^It is matched with the bank\. Undo the match first\./u,
+  );
   assert.equal(booksRefused(new Error('socket hang up')), null);
 });
