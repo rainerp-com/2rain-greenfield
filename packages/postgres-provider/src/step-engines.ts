@@ -25,7 +25,6 @@ import {
   buttonContract,
   buttonPlace,
   buttonStands,
-  flatAsks,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -723,7 +722,9 @@ export function wrongAnswer(
         ? null
         : `Tick fewer of “${label}”: do it in parts.`;
     case 'choice':
-      return value.length <= 200 ? null : `Choose “${label}” from the list.`;
+      return value.length <= (maximumLength ?? 200)
+        ? null
+        : `Choose “${label}” from the list.`;
     case 'text':
       return value.length <= (maximumLength ?? 2_000)
         ? null
@@ -759,6 +760,9 @@ interface Worded {
   readonly source: PopupRevision['inputs'][number]['source'];
   /** Filled in beforehand, and still asked. */
   readonly open: boolean;
+  /** BOOKS-EASE-1: the company lets it be picked from a list: only what this
+   * person sees on that list is taken, and nothing is typed in its place. */
+  readonly listed?: true;
 }
 
 /** Whether a person's form with this key did its work before: the receipt one of
@@ -1068,14 +1072,28 @@ export function createStepButtonGateway(options: {
       asks: readonly (StepAsk | StepAskLines)[],
       within?: string,
     ): Worded[] =>
-      revision.inputs.flatMap(({ binding, label, source, asked }) => {
+      revision.inputs.flatMap(({ binding, label, source, asked, from }) => {
         const path = nameOf(binding);
         if (path.length !== (within ? 2 : 1)) return [];
         if (within && path[0] !== snake(within)) return [];
-        const ask = asks.find((one) => snake(one.id) === path.at(-1));
+        const own = asks.find((one) => snake(one.id) === path.at(-1));
+        const listed = from !== undefined && own?.type === 'text';
+        const ask = listed
+          ? {
+              ...own,
+              type: 'choice' as const,
+              from: {
+                sourceId: from.sourceId,
+                answer: from.columnId,
+                says: [from.columnId],
+                ...(from.beside && { beside: [from.beside] }),
+              },
+            }
+          : own;
         return ask
           ? [
               {
+                ...(listed && { listed }),
                 ask,
                 binding,
                 label: label?.text ?? ask.label,
@@ -1421,14 +1439,35 @@ export function createStepButtonGateway(options: {
     return next;
   };
 
+  const choicesOf = (
+    all: readonly { readonly id: string; readonly offered: AskChoices }[],
+  ) =>
+    Object.fromEntries(
+      all.flatMap(({ id, offered }) =>
+        offered.kind === 'offered' ? [[id, offered.choices]] : [],
+      ),
+    );
+  /** The same words whatever was sent: they never tell what is on the list. */
+  const noListWords = (label: string, why: 'kept' | 'tooMany') =>
+    why === 'kept'
+      ? `“${label}” is picked from a list that you may not see, or that is not there any more, so it cannot be answered here.`
+      : `“${label}” is picked from a list with more than ${String(MOST_CHOICES)} rows, which is too long to pick from.`;
+
   /** BOOKS-EASE-1: the lists the questions of a button name, read once for one
    * press and company; an engine's own offer for the same ask goes first. */
   const listsOf = (view: RequestRuntimeView, button: Button) => {
     const read = options.rowsOfRecord;
     const known = new Map<string, Promise<AskChoices>>();
-    const asks = flatAsks(wordedAsks(button).top.map(({ ask }) => ask)).flatMap(
-      ({ path, ask }) =>
-        ask.type === 'lines' ? [] : [{ id: path.join('.'), ask }],
+    const { top, of: within } = wordedAsks(button);
+    const asks = top.flatMap(({ ask, listed = false, label }) =>
+      ask.type === 'lines'
+        ? within(ask).map((one) => ({
+            id: `${ask.id}.${one.ask.id}`,
+            ask: one.ask as StepAsk,
+            listed: one.listed === true,
+            label: one.label,
+          }))
+        : [{ id: ask.id, ask, listed, label }],
     );
     const lists = async (
       company: string | null | undefined,
@@ -1437,14 +1476,16 @@ export function createStepButtonGateway(options: {
       !read
         ? []
         : Promise.all(
-            asks.flatMap(({ id, ask: { from } }) => {
+            asks.flatMap(({ id, listed, label, ask: { from } }) => {
               const of = from?.company ? answers[from.company] : company;
               if (!from || !of || !UUID.test(of)) return [];
               const question = JSON.stringify([of, from]);
               const asked =
                 known.get(question) ?? choicesFrom(read, view, of, from);
               known.set(question, asked);
-              return [asked.then((offered) => ({ id, offered }))];
+              return [
+                asked.then((offered) => ({ id, listed, label, offered })),
+              ];
             }),
           );
     return async (
@@ -1453,34 +1494,45 @@ export function createStepButtonGateway(options: {
       answers: StepAnswers,
     ): Promise<StepAsking> => {
       const all = (await lists(company, answers)).filter(
-        ({ id }) =>
-          !seen.choices?.[id] && !Object.hasOwn(seen.closed ?? {}, id),
+        ({ id, listed }) =>
+          (listed || !seen.choices?.[id]) &&
+          !Object.hasOwn(seen.closed ?? {}, id),
       );
       if (!all.length) return seen;
       return {
         ...seen,
+        // What a company lets be picked goes before what its engine offers.
         choices: {
+          ...choicesOf(all.filter(({ listed }) => !listed)),
+          ...seen.choices,
+          ...choicesOf(all.filter(({ listed }) => listed)),
+        },
+        closed: {
+          ...seen.closed,
           ...Object.fromEntries(
-            all.flatMap(({ id, offered }) =>
-              offered.kind === 'offered' ? [[id, offered.choices]] : [],
+            all.flatMap(({ id, listed, label, offered }) =>
+              listed && offered.kind !== 'offered'
+                ? [[id, noListWords(label, offered.kind)]]
+                : [],
             ),
           ),
-          ...seen.choices,
         },
         hints: [
           ...(seen.hints ?? []),
-          ...all.flatMap(({ id, offered }) =>
+          ...all.flatMap(({ id, listed, offered }) =>
             offered.kind === 'offered'
               ? offered.said.map((says) => ({ ask: id, says }))
-              : [
-                  {
-                    ask: id,
-                    says:
-                      offered.kind === 'kept'
-                        ? 'You may not see the list this is picked from, or it is not there yet. Type it.'
-                        : `The list this is picked from has more than ${String(MOST_CHOICES)} rows. Type it.`,
-                  },
-                ],
+              : listed
+                ? []
+                : [
+                    {
+                      ask: id,
+                      says:
+                        offered.kind === 'kept'
+                          ? 'You may not see the list this is picked from, or it is not there yet. Type it.'
+                          : `The list this is picked from has more than ${String(MOST_CHOICES)} rows. Type it.`,
+                    },
+                  ],
           ),
         ],
       };
@@ -1672,12 +1724,72 @@ export function createStepButtonGateway(options: {
         gone: null,
       };
     };
+    /** What the company lets be picked, as it stands on its list now: only that
+     * is an answer, and where this person has no list nothing is. */
+    const listedNow = async () => {
+      const { top, of } = wordedAsks(button);
+      const listed = top.flatMap((one) =>
+        one.ask.type === 'lines'
+          ? of(one.ask).flatMap((inner) =>
+              inner.listed
+                ? linesIn(one.ask as StepAskLines, answers).map((at) => ({
+                    id: `${one.ask.id}.${String(at)}.${inner.ask.id}`,
+                    offeredAs: `${one.ask.id}.${inner.ask.id}`,
+                    ask: inner.ask as StepAsk,
+                    label: `${inner.label}, line ${String(at + 1)}`,
+                  }))
+                : [],
+            )
+          : one.listed
+            ? [
+                {
+                  id: one.ask.id,
+                  offeredAs: one.ask.id,
+                  ask: one.ask as StepAsk,
+                  label: one.label,
+                },
+              ]
+            : [],
+      );
+      if (!listed.length) return null;
+      const { choices = {}, closed: none = {} } = await withLists(
+        { kind: 'ask', parts: [], starts: {}, problem: null },
+        companyOf(answers),
+        answers,
+      );
+      let wrong: { at: string; says: string } | null = null;
+      const kept: Record<string, string> = {};
+      for (const { id, offeredAs, ask: of, label } of listed) {
+        const value = answers[id] ?? '';
+        if (none[offeredAs] !== undefined) {
+          if (value) kept[id] = '';
+          if (of.required || value) wrong ??= { at: id, says: none[offeredAs] };
+        } else if (
+          value &&
+          !choices[offeredAs]?.some((one) => one.id === value)
+        )
+          wrong ??= {
+            at: id,
+            says: choices[offeredAs]
+              ? `What was chosen for “${label}” is not on the list, or not any more. Choose from the list.`
+              : `Choose the company first, then “${label}” from its list.`,
+          };
+      }
+      if (Object.keys(kept).length) answers = { ...answers, ...kept };
+      return wrong;
+    };
     // Two choices that depend on one another are filled in one after the other.
     let closed: StepAnswers = {};
+    let unlisted: Awaited<ReturnType<typeof listedNow>> = null;
     for (let turn = 0; ; turn += 1) {
       const ticked = await tickedNow();
+      // What was sent and may not be is refused, though it was taken off.
+      unlisted = (await listedNow()) ?? unlisted;
       const problem = filled
-        ? (found?.problem ?? problemOf(button, answers, closed) ?? ticked.gone)
+        ? (unlisted ??
+          found?.problem ??
+          problemOf(button, answers, closed) ??
+          ticked.gone)
         : null;
       // What the company filled in by a name has to be found before anything is
       // read with it.

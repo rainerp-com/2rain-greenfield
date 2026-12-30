@@ -223,6 +223,7 @@ import type {
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import {
   engineButtonSentences,
+  lostPickSentences,
   scanStartSentences,
 } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
@@ -3032,6 +3033,7 @@ export function renderReleaseDiff(input: {
   lines.push(...approvalSentences(from, to));
   lines.push(...linkedStepSentences(from, to));
   lines.push(...stepListSentences(from, to));
+  lines.push(...lostPickSentences(from, to));
   // GREEN-TAG-1: a step that also opens a record, or no longer does.
   lines.push(...openedRecordLines(from, to));
   lines.push(...editStageSentences(from, to));

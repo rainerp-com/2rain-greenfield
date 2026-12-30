@@ -1,7 +1,8 @@
 /**
  * BOOKS-EASE-1: the accounts of the books as a list any block can show, also
- * those that hold nothing, and which plain-text fields of a design hold the
- * number of one. It knows no form, no button and no page.
+ * those that hold nothing, and the currencies the books know; and which
+ * plain-text fields of a design hold the number of an account or the code of a
+ * currency. It knows no form, no button and no page.
  */
 import {
   registerEngineSourceProvider,
@@ -19,10 +20,12 @@ import {
 } from './books-sources.js';
 import { companyBudgetOf } from './company-budget.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { STORED_CURRENCY_CODES } from './logical-field.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 
 export const ACCOUNTS_SOURCE = 'northstar.ledger:source.accounts';
+export const CURRENCIES_SOURCE = 'northstar.ledger:source.currencies';
 export const ACCOUNTS_PROVIDER = 'northstar.ledger.accounts';
 /** More accounts than any chart has; it never hangs on what was posted. */
 export const MOST_ACCOUNTS = 20_000;
@@ -58,18 +61,27 @@ export const askedAccount = (...kinds: readonly AccountKind[]): AskList => ({
 /** Any account there is, to change it or to switch it on again. */
 export const anyAccount: AskList = { sourceId: ACCOUNTS_SOURCE, ...PICK };
 
+/** The fields of what is posted as a journal that play this part in it. */
+const journalFields = (
+  definition: unknown,
+  part: 'account' | 'currency',
+): readonly string[] => [
+  ...new Set(
+    rows(definition, 'operations').flatMap((operation) => {
+      const { engine, roles } = (operation.documentPosting ?? {}) as {
+        readonly engine?: unknown;
+        readonly roles?: Readonly<Record<string, unknown>>;
+      };
+      return active(operation) && engine === JOURNAL_ENGINE && roles?.[part]
+        ? [String(roles[part])]
+        : [];
+    }),
+  ),
+];
 /** The fields whose text is the number of an account: of what is posted as a
  * journal, and of the budget. */
 const accountFields = (definition: unknown): readonly string[] => {
-  const posted = rows(definition, 'operations').flatMap((operation) => {
-    const { engine, roles } = (operation.documentPosting ?? {}) as {
-      readonly engine?: unknown;
-      readonly roles?: { readonly account?: unknown };
-    };
-    return active(operation) && engine === JOURNAL_ENGINE && roles?.account
-      ? [String(roles.account)]
-      : [];
-  });
+  const posted = journalFields(definition, 'account');
   const budget = companyBudgetOf(definition);
   return [
     ...new Set([...posted, ...(budget ? [budget.accountFieldId] : [])]),
@@ -107,7 +119,35 @@ export function accountsSources(
     permissionIds: [target(statement!.permission)],
   };
   const fieldIds = accountFields(definition);
+  const currencyFields = journalFields(definition, 'currency');
+  const code = BOOKS_COLUMNS.currency;
   return [
+    {
+      sourceId: CURRENCIES_SOURCE,
+      label: 'Currencies of the books',
+      row: 'one currency that an entry can be in',
+      columns: [{ columnId: code, label: 'Currency', value: { kind: 'text' } }],
+      parts: [
+        {
+          partId: 'northstar.ledger:part.currencies',
+          label: 'The currencies',
+          rests: wholeLists(lists),
+        },
+      ],
+      companies: 'one',
+      speaksOf: 'now',
+      ownStep: true,
+      ...(currencyFields.length && {
+        fills: [
+          {
+            fieldIds: currencyFields,
+            pick: { answer: code, says: [code] },
+          },
+        ],
+      }),
+      order: [{ columnId: code, direction: 'ascending' }],
+      limits: { rows: STORED_CURRENCY_CODES.length },
+    },
     {
       sourceId: ACCOUNTS_SOURCE,
       label: 'Accounts of the books',

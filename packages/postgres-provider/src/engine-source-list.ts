@@ -332,6 +332,8 @@ export function createSourceListReader(options: {
                   own,
                   hidden,
                   remaining,
+                  // The list of a company says in its columns what is read.
+                  declared: { ...source, columns },
                 },
                 sourceId,
                 partIds,

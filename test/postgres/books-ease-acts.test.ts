@@ -56,6 +56,19 @@ for (const kind of KINDS) {
   chain.push(made.button);
   actionOf.set(kind, made.actionId);
 }
+/** The same act once more, as a company words it: the reason is picked from its
+ * own harbour logs, by their name. */
+const given = bookButton(
+  chain,
+  LOG,
+  'reopenBooks',
+  'Open it for a reason',
+  undefined,
+  {
+    Reason: { list: 'Harbour logs', column: 'Name' },
+  },
+);
+chain.push(given.button);
 const dayBefore = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
     .toISOString()
@@ -272,6 +285,35 @@ test(
           '00000000-0000-4000-8000-0000000000aa',
         );
         assert.equal(late.status, 409, late.text.slice(0, 500));
+      });
+
+      await t.test('a reason picked from the company’s own list', async () => {
+        await g.log('Storm in the bay');
+        await g.log('Quiet in the cove', other);
+        const pressed = (more = {}) => g.at(LOG, record, given.actionId, more);
+        const form = await pressed().open();
+        assert.equal(form.status, 200, form.text.slice(0, 900));
+        assert.deepEqual(wordsOf(form.html, 'reason').toSorted(), [
+          'Low water',
+          'Storm in the bay',
+        ]);
+        await w.closeThrough(last);
+        const sent = {
+          'ask:company': COMPANY,
+          'ask:date': dayBefore(first),
+        };
+        // One of the other company is no reason here, and nothing says why.
+        for (const no of ['Quiet in the cove', 'Never written']) {
+          const refused = await pressed().send({ ...sent, 'ask:reason': no });
+          assert.equal(refused.status, 422, refused.text.slice(0, 500));
+          assert.match(refused.text, /is not on the list, or not any more/u);
+        }
+        const review = await pressed().send({
+          ...sent,
+          'ask:reason': 'Storm in the bay',
+        });
+        assert.equal(review.status, 200, review.text.slice(0, 900));
+        assert.match((await pressed().yes(review)).text, /Done: /u);
       });
 
       await t.test('two own companies, each by its name', async () => {

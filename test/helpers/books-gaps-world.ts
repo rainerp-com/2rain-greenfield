@@ -38,6 +38,8 @@ export function bookButton(
   kind: StepEngineKind,
   label: string,
   yes = 'Yes, book it',
+  /** What a question is picked from, by its label. */
+  picks: Readonly<Record<string, object>> = {},
 ) {
   const option = allPopupOptions(
     booksAuthored(chain) as unknown as LayoutDefinition,
@@ -49,7 +51,11 @@ export function bookButton(
   assert.ok(option, `${kind} cannot be put on ${type}`);
   const button = popupCommand([option], {
     option: popupOptionId(option),
-    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    inputs: option.fields.map(({ id, label: asked }) => ({
+      binding: id,
+      source: 'entry',
+      ...(picks[asked] && { pick: picks[asked] }),
+    })),
     label,
     yes,
   });

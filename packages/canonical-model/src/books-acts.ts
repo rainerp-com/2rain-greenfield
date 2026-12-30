@@ -15,6 +15,7 @@ import { registerEnginePart } from './engine-parts.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { ACCOUNT_KINDS } from './books-sources.js';
 import type { AskList } from './engine-sources.js';
+import { STORED_CURRENCY_CODES } from './logical-field.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
 import { BANK_LEFT_SOURCE } from './standing-open-sources.js';
@@ -144,10 +145,14 @@ const several = (id: string, label: string, after?: string): BooksAsk => ({
 const REASON: BooksAsk = { id: 'reason', label: 'Reason', most: 1_000 };
 const BANK = account('bankAccountId', 'Bank account', ['cash']);
 // One open reconciliation exists per account and currency.
-const CURRENCY = text(
+/** What the books can be kept in: the ledger knows no other. */
+const CURRENCIES = Object.fromEntries(
+  STORED_CURRENCY_CODES.map((code) => [code, code]),
+);
+const CURRENCY = choice(
   'currency',
   'Currency (only when the account has statements in more than one)',
-  true,
+  { options: CURRENCIES, optional: true },
 );
 const CLOSED_THROUGH = day(
   'expectedPrior',
@@ -324,7 +329,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     does: 'It starts a bank reconciliation from a statement (CSV with Date, Amount and Description columns). Opening balance plus the lines must equal the closing balance.',
     asks: [
       BANK,
-      text('currency', 'Currency'),
+      choice('currency', 'Currency', { options: CURRENCIES }),
       day('periodStart', 'First day of the statement'),
       day('periodEnd', 'Last day of the statement'),
       text('openingBalance', 'Money at the start (opening balance)'),
@@ -556,7 +561,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     does: 'It books one amount in this company and the partner together, or in neither.',
     asks: [
       { ...choice('counterpartyCode', 'The other company'), company: true },
-      text('currency', 'Currency'),
+      choice('currency', 'Currency', { options: CURRENCIES }),
       text('amount', 'Amount'),
       day('date', 'Day'),
       account(

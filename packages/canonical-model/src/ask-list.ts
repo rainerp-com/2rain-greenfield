@@ -25,8 +25,13 @@ const plain = (text: string) =>
     .toLowerCase()
     .replace(/\s+/gu, ' ')
     .trim();
+/** A number whose name beside it begins with that number is read once. */
 export const pickWords = ({ label, detail }: Pickable): string =>
-  detail ? `${label}, ${detail}` : label;
+  detail?.startsWith(`${label} `)
+    ? detail
+    : detail
+      ? `${label}, ${detail}`
+      : label;
 
 /** What the box holds for one: its name, and more where the name is not its own. */
 export const boxWords = (one: Pickable, all: readonly Pickable[]): string =>

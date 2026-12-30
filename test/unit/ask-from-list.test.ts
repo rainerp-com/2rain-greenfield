@@ -14,6 +14,25 @@ import {
   pickedByWords,
   tickedWords,
 } from '../../packages/canonical-model/src/ask-list.js';
+import { enginesInUse } from '../../packages/canonical-model/src/engines-in-use.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { engineButtonsReader } from '../../packages/canonical-model/src/popup-actions.js';
+import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
+import * as customization from '../../packages/customization/src/index.js';
+import {
+  engineButtonSentences,
+  lostPickSentences,
+} from '../../packages/customization/src/engine-button-words.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import { asSaved } from '../helpers/as-saved.js';
+import {
+  booksAuthored,
+  NS,
+  type Json,
+} from '../helpers/monthly-books-designs.js';
 import type { StepButton } from '../../packages/canonical-model/src/step-catalog.js';
 import type { SourceRowsOfRecord } from '../../packages/postgres-provider/src/engine-source-list.js';
 import { engineForm } from '../helpers/engine-press.js';
@@ -349,6 +368,117 @@ test('only what this person may read, in the company of the form', async () => {
     });
 });
 
+/** What a company adds to its own button: a text it asks is picked by the number
+ * of a shelf, with the name beside it. */
+const NOTE = {
+  id: 'note',
+  label: 'Which shelf',
+  type: 'text',
+  required: true,
+  starts: 'empty',
+  maximumLength: 40,
+} as const;
+const REMARK = { ...NOTE, id: 'remark', label: 'Remark', required: false };
+const PICKED = {
+  schemaVersion: 'v6',
+  sourceId: SHELVES,
+  columnId: C.code,
+  beside: C.name,
+} as const;
+const picks = (which: string) => ({
+  inputs: (askId: string) => (askId === which ? { from: PICKED } : {}),
+});
+
+test('a text of a company’s own button is picked from the list it names', () =>
+  withShelves(
+    [NOTE, REMARK],
+    reader({ [NORTH]: NORTHERN }),
+    async (made) => {
+      const { html } = await send(made, {});
+      assert.match(
+        html,
+        /<select name="ask:note"[^>]*required[^>]*>.*<option value="1010">1010 Bank of clay<\/option>/u,
+      );
+      // The other text is typed as before.
+      assert.match(html, /<input[^>]* name="ask:remark"/u);
+      const review = await send(made, {
+        stepStage: 'review',
+        'ask:note': '1030',
+      });
+      assert.equal(review.answer.kind, 'review');
+      const done = await send(made, engineForm(review.html, 'review'));
+      assert.equal(done.answer.kind, 'done');
+      assert.equal(made.readWith.at(-1)!.note, '1030');
+    },
+    picks('note'),
+  ));
+
+test('only what is on the list is taken, and it is asked again at the yes', async () => {
+  const rows = { [NORTH]: [...NORTHERN], [SOUTH]: SOUTHERN };
+  await withShelves(
+    [NOTE],
+    (...asked) => reader(rows)(...asked),
+    async (made) => {
+      // One of another company, one of nobody, and a name in place of a number.
+      for (const other of ['9010', '4711', 'Glaze']) {
+        const { answer, html } = await send(made, {
+          stepStage: 'review',
+          'ask:note': other,
+        });
+        assert.equal(answer.kind, 'ask', other);
+        assert.match(html, /is not on the list, or not any more/u);
+      }
+      const review = await send(made, {
+        stepStage: 'review',
+        'ask:note': '1030',
+      });
+      rows[NORTH] = NORTHERN.slice(0, 2);
+      const late = await send(made, engineForm(review.html, 'review'));
+      assert.notEqual(late.answer.kind, 'done');
+      assert.match(late.html, /is not on the list, or not any more/u);
+      assert.deepEqual(made.did, []);
+    },
+    picks('note'),
+  );
+});
+
+test('who may not see the list answers nothing, and learns nothing', async () => {
+  for (const [ask, required] of [
+    [NOTE, true],
+    [{ ...NOTE, required: false }, false],
+  ] as const) {
+    const told = new Set<string>();
+    for (const options of [{ refused: true }, { kept: [C.code] }])
+      await withShelves(
+        [ask],
+        reader({ [NORTH]: NORTHERN }, options),
+        async (made) => {
+          const { html } = await send(made, {});
+          assert.doesNotMatch(html, /name="(?:ask|find):note"|1010|Bank/u);
+          assert.match(html, /picked from a list that you may not see/u);
+          for (const sent of ['1010', '4711'])
+            for (const box of ['ask:note', 'find:note']) {
+              const { answer, html: said } = await send(made, {
+                stepStage: 'review',
+                [box]: sent,
+              });
+              assert.equal(answer.kind, 'ask');
+              assert.doesNotMatch(said, /Bank of clay/u);
+              told.add(said.replaceAll(sent, 'SENT').replaceAll(box, 'BOX'));
+            }
+          // Left empty where it may be: the act goes on without it.
+          assert.equal(
+            (await send(made, { stepStage: 'review' })).answer.kind,
+            required ? 'ask' : 'review',
+          );
+          assert.ok(made.readWith.every(({ note }) => !note));
+        },
+        picks('note'),
+      );
+    assert.ok(told.size <= 2, 'the answer tells whether the number is there');
+  }
+});
+
 test('letters mean the one they name, whatever else has them', () => {
   const all = [
     { id: '1', label: '1010 Bank' },
@@ -366,4 +496,221 @@ test('letters mean the one they name, whatever else has them', () => {
   assert.deepEqual(ids('twin, south'), ['5']);
   assert.deepEqual(ids(' '), []);
   assert.equal(tickedWords(all, ['1', '9']), '1 ticked.');
+});
+
+// ---- Said in Customize -------------------------------------------------------
+
+type Request = Parameters<customization.DraftingModel['next']>[0];
+const LOGS = 'custom_harbour_logs';
+const own = (kind: string, name: string) => `${NS}:${kind}.${name}`;
+const logs: Json = {
+  kind: 'addRecordType',
+  label: 'Harbour logs',
+  companyOwnership: 'entityOwned',
+  fields: [
+    { label: 'Name', type: 'text', required: true },
+    { label: 'Berth', type: 'text' },
+    { label: 'Seen on', type: 'date' },
+  ],
+};
+const design = booksAuthored([logs]);
+const normal = (of: Json) =>
+  normalizeApplicationPackage(structuredClone(of) as never) as unknown as Json;
+const targets = customization.customizationTargets(normal(design) as never);
+const offered = targets.popupActions!.find(
+  ({ surface, engine }) =>
+    surface === own('surface', `${LOGS}_detail`) &&
+    engine?.kind === 'reopenBooks',
+)!;
+const REASON = offered.fields.find(({ label }) => label === 'Reason')!.id;
+const fromLogs = {
+  schemaVersion: 'v6',
+  sourceId: own('source', `records_of_${LOGS}_list`),
+  columnId: own('field', `${LOGS}_name`),
+  beside: own('field', `${LOGS}_berth`),
+};
+/** What Customize makes of its own form. */
+const formed = async (more: Record<string, string>, revision?: Json) => {
+  const drafts: Json[] = [];
+  const service = {
+    status: () =>
+      Promise.resolve({
+        rollbackAvailable: false,
+        activeChain: [],
+        activeFence: 2,
+        upgrades: [],
+        upgradeRefusal: null,
+        activeReleaseId: 'r',
+        activeReleaseRoot: 'a'.repeat(64),
+        patches: [],
+      }),
+    targets: () =>
+      Promise.resolve(
+        revision
+          ? customization.customizationTargets(
+              normal(asSaved(design, revision)) as never,
+            )
+          : targets,
+      ),
+    draft: (patch: Json) => {
+      drafts.push(patch);
+      return Promise.resolve({ status: 'refused', message: 'stop here' });
+    },
+  } as never;
+  const at = `/?customize&popup=${encodeURIComponent(popupOptionId(offered))}&button=${encodeURIComponent(String(revision?.actionId ?? ''))}`;
+  const shown = (await renderCustomizeScreen(service, at)).html;
+  const { html } = await renderCustomizeScreen(service, at, {
+    action: 'draft',
+    kind: 'addPopupActionRevision',
+    popup: popupOptionId(offered),
+    contract: offered.target.contractVersion,
+    button: String(revision?.actionId ?? ''),
+    predecessor: String(revision?.revisionId ?? ''),
+    label: 'Open it again',
+    ...Object.fromEntries(
+      offered.fields.map(({ id }) => [`source:${id}`, 'entry']),
+    ),
+    ...more,
+  } as never);
+  return { shown, html, draft: drafts[0] };
+};
+const reasonOf = (change: Json) =>
+  (change.inputs as { binding: string; from?: object }[]).find(
+    ({ binding }) => binding === REASON,
+  );
+
+test('by hand: a text is picked from a list of the company, changed and taken off again', async () => {
+  const { shown, draft } = await formed({
+    [`pick:${REASON}`]: 'harbour logs name',
+    [`beside:${REASON}`]: 'harbour logs berth',
+  });
+  assert.match(shown, /<option value="Harbour logs: Name"><\/option>/u);
+  assert.match(
+    shown,
+    /<option value="Accounts of the books: Account number">/u,
+  );
+  // A day is no text that can be the answer; it may stand beside one.
+  assert.equal(shown.split('"Harbour logs: Seen on"').length - 1, 1);
+  assert.ok(draft, 'nothing was drafted');
+  assert.deepEqual(reasonOf(draft)?.from, fromLogs);
+
+  const saved = asSaved(design, draft);
+  assert.deepEqual(engineButtonsReader(saved.surfaces as Json[]), 294);
+  const { kind: _kind, ...revision } = draft;
+  void _kind;
+  const said = engineButtonSentences(
+    normal(saved) as never,
+    revision as never,
+  ).join(' ');
+  assert.match(
+    said,
+    /“Reason”, picked by “Name” from the list “Harbour logs”, with “Berth” beside it/u,
+  );
+  // The release says that it reads this list, with the two columns alone.
+  const reads = enginesInUse(normal(saved))!.sources.find(
+    ({ sourceId }) => sourceId === fromLogs.sourceId,
+  );
+  assert.deepEqual(reads?.columns.map(({ columnId }) => columnId).sort(), [
+    fromLogs.beside,
+    fromLogs.columnId,
+  ]);
+
+  const off = await formed({}, draft);
+  assert.match(off.shown, /value="Harbour logs: Name"[^>]*><\/label>/u);
+  assert.equal(reasonOf(off.draft!)?.from, undefined);
+  const wrong = await formed({ [`pick:${REASON}`]: 'moon dust' });
+  assert.match(wrong.html, /No list has a column “moon dust”/u);
+  assert.equal(wrong.draft, undefined);
+});
+
+test('a list that goes is told by the name of the button', () => {
+  const draft = popupCommand([offered], {
+    option: popupOptionId(offered),
+    label: 'Open it again',
+    inputs: offered.fields.map(({ id }) => ({
+      binding: id,
+      source: 'entry',
+      ...(id === REASON && {
+        pick: { list: 'Harbour logs', column: 'Name', beside: 'Berth' },
+      }),
+    })),
+  }) as unknown as Json;
+  const before = asSaved(design, draft);
+  const without = (field: string) => {
+    const after = structuredClone(before);
+    after.fields = (after.fields as Json[]).map((one) =>
+      one.fieldId === field ? { ...one, lifecycle: 'retired' } : one,
+    );
+    return lostPickSentences(before as never, after as never).join(' ');
+  };
+  assert.match(
+    without(fromLogs.columnId),
+    /The button "Open it again" on Harbour logs.*“Harbour logs”, by “Name”.*nobody can answer it/u,
+  );
+  assert.match(without(fromLogs.beside), /the choices stand without it/u);
+  assert.deepEqual(lostPickSentences(before as never, before as never), []);
+  assert.throws(
+    () =>
+      popupCommand([offered], {
+        option: popupOptionId(offered),
+        label: 'Open it again',
+        inputs: offered.fields.map(({ id, type }) => ({
+          binding: id,
+          source: 'entry',
+          ...(type === 'day' && {
+            pick: { list: 'Harbour logs', column: 'Name' },
+          }),
+        })),
+      }),
+    /Only a question that a person answers in text/u,
+  );
+});
+
+test('the assistant drafts the same', async () => {
+  const button = {
+    option: popupOptionId(offered),
+    label: 'Open it again',
+    inputs: offered.fields.map(({ id }) => ({
+      binding: id,
+      source: 'entry',
+      ...(id === REASON && {
+        pick: { list: 'Harbour logs', column: 'Name', beside: 'Berth' },
+      }),
+    })),
+  };
+  const answers = [
+    {
+      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+      input: { kinds: ['addPopupActionRevision'] },
+    },
+    {
+      name: customization.DRAFT_CUSTOMIZATION_TOOL,
+      input: { kind: 'addPopupActionRevision', button },
+    },
+  ];
+  const seen: Request[] = [];
+  const result = await customization.draftPatchFromRequest(
+    {
+      modelId: 'pick-from-list',
+      next(request) {
+        seen.push(request);
+        const answer = answers[seen.length - 1];
+        return Promise.resolve({
+          text: answer ? '' : 'no tool',
+          toolCalls: answer
+            ? [{ id: `c${String(seen.length)}`, ...answer }]
+            : [],
+        });
+      },
+    },
+    'Let the reason be picked from our harbour logs',
+    targets,
+    { maximumRepairs: 0 },
+  );
+  assert.ok(
+    'status' in result && result.status === 'parsed',
+    JSON.stringify(result).slice(0, 600),
+  );
+  assert.deepEqual(reasonOf(result.patch as unknown as Json)?.from, fromLogs);
+  assert.match(seen[1]!.system, /can be picked from, by name: .*Harbour logs/u);
 });

@@ -10,8 +10,10 @@ import { z } from 'zod';
 import {
   ACCOUNTS_COLUMNS as C,
   ACCOUNTS_PROVIDER,
+  CURRENCIES_SOURCE,
   MOST_ACCOUNTS,
 } from '../../canonical-model/src/accounts-source.js';
+import { STORED_CURRENCY_CODES } from '../../canonical-model/src/logical-field.js';
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registerEngineSourceReader,
@@ -162,7 +164,37 @@ async function accounts({
   );
 }
 
+/** What the books can be kept in, for whoever may read their journals. */
+const currencies = ({ pool, view, company }: EnginePrepareAsk) =>
+  withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    async (client): Promise<EngineRelation> => {
+      const { may } = (
+        await client.query<{ may: boolean | null }>(
+          'SELECT platform.ledger_report_access($1,$2,$3,$4) AS may',
+          [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            view.entryPolicyVersion,
+          ],
+        )
+      ).rows[0]!;
+      return may === true
+        ? {
+            kind: 'rows',
+            rows: STORED_CURRENCY_CODES.map((code) => ({
+              rowId: code,
+              values: { [C.currency]: code },
+            })),
+          }
+        : { kind: 'refused' };
+    },
+  );
+
 registerEngineSourceReader({
   provider: ACCOUNTS_PROVIDER,
-  prepare: accounts,
+  prepare: (asked) =>
+    asked.sourceId === CURRENCIES_SOURCE ? currencies(asked) : accounts(asked),
 });

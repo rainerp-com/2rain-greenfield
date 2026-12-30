@@ -355,7 +355,19 @@ const buttonInputs = (option: PopupOption) =>
     binding: f.id,
     label: f.label,
     sources: f.automatic ? ['entry', 'constant', 'record'] : ['entry'],
+    ...(option.engine && f.type === 'text' && { pick: true }),
   }));
+
+/** BOOKS-EASE-1: what a text question of an act can be picked from. */
+function pickListLines(options: readonly PopupOption[]): string[] {
+  const names = options.find(({ engine, lists }) => engine && lists)?.lists
+    ?.names;
+  return names?.length
+    ? [
+        `Lists an input with pick can be picked from, by name: ${JSON.stringify(names.map(({ label }) => label))}`,
+      ]
+    : [];
+}
 
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
   const parts = targets.enginePartOffers ?? [];
@@ -1374,6 +1386,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 })),
               }),
             ),
+          ...pickListLines(targets.popupActions),
         ]
       : []),
     ...(targets.tickedButtons?.length
