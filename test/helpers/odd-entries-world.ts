@@ -55,6 +55,7 @@ export function oddReaders(app: Opened['runtime']) {
     rows: OddRow[];
     partly: boolean;
     unread: readonly string[];
+    notYet: readonly string[];
     counts: readonly number[];
   }> =>
     as(actor, async (runtime) => {
@@ -82,6 +83,7 @@ export function oddReaders(app: Opened['runtime']) {
         ),
         partly: read.partly,
         unread: read.unread,
+        notYet: read.notYet,
         counts: read.counts,
       };
     });

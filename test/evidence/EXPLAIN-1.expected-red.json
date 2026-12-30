@@ -233,6 +233,57 @@
           "expected": "a day nobody read was said to be right"
         }
       ]
+    },
+    {
+      "name": "xp1-takes-back-another",
+      "claim": "What takes a row back first closes one that the rule keeps to alike, so a row nothing took back is not left out in silence. The mutant closes the last of any.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "all ? `${same},keeps` : same",
+      "replacement": "all ? same : same",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "what is taken back is first what the rule keeps to alike",
+          "expected": "a row that nothing took back was left out without a word"
+        }
+      ]
+    },
+    {
+      "name": "xp1-started-without-a-right",
+      "claim": "Whether the books of a company have started is told only to who passes the gate of the statements. The mutant tells everybody.",
+      "file": "packages/postgres-provider/src/books-source-read.ts",
+      "original": "    return rows[0]!.may;\n",
+      "replacement": "    return rows.length > 0;\n",
+      "test": {
+        "files": ["test/postgres/odd-entries-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries-books.test.ts",
+          "name": "books that have not started",
+          "expected": "it is told whether they started"
+        }
+      ]
+    },
+    {
+      "name": "xp1-every-pair",
+      "claim": "The lines of the books are joined by their keys, also while the database has no statistics. The mutant takes the setting away.",
+      "file": "db/migrations/0426_books_join_plans.sql",
+      "original": "ALTER FUNCTION north_star_internal.ledger_source_lines(uuid, uuid, bigint, text, date, date) SET enable_nestloop = off;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/report-explain-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-books.test.ts",
+          "name": "of books without statistics, in time",
+          "expected": "canceling statement due to statement timeout"
+        }
+      ]
     }
   ]
 }

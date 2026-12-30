@@ -25,6 +25,7 @@ import {
 } from './engine-source-reads.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
+import { asRuntime } from './record-holds.js';
 import { recordNameSql } from './record-name-sql.js';
 
 /** What stands in a row for a name the ledger keeps from this person. */
@@ -53,6 +54,17 @@ const daysOf = async (at: EngineReadAt) =>
       gate(at),
     )
   ).rows[0];
+
+/** There are no days for two reasons. Whoever passes the gate of the statements
+ * is told the other one: the books of this company have not started. */
+const neverStarted = async (at: EngineReadAt): Promise<boolean> =>
+  asRuntime(at.client, async () => {
+    const { rows } = await at.client.query<{ may: boolean }>(
+      'SELECT platform.ledger_report_access($1,$2,$3,$4) AS may',
+      gate(at),
+    );
+    return rows[0]!.may;
+  });
 
 /** The type of the paper an entry came from, and its customer or supplier. */
 function partyJoins(at: EngineReadAt) {
@@ -199,7 +211,10 @@ registerEngineSourceReader({
   provider: BOOKS_PROVIDER,
   async source(at, sourceId): Promise<EngineRelation> {
     const days = await daysOf(at);
-    if (!days) return { kind: 'refused' };
+    if (!days)
+      return (await neverStarted(at))
+        ? { kind: 'refused', notYet: true }
+        : { kind: 'refused' };
     // The functions of the ledger keep their plans. After five readings on one
     // connection PostgreSQL would take a plan made for any company and any days:
     // it goes through all entries once for each account, and a year of 100,000

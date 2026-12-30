@@ -141,6 +141,8 @@ export type EngineRelation =
       /** Of `partIds`, those that could not be read just now. The rows of the
        * others are told, and the block says by name what is missing. */
       readonly unread?: readonly string[];
+      /** EXPLAIN-1: of `partIds`, those whose engine keeps nothing here yet. */
+      readonly notYet?: readonly string[];
       readonly rows: readonly {
         /** The same for the same row in every read. */
         readonly rowId: string;
@@ -156,8 +158,13 @@ export type EngineRelation =
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
    * or its own gate says no; with `why`, in the engine's own words. Every block
    * shows them as they are, and it is then no missing right: they name nothing
-   * that this person may not read. */
-  | { readonly kind: 'refused'; readonly why?: string };
+   * that this person may not read. `notYet`: this person may read it, and it
+   * keeps nothing in this company yet. */
+  | {
+      readonly kind: 'refused';
+      readonly why?: string;
+      readonly notYet?: true;
+    };
 
 /**
  * RECORD-PARTS-1: one record, as the page of a signed-in person asks for it.

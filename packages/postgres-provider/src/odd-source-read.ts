@@ -6,14 +6,15 @@
  *
  * What was taken back, and what takes something back, is left out first: the
  * last row before it on the same answers with the opposite figure, as brackets
- * close. Each entry stands there once for each different finding, by its largest
+ * close, and of those first one the rule keeps to or not as the taking back
+ * itself. Each entry stands there once for each different finding, by its largest
  * line; a finding of the same twice is the set of entries that are alike. A mark
  * ("it is right") is a digest of that finding with all its lines, never of how
  * many others there are, nor of the days that somebody looks at.
  */
 import { createHash } from 'node:crypto';
 
-import type { PoolClient } from 'pg';
+import { DatabaseError, type PoolClient } from 'pg';
 
 import {
   comparedColumns,
@@ -29,12 +30,14 @@ import {
   opensColumn,
   type OddDetail,
 } from '../../canonical-model/src/odd-source.js';
-import type {
-  EngineColumnDeclaration,
-  ProvidedSource,
+import {
+  nothingYetWords,
+  type EngineColumnDeclaration,
+  type ProvidedSource,
 } from '../../canonical-model/src/engine-sources.js';
 import { answersThereAre } from '../../canonical-model/src/source-condition.js';
 import { addSourceDays } from '../../canonical-model/src/source-report-read.js';
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
 import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { conditionSql, type ConditionColumn } from './condition-sql.js';
 import {
@@ -55,6 +58,15 @@ import { recordNameSql } from './record-name-sql.js';
 
 type Bind = (value: unknown) => string;
 const RULES_AT_ONCE = 7;
+/** The first statement over a source: how long it takes says how many of the
+ * others fit in one, so that many rules over large books show what fits. */
+const RULES_AT_FIRST = 4;
+/** What a statement is planned to take of the time it has. */
+const PART_OF_TIME = 0.7;
+/** What the list itself needs after its rules, in milliseconds. */
+const KEPT_BACK_MS = 500;
+/** More lines of one finding than these are counted, not named. */
+const LINES_NAMED = 50;
 /** A condition as the planner takes it for half of the rows. Of what an engine's
  * function gives it knows nothing: by the conditions as they stand it expects
  * five rows, goes over all of them for each, and 5,000 take eight seconds. */
@@ -100,6 +112,14 @@ interface Pass {
   readonly rule: OddRule;
   readonly source: ProvidedSource;
 }
+
+/** Two steps that close rows as brackets: “done” is a row that something after
+ * it takes back, and what takes one back. */
+const closing = (name: string, from: string, by: string) =>
+  `${name}_open AS (SELECT row_id,day,back,${by},sum(CASE WHEN back THEN -1 ELSE 1 END) OVER (PARTITION BY ${by} ORDER BY day,back,row_id) AS open
+            FROM ${from}),
+          ${name}_closed AS MATERIALIZED (SELECT *,CASE WHEN back THEN open>=least(0,min(open) OVER (PARTITION BY ${by} ORDER BY day,back,row_id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING))
+              ELSE coalesce(min(open) OVER (PARTITION BY ${by} ORDER BY day,back,row_id ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)<open,false) END AS done FROM ${name}_open)`;
 
 /** The statement of all rules over one source. */
 function statementOf(
@@ -209,15 +229,20 @@ function statementOf(
       );
     const same = [...names, ...others, 'per', 'size', 'stands'].join(',');
     // Only among rows with an answer that something takes back is there one to
-    // leave out: the last before it, as brackets close.
+    // leave out: the last before it, as brackets close. Where the rule keeps to
+    // some rows, each first closes one that is kept or not as it is itself, and
+    // what then takes back nothing yet closes any other.
     steps.push(
       source.takesBack
         ? `odd_sized${n} AS MATERIALIZED (SELECT *,abs(figure) AS size,(sign(figure)*(CASE WHEN back THEN -1 ELSE 1 END))::int AS stands FROM odd_all${n}${hides === 'false' ? '' : ` ${where('NOT hides')}`}),
           odd_back${n} AS (SELECT DISTINCT ${same} FROM odd_sized${n} WHERE back),
-          odd_open${n} AS (SELECT *,sum(CASE WHEN back THEN -1 ELSE 1 END) OVER (PARTITION BY ${same} ORDER BY day,back,row_id) AS open
-            FROM odd_sized${n} JOIN odd_back${n} USING (${same})),
-          odd_gone${n} AS MATERIALIZED (SELECT row_id FROM (SELECT row_id,back,open,min(open) OVER (PARTITION BY ${same} ORDER BY day,back,row_id
-              ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS low FROM odd_open${n}) o WHERE back OR coalesce(low<open,false)),
+          ${closing(`odd_first${n}`, `odd_sized${n} JOIN odd_back${n} USING (${same})`, all ? `${same},keeps` : same)},
+          ${
+            all
+              ? `${closing(`odd_second${n}`, `odd_first${n}_closed WHERE NOT done`, same)},
+          `
+              : ''
+          }odd_gone${n} AS MATERIALIZED (SELECT row_id FROM odd_first${n}_closed WHERE done${all ? ` UNION ALL SELECT row_id FROM odd_second${n}_closed WHERE done` : ''}),
           odd_live${n} AS MATERIALIZED (SELECT s.* FROM odd_sized${n} s ${where('keeps AND NOT back')} AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`
         : `odd_live${n} AS MATERIALIZED (SELECT * FROM odd_all${n}${hides === 'false' ? '' : ` ${where('NOT hides')}`})`,
     );
@@ -510,6 +535,7 @@ registerEngineSourceReader({
       partIds.includes(oddPartId(rule)),
     );
     const unread: string[] = [];
+    const notYet: string[] = [];
     const rows: { rowId: string; values: EngineRow }[] = [];
     let partly = false;
     for (const [baseId, source] of Object.entries(detail.bases)) {
@@ -535,10 +561,13 @@ registerEngineSourceReader({
         unread.push(...passes.map(({ rule }) => oddPartId(rule)));
         continue;
       }
-      // The engine's own gate says no, or it keeps nothing here yet: the list
-      // says by name which rules could not be asked.
+      // The engine's own gate says no: the list says by name which rules could
+      // not be asked. Where it keeps nothing yet there is nothing to ask, and
+      // asking again would not help: that is another sentence.
       if (relation.kind === 'refused') {
-        unread.push(...passes.map(({ rule }) => oddPartId(rule)));
+        (relation.notYet ? notYet : unread).push(
+          ...passes.map(({ rule }) => oddPartId(rule)),
+        );
         continue;
       }
       if (relation.kind === 'rows' && (relation.partly || relation.unread))
@@ -548,19 +577,47 @@ registerEngineSourceReader({
       // transaction alone.
       await at.client.query("SELECT set_config('work_mem','64MB',true)");
       // A few rules in each statement, all in this snapshot: a statement has a
-      // time of its own, shorter than that of the whole list.
-      for (let first = 0; first < passes.length; first += RULES_AT_ONCE) {
-        const some = passes.slice(first, first + RULES_AT_ONCE);
-        const statement = statementOf(some, source, relation, at, period);
-        const {
-          rows: [answer],
-        } = await at.client.query<{ hidden: number; found: Found[] }>(
-          statement.text,
-          statement.values,
+      // time of its own, shorter than that of the whole list. Where there are
+      // many rows fewer go in one, and what no longer fits is named.
+      let atOnce = RULES_AT_FIRST;
+      let left = passes;
+      let each = 0;
+      while (left.length) {
+        const time = Math.min(
+          REPORT_READER_POLICY.statementMs,
+          Math.floor(at.remaining()) - KEPT_BACK_MS,
         );
-        if (answer!.hidden > 0) partly = true;
+        // What cannot fit is not begun, so nobody waits for nothing.
+        if (time < Math.max(1, each)) break;
+        const some = left.slice(0, atOnce);
+        const statement = statementOf(some, source, relation, at, period);
+        const began = performance.now();
+        const answer = await withinStatement(at.client, time, async () => {
+          const { rows: only } = await at.client.query<{
+            hidden: number;
+            found: Found[];
+          }>(statement.text, statement.values);
+          return only[0]!;
+        });
+        if (!answer) {
+          // Too much for one statement: half of them, or this one is named.
+          if (some.length > 1) atOnce = Math.ceil(some.length / 2);
+          else {
+            unread.push(oddPartId(some[0]!.rule));
+            left = left.slice(1);
+          }
+          continue;
+        }
+        left = left.slice(some.length);
+        // Reading the rows is in it too, so more would fit rather than fewer.
+        each = (performance.now() - began) / some.length;
+        atOnce = Math.max(
+          1,
+          Math.min(RULES_AT_ONCE, Math.floor((time * PART_OF_TIME) / each)),
+        );
+        if (answer.hidden > 0) partly = true;
         for (const [i, { rule }] of some.entries()) {
-          const found = answer!.found.filter((one) => one.at === i);
+          const found = answer.found.filter((one) => one.at === i);
           if (found.length > MOST_ODD_ROWS) {
             unread.push(oddPartId(rule));
             continue;
@@ -570,6 +627,7 @@ registerEngineSourceReader({
           );
         }
       }
+      unread.push(...left.map(({ rule }) => oddPartId(rule)));
     }
     return {
       kind: 'rows',
@@ -578,9 +636,46 @@ registerEngineSourceReader({
         : rows,
       ...(partly && { partly }),
       ...(unread.length && { unread }),
+      ...(notYet.length && {
+        notYet,
+        said: [
+          nothingYetWords(
+            mine
+              .filter((rule) => notYet.includes(oddPartId(rule)))
+              .map(({ label }) => label),
+          ),
+        ],
+      }),
     };
   },
 });
+
+/** The answer, or null where it took longer than this many milliseconds: what
+ * was read before stands. The list then has the time of a statement again. */
+async function withinStatement<T>(
+  client: PoolClient,
+  time: number,
+  read: () => Promise<T>,
+): Promise<T | null> {
+  const { rows } = await client.query<{ time: string }>(
+    "SELECT current_setting('statement_timeout') AS time",
+  );
+  const within = (ms: string) =>
+    client.query("SELECT set_config('statement_timeout',$1,true)", [ms]);
+  await client.query('SAVEPOINT some_rules');
+  try {
+    await within(String(time));
+    const answer = await read();
+    await within(rows[0]!.time);
+    await client.query('RELEASE SAVEPOINT some_rules');
+    return answer;
+  } catch (error) {
+    if (!(error instanceof DatabaseError) || error.code !== '57014')
+      throw error;
+    await client.query('ROLLBACK TO SAVEPOINT some_rules');
+    return null;
+  }
+}
 
 async function rowsOf(
   at: EngineReadAt,
@@ -669,7 +764,9 @@ async function rowsOf(
           ]
         : []),
     ].join('; ');
+    const unnamed = one.lines.length - LINES_NAMED;
     const lines = one.lines
+      .slice(0, LINES_NAMED)
       .map((line) => {
         const amount = `${line[rule.figure]!}${perOf(line) ? ` ${perOf(line)}` : ''}`;
         const named = lineBy
@@ -677,6 +774,7 @@ async function rowsOf(
           .join(', ');
         return named ? `${named}: ${amount}` : amount;
       })
+      .concat(unnamed > 0 ? [`and ${String(unnamed)} more`] : [])
       .join('; ');
     const beside = ((): string => {
       switch (is.kind) {

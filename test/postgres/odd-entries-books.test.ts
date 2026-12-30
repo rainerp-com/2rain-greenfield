@@ -31,6 +31,7 @@ import {
   registerEngineSourceReader,
 } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { applied } from '../helpers/books-ask-design.js';
+import { withoutRight } from '../helpers/books-ask-world.js';
 import { opened } from '../helpers/books-proof-world.js';
 import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
 import type { Json } from '../helpers/monthly-books-designs.js';
@@ -413,8 +414,11 @@ test(
             many: number,
             back?: true,
           ];
-          let sightings: readonly Sighting[] | null = [];
+          let sightings: readonly Sighting[] | null | 'notYet' = [];
           let since = '';
+          /** Seconds the engine takes for its rows, and what the list has. */
+          let slow = 0;
+          let time = 60_000;
           registerEngineSourceReader({
             provider: 'fog.engine',
             source: (at) => {
@@ -422,48 +426,54 @@ test(
               return Promise.resolve(
                 sightings === null
                   ? { kind: 'refused' as const }
-                  : {
-                      kind: 'statement' as const,
-                      text: `SELECT walk||'/'||n AS row_id,walk,day::date AS day,who,"where",many::numeric AS many,back
-                        FROM jsonb_to_recordset($1::jsonb) AS s(n int,walk text,day text,who text,"where" text,many int,back text) WHERE day::date BETWEEN $2::date AND $3::date`,
-                      values: [
-                        JSON.stringify(
-                          sightings.map(
-                            ([walk, days, who, where, many, back], n) => ({
-                              n,
-                              walk,
-                              day: ago(days),
-                              who,
-                              where,
-                              many,
-                              back: back ? 'yes' : 'no',
-                            }),
+                  : sightings === 'notYet'
+                    ? { kind: 'refused' as const, notYet: true as const }
+                    : {
+                        kind: 'statement' as const,
+                        text: `SELECT walk||'/'||n AS row_id,walk,day::date AS day,who,"where",many::numeric AS many,back
+                        FROM jsonb_to_recordset($1::jsonb) AS s(n int,walk text,day text,who text,"where" text,many int,back text) WHERE day::date BETWEEN $2::date AND $3::date${slow ? ` AND (n>0 OR pg_sleep(${String(slow)}) IS NOT NULL)` : ''}`,
+                        values: [
+                          JSON.stringify(
+                            sightings.map(
+                              ([walk, days, who, where, many, back], n) => ({
+                                n,
+                                walk,
+                                day: ago(days),
+                                who,
+                                where,
+                                many,
+                                back: back ? 'yes' : 'no',
+                              }),
+                            ),
                           ),
-                        ),
-                        at.period!.from,
-                        at.period!.to,
-                      ],
-                      columns: {
-                        walk: fog('walk'),
-                        day: fog('day'),
-                        who: fog('who'),
-                        where: fog('where'),
-                        many: fog('how_many'),
-                        back: fog('back'),
+                          at.period!.from,
+                          at.period!.to,
+                        ],
+                        columns: {
+                          walk: fog('walk'),
+                          day: fog('day'),
+                          who: fog('who'),
+                          where: fog('where'),
+                          many: fog('how_many'),
+                          back: fog('back'),
+                        },
+                        keptAs: ['Behind a door'],
                       },
-                      keptAs: ['Behind a door'],
-                    },
               );
             },
           });
           const ask = async (
             is: OddRule['is'],
-            rows: readonly Sighting[] | null,
-            { from = 10, ...more }: Partial<OddRule> & { from?: number } = {},
+            rows: readonly Sighting[] | null | 'notYet',
+            {
+              from = 10,
+              rules = 1,
+              ...more
+            }: Partial<OddRule> & { from?: number; rules?: number } = {},
           ) => {
             sightings = rows;
-            const rule: OddRule = {
-              id: 'fog.engine:odd.rule',
+            const all = Array.from({ length: rules }, (_, n): OddRule => ({
+              id: `fog.engine:odd.rule${n ? String(n) : ''}`,
               label: 'Seen',
               sourceId: FOG,
               day: fog('day'),
@@ -471,25 +481,33 @@ test(
               months: 1,
               is,
               ...more,
-            };
+            }));
+            const end = performance.now() + time;
+            // In a transaction, as every block asks it.
+            const client = await w.pool.connect();
+            await client.query('BEGIN');
             const answer = await engineSourceReader(ODD_PROVIDER).source!(
               {
-                client: w.pool,
+                client,
+                remaining: () => Math.max(1, end - performance.now()),
                 view: {},
                 storage: { entities: [] },
                 companies: [{ company, day: ago(0) }],
                 period: { from: ago(from), to: ago(0) },
                 declared: {
                   detail: {
-                    rules: [rule],
+                    rules: all,
                     bases: { [FOG]: source },
                     rightLists: {},
                   },
                 },
               } as never,
               ODD_SOURCE,
-              [oddPartId(rule)],
-            );
+              all.map(oddPartId),
+            ).finally(async () => {
+              await client.query('ROLLBACK');
+              client.release();
+            });
             assert.ok(answer.kind === 'rows');
             return {
               ...answer,
@@ -631,13 +649,142 @@ test(
               assert.deepEqual(said, ['Who: Heron 4']);
             },
           );
+          await tt.test(
+            'what is taken back is first what the rule keeps to alike',
+            async () => {
+              const pond = {
+                keep: bindCondition(
+                  isOneOf(fog('where'), ['Pond']),
+                  sourceValues(source),
+                ),
+              };
+              const marsh: Sighting = ['1', 6, 'Heron', 'Marsh', 4];
+              const ponds: readonly Sighting[] = [
+                ['2', 5, 'Heron', 'Pond', 4],
+                ['3', 5, 'Heron', 'Pond', 4],
+              ];
+              const back = (walk: string, days: number): Sighting => [
+                walk,
+                days,
+                'Heron',
+                'Marsh',
+                -4,
+                true,
+              ];
+              const { said } = await ask(
+                twice(2),
+                [marsh, ...ponds, back('4', 4)],
+                pond,
+              );
+              assert.deepEqual(
+                said,
+                ['Who: Heron 4'],
+                'a row that nothing took back was left out without a word',
+              );
+              // Only where none of its own is left does it close another.
+              for (const rows of [
+                [...ponds, back('4', 4)],
+                [marsh, ...ponds, back('4', 4), back('5', 3)],
+              ])
+                assert.deepEqual((await ask(twice(2), rows, pond)).said, []);
+            },
+          );
+          await tt.test('no more than fifty lines are named', async () => {
+            const round = {
+              kind: 'round',
+              amounts: [{ per: 'birds', step: '10', from: '10' }],
+            } as const;
+            const of = (last: number) =>
+              ask(
+                round,
+                Array.from({ length: 60 }, (_, n): Sighting => [
+                  '1',
+                  5,
+                  `Heron ${String(n)}`,
+                  'Pond',
+                  n === 59 ? last : 1000 - n * 10,
+                ]),
+              );
+            const [was, now] = [await of(10), await of(20)];
+            const named = was.rows[0]!.values[ODD.lines]!.split('; ');
+            assert.equal(named.length, 51);
+            assert.equal(named.at(-1), 'and 10 more');
+            assert.deepEqual(was.said, [
+              'and 59 more lines of this entry 1000',
+            ]);
+            assert.notDeepEqual(
+              now.marks,
+              was.marks,
+              'a line that is not named is not in the mark',
+            );
+          });
           await tt.test('a source that refuses is named', async () => {
-            const { rows, unread } = await ask(twice(0), null);
+            const { rows, unread, notYet } = await ask(twice(0), null);
             assert.deepEqual(rows, []);
             assert.deepEqual(unread, ['northstar.odd:part.odd.rule']);
+            assert.equal(notYet, undefined);
           });
+          await tt.test('one that keeps nothing yet says so', async () => {
+            const { rows, unread, notYet, said } = await ask(
+              twice(0),
+              'notYet',
+            );
+            assert.deepEqual(rows, []);
+            assert.equal(unread, undefined);
+            assert.deepEqual(notYet, ['northstar.odd:part.odd.rule']);
+            assert.deepEqual(said, []);
+          });
+          await tt.test(
+            'of many rules over many rows, those that fit are told',
+            async () => {
+              const pair: readonly Sighting[] = [
+                ['1', 0, 'Heron', 'Pond', 4],
+                ['2', 0, 'Heron', 'Pond', 4],
+              ];
+              const of = async (seconds: number, milliseconds: number) => {
+                [slow, time] = [seconds, milliseconds];
+                try {
+                  const { rows, unread = [] } = await ask(twice(0), pair, {
+                    rules: 12,
+                  });
+                  // Each rule is told or named, and never both.
+                  assert.equal(rows.length + unread.length, 12);
+                  assert.equal(new Set(unread).size, unread.length);
+                  return rows.length;
+                } finally {
+                  [slow, time] = [0, 60_000];
+                }
+              };
+              assert.equal(await of(0.4, 60_000), 12);
+              // Time for two or three statements of 0.8 s, not for all twelve.
+              const some = await of(0.8, 2_400);
+              assert.ok(some > 0 && some < 12, String(some));
+              // Not one statement fits: they are named, and nothing breaks.
+              assert.equal(await of(0.8, 1_000), 0);
+            },
+          );
         });
 
+        await t.test('books that have not started', async () => {
+          const young = await w.company();
+          await w.pool.query(
+            'UPDATE platform.ledger_companies SET books_start=NULL WHERE company_id=$1',
+            [young],
+          );
+          const ofBooks = RULES.slice(0, 4).map(({ label }) => label);
+          const before = await list(young);
+          assert.deepEqual([...before.notYet].sort(), ofBooks.sort());
+          assert.deepEqual(before.unread, []);
+          // Without the right to the books it is a missing right, as ever.
+          await withoutRight(w)(
+            'northstar.ledger:permission.journal_read',
+            async () => {
+              const { notYet, rows } = await list(young);
+              assert.deepEqual(notYet, [], 'it is told whether they started');
+              assert.deepEqual(rows, []);
+            },
+          );
+        });
         await t.test('twenty rules over 100,000 rows', async () => {
           const recordId = await made(w, company, CASK, {
             [cask('name')]: 'One',

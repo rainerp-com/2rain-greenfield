@@ -1081,6 +1081,15 @@ async function listRows(
           ),
         }
       : {}),
+    ...(relation.kind === 'rows' && relation.notYet?.length
+      ? {
+          notYet: source.parts.flatMap(({ partId, label }) =>
+            partIds.includes(partId) && relation.notYet!.includes(partId)
+              ? [label]
+              : [],
+          ),
+        }
+      : {}),
     ...(back && since ? { reaches: { days: back, since } } : {}),
     ...(relation.kind === 'rows' && relation.workedOut
       ? { workedOut: relation.workedOut }

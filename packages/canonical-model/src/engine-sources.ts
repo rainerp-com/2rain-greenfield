@@ -548,6 +548,11 @@ export const NOT_ALL_SHOWN = 'Not everything is shown to you';
 /** The same where figures are added up. */
 export const NOT_ALL_COUNTED = `${NOT_ALL_SHOWN}. Something else can count here too: you may not see all it is worked out from.`;
 
+/** EXPLAIN-1: of parts whose engine keeps nothing here yet, such as books that
+ * have not started: nothing is missing, and trying again would not help. */
+export const nothingYetWords = (parts: readonly string[]): string =>
+  `There is nothing to ask here yet: ${parts.join(', ')}. What this goes by has not begun in this company.`;
+
 /** A declaration, and the provider whose reading half answers it. */
 export type ProvidedFigure = EngineFigureDeclaration & {
   readonly provider: string;

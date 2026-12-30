@@ -425,6 +425,7 @@ import {
 import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
+import { nothingYetWords } from '../../../packages/canonical-model/src/engine-sources.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
 import type { SharedListCoverage } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { QueryDiagnosticCode } from './message-catalog.js';
@@ -10785,6 +10786,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const unread = coverage.unread?.length
     ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
+  const notYet = coverage.notYet?.length
+    ? `<p role="status" data-list-not-yet>${escapeHtml(nothingYetWords(coverage.notYet))}</p>`
+    : '';
   const untold = coverage.untold
     ? `<p role="status" data-list-untold>${escapeHtml(coverage.untold)}</p>`
     : '';
@@ -10803,7 +10807,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
-  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
+  const controlBar = `${workedOut}${explains}${reaches}${partly}${untold}${more}${unread}${notYet}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
