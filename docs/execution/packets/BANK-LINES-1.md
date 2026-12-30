@@ -1,6 +1,6 @@
 # BANK-LINES-1: bank lines as a list, and any statement file
 
-Status: CODE FINAL SLICE 1; slices 2 and 3 are being built
+Status: CODE FINAL SLICES 1 AND 2; slice 3 is being built
 CI tier: pull request
 Branch `packet/BANK-LINES-1` from 8533dff33 (BATCH-288), with EXCEL-IN-1 at 8af1042caf merged as ordered. Critical: money, migration. Design read at 07742d6866: REVISE, six musts, all built (below). Migration **0412** (0420 was named; the stream refuses a gap; EXCEL-IN-1's are 0408 to 0411 here).
 
@@ -17,6 +17,7 @@ Branch `packet/BANK-LINES-1` from 8533dff33 (BATCH-288), with EXCEL-IN-1 at 8af1
 
 - **Inside, no login may call them:** `bank_lines_plan` (the finder; the review and the write use the same one), `bank_said`, `bank_came`, `bank_plan_token`, `bank_keep`, `bank_withdraw`, `bank_bring_in`, `bank_take_back`, `bank_name_account`, `bank_late_lines`, `bank_line_bound`, `bank_has_lines`, `bank_may_have_lines`, `bank_takes_lines`, `bank_account_lock`, `bank_lines_may`, `bank_line_rows_guard`.
 - **Said anew, same name, arguments and callers:** `bank_apply_statement`, `bank_apply_discard`, `bank_account`, `bank_completion_review`, `bank_source_not_matched`, `ledger_own_money` (`moveMoney` offers every account that has statements; the right stays that of the journal).
+- **A new place that gives the ledger a person's yes** (`statement-steps.ts`, listed with its reason in `link-set-later.test.ts`): at the press of the person who read it, for these four acts alone; none posts. Slice 1 went out without that line in the list, so that test was red and not told; it is cured with slice 2.
 - **Upload** becomes possible at every button that asks for a file, up to 4 MB, for who may press it. In the demo only: where files have no jobs (the real sign-in) none is taken, and nobody can draft such a button there.
 - The tick may bring in a statement, as it may start one today. Naming an account needs the right itself; what somebody else brought, the tick does not take back.
 
@@ -53,18 +54,21 @@ Each question has one answer for all and a tick for each line that is the other 
 **Done when:** the same file twice; two people at once: once; every reconciliation test of today unchanged (`bank-reconciliation` 30, `-product` 6). 5,000 lines on the real page. A PDF is slice 3; the wall it needs (both balances, else refused with the difference) is here. Today's reconciliations through the migration, with a discarded, a reopened and two empty ones: `bank-lines-carried`.
 
 ## An account that owes
-One sign inside: plus is a debit. A purchase is minus, paying is plus, 500.00 owed is -500.00, so no figure of a reconciliation changed. On the forms a balance is what is owed, and an amount without a sign is proposed as money out. Paying a card is `moveMoney`: the cost counts once (`bank-lines-reconciled`).
+One sign inside: plus is a debit. A purchase is minus, paying is plus, 500.00 owed is -500.00, so no figure of a reconciliation changed. On the forms a balance is what is owed, and an amount without a sign is proposed as money out. Paying a card is `moveMoney` between any two accounts that have statements: the cost counts once (`bank-lines-reconciled`), and it says before the yes that the one account then owes less, or more. The reviews say "Owed at the end" where they said "At the end".
+
+## OFX and QFX (slice 2)
+No column is asked. The form shows once how much is money out and in, and the balance as the file writes it. Makers differ in signs, so an amount without a minus can be turned, and the balance is a field to correct. On an account that owes, a balance below nothing is filled in as what is owed; one above nothing is asked. A balance of a later day than the list is told, not filled in: lines between the two would be missing. Another currency, two accounts in one file, or a file that is cut off is refused whole. The text is held beside the job as a file's rows are. Tests: `statement-file` (unit), `bank-lines-pages` "OFX …" (two) and "money between any two …". A turned sign is not remembered for the account: the next file asks again.
 
 ## Speed (sandbox, 4 cores, 5,000 lines)
 Found 0.1 s, written 0.2 s, the same file found again 0.6 s, listed 0.1 s, a reconciliation started on them 1.7 s. On the page: file read, held and reviewed 3.0 s, the yes 1.2 s. Two slow plans were found by measuring and cured (7.6 s and 5.2 s before).
 
 ## Left out, and for later
-- Slice 2: OFX and QFX (the reader and its tests are in `packages/runtime/src/statement-file/ofx.ts`; no button reads it yet), the words of an account that owes. Slice 3: PDF. Whose card: CARD-1.
+- Slice 3: PDF. Whose card: CARD-1.
 - The buttons and lists are not yet named in the part Bank: BOOKS-PARTS-1 has not said CODE DONE SLICE 1. They are offered to every design in Customize, as every entry is; nobody has them.
 - The review of matches returns every line with its proposals: with 5,000 lines it is not measured. BANK-MATCH-1 replaces it.
 
 ## Checked, and not
-**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 10; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler, unit and architecture tests but the reds named below; types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
+**Green:** `bank-lines` 13, `-reconciled` 6, `-carried` 1, `-pages` 13; `bank-reconciliation` 30 and `-product` 6, unchanged; `books-gaps-month`, `books-gaps-money`, `application-grants`, `role-shared-month`, `engine-grants-explicit`, `file-jobs`, `bulk-list`. All agent, integration, compiler, unit and architecture tests but the reds named below; types, lint, boundaries, `regen-shared --check`; both replay snapshots come out without a change. 14 controls red as declared and put back.
 **Red, and not of this branch, for whoever joins:** `test-reachability` and `pack-postgres-shards` (shards 745 and 850 to 855 over their time: numbers of BATCH-288 and EXCEL-IN-1 meet; `node scripts/pack-postgres-shards.mjs`, then `regen-shared`, moves 9 files of others) and `unit-parts` (17 unit files of theirs have no time); four lists do not name parts of EXCEL-IN-1: `record-names` (`record-with-lines.ts`), `g16-linked-reads-s2` (`file-row-records.ts`), `staff-review-kinds` (four fields of the import), `role-shared-tables` (`bulk_job_records`). They guard who may read what, whether another company uses a record, and what opens in the real sign-in, so the maker of those parts gives the reason, not this lane.
 **Red here for want of a real Docker, the full history or a login other than root:** `dependency-boundaries` (3), `repository-hygiene` (1), `ci-checkout` (1), `test-lock-observability` (1).
 **Changed on purpose:** the pinned texts of `company-rule`: three acts, two sources and longer lists are offered; no design changed.

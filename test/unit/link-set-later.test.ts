@@ -282,6 +282,11 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
+    // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
+    // an account that has statements, and to a reconciliation started on its
+    // lines; it posts nothing. What comes in is bound to the plan that was read,
+    // which the ledger works out again under the lock of the account.
+    'packages/postgres-provider/src/statement-steps.ts',
     'packages/postgres-provider/src/tick-run.ts',
     // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
     // that is rolled back while they read it, and in the transaction of their
