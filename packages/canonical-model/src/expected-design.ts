@@ -18,10 +18,10 @@ import {
   type Json,
 } from './record-fact.js';
 
-export const EXPECTED_SURFACE_READER = 295;
+export const EXPECTED_SURFACE_READER = 298;
 /** What tries numbers in a plan apart from the real ones: an older reader would
  * count them in earnest. */
-export const EXPECTED_PLAN_SURFACE_READER = 296;
+export const EXPECTED_PLAN_SURFACE_READER = 299;
 
 /** Where the past is read: a list with a thing, a number and a day. */
 export interface ExpectedPast {

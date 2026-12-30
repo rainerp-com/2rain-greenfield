@@ -1,4 +1,4 @@
-// postgres-suite: postgres-763 (estimate 220 s)
+// postgres-suite: postgres-799 (estimate 220 s)
 /**
  * APPROVAL-STEPS-1: who may give which step, and which yes still counts. Two
  * steps are asked at the same time and their yes stays when something else

@@ -15,7 +15,7 @@ import type { SourceReportChoices } from './source-report.js';
 import { reportColumns } from './source-report-columns.js';
 
 /** A lower runtime would refuse the second side it does not know. */
-export const BESIDE_SURFACE_READER = 297;
+export const BESIDE_SURFACE_READER = 300;
 
 const positive = z
   .string()

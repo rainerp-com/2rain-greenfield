@@ -44,6 +44,7 @@ import {
 } from '../../packages/customization/src/index.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { sourceReportRows } from '../../packages/runtime/src/source-report.js';
 import { historyRelease } from '../helpers/change-history-fixture.js';
 import { groupOf } from '../../packages/postgres-provider/src/ledger-groups.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -391,4 +392,68 @@ void test('a release with a second side asks for its own reader, one without doe
   );
   assert.ok(floor(COUNTED) >= BESIDE_SURFACE_READER);
   assert.ok(floor(alone) < BESIDE_SURFACE_READER);
+});
+
+test('a report of two sides goes to Excel with figures as figures and its day as a day', () => {
+  const amount = (value: string, per = 'CAD') => ({
+    amounts: [{ value, per }],
+  });
+  const pair = {
+    ours: amount('30.50'),
+    theirs: amount('20.00'),
+    difference: amount('10.50'),
+    ofOurs: amount('65.6', 'CAD'),
+    ofTheirs: { amounts: [], none: 'nothing' },
+  };
+  const rows = sourceReportRows(
+    {
+      source: {
+        columns: [{ columnId: 'day', label: 'Day', value: { kind: 'date' } }],
+      },
+      choices: {
+        rows: { kind: 'by', columns: [{ columnId: 'day' }] },
+        figures: [{ label: 'Planned' }],
+        beside: {
+          ours: 'Plan',
+          theirs: 'Books',
+          pairs: [{ label: 'Booked', difference: 'Less', ofOurs: 'Percent' }],
+        },
+        total: 'All',
+      },
+    } as never,
+    {
+      times: [],
+      today: '2025-06-30',
+      said: [],
+      beside: {
+        rows: [{ keys: ['2025-06-01'], raw: [], apart: '', pairs: [pair] }],
+        total: [pair],
+        count: { all: 1, onlyOurs: 0, onlyTheirs: 0, apart: 0 },
+        shown: 1,
+        without: [],
+        partly: [],
+      },
+    } as never,
+    'Works',
+  );
+  const money = (value: string) => ({
+    kind: 'money',
+    amount: value,
+    currency: 'CAD',
+    scale: 2,
+  });
+  assert.deepEqual(rows[1], [
+    'Row',
+    'Works',
+    null,
+    { kind: 'date', date: '2025-06-30' },
+    { kind: 'date', date: '2025-06-01' },
+    ...[money('30.50'), 'CAD', ''],
+    ...[money('20.00'), 'CAD', ''],
+    ...[money('10.50'), 'CAD', ''],
+    // A percent is a number, never money of the currency it is a percent of.
+    ...[{ kind: 'number', value: '65.6', scale: 1 }, 'CAD', ''],
+  ]);
+  assert.deepEqual(rows[2]!.slice(0, 2), ['Total', 'Works']);
+  assert.equal(rows[2]![4], 'All');
 });

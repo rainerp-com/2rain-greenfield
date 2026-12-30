@@ -1,5 +1,5 @@
 {
-  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is.",
+  "$comment": "Seconds of each test:unit:core file as GitHub measured it, node test runner per-file duration, three files at a time, and 6 s for each file to start (the parts took 4 to 11 s a file more than the files say): runs 52237424642 (parts 1 to 6 and 8, on 462244ce2) and 52252353165 (part 7, on b3fdd18bc), 2026-12-28. scripts/unit-parts.mjs places a new file by these; a file without an entry counts default seconds. BATCH-284's twelve new files: measured on its lane's machine under load. BATCH-290: 21 files had none; theirs are read in a sandbox and taken 1.48 times, as the median of the other files is. BATCH-291: twelve files, measured in a busy sandbox, with 6 s to start.",
   "default": 10,
   "files": {
     "test/unit/acct-doc-baseline.test.ts": 7,
@@ -663,6 +663,18 @@
     "test/unit/declare-partner-codes-customize.test.ts": 15,
     "test/unit/finish-cost-live-bodies.test.ts": 1,
     "test/unit/excel-file.test.ts": 3,
-    "test/unit/first-stock-live-bodies.test.ts": 1
+    "test/unit/first-stock-live-bodies.test.ts": 1,
+    "test/unit/enough.test.ts": 7,
+    "test/unit/approval-steps-form.test.ts": 12,
+    "test/unit/stock-hold-customize.test.ts": 42,
+    "test/unit/workflow-clock.test.ts": 13,
+    "test/unit/declare-expected-need-customize.test.ts": 55,
+    "test/unit/approval-steps.test.ts": 16,
+    "test/unit/enough-customize.test.ts": 17,
+    "test/unit/workflow-picture.test.ts": 7,
+    "test/unit/report-two.test.ts": 15,
+    "test/unit/expected-need.test.ts": 7,
+    "test/unit/expected-plan.test.ts": 8,
+    "test/unit/books-names-kept.test.ts": 9
   }
 }

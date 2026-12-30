@@ -646,7 +646,8 @@
     ["record.newBeside","paper.template","paper.signature","paper.sign","paper.consent"],
     ["raise.once","stage.plain","step.follows","record.newBeside","step.makes"],
     ["books.bill","booking.tracked","price.booked","record.newBeside","view.charge"],
-    ["record.partnerCodes","calc.jobCount","calc.totalLinked","calc.totalPlain","rule.taken","line.copy","record.newBeside"]
+    ["record.partnerCodes","calc.jobCount","calc.totalLinked","calc.totalPlain","rule.taken","line.copy","record.newBeside"],
+    ["calc.jobCount","calc.totalLinked","calc.totalPlain","rule.taken","stock.expected","line.copy","record.partnerCodes","record.newBeside"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],

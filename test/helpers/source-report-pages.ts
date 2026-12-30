@@ -43,7 +43,7 @@ export async function readReportPage(
   });
   if (answer.kind === 'unavailable')
     return { kind: answer.kind, html: '', rows: [], text: '' };
-  assert.ok(answer.kind !== 'csv');
+  assert.ok(answer.kind !== 'csv' && answer.kind !== 'xlsx');
   const html = sourceReportHtml(registered, engine, url, '', answer, false);
   return {
     kind: answer.kind,

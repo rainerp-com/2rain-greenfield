@@ -1,4 +1,4 @@
-// postgres-suite: postgres-854 (estimate 420 s)
+// postgres-suite: postgres-871 (estimate 420 s)
 /**
  * START-1 on PostgreSQL: a clock of the company starts its own workflow, once,
  * whoever looks, whatever stops and however late; with the rights of whose clock

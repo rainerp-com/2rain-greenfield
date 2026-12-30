@@ -51,7 +51,7 @@ export const ROLE_SENDS_OPERATION_READER = 273;
 
 /** LOT-TRACE-1: nor the two ticks about held stock. Provisional; renumbered at
  * integration. */
-export const ROLE_HOLDS_OPERATION_READER = 290;
+export const ROLE_HOLDS_OPERATION_READER = 300;
 
 const MARK = 'northstar.roles:permission.';
 /** LOT-TRACE-1: who may hold stock, and who may let it go. The database asks

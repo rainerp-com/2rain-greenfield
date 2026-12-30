@@ -7,12 +7,12 @@ Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf; its cured head 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
 |---|---|---|
-| LOT-TRACE-1 `af66ab735a` | 0408 | Type a lot or a number and see where it went and what it came from; hold it wherever it lies, and nothing takes it until somebody lets it go. |
+| LOT-TRACE-1 `af66ab735a` | 0411 | Type a lot or a number and see where it went and what it came from; hold it wherever it lies, and nothing takes it until somebody lets it go. |
 | BUY-ENOUGH-1 `0195f3f0f2` | none | What to order counts the smallest order, the size of a pack, what is used until it arrives and what must stay in reserve, and says how it came to the number. |
 | DEMAND-1 `fec4b622d7` | none | What is likely to come stands beside what is ordered, in the same buying plan; later you see whether it was right. |
-| REPORT-TWO-1 `878bb123f9` | 0409 | One report from two lists side by side, with the difference and the percent. |
-| START-1 `387144df39` | 0410 | A workflow starts by the clock, tells somebody when it fails, goes on from the step that failed, and can be read as a picture. |
-| APPROVAL-STEPS-1 `f2d1993671` | 0411 | Who has to say yes goes by any field of the record, in up to five steps that follow each other. |
+| REPORT-TWO-1 `878bb123f9` | 0412 | One report from two lists side by side, with the difference and the percent. |
+| START-1 `387144df39` | 0413 | A workflow starts by the clock, tells somebody when it fails, goes on from the step that failed, and can be read as a picture. |
+| APPROVAL-STEPS-1 `f2d1993671` | 0414 | Who has to say yes goes by any field of the record, in up to five steps that follow each other. |
 | CODE-ROOM-1 `a11822e9a5` | none | What a company programs runs in a closed room of its own, where no login, file or network is. |
 
 ## NOT approved yet: every new login, function, tick and right
@@ -54,7 +54,7 @@ Three new tables (`stock_holds`, `stock_hold_releases`, `workflow_owners`) are o
 ### Functions that two pieces state in full: the last text, compared with each piece's own
 | Function, its last text | Pieces | What differs from each |
 |---|---|---|
-| `staff_part_waits`, 0411 | batch 288 (0407), LOT, STEPS | 0407's list, with `stockHold` and `stockRelease` (LOT) and `approvalSteps` (STEPS) |
+| `staff_part_waits`, 0414 | batch 288 (0407), LOT, STEPS | 0407's list, with `stockHold` and `stockRelease` (LOT) and `approvalSteps` (STEPS) |
 
 No other function is stated by two of them; what LOT, REPORT, START and STEPS restate was not changed in 287 or 288 since they began.
 

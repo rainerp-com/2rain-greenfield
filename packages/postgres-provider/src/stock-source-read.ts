@@ -581,7 +581,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
       list: C.list,
       list_name: C.listName,
       item: C.item,
-      called: C.itemName,
+      called: C.title,
       item_code: C.code,
       place: C.place,
       sets: C.sets,

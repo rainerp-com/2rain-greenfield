@@ -129,7 +129,6 @@ function figure(one: SourceCell, withUnit: boolean): string {
   return `${said.join('<br>')}${unknown}`;
 }
 
-type RecordHref = (record: SourceRecord) => string | null;
 function partHtml(
   engine: SourceReport,
   page: SourceReportPage,

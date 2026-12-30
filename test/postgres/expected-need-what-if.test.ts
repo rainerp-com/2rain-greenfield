@@ -1,4 +1,4 @@
-// postgres-suite: postgres-863 (estimate 240 s)
+// postgres-suite: postgres-813 (estimate 240 s)
 /**
  * DEMAND-1 on PostgreSQL, what if: 10 a week are expected in earnest and 40 in a
  * plan, "We win the fair". A week to arrive, so two weeks count: 20 now, 80 with
