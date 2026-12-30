@@ -264,7 +264,7 @@ test(
               ],
             );
             assert.equal(
-              came!.values[PAY.paid],
+              String(came!.values[PAY.paid]).slice(0, 10),
               new Date().toISOString().slice(0, 10),
             );
             assert.equal(came!.values[PAY.waitsFor], 'Robin Hale');
@@ -354,6 +354,38 @@ test(
           const none = await http.open(path, end.actionId, paid.rowId);
           assert.doesNotMatch(none.html, /data-step-review/u);
         });
+
+        await t.test(
+          'ten thousand payments are listed in a few seconds',
+          async () => {
+            const client = await w.pool.connect();
+            try {
+              await client.query("SET session_replication_role = 'replica'");
+              await client.query(
+                `WITH l AS (INSERT INTO platform.pay_links (tenant_id,environment_id,company_id,connection_id,entity_id,record_id,party_id,paper,currency,amount,
+                   open_until,client_key,asked_by,state,settled_at,next_at)
+                 SELECT k.tenant_id,k.environment_id,k.company_id,k.connection_id,k.entity_id,k.record_id,k.party_id,k.paper,k.currency,100+n,
+                   k.open_until,gen_random_uuid(),k.asked_by,'paid',now(),NULL
+                   FROM (SELECT * FROM platform.pay_links WHERE record_id=$1 LIMIT 1) k, generate_series(1,10000) n RETURNING *)
+               INSERT INTO platform.pay_payments (tenant_id,environment_id,company_id,connection_id,link_id,about,reference,state,confirmed_at,amount,currency,paid_at,trial,next_at)
+                 SELECT l.tenant_id,l.environment_id,l.company_id,l.connection_id,l.link_id,'payment',l.link_id::text,'confirmed',now(),l.amount,l.currency,now(),false,NULL FROM l`,
+                [paper],
+              );
+            } finally {
+              await client.query("SET session_replication_role = 'origin'");
+              client.release();
+            }
+            await w.pool.query(
+              'ANALYZE platform.pay_links, platform.pay_payments',
+            );
+            const began = performance.now();
+            const { total } = await rows();
+            const took = performance.now() - began;
+            assert.ok(total >= 10_000, String(total));
+            t.diagnostic(`10,000 payments listed in ${took.toFixed(0)} ms`);
+            assert.ok(took < 8_000, `it took ${took.toFixed(0)} ms`);
+          },
+        );
 
         await t.test(
           'somebody kept from the paper is told of the money alone, or of nothing',

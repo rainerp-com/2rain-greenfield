@@ -9,10 +9,12 @@ Branch `packet/PAY-ONLINE-1` from packet/BANK-MATCH-1 at 1f70cd21c3. Critical: m
 
 ## Where this stands (30 December)
 **Built and green (1a):** the contract with two made-up services; migration 0414: links, payments, the wall of M1, the listener's three functions, the worker's two, ending a connection; 0117 taken out whole, its page in the shell too. A company's own buttons "Pay online" and "End the link", the list "Payments online", and two values beside any paper that customers owe on: "Link to pay" and "Paid online, waits to be booked".
-**Ran:** `online-payments` 17 cases, `online-payment-pages` 9 (real pages, an invoice type the test made, placed in Customize), `connection-core`, `staff-decision-registry`, unit `payment-service` 13; both type checks; the unit and architecture tests that read the catalogues. Red here and not from here: `repository-hygiene`, the one on a lock (this sandbox has no docker), as BANK-MATCH-1 says.
+**Ran:** `online-payments` 19 cases, `online-payment-pages` 10 (real pages, an invoice type the test made, placed in Customize; 10,000 payments listed in 175 ms), `payment-door`, `connection-core`, `staff-decision-registry`, unit `payment-service` 13; both type checks; the unit and architecture tests that read the catalogues. Red here and not from here: `repository-hygiene`, the one on a lock (this sandbox has no docker), as BANK-MATCH-1 says; and one pin of `company-rule` (the assistant's words): its text is byte for byte that of 1f70cd21c3, so it came with BANK-MATCH-1's own change and is not pinned anew here.
+**Controls:** ten, in `PAY-ONLINE-1.expected-red.json`; each was seen red.
 **Not built twice:** the form that connects an account asks for two keys. BANK-LINK-1 builds the ask `secret` now (its slice 2); mine takes it when it is accepted. Until then `pay_connection_add` and `pay_connection_end` stand with their tests and no button.
 **Not there yet:** "Link to pay" is a column of any list; a printed paper and an email cannot show a value of an engine today, whichever it is. That is a block to widen (`document-template-schema.ts`), for all engines' values, not for this one.
-**Next:** that block; the controls. **1b, 2 and 3 wait for BANK-MATCH-1's slice 2** (not accepted at e1febfe027).
+**FOR THE ORCHESTRATOR:** widening it changes the design language and its reader, which is on the STOP list (AGENTS 3a). Shall this lane build it, or another? Until then a person copies the link from the list, or the company puts the list's column where it wants it.
+**Next:** **1b, 2 and 3 wait for BANK-MATCH-1's slice 2** (not accepted at e1febfe027).
 
 ## For the owner's list: nothing below is taken as given
 1. **One address open to the internet, new:** where a payment service tells us that something was paid. Signed messages only, always the same answer, shows nothing; a program of its own. *Closed: no program is started, there is no address.*

@@ -28,15 +28,15 @@ const COLUMNS = {
   currency: PAY.currency,
   stands: PAY.stands,
   why: PAY.why,
-  asked_on: PAY.asked,
+  asked_at: PAY.asked,
   open_until: PAY.until,
-  paid_on: PAY.paid,
+  paid_at: PAY.paid,
   page: PAY.page,
   waits_for: PAY.waitsFor,
   service: PAY.service,
 } as const;
 const SHOWN =
-  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_on, p.open_until, p.paid_on, p.page, p.waits_for, p.service';
+  'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service';
 
 registerEngineSourceReader({
   provider: PAY_PROVIDER,

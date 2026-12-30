@@ -249,10 +249,6 @@ DECLARE r record; places smallint; BEGIN
     'currency', r.currency, 'places', places,
     'left', CASE WHEN places IS NOT NULL AND trunc(r.remains, places) = r.remains THEN (r.remains * 10::numeric ^ places)::bigint END); END $$;
 
--- The same for a list, which reads and locks nothing.
-CREATE FUNCTION north_star_internal.pay_paper_now(shape jsonb, company uuid, record uuid) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$ SELECT north_star_internal.pay_paper(shape, company, record, false) $$;
-
 -- What is asked for already, or came and is not booked, of one paper. In minor units.
 CREATE FUNCTION north_star_internal.pay_taken_up(company uuid, entity text, record uuid) RETURNS TABLE (asked bigint, came bigint, came_at timestamptz)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -421,14 +417,25 @@ LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF instant IS NULL THEN RETURN NULL; END IF;
   RETURN north_star_internal.ledger_business_day(company, instant); END $$;
 
+-- These papers of one type as they stand now, read at once and without a lock.
+CREATE FUNCTION north_star_internal.pay_papers_now(shape jsonb, company uuid, records uuid[])
+RETURNS TABLE (record uuid, is_open boolean, remains bigint, party uuid, currency text)
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF shape IS NULL THEN RETURN; END IF;
+  RETURN QUERY EXECUTE format('SELECT r.record_id, $5 ? r.%I::text, trunc(r.%I::numeric * 10::numeric ^ c.minor_unit)::bigint, r.%I::uuid, c.currency_code
+      FROM north_star_module.%I r JOIN platform.ledger_currencies c ON c.currency_code = r.%I::text
+      WHERE (r.tenant_id, r.environment_id, r.%I) = ($1,$2,$3) AND r.record_id = ANY ($4) AND r.archived_at IS NULL',
+    shape->>'state', shape->>'left', shape->>'party', shape->>'table', shape->>'currency', shape->>'company')
+    USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, records, shape->'open'; END $$;
+
 -- The list: every link nobody paid on yet, and every payment that was heard of. `why` says what
 -- a person has to look at; empty where it fits its paper. A person reads their papers alone:
 -- the reader joins each paper as its own list does.
 CREATE FUNCTION north_star_internal.pay_source_payments(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, link text, entity text, record uuid, paper text, amount numeric, fee numeric, currency text, stands text, why text,
-  asked_on date, open_until date, paid_on date, page text, waits_for text, service text)
+  asked_at timestamptz, open_until timestamptz, paid_at timestamptz, page text, waits_for text, service text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-#variable_conflict use_variable
+#variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, pinned_fence))
      OR NOT north_star_internal.pay_may_ask(company, NULL) THEN
@@ -437,44 +444,45 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF only_asks THEN
     row_id := 'may'; RETURN NEXT; RETURN; END IF;
   RETURN QUERY
-    WITH shapes AS MATERIALIZED (SELECT x.entity_id, north_star_internal.pay_shape(released, x.entity_id) AS shape
-        FROM (SELECT DISTINCT k.entity_id FROM platform.pay_links k WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)) x),
-      came AS (SELECT p.*, k.entity_id, k.record_id, k.paper AS called, k.party_id, k.amount AS wanted, k.currency AS wanted_in, k.asked_at, k.asked_by,
+    WITH came AS MATERIALIZED (SELECT p.*, k.entity_id, k.record_id, k.paper AS called, k.party_id, k.amount AS wanted, k.currency AS wanted_in, k.asked_at, k.asked_by,
           row_number() OVER (PARTITION BY p.link_id ORDER BY p.paid_at, p.payment_id) AS nth
         FROM platform.pay_payments p LEFT JOIN platform.pay_links k ON k.link_id = p.link_id
-        WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND p.state <> 'none')
+        WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, $1) AND p.state <> 'none'),
+      now AS MATERIALIZED (SELECT x.entity_id, o.* FROM (SELECT z.entity_id, array_agg(DISTINCT z.record_id) AS records FROM came z WHERE z.link_id IS NOT NULL GROUP BY 1) x
+        CROSS JOIN LATERAL north_star_internal.pay_papers_now(north_star_internal.pay_shape($2, x.entity_id), $1, x.records) o),
+      person AS MATERIALIZED (SELECT x.asked_by, north_star_internal.pay_person_may($1, x.asked_by) AS may FROM (SELECT DISTINCT z.asked_by FROM came z WHERE z.asked_by IS NOT NULL) x)
     SELECT z.payment_id::text, z.link_id::text, z.entity_id, z.record_id, z.called, round(coalesce(z.amount, z.said_amount, z.wanted) / 10::numeric ^ u.minor_unit, u.minor_unit),
         round(z.fee / 10::numeric ^ u.minor_unit, u.minor_unit), coalesce(z.currency, z.said_currency, z.wanted_in),
         CASE WHEN z.trial THEN 'trial' WHEN z.state = 'heard' THEN 'heard' ELSE 'waits' END,
         CASE WHEN z.trial OR z.state = 'heard' THEN NULL WHEN z.differs IS NOT NULL THEN z.differs WHEN z.link_id IS NULL THEN 'unknown'
           WHEN z.nth > 1 THEN 'twice' WHEN (z.amount, z.currency) IS DISTINCT FROM (z.wanted, z.wanted_in) THEN 'amount'
-          WHEN o.paper IS NULL OR NOT (o.paper->>'open')::boolean OR (o.paper->>'party')::uuid IS DISTINCT FROM z.party_id THEN 'notOpen'
-          WHEN coalesce((o.paper->>'left')::bigint, 0) < z.amount THEN 'less' END,
-        north_star_internal.pay_day(company, z.asked_at), NULL::date, north_star_internal.pay_day(company, z.paid_at), NULL::text,
-        (SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id, a.environment_id, a.principal_id)
-          = (t, e, CASE WHEN north_star_internal.pay_person_may(company, z.asked_by) THEN z.asked_by ELSE c.created_by END)), c.account_ref
-      FROM came z JOIN platform.connections c ON c.connection_id = z.connection_id LEFT JOIN shapes h ON h.entity_id = z.entity_id
+          WHEN o.is_open IS NOT TRUE OR o.party IS DISTINCT FROM z.party_id THEN 'notOpen' WHEN o.remains < z.amount THEN 'less' END,
+        z.asked_at, NULL::timestamptz, z.paid_at, NULL::text, a.display_name, c.account_ref
+      FROM came z JOIN platform.connections c ON c.connection_id = z.connection_id
+      LEFT JOIN now o ON (o.entity_id, o.record) = (z.entity_id, z.record_id)
+      LEFT JOIN person w ON w.asked_by = z.asked_by
+      LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (t, e, CASE WHEN w.may THEN z.asked_by ELSE c.created_by END)
       LEFT JOIN platform.ledger_currencies u ON u.currency_code = coalesce(z.currency, z.said_currency, z.wanted_in)
-      LEFT JOIN LATERAL (SELECT north_star_internal.pay_paper_now(h.shape, company, z.record_id) AS paper WHERE z.link_id IS NOT NULL) o ON true
     UNION ALL
+    -- Open to the end of a day: said as that day.
     SELECT k.link_id::text, k.link_id::text, k.entity_id, k.record_id, k.paper, round(k.amount / 10::numeric ^ u.minor_unit, u.minor_unit), NULL::numeric, k.currency,
         CASE WHEN k.state = 'closed' THEN 'closed' WHEN c.status = 'revoked' THEN 'left' WHEN k.end_why IS NOT NULL THEN 'closing'
           WHEN k.state = 'waiting' THEN 'preparing' ELSE 'open' END,
         CASE WHEN k.trouble IS NOT NULL AND k.state <> 'closed' THEN k.trouble WHEN k.trouble = 'refused' THEN 'refused' ELSE k.end_why END,
-        north_star_internal.pay_day(company, k.asked_at), north_star_internal.pay_day(company, k.open_until), NULL::date,
+        k.asked_at, k.open_until - interval '1 second', NULL::timestamptz,
         CASE WHEN k.state = 'open' AND k.end_why IS NULL AND c.status <> 'revoked' THEN k.page END, NULL::text, c.account_ref
       FROM platform.pay_links k JOIN platform.connections c ON c.connection_id = k.connection_id
       JOIN platform.ledger_currencies u ON u.currency_code = k.currency
-      WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)
+      WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, $1)
         AND NOT EXISTS (SELECT FROM platform.pay_payments p WHERE p.link_id = k.link_id AND p.state <> 'none'); END $$;
 
 -- Beside each paper of a type, for whoever reads that paper: where it can be paid now, and what
 -- came and waits to be booked.
 CREATE FUNCTION north_star_internal.pay_source_papers(company uuid, entity text)
-RETURNS TABLE (record uuid, page text, open_until date, came numeric, currency text, came_on date)
+RETURNS TABLE (record uuid, page text, open_until timestamptz, came numeric, currency text, came_on date)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT k.record_id, (array_agg(k.page ORDER BY k.asked_at DESC, k.link_id) FILTER (WHERE k.live))[1],
-      north_star_internal.pay_day($1, (array_agg(k.open_until ORDER BY k.asked_at DESC, k.link_id) FILTER (WHERE k.live))[1]),
+      (array_agg(k.open_until ORDER BY k.asked_at DESC, k.link_id) FILTER (WHERE k.live))[1] - interval '1 second',
       round(sum(p.came) / 10::numeric ^ min(u.minor_unit), min(u.minor_unit)), min(k.currency), north_star_internal.pay_day($1, min(p.came_at))
     FROM (SELECT x.*, x.state = 'open' AND x.end_why IS NULL AND c.status <> 'revoked' AS live FROM platform.pay_links x
         JOIN platform.connections c ON c.connection_id = x.connection_id
@@ -603,26 +611,29 @@ $$;
 
 -- What the paper says now ends a link by itself: less is left than it asks, or whose it is, its
 -- currency or its stage changed; or its last day is over. Never for a changed note.
-CREATE FUNCTION north_star_internal.pay_links_outdated(most integer) RETURNS void
+CREATE FUNCTION north_star_internal.pay_links_outdated() RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  released uuid; k platform.pay_links; paper jsonb; why text; BEGIN
-  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e);
-  FOR k IN SELECT * FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.state IN ('waiting','open') AND x.end_why IS NULL
-      ORDER BY x.link_id FOR UPDATE SKIP LOCKED LIMIT most LOOP
-    paper := north_star_internal.pay_paper(north_star_internal.pay_shape(released, k.entity_id), k.company_id, k.record_id, false);
-    why := CASE WHEN k.open_until <= clock_timestamp() THEN 'until'
-      WHEN paper IS NULL OR NOT (paper->>'open')::boolean OR (paper->>'party')::uuid IS DISTINCT FROM k.party_id
-        OR paper->>'currency' IS DISTINCT FROM k.currency THEN 'changed'
-      WHEN coalesce((paper->>'left')::bigint, 0) < k.amount THEN 'less' END;
-    IF why IS NOT NULL THEN PERFORM north_star_internal.pay_link_stop(k.link_id, why, NULL); END IF; END LOOP; END $$;
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); one record; BEGIN
+  FOR one IN WITH live AS MATERIALIZED (SELECT x.* FROM platform.pay_links x
+        WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.state IN ('waiting','open') AND x.end_why IS NULL),
+      now AS MATERIALIZED (SELECT g.company_id, g.entity_id, o.* FROM (SELECT l.company_id, l.entity_id, array_agg(DISTINCT l.record_id) AS records FROM live l GROUP BY 1, 2) g
+        CROSS JOIN LATERAL north_star_internal.pay_papers_now(north_star_internal.pay_shape(
+          (SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (t, e)), g.entity_id), g.company_id, g.records) o)
+      SELECT w.* FROM (SELECT l.link_id, CASE WHEN l.open_until <= clock_timestamp() THEN 'until'
+          WHEN o.is_open IS NOT TRUE OR (o.party, o.currency) IS DISTINCT FROM (l.party_id, l.currency) THEN 'changed'
+          WHEN coalesce(o.remains, 0) < l.amount THEN 'less' END AS why
+        FROM live l LEFT JOIN now o ON (o.company_id, o.entity_id, o.record) = (l.company_id, l.entity_id, l.record_id)) w
+      WHERE w.why IS NOT NULL ORDER BY w.link_id LOOP
+    -- Whoever holds it now is asking the service about it: the next round ends it.
+    IF EXISTS (SELECT FROM platform.pay_links x WHERE x.link_id = one.link_id FOR UPDATE SKIP LOCKED) THEN
+      PERFORM north_star_internal.pay_link_stop(one.link_id, one.why, NULL); END IF; END LOOP; END $$;
 
 CREATE FUNCTION platform.pay_work_next() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   k platform.pay_links; y platform.pay_payments; c platform.connections; does text; one uuid := gen_random_uuid(); BEGIN
   IF session_user <> 'north_star_connector_worker' OR t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
-  PERFORM north_star_internal.pay_links_outdated(500);
+  PERFORM north_star_internal.pay_links_outdated();
   LOOP
     SELECT x.* INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.next_at <= clock_timestamp()
         AND (x.lease_until IS NULL OR x.lease_until < clock_timestamp())
@@ -697,7 +708,7 @@ CREATE FUNCTION platform.pay_work_told(ticket_used uuid, said jsonb) RETURNS tex
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   k platform.pay_links; y platform.pay_payments; c platform.connections; one jsonb; seen jsonb := said->'page'; took boolean := false;
-  does text; wrong boolean; next_state text; BEGIN
+  does text; wrong boolean; next_state text; said_now text; coming boolean := false; BEGIN
   IF session_user <> 'north_star_connector_worker' OR t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'pay.unavailable' USING ERRCODE = '42501'; END IF;
   SELECT * INTO y FROM platform.pay_payments x WHERE (x.tenant_id, x.environment_id, x.ticket) = (t, e, ticket_used) FOR UPDATE;
   IF FOUND THEN
@@ -717,24 +728,27 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE x.payment_id = y.payment_id;
     RETURN 'later'; END IF;
 
+  -- The connection before its links, as whoever ends it takes them.
+  SELECT x.* INTO c FROM platform.connections x JOIN platform.pay_links o ON o.connection_id = x.connection_id
+    WHERE (o.tenant_id, o.environment_id, o.ticket) = (t, e, ticket_used) FOR UPDATE OF x;
   SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.ticket) = (t, e, ticket_used) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'pay.ticketGone'; END IF;
-  SELECT * INTO STRICT c FROM platform.connections x WHERE x.connection_id = k.connection_id FOR UPDATE;
   does := k.ticket_does;
   IF jsonb_typeof(seen) = 'object' THEN
     IF k.reference IS NOT NULL AND seen->>'reference' IS DISTINCT FROM k.reference THEN RAISE EXCEPTION 'pay.answer'; END IF;
     FOR one IN SELECT value FROM jsonb_array_elements(seen->'payments') LOOP
-      -- On its way counts as taken here: a page that may still turn out to be paid is not closed.
-      took := north_star_internal.pay_payment_put(c, k, one) <> 'failed' OR took; END LOOP;
+      said_now := north_star_internal.pay_payment_put(c, k, one);
+      took := took OR said_now = 'taken'; coming := coming OR said_now = 'pending'; END LOOP;
     -- Another account, or a trial on a connection for real money: never shown to a payer.
     wrong := seen->>'account' IS DISTINCT FROM c.account_ref OR (seen->>'trial')::boolean;
-    next_state := CASE WHEN took THEN 'paid' WHEN k.state IN ('closed','paid') THEN k.state WHEN seen->>'state' = 'closed' THEN 'closed' ELSE 'open' END;
+    next_state := CASE WHEN took THEN 'paid' WHEN k.state IN ('closed','paid') THEN k.state -- Money on its way may still come, or fail and leave the page open: it is not closed yet.
+      WHEN seen->>'state' = 'closed' AND NOT coming THEN 'closed' ELSE 'open' END;
     UPDATE platform.pay_links x SET reference = seen->>'reference', page = coalesce(x.page, seen->>'address'), state = next_state,
         settled_at = CASE WHEN next_state = 'open' THEN NULL ELSE coalesce(x.settled_at, clock_timestamp()) END,
         end_why = coalesce(x.end_why, CASE WHEN wrong AND next_state = 'open' THEN 'differs' END),
         end_at = coalesce(x.end_at, CASE WHEN wrong AND next_state = 'open' THEN clock_timestamp() END),
-        trouble = CASE WHEN next_state = 'open' AND seen->>'state' = 'paid' THEN 'answer' END, tries = 1, ticket = NULL, ticket_does = NULL, lease_until = NULL,
-        next_at = CASE WHEN next_state <> 'open' THEN NULL
+        trouble = CASE WHEN next_state = 'open' AND seen->>'state' = 'paid' AND NOT coming THEN 'answer' END, tries = 1, ticket = NULL, ticket_does = NULL, lease_until = NULL,
+        next_at = CASE WHEN next_state <> 'open' THEN NULL WHEN coming THEN clock_timestamp() + interval '1 hour'
           -- Paid, it says, and names no payment; or asked to be closed, and still open: soon again.
           WHEN seen->>'state' = 'paid' OR does = 'end' THEN clock_timestamp() + interval '15 minutes'
           WHEN x.end_why IS NOT NULL OR wrong THEN clock_timestamp()

@@ -526,6 +526,13 @@ export function paymentService(options: {
     const state = at(document, payment.state);
     const fee = payment.fee && at(document, payment.fee);
     const page = payment.page && at(document, payment.page);
+    const amount = minorOf(
+      at(document, payment.amount),
+      service.amount,
+      places(currency),
+    );
+    // Nothing is no payment.
+    if (amount === 0n) return refuse('pay.answer');
     return {
       reference: referenceOf(
         service,
@@ -536,11 +543,7 @@ export function paymentService(options: {
         typeof state === 'string' && Object.hasOwn(payment.states, state)
           ? payment.states[state]!
           : refuse('pay.answer'),
-      amount: minorOf(
-        at(document, payment.amount),
-        service.amount,
-        places(currency),
-      ).toString(),
+      amount: amount.toString(),
       currency,
       at: momentOf(
         at(document, payment.at),

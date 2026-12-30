@@ -38,10 +38,10 @@ test(
       const pageOf = async (at: Connected, id: string) =>
         at.there.pages.get((await w.link(id)).reference!)!;
 
+      await w.mayConnect();
       await t.test('without the right nobody asks, reads or ends', async () => {
         const paper = await w.invoice(customer, '500');
         assert.equal(await w.review(paper), null);
-        await w.mayConnect();
         const at = await w.connect();
         await assert.rejects(
           w.open(at, paper, 50000, { revision: 1 }),
@@ -54,35 +54,42 @@ test(
           ]),
           refused('pay.unavailable'),
         );
-        await w.mayAsk();
-        assert.deepEqual(
-          {
-            ...(await w.review(paper)),
-            connections: 1,
-            party: 0,
-            number: 0,
-            cameAt: 0,
-            places: 0,
-            open: 0,
-            revision: 0,
-          },
-          {
-            left: 50000,
-            asked: 0,
-            came: 0,
-            free: 50000,
-            currency: 'CAD',
-            refused: null,
-            connections: 1,
-            party: 0,
-            number: 0,
-            cameAt: 0,
-            places: 0,
-            open: 0,
-            revision: 0,
-          },
-        );
       });
+
+      await w.mayAsk();
+      await t.test(
+        'with the right it says what is left to ask for',
+        async () => {
+          const paper = await w.invoice(customer, '500');
+          assert.deepEqual(
+            {
+              ...(await w.review(paper)),
+              connections: 1,
+              party: 0,
+              number: 0,
+              cameAt: 0,
+              places: 0,
+              open: 0,
+              revision: 0,
+            },
+            {
+              left: 50000,
+              asked: 0,
+              came: 0,
+              free: 50000,
+              currency: 'CAD',
+              refused: null,
+              connections: 1,
+              party: 0,
+              number: 0,
+              cameAt: 0,
+              places: 0,
+              open: 0,
+              revision: 0,
+            },
+          );
+        },
+      );
 
       for (const declared of [NORTH_PAY, SOUTH_MONEY])
         await t.test(
@@ -227,6 +234,8 @@ test(
       await t.test('an answer that was lost opens no second page', async () => {
         const at = await w.connect();
         const paper = await w.invoice(customer, '500');
+        // Nothing else is left to ask, so the lost answer is this one.
+        await w.work(at.there);
         const id = await w.open(at, paper, 50000);
         at.there.loseAnswer = true;
         await w.work(at.there);
@@ -415,6 +424,34 @@ test(
           assert.equal((await w.review(paper))?.free, 10000);
         },
       );
+
+      await t.test('money on its way is neither taken nor gone', async () => {
+        const at = await w.connect();
+        const paper = await w.invoice(customer, '500');
+        const id = await w.open(at, paper, 50000);
+        await w.work(at.there);
+        const page = await pageOf(at, id);
+        const slow = at.there.pay(page, { state: 'pending' });
+        await w.wait(1);
+        await w.work(at.there);
+        assert.equal((await w.link(id)).state, 'open');
+        assert.equal((await w.review(paper))?.free, 0);
+        // It failed, and the page takes money again: the link still counts.
+        slow.state = 'failed';
+        page.state = 'open';
+        await w.wait(1);
+        await w.work(at.there);
+        assert.equal((await w.link(id)).state, 'open');
+        assert.deepEqual(
+          [(await w.review(paper))?.asked, (await w.review(paper))?.came],
+          [50000, 0],
+        );
+        at.there.pay(page);
+        await w.wait(1);
+        await w.work(at.there);
+        assert.equal((await w.link(id)).state, 'paid');
+        assert.equal((await w.review(paper))?.came, 50000);
+      });
 
       await t.test(
         'ending the connection closes its pages first, and a payment meanwhile is kept',

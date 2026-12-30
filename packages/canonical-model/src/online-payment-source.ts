@@ -44,10 +44,10 @@ const text = (columnId: string, label: string): EngineColumnDeclaration => ({
   value: { kind: 'text' },
   empty: true,
 });
-const day = (columnId: string, label: string): EngineColumnDeclaration => ({
+const moment = (columnId: string, label: string): EngineColumnDeclaration => ({
   columnId,
   label,
-  value: { kind: 'date' },
+  value: { kind: 'instant' },
   empty: true,
 });
 const money = (columnId: string, label: string): EngineColumnDeclaration => ({
@@ -101,9 +101,9 @@ registerEngineSourceProvider({
             value: choice(PAY_WHY),
             empty: true,
           },
-          day(PAY.asked, 'Asked on'),
-          day(PAY.until, 'Open until'),
-          day(PAY.paid, 'Paid on'),
+          moment(PAY.asked, 'Asked on'),
+          moment(PAY.until, 'Open until'),
+          moment(PAY.paid, 'Paid on'),
           text(PAY.page, 'Link to pay'),
           text(PAY.waitsFor, 'Waits for'),
           text(PAY.service, 'Account there'),
@@ -157,7 +157,7 @@ registerEngineSourceProvider({
           about:
             'the address of the page where the customer can pay it online now; whoever has it can pay. Empty where nothing can be paid online',
           value: { kind: 'text' as const },
-          beside: [day(PAY.until, 'Open until')],
+          beside: [moment(PAY.until, 'Open until')],
         },
         {
           ...common,
