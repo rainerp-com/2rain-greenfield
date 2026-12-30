@@ -270,6 +270,28 @@ test('TAX-BOXES-1: boxes and filing', { timeout: 900_000 }, async (t) => {
             assert.doesNotMatch(form.text, /41\.00/u);
             const rows = await w.behind(shop.id, ...Q1, 'owed', 'buyer');
             assert.doesNotMatch(rows.text, /34\.00/u);
+            // The database asks the right itself, whatever page or report asks it.
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                [...w.scope, randomUUID()],
+              );
+              await assert.rejects(
+                client.query(
+                  `SELECT * FROM platform.active_release_pointers p, north_star_internal.tax_source_rows($1,p.release_id,p.fence,
+                       'northstar.current-policy/'||platform.lock_current_policy_epoch(p.tenant_id,p.environment_id),$4,$5) r
+                    WHERE (p.tenant_id,p.environment_id)=($2,$3)`,
+                  [shop.id, ...w.scope, ...Q1],
+                ),
+                /ledger\.unavailable/u,
+                'the tax of a company is told without the right',
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
           },
         );
       } finally {

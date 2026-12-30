@@ -229,6 +229,55 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
           );
         });
         await t.test(
+          'under the lock the rows are worked out again: another answer files nothing',
+          async () => {
+            const shop = await w.company('Under the lock');
+            await w.owedAccount(shop.id);
+            await w.issue('fee_note', '2026-04-10', [{ amount: '100' }], {
+              company: shop.id,
+            });
+            // Past the page, which compares too: what a person read is not this.
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [...w.scope],
+              );
+              await assert.rejects(
+                client.query(
+                  `SELECT north_star_internal.tax_return_file($1,p.release_id,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),$2)
+                     FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($3,$4)`,
+                  [
+                    shop.id,
+                    JSON.stringify({
+                      act: 'file',
+                      office: 'place-1',
+                      hand: false,
+                      since: Q2[0],
+                      through: Q2[1],
+                      account: '2300',
+                      entryDay: Q2[1],
+                      digest: 'what was read before',
+                      formId: w.form,
+                      formLabel: 'Tax form',
+                      form: {},
+                      boxes: [{ id: 'owed', label: OWED, amount: '14.00' }],
+                      owedBox: 'owed',
+                    }),
+                    ...w.scope,
+                  ],
+                ),
+                /taxReturn\.changed/u,
+                'it files what nobody read',
+              );
+            } finally {
+              await client.query('ROLLBACK');
+              client.release();
+            }
+          },
+        );
+        await t.test(
           'a return without any tax is filed with its zeros, and books nothing',
           async () => {
             const shop = await w.company('Quiet');
