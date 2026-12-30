@@ -8,6 +8,8 @@ Branch `packet/OUTSIDE-1-SITE` from `packet/BATCH-289` 0966c3a1b7. Documents onl
 
 **Cured after two independent reads of 6ae45acdaa** (both REVISE): the whole read `reviews/OUTSIDE-1-SITE-design.md` (branch `claude/review-OUTSIDE-1-SITE-design`) and the read of section 8 `reviews/OUTSIDE-1-SITE-door.md` (branch `claude/review-OUTSIDE-1-SITE-door`). Where they differ the second wins. Every must is met; one is read in a certain way, below. The readers look at the difference from 6ae45acdaa.
 
+**Accepted at f120c335bf by both readers** (`claude/review-OUTSIDE-1-SITE-design-r2`, `claude/review-OUTSIDE-1-SITE-door-r2`). What they asked to add before C4 and C5 stands in sections 5, 6, 8 and 16 since then: a tenth for each address above half, room for each day, a guest made by the hand-over, a file's own time, "Can the sender bring this?", "The company looks at this" met or not, the guard of the trail, and the name `outside_record_make`. The pieces get their code reads.
+
 ## What it decides
 1. The site is a process of its own, on a domain apart from both passkey domains, one host for each company, with the visitor's login and one for guests. No function gives a visitor the pages themselves today; that is its first piece (C1).
 2. Addresses hold the record enciphered, with a key on the server alone; a restored backup ends guests, codes, sign-ins and the door by the restore number, and a sender is told a random word, never a number.
@@ -47,7 +49,7 @@ Branch `packet/OUTSIDE-1-SITE` from `packet/BATCH-289` 0966c3a1b7. Documents onl
 
 ## For the two readers: read in a certain way, or added here
 1. **A need that only the company can answer does not stop the sending** (section 8). S8-1 undoes a request when something is missing, and S8-2 keeps every certain answer off the form. Both together would let nobody send a request whose step wants an accepted paper. So sending is undone only for what the sender can bring; the rest waits for the person, who does the step and is judged.
-2. The figures of new rows in section 5, the second hand-over code, and the names `site_request_make`, `site_desk_never_writes`, `guest_return` are proposals of this lane.
+2. The figures of new rows in section 5, the second hand-over code, and the names `outside_record_make`, `site_desk_never_writes`, `guest_return` are proposals of this lane.
 3. The needs are judged by the desk in the same transaction, not by the database: said in section 7 as what a taken-over desk could leave out.
 
 ## Questions for the owner (at the top of the design, word for word as the whole read gives them)
