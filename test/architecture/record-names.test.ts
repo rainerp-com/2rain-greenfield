@@ -38,6 +38,8 @@ const ADMITTED: readonly {
       'made-plan-read.ts': 3,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
+      // EXPLAIN-1: what an odd entry is called, told to who may read its whole list.
+      'odd-source-read.ts': 1,
       'open-item-detail.ts': 2,
       'paper-read.ts': 1,
       'pick-sheet-read.ts': 3,
