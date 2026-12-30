@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { LINKED_RULE_READ_POLICY_INPUT_KIND } from '../../canonical-model/src/formula-validation.js';
 import {
   canonicalize,
@@ -24,6 +25,7 @@ import {
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
   SemanticOperationPolicyDeniedError,
+  type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -75,12 +77,15 @@ import { viewRests } from '../../canonical-model/src/notice-source.js';
 import { pagesOf } from './notice-read.js';
 import type { ClockEach, ClockFound } from './workflow-clock-found.js';
 import { startedForPerson } from './workflow-person-run.js';
+import { recordWithLines } from './record-with-lines.js';
+import { PaperNotYet, type WorkflowPapers } from './workflow-papers.js';
+import { paperLineTypes } from '../../canonical-model/src/paper-fill.js';
 import type { WorkflowCall } from './workflow-sdk.js';
 
 /** What is asked with the rights of a run: a call of its body, or, before there
  * is a run, the records its clock looks for. */
 type Asked =
-  | Extract<WorkflowCall, { kind: 'query' | 'operation' }>
+  | Extract<WorkflowCall, { kind: 'query' | 'operation' | 'readPaper' }>
   | {
       readonly kind: 'find';
       readonly id: string;
@@ -112,6 +117,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     /** Whether a company's own programs may run here: the composition's word,
      * and silence is no (`whoMayAsk`). */
     private readonly companyCodeHere = false,
+    /** BILL-IN-1: the part that reads papers; without it none is read. */
+    private readonly papers?: WorkflowPapers,
   ) {
     this.#loader = new PostgresRequestRuntimeViewService(pool);
     this.#entryPolicy = new PostgresCurrentPolicyGateway(pool, []);
@@ -214,7 +221,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
 
   async dispatch(
     run: WorkflowRunPin,
-    call: Extract<WorkflowCall, { kind: 'query' | 'operation' }>,
+    call: Extract<WorkflowCall, { kind: 'query' | 'operation' | 'readPaper' }>,
     idempotencyKey: string,
   ): Promise<ImmutableJsonValue> {
     return this.#asked(run, call, idempotencyKey);
@@ -263,11 +270,17 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     /** Which state of everybody's rights it was asked with. */
     loaded: { version?: string },
   ): Promise<ImmutableJsonValue> {
+    const fill =
+      call.kind === 'readPaper'
+        ? run.grants.papers?.find(
+            ({ recordTypeId }) => recordTypeId === call.as,
+          )
+        : undefined;
     const declared =
       call.kind === 'operation'
         ? run.grants.operations
         : [...run.grants.queries, ...(run.grants.reads ?? [])];
-    if (!declared.includes(call.id))
+    if (call.kind === 'readPaper' ? !fill : !declared.includes(call.id))
       throw new WorkflowEffectRefusal('definition-grant-refused');
     const scope = {
       tenantId: run.tenant_id,
@@ -459,6 +472,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         if (
           byClock &&
           call.kind !== 'operation' &&
+          call.kind !== 'readPaper' &&
           context.principalId === run.trigger_principal_id
         )
           return {
@@ -493,6 +507,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       undefined,
       {
         workflowRunId: run.run_id,
+        // One call makes a record with its lines; each has a key of its own.
+        ...(call.kind === 'readPaper' && { workflowEffect: idempotencyKey }),
         writeInvariants: this.writeInvariants,
         validationReadPolicy: async (releaseId) => {
           if (releaseId !== run.release_id)
@@ -504,6 +520,51 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
     if (this.queryPolicyNarrowing !== undefined)
       interpreter.observeQueryPolicyNarrowing(this.queryPolicyNarrowing);
     try {
+      if (call.kind === 'readPaper') {
+        if (!this.papers || run.kind !== 'mail')
+          throw new WorkflowEffectRefusal('no-reader-of-papers');
+        // Each create a paper reaches was proven at the approval, as one that a
+        // body names is: made without a yes of its own, and touching no more.
+        for (const one of operations)
+          if (
+            one.effect.kind === 'createRecordEffect' &&
+            paperTypes(definition, call.as).has(one.effect.entity.targetId) &&
+            !provenAlone(run, one)
+          )
+            throw new WorkflowEffectRefusal('confirmation-required');
+        const mediation = new SemanticOperationMediationAuthority();
+        const operationGateway = new SemanticOperationGateway(
+          intersection,
+          interpreter,
+          mediation,
+        );
+        const queries = new SemanticQueryGateway(intersection, interpreter);
+        return (await this.papers.step({
+          runId: run.run_id,
+          effect: idempotencyKey,
+          company: run.legal_entity_id,
+          messageId: run.event_id,
+          file: call.file,
+          fill: fill!,
+          person: reader,
+          robot: actor,
+          design: definition as never,
+          operations,
+          storage: await storageOf(this.pool, actor),
+          queries,
+          writer: (kept) =>
+            recordWithLines(
+              this.pool,
+              operationGateway,
+              queries,
+              mediation,
+              PAPER_KEY,
+              undefined,
+              undefined,
+              kept,
+            ),
+        })) as unknown as ImmutableJsonValue;
+      }
       if (call.kind === 'find') {
         const queryGateway = new SemanticQueryGateway(
           intersection,
@@ -639,23 +700,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       const operation = operations.find(
         (definition) => definition.operationId === call.id,
       );
-      const proof = run.unattended_operations[call.id];
-      if (
-        operation?.tier !== 'o0' ||
-        operation.confirmation !== 'none' ||
-        operation.effect.kind !== 'createRecordEffect' ||
-        !operation.inputContract ||
-        !proof ||
-        proof.releaseRoot !== run.release_root ||
-        proof.operationDigest !== sha256(canonicalize(operation)) ||
-        proof.inputContractDigest !==
-          sha256(canonicalize(operation.inputContract)) ||
-        !Array.isArray(proof.reachableWriteEntities) ||
-        proof.reachableWriteEntities.length !== 1 ||
-        proof.reachableWriteEntities[0] !== operation.effect.entity.targetId ||
-        !Array.isArray(proof.tierBIntersections) ||
-        proof.tierBIntersections.length !== 0
-      ) {
+      if (!operation || !provenAlone(run, operation)) {
         throw new WorkflowEffectRefusal('confirmation-required');
       }
       const input = asObject(call.input);
@@ -711,6 +756,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         readBack: result.readBack,
       } as ImmutableJsonValue;
     } catch (error) {
+      if (error instanceof PaperNotYet)
+        throw new WorkflowTryLater('the paper is being read', { cause: error });
       if (
         error instanceof SemanticQueryPolicyDeniedError ||
         error instanceof SemanticOperationPolicyDeniedError
@@ -807,6 +854,37 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       return parseNormalizedApplicationPackageJson(row.desired_state);
     });
   }
+}
+
+/** Of this host alone: it marks what one look of a paper showed. */
+const PAPER_KEY = randomBytes(32);
+/** The record type of a paper and its kinds of lines. */
+const paperTypes = (design: unknown, recordTypeId: string) =>
+  new Set([recordTypeId, ...paperLineTypes(design as never, recordTypeId)]);
+
+/** Whether this very create was proven, for this release, to be one that is made
+ * without a person's yes and writes one record type and nothing beside it. */
+function provenAlone(
+  run: WorkflowRunPin,
+  operation: RegisteredOperationDefinition,
+): boolean {
+  const proof = run.unattended_operations[operation.operationId];
+  return (
+    operation.tier === 'o0' &&
+    operation.confirmation === 'none' &&
+    operation.effect.kind === 'createRecordEffect' &&
+    operation.inputContract !== undefined &&
+    proof !== undefined &&
+    proof.releaseRoot === run.release_root &&
+    proof.operationDigest === sha256(canonicalize(operation)) &&
+    proof.inputContractDigest ===
+      sha256(canonicalize(operation.inputContract)) &&
+    Array.isArray(proof.reachableWriteEntities) &&
+    proof.reachableWriteEntities.length === 1 &&
+    proof.reachableWriteEntities[0] === operation.effect.entity.targetId &&
+    Array.isArray(proof.tierBIntersections) &&
+    proof.tierBIntersections.length === 0
+  );
 }
 
 function asObject(

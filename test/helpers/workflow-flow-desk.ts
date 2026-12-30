@@ -27,6 +27,10 @@ import { compileWorkflowBody } from '../../packages/postgres-provider/src/workfl
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
 import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
+import {
+  WorkflowPapers,
+  type PaperReaderServices,
+} from '../../packages/postgres-provider/src/workflow-papers.js';
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
@@ -49,6 +53,8 @@ export async function flowDesk(
   types: readonly string[],
   /** What this company has besides: its own roles, and what is kept from them. */
   more: readonly unknown[] = [],
+  /** BILL-IN-1: a scripted reader of papers for the worker. */
+  reader?: PaperReaderServices,
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
@@ -80,12 +86,14 @@ export async function flowDesk(
   const bindings = types.flatMap((type) =>
     ['create', 'read'].map((action) => rightOf(type, action)),
   );
+  const papers = reader && new WorkflowPapers(runtimePool, reader);
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
     INVENTORY_WRITE_INVARIANTS,
     undefined,
     // As the local demo says: a company's own programs may run beside it.
     true,
+    papers,
   );
 
   /** Saved, verified, approved and made live. Returns what was read. */
@@ -175,7 +183,8 @@ export async function flowDesk(
   const work = async () => {
     await consumer.claim(scope);
     for (let pass = 0; pass < 24; pass += 1) {
-      await execution.tick(scope);
+      await execution.tick(scope).catch((e)=>{ if(process.env.DBG) for (const x of e.errors??[e]) console.error('DBG', x.stack, x.cause?.stack??''); throw e; });
+      await papers?.settled();
       const { rows } = await pool.query(
         "SELECT 1 FROM platform.workflow_runs WHERE tenant_id=$1 AND status='RUNNABLE' LIMIT 1",
         [tenantId],
@@ -206,6 +215,7 @@ export async function flowDesk(
     service,
     execution,
     gateway,
+    papers,
     automate,
     publish,
     work,

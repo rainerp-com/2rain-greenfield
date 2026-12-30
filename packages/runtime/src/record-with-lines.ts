@@ -43,7 +43,7 @@ export interface RecordWithLinesRequest extends GivenRecord {
   readonly lines: readonly GivenLines[];
   /** What it is made from; one source gives one record. */
   readonly source?: { readonly kind: string; readonly id: string };
-  readonly channel: 'UI' | 'AGENT';
+  readonly channel: 'UI' | 'AGENT' | 'WORKFLOW';
 }
 
 /** Where something stands, in the company's words. */

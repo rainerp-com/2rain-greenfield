@@ -118,6 +118,8 @@ export function paperTargetOf(
   words: Pick<DesignWords, 'link' | 'column'>,
   /** The text fields of the forms that keep another record's ID. */
   picks: ReadonlySet<string> = new Set(),
+  /** Fields by which money goes somewhere that a person allowed one by one. */
+  allowed: ReadonlySet<string> = new Set(),
 ): PaperTarget | null {
   const part = (typeId: string, parent: string | null) => {
     const contract = createOf(operations, typeId)?.inputContract;
@@ -156,7 +158,7 @@ export function paperTargetOf(
       if (
         picks.has(fieldId) &&
         writable.has(fieldId) &&
-        !isNeverFilled(fieldId, label)
+        (allowed.has(fieldId) || !isNeverFilled(fieldId, label))
       ) {
         picked.push({ relationId: fieldId, label, field: true });
         continue;
@@ -164,7 +166,7 @@ export function paperTargetOf(
       const asked =
         (writable.has(fieldId) || derived.has(fieldId)) &&
         isFillableKind(fieldType.kind) &&
-        !isNeverFilled(fieldId, label);
+        (allowed.has(fieldId) || !isNeverFilled(fieldId, label));
       if (!asked) {
         others.push({ label, currency: null, unit: null });
         continue;
@@ -213,7 +215,8 @@ export function paperTargetOf(
           .filter(
             ({ relationId }) =>
               relationId !== parent &&
-              !isNeverFilled(relationId, linkLabel(relationId)),
+              (allowed.has(relationId) ||
+                !isNeverFilled(relationId, linkLabel(relationId))),
           )
           .map(({ relationId }) => ({
             relationId,

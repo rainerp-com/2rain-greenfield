@@ -1,0 +1,151 @@
+/**
+ * BILL-IN-1: a cutter of reeds, which no line of the program names. Growers send
+ * slips for what was cut; a slip names its grower and the cutting it is for, and
+ * each of its bundles a sort. Everything is made as Customize makes it.
+ */
+import { entity, field, relation } from './workflow-flow-world.js';
+
+const cad = { type: 'money', currency: { kind: 'fixed', code: 'CAD' } };
+const type = (label: string, fields: object[]) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields,
+});
+const link = (
+  owner: string,
+  label: string,
+  target: string,
+  required = false,
+) => ({
+  kind: 'addLink',
+  entity: entity(owner),
+  label,
+  target: entity(target),
+  required,
+});
+const text = (label: string, more: object = {}) => ({
+  label,
+  type: 'text',
+  ...more,
+});
+
+export const SLIP = 'reed_slip';
+export const BUNDLE = 'reed_slip_lines';
+export const CUT = 'reed_cutting_lines';
+export const REED_TYPES = [
+  'reed_grower',
+  'reed_sort',
+  'reed_cutting',
+  CUT,
+  SLIP,
+  BUNDLE,
+];
+export const reedDesign: readonly object[] = [
+  type('Reed grower', [
+    text('Name', { required: true }),
+    text('Code', { unique: 'company' }),
+    text('Writes from'),
+    text('Where it goes'),
+  ]),
+  type('Reed sort', [
+    text('Name', { required: true }),
+    text('Code', { unique: 'company' }),
+  ]),
+  type('Reed cutting', [text('Name', { required: true, unique: 'company' })]),
+  {
+    kind: 'addLineTable',
+    entity: entity('reed_cutting'),
+    label: 'Cuts',
+    fields: [text('Note'), { label: 'Count', type: 'decimal', scale: 2 }],
+  },
+  link(CUT, 'Sort', 'reed_sort'),
+  type('Reed slip', [
+    text('Number', { required: true }),
+    { label: 'Slip date', type: 'date' },
+  ]),
+  {
+    kind: 'addLineTable',
+    entity: entity(SLIP),
+    label: 'Bundles',
+    fields: [
+      text('Note'),
+      { label: 'Count', type: 'decimal', scale: 2, required: true },
+      { label: 'Price', ...cad },
+      { label: 'Amount', ...cad },
+    ],
+  },
+  link(SLIP, 'Grower', 'reed_grower'),
+  link(SLIP, 'Cutting', 'reed_cutting'),
+  link(BUNDLE, 'Sort', 'reed_sort'),
+  link(BUNDLE, 'Cut', CUT),
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(BUNDLE),
+    value: {
+      kind: 'derived',
+      fieldId: field(`${BUNDLE}_amount`),
+      expression: {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: { kind: 'field', fieldId: field(`${BUNDLE}_count`) },
+        right: { kind: 'field', fieldId: field(`${BUNDLE}_price`) },
+      },
+    },
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(SLIP),
+    value: {
+      kind: 'total',
+      label: 'Total',
+      relationId: relation(`${BUNDLE}_parent`),
+      operator: 'sum',
+      aggregandFieldId: field(`${BUNDLE}_amount`),
+    },
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity(SLIP),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Filed' }],
+    transitions: [{ from: 'Open', to: 'Filed', label: 'File it' }],
+  },
+  {
+    kind: 'guardMove',
+    entity: entity(SLIP),
+    action: 'File it',
+    requires: {
+      kind: 'noOther',
+      same: [field(`${SLIP}_number`), relation(`${SLIP}_grower`)],
+      states: ['Filed'],
+    },
+  },
+];
+export const reedFill = (over: object = {}) => ({
+  recordTypeId: entity(SLIP),
+  fills: [
+    field(`${SLIP}_number`),
+    field(`${SLIP}_slip_date`),
+    relation(`${SLIP}_grower`),
+    relation(`${SLIP}_cutting`),
+    field(`${BUNDLE}_note`),
+    field(`${BUNDLE}_count`),
+    field(`${BUNDLE}_price`),
+    relation(`${BUNDLE}_sort`),
+    relation(`${BUNDLE}_cut`),
+  ],
+  mostADay: 200,
+  sharePercent: 50,
+  sender: {
+    relationId: relation(`${SLIP}_grower`),
+    fieldId: field('reed_grower_writes_from'),
+  },
+  account: {
+    relationId: relation(`${SLIP}_grower`),
+    fieldId: field('reed_grower_where_it_goes'),
+  },
+  ...over,
+});

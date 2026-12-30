@@ -57,6 +57,7 @@ export async function clockDesk(
   slug: string,
   more: readonly unknown[] = [],
   types: readonly string[] = [],
+  reader?: Parameters<typeof flowDesk>[5],
 ) {
   const desk = await flowDesk(
     connection,
@@ -64,6 +65,7 @@ export async function clockDesk(
     slug,
     ['tally', 'errand', 'round', ...types],
     [tallyType, ...errandDesign, ...more],
+    reader,
   );
   const { tenantId, environmentId, runtimePool, worker, scope } = desk;
   const schedules = new PostgresSchedules(runtimePool, calendarDays, [
