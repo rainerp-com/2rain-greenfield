@@ -966,6 +966,13 @@ export function createWorkflowAnswers(options: {
       found && (titleOf(view, recordTypeId, found.values as Values) ?? label)
     );
   };
+  /** The names of several records: one field may stand in more than one. */
+  const together = (all: readonly FlowNames[]): FlowNames => {
+    const names: Record<string, Record<string, FlowNamed>> = {};
+    for (const [id, one] of all.flatMap((some) => Object.entries(some)))
+      names[id] = { ...names[id], ...one };
+    return names;
+  };
   /** An app asks: what its values name is told by us, or there is no yes. */
   const allNamed = (row: Row, all: FlowNames) => {
     const unopenable = Object.entries(all).flatMap(([id, one]) =>
@@ -1075,7 +1082,8 @@ export function createWorkflowAnswers(options: {
               ),
           )
         : null;
-    const makes: (FlowRecordNamed & { values: Values })[] = [];
+    const makes: (FlowRecordNamed & { values: Values; links: Values })[] = [];
+    const madeNames: FlowNames[] = [];
     for (const recordId of drafted?.recordIds ?? []) {
       const recordTypeId = drafted!.entityId!;
       const made = { recordTypeId, recordId };
@@ -1097,7 +1105,12 @@ export function createWorkflowAnswers(options: {
         ? await recordFor(view, made, row.company_id)
         : null;
       if (!found) throw new Unseen();
-      makes.push({ ...made, values: found.values as Values });
+      const values = found.values as Values;
+      const links = await linksOf(view, made, row.company_id);
+      makes.push({ ...made, values, links });
+      madeNames.push(
+        await namesIn(view, recordTypeId, row.company_id, [links, values]),
+      );
     }
     const changes = changesOf(
       { ...before.values, ...linkedBefore } as Values,
@@ -1108,16 +1121,29 @@ export function createWorkflowAnswers(options: {
     );
     const names = allNamed(
       row,
-      await namesIn(
-        view,
-        row.record_type,
-        row.company_id,
-        changes.flatMap(({ fieldId, was, becomes }) => [
-          { [fieldId]: was },
-          { [fieldId]: becomes },
-        ]),
-      ),
+      together([
+        await namesIn(
+          view,
+          row.record_type,
+          row.company_id,
+          changes.flatMap(({ fieldId, was, becomes }) => [
+            { [fieldId]: was },
+            { [fieldId]: becomes },
+          ]),
+        ),
+        ...madeNames,
+      ]),
     );
+    // What this very press makes has another ID, and may have another number, at
+    // the next one: every other record is a part of what is agreed to.
+    const anew = new Set(drafted?.recordIds);
+    const stands = Object.entries(names)
+      .flatMap(([id, one]) =>
+        Object.values(one).flatMap(({ recordId, label }) =>
+          anew.has(recordId) ? [] : [[id, recordId, label]],
+        ),
+      )
+      .sort((a, b) => (String(a) < String(b) ? -1 : 1));
     const does: FlowDoes = { changes, makes, names };
     return {
       does,
@@ -1126,7 +1152,7 @@ export function createWorkflowAnswers(options: {
       agreed: [
         before.revision,
         does.changes,
-        names,
+        stands,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
       ],
