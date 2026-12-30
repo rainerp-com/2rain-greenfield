@@ -90,7 +90,7 @@ never which rule or list.
   that company (`0336`, `billing_has_grant`). A sold price needs the lists, their prices and customers, and the item: a save does not ask that, so here it is new code
   and **has to be written down as `rests`**. "Is it free" keeps its own two permissions, asked for each record (`0352:738`). **No new right, role or grant to a
   person.**
-- **The site's small process later:** the same source, asked as the person who opened the site, at every question. It has no right of its own. Outward goes less: yes or
+- **The site's small process later:** the same source, asked as a program of the company, never as the person who opened the site. Its rights are made by the owner's passkey, are never more than the signed questions need and never more than the opener holds; nobody gives them by hand, and closing the door ends them (`OUTSIDE-1-SITE.md`, section 7). Outward goes less: yes or
   no (`fits`), never `available`, `segments`, `taken` or `blocked`; an amount and currency, never the list's name or the reason. Every refusal is "ask us". The number
   is shown only if the company says so. For whom it asks is decided by the sign-in; a stranger is nobody's customer and gets the price for everyone, or the item's own.
 

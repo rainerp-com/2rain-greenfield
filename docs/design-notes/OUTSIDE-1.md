@@ -252,10 +252,10 @@ for the store. Migrations start at 4 or 5; a number is taken at the join.
 7. **What checkout asks differs from company to company, and from one customer to the next** (added the same day: "id
    verification (maybe through stripe) credit card or picture or insurance etc, key is flexibility"). Slice 6:
    - **There is no checkout page with fixed steps.** What a guest sends becomes a request, a record type of the
-     company's own, and sending it is a step of that record. What a step needs is said today by one block for every
+     company's own, received as soon as it is sent; the site does no step of it, a person does (`OUTSIDE-1-SITE.md`, section 8). What a step needs is said today by one block for every
      record type (`guardMove`: a text or number given, a file or photo given, signed, a line, a credit limit), also
-     as "when this, then that" (`when-then.ts`). **Checkout asks exactly what that step needs, and draws itself from
-     it.** A company adds, changes or takes off a requirement in Customize, by hand or by the assistant.
+     as "when this, then that" (`when-then.ts`). **Checkout asks what the step that its form names needs and the sender can bring, and
+     draws itself from it.** A company adds, changes or takes off a requirement in Customize, by hand or by the assistant.
    - **By the case:** "photo of the insurance only for machines over 50,000", "card only for a first order", "nothing
      for a customer on account". Conditions read the request, its lines and the customer.
    - **Not everything at once.** The same block stands on any later step: some things to send the request, others

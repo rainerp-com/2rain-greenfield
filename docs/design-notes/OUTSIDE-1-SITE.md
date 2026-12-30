@@ -107,7 +107,7 @@ settings (`clientAddress`, `api/staff-protocol.ts:135`), never from a header a v
 | Everything else kept for guests | 50 lines, 64 KB | 2 MB | 6 MB | 256 MB | |
 | One call | 64 KB, a file apart; arrived within 10 seconds | | | | an answer within 2 seconds |
 
-- **Nobody can use up a company's figure for all.** Above half of it, the rest is kept for people with a proven sign-in and for addresses that used less than a tenth of their own figure. Staff are told at half, on every page, with "Raise it" and "Close the form" beside it.
+- **Nobody can use up a company's figure for all.** Above half of it, the rest is kept for people with a proven sign-in and for addresses that used less than a tenth of their own figure. Staff are told at half, and when it is far more than usual, on every page, with "Raise it" and "Close the form" beside it.
 - **How sending is counted:** by requests, for guest, address, network and company, under a lock in the database and in the transaction that saves. What is refused or sent again is not counted.
 - **Files count against the outsiders' room also after sending,** until a person of the company takes the request on; then they count as the company's.
 - **Over it:** status 429 with `Retry-After` and one sentence, "Too many at once. Try again in a minute." For sending it adds how to reach the company. Nobody is shut out for good, and no puzzle of an outside service is used.
@@ -147,11 +147,16 @@ knows its arguments, which is a private wire, and a price as a second query woul
 
 - **`given`** says what is asked once (for whom, from, until) and for each line (which record, how many), **in the shape a button's questions have**, `StepAsk` and `StepAskLines` (`cm/step-catalog.ts:313-342`), moved to a file both read. So one form draws both.
   Such a source is offered for no list, report or file. "Is it free" calls the query that exists; "What does it come to" is slices 4c to 4e of `OUTSIDE-1-PRICE.md`. Staff use both first, by the block "Try it".
+- **"Try it" takes any source with `given`,** by the catalogue, and knows neither booking nor price. *Its test registers a made-up third question and draws it without a change to the block.* A company's own query from its sandbox code, with declared inputs, must fit as such a source later; the shape of `given` is chosen so.
 - **Doors stand in two catalogues:** in `engine-sources` as a list (whose pages are open, since when, by whom, what is left out) and in `engine-facts` as something that happened (opened, closed, closed by itself), so a company's own rule can tell somebody. A fact names a
   record type that owns it (`cm/engine-facts.ts:36`): the company's own record. *Not verified:* a door that closes in a trigger is no act of a person; the piece checks whether the fact may then be told.
 - **Who asks for strangers: the desk,** a process that is not on the internet, reached only over a local socket, built like the answering half of DOOR-1 (one pass for one call, 30 seconds, asked again at every step). It has a login of its own, `north_star_site_desk`,
-  and **the site is a program of the company there, not a person**. This changes `OUTSIDE-1-PRICE.md`, section 6, "asked as the person who opened the site": our own process should never speak in an owner's name. Its role holds only the reads that the signed
-  questions rest on, and the door still closes when its opener loses one of them.
+  and **the site is a program of the company there, not a person**: our own process never speaks in an owner's name (`OUTSIDE-1-PRICE.md`, section 6, says the same now).
+- **Its rights** are made by the owner's passkey over the door and by nothing else: only the reads that the signed questions and forms rest on, and never one the opener does not hold. Nobody can give it any by hand, no role page offers it, and closing the door ends them. The door still closes when its opener loses one of them.
+- **It is no app.** Its account has no key, and no front of DOOR-1 takes one for it; it does not stand among the apps with "New key"; it cannot `do` and cannot `ask`.
+- **The desk does not take the site's word.** For each call it asks itself: guest key and host; the door open; the form as signed; **each record named shown now by the view that the form names, through the same reader**; the highest number that may be asked. **"For whom" is never taken from the site: for a stranger the desk says "nobody",** so no customer's price can be asked.
+- **What a taken-over desk could do** (said to the owner, as DOOR-1 does): while a call of a guest is running, read of that one company the record types and price lists its questions rest on, also their fields that no view shows, and the running design; save requests of the signed form with wrong words, a wrong price said or a need left out, up to the limits. It could change
+  nothing that is there, make no other record, and reach no other company, no ledger and nobody's rights. Its reads are held to its live call at each table, as `program_scope` does it for apps (0404 at dc2388958f, its section 7).
 - **What leaves:** yes, no or "Ask us"; an amount with its currency, the days counted, "before tax" and the moment. Never how many are free (unless the company says so), who has it, the name of a list or rule, or why not. Every refusal is "Ask us".
 - **The size of a fleet.** "Are 1, 2, 4, 8 free?" tells it in a few steps, so slowing down alone hides nothing. What hides it is **a highest number that may be asked,** which the company sets for each view (1 at first); above it "Ask us", for a small and a large fleet
   alike. Beside it: three different numbers for one thing and overlapping days in a day for one guest, and the limits of section 5 for one thing over all guests. An honest limit: up to that number the size can be learned, and by asking day by day also how busy
@@ -164,55 +169,67 @@ knows its arguments, which is a private wire, and a price as a second query woul
 
 - **What it is:** a record type of the company's own, with fields, lines and stages like any other. Nothing in it is ours. We ship a ready-made one as saved design, and a company opens, changes or takes it off.
 - **The block "Ask outside"** (`declareOutsideForm`, new, for no block today says what a person who is no member may fill in): the record type; which of its fields and which one list of lines, in order, with the company's words; **from which shown views a line may be chosen;** which
-  step sends it; how many days it is kept; what stands on the page after sending. Beside it three kinds of part for a page (`cm/page-parts.ts`): `form`, `dates`, `basket`. **The basket is the lines of a form that was not sent yet,** so no engine knows a shop: a form without
-  lines asks for a visit. The door signs forms as it signs views; any difference waits for a new passkey.
-- **What sends it.** The desk, in one transaction: ask the door, the guest and the limits; make the record and its lines through **the ordinary gateway**, so numbers, rules and starting values are as for a person; then do the one step the form names, with all it needs (section 9); write
-  the mark that it was sent. Something is missing: all of it is undone, and the page says what. The compiler refuses a form whose step books, posts, sends, approves or moves another record, and one with a field for an amount.
-- **Who wrote it:** the site, kind `SERVICE`, as an app in DOOR-1. The database lets this login write only a record of a type that an open door names, in its first stage, and that one step. This is DOOR-1's one writing function (`program_act_write`) and its guard, widened by "for an open door".
-  DOOR-1 lets an app do no step alone; here the owner's passkey over the form is the yes to this one step. **So this waits for DOOR-1.**
-- **Sent once:** the page carries a key made when checkout began; one key makes one request, the same key with other content is refused, and what was begun can be sent once, also from two windows. A lost answer: the same press reads the first answer.
+  step of the type says **what is asked**, or, where the company wants no step, what is ticked on the form itself; how many days it is kept; what stands on the page after sending. Beside it three kinds of part for a page (`cm/page-parts.ts`): `form`, `dates`, `basket`. **The basket is the lines of a form that was not sent yet,** so no engine knows a shop: a form without
+  lines asks for a visit. It works on types with and without stages, with and without lines.
+- **The site does no step.** What a guest began stands in `outside_begun` until it is sent, so **a request is a record only once it is sent, and its first stage is already the received one;** a type without stages is received by being saved. A step that the form names, such as "Take it on", is named only as the list of what is asked. A person of the company does it later, and it is judged again then.
+- **What sends it.** The desk, in one transaction: ask what section 7 says it asks, and the limits; work the values out through **the ordinary gateway**, so numbers, rules and starting values are as for a person; make the request by the one function below; then judge `whatIsNeeded(type, step, record)` (section 9) on the new record with its lines and files. Is something missing that the sender can bring,
+  all of it is undone and the page says what. What only the company can answer (a paper accepted, somebody checked, a credit limit) stops no sending: it stays open for the step a person does, and the sender reads only "The company looks at this."
+- **A function and a guard of its own.** `site_request_make`, for the login `north_star_site_desk` alone, shares the small helpers of 0404 and asks again itself: door open and form as signed, restore number, guest, limits, first stage, and under its lock that each named record is still shown. **It only makes, never changes: header, all lines, files, history and the mark in one act, and never a line later.**
+  Table, columns and company come from the release and the door, never from the caller. The desk's login has no right to write a table, and `site_desk_never_writes` refuses it at **every** table outside that act (the net of `program_guard_tables`, laid once more for this login). At the commit an act that is not whole leaves nothing. `program_act_write` and the other functions of an app are not touched.
+- **What the passkey signs** is the form whole: the type, fields, lines, views, words and days; **the step it names with its needs and their "when"; the first stage.** A changed step waits for a new yes: until then the form is closed, not the site.
+- **A stranger never fills in what a person has to answer.** The compiler refuses a form with a field that a gate looks at, by `gateIds` as DOOR-2 cures it (S1-1): moves, buttons, approvals, and a save rule of another type through a link. **One exception:** what the step that the form names asks for, and only where it is something the sender can say or bring: a text, number, date or choice filled in, a file,
+  a line, words agreed to. A gate that wants a *certain* answer (this yes-or-no is Yes, this choice is Accepted) is never on a form, also not from that step. What another step, an approval or another type's rule looks at as well stays closed even then. A change of the design that makes a field such a gate closes the form until a new passkey. The compiler also refuses a field for an amount.
+  *Its test:* made-up types, one field for each kind of gate. *Its control:* one gate is not looked at.
+- **What starts by itself after a record is made** (followers, notices, emails, workflows) **starts for a request only if its approver said "also from people outside".** One shared question asks it, by the mark of the record; a kind that does not ask it does not start. The approver reads there what the thing does by itself. It holds for whatever starts later by that record too (a date on it, a condition), not only for its making.
+- **Sent once:** the key of the act is made in the database from the row that was begun, not taken from the page alone, for all guests are one program and none may read another's first answer. The same press, also from two windows or after a lost answer, reads the first answer; other content under it is refused.
+- **Who wrote it,** in the history: "Sent from outside, on the site of the company", with the random word and "who it is was not checked" or "signed in". Kind `SERVICE`. Never a colleague, never "Automatic", never the name of an app, and never the name the stranger typed as if it were known. The history keeps by which signed form it came, so it can be found who allowed it; that owner is not named as the one who did it.
+  On its page: "Sent by somebody outside. Nobody has checked it." That goes when a colleague changes it or takes it on.
+- **The price said** is written by the desk into a field named "Said on the site", with the moment. No approval by amount may go by it: the compiler refuses that.
+- **One request is one row** in the list "What came from outside" (an engine source over the marks: when, which form, the word, proven or not, how many lines), never one for each line and never in "What apps did". The list is cut by days in the database (as S3-1 of DOOR-2). **Put away** is an act on it, also over ticked rows: the request whole, with its lines, by a person, as long as nobody worked on it and nothing was made from it.
 - **What an outsider's words can never do.** They are text: escaped everywhere, never a link, a heading, a formula in a file (`packages/runtime/src/report-csv-cell.ts`) or an instruction. The assistant of staff gets them as "told by somebody outside" and may propose nothing from them by itself.
-  A choice or a record comes only from what a page shows, by its enciphered address. A workflow begins by a request only if its approver said "also from people outside" (as mail in MAIL-2, section 6).
+  A choice or a record comes only from what a page shows, by its enciphered address, and the desk asks that again.
 - **The office is told** by what exists: the list of the type, and a view with `tells`, which counts on every page for who may see it (`cm/notice-source.ts`). By email to colleagues: when MAIL-1 has its slice for it.
-- **The sender** sees at once "We received it", their random word, what they sent, the price said then and "This is not a booking yet." The same by email once a message without a paper exists (MAIL-1, slice 3) and the owner said yes.
-- **Nobody answers:** the list shows the oldest first, and an ordinary rule on days reminds. After the days the company set, the words and files go and the row stays. That is erasing in a record: ADR-0010 forbids it without a new decision (question 8). Until then a request can only be closed or archived.
+- **The sender** sees at once, on the page, "We received it", their random word, what they sent, the price said then and "This is not a booking yet." **The random word opens nothing, anywhere;** the answer never holds the record's ID or revision.
+- **The two emails** (once a message without a paper exists, MAIL-1, slice 3, and the owner said yes). *The code:* the code, the site's name and "If you did not ask for this, do nothing". *The confirmation:* only to an address that was **proven by a code**, with fixed words, the random word and the link to the site. Neither holds a name, a text or a file name that the sender typed.
+- **Nobody answers:** the list shows the oldest first, and an ordinary rule on days reminds. After the days the company set, the words and files go and the row stays. That is erasing in a record, which needs a new decision (question 8, `OUTSIDE-1-ERASING.md`). Until it is built a request can only be closed or archived, and therefore **no real form is opened to strangers before piece E.** Building and testing go on; a site that only shows and keeps a basket may open earlier.
 
 ## 9. Checkout without fixed steps
 
 **One reader, `whatIsNeeded(type, step, record)`,** gives for a step each thing it asks: its kind, the field or place, whether it is met, and the sentence. It reads both places where a design keeps this today: conditions of the move (`cm/record-fact.ts`) and the rules `guardMove` writes for files, signature and
-"when, then" (`cu/guard-move.ts:676-731`). Three readers use it: the page of a record for staff ("What this step still needs", a source of one record), the checkout, and "Waiting for you" (slice 7). **The step itself is judged as today, under its lock;** the reader only shows, and a test on random designs
-holds both to one answer. Checkout draws text, number, choice, date, file, line and "I agree" from the kind alone.
+"when, then" (`cu/guard-move.ts:676-731`). Three readers use it: the page of a record for staff ("What this step still needs", a source of one record), the checkout, and "Waiting for you" (slice 7). **The step itself is judged as today, under its lock,** and reader and step call **the same function for each kind;** the reader only shows. A test on random designs
+stays as a second net. Checkout draws text, number, choice, date, file, line and "I agree" from the kind alone.
 
-- **A stranger reads only what we need of them.** Kinds a form may show: something filled in, a file, a line, words agreed to, a paper that is valid, a signature, a payment. Any other (a credit limit, something booked) is still asked at the server and answers "Ask us", never why.
+- **A stranger reads only what we need of them.** Kinds a form may show: something filled in, a file, a line, words agreed to; with slices 7 and 8 a signature and a payment. Any other (a credit limit, something booked, a paper accepted) is the company's to answer: "The company looks at this", never which it is or why.
 - **Every requirement gets a "when"** (today only `whenThen` has one): the choices, links, stages and yes-or-no of `cu/when-then.ts`, and new there: an amount or a day over or under a value; the same of any line and of the record a line names; "has no" of a valid paper. So "photo of the insurance when a machine is over 50,000 and the
   customer has no valid one" is two ticks. The number of things on a step goes from 4 to 12.
+- **A need that appears tells a stranger something about the field its "when" reads.** So on a form the compiler refuses a "when" over a cost, and the owner's terms name every field a "when" reads that is not shown outside.
 
 | Missing fact | How every step can ask it | Outside service? |
 |---|---|---|
-| Met on a linked record | **New fact `linkedHas`:** the record behind a link is named by **at least one** record of a chosen type in one of these stages. (`linkedHereIn` asks that **every** one is, and only of what links to the record itself, `cm/record-fact.ts:1010`) | no, **first** |
+| Met on a linked record | **New fact `linkedHas`:** the record behind a link is named by **at least one** record of a chosen type in one of these stages. (`linkedHereIn` asks that **every** one is, and only of what links to the record itself, `cm/record-fact.ts:1010`.) **The link is optional:** without one the fact asks about the record itself, "an accepted paper names this request". Always the same company, not archived, and read under the step's lock | no, **first** |
 | Still valid until a day | The same fact with a date of that record not before a date of this one, such as the last day of the hire; an empty date is no | no, **first** |
 | Looked at and accepted by a person | The same fact: the stage "Accepted" of the company's own type for papers, reached by a step that a role may make. For the record's own link `linkedIn` does it today | no, **first** |
 | Identity checked | The same fact over a type for it: by whom, when, until when. A person who looked at the paper writes it; later a service writes the same record. We keep the answer, not the paper | by hand no; by a service a yes and a price |
 | An amount or part paid | `billsPaid` knows a share and held money (`cm/bills-paid.ts:15-26`). **Widened:** a fixed amount, or an amount field of the record, also before there is a bill | by hand no; by card slice 8 |
 | A card kept | The same fact over a type that the payment service writes | slice 8 |
-| Words agreed to | **New kind `wordsAgreed`** (section 13) | no |
+| Words agreed to | **New kind `wordsAgreed`** (section 13). Who agreed is kept as "somebody outside", never as a person of the company | no |
 
-So one new fact, one widened and one new kind answer six wishes, on every type and for staff. For a new customer the link is empty: then the paper is not there, and checkout asks for it on the request.
+So one new fact, one widened and one new kind answer six wishes, on every type and for staff. For a new customer the link is empty: then checkout asks for the file on the request, a person of the company accepts it, and the step finds it there by the fact without a link.
 
 **Files from a stranger** (only at checkout, after a name):
-- JPEG, PNG or PDF, known by what is in them and not by their name (`validateDocumentContent`, `pp/document-content.ts:56`); 10 MB each, 5 for a request. No scanner, no place for files. They wait beside what was begun, in room of their own, and become files of the record in the commit that sends it.
+- JPEG, PNG or PDF, known by what is in them and not by their name (`validateDocumentContent`, `pp/document-content.ts:56`); 10 MB each, 5 for a request; none for "Not proven". No scanner, no place for files. They wait beside what was begun, in room of their own, and become files of the record in the commit that sends it.
   What is not sent goes after 24 hours.
 - **Who opens them:** whoever may open files of that type; staff see our small copy and download the rest, marked "Sent by somebody outside". The sender sees the name only, never the file again: a stolen cookie opens no paper.
-- **When they go:** the days on the files field, by the erasing of question 8. A field that a company marks "identity paper" cannot stand on a form before that exists.
+- **When they go:** the days on the files field, by the erasing of question 8. How that goes: `OUTSIDE-1-ERASING.md`.
 
 ## 10. Sign-up at checkout
 
 - **What reuses what exists:** the contacts' address and its passkeys (`api/contact-identity.ts`), the restore number, `outside_accesses` and `outside_sessions` (0412:24-60). **What cannot:** `contact_accounts` needs a contact record (0116:15-23), and a stranger has none.
-- **So a new table `outside_people`:** a person known by a passkey, or by an email that was proven, of one company, with no link to any record. They see the site, what they began and what they sent, nothing else, until 30 days after their last visit or a new restore number. It is no contact account and opens no customer's page.
-- **Passkey:** made on the contacts' address, never on the site, which only leads there and back with the code of section 6. **Code by email:** 8 digits, 10 minutes, five tries, good only in the browser that asked, kept as a keyed digest. It may send a request and look; paying, approving and signing always want a passkey.
+- **So a new table `outside_people`:** a person known by a passkey, or by an email that was proven, of one company, with no link to any record. They see the site, what they began and what they sent, nothing else, until 30 days after their last visit or a new restore number. It is no contact account and **opens no customer's page and no customer link,** though both passkeys live on one address; a control shows it.
+- **Passkey:** made on the contacts' address, never on the site, which only leads there and back with the two codes of section 6, and only in the browser that began. **Code by email:** 8 digits, 10 minutes, five tries, good only in the browser that asked, kept as a keyed digest. It may send a request and look; paying, approving and signing always want a passkey.
 - **What waits:** the code and the confirmation wait for MAIL-1 on main, its slice 3 and question 6. **Without them:** the passkey, or name and phone marked "Not proven" (question 7).
-- **Nobody learns whether an email is known:** the page always says "If this address can get mail, a code is on its way", in the same time, for a known, unknown and stopped address, and staff alone read "This email is also on another record" on the request.
-- **Who they are, a person decides.** On the request stands an act of the step catalogue, "This is a customer we have" or "A new customer": it shows both side by side, links the request, and makes customer and contact by ordinary create. Letting them see that customer's records is a second yes with a passkey (`customerAccess`,
+- **Nobody learns whether an email is known:** the page always says "If this address can get mail, a code is on its way", in the same time, for a known, unknown and stopped address, and staff alone read "This email is also on another record" on the request, and beside it "typed, not proven" where no code proved it. **An address that was only typed joins nobody to anything.**
+- **Who they are, a person decides.** On the request stands an act of the step catalogue, "This is a customer we have" or "A new customer": it shows both side by side, links the request, and makes customer and contact by ordinary create. Which type is "a customer" is told by the company's own link from the request, never by a name in our code; it is proved on made-up types. Letting them see that customer's records is a second yes with a passkey (`customerAccess`,
   `cm/step-catalog.ts:1890`, widened) and belongs to slice 7. It moves the passkey to a contact account; the same email is never enough.
 
 ## 11. "Make the order"
@@ -240,7 +257,7 @@ It is `documentGenerations` with `create`, an ordinary button on any type, widen
 | Several contacts of one customer | Each is let in by staff and sees what the pages for customers show, but **no amounts and no sending** until ticked. Two yes-or-no fields on the contact: "Sees prices and bills", "May order" | "Show outside" and "Ask outside" may name a yes-or-no field of the contact; its own fields and as many as it wants (slice 7) |
 | Deposits | None to send a request. Asked at a later step and written down by hand first, as held money of the record (`cm/held-for.ts`), which `billsPaid` can count already | `billsPaid` on any step, with a "when" |
 | Terms the buyer accepts | No box until the company wrote terms. Then one box, never ticked beforehand, beside "Send"; the request keeps **the very words** agreed to, their digest and the moment. A new text asks anew | `wordsAgreed` on any step of any type, staff's too; the words are a text of the design |
-| Privacy notice | A page of `words` that we ship filled in with what the platform itself does (the basket's cookie for 30 days, days a request is kept, who reads it), linked under every form. One cookie, needed for the basket; no counting of visitors, so no cookie banner | The page is the company's to change. We give no legal advice, and the first opening says that the company answers for it |
+| Privacy notice | A page of `words`, linked under every form, whose facts are **filled in from what is really set, never by hand:** the basket's cookie for 30 days, each time of the table in section 6, the days a request and its files are kept, who reads it, and that **backups keep a copy until they run out, with how long that is** (a setting of the installation; without it no form opens). One cookie, needed for the basket; no counting of visitors, so no cookie banner | The company adds its own words; the filled-in facts stay. We give no legal advice, and the first opening says that the company answers for it |
 
 ## 14. Accessibility, phones, languages, loading time
 
@@ -252,14 +269,14 @@ It is `documentGenerations` with `create`, an ordinary button on any type, widen
 
 ## 15. RULE ZERO, part by part
 
-Every row: a company can build it in Customize without us, and it works the same on a type a company made. The proof owed in each piece is a test on made-up types (Zibbet with stages and lines, Quillon without stages).
+Every row: a company can build it in Customize without us, and it works the same on a type a company made. The proof owed in each piece is a test on made-up types (Zibbet with stages and lines, Quillon without stages), for "Ask outside" with all four mixes of stages and lines.
 
 | Part | Made by | New block? Why no existing one was enough |
 |---|---|---|
 | Pages, words, cards, one record | "Outside page", "Show outside" | no; widened by order, narrowing and search |
 | Checkout, sending, basket, dates | "Ask outside" with its three kinds of part | **yes:** `create` on a page opens the staff form of a member with rights, and widening it would let a staff form stand before strangers |
 | What a step needs, papers, payment, words agreed | `guardMove` and `record-fact.ts` | no; one fact, one kind and a "when" |
-| Free, price | `engine-sources.ts` with `given`; the block "Try it" | "Try it" **yes:** no block of today takes something that is not saved; it also draws the parts `dates` and `basket` |
+| Free, price | `engine-sources.ts` with `given`; the block "Try it" | "Try it" **yes:** no block of today takes something that is not saved. It takes any source with `given` and knows none of them; it also draws the parts `dates` and `basket` |
 | Requests | a record type, ordinary lists, `tells` | no |
 | "Make the order", "This is a customer we have" | `documentGenerations`; an act of the step catalogue | no, widened; the act is new |
 | Limits, highest number that may be asked, days things are kept | settings of the view, form and files field | no |
@@ -271,6 +288,14 @@ No fifth catalogue; the talk between site, desk and engines goes through `record
 ## 16. The pieces
 
 One lane, about one day each, all behind the closed door. "Yes" means a new right, login, outside service or word of the owner. Each Critical piece gets one read by somebody else. A migration takes its number at the join.
+**"No" under "Yes" means no question of its own.** But every new function, table and right, and what is taken away, stands on the owner's list when the piece lands, also for a login that exists.
+
+| Piece | What it waits for now |
+|---|---|
+| A1 to A8, B1 to B4 | Only BATCH-289 on main, and what each rests on below. The conditions of sections 7 and 9 hold for them |
+| C1 to C4 | A8, then in turn; nothing else |
+| C5 to C12 | **This text to be accepted.** Besides: C7 for DOOR-1 on main (its small helpers and its tie to a live call); **C6 and C8 for the cure of S1-1 in DOOR-2**, for the form rests on the cured `gateIds`; C12 for MAIL-1 and its slice 3. C8 waits no longer for a step in DOOR-1's function: there is none |
+| **A real form open to strangers** | **Piece E**, and a yes of its own. All is built and tested before that |
 
 **A. Good for staff as well; no yes. Start here, after BATCH-289 is on main.**
 
@@ -278,7 +303,7 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 |---|---|---|---|---|
 | **A1** | On any step: "asked only when ...", with amounts, days, lines and the linked record; up to 12 things on a step | `guardMove`, `when-then.ts` | no | the "when" is left out and the step stops everybody; it is always false and lets all through; a line over the value is not looked at |
 | **A2** | On the page of any record: "What this step still needs" | A1's reader; a source of one record | no | reader and step differ on one kind; a figure is told to somebody who may not read it |
-| **A3** | "Needs a valid paper": of the linked record, in these stages, valid until a day of this record | `record-fact.ts` | no | a paper of another customer; of another company; one that ends a day before; one taken back while the step runs |
+| **A3** | "Needs a valid paper": of the linked record, in these stages, valid until a day of this record | `record-fact.ts` | no | a paper of another customer; of another company; one that ends a day before; one taken back while the step runs; without a link, a paper that names another record |
 | **A4** | "Agree to these words" on any step, kept with the words | A1 | no | another text is kept than was shown; agreed for a stranger's record |
 | **A5** | A button that makes a record with several lists of lines, choices, addresses and dates | `documentGenerations` | no | half of the lines stay after an error; a line in both lists; two presses make two |
 | **A6** | The same button takes the files along | A5, `document_versions` | yes | a file somebody may not open goes along; one that was taken off |
@@ -289,7 +314,7 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 
 | # | What a person sees at the end | Migration | Its controls |
 |---|---|---|---|
-| **B1** (4b) | "Try it" on a page of the company: is it free; doors as a list | one closed row | the bare number is told; another company's record; more than may be asked |
+| **B1** (4b) | "Try it" on a page of the company: is it free, and in the test a made-up third question; doors as a list | one closed row | the bare number is told; another company's record; more than may be asked |
 | **B2** (4c) | and what the time comes to, not saved | no | a fixed start; a quantity multiplied that is not counted; no price told as 0.00; other evidence than the bill's |
 | **B3** (4d) | also priced by item or group | **yes** | the item of another company; the price of another customer |
 | **B4** (4e) | goods too, with one total | no | two currencies added; a line without a price left out in silence |
@@ -300,23 +325,38 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 | # | What a person sees at the end | Rests on, waits for | Migration | Yes | Its controls |
 |---|---|---|---|---|---|
 | **C1** | Tests only: the pages of an open door by host and address, as the visitor's login | A8 | **yes:** `outside_sites`, `outside_site`, `outside_page` | no, functions for a login that exists | a page of the other people; of another company; while closed; with the old restore number |
-| **C2** | The same pages in a browser on a test's address, with pictures; enciphered addresses | C1 | no | no; it is started by tests alone | an ID in a page; a changed address; `no-store` missing for a customer's picture; an import that is not on the list; a passkey's domain above the shop |
-| **C3** | More, order, narrow, search | C1 | **yes** (the reader) | no | a field that is not shown can be searched or ordered by; one of another company |
-| **C4** | Too many calls meet a kind sentence, staff stay fast | C2 | no | no | the address is taken from a visitor's header; ten thousand calls slow a staff page |
-| **C5** | A guest's basket that is there tomorrow and empty after 30 days | C2 | **yes** | **login `north_star_guest`** | another guest's basket; another company's; an old restore number; a guest as a principal |
-| **C6** | "Ask outside" in Customize with its preview; the door signs it; closed as a kind until its own review | A2, A4 | **yes** (what the door signs) | no | a form changes and goes out unsigned; a step that books; an amount to fill in |
-| **C7** | The desk answers "free" and, after B4, "what does it come to", to a guest | C5, B1; **DOOR-1** | **yes** | **login `north_star_site_desk`** | the bare number leaves; the reason leaves; above the highest number; door closed in between |
-| **C8** | A guest sends; the office finds the request | C6, C7 | **yes** | no more than C7's | two for one press; half of one; a type no form names; a step no form names; a request in a person's name; a price from the browser |
-| **C9** | Files at checkout | C8, the scanner | **yes** | no more than C5's | unchecked bytes in a record; staff's room used up; a file of another guest |
-| **C10** | Signing up with a passkey, the basket comes along once | C8 | **yes** | question 7 for "Not proven"; the sign-in itself was decided (`OUTSIDE-1.md`, 8.6) | the code taken twice, late, by another; a known email answered otherwise |
-| **C11** | "This is a customer we have" | C8, C10 | **yes** | no | a customer of another company; linked without a press |
-| **C12** | The code and the confirmation by email | C10; **MAIL-1 and its slice 3** | **yes** | question 6 | another address than the typed one; the day's limit; a second email after a restart |
+| **C2** | The same pages in a browser on a test's address, with pictures; enciphered addresses | C1 | no | no; it is started by tests alone | an ID in a page; a changed address, one of another purpose or view; a hidden record answered otherwise than a wrong address; `no-store` missing for a customer's picture; an import that is not on the list; a passkey's domain above the shop |
+| **C3** | More, order, narrow, search | C1 | **yes** (the reader) | no | a field that is not shown can be searched or ordered by; one of another company; "More" after a record that is hidden now |
+| **C4** | Too many calls meet a kind sentence, staff stay fast | C2 | no | no | the address is taken from a visitor's header; ten thousand calls slow a staff page; one address uses up the last half of a company's figure; questions counted by the guest alone |
+| **C5** | A guest's basket that is there tomorrow and empty after 30 days | C2 | **yes** | **login `north_star_guest`** | another guest's basket; another company's; an old restore number; a guest as a principal; a press that comes from another host of the same domain |
+| **C6** | "Ask outside" in Customize with its preview; the door signs it; closed as a kind until its own review | A2, A4 | **yes** (what the door signs) | no | a form changes and goes out unsigned; **the step it names changes** and it goes out; **a field that a gate looks at**; an amount to fill in; an approval that goes by the price said; a "when" over a cost |
+| **C7** | The desk with its tie and its guard over all tables answers "free" and, after B4, "what does it come to", to a guest | C5, B1; **DOOR-1** | **yes** | **login `north_star_site_desk`** | the bare number leaves; the reason leaves; above the highest number; door closed in between; **a hidden record; a record of another view; a customer named by the site**; a right the opener does not hold |
+| **C8** | A guest sends by `site_request_make`; the office finds the request and the list "What came from outside", and can put it away | C6, C7 | **yes** | no more than C7's | two for one press; the first answer of another guest; a type no form names; a request in a person's name; a price from the browser; **a second record in one act; a line under another guest's request; a change of a request; a write to a table of the platform; half an act**; something starts by it without its approver's word; one more than the day's number, by two at once |
+| **C9** | Files at checkout | C8, the scanner | **yes** | no more than C5's | unchecked bytes in a record; staff's room used up, also by files already sent; a file of another guest; a file not sent that is there after 24 hours |
+| **C10** | Signing up with a passkey, the basket comes along once | C8 | **yes** | question 7 for "Not proven"; the sign-in itself was decided (`OUTSIDE-1.md`, 8.6) | the code taken twice, late, by another; **a link opened in another browser, in both directions**; such a passkey opens a customer link; a known email answered otherwise |
+| **C11** | "This is a customer we have" | C8, C10 | **yes** | no | a customer of another company; linked without a press; an address only typed counts as proven |
+| **C12** | The code and the confirmation by email | C10; **MAIL-1 and its slice 3** | **yes** | question 6 | another address than the typed one; **a confirmation to an address that was not proven; a typed name in an email; the sixth email of a day to one mailbox through a second company**; a second email after a restart |
 | **C13** | A second language; the targets of section 14 hold | C2, C8 | no | no | none (normal tests) |
 
-**E.** Erasing after a time, for records and files, on any type: a decision document first (question 8, ADR-0010), then a migration. **G1** and **G2** as in section 12.
+**E.** Erasing after a time, for records and files, on any type: `OUTSIDE-1-ERASING.md`. First the owner's answer (question 8) and the decision document, then migrations. **No real form opens to strangers before it.** **G1** and **G2** as in section 12.
 
-**Side by side:** A1 first, then A2, A3, A4 and A7 (all touch the list of kinds, so they join one after the other); A5 with A6 beside them; A8 and B1 beside everything. C1 to C4 run beside B2 to B4. C5 and C6 beside each other. C7 to C12 follow in turn. G1 and G2 any time.
-**First three to give out: A1, A5, A8.** Without DOOR-1 and MAIL-1 on main, A, B, C1 to C6, C13's language, G1 and G2 can be built; a site that shows and keeps, but does not send, is whole by then.
+**Side by side:** A1 first, then A2, A3, A4 and A7 (all touch the list of kinds, so they join one after the other); A5 with A6 beside them; A8 and B1 beside everything. C1 to C4 run beside B2 to B4. C5 and C6 beside each other, C7 to C12 in turn, each when what it waits for (above) is there. G1 and G2 any time.
+**First three to give out: A1, A5, A8.** Without DOOR-1, the cure of S1-1 and MAIL-1 on main, A, B, C1 to C5, C13's language, G1 and G2 can be built; a site that shows and keeps, but does not send, is whole by then.
+
+**Shared files.** What a piece adds stands in a file of its own, with one line in the shared list, so that two lanes meet in one line. *From reading, not tried;* a piece that finds another names it in its record.
+
+| Piece | Shared files it touches | Its own new files |
+|---|---|---|
+| A1, A2, A3, A4, A7 | `cu/guard-move.ts`, `cu/when-then.ts`, `cm/record-fact.ts`, `cm/move-condition.ts`, `pp/record-facts.ts`, `web/record-fact-forms.ts`, `cu/ai-draft-kinds.ts`: so they join one after the other. A7 also `cm/bills-paid.ts` | one for each fact or kind, and the reader of A2 |
+| A5, A6, B5 | `cm/document-generation.ts`, `pp/docgen-capability-executor.ts` | lists of lines; files; the comparing |
+| A8 | `web/outside-page.ts` | `web/outside-parts.ts` |
+| B1 to B4 | `cm/engine-sources.ts` and `cm/step-catalog.ts` (the shape both read moves out), `pp/engine-readers.ts`; B2 to B4 `pp/billing-quote.ts`, `pp/starting-prices.ts` | the shape of `given`, "Try it", one source for each question |
+| C1, C3 | the list of tables of the tenant manifest; C3 the reader of 0412 | its migration |
+| C2, C4, C5, C7, C12 | `api/staff-services.ts` (one line for a login) | the processes site and desk |
+| C6 | `cu/patch.ts`, `cu/change-kinds/index.ts`, `cu/ai-draft-kinds.ts`, `cm/page-parts.ts`, `cm/outside-door.ts` | the kind, its form, the refusals |
+| C8, C9, C10, C11 | `cm/step-catalog.ts` (one line for an act), `cm/engine-facts.ts`, the events a workflow starts by | function, guard, marks, source |
+| each with a migration | the schema snapshot, `test/postgres/lock-rights.txt`, the lists in `ci.yml` and `package.json`: made again at the join | |
+
 **What opening a real site still needs, each a yes of its own:** passwords of the logins, the address and its certificate, the word `outsideDoor`, letting signed-in people draft the kinds (views, pages, forms), and the owner's passkey.
 
 ## 17. What could go silently wrong
@@ -329,7 +369,7 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 | A picture of a customer is seen by the next person | `no-store`, and each request asks the session | C2 |
 | A guest reads or fills another's basket | The key's digest in each function; no number of a guest in any address | C5 |
 | A guest counts as a person | In no list of principals; tried on every function that takes one | C5 |
-| The step lets through what checkout refused, or the other way round | One reader for what is asked; the step judges alone; random designs compare both | A2 |
+| The step lets through what checkout refused, or the other way round | One function for each kind, for reader and step; the step judges alone, later, by a person's press; random designs compare both | A2 |
 | A "when" that is never true switches a rule off unseen | The approver reads it as a sentence, and the form says how many of the last 100 records it would have met | A1 |
 | A paper of somebody else or an old one counts | Same linked record, company, stage and day in one statement, under the step's lock | A3 |
 | "Ask us" hides a rule the company forgot | The preview tells staff which rule answers so | C6 |
@@ -337,14 +377,23 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 | The price shown is not the price billed | One calculation; asked again under the lock, difference first | B2, B5 |
 | Two requests from one press, two orders from one request | One key and one mark for each; the lock of the source | C8, A5 |
 | Half a request or half an order | One transaction; undone whole | C8, A5 |
-| A request does more than wait | The compiler refuses such a step; the database lets this login do one named step alone | C6, C8 |
+| A request does more than wait | The site does no step; its one function only makes, and its guard refuses every other write | C8 |
+| A stranger answers what a person had to check | No field a gate looks at stands on a form, but for what the named step asks and the sender can bring | C6 |
+| A line lands under another guest's request | Header, lines, files and mark in one act; never a line later | C8 |
+| Something starts by itself for a stranger | One shared question, by the mark of the record; a kind that does not ask it does not start | C8 |
+| The step a form names grows, and more or less is asked than was signed | The passkey signs its needs; a change closes the form | C6 |
+| The site is taken over and asks about any record or for any customer | The desk asks view, form and door itself; "for whom" is nobody | C7 |
+| Our mailbox sends a stranger's words to somebody | Fixed words; a confirmation only to a proven address; five a day for one mailbox | C12 |
+| A link leads somebody into another person's basket or sign-in | What was begun moves only at the return, with the cookie of the guest who began | C10 |
+| One visitor shuts the shop for all | The upper half is kept for others; every count also by address and network | C4, C8 |
+| A company is told how long things are kept, and it is not so | The privacy page reads what is set; no real form before E | C6, E |
 | Somebody's words steer the assistant or a workflow | Told as an outsider's; a workflow asks its approver first | C8 |
 | Somebody learns that an email, a customer or a limit exists | One answer, one length, one time; staff alone read more | C10, C6 |
 | The size of a fleet or how busy it is | A highest number that may be asked; said in the owner's terms up to where it holds | C7 |
 | A person is taken for a customer by their email | Only a press of a person links them; seeing records is a second yes | C11 |
 | A restored backup brings old guests, codes or sign-ins back | The restore number on each row and asked at each question | C5, C10 |
 | Strangers use up the room for files or the day's emails | Room and limits of their own | C9, C12 |
-| Papers with personal data stay for ever | No such field on a form before erasing exists | C6, E |
+| Papers with personal data stay for ever | No real form is opened before erasing exists; what is not sent goes after 24 hours | C9, E |
 | An access that ended lives again | Settled by its own job before anybody is let in | G2 |
 | Staff wait because of visitors | Connections, times and locks of its own; measured | C4 |
 
@@ -352,7 +401,9 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 
 - Nothing was run. Every limit, size, time and "about one day" is a proposal; those of section 5 are to be measured in C4 with visitors behind one address.
 - Whether one piece after the other of A1 to A4 raises the size of the assistant's first step: BATCH-289 left 25 bytes there, so a new kind needs room first (C6 above all).
-- Whether DOOR-1's writing function takes a step beside a new record in the same transaction; DOOR-1 rules steps out today. Its reader has to judge C8 before it is built. DOOR-1, MAIL-1 and MAIL-2 may change before they land.
+- Whether the gateway can work out header and lines first and hand them whole to `site_request_make`: DOOR-1 does it for one record. DOOR-1, MAIL-1 and MAIL-2 may change before they land.
+- Whether every kind that starts by a made record can ask one shared question (C8 begins with the list of them), and whether the cured `gateIds` finds a gate in a company's own code.
+- Whether 24 hours are enough for somebody who fetches a paper, and whether the wider figures of section 5 fit a phone network.
 - Whether `price` questions can be asked under the rights of a program: the functions behind `billingPlannedPrice` were read for people only. B2 to B4 stand on the open points of `OUTSIDE-1-PRICE.md`, section 12.
 - Whether search in shown texts is fast enough on 100,000 records without an index of its own (C3), and whether "how many of the last 100" (A1) can be told cheaply.
 - Whether a second link to one file version is allowed everywhere files are counted (A6). Whether a door that closes by a trigger can be told by `engine-facts` (B1 lists it, the telling may need a piece of its own).
