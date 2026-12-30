@@ -48,6 +48,28 @@
           "file": "test/postgres/ready-before.test.ts",
           "name": "a list that does not answer in time refuses",
           "expected": "it was let through"
+        },
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the time counts for the whole list, not for each of its statements",
+          "expected": "it was let through"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-one-time-for-all-lists",
+      "claim": "The lists of a press take five seconds together; a list of several slow statements does not get five for each.",
+      "file": "packages/postgres-provider/src/ready-before.ts",
+      "original": "const left = Math.floor(until - performance.now());",
+      "replacement": "const left = READY_MILLISECONDS;",
+      "test": {
+        "files": ["test/postgres/ready-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before.test.ts",
+          "name": "the time counts for the whole list, not for each of its statements",
+          "expected": "1 open (Wait)"
         }
       ]
     },
