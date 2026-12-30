@@ -41,25 +41,16 @@ export async function withResultMarks(
     counterparty,
   );
   const authored = added(marked as Record<string, unknown>);
-  const compiled = applicationFromFixture({
-    authored,
-    // What was added has rights of its own.
-    bindings: [
-      ...new Map(
-        [
-          ...customPermissionBindings(authored as never),
-          ...(bindings as { permissionId: string }[]),
-        ].map((one) => [one.permissionId, one]),
-      ).values(),
-    ],
-  } as never);
+  const compiled = applicationFromFixture(
+    withBindings(authored, bindings) as never,
+  );
   await withJobMonths(
     tenantSlug,
     papers === 'bill' ? 'bill' : 'invoice',
     async (world) =>
       body({ ...world, ...(await marks(world)), compiled, authored }),
     undefined,
-    applicationFromFixture(withBindings(added(authored), bindings) as never),
+    compiled,
     options,
   );
 }
