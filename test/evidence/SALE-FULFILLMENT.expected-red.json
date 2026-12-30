@@ -60,8 +60,8 @@
       "name": "stock-reducers-observe-live-reservations",
       "claim": "Every stock-reducing posting path refuses a final on-hand quantity below live reservation coverage; zero coverage does not replace the existing negative-stock policy.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (reserved !== null) {\n",
-      "replacement": "    if (false && reserved !== null) {\n",
+      "original": "      if (heldOf) {\n",
+      "replacement": "      if (false && heldOf) {\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],
         "namePattern": "fulfillment serializes"
@@ -78,8 +78,8 @@
       "name": "correction-validates-resulting-reservation-backing",
       "claim": "Shipment correction validates zero-to-positive resulting live reservation coverage against resulting on-hand inside the posting transaction.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (reserved !== null) {\n",
-      "replacement": "    if (reserved !== null && reserved.total > 0n) {\n",
+      "original": "        const reservedBefore = reserved.total;\n",
+      "replacement": "        if (reserved.total <= 0n) continue;\n        const reservedBefore = reserved.total;\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],
         "namePattern": "fulfillment serializes"
@@ -150,8 +150,8 @@
       "name": "correction-does-not-resurrect-released-reservation",
       "claim": "A linked shipment correction restores stock and net shipped quantity without changing a released reservation or restoring its coverage.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    if (currentState === released) continue;\n",
-      "replacement": "    if (false && currentState === released) continue;\n",
+      "original": "    (reservation) => String(reservation[stateColumn]) !== released,\n",
+      "replacement": "    () => true,\n",
       "test": {
         "files": ["test/postgres/fulfillment.test.ts"],
         "namePattern": "fulfillment serializes"
