@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { booksGaps } from '../helpers/books-gaps-world.js';
 import {
   assistantOf,
   byHand,
@@ -19,6 +20,7 @@ import {
   priceChanges,
   PUT,
 } from '../helpers/books-hands-world.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   NS,
   today,
@@ -164,6 +166,55 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         '1010 C 85000 CAD',
         '6000 D 85000 CAD',
       ]);
+      // BOOKS-READ-1: its number in the books, as the person's page has it.
+      const {
+        rows: [numbered],
+      } = await w.pool.query<{ number: string }>(
+        'SELECT entry_number::text AS number FROM platform.ledger_entries WHERE record_id=$1',
+        [said.target],
+      );
+      assert.equal(b.done.at(-1)!.entryNumber, numbered!.number);
+      const itself = (await b.look(DRAFT, said.target)) as Json;
+      assert.equal(itself.entryNumber, numbered!.number);
+      // A colleague is told no more of the books than they may read.
+      const ledger = `${NS}:query.bookkeeping_gl_detail`;
+      assert.ok(b.session.used().includes(ledger));
+
+      // BOOKS-READ-1: a plan too long for one answer keeps what it needs.
+      const months = Array.from({ length: 12 }, (_, at) => ({
+        operationId: op(`${DRAFT}_create`),
+        values: {
+          kind: 'manual',
+          currency: 'CAD',
+          date: noon(),
+          memo: `Rent ${String(at + 1)} `.repeat(45).trim(),
+        },
+      }));
+      const brief = assistantOf(w, { letters: 8_000 });
+      const long = await brief.plan(...months);
+      assert.ok(JSON.stringify(long).length <= 8_000);
+      assert.equal(long.truncated, undefined);
+      assert.equal(long.approval, 'approved by the person');
+      assert.match(String(long.shortened), /inputs of the steps are left out/u);
+      assert.deepEqual(
+        (long.steps as Json[]).map(({ step, operationId, effect }) => [
+          step,
+          operationId,
+          typeof effect,
+        ]),
+        months.map(({ operationId }, at) => [at + 1, operationId, 'string']),
+      );
+      const ran = await brief.call('erp_execute', {
+        planId: long.planId,
+        executionIdempotencyKey: 'months',
+      });
+      assert.equal(ran.outcome, 'executed', JSON.stringify(ran));
+      const ids = (ran.steps as Json[]).map(({ recordId }) => recordId);
+      assert.equal(new Set(ids).size, 12);
+      const back = await brief.call('erp_verify', {
+        operationSessionId: long.planId,
+      });
+      assert.equal(back.verified, true, JSON.stringify(back).slice(0, 500));
       const uneven = await journal([
         ['6000', 'debit', '850'],
         ['1010', 'credit', '800'],
@@ -335,6 +386,16 @@ test('the assistant books on made-up papers what a person books, to the cent', a
       assert.equal((await stand(DOCKET)).get(two)![1], '243');
       assert.equal((await stand(PAID)).get(paid!)![1], '300');
       assert.match(await b.refused(off(lineOf)), /taken back before/u);
+
+      // Who may read the journal and not the books is not told its number.
+      await booksGaps(w).holds('buyer', COMPANY, [
+        'northstar.ledger:permission.journal_read',
+      ]);
+      const other = assistantOf(w, { actor: 'buyer' });
+      const read = await other.look(DRAFT, said.target);
+      assert.equal((read.records as Json[]).length, 1, JSON.stringify(read));
+      assert.equal(read.entryNumber, undefined);
+      assert.ok(!other.session.used().includes(ledger));
     },
   );
 });

@@ -106,6 +106,23 @@
           "expected": "CAD"
         }
       ]
+    },
+    {
+      "name": "rd1-number-to-colleague",
+      "claim": "The number of a posted journal counts as read from the books, so a colleague who may not read those is not told it. The mutant does not count it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "    for (const { queryId } of pinnedCatalog(view).queries.filter(isLedger))\n      this.#note(queryId);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "the assistant books on made-up papers what a person books, to the cent",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
     }
   ]
 }

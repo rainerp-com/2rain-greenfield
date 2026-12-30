@@ -30,7 +30,7 @@ import {
   ReadMarkError,
 } from '../../runtime/src/read-mark.js';
 import { answerReport, ReportWords } from './report-read.js';
-import { partOf, rowsGiven, tooWide } from './whole-answers.js';
+import { partOf, planThatFits, rowsGiven, tooWide } from './whole-answers.js';
 import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
@@ -236,6 +236,7 @@ export type AgentRuntime = Pick<
       | 'documentSends'
       | 'booksMoney'
       | 'moneyAccounts'
+      | 'journalNumber'
       | 'partOfTypes'
       | 'ownMoney'
       | 'bulkJobs'
@@ -769,6 +770,8 @@ export interface StepResult {
   /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
   readonly notes?: readonly string[];
   readonly error?: string;
+  /** BOOKS-READ-1: of a journal it posted, for who may read the books. */
+  readonly entryNumber?: string;
   /** BULK-1: how far the job was when this was written. */
   readonly bulk?: ImmutableJsonValue;
 }
@@ -821,6 +824,15 @@ class WrongShape extends ToolInputError {
     super(message);
   }
 }
+/** The report that lists the entries of the books by their number. */
+const isLedger = (query: QueryCatalogEntry): boolean => {
+  const { readModel } = query as unknown as {
+    readonly readModel?: {
+      readonly resultFields?: { generalLedger?: unknown };
+    };
+  };
+  return Boolean(readModel?.resultFields?.generalLedger);
+};
 /** What was refused in a wrong shape, with the example of what it was for. */
 async function withExample<T>(work: () => Promise<T>, right: () => unknown) {
   try {
@@ -2884,6 +2896,27 @@ export class OperationsAgentSession {
   }
 
   /**
+   * BOOKS-READ-1: the number that a posted journal has in the books. Null: it
+   * is no journal, it is not posted, or this person may not read the books.
+   */
+  async #entryNumber(
+    view: RequestRuntimeView,
+    entityId: string,
+    { recordId, values }: Pick<SemanticRecordDto, 'recordId' | 'values'>,
+  ): Promise<string | null> {
+    const number = await this.#bare.journalNumber?.(
+      view,
+      this.#options.companyId,
+      { entityId, recordId, values },
+    );
+    if (!number) return null;
+    // It stands in the books: who may not read those is not told it.
+    for (const { queryId } of pinnedCatalog(view).queries.filter(isLedger))
+      this.#note(queryId);
+    return number;
+  }
+
+  /**
    * BOOKS-READ-1: one page of a list, with as many rows as fit. Where some did
    * not, the list is asked again for exactly those that did, so that its own
    * mark stands right behind the last row that is given. Only those count as
@@ -3434,6 +3467,11 @@ export class OperationsAgentSession {
       queryId,
       arguments: withScope(query, argumentsForType, this.#options.companyId),
     });
+    const [only] = result.records;
+    const entryNumber =
+      query.queryType === 'get' && only && !selection
+        ? await this.#entryNumber(view, query.sourceEntityId, only)
+        : null;
     const { content, records } = this.#found(
       query,
       result.records,
@@ -3443,6 +3481,7 @@ export class OperationsAgentSession {
       (rows, more) =>
         said({
           queryId,
+          ...(entryNumber && { entryNumber }),
           outcome: result.outcome,
           records: rows.map(({ row }) => row),
           ...more,
@@ -5402,6 +5441,7 @@ export class OperationsAgentSession {
       return this.#run(async (view) => {
         const catalog = pinnedCatalog(view);
         const fresh = new Map<number, Record<string, ImmutableJsonValue>>();
+        const numbers = new Map<number, string>();
         for (const step of plan.steps) {
           const result = plan.execution!.results.find(
             (entry) => entry.step === step.step,
@@ -5415,9 +5455,16 @@ export class OperationsAgentSession {
             result.recordId,
             this.#options.companyId,
           ).catch(() => null);
-          if (record) fresh.set(step.step, compactValues(record.values));
+          if (!record) continue;
+          fresh.set(step.step, compactValues(record.values));
+          const number =
+            result.entryNumber &&
+            (await this.#entryNumber(view, step.entity, record).catch(
+              () => null,
+            ));
+          if (number) numbers.set(step.step, number);
         }
-        return executionReport(plan, fresh);
+        return executionReport(plan, fresh, numbers);
       });
     }
     if (plan.approvalSignal?.aborted) plan.status = 'declined';
@@ -5817,6 +5864,13 @@ export class OperationsAgentSession {
           this.#touch(read, result.readBack, true);
           this.#learn(read, [result.readBack]);
         } else this.#noteWrote(recordId);
+        const posted = result.readBack;
+        // It is posted by now: what cannot be read of it changes nothing.
+        const entryNumber =
+          posted &&
+          (await this.#run((view) =>
+            this.#entryNumber(view, step.entity, posted),
+          ).catch(() => null));
         results.push({
           step: step.step,
           operationId: step.operation.operationId,
@@ -5827,6 +5881,7 @@ export class OperationsAgentSession {
             ? { values: compactValues(result.readBack.values) }
             : {}),
           ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
+          ...(entryNumber ? { entryNumber } : {}),
         });
         await settle();
       } catch (error) {
@@ -6499,6 +6554,9 @@ export class OperationsAgentSession {
         records.pop();
       return { ...content, records, truncated: true };
     }
+    // A plan that lost its ID could not be carried out.
+    const plan = isRecord(content) ? planThatFits(content, limit) : null;
+    if (plan) return plan;
     return {
       truncated: true,
       note: 'the result was too large; narrow the request (selection, filters, limit)',
@@ -6872,8 +6930,11 @@ const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
 function executionReport(
   plan: StoredPlan,
   fresh?: ReadonlyMap<number, Record<string, ImmutableJsonValue>>,
+  numbers?: ReadonlyMap<number, string>,
 ): ImmutableJsonValue {
   const results = plan.execution!.results;
+  const numberOf = (result: StepResult) =>
+    fresh ? numbers?.get(result.step) : result.entryNumber;
   return {
     operationSessionId: plan.planId,
     outcome: plan.status === 'executed' ? 'executed' : 'stopped',
@@ -6884,6 +6945,7 @@ function executionReport(
       // BOOKING-EDGES-1: the receipt keeps what the person was warned of.
       ...warningsOf(plan.steps[result.step - 1]),
       ...(result.recordId ? { recordId: result.recordId } : {}),
+      ...(numberOf(result) ? { entryNumber: numberOf(result)! } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
       ...(fresh

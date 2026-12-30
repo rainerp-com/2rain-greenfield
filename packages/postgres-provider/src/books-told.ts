@@ -16,6 +16,7 @@ import {
   parsePinnedOperationCatalog,
   type CashAccountChoice,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
 
 /** A cash or bank account of the company, and what was ever booked on it. */
@@ -112,4 +113,73 @@ export const moneyAccounts =
     return (rows[0]?.choices ?? [])
       .filter(({ roleId }) => roleId === undefined)
       .map(({ code, label }) => `${code} ${label}`);
+  };
+
+/**
+ * BOOKS-READ-1: the number that a posted journal has in the books, from the
+ * lines the ledger lists. The ledger asks the right to read the books itself,
+ * and names the record of an entry only to who may read its type. Null: it is
+ * no journal, it is not posted, or it is not theirs to know.
+ */
+export const journalNumber =
+  (pool: Pool) =>
+  async (
+    view: RequestRuntimeView,
+    company: string,
+    {
+      entityId,
+      recordId,
+      values,
+    }: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly values: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<string | null> => {
+    const post = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).flatMap((op) => {
+      const { documentPosting: one } = op as unknown as {
+        readonly documentPosting?: {
+          readonly engine?: string;
+          readonly header: { readonly entity: string };
+          readonly state: { readonly field: string; readonly to: string };
+          readonly roles: { readonly date: string };
+        };
+      };
+      return op.lifecycle === 'active' &&
+        one?.engine === JOURNAL_ENGINE &&
+        one.header.entity === entityId
+        ? [one]
+        : [];
+    })[0];
+    if (!post || values[post.state.field] !== post.state.to) return null;
+    // Only the lines of its own day are read.
+    const day = values[post.roles.date];
+    if (typeof day !== 'string') return null;
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, async () => {
+          const gate = [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            view.entryPolicyVersion,
+          ];
+          const may = await client.query(
+            'SELECT FROM north_star_internal.ledger_source_days($1,$2,$3,$4)',
+            gate,
+          );
+          return may.rowCount
+            ? client.query<{ entry: string }>(
+                `SELECT DISTINCT entry FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,$5::date,$5::date)
+                  WHERE from_type=$6 AND from_record=$7 AND takes_back='no'`,
+                [...gate, day, entityId, recordId],
+              )
+            : { rows: [] };
+        }),
+    );
+    return rows.length === 1 ? rows[0]!.entry : null;
   };

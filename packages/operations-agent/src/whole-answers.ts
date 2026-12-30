@@ -43,6 +43,53 @@ export function tooWide(
   );
 }
 
+// -------------------------------------------------------------- what was done
+
+/** What a step says beside what it does, the least needed first. */
+const DETAILS = [
+  'fieldKinds',
+  'observed',
+  'precondition',
+  'readBackQueryId',
+  'values',
+  'inputs',
+  'review',
+] as const;
+/**
+ * A plan, what came of it, or its reading back, in as many letters as there
+ * are. Its ID, its yes, what is next and what each step does always stand
+ * whole; only details go, for every step alike, and the answer names them.
+ * Null: it is no answer of a plan.
+ */
+export function planThatFits(answer: Bag, letters: number): Bag | null {
+  const { steps } = answer;
+  if (
+    typeof (answer.planId ?? answer.operationSessionId) !== 'string' ||
+    !Array.isArray(steps) ||
+    !steps.every(isRecord)
+  )
+    return null;
+  let said = answer;
+  for (let gone = 1; gone <= DETAILS.length; gone += 1) {
+    if (JSON.stringify(said).length <= letters) break;
+    const out = new Set<string>(DETAILS.slice(0, gone));
+    const left = DETAILS.filter(
+      (name) => out.has(name) && steps.some((step) => name in step),
+    );
+    if (!left.length) continue;
+    said = {
+      ...answer,
+      steps: steps.map((step) =>
+        Object.fromEntries(
+          Object.entries(step).filter(([name]) => !out.has(name)),
+        ),
+      ),
+      shortened: `Too long for one answer: ${left.join(', ')} of the steps are left out here, and nothing else. The plan itself is whole; to see values, read the records.`,
+    };
+  }
+  return said;
+}
+
 // ------------------------------------------------------------ several tables
 
 /** Rows under one heading; all headings of an answer are read as one row. */

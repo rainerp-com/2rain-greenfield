@@ -1,7 +1,7 @@
 # BOOKS-READ-1: what the assistant reads is whole
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pull request
+Status: BUILDING (all owed runs green; two small points of the newest note in work)
+CI tier: pending
 
 Branch `packet/BOOKS-READ-1` from `packet/BOOKS-HANDS-1`; merged: `packet/BOOKS-ASK-1` 1573646655 (CODE FINAL AGAIN) and `packet/BOOKS-HANDS-1` e012b682fb (CODE FINAL AGAIN, accepted; since 8920fabe32 only its record and two controls). Design read: `claude/review-BOOKS-READ-1-design`; its four musts and seven rulings are built. No migration, no grant, no block, no page. A company adds nothing for this and sees nothing new.
 

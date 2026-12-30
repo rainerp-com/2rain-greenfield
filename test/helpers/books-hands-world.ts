@@ -113,6 +113,7 @@ export function assistantOf(
     kept = false,
     limits = [],
     employee = false,
+    letters,
   }: {
     readonly actor?: string;
     readonly company?: string;
@@ -123,6 +124,8 @@ export function assistantOf(
     readonly limits?: readonly AiLimit[];
     /** An AI employee whose owner lets it do everything without asking. */
     readonly employee?: boolean;
+    /** How long one answer of a tool may be. */
+    readonly letters?: number;
   } = {},
 ) {
   const cards: PlanForApproval[] = [];
@@ -133,6 +136,7 @@ export function assistantOf(
     businessCalendar: BUSINESS_CALENDAR,
     immediateEdits: firstPartyImmediateEdits(),
     refusalWords,
+    ...(letters && { maximumResultCharacters: letters }),
     ...(kept && {
       keeper: {
         limits: () => Promise.resolve(limits),
@@ -166,9 +170,12 @@ export function assistantOf(
   };
   const plan = (...intents: Json[]) => call('erp_plan', { intents });
   let at = 0;
+  /** What each step that was carried out answered. */
+  const done: Json[] = [];
   return {
     session,
     cards,
+    done,
     call,
     plan,
     async planned(...intents: Json[]) {
@@ -185,14 +192,15 @@ export function assistantOf(
     async does(...intents: Json[]) {
       const planned = await plan(...intents);
       assert.equal(typeof planned.planId, 'string', JSON.stringify(planned));
-      const done = await call('erp_execute', {
+      const carried = await call('erp_execute', {
         planId: planned.planId,
         executionIdempotencyKey: `hands-${String((at += 1))}`,
       });
+      done.push(...(carried.steps as Json[]));
       const read = await call('erp_verify', {
         operationSessionId: planned.planId,
       });
-      assert.equal(read.verified, true, JSON.stringify([done, read]));
+      assert.equal(read.verified, true, JSON.stringify([carried, read]));
       return (read.steps as { recordId: string }[]).map((s) => s.recordId);
     },
     /** A record is looked up before anything is planned on it. */
