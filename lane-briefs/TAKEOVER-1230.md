@@ -25,7 +25,7 @@ How to work
 | BANK-RULES-1 | slice 1: the two reds named in the record, then musts 3 and 5, then controls; say in the record when CARD-1 can merge it | CODE FINAL BANK-RULES-1 SLICE 1 |
 | CURRENCY-1 | the order of the last note, slices 2 and 3 | CODE FINAL CURRENCY-1 |
 | CARD-1 | slices 1 and 2: run the migration FIRST, it never ran; then write their tests. Slice 3 waits for BANK-RULES-1 slice 1 | CODE FINAL CARD-1 SLICE 2 |
-| BOOKS-READ-1 | merge packet/BOOKS-HANDS-1 at e012b682fb (accepted), then the runs your record names as owed | CODE FINAL BOOKS-READ-1 |
+| BOOKS-READ-1 | the newest note FOR THE LANE on your branch, nothing more | CODE FINAL BOOKS-READ-1 LAST |
 | SAY-ENTRY-1 | merge packet/BOOKS-HANDS-1 at e012b682fb (accepted), then what your record names as owed | CODE FINAL SAY-ENTRY-1 |
 | BOOKS-IN-1 | test the last commit and finish part 1, then stop for its read | CODE FINAL BOOKS-IN-1 PART 1 |
 | BOOKS-EASE-1 | the five steps of your record; slices 1 and 2 are closed first, by themselves | CODE FINAL BOOKS-EASE-1 SLICE 1, then CODE FINAL BOOKS-EASE-1 |
