@@ -636,5 +636,7 @@ test('LEARN-1 S2 item 6: the tasks a tour cannot take to their button are those 
     );
   // BUILT-IN-OUT-1: the tasks of the built-in orders, slips, invoices and
   // bills went with them (57, 179 before).
-  assert.deepEqual([unreached.length, guide.document.tasks.length], [29, 93]);
+  // CURRENCY-1: five acts of the books on other currencies; typing a rate is
+  // named for each person and is in no guide of an admin (29, 93 before).
+  assert.deepEqual([unreached.length, guide.document.tasks.length], [29, 98]);
 });

@@ -29,6 +29,7 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 
 const RATES = 'northstar.ledger:permission.currency_rates_write';
@@ -287,6 +288,22 @@ test(
             refused.text,
             /kept in CAD\. That cannot change once they hold an entry/u,
           );
+        },
+      );
+      await t.test(
+        'the list without one list, each in turn: never another rate',
+        async () => {
+          const { asked } = await oneListAway({
+            admin: w.pool,
+            gateway: w.app.runtime.queryGateway,
+            run: (work) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              ),
+            company: COMPANY,
+          });
+          assert.deepEqual(asked, ['northstar.currency:source.rates']);
         },
       );
       await t.test(
