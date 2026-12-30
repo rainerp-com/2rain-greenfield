@@ -17,6 +17,9 @@ export interface Pickable {
 /** More than this is not read through in a menu: a person types letters. One
  * number for a question of a button and for a field of a record's form. */
 export const MENU_MOST = 5;
+/** The most rows of a list a form carries. Above it none is sent along: a person types
+ * letters, and the server finds what has them. */
+export const MOST_SENT = 500;
 
 const plain = (text: string) =>
   text
