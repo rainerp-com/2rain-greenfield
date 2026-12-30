@@ -36,7 +36,7 @@ How to work
 | CHARGE-SPEED-1 | every test on the new code is still to run: the figures must be the same to the cent, old beside new | CODE FINAL CHARGE-SPEED-1 |
 | FIRST-GUESS-1 | merge packet/CHOICE-MEMORY-1 when it says CODE FINAL CHOICE-MEMORY-1 LAST (look every 15 minutes), then the final gates | CODE FINAL FIRST-GUESS-1 |
 | TOGETHER-1 | the last gates of slice 1, then go on with slice 2 without waiting | CODE FINAL TOGETHER-1 SLICE 1, then CODE FINAL TOGETHER-1 |
-| AI-SEND-1 | slice 1 on the join: "What comes next, for whoever goes on" and the three small things under point (a). Nothing of slices 2 and 3 | CODE FINAL AI-SEND-1 slice 1 on the join |
+| AI-SEND-1 | the newest note FOR THE LANE on your branch, nothing more | CODE FINAL AI-SEND-1 LAST |
 | OUTSIDE-1-A8 | the newest note FOR THE LANE on your branch: the one must with its cure, and the five shoulds | CODE FINAL OUTSIDE-1-A8 AGAIN |
 | YEAR-SLIPS-1 | part C, with every ruling of the last note's review written into the record in the first commit; no second design read | CODE FINAL YEAR-SLIPS-1 |
 | DOOR-1 | the newest note on the branch (a real order, not the stop): two musts, the shoulds it names, and the control that was not run again | CODE FINAL DOOR-2 THIRD |
