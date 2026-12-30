@@ -53,6 +53,8 @@ export interface FileImportPage {
   /** What the person said of rows that are the same. */
   readonly repeats?: 'each' | 'one';
   readonly joined?: FileJoined;
+  /** Which of the ways its step names the whole list is. */
+  readonly way?: string;
   /** What they said that words of the file stand for. */
   readonly means?: FileWordsMean;
   /** The files brought in before, and whether this person may take one back. */
@@ -282,6 +284,10 @@ export function renderFileImportPage(page: FileImportPage): string {
           )
           .join('')
       : '';
+    // What the list as a whole is: nothing in it says so.
+    const ways = match.ways
+      ? `<fieldset data-import-ways><legend>${h(match.ways.label)}</legend>${match.ways.choices.map(({ id, label }) => `<label><input type="radio" name="way" value="${h(id)}" required${(match.ways!.said ?? page.way) === id ? ' checked' : ''}> ${h(label)}</label>`).join('')}</fieldset>`
+      : '';
     const kinds = match.kinds
       ? `<fieldset data-import-kinds><legend>What are the records of this file?</legend>${match.kinds.map((kind) => `<label><input type="checkbox" name="kind:${h(kind.optionId)}" value="yes"${page.kinds?.includes(kind.optionId) ? ' checked' : ''}> ${h(kind.label)}</label>`).join('')}</fieldset>`
       : '';
@@ -318,7 +324,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${ways}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(

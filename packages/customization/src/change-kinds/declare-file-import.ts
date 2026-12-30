@@ -269,7 +269,15 @@ export function fileImportOffers(
         }),
         ...(!step && editOf(design, entityId) && { mayReplace: true }),
         ...(now && { now }),
-        ...(!now && !pages.length && startsOf(step)),
+        // BOOKS-IN-1: a page beside others starts filled in as well, where its
+        // step is one of several and no page has it yet.
+        ...(!now &&
+          (step?.byKind
+            ? !pages.some((one) =>
+                isStep(step, one.step?.operationId, one.step?.kind),
+              )
+            : !pages.length) &&
+          startsOf(step)),
       });
       return [
         ...steps.map((step) => offer(step)),
@@ -344,7 +352,7 @@ function designSentences(
       : []),
     ...(one.columns
       ? [
-          `Its columns, in this order: ${one.columns.map((c) => name(c.column) + (own.get(c.column) ? ` (${labels.get(c.column)!})` : '') + (c.month ? ', which stands for its whole month and is stored as the first day' : '')).join('; ')}.`,
+          `Its columns, in this order: ${one.columns.map((c) => name(c.column) + (own.get(c.column) ? ` (${labels.get(c.column)!})` : '') + (c.month ? `, which stands for its whole month${step?.turned ? '' : ' and is stored as the first day'}` : '')).join('; ')}.`,
         ]
       : []),
     ...(one.fixed

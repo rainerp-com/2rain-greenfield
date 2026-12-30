@@ -111,12 +111,53 @@ function openingFrom(operationId: string, posting: Posting): RowStep {
     says: `The whole list is posted as one entry of the day before the books start, once for each currency. Accounts of open papers and of stock are not posted again: they must hold what the list says already. Taking it back posts the exact opposite on the same day.`,
   };
 }
+/** The old books of the year in which these start: a journal of the kind Opening
+ * for each month, which its exact opposite takes out again on the day before. */
+function historyFrom(operationId: string, posting: Posting): RowStep {
+  const { roles = {} } = posting;
+  const {
+    undoesLater: _later,
+    dated: _dated,
+    rest: _rest,
+    ...base
+  } = openingFrom(operationId, posting);
+  void [_later, _dated, _rest];
+  const own = stepFrom(operationId, posting);
+  return {
+    ...base,
+    kind: 'oldBooks',
+    label: STEP_CATALOG.oldBooks.onRow!.label,
+    ways: {
+      label: 'What the list has for each month',
+      choices: [
+        { id: 'stood', label: 'Where each account stood at its end' },
+        {
+          id: 'moved',
+          label:
+            'What moved in it; the first month of the list has where each account stood before',
+        },
+      ],
+    },
+    turned: true,
+    ...(roles.memo && { memo: roles.memo }),
+    asks: [],
+    needs: own.needs,
+    writes: own.writes,
+    key: [roles.date, roles.currency].filter((id) => id !== undefined),
+    undoneBy: { kind: 'oldBooks', answers: { way: 'back' } },
+    undoes:
+      'For each month two entries are posted that are the exact opposite of its two. All of them stay in the books, and a corrected list can come in. No day since the books start changes.',
+    says: 'Each month of the old books becomes one journal: what moved in it, on its last day, and the exact opposite on the day before the books start. So the reports of those months are as they were, and no day since the books start changes. It comes in only where the balances are in, and where the last month says the same as they do.',
+  };
+}
 /** As many lines as one entry of balances has (`ledger_opening_plan`, 0413). */
 export const OPENING_LINES = 1500;
 
 const stepsFrom = (operationId: string, posting: Posting): RowStep[] => [
   stepFrom(operationId, posting),
-  ...(posting.options?.opening ? [openingFrom(operationId, posting)] : []),
+  ...(posting.options?.opening
+    ? [openingFrom(operationId, posting), historyFrom(operationId, posting)]
+    : []),
 ];
 
 export const journalRowSteps = (def: unknown, entityId: string): RowStep[] =>
@@ -128,8 +169,8 @@ export const journalRowSteps = (def: unknown, entityId: string): RowStep[] =>
       ? stepsFrom(String(operation.operationId), posting).map((step) => ({
           ...step,
           starts: () =>
-            step.kind === 'openBooks'
-              ? balancesPage(def, posting, operation)
+            step.kind === 'openBooks' || step.kind === 'oldBooks'
+              ? balancesPage(def, posting, operation, step.kind)
               : journalPage(def, posting, operation),
         }))
       : [];
@@ -156,14 +197,16 @@ function balancesPage(
   def: unknown,
   { roles = {}, options = {}, lines }: Posting,
   operation: Json,
+  step: 'openBooks' | 'oldBooks',
 ): FileImportDesign | null {
-  const { kind, account, side, amount, currency } = roles;
+  const { kind, account, side, amount, currency, date } = roles;
   const lineType = lineTypeOf(def, lines);
   const [what] = STEP_CATALOG.openBooks.onRow!.asks.map(({ id }) =>
     askedColumn(id),
   );
   return !lineType ||
     !what ||
+    !date ||
     !kind ||
     !account ||
     !side ||
@@ -171,21 +214,30 @@ function balancesPage(
     !currency
     ? null
     : {
-        title: 'Balances when the books start',
+        title:
+          step === 'openBooks'
+            ? 'Balances when the books start'
+            : 'Old books by month',
         button: 'Bring in',
         columns: [
+          ...(step === 'oldBooks'
+            ? [{ column: date, label: 'Month', month: true as const }]
+            : []),
           { column: account, label: 'Account' },
-          { column: what },
+          ...(step === 'openBooks' ? [{ column: what }] : []),
           { column: side, label: 'Debit or credit' },
           { column: amount, label: 'Amount' },
           { column: currency },
         ],
         totals: [{ column: amount }],
-        same: { columns: [currency], then: 'refuse' },
+        same: {
+          columns: step === 'openBooks' ? [currency] : [date, currency],
+          then: 'refuse',
+        },
         fixed: [{ column: kind, value: options.opening! }],
         sides: { amount, side },
         lines: { entityId: lineType.entityId },
-        step: { operationId: String(operation.operationId), kind: 'openBooks' },
+        step: { operationId: String(operation.operationId), kind: step },
       };
 }
 

@@ -2413,15 +2413,20 @@ export class SemanticOperationMediationAuthority {
     input: ImmutableJsonValue,
   ): string {
     const given = isRecord(input) ? input.arguments : undefined;
-    const [[name, digest] = ['', ''], ...more] = Object.entries(
-      isRecord(given) ? given : {},
-    );
+    const digests = isRecord(given) ? given : {};
     if (
       !this.#postsJournal(view, operationId) ||
-      more.length > 0 ||
-      !['postingDigest', 'openingDigest', 'openingBackDigest'].includes(name) ||
-      typeof digest !== 'string' ||
-      !/^[0-9a-f]{64}$/u.test(digest)
+      ![
+        'postingDigest',
+        'openingDigest',
+        // A month of old books: also where every account stands at its end.
+        'openingDigest stood',
+        'openingBackDigest',
+      ].includes(Object.keys(digests).sort().join(' ')) ||
+      Object.values(digests).some(
+        (digest) =>
+          typeof digest !== 'string' || !/^[0-9a-f]{64}$/u.test(digest),
+      )
     )
       throw new SemanticOperationConfirmationRequiredError(operationId);
     return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);

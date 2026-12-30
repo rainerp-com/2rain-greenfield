@@ -256,6 +256,8 @@ interface RecordOfJob extends Partial<RowOfJob> {
   readonly t?: readonly (readonly [string, string, string])[];
   /** What it books: amount, currency. */
   readonly a?: readonly [string, string];
+  /** What its step said of it when it read the whole list. */
+  readonly whole?: Readonly<Record<string, string>>;
   /** What an act on the company was told by its row. */
   readonly act?: Readonly<Record<string, string>>;
   /** What the step tells of it, where that is more than sums. */
@@ -811,6 +813,9 @@ export function fileImportJobs(parts: FileJobParts): {
       ...(more.repeated && { repeated: more.repeated }),
       ...(more.apart && { apart: more.apart }),
       ...(more.words?.length && { words: more.words }),
+      ...(t.part.step?.ways && {
+        ways: { ...t.part.step.ways, ...(file.way && { said: file.way }) },
+      }),
     };
   }
 
@@ -858,6 +863,107 @@ export function fileImportJobs(parts: FileJobParts): {
     return asks;
   }
 
+  /** The records of a list as its step reads them together: its lines are those of
+   * the file, with the side, the amount and the day that the step gives them. */
+  async function turnedList(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+    asked: readonly (string | null)[],
+    head: PlanHead,
+    records: readonly PlannedRecord[],
+  ): Promise<{ head: PlanHead; records: readonly PlannedRecord[] }> {
+    const { step, sides, same } = t.part;
+    const choices = head.choices ?? asked;
+    const at = (fieldId: string | undefined) =>
+      choices.findIndex((one) => one !== null && one === fieldId);
+    const [of, side, amount] = [
+      at(step!.once),
+      at(sides!.side),
+      at(sides!.amount),
+    ];
+    const day = at(
+      same!.columns.find((column) =>
+        t.fields.some(
+          (one) => one.fieldId === column && one.kind === 'dateFieldType',
+        ),
+      ),
+    );
+    const currency = at(t.part.step!.key.find((id) => id !== choices[day]));
+    const said = (head.currencies ?? file.currencies ?? []).find((one) => one);
+    const options = t.fields.find(
+      (one) => one.fieldId === sides!.side,
+    )!.options!;
+    const isSecond = (cell: string) =>
+      [options[1]!.optionId, options[1]!.label.toLowerCase()].includes(
+        cell === options[1]!.optionId ? cell : cell.trim().toLowerCase(),
+      );
+    const turned = await parts.engines.of(step!.kind)!.turns!(
+      view,
+      {
+        entityId: t.input.entityId,
+        company: t.input.company,
+        recordId: null,
+        rowId: null,
+      },
+      {
+        way: file.way ?? null,
+        records: records.map((one) => ({
+          day: one.rows[0]!.cells[day] ?? '',
+          currency:
+            (currency < 0 ? '' : (one.rows[0]!.cells[currency] ?? '')).trim() ||
+            (said ?? ''),
+          good: one.why === undefined,
+          lines:
+            one.why === undefined
+              ? one.rows.map(({ cells }) => ({
+                  of: cells[of]!.trim(),
+                  side: isSecond(cells[side]!) ? (1 as const) : (0 as const),
+                  amount: cells[amount]!,
+                }))
+              : [],
+        })),
+      },
+    );
+    const own = turned.records.map((one): PlannedRecord => {
+      const listed = records[one.at]!;
+      if ('why' in one)
+        return listed.why === undefined ? { ...listed, why: one.why } : listed;
+      return {
+        ...listed,
+        told: {
+          ...one.told,
+          ...(one.memo && { memo: one.memo.slice(0, 200) }),
+        },
+        rows: one.lines.map(
+          ({ from: [record, line], side: which, amount: is }) => {
+            const row = records[record]!.rows[line]!;
+            return {
+              ...row,
+              cells: row.cells.map((cell, column) =>
+                column === day
+                  ? one.day
+                  : column === side
+                    ? options[which]!.label
+                    : column === amount
+                      ? is
+                      : cell,
+              ),
+            };
+          },
+        ),
+      };
+    });
+    return {
+      head: {
+        ...head,
+        count: own.length,
+        notes: [...head.notes, ...turned.says],
+      },
+      records: own,
+    };
+  }
+
   /** The second job, of all rows of the sheet; or what stops it, in words. */
   async function plan(
     view: RequestRuntimeView,
@@ -874,6 +980,9 @@ export function fileImportJobs(parts: FileJobParts): {
       ? rows.problem(t, headers, chosen, file)
       : 'Choose a different field for each column, or leave the column out. Match at least one.';
     if (!chosen || problem) return { ...looked, ...(problem && { problem }) };
+    const { ways } = t.part.step ?? {};
+    if (ways && !ways.choices.some(({ id }) => id === file.way))
+      return { ...looked, problem: `Say first: ${ways.label.toLowerCase()}.` };
     const { company, page = t.input.entityId } = t.input;
     const jobId = randomUUID();
     const mark = await contract(view, {
@@ -894,6 +1003,108 @@ export function fileImportJobs(parts: FileJobParts): {
     let next = 1;
     let stopped: Parameters<typeof columns>[3];
     try {
+      let agreed: ReturnType<typeof typedTotals>['typed'] = [];
+      /** Whether something is to be said first. */
+      const asks = async (head: PlanHead): Promise<boolean> => {
+        const totals = typedTotals(t, choices!, file, head);
+        // An answer is for the records that were asked about, and for no
+        // others: another column of the key makes others.
+        const joined =
+          file.joined !== undefined &&
+          (file.joined.of === undefined || file.joined.of === head.apart.of);
+        const stops = [...head.stops, ...totals.stops];
+        const words =
+          head.asks.length || stops.length
+            ? []
+            : await wordsAsked(view, t, head);
+        if (
+          head.asks.length ||
+          words.length ||
+          stops.length ||
+          (head.repeated.groups > 0 && !file.repeats) ||
+          (head.apart.count > 0 && !joined)
+        ) {
+          stopped = {
+            asks: head.asks,
+            words,
+            ...(head.repeated.groups > 0 &&
+              !file.repeats && { repeated: head.repeated }),
+            ...(head.apart.count > 0 && !joined && { apart: head.apart }),
+            ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
+          };
+          return true;
+        }
+        agreed = totals.typed;
+        return false;
+      };
+      const make = async (head: PlanHead) => {
+        await jobs.make(
+          view,
+          company,
+          jobId,
+          descriptionOf(t, {
+            entityId: t.input.entityId,
+            page,
+            name: held.file.name,
+            sha256: held.file.sha256,
+            target: t.input,
+            count: head.count,
+            headers: head.headers,
+            choices: head.choices ?? choices!,
+            ...((head.currencies ?? file.currencies) && {
+              currencies: head.currencies ?? file.currencies,
+            }),
+            ...(file.kinds?.length &&
+              t.part.companion && {
+                kinds: file.kinds,
+                kindType: t.part.companion.entityId,
+              }),
+            ...((t.owned ||
+              operationOf(view, 'createRecordEffect', t.input.entityId)
+                ?.inputContract?.assignedFields?.length) && {
+              ordered: true as const,
+            }),
+            ...(t.part.step && {
+              step: {
+                run: t.part.step.operationId,
+                undo: t.part.step.undo,
+                ...(t.part.step.byKind && { kind: t.part.step.kind }),
+                ...(t.part.step.act && { act: true as const }),
+              },
+            }),
+            ...(file.told?.length && { told: file.told }),
+            notes: head.notes,
+            leftOut: head.leftOut,
+            leftOutCount: head.leftOutCount,
+            ...(agreed.length && { typed: agreed }),
+          }),
+          mark,
+          // A record with lines has a transaction of its own, and so has an act.
+          !t.lines && !t.part.step,
+        );
+      };
+      const keep = async (records: readonly PlannedRecord[]) => {
+        if (stopped) return;
+        await jobs.gather(
+          view,
+          company,
+          jobId,
+          next,
+          records.map((one, at) =>
+            gathered(
+              one,
+              t.lines || keyed
+                ? numbered(jobId, next + at)
+                : rows.rowId(view, t, one.content, one.same),
+              Boolean(t.lines),
+              Boolean(t.part.step),
+            ),
+          ),
+        );
+        next += records.length;
+      };
+      const list = t.part.step?.turned ? { all: [] as PlannedRecord[] } : null;
+      let read: PlanHead | undefined;
       await planFileRows(
         requestOf(t, held, file, storage),
         async () => {
@@ -901,101 +1112,29 @@ export function fileImportJobs(parts: FileJobParts): {
           after += some.length;
           return some;
         },
+        // What a step reads as a whole is there before the first record is kept.
         async (head) => {
-          const totals = typedTotals(t, choices!, file, head);
-          // An answer is for the records that were asked about, and for no
-          // others: another column of the key makes others.
-          const joined =
-            file.joined !== undefined &&
-            (file.joined.of === undefined || file.joined.of === head.apart.of);
-          const stops = [...head.stops, ...totals.stops];
-          const words =
-            head.asks.length || stops.length
-              ? []
-              : await wordsAsked(view, t, head);
-          if (
-            head.asks.length ||
-            words.length ||
-            stops.length ||
-            (head.repeated.groups > 0 && !file.repeats) ||
-            (head.apart.count > 0 && !joined)
-          ) {
-            stopped = {
-              asks: head.asks,
-              words,
-              ...(head.repeated.groups > 0 &&
-                !file.repeats && { repeated: head.repeated }),
-              ...(head.apart.count > 0 && !joined && { apart: head.apart }),
-              ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
-            };
-            return;
-          }
-          await jobs.make(
-            view,
-            company,
-            jobId,
-            descriptionOf(t, {
-              entityId: t.input.entityId,
-              page,
-              name: held.file.name,
-              sha256: held.file.sha256,
-              target: t.input,
-              count: head.count,
-              headers: head.headers,
-              choices: head.choices ?? choices!,
-              ...((head.currencies ?? file.currencies) && {
-                currencies: head.currencies ?? file.currencies,
-              }),
-              ...(file.kinds?.length &&
-                t.part.companion && {
-                  kinds: file.kinds,
-                  kindType: t.part.companion.entityId,
-                }),
-              ...((t.owned ||
-                operationOf(view, 'createRecordEffect', t.input.entityId)
-                  ?.inputContract?.assignedFields?.length) && {
-                ordered: true as const,
-              }),
-              ...(t.part.step && {
-                step: {
-                  run: t.part.step.operationId,
-                  undo: t.part.step.undo,
-                  ...(t.part.step.byKind && { kind: t.part.step.kind }),
-                  ...(t.part.step.act && { act: true as const }),
-                },
-              }),
-              ...(file.told?.length && { told: file.told }),
-              notes: head.notes,
-              leftOut: head.leftOut,
-              leftOutCount: head.leftOutCount,
-              ...(totals.typed.length && { typed: totals.typed }),
-            }),
-            mark,
-            // A record with lines has a transaction of its own, and so has an act.
-            !t.lines && !t.part.step,
-          );
+          if (list) read = head;
+          else if (!(await asks(head))) await make(head);
         },
         async (records) => {
-          if (stopped) return;
-          await jobs.gather(
-            view,
-            company,
-            jobId,
-            next,
-            records.map((one, at) =>
-              gathered(
-                one,
-                t.lines || keyed
-                  ? numbered(jobId, next + at)
-                  : rows.rowId(view, t, one.content, one.same),
-                Boolean(t.lines),
-                Boolean(t.part.step),
-              ),
-            ),
-          );
-          next += records.length;
+          if (list) list.all.push(...records);
+          else await keep(records);
         },
       );
+      if (list && read && !(await asks(read))) {
+        const turned = await turnedList(
+          view,
+          t,
+          file,
+          choices!,
+          read,
+          list.all,
+        );
+        await make(turned.head);
+        for (let from = 0; from < turned.records.length; from += PIECE)
+          await keep(turned.records.slice(from, from + PIECE));
+      }
     } catch (error) {
       return columns(view, t, file, { problem: fileWords(error) });
     }
@@ -1797,6 +1936,7 @@ export function fileImportJobs(parts: FileJobParts): {
         '; ',
       );
     }
+    if (step?.memo && record.whole?.memo) values[step.memo] = record.whole.memo;
     return {
       entityId: t.input.entityId,
       company: t.input.company,
@@ -1827,7 +1967,7 @@ export function fileImportJobs(parts: FileJobParts): {
     request: RecordWithLinesRequest,
   ): Readonly<Record<string, string>> => {
     const { step } = t.part;
-    if (!step || step.lines || !step.asks.length) return {};
+    if (!step || step.lines || !step.asks.length) return record.whole ?? {};
     const chosen = rows.chosen(
       t,
       fileOf(job).choices,
@@ -4141,6 +4281,7 @@ function gathered(
     // What makes one of the rows is known by its key as well.
     ...(lines ? { rows } : rows[0]!),
     ...((lines || step) && { key: one.content }),
+    ...(one.told && { whole: one.told }),
     ...(one.same > 1 && { o: one.same }),
     n: rows[0]!.n,
   };

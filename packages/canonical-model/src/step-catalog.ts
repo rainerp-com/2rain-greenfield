@@ -70,7 +70,7 @@ export type StepKind =
 /** IMPORT-BOOKS-1: an entry that only a row of somebody's list can carry,
  * because a person says something of each record first (a number, an amount). */
 export type StepRowKind =
-  'carryIn' | 'postJournal' | 'openBooks' | 'putAccount';
+  'carryIn' | 'postJournal' | 'openBooks' | 'oldBooks' | 'putAccount';
 /** BUTTON-ACTS-1: acts of engines, behind a button of a company's own. */
 export type StepEngineKind =
   | 'moveLine'
@@ -1489,6 +1489,16 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
       ],
     },
+  },
+  // What the old books said at the end of each month, a journal for each.
+  oldBooks: {
+    ...posting('oldBooks'),
+    family: 'engine',
+    on: 'own',
+    onlyByYes: 'posts',
+    notAStep: 'a person reads the whole list and says yes',
+    button: 'It comes with the rows of a list of old books by month.',
+    onRow: { label: 'Bring in as old books, month by month', asks: [] },
   },
   // By itself an account is put by the button of the company's page; here one for
   // each row of a list. It makes no record: it acts on the company.

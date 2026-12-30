@@ -365,6 +365,15 @@ export type FileImportState = {
       };
       readonly apart?: FileRowsApart;
       readonly words?: readonly FileWordAsk[];
+      /** What the list as a whole can be: the person says it. */
+      readonly ways?: {
+        readonly label: string;
+        readonly choices: readonly {
+          readonly id: string;
+          readonly label: string;
+        }[];
+        readonly said?: string;
+      };
     }
   | {
       readonly stage: 'check';
@@ -469,6 +478,8 @@ export interface FileImportFile {
   readonly typed?: Readonly<Record<string, string>>;
   /** What each of them is (customer, supplier), where the type has such roles. */
   readonly kinds?: readonly string[];
+  /** BOOKS-IN-1: which of the ways its step names the whole list is. */
+  readonly way?: string;
   /** BOOKS-IN-1: amounts somebody said before there was this file. The file
    * counts; these are only held against it, and each difference is named. */
   readonly told?: readonly FileTold[];

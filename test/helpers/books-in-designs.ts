@@ -39,6 +39,11 @@ export function pageFrom(
         own ? [`${label(column).label} = ${own}`] : [],
       )
       .join('\n'),
+    ...(starts.columns!.some(({ month }) => month) && {
+      months: starts.columns!.flatMap(({ column, month }) =>
+        month ? [column] : [],
+      ),
+    }),
     same: starts.same!.columns,
     ifSame: starts.same!.then,
     ...(starts.lines && { lineType: starts.lines.entityId }),

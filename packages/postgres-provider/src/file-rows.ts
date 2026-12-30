@@ -208,6 +208,8 @@ export interface PlannedRecord {
   readonly same: number;
   /** Why it stays out; none: it goes on to its check. */
   readonly why?: string;
+  /** What its step said of it when it read the whole list. */
+  readonly told?: Readonly<Record<string, string>>;
 }
 export interface PlanHead {
   readonly headers: readonly string[];

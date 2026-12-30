@@ -73,6 +73,19 @@ export interface RowStep {
   /** One row may say this word in place of its amount: it takes what makes both
    * sides of the record the same. */
   readonly rest?: string;
+  /** What the list as a whole can be. The person says it, nothing guesses it. */
+  readonly ways?: {
+    readonly label: string;
+    readonly choices: readonly {
+      readonly id: string;
+      readonly label: string;
+    }[];
+  };
+  /** Its engine reads all records of a list together before any is made, and says
+   * what each of them comes to (`StepEngine.turns`). */
+  readonly turned?: true;
+  /** The text of the record that its engine writes then. */
+  readonly memo?: string;
   /** So many lines one record may have. */
   readonly mostLines?: number;
   /** Numbers of the record or its lines that are money, with the field that

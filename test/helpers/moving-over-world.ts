@@ -7,6 +7,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import { fileImportOffers } from '../../packages/customization/src/change-kinds/declare-file-import.js';
+import {
+  fileImportDeclarations,
+  importIdOf,
+} from '../../packages/canonical-model/src/file-import.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { asDrafted } from './as-drafted.js';
 import { pageFrom } from './books-in-designs.js';
@@ -21,6 +25,7 @@ import { workbook } from './workbook.js';
 const NS = 'northstar.app';
 export const JOURNAL = 'bookkeeping_draft';
 export const COMPANIES = 'legal_entity';
+export const OLD_BOOKS = `${JOURNAL}|Old books by month`;
 /** What a customer paid and is not used yet: open as well when books start. */
 export const PAYMENT = 'custom_customer_payments';
 type Json = Record<string, unknown>;
@@ -48,6 +53,7 @@ export const movingOverDesign = () =>
     openBills(PAYMENT),
     pageStep(COMPANIES),
     pageStep(JOURNAL, 'openBooks'),
+    pageStep(JOURNAL, 'oldBooks'),
   ] as Parameters<typeof composeSteps>[0]));
 
 type Cell = string | number;
@@ -65,7 +71,15 @@ export const withMovingOver = (
     async ({ connection, pool }) => {
       const w = await moveInWorld(connection as never, pool, slug, design);
       try {
-        await run(worldOf(w));
+        await run(
+          worldOf(
+            w,
+            fileImportDeclarations(design.authored).map((one) => ({
+              id: importIdOf(one),
+              ...(one.title && { title: one.title }),
+            })),
+          ),
+        );
       } finally {
         await w.close();
       }
@@ -73,15 +87,26 @@ export const withMovingOver = (
     LINEAGE_INSTALL_VOLUME,
   );
 
-export function worldOf(w: Awaited<ReturnType<typeof moveInWorld>>) {
+export function worldOf(
+  w: Awaited<ReturnType<typeof moveInWorld>>,
+  pages: readonly { readonly id: string; readonly title?: string }[] = [],
+) {
   const { app, pool, scope } = w;
+  /** The page of a list; `list|title` names one of several. */
+  const pageOf = (list: string, company: string) => {
+    const [local, title] = list.split('|');
+    const page = title && pages.find((one) => one.title === title);
+    assert.ok(!title || page, `no page is called ${list}`);
+    return new URLSearchParams({
+      importFile: `${NS}:surface.${local!}_list`,
+      importCompany: company,
+      ...(page && { importPage: page.id }),
+    }).toString();
+  };
   const jobs = jobsOf({
     f: { app },
     importPath: (list: string, company: string = COMPANY) =>
-      `/?${new URLSearchParams({
-        importFile: `${NS}:surface.${list}_list`,
-        importCompany: company,
-      }).toString()}`,
+      `/?${pageOf(list, company)}`,
     get: async (path: string, actor = 'manager') => {
       const answer = await fetch(app.baseUrl + path, {
         headers: { cookie: `northstar-demo-actor=${actor}` },
@@ -94,20 +119,14 @@ export function worldOf(w: Awaited<ReturnType<typeof moveInWorld>>) {
       actor = 'manager',
       company: string = COMPANY,
     ) => {
-      const answer = await fetch(
-        `${app.baseUrl}/?${new URLSearchParams({
-          importFile: `${NS}:surface.${list}_list`,
-          importCompany: company,
-        }).toString()}`,
-        {
-          method: 'POST',
-          headers: {
-            cookie: `northstar-demo-actor=${actor}`,
-            'sec-fetch-site': 'same-origin',
-          },
-          body: new URLSearchParams(form),
+      const answer = await fetch(`${app.baseUrl}/?${pageOf(list, company)}`, {
+        method: 'POST',
+        headers: {
+          cookie: `northstar-demo-actor=${actor}`,
+          'sec-fetch-site': 'same-origin',
         },
-      );
+        body: new URLSearchParams(form),
+      });
       return { status: answer.status, html: await answer.text() };
     },
   } as unknown as Parameters<typeof jobsOf>[0]);
@@ -202,10 +221,7 @@ export function worldOf(w: Awaited<ReturnType<typeof moveInWorld>>) {
   /** The page of a list as it opens. */
   const start = async (list: string, how: How = {}) => {
     const answer = await fetch(
-      `${app.baseUrl}/?${new URLSearchParams({
-        importFile: `${NS}:surface.${list}_list`,
-        importCompany: how.company ?? COMPANY,
-      }).toString()}`,
+      `${app.baseUrl}/?${pageOf(list, how.company ?? COMPANY)}`,
       {
         headers: { cookie: `northstar-demo-actor=${how.actor ?? 'manager'}` },
       },

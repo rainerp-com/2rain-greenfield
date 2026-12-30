@@ -99,8 +99,10 @@ test(
             .selectOption({ label: 'Cash and bank' });
           await press('Check the file');
           await settled();
-          await expect(main).toContainText('New 2 records');
-          await page.getByRole('button', { name: /^Add .*2 records/u }).click();
+          await expect(main).toContainText('2 of 2 can be saved');
+          await page
+            .getByRole('button', { name: 'Bring in: add 2 records' })
+            .click();
           await settled();
           await expect(main).toContainText('Saved: 2.');
 

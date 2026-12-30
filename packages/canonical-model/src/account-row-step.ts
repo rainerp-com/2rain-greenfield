@@ -74,7 +74,7 @@ export const pinnedAccountStep = (
 
 const accountsPage = (operationId: string): FileImportDesign => ({
   title: 'Accounts from a file',
-  button: 'Add',
+  button: 'Bring in',
   columns: columnsOf().map((column) => ({ column })),
   same: { columns: columnsOf().slice(0, 1), then: 'refuse' },
   step: { operationId },

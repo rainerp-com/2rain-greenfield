@@ -17,7 +17,10 @@ import type {
   SemanticOperationGateway,
   SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { repeatDayWords } from '../../canonical-model/src/monthly-books.js';
+import {
+  monthWords,
+  repeatDayWords,
+} from '../../canonical-model/src/monthly-books.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   journalPresses,
@@ -37,6 +40,16 @@ import type {
 /** What moving in rests on (`ledger_moving_in`). */
 export interface MovingIn {
   readonly booksStart: string | null;
+  /** The first day of the year that day lies in. */
+  readonly yearFrom: string;
+  /** Months of old books that stand. */
+  readonly months: readonly {
+    readonly currency: string;
+    readonly month: string;
+    readonly entryNumber: number;
+  }[];
+  /** Where every account stood that day, in the currency that was asked for. */
+  readonly stood: readonly { readonly code: string; readonly amount: string }[];
   /** The day before the books start. */
   readonly day: string;
   readonly closedThrough: string | null;
@@ -68,8 +81,10 @@ interface Compared {
   readonly here: string;
   readonly differs: string;
 }
-interface Opening {
+export interface Opening {
   readonly revision: number;
+  /** The day of the journal itself. */
+  readonly date?: string;
   readonly currency: string;
   readonly places: number | null;
   readonly day: string | null;
@@ -96,12 +111,16 @@ interface Back {
   readonly day: string;
   readonly closedThrough: string | null;
   readonly backEntryNumber: number | null;
+  /** A month of old books: its way back is two entries as well. */
+  readonly old: boolean;
+  /** Months of old books that stand on these balances. */
+  readonly months: readonly string[];
   readonly matched: readonly {
     readonly account: string;
     readonly through: string;
     readonly finished: boolean;
   }[];
-  readonly refusal: 'already' | 'closed' | 'matched' | null;
+  readonly refusal: 'already' | 'closed' | 'matched' | 'months' | null;
   readonly amount: string;
   readonly count: number;
   readonly digest: string;
@@ -113,17 +132,18 @@ const grouped = (amount: string) =>
   );
 const unsigned = (amount: string) => amount.replace('-', '');
 /** An amount of the ledger's as a person reads it: 10000.0000 is 10,000.00. */
-const money = (amount: string, places: number) =>
+export const money = (amount: string, places: number) =>
   grouped(plain(amount, places));
 /** The same without separators, for whoever adds it up. */
-const plain = (amount: string, places: number) => {
+export const plain = (amount: string, places: number) => {
   const [whole = '0', part = ''] = amount.split('.');
   const cents = part.replace(/0+$/u, '').padEnd(places, '0');
   return whole + (cents ? `.${cents}` : '');
 };
 const side = (amount: string) => (amount.startsWith('-') ? ' credit' : '');
 /** Which way an account stands: 1,500.00, or 450.00 credit. */
-const stands = (amount: string) => grouped(unsigned(amount)) + side(amount);
+export const stands = (amount: string) =>
+  grouped(unsigned(amount)) + side(amount);
 
 /** One account of papers or stock that holds something else than the list says. */
 function differs(one: Compared, currency: string): string {
@@ -140,7 +160,7 @@ function differs(one: Compared, currency: string): string {
   return `${one.account} ${one.label} is ${stands(one.listed)} ${currency} in the list and ${stands(one.here)} here: ${gap} of ${what} ${missing ? 'is missing' : 'is too much'}.`;
 }
 
-function problemOf(found: Opening): StepRefused | null {
+export function problemOf(found: Opening): StepRefused | null {
   const { currency, day, places, refusal } = found;
   const known = places ?? 2;
   switch (refusal) {
@@ -186,6 +206,18 @@ function problemOf(found: Opening): StepRefused | null {
           ...(doubt === 'unknown' && { missing: account }),
         })),
       };
+    case 'noBalances':
+      return refusedAs('refused', noBalances(currency, day!));
+    case 'otherYear':
+      return refusedAs(
+        'refused',
+        'Only months of the year in which these books start come in.',
+      );
+    case 'monthStands':
+      return refusedAs(
+        'refused',
+        `This month is in already in ${currency}. Take it back first.`,
+      );
     case 'unbalanced':
       return refusedAs(
         'refused',
@@ -225,18 +257,23 @@ function problemOf(found: Opening): StepRefused | null {
       return { kind: 'refused', reason: 'unavailable' };
   }
 }
-const NOT_STARTED =
+export const noBalances = (currency: string, day: string) =>
+  `The balances of ${repeatDayWords(day)} in ${currency} are not in yet. Bring them in first: old books are held against them.`;
+export const NOT_STARTED =
   'The books of this company have not started yet. Set the day they start on the company page first.';
 const notOver = (day: string) =>
   `The balances are those of ${day}, the day before the books start, and that day is not over yet.`;
 const elsewhere = (account: string) =>
   `account ${account} is written by payments, credits or stock only, so no list can bring its balance in. Say which account here takes it.`;
 
-export function openingBalancesEngine(options: {
+interface Acting {
   readonly pool: Pool;
   readonly operationGateway: SemanticOperationGateway;
   readonly mediation: SemanticOperationMediationAuthority;
-}): StepEngine {
+}
+/** What the balances of that day and the old books before it do alike: what the
+ * ledger is asked, its press, and the way back. */
+export function openingPresses(options: Acting) {
   const { pool, operationGateway, mediation } = options;
   const { actsOf, invoke } = journalPresses(options);
   type View = Parameters<typeof operationGateway.invoke>[0];
@@ -252,12 +289,17 @@ export function openingBalancesEngine(options: {
         (client) => client.query<{ told: T | null }>(sql, [...values]),
       )
     ).rows[0]!.told;
-  const movingIn = (view: RequestRuntimeView, thing: StepThing, post: string) =>
-    ask<MovingIn>(view, 'SELECT platform.ledger_moving_in($1,$2,$3) AS told', [
-      view.release.releaseId,
-      post,
-      thing.company,
-    ]);
+  const movingIn = (
+    view: RequestRuntimeView,
+    thing: StepThing,
+    post: string,
+    heldIn: string | null = null,
+  ) =>
+    ask<MovingIn>(
+      view,
+      'SELECT platform.ledger_moving_in($1,$2,$3,$4) AS told',
+      [view.release.releaseId, post, thing.company, heldIn],
+    );
   const review = <T>(
     view: RequestRuntimeView,
     thing: StepThing,
@@ -296,6 +338,11 @@ export function openingBalancesEngine(options: {
     } catch (error) {
       // Another list, or a paper beside this one, was first.
       const { message = '' } = error as Error;
+      if (message === 'ledger.openingRefused: stood')
+        return refusedAs(
+          'changed',
+          'With this month the books would not say what the list says of its last day: a month before it did not come in, or is another here. It stays out. See to the months before it and bring the list again.',
+        );
       if (
         message === 'ledger.previewChanged' ||
         message.startsWith('ledger.openingRefused')
@@ -333,6 +380,11 @@ export function openingBalancesEngine(options: {
         'refused',
         `The books are closed through ${found.closedThrough ?? day}, so the balances of ${day} stay. Ask who may to open that month again.`,
       );
+    if (refusal === 'months')
+      return refusedAs(
+        'refused',
+        `Old books stand on these balances: ${found.months.map((one) => monthWords(one)).join(', ')}. Take the old books by month back first.`,
+      );
     if (refusal === 'matched')
       return refusedAs(
         'refused',
@@ -354,7 +406,9 @@ export function openingBalancesEngine(options: {
         {
           kind: 'follows',
           sentences: [
-            `The exact opposite of ${entry.toLowerCase()} is posted on ${day} too.`,
+            found.old
+              ? `The exact opposite of ${entry.toLowerCase()} is posted on ${day} too, and that of its other half on the day before the books start.`
+              : `The exact opposite of ${entry.toLowerCase()} is posted on ${day} too.`,
           ],
         },
       ],
@@ -364,6 +418,15 @@ export function openingBalancesEngine(options: {
       run: ({ requestKey }) => press(view, thing, post, input, requestKey),
     };
   }
+
+  return { actsOf, invoke, ask, movingIn, review, press, back };
+}
+
+export function openingBalancesEngine(options: Acting): StepEngine {
+  const { pool, operationGateway } = options;
+  const { actsOf, invoke, movingIn, review, press, back } =
+    openingPresses(options);
+  type View = Parameters<typeof operationGateway.invoke>[0];
 
   return Object.freeze({
     kind: 'openBooks',

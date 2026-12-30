@@ -144,6 +144,7 @@ export function fileOfWords(
       ? { repeats: said.repeats }
       : {}),
     ...joinedOf(said.joined),
+    ...wayOf(said.way, match.ways),
     ...meansOf(said.means, fieldOf),
     ...(Array.isArray(said.kinds) && {
       kinds: said.kinds.map((kind) => {
@@ -162,6 +163,19 @@ export function fileOfWords(
       totals.map(([name, value]) => [fieldOf(name)!, String(value)]),
     ),
   };
+}
+/** What the whole list is, of the ways its step names. */
+function wayOf(
+  value: ImmutableJsonValue | undefined,
+  ways: Match['ways'],
+): Pick<FileImportFile, 'way'> {
+  if (value === undefined || value === null || !ways) return {};
+  const found = ways.choices.find(({ id }) => id === value);
+  if (!found)
+    throw new BulkWordsError(
+      `way: one of ${ways.choices.map(({ id, label }) => `${id} (${label})`).join(', ')}`,
+    );
+  return { way: found.id };
 }
 /** What the person said of records whose rows may be there twice: one answer for
  * all, or one for each by its first row. */
@@ -285,6 +299,12 @@ export function notReadAnswer(
         answers: answers.map((one) => ({ ...one })),
       })),
     }),
+    ...(state.ways && {
+      way: {
+        about: state.ways.label,
+        choices: state.ways.choices.map((one) => ({ ...one })),
+      },
+    }),
     ...(state.repeated && {
       sameRows: {
         groups: state.repeated.groups,
@@ -316,7 +336,7 @@ export function notReadAnswer(
           })),
       },
     }),
-    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...], "means": for "words", {field: {word: id of a choice, or empty to leave it out}}}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
+    next: 'plan again with "reading": {"columns": {name: field or null}, "currencies": {name: code}, "reads": {name: {about: value}}, "repeats": each (separate records) or one (written twice), "joined": for "maybeTwice", one (one record with all these rows), twice (written twice, take it once) or out (leave it out), for all or as {firstRow: answer, "all": answer}, "kinds": [...], "means": for "words", {field: {word: id of a choice, or empty to leave it out}}, "way": where "way" is asked, the id of a choice}. Take the answers from what the person said; what they did not say, ask them. Never guess a currency, how a number or date is read, or what rows that are the same are.',
   };
 }
 

@@ -8464,6 +8464,7 @@ export async function renderFileImport(
       ...(repeats ? { repeats } : {}),
       ...(joined ? { joined } : {}),
       ...(means ? { means } : {}),
+      ...(form?.way ? { way: form.way } : {}),
       ...(style ? { style } : {}),
       typed,
     };
@@ -8480,6 +8481,7 @@ export async function renderFileImport(
       ...(repeats ? { repeats } : {}),
       ...(joined ? { joined } : {}),
       ...(means ? { means } : {}),
+      ...(form?.way ? { way: form.way } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
