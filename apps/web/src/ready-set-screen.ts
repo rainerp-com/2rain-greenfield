@@ -57,12 +57,14 @@ export const readySetOffers = (
   all: number,
 ): string =>
   offers
-    .map(({ setId, label, says, lacks, begun }) => {
+    .map(({ setId, label, says, lacks, begun, held }) => {
       const url = readySetHref(setId, company);
       return `<section class="panel" data-ready-set-offer="${h(setId)}"><h2>${h(label)}</h2><p>${h(begun ? 'This was begun and is not done yet.' : says)}</p>${
         lacks.length
           ? `<p data-ready-set-lacks>To do it you also need the right to ${h(names(lacks))}. Ask whoever gives out rights here.</p>`
-          : `<p><a class="primary-action" href="${h(url)}">${begun ? 'Go on' : 'Start'}</a></p>`
+          : held
+            ? `<p data-ready-set-held>${h(held)}</p>`
+            : `<p><a class="primary-action" href="${h(url)}">${begun ? 'Go on' : 'Start'}</a></p>`
       }<form method="post" action="${h(url)}">${hidden('setStage', 'notForMe')}${hidden('setRevision', '0')}<button class="secondary-action">Not for me</button></form></section>`;
     })
     .join('') +

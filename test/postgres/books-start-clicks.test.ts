@@ -1,0 +1,233 @@
+// postgres-suite: postgres-818 (estimate 75 s)
+/**
+ * BOOKS-START-1 on PostgreSQL: "Start the books" as it ships, by clicking. A shop
+ * without books takes the ready-made set in Customize, is offered the start on
+ * Today, reads the accounts of its province, unticks one and adds its credit
+ * card, says yes once, issues its first invoice and books its first bank line.
+ * A company that has issued papers already is told why it cannot begin.
+ */
+import '../helpers/use-shipped-design.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
+import { START_THE_BOOKS } from '../../packages/domain/src/starters/start-the-books.js';
+import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  firstOf,
+  supplierTypes,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+import { addTo, partOn, withoutBooks } from '../helpers/no-books-design.js';
+import { NEW_YARD, readySetWorld } from '../helpers/ready-set-world.js';
+
+const INVOICE = 'custom_yard_invoice';
+/** A paper a customer owes, of a type this company made. */
+const invoiceType = {
+  kind: 'changeSet',
+  patches: (supplierTypes() as { patches: unknown[] }).patches.flatMap(
+    (patch) => {
+      const text = JSON.stringify(patch);
+      return /allocation|office_payment|Office payment/u.test(text)
+        ? []
+        : [
+            JSON.parse(
+              text
+                .replaceAll('custom_office_bill', INVOICE)
+                .replaceAll('Office bill', 'Yard invoice')
+                .replaceAll('"payable"', '"receivable"')
+                .replaceAll('role.expense', 'role.revenue'),
+            ) as unknown,
+          ];
+    },
+  ),
+};
+const OTHER_YARD = '10000000-0000-4000-8000-0000000000ac';
+const NS = 'northstar.app';
+
+test(
+  'a shop starts its books, issues its first invoice and books its first bank line',
+  { timeout: 300_000 },
+  async (t) => {
+    await withMonthlyBooks(
+      'books-start-clicks',
+      [],
+      async (w) => {
+        const s = await readySetWorld(w);
+        const made = await w.world.invoke('legal_entity_create', {
+          recordId: OTHER_YARD,
+          relations: {},
+          values: {
+            [`${NS}:field.legal_entity_name`]: 'Second Yard',
+            [`${NS}:field.legal_entity_code`]: 'SECOND',
+            [`${NS}:field.legal_entity_is_default`]: false,
+            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+          },
+        } as never);
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        const customer = await w.supplier('Heron Boats');
+        const invoice = (name: string, amount: string, company: string) =>
+          w.bill(
+            customer,
+            name,
+            amount,
+            firstOf(0),
+            company,
+            undefined,
+            INVOICE,
+          );
+        await invoice('Before the books', '12', OTHER_YARD);
+        const start = s.at(START_THE_BOOKS.setId);
+        const day = firstOf(-1);
+        const buttons = (
+          addTo(
+            withoutBooks(),
+            invoiceType,
+            partOn('books', 'legal_entity'),
+            partOn('bank', 'legal_entity'),
+          ).surfaces as {
+            readonly surfaceId: string;
+            readonly popupActions?: readonly PopupRevision[];
+          }[]
+        ).find(
+          ({ surfaceId }) => surfaceId === `${NS}:surface.legal_entity_detail`,
+        )!.popupActions!;
+        /** An act of the books by its button on the page of the company. */
+        const press = async (
+          label: string,
+          answers: Readonly<Record<string, string>>,
+        ) => {
+          const actionId = buttons.find(
+            (one) => one.label.text === label,
+          )!.actionId;
+          const at = s.onPage('legal_entity', NEW_YARD, actionId, {
+            company: NEW_YARD,
+          });
+          const review = await at.review({ company: NEW_YARD, ...answers });
+          assert.equal(review.status, 200, review.text.slice(0, 900));
+          return at.yes(review);
+        };
+
+        await t.test('nobody is offered it before it was taken', async () => {
+          assert.doesNotMatch((await s.today()).text, /books/iu);
+          assert.equal((await start.open()).status, 404);
+        });
+
+        await t.test('it comes with the books of a small shop', async () => {
+          const customize = await openCustomizeService({
+            compiledApplication: w.compiledApplication,
+            databaseUrl: w.databaseUrl,
+            tenantSlug: 'books-start-clicks',
+          });
+          try {
+            const { outcome, steps } = await customize.service.draftStarter(
+              'small-shop',
+              ['books', 'bank'].map((step) => ({ step })),
+            );
+            assert.ok(
+              outcome.status === 'drafted',
+              JSON.stringify(outcome).slice(0, 900),
+            );
+            assert.equal(steps.length, 2);
+            await customize.service.approve(outcome.patchId);
+            await customize.service.activate(outcome.patchId);
+          } finally {
+            await customize.close();
+          }
+          assert.match(
+            (await s.today()).text,
+            /The books of this company have not begun yet\. Start them\?/u,
+          );
+        });
+
+        await t.test('who issued papers already is told why not', async () => {
+          const today = await s.today(OTHER_YARD);
+          assert.match(today.text, /has issued papers already/u);
+          const there = s.at(START_THE_BOOKS.setId, OTHER_YARD);
+          const kept = await there.save(await there.open(), { place: 'CA' });
+          assert.equal(kept.status, 409, kept.text.slice(0, 500));
+          assert.match(kept.text, /has issued papers already/u);
+        });
+
+        await t.test('the accounts of its place are proposed', async () => {
+          const first = await start.open();
+          assert.match(first.text, /Your year begins in January/u);
+          const none = await start.save(first, { day });
+          assert.doesNotMatch(none.html, /value="1100"/u);
+          const other = await start.save(none, { place: 'CA-SK' });
+          assert.match(other.html, /PST payable \(SK\)/u);
+          // Another place, and nothing was changed by hand: its own accounts.
+          const mine = await start.save(other, { place: 'CA-BC' });
+          assert.match(mine.html, /PST payable \(BC\)/u);
+          assert.doesNotMatch(mine.html, /PST payable \(SK\)/u);
+          assert.deepEqual(await s.accounts(), []);
+        });
+
+        await t.test('one is left out, a card is added, one yes', async () => {
+          const now = await start.open();
+          const rows = Object.entries(now.form('save')).filter(([key]) =>
+            /^ask:accounts\.\d+\.code$/u.test(key),
+          );
+          const at = rows.filter(([, code]) => code).length;
+          assert.ok(at > 25, String(at));
+          const review = await start.save(
+            now,
+            {
+              [`accounts.${String(at)}.code`]: '2510',
+              [`accounts.${String(at)}.name`]: 'Harbour card',
+              [`accounts.${String(at)}.kind`]: 'other_current_liability',
+            },
+            'review',
+          );
+          assert.equal(review.status, 200, review.text.slice(0, 900));
+          const till = rows.findIndex(([, code]) => code === '1000');
+          const { [`do:accounts:putAccount.${String(till)}`]: _till, ...rest } =
+            review.form('yes');
+          assert.equal(_till, 'yes');
+          const read = await start.press({ ...rest, setThen: 'review' });
+          assert.equal(read.status, 200, read.text.slice(0, 900));
+          const done = await start.yes(read);
+          assert.match(
+            done.text,
+            /All of it is done/u,
+            done.text.slice(0, 900),
+          );
+          const accounts = await s.accounts();
+          assert.equal(accounts.length, at);
+          assert.ok(accounts.includes('2510 Harbour card'));
+          assert.ok(accounts.includes('2110 PST payable (BC)'));
+          assert.ok(!accounts.some((one) => one.startsWith('1000')));
+          assert.equal(await s.firstDay(), day);
+          assert.doesNotMatch((await s.today()).text, /Start them\?/u);
+        });
+
+        await t.test('the first invoice, and the first bank line', async () => {
+          await invoice('Mooring for June', '99.99', NEW_YARD);
+          await press('Start bank reconciliation', {
+            bankAccountId: '1010',
+            currency: 'CAD',
+            periodStart: day,
+            periodEnd: day,
+            openingBalance: '0',
+            closingBalance: '-4.50',
+            statementCsv: `Date,Amount,Description\n${day},-4.50,Fee\n`,
+          });
+          const booked = await press('Post bank fee or interest', {
+            bankAccountId: '1010',
+            currency: 'CAD',
+            statementLine: '1',
+            accountId: '6100',
+          });
+          assert.match(booked.text, /Done/u, booked.text.slice(0, 700));
+          assert.deepEqual(await w.books(NEW_YARD), {
+            '1010': '-450',
+            '1100': '9999',
+            '4000': '-9999',
+            '6100': '450',
+          });
+        });
+      },
+      addTo(withoutBooks(), invoiceType) as never,
+    );
+  },
+);

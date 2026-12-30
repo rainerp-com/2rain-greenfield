@@ -40,6 +40,28 @@ const rowsQuestion = z.strictObject({
   type: z.literal('rows'),
   most: z.int().min(1).max(100),
   asks: z.array(plainQuestion).min(1).max(12),
+  /** Rows it proposes: those of a list of an engine, filled in once the set is
+   * saved with nothing here yet, to be changed, left out or added to. */
+  from: z
+    .strictObject({
+      sourceId: z.string().min(5).max(180),
+      /** Only the rows whose column says what this question was answered with;
+       * nothing is proposed before it is. */
+      where: z
+        .strictObject({ column: z.string().min(5).max(180), answer: localId })
+        .optional(),
+      /** Which column of the list each column here takes. */
+      fills: z
+        .array(
+          z.strictObject({
+            ask: localId,
+            column: z.string().min(5).max(180),
+          }),
+        )
+        .min(1)
+        .max(12),
+    })
+    .optional(),
 });
 /** Where one answer of an act comes from. */
 const setAnswer = z.strictObject({
@@ -71,7 +93,14 @@ export const readySetSchema = (id: z.ZodType<string>) =>
     status: z.enum(['active', 'retired']),
     /** Offered on Today while this record type or this list of an engine has
      * nothing in the company. Without it, it only stands where it is looked for. */
-    offered: z.strictObject({ noneIn: id, says: words(200) }).optional(),
+    offered: z
+      .strictObject({
+        noneIn: id,
+        says: words(200),
+        /** While this list has a row the set cannot be begun, and this is said. */
+        unless: z.strictObject({ in: id, says: words(400) }).optional(),
+      })
+      .optional(),
     questions: z.array(z.union([plainQuestion, rowsQuestion])).max(40),
     steps: z.array(setStep).min(1).max(60),
   });

@@ -15,7 +15,7 @@
 -- version keeps the rights that were asked for it and those of each act it did or agreed to, and these are asked
 -- beside them; each act asks its own right again when it is done.
 -- 6. The first day of the books may move or be taken off while nothing but openings that were taken back stands there.
--- No role, permission or table grant. Four EXECUTE grants, for the serving login.
+-- No role, permission or table grant. Four EXECUTE grants for the serving login, and two for the role that reads lists.
 
 CREATE TABLE platform.ready_set_runs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, run_id uuid NOT NULL,
@@ -456,3 +456,33 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       jsonb_build_object('fact', 'accountActive',
         'old', CASE WHEN was.active THEN 'yes' WHEN NOT was.active THEN 'no' END,
         'new', CASE WHEN put_row.active THEN 'yes' ELSE 'no' END)) || tax_facts); END $$;
+
+-- What a company that begins its books can begin with, for the lists of the engines (`books-start-source.ts`).
+-- The accounts this program publishes, of the newest version, for each place that has rows of its own and for its country
+-- alone. They are the same for everybody and say nothing of any company; a signed-in person reads them.
+CREATE FUNCTION north_star_internal.published_start_rows() RETURNS TABLE (code text, kind text, label text, place text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  WITH newest AS (SELECT s.* FROM platform.ledger_chart_starter_accounts s WHERE s.starter_version=
+      (SELECT max(o.starter_version) FROM platform.ledger_chart_starter_accounts o WHERE o.starter_id=s.starter_id))
+  SELECT n.account_code,substr(n.kind_role_id,length('northstar.ledger:role.')+1),n.default_label,p.place
+    FROM (SELECT DISTINCT o.jurisdiction AS place FROM newest o) p
+      JOIN newest n ON n.jurisdiction IN (p.place,split_part(p.place,'-',1))
+    WHERE north_star_internal.trusted_tenant_id() IS NOT NULL AND nullif(current_setting('north_star.principal_id',true),'') IS NOT NULL
+$$;
+-- How the books of a company stand before they begin: the first day, and each paper it issued while it had none, by its
+-- type and record. No amount and no name. It answers whoever may set up these books, and nobody else.
+CREATE FUNCTION north_star_internal.ledger_start_stands(company uuid) RETURNS TABLE (what text, first_day date, entity text, record uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x.* FROM (
+      SELECT 'begun',c.books_start,NULL::text,NULL::uuid FROM platform.ledger_companies c
+        WHERE (c.tenant_id,c.environment_id,c.company_id)=(north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(),company) AND c.books_start IS NOT NULL
+      UNION ALL SELECT 'issued',NULL,d.entity_id,d.record_id FROM platform.open_item_post_dispositions d
+        WHERE (d.tenant_id,d.environment_id,d.company_id)=(north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(),company) AND d.reason_code='openItem.issue' AND d.not_posted='booksNotStarted'
+          AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id,v.environment_id,v.company_id,v.entity_id,v.record_id)=
+            (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id) AND v.reason_code='openItem.void')) x
+    WHERE coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.published_start_rows(),north_star_internal.ledger_start_stands(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.published_start_rows(),north_star_internal.ledger_start_stands(uuid) TO north_star_module_runtime;

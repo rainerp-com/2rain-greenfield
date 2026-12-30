@@ -90,6 +90,31 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
     const problem = stepProblem(step, questions);
     if (problem) return `“${step.label}”: ${problem}`;
   }
+  for (const one of set.questions)
+    if (one.type === 'rows' && one.from) {
+      const { sourceId, where, fills } = one.from;
+      const columns = new Set(
+        engineSourceIndex(design)
+          .of(sourceId)
+          ?.columns.map(({ columnId }) => columnId),
+      );
+      if (
+        [...fills, ...(where ? [where] : [])].some(
+          ({ column }) => !columns.has(column),
+        )
+      )
+        return `The list that “${one.label}” proposes its rows from is not there, or has other columns.`;
+      if (
+        fills.some(
+          ({ ask }) => !one.asks.some(({ questionId }) => questionId === ask),
+        ) ||
+        (where && (questions.get(where.answer)?.type ?? 'rows') === 'rows')
+      )
+        return `“${one.label}” proposes rows for a question it does not ask.`;
+    }
+  const unless = set.offered?.unless?.in;
+  if (unless !== undefined && !engineSourceIndex(design).of(unless))
+    return 'There is no such list to hold it back by.';
   const noneIn = set.offered?.noneIn;
   if (
     noneIn?.includes(':entity.') &&

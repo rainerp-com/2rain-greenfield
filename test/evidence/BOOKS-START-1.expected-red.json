@@ -62,8 +62,8 @@
       "name": "bs1-what-is-done-rewritten",
       "claim": "A new yes carries on what is done, all of it and unchanged. The mutant takes a rewritten step.",
       "file": "db/migrations/0408_ready_sets.sql",
-      "original": "        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n",
-      "replacement": "        OR false AND EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n",
+      "original": "        OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
+      "replacement": "        OR false AND EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)\n          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN\n",
       "test": {
         "files": ["test/postgres/ready-set-people.test.ts"]
       },

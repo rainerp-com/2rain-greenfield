@@ -159998,6 +159998,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "ledger_start_stands",
+      "identity_arguments": "company uuid",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "TABLE(what text, first_day date, entity text, record uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.ledger_start_stands(company uuid)\n RETURNS TABLE(what text, first_day date, entity text, record uuid)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT x.* FROM (\n      SELECT 'begun',c.books_start,NULL::text,NULL::uuid FROM platform.ledger_companies c\n        WHERE (c.tenant_id,c.environment_id,c.company_id)=(north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(),company) AND c.books_start IS NOT NULL\n      UNION ALL SELECT 'issued',NULL,d.entity_id,d.record_id FROM platform.open_item_post_dispositions d\n        WHERE (d.tenant_id,d.environment_id,d.company_id)=(north_star_internal.trusted_tenant_id(),\n          north_star_internal.trusted_environment_id(),company) AND d.reason_code='openItem.issue' AND d.not_posted='booksNotStarted'\n          AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id,v.environment_id,v.company_id,v.entity_id,v.record_id)=\n            (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id) AND v.reason_code='openItem.void')) x\n    WHERE coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure','northstar.ledger:capability.books'),false)\n$function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "ledger_turn_back_plan",
       "identity_arguments": "company uuid, entity text, draft_id uuid, on_day date, OUT original uuid, OUT entry_number bigint, OUT currency text, OUT posted_on date, OUT digest text",
       "kind": "f",
@@ -163566,6 +163585,25 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "published_start_rows",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "TABLE(code text, kind text, label text, place text)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.published_start_rows()\n RETURNS TABLE(code text, kind text, label text, place text)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  WITH newest AS (SELECT s.* FROM platform.ledger_chart_starter_accounts s WHERE s.starter_version=\n      (SELECT max(o.starter_version) FROM platform.ledger_chart_starter_accounts o WHERE o.starter_id=s.starter_id))\n  SELECT n.account_code,substr(n.kind_role_id,length('northstar.ledger:role.')+1),n.default_label,p.place\n    FROM (SELECT DISTINCT o.jurisdiction AS place FROM newest o) p\n      JOIN newest n ON n.jurisdiction IN (p.place,split_part(p.place,'-',1))\n    WHERE north_star_internal.trusted_tenant_id() IS NOT NULL AND nullif(current_setting('north_star.principal_id',true),'') IS NOT NULL\n$function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
       "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
@@ -195273,6 +195311,24 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "ledger_start_stands",
+      "identity_arguments": "company uuid",
+      "grantor": "postgres",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "ledger_start_stands",
+      "identity_arguments": "company uuid",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "ledger_turn_back_plan",
       "identity_arguments": "company uuid, entity text, draft_id uuid, on_day date, OUT original uuid, OUT entry_number bigint, OUT currency text, OUT posted_on date, OUT digest text",
       "grantor": "postgres",
@@ -197515,6 +197571,24 @@
     {
       "schema": "north_star_internal",
       "name": "provision_inventory_period_lock",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "published_start_rows",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_module_runtime",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "published_start_rows",
       "identity_arguments": "",
       "grantor": "postgres",
       "grantee": "postgres",

@@ -73,6 +73,8 @@ import {
 
 /** One press goes on for so long, and then the page goes on by itself. */
 const ONE_PRESS_MS = 8_000;
+/** So many rows of a list are looked through for what it proposes. */
+const MOST_PROPOSED = 1_000;
 
 /** One step as the yes keeps it. */
 interface KeptStep {
@@ -188,6 +190,8 @@ export interface ReadySetOffered {
   readonly says: string;
   /** Acts this person has no right to; then they cannot begin. */
   readonly lacks: readonly string[];
+  /** Why nobody can begin it here just now. */
+  readonly held?: string;
   readonly begun: boolean;
 }
 
@@ -1076,10 +1080,15 @@ export function createReadySetGateway(options: {
         // Once it is done it is only looked for.
         if (opened(found) && begun && shownOf(found).state === 'done') continue;
         if (!begun && !(await hasNone(view, company, when.noneIn))) continue;
+        const held =
+          !begun && opened(found)
+            ? await heldBack(view, company, found.set)
+            : null;
         offers.push({
           setId,
           label,
           says: when.says,
+          ...(held && { held }),
           lacks: opened(found) ? [] : found.acts,
           begun,
         });
@@ -1105,11 +1114,27 @@ export function createReadySetGateway(options: {
         return found;
       if (answers && opened(found) && found.cannot)
         return refused(found.cannot);
+      const held =
+        answers && opened(found) && !found.stored.begun
+          ? await heldBack(view, at.company, found.set)
+          : null;
+      if (held) return refused(held);
       if (answers && opened(found)) {
         const { onceBy } = shownOf(found);
         if (onceBy) return refused(onceWords(onceBy));
       }
       const needs = (await askedNow(view, at.setId))?.needs;
+      const filled =
+        answers && opened(found)
+          ? await withProposed(
+              view,
+              at.company,
+              found.set,
+              answersKept(found.set, answers),
+              found.stored.run?.answers ?? {},
+            )
+          : null;
+      if (filled && typeof filled === 'string') return refused(filled);
       try {
         await withRecordWrite(
           pool,
@@ -1122,9 +1147,7 @@ export function createReadySetGateway(options: {
                 at.setId,
                 needs,
                 at.revision,
-                answers &&
-                  opened(found) &&
-                  JSON.stringify(answersKept(found.set, answers)),
+                filled && JSON.stringify(filled),
               ],
             ),
         );
@@ -1268,6 +1291,93 @@ export function createReadySetGateway(options: {
     },
   };
   return Object.freeze(gateway);
+
+  /** Why this set cannot be begun in this company; null where it can. */
+  async function heldBack(
+    view: RequestRuntimeView,
+    company: string,
+    { offered }: ReadySet,
+  ): Promise<string | null> {
+    const unless = offered?.unless;
+    if (!unless) return null;
+    if (!unless.in.includes(':entity.')) {
+      const read = await options.rowsOfSource(view, {
+        sourceId: unless.in,
+        company,
+        most: 1,
+      });
+      if (!read || read.leftOut)
+        return 'It cannot be told just now whether this may be begun here. Look again in a moment.';
+      return read.rows.length ? unless.says : null;
+    }
+    return (await hasNone(view, company, unless.in)) ? null : unless.says;
+  }
+
+  /** The rows a list proposes for one question, as answers. */
+  async function proposed(
+    view: RequestRuntimeView,
+    company: string,
+    question: Extract<ReadySet['questions'][number], { type: 'rows' }>,
+    answers: SetAnswers,
+  ): Promise<SetAnswers | string> {
+    const { sourceId, where, fills } = question.from!;
+    const wanted = where && answers[where.answer];
+    if (where && !wanted) return {};
+    const read = await options.rowsOfSource(view, {
+      sourceId,
+      company,
+      most: MOST_PROPOSED,
+    });
+    const rows =
+      read?.rows.filter(
+        ({ values }) => !where || values[where.column] === wanted,
+      ) ?? [];
+    if (!read || read.more || read.leftOut || rows.length > question.most)
+      return `The rows that “${question.label}” proposes cannot be read here, so nothing was saved. Type them, or ask who looks after this app.`;
+    return Object.fromEntries(
+      rows.flatMap(({ values }, at) =>
+        fills.map(({ ask, column }) => [
+          `${question.questionId}.${String(at)}.${ask}`,
+          values[column] ?? '',
+        ]),
+      ),
+    );
+  }
+  /** The answers with what the lists propose where nothing was filled in, or
+   * where all that stands there was proposed for another answer. */
+  async function withProposed(
+    view: RequestRuntimeView,
+    company: string,
+    set: ReadySet,
+    answers: SetAnswers,
+    before: SetAnswers,
+  ): Promise<SetAnswers | string> {
+    let all = answers;
+    for (const question of set.questions) {
+      if (question.type !== 'rows' || !question.from) continue;
+      const mine = `${question.questionId}.`;
+      const own = Object.entries(all).filter(([key]) => key.startsWith(mine));
+      const { where } = question.from;
+      if (own.length) {
+        if (!where || before[where.answer] === all[where.answer]) continue;
+        const then = await proposed(view, company, question, before);
+        if (
+          typeof then === 'string' ||
+          hash(then) !== hash(Object.fromEntries(own))
+        )
+          continue;
+      }
+      const now = await proposed(view, company, question, all);
+      if (typeof now === 'string') return now;
+      all = {
+        ...Object.fromEntries(
+          Object.entries(all).filter(([key]) => !key.startsWith(mine)),
+        ),
+        ...now,
+      };
+    }
+    return answersKept(set, all);
+  }
 
   /** Whether a type or a list of an engine has nothing in this company, as far
    * as this person may know; whoever may not know it is offered nothing. */

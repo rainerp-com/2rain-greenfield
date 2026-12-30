@@ -72,20 +72,31 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
           form,
           `no form for ${stage}: ${visibleText(main).slice(0, 900)}`,
         );
-        return Object.fromEntries(
-          [...form.matchAll(/<input [^>]*>/gu)].flatMap(([tag]) => {
+        const chosen = [
+          ...form.matchAll(
+            /<select [^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/select>/gu,
+          ),
+        ].map(([, name, inner]): [string, string] => [
+          decoded(name!),
+          decoded(
+            /<option value="([^"]*)"[^>]* selected/u.exec(inner!)?.[1] ?? '',
+          ),
+        ]);
+        return Object.fromEntries([
+          ...chosen,
+          ...[...form.matchAll(/<input [^>]*>/gu)].flatMap(([tag]) => {
             const name = / name="([^"]*)"/u.exec(tag)?.[1];
             return !name ||
               (/type="checkbox"/u.test(tag) && !/ checked/u.test(tag))
               ? []
-              : [
+              : ([
                   [
                     decoded(name),
                     decoded(/ value="([^"]*)"/u.exec(tag)?.[1] ?? ''),
                   ],
-                ];
+                ] as [string, string][]);
           }),
-        );
+        ]);
       },
     };
   };
@@ -310,6 +321,8 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
   return {
     ...g,
     w,
+    /** A button on the page of a record, where `at` is a set. */
+    onPage: g.at,
     repeats,
     costsWaitOn,
     at,
