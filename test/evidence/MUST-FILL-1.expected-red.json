@@ -40,7 +40,7 @@
         {
           "file": "test/postgres/must-fill.test.ts",
           "name": "what may stay empty, and an old record",
-          "expected": "Missing expected rejection"
+          "expected": "does not match expectedRevision"
         }
       ]
     }
