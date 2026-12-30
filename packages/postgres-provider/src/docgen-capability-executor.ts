@@ -825,16 +825,14 @@ function docgenExecutor(
                 ...(copied?.cells ?? []).map((cells) => lineOf(list, cells)),
               );
             }
-            const leftBehind = lists.length
-              ? await linesLeft(
-                  client,
-                  storage,
-                  lists,
-                  scope,
-                  company,
-                  sourceId,
-                )
-              : 0;
+            const leftBehind = await linesLeft(
+              client,
+              storage,
+              lists,
+              scope,
+              company,
+              [sourceId],
+            );
             // MAKE-STOCK-1: one line from the record itself, in its item's
             // own unit. The person changes it before anything is confirmed.
             const ownLine = target.ownLine;
@@ -993,6 +991,16 @@ function docgenExecutor(
                   open.map(({ id }) => id),
                 ),
               ),
+              leftBehind: await withModuleRuntimeRole(client, () =>
+                linesLeft(
+                  client,
+                  storage,
+                  readLists,
+                  scope,
+                  company,
+                  open.map(({ id }) => id),
+                ),
+              ),
               each: await withCopies(
                 client,
                 storage,
@@ -1070,6 +1078,10 @@ function docgenExecutor(
         : DOCGEN_LINE_CAP;
       if (!read.replay && read.lines.length > cap)
         refused(tooManyLines(generation.label, 'This record', cap));
+      // OUTSIDE-1-A5: what stands in none of the lists, of all it is made from.
+      const leftBehind = (
+        linked ? planned.map(({ id }) => id) : [sourceId]
+      ).reduce((sum, id) => sum + (read.leftBehind.get(id) ?? 0), 0);
       const pressInstant = ctx.currentInstant();
       /** One copied value in the create input it belongs to. */
       const put = (
@@ -1416,20 +1428,18 @@ function docgenExecutor(
               left: 0,
               notes: [
                 `Raised ${raisedNumber(result.readBack)}.`,
-                ...(read.leftBehind > 0
-                  ? [leftBehindWords(read.leftBehind)]
-                  : []),
+                ...(leftBehind > 0 ? [leftBehindWords(leftBehind)] : []),
               ],
             },
           }),
         // OUTSIDE-1-A5: a line that is in none of the lists is said.
         ...(!perLine &&
           !builtIn &&
-          read.leftBehind > 0 && {
+          leftBehind > 0 && {
             capabilityResult: {
               raised: made.map((x) => x.recordId),
               left: 0,
-              notes: [leftBehindWords(read.leftBehind)],
+              notes: [leftBehindWords(leftBehind)],
             },
           }),
         ...(perLine && {
@@ -1442,6 +1452,9 @@ function docgenExecutor(
                   ...leftOutWords(chosen?.leftOut ?? []),
                   ...notCopiedWords(own?.notCopied ?? []),
                   ...unseenWords(chosen?.unseen ?? 0),
+                  ...(leftBehind > 0 && !read.replay
+                    ? [leftBehindWords(leftBehind)]
+                    : []),
                 ]
               : [
                   read.left > 0

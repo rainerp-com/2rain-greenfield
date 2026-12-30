@@ -1,3 +1,4 @@
+// postgres-suite: postgres-878 (estimate 60 s)
 /**
  * OUTSIDE-1-A5: one press makes a record with several lists of lines, choices,
  * an address and dates with a time, on types that no line of the program names.
@@ -14,6 +15,8 @@ import {
   crew,
   CREW,
   field,
+  GAFFLE,
+  gaffles,
   HELPERS,
   LENT,
   lent,
@@ -101,14 +104,16 @@ function house({ world, pool }: TeaWorld) {
     {
       helpers = [],
       company = COMPANY,
+      links = {},
       ...values
     }: {
       readonly helpers?: readonly string[];
       readonly company?: string;
+      readonly links?: Record<string, string>;
       readonly [name: string]: unknown;
     } = {},
   ) => {
-    const head = await make(ZIB, { name: 'Zib', ...values }, {}, company);
+    const head = await make(ZIB, { name: 'Zib', ...values }, links, company);
     const lines: string[] = [];
     for (const [at, [what, count, use, more = {}]] of things.entries())
       lines.push(
@@ -457,6 +462,76 @@ test(
         );
       },
       quillonHouse(),
+    );
+  },
+);
+
+test(
+  'OUTSIDE-1-A5: one press for each linked record takes all lists of its own button',
+  { timeout: 600_000 },
+  async () => {
+    await withTeaHouse(
+      'button-lists-linked',
+      async (w) => {
+        const { zibbet, quillons, linesOf } = house(w);
+        const gaffle = await w.world.create(GAFFLE, { name: 'Gaff' });
+        const of = { links: { [link(ZIB, 'gaffle')]: gaffle.recordId } };
+        const one = await zibbet(
+          [
+            [
+              'Ladder',
+              '1',
+              'lend',
+              { needed: moment('2027-03-04T08:30:00.000') },
+            ],
+            ['Rope', '1', 'sell', { shade: answer(THINGS, 'shade', 'red') }],
+            ['Bell', '1', 'look_at'],
+          ],
+          {
+            ...of,
+            name: 'One',
+            helpers: ['Ada'],
+            pace: answer(ZIB, 'pace', 'quick'),
+            spot,
+          },
+        );
+        const two = await zibbet([['Tent', '1', 'sell']], {
+          ...of,
+          name: 'Two',
+        });
+        const done = await w.world.invoke('custom_gaffle_quillon_generate', {
+          recordId: gaffle.recordId,
+          expectedRevision: gaffle.revision,
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        assert.match(
+          JSON.stringify(done.capabilityResult),
+          /Made 2, one for each linked record.*1 line was left behind/u,
+        );
+        const counts = async (from: string) => {
+          const [made] = await quillons(from);
+          return Promise.all(
+            [LENT, SOLD, CREW].map(
+              async (list) => (await linesOf(list, made!.recordId)).length,
+            ),
+          );
+        };
+        assert.deepEqual(await counts(one.recordId), [1, 1, 1]);
+        assert.deepEqual(await counts(two.recordId), [0, 1, 0]);
+        const [made] = await quillons(one.recordId);
+        const { values } = await w.world.read(QUIL, made!.recordId);
+        assert.equal(
+          values[field(QUIL, 'speed')],
+          answer(QUIL, 'speed', 'fast'),
+        );
+        assert.equal((values[field(QUIL, 'site')] as Values).text, spot.text);
+        const [lentOne] = await linesOf(LENT, made!.recordId);
+        assert.equal(
+          (lentOne![field(LENT, 'starts')] as Values).civil,
+          '2027-03-04T08:30:00.000',
+        );
+      },
+      quillonHouse(gaffles),
     );
   },
 );

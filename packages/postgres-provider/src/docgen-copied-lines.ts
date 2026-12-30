@@ -150,16 +150,16 @@ export async function linesAsTheyStand(
   return found;
 }
 
-/** How many lines no list took, because their answer is in none of them. */
+/** How many lines of each record no list took: their answer is in none. */
 export async function linesLeft(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   lists: readonly Lines[],
   scope: Scope,
   company: string,
-  sourceId: string,
-): Promise<number> {
-  let left = 0;
+  sourceIds: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
+  const left = new Map<string, number>();
   for (const id of new Set(lists.map((one) => one.fromRelationId))) {
     const mine = lists.filter((one) => one.fromRelationId === id);
     if (mine.some(({ only }) => !only)) continue;
@@ -168,20 +168,23 @@ export async function linesLeft(
       (e) => e.entityId === relation?.sourceEntityId,
     );
     if (!relation || !entity?.legalEntity) throw unbound();
-    const { rows } = await client.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM ${fulfillmentTable(entity)}
-        WHERE tenant_id=$1 AND environment_id=$2
-          AND ${identifier(relation.relationColumn.physicalName)}=$3
+    const parent = identifier(relation.relationColumn.physicalName);
+    const { rows } = await client.query<{ source: string; n: number }>(
+      `SELECT ${parent}::text AS source, count(*)::int AS n
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id=$1 AND environment_id=$2 AND ${parent} = ANY($3::uuid[])
           AND ${identifier(entity.legalEntity.column)}=$4 AND archived_at IS NULL
-          AND coalesce(${columnOf(entity, mine[0]!.only!.fieldId)}::text, '') <> ALL($5::text[])`,
+          AND coalesce(${columnOf(entity, mine[0]!.only!.fieldId)}::text, '') <> ALL($5::text[])
+        GROUP BY ${parent}`,
       [
         ...scope,
-        sourceId,
+        [...sourceIds],
         company,
         mine.flatMap(({ only }) => [...only!.optionIds]),
       ],
     );
-    left += rows[0]?.n ?? 0;
+    for (const { source, n } of rows)
+      left.set(source, (left.get(source) ?? 0) + n);
   }
   return left;
 }

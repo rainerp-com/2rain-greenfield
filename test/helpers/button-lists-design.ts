@@ -247,3 +247,41 @@ export const quillonHouse = (more: readonly object[] = [makeQuillon()]) =>
       draft: () => step,
     })),
   );
+
+export const GAFFLE = 'custom_gaffle';
+/** A third type that zibbets name: one press on it makes a quillon for each
+ * zibbet that is ready, with what the zibbet's own button takes along. */
+export const gaffles: readonly object[] = [
+  type('Gaffle', []),
+  {
+    kind: 'addLink',
+    entity: entity(ZIB),
+    label: 'Gaffle',
+    target: entity(GAFFLE),
+    required: false,
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity(ZIB),
+    initial: 'Open',
+    states: [{ label: 'Open' }, { label: 'Ready' }],
+    transitions: [{ label: 'Settle', from: 'Open', to: 'Ready' }],
+  },
+  makeQuillon(),
+  {
+    ...makeQuillon(),
+    label: 'Make all quillons',
+    source: entity(GAFFLE),
+    target: {
+      kind: 'create',
+      entity: entity(QUIL),
+      backLink: link(QUIL, 'zibbet'),
+      header: pairs([ZIB, 'name', QUIL, 'name']),
+      perLinked: {
+        link: link(ZIB, 'gaffle'),
+        states: [`${N}state.${ZIB}_open`],
+      },
+      repeat: 'once',
+    },
+  },
+];
