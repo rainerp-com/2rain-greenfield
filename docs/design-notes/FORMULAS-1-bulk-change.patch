@@ -4,7 +4,7 @@ index 9ef16a3b4..eb7d379ad 100644
 +++ b/packages/canonical-model/src/bulk-change.ts
 @@ -14,7 +14,14 @@
  import { z } from 'zod';
- 
+
  import { SavedDateTimeSchema } from './date-time-field.js';
 -import { evaluateDerivedField, parseTerm } from './line-totals.js';
 +import type { FormulaFault, FormulaFunction } from './formula-functions.js';
@@ -16,7 +16,7 @@ index 9ef16a3b4..eb7d379ad 100644
 +  TODAY_KEY,
 +} from './line-totals.js';
  import type { DerivedTerm } from './line-totals-schema.js';
- 
+
  const id = z.string().min(5).max(180);
 @@ -57,7 +64,10 @@ export interface BulkField {
    readonly bounds: {
@@ -27,12 +27,12 @@ index 9ef16a3b4..eb7d379ad 100644
 +  /** The options of a choice. */
 +  readonly enumOptionIds?: readonly string[];
  }
- 
+
  const NUMBERS: readonly string[] = [
 @@ -68,6 +78,69 @@ const NUMBERS: readonly string[] = [
  ];
  const MOMENTS: readonly string[] = ['dateFieldType', 'dateTimeFieldType'];
- 
+
 +/** FORMULAS-1: what a formula fills beside a number and a moment. */
 +const HELD = {
 +  textFieldType: 'text',
@@ -102,7 +102,7 @@ index 9ef16a3b4..eb7d379ad 100644
 @@ -90,15 +163,79 @@ const readsALink = (one: unknown): boolean =>
    ((one as { kind?: unknown }).kind === 'path' ||
      Object.values(one).some(readsALink));
- 
+
 -/** Why a change cannot be meant for this field; `null`: it can. */
 +const WHOLE: readonly FormulaFunction[] = [
 +  'int',
@@ -193,7 +193,7 @@ index 9ef16a3b4..eb7d379ad 100644
 +      /** What went wrong in the formula (`FORMULA_FAULT_SENTENCES`). */
 +      readonly why?: FormulaFault;
 +    };
- 
+
  /** A day kept as a bare instant: its day, and what stands behind it. */
  const INSTANT = /^(\d{4}-\d\d-\d\d)(T[\d:.]+Z)$/u;
 @@ -119,11 +260,18 @@ export function bulkValueOf(
@@ -288,7 +288,7 @@ index 32c34acf9..d27801ee9 100644
 @@ -255,6 +260,15 @@ export const BULK_SAYS = {
      'Its old value was not shown to you, so it cannot be put back from here.',
  } as const;
- 
+
 +/** FORMULAS-1: the day it is for the company, as its record pages have it. */
 +const companyDay = async (client: PoolClient, tenantId: string) =>
 +  (
@@ -300,7 +300,7 @@ index 32c34acf9..d27801ee9 100644
 +
  const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
    new Set<string>(inputContract?.closedArgumentKeys ?? []);
- 
+
 @@ -538,12 +552,14 @@ export class BulkJobs {
          throw new BulkRefusal(
            `${localName(fieldId)} is not a field it writes.`,

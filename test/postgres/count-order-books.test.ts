@@ -6,7 +6,10 @@
  * BATCH-288: its own records, tax in the cost of goods, goods made with hours.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
 import { togetherDesign } from '../helpers/batch-288-design.js';
 import { countOwn } from '../helpers/count-own-world.js';
 import { madeCostWorld } from '../helpers/made-cost-world.js';
@@ -14,6 +17,10 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import {
+  seatStaffAccount,
+  switchStockTracking,
+} from '../helpers/stock-tracking-owner.js';
 
 const LATER = 'INVENTORY_COUNTED_LATER';
 const STALE = 'INVENTORY_COUNT_EXPECTED_STALE';
@@ -45,6 +52,34 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
           ];
         };
         return { item, moved };
+      };
+
+      /** An item whose every lot, or every piece, has a number. */
+      const tracked = async (mode: 'batch' | 'unit') => {
+        const { rows } = await pool.query<{ t: string; e: string }>(
+          'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
+        );
+        const at = { tenantId: rows[0]!.t, environmentId: rows[0]!.e };
+        await switchStockTracking(
+          pool,
+          at,
+          await seatStaffAccount(pool, at, 'staff-owner'),
+          COMPANY,
+        );
+        const recordId = randomUUID();
+        const item = 'northstar.app:field.item_';
+        const done = await w.world.invoke('item_create', {
+          recordId,
+          relations: {},
+          values: {
+            [`${item}sku`]: `NO-${recordId.slice(0, 6)}`,
+            [`${item}name`]: `Pump ${mode}`,
+            [`${item}base_unit`]: 'EA',
+            [`${item}tracking`]: `northstar.app:option.item_tracking_${mode}`,
+          },
+        });
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        return recordId;
       };
 
       /** So many of an item leave for a job, as its own button takes them. */
@@ -158,6 +193,48 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         ]);
         // Two at 10.00 of the one, and one of the other, once.
         assert.deepEqual(await two.moved(), [-3000, 3000]);
+      });
+
+      await t.test('lots and serials: a line taken out', async () => {
+        const [lot, serial] = [await tracked('batch'), await tracked('unit')];
+        const numbers = (many: readonly [string, string, string, string]) =>
+          [
+            { item: lot, physical: many[0], number: 'L-7' },
+            { item: lot, physical: many[1], number: 'L-8' },
+            { item: serial, physical: many[2], number: 'S-7' },
+            { item: serial, physical: many[3], number: 'S-8' },
+          ] as const;
+        const found = await c.counting(numbers(['20', '20', '1', '1']));
+        await c.post(
+          await c.review(found),
+          Object.fromEntries(found.lines.map((line) => [line, 'CAD 10'])),
+        );
+        const before = await c.balances();
+        const monday = await c.reviewed(numbers(['18', '19', '0', '0']));
+        const [, second, third] = numbers(['18', '19', '0', '0']);
+        // One of L-8 and S-7 are gone, counted again and posted: 20.00.
+        await o.post(await c.reviewed([second, third]));
+        const step = await o.takeOut(monday);
+        await o.post(step);
+        // Two of L-7 and S-8 are the other lines' own: 30.00.
+        assert.deepEqual(await c.entry(step.recordId), [
+          'stock.difference D stock_differences 3000',
+          'stock.difference C inventory_asset 3000',
+        ]);
+        assert.deepEqual(
+          [
+            await o.onHand(lot, w.main, 'L-7'),
+            await o.onHand(lot, w.main, 'L-8'),
+            await o.onHand(serial),
+          ],
+          ['18', '19', '0'],
+        );
+        await w.nothingApart();
+        const now = await c.balances();
+        assert.deepEqual(
+          [now.stock - before.stock, now.differences - before.differences],
+          [-5000, 5000],
+        );
       });
 
       await t.test('all that stands in the way is said at once', async () => {

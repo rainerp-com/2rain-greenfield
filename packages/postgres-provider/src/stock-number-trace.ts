@@ -72,6 +72,8 @@ export interface StockNumberTrace {
 /** One page reads this many movements of a number in one company. */
 export const TRACE_LIMIT = 500;
 
+/** The document that a person writes stock with by hand. */
+const BY_HAND = 'inventory_transaction';
 const DOCUMENTS: Readonly<Record<string, string>> = {
   goodsReceipt: 'goods_receipt',
   shipment: 'shipment',
@@ -300,7 +302,7 @@ export async function documentsOf(
   for (const row of rows)
     if (row.source_type !== 'documentStock')
       documents.set(row.id, {
-        entityId: `${ns}:entity.${DOCUMENTS[row.source_type] ?? 'inventory_transaction'}`,
+        entityId: `${ns}:entity.${DOCUMENTS[row.source_type] ?? BY_HAND}`,
         recordId: row.source_id,
       });
   const engines = new Map(
@@ -315,7 +317,7 @@ export async function documentsOf(
   const transactionOf = (entity: string, record: string) =>
     documentStockCompanionId(
       { block: { engine: engines.get(entity)! }, header: { entityId: entity } },
-      `${ns}:entity.inventory_transaction`,
+      `${ns}:entity.${BY_HAND}`,
       record,
     );
   if (!built.length || !headers.length) return documents;
@@ -384,7 +386,7 @@ async function targetsOf(
   // Item, place, company and a record of the same kind say nothing about whom
   // or what the document is for.
   const plain = new Set([
-    ...['item', 'location', 'legal_entity', 'inventory_transaction'].map(
+    ...['item', 'location', 'legal_entity', BY_HAND].map(
       (local) => `${ns}:entity.${local}`,
     ),
     entity.entityId,

@@ -146,6 +146,8 @@ export interface HydratedStockCount {
   readonly supersedesStockCountId: string | null;
   readonly values: Readonly<Record<string, ImmutableJsonValue>>;
 }
+type CountLine = HydratedStockCount['lines'][number];
+const idOf = (line: CountLine) => line.stockCountLineId;
 
 /** The count's storage, resolved once from the compiled target. */
 export function stockCountBinding(
@@ -478,7 +480,7 @@ export async function executeStockCountChange(
           throw conflict('the count changed since it was shown');
         }
         let lineCount = 0;
-        let left: HydratedStockCount['lines'] = [];
+        let left: readonly CountLine[] = [];
         if (takeOut) {
           left = await takeLinesOut(client, binding, request, count, takeOut);
           lineCount = left.length;
@@ -590,7 +592,7 @@ export async function executeStockCountChange(
             invocationId: randomUUID(),
             change: {
               changeDocumentId: randomUUID(),
-              recordId: line.stockCountLineId,
+              recordId: idOf(line),
               recordType: binding.line.entityId,
               revision: line.revision + 1,
               changes: [
@@ -613,7 +615,7 @@ export async function executeStockCountChange(
             },
             outbox: {
               outboxId: randomUUID(),
-              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}:${line.stockCountLineId}`,
+              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}:${idOf(line)}`,
             },
           }));
           return { mutationResult, command: command!, furtherCommands };
@@ -692,11 +694,15 @@ async function takeLinesOut(
   client: PoolClient,
   binding: StockCountBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
-  count: HydratedStockCount,
+  count: {
+    readonly recordId: string;
+    readonly legalEntityId: string;
+    readonly lines: readonly CountLine[];
+  },
   { lines, storage }: LinesTakenOut,
-): Promise<HydratedStockCount['lines']> {
+): Promise<readonly CountLine[]> {
   const asked = new Set(lines);
-  const left = count.lines.filter((line) => asked.has(line.stockCountLineId));
+  const left = count.lines.filter((line) => asked.has(idOf(line)));
   if (left.length !== asked.size)
     throw inputError('a line to take out is not on this count');
   if (left.length === count.lines.length) {
@@ -710,13 +716,13 @@ async function takeLinesOut(
   for (const line of left) {
     await client.query(
       'SELECT north_star_internal.require_record_archivable($1,$2)',
-      [binding.line.entityId, line.stockCountLineId],
+      [binding.line.entityId, idOf(line)],
     );
     await assertNoActiveDependents(
       client,
       storage,
       binding.line,
-      line.stockCountLineId,
+      idOf(line),
       stays,
     );
   }
@@ -733,7 +739,7 @@ async function takeLinesOut(
       request.context.environmentId,
       count.legalEntityId,
       count.recordId,
-      left.map((line) => line.stockCountLineId),
+      left.map(idOf),
     ],
   );
   if (rowCount !== left.length)
@@ -996,7 +1002,7 @@ async function readPhysicalEntries(
       context.tenantId,
       context.environmentId,
       binding.line.entityId,
-      count.lines.map((line) => line.stockCountLineId),
+      count.lines.map(idOf),
       auditFieldId(
         canonicalFieldId(binding.line, 'stock_count_line_physical_quantity'),
       ),
@@ -1034,7 +1040,7 @@ async function assertNothingMovedSinceCounted(
       line: line.lineNumber,
       itemId: line.itemId,
       trackingNumber: line.trackingNumber,
-      enteredBy: entered.get(line.stockCountLineId) ?? null,
+      enteredBy: entered.get(idOf(line)) ?? null,
     })),
     now,
   );
@@ -1227,10 +1233,7 @@ async function readStockCount(
               ? null
               : requiredUuid(line.reversalOfMovementId, 'line.reversal'),
           revision: Number(line.revision),
-          stockCountLineId: requiredUuid(
-            line.stockCountLineId,
-            'line.stockCountLineId',
-          ),
+          stockCountLineId: requiredUuid(idOf(line), 'line.stockCountLineId'),
           trackingNumber:
             line.trackingNumber === null ||
             String(line.trackingNumber).trim() === ''
@@ -1331,7 +1334,7 @@ async function updateLine(
   binding: StockCountBinding,
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
-  line: HydratedStockCount['lines'][number],
+  line: CountLine,
   figures: {
     readonly counted: string;
     readonly expected: string;
@@ -1354,7 +1357,7 @@ async function updateLine(
       request.context.tenantId,
       request.context.environmentId,
       count.legalEntityId,
-      line.stockCountLineId,
+      idOf(line),
       figures.expected,
       figures.counted,
       figures.variance,

@@ -455,7 +455,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     request: RegisteredCapabilityOperationAuthorizationRequest,
     command: StockCountCommand,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
-    const takeOut = this.#takenOut(request, command);
+    const takeOut = this.#takenOut(request, command === 'reopen');
     const input = {
       ...postingInput(request.input),
       ...(takeOut && { takeOut: takeOut.lines }),
@@ -521,7 +521,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       RegisteredCapabilityOperationAuthorizationRequest,
       'input' | 'view'
     >,
-    command: StockCountCommand,
+    reopens: boolean,
   ): { readonly lines: LinesTakenOut; readonly needs: string[] } | null {
     const asked = isRecord(request.input)
       ? request.input[LINES_TAKEN_OUT]
@@ -529,7 +529,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     if (asked === undefined) return null;
     const lines = parseLinesTakenOut(asked);
     const by = this.#removing(request.view);
-    if (command !== 'reopen' || !lines || !by)
+    if (!reopens || !lines || !by)
       throw inputError('the lines to take out are not stated');
     return {
       lines: { lines, archiveOperationId: by.archive, storage: this.storage },
@@ -543,7 +543,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     const active = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).filter((operation) => operation.lifecycle === 'active');
-    const command = (name: StockCountCommand) =>
+    const command = (name: 'reopen' | 'review') =>
       active.find(
         (operation) =>
           operation.effect.kind === 'registeredCapabilityEffect' &&
