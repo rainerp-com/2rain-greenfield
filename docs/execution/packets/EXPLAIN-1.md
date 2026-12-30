@@ -1,8 +1,8 @@
 # EXPLAIN-1: what changed, and what is odd
 
-Status: BUILDING (slice 1)
+Status: BUILDING (slice 1 is built; slice 2 waits for BATCH-291 to be joined)
 CI tier: pull request
-Branch `packet/EXPLAIN-1` from packet/BOOKS-ASK-1 157364665e, merged again at 3c77403a71. Reads only. Design read: REVISE at 9160e02d6c (`claude/review-EXPLAIN-1-design`); its five musts (M1 to M5) and rulings are written in below.
+Branch `packet/EXPLAIN-1` from packet/BOOKS-ASK-1 157364665e, merged again at 3c77403a71, and packet/BOOKS-EXAM-1 at cc4fb1caf3 for the exam's data. Reads only. Design read: REVISE at 9160e02d6c (`claude/review-EXPLAIN-1-design`); its five musts (M1 to M5) and rulings are written in below.
 
 **A company adds this by** ticking "say what changed" on any report with two columns, or by placing the list "Odd entries". **It sees then** the lines over its limit, each with its largest causes, and the entries worth a look. **Without it** a report stays as it is.
 
@@ -46,10 +46,33 @@ A rule has a name, a source (`now` or `period`; not each person's own, judged, o
 ## 4. Rights, companies, changes of the design
 One company at a time, by the readers that ask it today; another company gets no row, name or count. What the company's own design takes away is refused in words; what an engine takes away leaves the option or the rule idle, alone. The assistant gets the page's answer as finished figures, writes from these alone and works out nothing.
 
-## 5. Tried on the exam's books, by a script outside the program (June to October, 816 lines)
-`twice` (0 days) finds the insurance of 31 August, `together` (supplier and account, costs, at least 4) finds FA-715; nothing else, no false alarm. To be done again with "earlier rows only" and with the exam month before CODE FINAL.
+## 5. Slice 1, as it is built
+- **One source, "Odd entries", for all rules** (not one for each source): one list, one button, each rule a part. A row says its rule, day, figure, what it is, what it was compared with; the other columns stay on the entry that opens. 20 rules in one design.
+- **`twice` takes empty answers as alike** when at least one of its columns is filled in: a journal has no supplier, and two of them are still twice. For `together` and `side` an empty answer is not compared.
+- **"Taken back" goes by columns the source names** (`takesBack.alike`, the account for the ledger) with those of the rule: the last one before it on them, as brackets close. A source that hides a name inside a row says with which word (`keptAs`), so that two hidden names are never one.
+- Files of its own: `odd-rules.ts`, `odd-source.ts`, `odd-names.ts`, `odd-source-read.ts`, `odd-right-action.ts`, `declare-odd-rule.ts` (form and change), `odd-rule-words.ts`. In shared files only lines were added.
+- **Slice 2 begun, no shared file touched:** `source-explain.ts`: over the limit, which cause, parts that make the difference, what does not hold together. Its test is `source-explain.test.ts`.
 
-## 6. Tests, controls, slices
-- **Slices:** (1) `twice`, `together`, the mark and the list; then `side`, `round`, `month`. (2) the option for two times, then two lists, after BATCH-291 is joined. (3) assistant, proof, exam, speed: 20 rules together and a report with 8 columns to try, over 100,000 entries.
-- **Controls:** a cause lost from the rest; a colleague without the right to the job gets no cause; a rule told by a kept column; a company crossed; a changed row kept away; a mark made by hand that is not counted.
+| Done when | Where |
+|---|---|
+| Both planted mistakes of the exam, at most five false alarms: 2 of 2, **4 false alarms** in all six months (two are the exam's own corrections, one a refund, one two equal bank amounts on one day) | `odd-entries-exam.test.ts` |
+| A type that is no money (casks by litres): each kind of rule, the marks, two people at once, a changed entry, another company, a missing right, taken off | `odd-entries.test.ts` |
+| The books: once for each entry, taken back and booked again, a copied slip, a hidden name; **20 rules over 100,000 rows: 1.8 to 2.0 s of the 5 s a list has** | `odd-entries-books.test.ts` |
+| Set up, listed, read and said to be right by clicking | `odd-entries-clicks.test.ts` |
+| The form and the assistant give the same change; every refusal; idle or refused when the design changes | `declare-odd-rule-customize.test.ts` |
+
+**Controls**, all six red as declared and restored: `xp1-kept-column`, `xp1-part-of-a-list`, `xp1-old-mark`, `xp1-said-in-silence`, `xp1-taken-back`, `xp1-hidden-is-same`.
+
+**What ran** (Node 22.22.2, PostgreSQL 16): both type projects, eslint, prettier, `regen-shared --check`; the files above; `books-ask` 33, `source-report-books` 9, `books-proof-back` 5; the architecture tests, less those that need Docker.
+**Found beside it, not cured:** `refusal-words` misses sentences for `agent.noProof` and `agent.proofKept`, and the build with declarations stops at `assistant-endpoint.ts` `namedRecords` (TS2742); both are in the base. A report on the books by "Paper" without "What it came from" names no paper. A unit reads "UNIT_L" on every list of records.
+**Limits:** "only" of a rule asks choices and yes or no; other conditions fit the design, not the form. A kind of rule looks at one source. The list opens with 62 days; older slips need more days, set on the list.
+
+## 6. What is left
+- **Slice 2,** when BATCH-291 is joined and merged here: the option for two times, then for two lists; controls: a cause lost from the rest, a colleague without the right to the job who gets a cause.
+- **Slice 3:** the assistant and the proof with causes; a report with 8 columns to try over 100,000 entries.
 - **Left out:** what is missing in one month and there twice in the next (ACCRUE-1); two lists whose cause columns do not meet; causes of causes; rules learnt by the AI; price against quantity.
+
+## Test it yourself (local demo, ten minutes)
+1. Customize: a record type "Checked entry" for one company, with a text "Mark" that must be filled in and is unique within each company, and a text "Reason".
+2. Customize, "Worth a look", over "Posted lines of the books": the same twice; Debit less credit; Day; alike in account number, customer or supplier, and job; 0 days. "It is right" goes on Checked entry. Approve, activate, then add the list "Odd entries" in one press.
+3. Post one journal twice on one day. It stands there once. Press "It is right", give a reason: it stands under "Said to be right" with your name.
