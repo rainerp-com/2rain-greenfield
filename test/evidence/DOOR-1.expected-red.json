@@ -1549,6 +1549,11 @@
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "an order and its line: the number anew, the price as it is at the yes",
           "expected": "'done' !== 'waits'"
+        },
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "what it is linked to stands above its words, or there is no yes",
+          "expected": "'done' !== 'waits'"
         }
       ]
     },
