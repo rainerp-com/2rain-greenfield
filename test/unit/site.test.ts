@@ -6,7 +6,12 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createServer, request, type IncomingHttpHeaders } from 'node:http';
+import {
+  createServer,
+  request,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
@@ -21,6 +26,11 @@ import {
   siteHandler,
   type SiteReader,
 } from '../../apps/api/src/site-http.js';
+import {
+  siteGate,
+  SITE_LIMITS,
+  type SiteGate,
+} from '../../apps/api/src/site-limits.js';
 import { siteSettings } from '../../apps/api/src/site-main.js';
 import type {
   PageAnswer,
@@ -118,7 +128,8 @@ test('an old key reads until its day and leads on, and a stolen one ends at once
   const changed = `2 ${SECOND}\n1 ${FIRST} 2027-03-01\n`;
   assert.deepEqual(at(changed).read('record', old), { parts, old: true });
   assert.ok(at(changed).write('record', parts).startsWith('2.'));
-  const last = Date.parse('2027-03-01T00:00:00Z');
+  // The day it names counts whole.
+  const last = Date.parse('2027-03-02T00:00:00Z');
   assert.ok(at(changed, HOST, last - 1).read('record', old));
   assert.equal(at(changed, HOST, last).read('record', old), null);
   assert.equal(at(`2 ${SECOND}`).read('record', old), null);
@@ -178,6 +189,29 @@ test('the site does not start on or below a domain that passkeys belong to', () 
     assert.throws(() => siteSettings({ ...given, ...wrong }), {
       name: 'SiteRefusal',
     });
+  // Started by hand it takes no login that is not its own, and does not say it.
+  siteSettings({ ...given, SITE_VISITOR_DATABASE_URL: 'x' });
+  for (const other of ['STAFF_RUNTIME_DATABASE_URL', 'PGPASSWORD', 'PGUSER'])
+    assert.throws(
+      () => siteSettings({ ...given, [other]: 'hunter2' }),
+      (error: Error) =>
+        error.message.includes(`holds ${other}.`) &&
+        !error.message.includes('hunter2'),
+      other,
+    );
+  assert.deepEqual(
+    [
+      ...siteSettings({
+        ...given,
+        SITE_PROXY_ADDRESSES: '10.0.0.7, ::ffff:10.0.0.8,2001:DB8::1',
+      }).proxies,
+    ],
+    ['10.0.0.7', '10.0.0.8', '2001:db8::1'],
+  );
+  assert.throws(
+    () => siteSettings({ ...given, SITE_PROXY_ADDRESSES: 'proxy.test' }),
+    /list of IP addresses/u,
+  );
 });
 
 const DOOR = randomUUID();
@@ -247,6 +281,15 @@ async function asking(
     failures: string[],
   ) => Promise<void>,
   file = `1 ${FIRST}`,
+  {
+    gate = siteGate(),
+    from = () => '192.0.2.7',
+    takenMs = 5_000,
+  }: {
+    readonly gate?: SiteGate;
+    readonly from?: (req: IncomingMessage) => string | null;
+    readonly takenMs?: number;
+  } = {},
 ) {
   const calls: string[] = [];
   const failures: string[] = [];
@@ -278,6 +321,9 @@ async function asking(
       host: HOST,
       reader,
       addresses: at(file),
+      gate,
+      from,
+      takenMs,
       failed: (code) => failures.push(code),
     }),
   );
@@ -368,13 +414,15 @@ test('a page shows what the reader gives, and no ID of ours stands in it', () =>
         headers['x-content-type-options'],
         headers['content-security-policy'],
         headers['set-cookie'],
+        headers['strict-transport-security'],
       ],
       [
         'no-store',
         'no-referrer',
         'nosniff',
-        "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         undefined,
+        'max-age=31536000',
       ],
     );
     const one = await get(hrefs(body).find((to) => to.startsWith('/r/'))!);
@@ -516,6 +564,61 @@ test('an address of an old key leads to the new one, and says so only of what is
     `2 ${SECOND}\n1 ${FIRST} 2027-03-01`,
   ));
 
+test('an error while an answer is sent ends that answer alone', () => {
+  // It can be digested and measured, and not sent.
+  const torn = new DataView(new ArrayBuffer(8)) as unknown as Buffer;
+  return asking(
+    { picture: () => Promise.resolve(torn) },
+    async (get, _calls, failures) => {
+      const { body } = await get('/');
+      const picture = hrefs(body).find((to) => to.startsWith('/p/'))!;
+      const beside = get('/');
+      await assert.rejects(get(picture));
+      assert.deepEqual(failures, ['SEND']);
+      assert.equal((await beside).body, body);
+      assert.equal((await get('/')).body, body);
+    },
+  );
+});
+
+test('two pictures of one name are both shown, each in its place, and one that is missing leaves its gap', async () => {
+  const [front, back] = ['a'.repeat(32), 'b'.repeat(32)] as const;
+  const photo = (field: string) => ({ field, label: 'Photo' });
+  const named = (name: string, ...fields: string[]): RecordAnswer => ({
+    id: randomUUID(),
+    fields: [{ label: 'Name', kind: 'text', value: name }],
+    pictures: fields.map(photo),
+  });
+  // The first record has only the second picture.
+  const records = [named('Saw', back), named('Vise', front, back)];
+  await asking(
+    { records: () => Promise.resolve({ records, more: false }) },
+    async (get) => {
+      const { body } = await get('/');
+      const addresses = at(`1 ${FIRST}`);
+      const fields = (text: string) =>
+        [
+          ...text.matchAll(
+            /src="\/p\/([^"]+)"|<td>–<\/td>|<span class="outside-picture">/gu,
+          ),
+        ].map(([, one]) =>
+          one ? addresses.read('picture', one)!.parts[3] : null,
+        );
+      const cards = [...body.matchAll(/<li>.*?<\/li>/gsu)].map(([one]) =>
+        fields(one),
+      );
+      assert.deepEqual(cards, [
+        [null, back],
+        [front, back],
+      ]);
+      const table = [...body.matchAll(/<tr><td>.*?<\/tr>/gsu)].map(([one]) =>
+        fields(one),
+      );
+      assert.deepEqual(table, cards);
+    },
+  );
+});
+
 test('styles and fonts are the same for everybody and kept for a year', () =>
   asking({ site: () => Promise.resolve(null) }, async (get) => {
     const sheets = hrefs((await get('/')).body).filter((to) =>
@@ -535,10 +638,15 @@ test('styles and fonts are the same for everybody and kept for a year', () =>
 
 test('the process of the site loads what is on this list and nothing else', () => {
   assert.deepEqual(loadedBy('apps/api/src/site-main.ts'), [
+    'apps/api/src/client-address.ts',
+    'apps/api/src/database-settings.ts',
     'apps/api/src/site-address.ts',
     'apps/api/src/site-http.ts',
+    'apps/api/src/site-limits.ts',
     'apps/api/src/site-main.ts',
     'apps/api/src/site-pages.ts',
+    'apps/api/src/site-server.ts',
+    'apps/api/src/site-settings.ts',
     'apps/web/src/design-tokens.ts',
     'apps/web/src/html.ts',
     'apps/web/src/look-attributes.ts',
@@ -550,6 +658,7 @@ test('the process of the site loads what is on this list and nothing else', () =
     'node:fs/promises',
     'node:https',
     'node:module',
+    'node:net',
     'node:path',
     'node:url',
     'node:zlib',

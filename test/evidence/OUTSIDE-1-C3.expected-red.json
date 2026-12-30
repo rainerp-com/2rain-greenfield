@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-C3",
+  "entries": [
+    {
+      "name": "c3-site-asked-once",
+      "claim": "Whether a site is there is asked again before it is said.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages) = (d.tenant_id, d.environment_id, d.door_id, x.pages)) THEN\n",
+      "replacement": "IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page",
+          "expected": "\\+\\s+state: 'open'"
+        }
+      ]
+    },
+    {
+      "name": "c1-page-asked-once",
+      "claim": "A page is asked for again before it is told.",
+      "file": "db/migrations/0413_outside_site.sql",
+      "original": "IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
+      "replacement": "IF false AND NOT EXISTS (SELECT FROM platform.outside_plans o\n      WHERE (o.tenant_id, o.environment_id, o.door_id, o.pages, o.reads)",
+      "test": {
+        "files": ["test/postgres/outside-site.test.ts"],
+        "namePattern": "^(?:pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-site.test.ts",
+          "name": "pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page",
+          "expected": "Our machines"
+        }
+      ]
+    },
+    {
+      "name": "c4-address-from-a-visitors-header",
+      "claim": "Who is counted is never what a visitor says of themselves.",
+      "file": "apps/api/src/client-address.ts",
+      "original": "servers.has(peer)\n",
+      "replacement": "'x-real-ip' in req.headers\n",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:whoever asks too often reads one sentence with a time, the same for everything, and the database is not asked)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "whoever asks too often reads one sentence with a time, the same for everything, and the database is not asked",
+          "expected": "200"
+        }
+      ]
+    },
+    {
+      "name": "c4-ten-thousand-calls",
+      "claim": "However many call, the database gets a few questions at once, so staff do not wait for visitors.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "if (hall.running >= most.atOnce) {",
+      "replacement": "if (hall.running < 0) {",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number",
+          "expected": "10"
+        }
+      ]
+    },
+    {
+      "name": "c4-one-address-fills-the-queue",
+      "claim": "One address does not take the waiting places of everybody.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "        now >= most.open ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:the database gets so many questions at once, and one address does not fill the queue for all)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "the database gets so many questions at once, and one address does not fill the queue for all",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "c3-site-beside-another-service",
+      "claim": "No setting lets the site run beside another service under one account.",
+      "file": "apps/api/src/staff-services.ts",
+      "original": "  if (alone && services.length > 1)\n",
+      "replacement": "  if (alone && services.length > 9)\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "^(?:staff services refuses the worker beside an internet-facing service unless explicitly accepted)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "staff services refuses the worker beside an internet-facing service unless explicitly accepted",
+          "expected": "site"
+        }
+      ]
+    }
+  ]
+}

@@ -58,7 +58,8 @@ const chosenWords = new WeakMap<
 /**
  * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
  * everywhere as the words of that choice, never as the value it is kept by
- * (form-words.ts). By that value; undefined for any other field.
+ * (form-words.ts). By that value; undefined for any other field. A value its
+ * own words begin with is no code: for staff it stays short (`choiceWords`).
  */
 function choicesOf(
   view: RequestRuntimeView,
@@ -80,7 +81,9 @@ function choiceWords(
     typeof value === 'string'
       ? choicesOf(view, fieldId)?.get(value)
       : undefined;
-  return said === value ? undefined : said;
+  return said === value || said?.startsWith(`${String(value)} `)
+    ? undefined
+    : said;
 }
 
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();

@@ -111,6 +111,20 @@ const CHANGES: Parameters<typeof shopWith> = [
 const made = shopWith(...CHANGES);
 const { design } = made;
 const { column, table } = keptIn(made);
+/** A choice whose words begin with the code it is kept by. */
+const FULL = 'DAMAGE · Damage nobody wrote down';
+const inFull = (field: Json): Json => {
+  const presentation = field.presentation as { options: Json[] };
+  return {
+    ...field,
+    presentation: {
+      ...presentation,
+      options: presentation.options.map((one) =>
+        one.value === 'DAMAGE' ? { ...one, label: FULL } : one,
+      ),
+    },
+  };
+};
 const asADay = (authored: Json): Json => {
   // Its form keeps this one as a day alone, as an order keeps its date.
   const form = (authored.surfaces as Json[]).find(({ surfaceId }) =>
@@ -133,7 +147,9 @@ const asADay = (authored: Json): Json => {
                 ({ fieldId }) => fieldId !== COUNTED,
               ),
               headerFields: [
-                ...editor.headerFields,
+                ...editor.headerFields.map((field) =>
+                  field.fieldId === REASON ? inFull(field) : field,
+                ),
                 { fieldId: COUNTED, label: 'Counted on', dateOnly: true },
               ],
             },
@@ -596,9 +612,14 @@ test('a date with a time, one that is only a day and a text offered as a choice 
     ['Due back', 'Dec 10, 2026, 17:00'],
     ['Count · Recorded at', 'Dec 11, 2026, 12:00 AM UTC'],
     ['Count · Counted at', 'Dec 10, 2026'],
-    ['Count · Reason code', 'Unrecorded damage'],
+    // The whole words, for people outside do not know the code.
+    ['Count · Reason code', FULL],
   ]);
-  assert.doesNotMatch(html, /DAMAGE/u);
+  // And the owner read each of them before they signed.
+  const reasons = /Count · Reason code \(([^)]*)\)/u.exec(w.signed.records!);
+  assert.ok(reasons, w.signed.records);
+  assert.ok(reasons[1]!.split(', ').includes(FULL), reasons[1]);
+  assert.ok(reasons[1]!.split(', ').length > 1);
   assert.equal(await drawnBySite(visit, view), mainOf(html));
   // A code that no form gives words to is left out, never told.
   await put(COUNT, count, REASON, 'ELSEWHERE');

@@ -298,7 +298,28 @@ const table = (
   say: OutsideWords,
 ): string => {
   const { labels, order, placed } = columnsOf(rows);
-  if (!order.length) return cards(rows, say);
+  // Where the column with the link to the record is not there, for in no row it
+  // has a word, the first one that is there takes the link.
+  const first = order.find((key) =>
+    placed.some(
+      (cells) => cells.has(key) && cells.get(key)!.picture === undefined,
+    ),
+  );
+  const links = rows.map((row) => row.find(({ href }) => href)?.href);
+  if (!order.length || (first === undefined && links.some(Boolean)))
+    return cards(rows, say);
+  const linkedCell = (at: number, key: string): OutsideValue | undefined => {
+    const cells = placed[at]!;
+    const href = links[at];
+    return key !== first ||
+      !href ||
+      order.some((one) => cells.get(one)?.href === href)
+      ? cells.get(key)
+      : {
+          ...(cells.get(key) ?? { label: '', text: null, leftOut: true }),
+          href,
+        };
+  };
   const cell = (row: readonly OutsideValue[], one: OutsideValue | undefined) =>
     !one || (one.leftOut && !one.href)
       ? ''
@@ -308,7 +329,7 @@ const table = (
   return `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${labels.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
     .map(
       (row, at) =>
-        `<tr>${order.map((key) => `<td>${cell(row, placed[at]!.get(key))}</td>`).join('')}</tr>`,
+        `<tr>${order.map((key) => `<td>${cell(row, linkedCell(at, key))}</td>`).join('')}</tr>`,
     )
     .join('')}</tbody></table></div>`;
 };

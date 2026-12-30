@@ -7,7 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import test, { after, before } from 'node:test';
+
+import pg from 'pg';
 
 import {
   siteAddresses,
@@ -15,6 +18,7 @@ import {
 } from '../../apps/api/src/site-address.js';
 import { writeSiteHost } from '../../apps/api/src/site-host.js';
 import { sitePool } from '../../apps/api/src/site-main.js';
+import type { SiteAnswer } from '../../apps/api/src/site-pages.js';
 import { dateTimeComponentId } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   loadMigrations,
@@ -317,6 +321,88 @@ siteTest(
   },
 );
 
+/** Closes the pages while `ask` stands between its two askings of the door: it
+ * was told that they are open, and has not answered yet. */
+async function closedInBetween<T>(
+  w: SiteWorld,
+  ask: (client: pg.Client) => Promise<T>,
+  meanwhile: () => Promise<unknown>,
+): Promise<T> {
+  const { pool, connection } = await database;
+  const out = 'north_star_internal.outside_out(platform.outside_doors)';
+  await pool.query(`
+    CREATE TABLE north_star_internal.gate ();
+    ALTER FUNCTION ${out} RENAME TO outside_out_kept;
+    CREATE FUNCTION north_star_internal.outside_out(d platform.outside_doors) RETURNS jsonb LANGUAGE plpgsql AS $$
+    DECLARE goes jsonb := north_star_internal.outside_out_kept(d); BEGIN
+      IF session_user = 'north_star_visitor' AND coalesce(current_setting('test.asked', true), '') = '' THEN
+        PERFORM set_config('test.asked', 'once', true);
+        LOCK TABLE north_star_internal.gate IN ACCESS SHARE MODE; END IF;
+      RETURN goes; END $$`);
+  const holding = await pool.connect();
+  const client = new pg.Client({ ...connection, user: 'north_star_visitor' });
+  try {
+    await client.connect();
+    await client.query("SET lock_timeout='20s'; SET statement_timeout='20s'");
+    await holding.query('BEGIN');
+    await holding.query('LOCK TABLE north_star_internal.gate');
+    const asking = ask(client);
+    for (let tries = 0; ; tries += 1) {
+      const { rowCount } = await pool.query(
+        "SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND usename='north_star_visitor'",
+      );
+      if (rowCount) break;
+      assert.ok(tries < 200, 'it never stood in between');
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    await meanwhile();
+    await holding.query('COMMIT');
+    return await asking;
+  } finally {
+    await holding.query('ROLLBACK');
+    holding.release();
+    await client.end();
+    await pool.query(`
+      DROP FUNCTION ${out};
+      ALTER FUNCTION north_star_internal.outside_out_kept(platform.outside_doors) RENAME TO outside_out;
+      DROP TABLE north_star_internal.gate`);
+  }
+}
+
+siteTest(
+  'pages that are closed while somebody asks for them are told no more, neither that the site is there nor a page',
+  async (w) => {
+    await w.open();
+    const site = async (client: pg.Client) =>
+      (
+        await client.query<{ answer: SiteAnswer }>(
+          'SELECT platform.outside_site($1,$2) AS answer',
+          [WEST, w.number],
+        )
+      ).rows[0]!.answer;
+    const page = async (client: pg.Client) =>
+      (
+        await client.query<{ answer: unknown }>(
+          'SELECT platform.outside_page($1,$2) AS answer',
+          [WEST, FIRST],
+        )
+      ).rows[0]!.answer;
+    const nothing = async () => undefined;
+    // The same wait, and nobody closes.
+    assert.equal((await closedInBetween(w, site, nothing)).state, 'open');
+    assert.ok(await closedInBetween(w, page, nothing));
+    // A new design in between waits to be checked.
+    assert.deepEqual(await closedInBetween(w, site, () => w.live(design)), {
+      state: 'shortly',
+      language: 'en',
+    });
+    await w.worker();
+    assert.deepEqual(await closedInBetween(w, site, () => w.close()), NONE);
+    await w.open();
+    assert.equal(await closedInBetween(w, page, () => w.close()), null);
+  },
+);
+
 siteTest(
   'whoever does not know the restore number of today is told nothing, and a restored backup leaves the site closed',
   async (w) => {
@@ -584,6 +670,134 @@ siteTest(
   },
 );
 
+/** The database behind a line that can go dead: what is sent arrives nowhere,
+ * and nobody says so. */
+async function lineTo({ host, port }: pg.PoolConfig) {
+  let dead = false;
+  const ends = new Set<Socket>();
+  const line = createServer((near) => {
+    const far = connect(port!, host);
+    for (const [from, to] of [
+      [near, far],
+      [far, near],
+    ] as const) {
+      ends.add(from);
+      from.on('data', (chunk) => dead || to.write(chunk));
+      from.on('close', () => to.destroy());
+      from.on('error', () => undefined);
+    }
+  });
+  await new Promise<void>((done) => line.listen(0, '127.0.0.1', done));
+  return {
+    port: (line.address() as AddressInfo).port,
+    dead: (is: boolean) => (dead = is),
+    end: () => {
+      line.close();
+      for (const one of ends) one.destroy();
+    },
+  };
+}
+
+siteTest(
+  'a database that does not answer at all brings the same page as one that is away, and the site goes on',
+  async (w) => {
+    const { connection, pool } = await database;
+    await w.open();
+    const line = await lineTo(connection);
+    const site = await startedSite(
+      { ...connection, host: '127.0.0.1', port: line.port },
+      w.number,
+    );
+    try {
+      assert.equal((await site.get('/')).status, 200);
+      line.dead(true);
+      const from = performance.now();
+      const silent = await site.get('/');
+      assert.ok(performance.now() - from < 4_000);
+      line.dead(false);
+      await pool.query('ALTER ROLE north_star_visitor NOLOGIN');
+      await pool.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='north_star_visitor'",
+      );
+      await new Promise((done) => setTimeout(done, 200));
+      assert.deepEqual(silent, await site.get('/'));
+      assert.deepEqual(
+        [silent.status, silent.headers['retry-after']],
+        [503, '30'],
+      );
+      await pool.query('ALTER ROLE north_star_visitor LOGIN');
+      assert.equal((await site.get('/')).status, 200);
+      // It ends as well while nothing answers.
+      line.dead(true);
+      const asked = site.get('/').catch(() => null);
+      await site.stop();
+      await asked;
+    } finally {
+      await pool.query('ALTER ROLE north_star_visitor LOGIN');
+      line.end();
+    }
+  },
+);
+
+siteTest(
+  'whoever asks too often is told nothing of the site, and nothing of them is kept',
+  async (w) => {
+    const { connection, pool } = await database;
+    await w.open();
+    const site = await startedSite(connection, w.number);
+    const said: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((text: string) => {
+      said.push(String(text));
+      return true;
+    }) as never;
+    let over;
+    try {
+      let last = await site.get('/');
+      for (let n = 0; n < 200 && last.status === 200; n += 1)
+        last = await site.get('/', { 'x-real-ip': `198.51.100.${String(n)}` });
+      over = last;
+      // The same for a page that nobody has.
+      assert.deepEqual(await site.get('/nobody-has-this'), over);
+    } finally {
+      process.stderr.write = write;
+      await site.stop();
+    }
+    assert.deepEqual([over.status, over.headers['retry-after']], [429, '60']);
+    assert.doesNotMatch(over.text, /Harbour|127\.0/u);
+    assert.deepEqual(said, []);
+    // The login could write nothing down, and has no word for who asked.
+    const { rows } = await pool.query<{ tables: string }>(
+      `SELECT string_agg(c.oid::regclass::text, ', ') AS tables FROM pg_class c
+        WHERE c.relkind IN ('r','p') AND c.relnamespace::regnamespace::text NOT IN ('pg_catalog','information_schema')
+          AND has_table_privilege('north_star_visitor', c.oid, 'SELECT, INSERT, UPDATE, DELETE')`,
+    );
+    assert.equal(rows[0]!.tables, null);
+  },
+);
+
+siteTest(
+  'the site says of a key file whether others can read it',
+  async (w) => {
+    const { connection } = await database;
+    const said: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((text: string) => {
+      said.push(String(text));
+      return true;
+    }) as never;
+    try {
+      for (const keyMode of [0o600, 0o640])
+        await (await startedSite(connection, w.number, { keyMode })).stop();
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.deepEqual(said, [
+      'The file of SITE_KEY_FILE can be read by others than the account of the site. Let that account alone read it.\n',
+    ]);
+  },
+);
+
 siteTest(
   'the site starts with the visitor’s login alone, under the restore number of the database',
   async (w) => {
@@ -681,9 +895,18 @@ test('how long a page, a record and a picture take, one at a time and six at onc
     } finally {
       await read.end();
     }
-    const started = await startedSite(connection, w.number);
+    // Each call from another address, as our own server in front says it: one
+    // address may not ask so often (site-limits.ts).
+    const started = await startedSite(connection, w.number, {
+      settings: { SITE_PROXY_ADDRESSES: '127.0.0.1' },
+    });
     site = started;
-    const work = (await started.get(`/${WORK}`)).text;
+    let visitor = 0;
+    const ask = (path: string) =>
+      started.get(path, {
+        'x-real-ip': `198.51.${String((visitor += 1) >> 8)}.${String(visitor & 255)}`,
+      });
+    const work = (await ask(`/${WORK}`)).text;
     for (const [what, path] of Object.entries({
       'first page': '/',
       'page with three views': `/${WORK}`,
@@ -691,7 +914,7 @@ test('how long a page, a record and a picture take, one at a time and six at onc
       picture: linksIn(work, 'p')[0]!,
     }))
       await measured(`${what} from the site`, async () => {
-        assert.equal((await started.get(path)).status, 200);
+        assert.equal((await ask(path)).status, 200);
       });
   } finally {
     await site?.stop();

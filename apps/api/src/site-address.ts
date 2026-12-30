@@ -41,8 +41,8 @@ const refuse = (sentence: string): never => {
 
 /**
  * The key file: one key on each line, `<number> <64 hex digits>`, the one that
- * writes first. An old one says until when it still reads: `<number> <key>
- * <2027-03-31>`. A stolen key is taken out, and its addresses end at once.
+ * writes first. An old one says the last day on which it still reads, whole and
+ * in UTC: `<number> <key> <2027-03-31>`. A stolen key is taken out, and its addresses end at once.
  */
 export function readSiteKeys(file: string, now: number): readonly SiteKey[] {
   const derived = (key: Buffer, label: string) =>
@@ -56,14 +56,15 @@ export function readSiteKeys(file: string, now: number): readonly SiteKey[] {
         /^([1-9]\d{0,5}) ([0-9a-f]{64})(?: (\d{4}-\d{2}-\d{2}))?$/u.exec(
           line,
         ) ?? refuse(`has a line ${String(at + 1)} that is no key`);
-      const until = day === undefined ? null : Date.parse(`${day}T00:00:00Z`);
+      const until =
+        day === undefined ? null : Date.parse(`${day}T00:00:00Z`) + DAY;
       if ((at === 0) !== (until === null))
         return refuse(
           'says until when each old key reads, and nothing of the first, which writes',
         );
       if (
         until !== null &&
-        !(Number.isFinite(until) && until <= now + OLD_KEY_DAYS * DAY)
+        !(Number.isFinite(until) && until <= now + (OLD_KEY_DAYS + 1) * DAY)
       )
         return refuse(
           `lets an old key read for more than ${String(OLD_KEY_DAYS)} days`,

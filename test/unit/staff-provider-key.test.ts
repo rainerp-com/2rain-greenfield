@@ -21,18 +21,22 @@ const KEYS = {
   CLUADE_API_KEY: 'made-up-file-key',
   NORTH_STAR_AGENT_KEY_FILE: '/made/up/key-file',
 };
-const services = Object.keys(SERVICE_DATABASE_SETTINGS) as StaffService[];
+const all = Object.keys(SERVICE_DATABASE_SETTINGS) as StaffService[];
 
 test('the key of the AI provider is given to the ERP service and to no other', () => {
-  const all = { ...KEYS, STAFF_TENANT_ID: 'tenant', PATH: '/bin' };
-  for (const service of services) {
-    const child = serviceEnvironment(service, all);
+  const given = { ...KEYS, STAFF_TENANT_ID: 'tenant', PATH: '/bin' };
+  for (const service of all) {
+    const child = serviceEnvironment(service, given);
     assert.deepEqual(
       Object.keys(child).filter((key) => Object.hasOwn(KEYS, key)),
       service === 'erp' ? Object.keys(KEYS) : [],
       `${service} was given the wrong provider settings`,
     );
-    assert.equal(child.STAFF_TENANT_ID, 'tenant');
+    // OUTSIDE-1: the site is told what it names itself, and no realm.
+    assert.equal(
+      child.STAFF_TENANT_ID,
+      service === 'site' ? undefined : 'tenant',
+    );
   }
   // A provider nobody named yet is withheld too.
   assert.ok(isProviderSetting('SOME_NEW_PROVIDER_API_KEY'));
@@ -56,61 +60,66 @@ const probe =
      process.on('exit', () => tell('end', held()));`,
   );
 
-test('the running services: only the ERP process is started with the key, and none keeps it in its environment', async () => {
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--import',
-      probe,
-      'apps/api/src/staff-main.ts',
-      'services',
-    ],
-    {
-      env: {
-        PATH: process.env.PATH,
-        ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
-        HOME: '/nonexistent',
-        STAFF_SERVICES: services.join(','),
-        STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
-        ...KEYS,
+// OUTSIDE-1: the site runs beside no other service, so it is started by itself.
+for (const services of [all.filter((one) => one !== 'site'), ['site']])
+  test(`the running services (${services.join(', ')}): only the ERP process is started with the key, and none keeps it in its environment`, async () => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--import',
+        probe,
+        'apps/api/src/staff-main.ts',
+        'services',
+      ],
+      {
+        env: {
+          PATH: process.env.PATH,
+          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+          HOME: '/nonexistent',
+          STAFF_SERVICES: services.join(','),
+          STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE,
+          ...KEYS,
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  let output = '';
-  child.stdout.on('data', (chunk) => (output += String(chunk)));
-  child.stderr.on('data', (chunk) => (output += String(chunk)));
-  const exit = new Promise((resolve) => child.once('exit', resolve));
-  const held = () =>
-    [...output.matchAll(/^HELD (.*)$/gmu)].map(
-      ([, line]) =>
-        JSON.parse(line!) as { mode: string; when: string; keys: string[] },
     );
-  try {
-    // Without a realm each service refuses its setup and ends at once.
-    const deadline = Date.now() + 60_000;
-    while (
-      !services.every((mode) =>
-        held().some((line) => line.mode === mode && line.when === 'end'),
-      )
-    ) {
-      assert.ok(Date.now() < deadline, 'not every service started: ' + output);
-      assert.equal(child.exitCode, null, output);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += String(chunk)));
+    child.stderr.on('data', (chunk) => (output += String(chunk)));
+    const exit = new Promise((resolve) => child.once('exit', resolve));
+    const held = () =>
+      [...output.matchAll(/^HELD (.*)$/gmu)].map(
+        ([, line]) =>
+          JSON.parse(line!) as { mode: string; when: string; keys: string[] },
+      );
+    try {
+      // Without a realm each service refuses its setup and ends at once.
+      const deadline = Date.now() + 60_000;
+      while (
+        !services.every((mode) =>
+          held().some((line) => line.mode === mode && line.when === 'end'),
+        )
+      ) {
+        assert.ok(
+          Date.now() < deadline,
+          'not every service started: ' + output,
+        );
+        assert.equal(child.exitCode, null, output);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    } finally {
+      child.kill('SIGTERM');
+      await exit;
     }
-  } finally {
-    child.kill('SIGTERM');
-    await exit;
-  }
-  for (const { mode, when, keys } of held())
-    assert.deepEqual(
-      keys,
-      when === 'start' && ['erp', 'services'].includes(mode)
-        ? Object.keys(KEYS).sort()
-        : [],
-      `${mode} held provider settings at its ${when}`,
-    );
-  assert.doesNotMatch(output, /made-up/u, 'a value was printed');
-});
+    for (const { mode, when, keys } of held())
+      assert.deepEqual(
+        keys,
+        when === 'start' && ['erp', 'services'].includes(mode)
+          ? Object.keys(KEYS).sort()
+          : [],
+        `${mode} held provider settings at its ${when}`,
+      );
+    assert.doesNotMatch(output, /made-up/u, 'a value was printed');
+  });

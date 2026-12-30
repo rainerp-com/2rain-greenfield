@@ -80,6 +80,7 @@ export async function previewWorld(
     outcome: 'open',
   });
   let door: string;
+  let terms: unknown;
   try {
     const written = await writeOutsideNotes(
       verifier,
@@ -99,6 +100,7 @@ export async function previewWorld(
           )
         ).rows[0]!.door,
     );
+    ({ terms } = await desk.review(owner, COMPANY, door));
     await desk.sign(owner, COMPANY, door);
   } finally {
     await Promise.all([verifier.end(), runtime.end(), desk.close()]);
@@ -120,7 +122,9 @@ export async function previewWorld(
     tenantSlug: w.world.tenantSlug,
     compiledApplication: release as never,
   });
-  return { ...w, app, cleaner, door, reader, owner };
+  /** What the owner read before they signed. */
+  const [signed] = (terms as { targets: Record<string, string>[] }).targets;
+  return { ...w, app, cleaner, door, reader, owner, signed: signed! };
 }
 
 export const NONE = 'Not available';

@@ -3,12 +3,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { staticAsset } from '../../web/src/surface-assets.js';
 import type { SiteAddresses } from './site-address.js';
+import type { SiteAsked, SiteGate } from './site-limits.js';
 import {
   drawingOfPage,
   drawingOfRecord,
   NOT_HERE,
   SHORTLY,
   sitePage,
+  TOO_MANY,
   type PageAnswer,
   type RecordAnswer,
   type RecordsAnswer,
@@ -22,7 +24,8 @@ import {
  * to 4): what a request gets. It reads by the five functions of the visitor's
  * login and by nothing else, keeps nothing between two requests, and works
  * without script. Whether something is shown is asked at every request, of a
- * picture that the browser still holds as well.
+ * picture that the browser still holds as well. Whoever asks too often meets
+ * one sentence, before the database is asked (site-limits.ts).
  */
 export interface SiteReader {
   site(): Promise<SiteAnswer | null>;
@@ -45,10 +48,11 @@ export interface SiteReader {
  * which page somebody came from. */
 const HEADERS = Object.freeze({
   'content-security-policy':
-    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
   'cross-origin-resource-policy': 'same-origin',
+  'strict-transport-security': 'max-age=31536000',
 });
 /** A browser may keep a picture that everyone sees for five minutes, and asks
  * then; a store between it and us never. One for customers is kept nowhere: the
@@ -56,6 +60,8 @@ const HEADERS = Object.freeze({
 export const pictureCaching = (audience: 'customer' | 'everyone'): string =>
   audience === 'everyone' ? 'private, max-age=300' : 'no-store';
 const RETRY_AFTER_SECONDS = '30';
+/** A page of many views is not read on after this. */
+const ANSWER_MS = 2_000;
 const PAGE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 type Answer = {
@@ -74,6 +80,9 @@ const html = (status: number, body: string, more = {}): Answer => ({
 });
 const notHere = html(404, NOT_HERE);
 const shortly = html(503, SHORTLY, { 'retry-after': RETRY_AFTER_SECONDS });
+/** The same for everybody, whatever was asked for: it tells nothing of whose
+ * site this is, nor whether something is there. */
+const tooMany = html(429, TOO_MANY, { 'retry-after': '60' });
 const moved = (to: string): Answer => html(301, '', { location: to });
 
 export function siteHandler(options: {
@@ -81,10 +90,16 @@ export function siteHandler(options: {
   readonly host: string;
   readonly reader: SiteReader;
   readonly addresses: SiteAddresses;
+  readonly gate: SiteGate;
+  /** The address of whoever asks: of the connection, or as our own server in
+   * front says it; null: it says none. */
+  readonly from: (req: IncomingMessage) => string | null;
+  /** How long an answer may take to be fetched. */
+  readonly takenMs: number;
   /** The number of an error, never its words: they can hold a value. */
   readonly failed: (code: string) => void;
 }) {
-  const { host, reader, addresses, failed } = options;
+  const { host, reader, addresses, gate, from, takenMs, failed } = options;
   /** `door` stands in the address of a picture. */
   const linksOf = (door: string): SiteLinks => ({
     record: (view, record) => `/r/${addresses.write('record', [view, record])}`,
@@ -144,15 +159,74 @@ export function siteHandler(options: {
     const asked = await reader.page(page || site.first);
     if (!asked || asked.door !== door) return notHere;
     const read = new Map<string, RecordsAnswer | null>();
+    const end = performance.now() + ANSWER_MS;
     // One after the other: the login has few connections, for everybody.
     for (const part of asked.parts)
-      if (part.kind === 'records' && !read.has(part.view))
+      if (part.kind === 'records' && !read.has(part.view)) {
+        if (performance.now() > end)
+          throw Object.assign(new Error('too long'), { code: 'LATE' });
         read.set(part.view, await reader.records(door, part.view));
+      }
     return drawn(drawingOfPage(site, asked, read, links));
+  }
+
+  /** An answer once there is a place for the question; its place is given back
+   * before the answer is sent, so that nobody holds it by reading slowly. */
+  async function inTurn(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<Answer> {
+    const address = from(req);
+    // A server in front that does not say who asks is set up wrong.
+    if (address === null) {
+      failed('ADDRESS');
+      return shortly;
+    }
+    const asked: SiteAsked = req.url?.startsWith('/p/') ? 'picture' : 'page';
+    const leave = await gate.enter(asked, address);
+    if (!leave) return tooMany;
+    try {
+      // Whoever went away while they waited is not read for.
+      return res.destroyed ? shortly : await answer(req);
+    } catch (error) {
+      const { code } = error as { code?: unknown };
+      failed(typeof code === 'string' && /^\w{1,40}$/u.test(code) ? code : '?');
+      return shortly;
+    } finally {
+      leave();
+    }
+  }
+
+  /** Styles and fonts are the same for every host, and tell of none. */
+  function sameForAll(req: IncomingMessage): Answer | null {
+    const asset =
+      req.method === 'GET' || req.method === 'HEAD'
+        ? staticAsset((req.url ?? '').split('?')[0]!)
+        : null;
+    if (!asset) return null;
+    const encoding = (['br', 'gzip'] as const).find(
+      (one) =>
+        asset.encodings[one] &&
+        new RegExp(`(?:^|,)\\s*${one}\\s*(?:,|$)`, 'u').test(
+          String(req.headers['accept-encoding'] ?? ''),
+        ),
+    );
+    return {
+      status: 200,
+      headers: {
+        'content-type': asset.contentType,
+        'cache-control': 'public, max-age=31536000, immutable',
+        vary: 'accept-encoding',
+        ...(encoding && { 'content-encoding': encoding }),
+      },
+      body: encoding ? asset.encodings[encoding]! : asset.body,
+    };
   }
 
   return (req: IncomingMessage, res: ServerResponse): void => {
     const send = ({ status, headers, body }: Answer) => {
+      const late = setTimeout(() => res.destroy(), takenMs);
+      res.once('close', () => clearTimeout(late));
       res.writeHead(status, {
         ...HEADERS,
         ...headers,
@@ -160,37 +234,17 @@ export function siteHandler(options: {
           'content-length': String(Buffer.byteLength(body)),
         }),
       });
-      res.end(req.method === 'HEAD' ? undefined : body);
+      // It ends when all of it was taken over by the system: a stop closes at
+      // once whatever Node holds for ended.
+      if (req.method === 'HEAD' || !body.length) res.end();
+      else res.write(body, () => res.end());
     };
-    // Styles and fonts are the same for every host, and tell of none.
-    const asset =
-      req.method === 'GET' || req.method === 'HEAD'
-        ? staticAsset((req.url ?? '').split('?')[0]!)
-        : null;
-    if (asset) {
-      const encoding = (['br', 'gzip'] as const).find(
-        (one) =>
-          asset.encodings[one] &&
-          new RegExp(`(?:^|,)\\s*${one}\\s*(?:,|$)`, 'u').test(
-            String(req.headers['accept-encoding'] ?? ''),
-          ),
-      );
-      send({
-        status: 200,
-        headers: {
-          'content-type': asset.contentType,
-          'cache-control': 'public, max-age=31536000, immutable',
-          vary: 'accept-encoding',
-          ...(encoding && { 'content-encoding': encoding }),
-        },
-        body: encoding ? asset.encodings[encoding]! : asset.body,
-      });
-      return;
-    }
-    answer(req).then(send, (error: unknown) => {
-      const { code } = error as { code?: unknown };
-      failed(typeof code === 'string' && /^\w{1,40}$/u.test(code) ? code : '?');
-      send(shortly);
-    });
+    (async () => send(sameForAll(req) ?? (await inTurn(req, res))))().catch(
+      () => {
+        // This one answer is lost, and no other visitor learns of it.
+        failed('SEND');
+        res.destroy();
+      },
+    );
   };
 }

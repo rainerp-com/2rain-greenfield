@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { NOT_HERE, SHORTLY } from '../../apps/api/src/site-pages.js';
+import { NOT_HERE, SHORTLY, TOO_MANY } from '../../apps/api/src/site-pages.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import {
   displayFieldValue,
@@ -938,7 +938,7 @@ test('the words of the platform stand in one list for each language, and none is
     );
     // And each of them is read somewhere, there or on a page of the site that
     // stands in memory.
-    for (const page of [NOT_HERE, SHORTLY])
+    for (const page of [NOT_HERE, SHORTLY, TOO_MANY])
       read.push(/<h1>([^<]+)<\/h1>/u.exec(page)![1]!);
     assert.deepEqual(
       Object.values(words).filter((word) => !read.includes(word)),
@@ -991,6 +991,49 @@ test('the page itself holds nothing of the preview: no band, script, form or sty
   );
   const styles = String(staticAsset(OUTSIDE_STYLESHEET_HREF)!.body);
   assert.doesNotMatch(styles, /outside-preview|outside-beside/u);
+});
+
+test('the link to a record stands on the first column that is there', () => {
+  const row = (name: OutsideValue, ...more: OutsideValue[]) => [
+    { ...name, href: '/r/1' },
+    ...more,
+  ];
+  const lost: OutsideValue = { label: 'Kind', text: null, leftOut: true };
+  const photo: OutsideValue = { label: 'Photo', text: null, picture: '/p' };
+  const drawn = (...records: OutsideValue[][]) =>
+    site([{ kind: 'records', as: 'table', title: 'All', more: false, records }])
+      .body;
+  const cells = (html: string) =>
+    [...html.matchAll(/<td>(.*?)<\/td>/gsu)].map(([, cell]) => cell!);
+  // Left out in every row its column is gone, and the next one leads on, also
+  // where that one is empty.
+  const both = drawn(
+    row(lost, { label: 'Name', text: 'Saw' }, { label: 'Rent', text: '9' }),
+    row(lost, { label: 'Name', text: null }, { label: 'Rent', text: '7' }),
+  );
+  assert.doesNotMatch(both, /Kind/u);
+  assert.deepEqual(cells(both), [
+    '<a href="/r/1">Saw</a>',
+    '9',
+    '<a href="/r/1">–</a>',
+    '7',
+  ]);
+  // Left out in one row alone it keeps its place and its link.
+  const one = drawn(
+    row(lost, { label: 'Name', text: 'Saw' }),
+    row({ label: 'Kind', text: 'Large' }, { label: 'Name', text: 'Vise' }),
+  );
+  assert.deepEqual(cells(one), [
+    '<a href="/r/1">Without a name</a>',
+    'Saw',
+    '<a href="/r/1">Large</a>',
+    'Vise',
+  ]);
+  // Never lost: with nothing but a picture beside it the record is a card.
+  assert.match(
+    drawn([photo, { ...lost, href: '/r/1' }]),
+    /<h3><a href="\/r\/1">Without a name<\/a><\/h3>/u,
+  );
 });
 
 test('a picture is named by its record, also by one without a name', () => {

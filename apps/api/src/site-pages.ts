@@ -53,6 +53,7 @@ export interface PageAnswer {
       }
   )[];
 }
+type PicturePlace = NonNullable<RecordAnswer['pictures']>[number];
 type Said = OutsideAnswer & { readonly label: string };
 /** What `outside_record` answers, and `outside_records` for each. */
 export interface RecordAnswer {
@@ -91,27 +92,26 @@ const said = (
     : { label, text };
 };
 
-/** `labels`: of each picture that some record of the list has, so that one
- * without it has a gap there and its columns stay in their place. */
+/** `pictures`: the places of a picture that some record of the list fills, so
+ * that one without it has a gap there and its columns stay in their place. */
 function valuesOf(
   view: string,
   record: RecordAnswer,
   links: SiteLinks,
   language: OutsideLanguage,
-  labels: readonly string[],
+  pictures: readonly PicturePlace[],
   alone: boolean,
 ): readonly OutsideValue[] {
   const values = record.fields.map((one) => said(one, language));
   const name = outsideName(values);
   return [
-    ...labels.map((label) => {
-      const one = record.pictures?.find((picture) => picture.label === label);
-      return {
-        label,
-        text: null,
-        picture: one ? links.picture(view, record.id, one.field) : null,
-      };
-    }),
+    ...pictures.map(({ field, label }) => ({
+      label,
+      text: null,
+      picture: record.pictures?.some((one) => one.field === field)
+        ? links.picture(view, record.id, field)
+        : null,
+    })),
     ...values.map((value) =>
       alone && value === name
         ? { ...value, href: links.record(view, record.id) }
@@ -119,11 +119,23 @@ function valuesOf(
     ),
   ];
 }
-const labelsOf = (records: readonly RecordAnswer[]): readonly string[] => [
-  ...new Set(
-    records.flatMap(({ pictures }) => (pictures ?? []).map((p) => p.label)),
-  ),
-];
+/** By their field, for two can be called the same. Each record names its own in
+ * the order of the view, so one that only some have stands after the one that
+ * comes before it there. */
+function picturePlaces(
+  records: readonly RecordAnswer[],
+): readonly PicturePlace[] {
+  const places: PicturePlace[] = [];
+  for (const { pictures = [] } of records) {
+    let after = -1;
+    for (const one of pictures) {
+      const at = places.findIndex(({ field }) => field === one.field);
+      if (at < 0) places.splice((after += 1), 0, one);
+      else after = at;
+    }
+  }
+  return places;
+}
 
 export type SiteDrawing = Pick<
   OutsideDrawing,
@@ -145,14 +157,14 @@ export function drawingOfPage(
       return { kind: 'page', title: part.title, href: `/${part.address}` };
     const { view, as, title, alone } = part;
     const answer = read.get(view);
-    const labels = labelsOf(answer?.records ?? []);
+    const pictures = picturePlaces(answer?.records ?? []);
     return {
       kind: 'records',
       as,
       title,
       records:
         answer?.records.map((one) =>
-          valuesOf(view, one, links, language, labels, alone),
+          valuesOf(view, one, links, language, pictures, alone),
         ) ?? 'unread',
       more: answer?.more ?? false,
     };
@@ -173,7 +185,7 @@ export function drawingOfRecord(
     record,
     links,
     language,
-    labelsOf([record]),
+    record.pictures ?? [],
     false,
   );
   const { lines } = record;
@@ -207,10 +219,12 @@ export function sitePage(company: string | null, drawing: SiteDrawing): string {
   return `<!doctype html><html ${attributes}><head>${head}</head><body class="outside">${header}<main class="outside-main">${heading}${sections.join('')}</main></body></html>`;
 }
 
-/** The two pages that stand in memory and name no company, drawn as every other
+/** The pages that stand in memory and name no company, drawn as every other
  * one. One answers a wrong address, a record that is not shown, a closed site
- * and a host nobody has; the other says that it comes back. */
-const fixed = (word: 'notHere' | 'shortly') =>
+ * and a host nobody has; another says that it comes back. */
+const fixed = (word: 'notHere' | 'shortly' | 'tooMany') =>
   sitePage(null, { title: OUTSIDE_WORDS.en[word], language: 'en', parts: [] });
 export const NOT_HERE = fixed('notHere');
 export const SHORTLY = fixed('shortly');
+/** To whoever asks too often. */
+export const TOO_MANY = fixed('tooMany');

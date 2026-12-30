@@ -25,6 +25,7 @@ test('each staff service process receives only its own database credentials', ()
   for (const keys of Object.values(SERVICE_DATABASE_SETTINGS))
     for (const key of keys) all[key] = 'postgresql://' + key + '@db/postgres';
   for (const [service, own] of Object.entries(SERVICE_DATABASE_SETTINGS)) {
+    if (service === 'site') continue;
     const child = serviceEnvironment(
       service as keyof typeof SERVICE_DATABASE_SETTINGS,
       all,
@@ -38,6 +39,21 @@ test('each staff service process receives only its own database credentials', ()
     );
     assert.equal(child.STAFF_TENANT_ID, 'tenant');
   }
+  // OUTSIDE-1: the site is given what it names, and nothing that comes to the
+  // settings of another service one day.
+  assert.deepEqual(
+    Object.keys(
+      serviceEnvironment('site', {
+        ...all,
+        SITE_ORIGIN: 'https://shop.harbour.test',
+        STAFF_RP_ID: 'staff.test',
+        STAFF_RATE_KEY_FILE: '/made/up',
+        HOME: '/home/site',
+        PATH: '/bin',
+      }),
+    ).sort(),
+    ['PATH', 'SITE_ORIGIN', 'SITE_VISITOR_DATABASE_URL', 'STAFF_RP_ID'],
+  );
   const erp = serviceEnvironment('erp', all);
   assert.equal(erp.STAFF_PUBLISHING_DATABASE_URL, undefined);
   assert.equal(erp.STAFF_ACTIVATION_DATABASE_URL, undefined);
@@ -64,13 +80,43 @@ test('staff services refuses the worker beside an internet-facing service unless
     // HARDEN-1 review (owner ruling 5): the scanner parses uploaded
     // documents and may not share an account with the worker.
     'scanner,worker',
-    // OUTSIDE-1: nor may the public site.
-    'site,worker',
   ])
     assert.throws(
       () => assertSeparateWorkerAccount(staffServices(listed), {}),
       refused,
       listed + ' started the worker beside an internet-facing service',
+    );
+  // OUTSIDE-1: the site stands beside no other service at all, and no setting
+  // accepts it, nor another login beside it.
+  const accepted = { STAFF_SERVICES_SHARED_ACCOUNT: SHARED_ACCOUNT_ACCEPTANCE };
+  for (const listed of ['site,worker', 'site,contact', 'identity,erp,site'])
+    for (const settings of [{}, accepted])
+      assert.throws(
+        () => assertSeparateWorkerAccount(staffServices(listed), settings),
+        /^StaffServicesRefusal: staff services will not start the site beside another service under one operating-system account: .*\(STAFF_SERVICES=site there\)\.$/u,
+        listed,
+      );
+  assert.doesNotThrow(() =>
+    assertSeparateWorkerAccount(staffServices('site'), {
+      SITE_VISITOR_DATABASE_URL: 'postgresql://visitor@db/x',
+    }),
+  );
+  for (const [settings, there] of [
+    [{ PGPASSWORD: 'secret-value' }, false],
+    [{}, true],
+  ] as const)
+    assert.throws(
+      () =>
+        assertSeparateWorkerAccount(
+          staffServices('site'),
+          { ...settings, ...accepted },
+          '/home/site',
+          () => there,
+        ),
+      (error: Error) =>
+        /will not start site while/u.test(error.message) &&
+        !error.message.includes(SHARED_ACCOUNT_ACCEPTANCE),
+      JSON.stringify(settings),
     );
   // The worker's logins in the supervisor's own environment are just as
   // readable by its children as the worker's.
@@ -141,17 +187,13 @@ test('staff services refuses any privileged database setting beside an internet-
     );
   // Each listed service's own settings are accepted, explicitly named.
   assert.doesNotThrow(() =>
-    assertSeparateWorkerAccount(
-      staffServices('identity,erp,contact,scanner,site'),
-      {
-        STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/x',
-        STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/x',
-        STAFF_APPROVAL_DATABASE_URL: 'postgresql://approval@db/x',
-        CONTACT_READER_DATABASE_URL: 'postgresql://contact@db/x',
-        DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
-        SITE_VISITOR_DATABASE_URL: 'postgresql://visitor@db/x',
-      },
-    ),
+    assertSeparateWorkerAccount(staffServices('identity,erp,contact,scanner'), {
+      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/x',
+      STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/x',
+      STAFF_APPROVAL_DATABASE_URL: 'postgresql://approval@db/x',
+      CONTACT_READER_DATABASE_URL: 'postgresql://contact@db/x',
+      DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
+    }),
   );
   // OUTSIDE-1: the site has its own login alone, and a file of its own that
   // loads nothing of the application for staff.

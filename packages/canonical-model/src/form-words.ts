@@ -29,8 +29,10 @@ interface FormSurface {
     | undefined;
 }
 
-/** By field, by the value it is kept by, what people read. A value its own
- * words begin with ("CAD · Canadian dollar") is no code: it stays short. */
+/** By field, by the value it is kept by, the whole words that stand beside it.
+ * Staff read a value that its own words begin with ("CAD · Canadian dollar")
+ * short, for it is no code (field-value-format.ts); people outside read the
+ * words, on the site and in its preview. */
 export function choiceWordsOf(
   surfaces: readonly FormSurface[],
 ): ReadonlyMap<string, ReadonlyMap<string, string>> {
@@ -43,7 +45,7 @@ export function choiceWordsOf(
       if (presentation?.kind !== 'choice') continue;
       const known = words.get(fieldId) ?? new Map<string, string>();
       for (const { value, label } of presentation.options ?? [])
-        known.set(value, label.startsWith(`${value} `) ? value : label);
+        known.set(value, label);
       words.set(fieldId, known);
     }
   return words;

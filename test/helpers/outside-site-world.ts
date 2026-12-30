@@ -6,7 +6,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { IncomingHttpHeaders } from 'node:http';
 import { request } from 'node:https';
 import { createServer, type AddressInfo } from 'node:net';
@@ -161,11 +161,11 @@ export interface Got {
   readonly body: Buffer;
   readonly text: string;
 }
-/** The site as a process starts it, with its own files and its own login. */
-export async function startedSite(
+/** The files and settings of a site on a free port of this machine. */
+export async function siteFiles(
   connection: pg.PoolConfig,
   restoreNumber: string,
-  { host = WEST, settings = {} as NodeJS.ProcessEnv } = {},
+  { host = WEST, settings = {} as NodeJS.ProcessEnv, keyMode = 0o600 } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'site-'));
   try {
@@ -189,6 +189,10 @@ export async function startedSite(
     ]);
     const key = randomBytes(32).toString('hex');
     await writeFile(file('site-key'), `1 ${key}\n`, { mode: 0o600 });
+    await Promise.all([
+      chmod(file('tls-key'), 0o600),
+      chmod(file('site-key'), keyMode),
+    ]);
     const cert = await readFile(file('tls-cert'));
     const port = await free();
     const environment = {
@@ -202,8 +206,27 @@ export async function startedSite(
       CONTACT_RP_ID: 'door.test',
       ...settings,
     };
+    return {
+      origin: environment.SITE_ORIGIN,
+      environment,
+      key,
+      cert,
+      port,
+      remove: () => rm(dir, { recursive: true }),
+    };
+  } catch (error) {
+    await rm(dir, { recursive: true });
+    throw error;
+  }
+}
+/** The site as a process starts it, with its own files and its own login. */
+export async function startedSite(...given: Parameters<typeof siteFiles>) {
+  const { origin, environment, key, cert, port, remove } = await siteFiles(
+    ...given,
+  );
+  const { hostname, host } = new URL(origin);
+  try {
     const started = await startSite(environment);
-    const origin = environment.SITE_ORIGIN;
     return {
       origin,
       environment,
@@ -224,8 +247,8 @@ export async function startedSite(
               port,
               path,
               ca: cert,
-              servername: host,
-              headers: { host: new URL(origin).host, ...headers },
+              servername: hostname,
+              headers: { host, ...headers },
             },
             (res) => {
               const chunks: Buffer[] = [];
@@ -247,11 +270,11 @@ export async function startedSite(
         }),
       stop: async () => {
         await started.stop();
-        await rm(dir, { recursive: true });
+        await remove();
       },
     };
   } catch (error) {
-    await rm(dir, { recursive: true });
+    await remove();
     throw error;
   }
 }
