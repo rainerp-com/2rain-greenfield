@@ -388,7 +388,7 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
               'file_it',
             );
           assert.equal(await filed('1000'), 'succeeded');
-          assert.match(await filed('1000.01'), /“Photo”/u);
+          assert.match(await filed('1000.01'), /“Photo”/u, 'OUTSIDE-1-A1 file');
         });
 
         await t.test('of many records at once, each by itself', async () => {

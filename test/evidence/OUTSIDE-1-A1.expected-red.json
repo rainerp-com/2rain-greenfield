@@ -119,6 +119,11 @@
           "file": "test/postgres/asked-when.test.ts",
           "name": "by what its own steps bring about",
           "expected": "OUTSIDE-1-A1 own steps"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "a file only of some",
+          "expected": "OUTSIDE-1-A1 file"
         }
       ]
     },
