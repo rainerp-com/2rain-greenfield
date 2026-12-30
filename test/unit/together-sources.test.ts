@@ -198,6 +198,17 @@ void test('of a credit only what is known is said, and five pairs by name', () =
     },
   } as never;
   const words = differenceWords(answer, { names } as never).join('\n');
+  const NO_KIND = /No kind of invoice becomes a bill in another company now/u;
+  assert.doesNotMatch(words, NO_KIND);
+  assert.match(
+    differenceWords(
+      { ...(answer as object), noKind: true } as never,
+      {
+        names,
+      } as never,
+    ).join('\n'),
+    NO_KIND,
+  );
   assert.match(words, /Pier 0 to Pier 5 and 1 more\. If/u);
   assert.doesNotMatch(words, /[^\d]0\.00/u);
   for (const said of [

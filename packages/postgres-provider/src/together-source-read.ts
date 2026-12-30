@@ -500,7 +500,7 @@ const LEFT_BECAUSE = {
   cost: 'what the goods cost may not be read',
 } as const;
 function goodsWords(
-  { goods, currency, from, through }: CompaniesTogether,
+  { goods, noKind, currency, from, through }: CompaniesTogether,
   names: Members['names'],
 ): string[] {
   if (!goods)
@@ -514,6 +514,11 @@ function goodsWords(
   const papers = (all: readonly { readonly number: string }[]) =>
     someOf(all.map(({ number }) => number));
   return [
+    ...(noKind
+      ? [
+          'No kind of invoice becomes a bill in another company now, and none did between these companies, so an invoice from one of them to another that has no bill there is not named here.',
+        ]
+      : []),
     // What is too high in the balance sheet comes first: nothing else tells it.
     ...(stocked.length
       ? [

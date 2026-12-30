@@ -210,6 +210,7 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
                         pairs: [],
                         unread: [],
                         gone: [],
+                        noKind: false,
                         costed: [],
                       }),
                   }).read(view, {

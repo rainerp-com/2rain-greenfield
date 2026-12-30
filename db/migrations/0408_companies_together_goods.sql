@@ -62,12 +62,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
   -- The pairs with anything between them that this person may read, credits too. The rule is intercompany_pair_may's;
   -- a right is asked once for each company and type, in however many pairs the two stand. But where a link stands, it
-  -- does not matter whether its kind is declared now; without one it must be.
-  WITH there AS MATERIALIZED (SELECT DISTINCT a.* FROM jsonb_to_recordset(asked) a(seller uuid, invoice text, buyer uuid, bill text)
-      WHERE a.seller = ANY(companies) AND a.buyer = ANY(companies) AND (EXISTS (SELECT FROM platform.intercompany_bills b
-          WHERE (b.tenant_id, b.environment_id, b.selling_company_id, b.buying_company_id, b.invoice_entity_id, b.bill_entity_id) = (t, e, a.seller, a.buyer, a.invoice, a.bill))
-        OR EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d
-            WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (a.invoice, a.bill))
+  -- does not matter whether its kind is declared now; without one the two must be named for each other, and the kind
+  -- declared now or linked between any two of these companies: its invoices without a bill are still to be named.
+  WITH linked AS MATERIALIZED (SELECT DISTINCT b.selling_company_id AS seller, b.invoice_entity_id AS invoice, b.buying_company_id AS buyer, b.bill_entity_id AS bill
+      FROM platform.intercompany_bills b WHERE (b.tenant_id, b.environment_id) = (t, e) AND b.selling_company_id = ANY(companies) AND b.buying_company_id = ANY(companies)),
+  there AS MATERIALIZED (SELECT DISTINCT a.* FROM jsonb_to_recordset(asked) a(seller uuid, invoice text, buyer uuid, bill text)
+      WHERE a.seller = ANY(companies) AND a.buyer = ANY(companies) AND ((a.seller, a.invoice, a.buyer, a.bill) IN (SELECT l.seller, l.invoice, l.buyer, l.bill FROM linked l)
+        OR ((a.invoice, a.bill) IN (SELECT l.invoice, l.bill FROM linked l)
+            OR EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d
+              WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (a.invoice, a.bill)))
           AND EXISTS (SELECT FROM platform.intercompany_parties p WHERE (p.tenant_id, p.environment_id, p.company_id, p.counterparty_company_id, p.side)
           IN ((t, e, a.seller, a.buyer, 'customer'), (t, e, a.buyer, a.seller, 'supplier')) AND p.ended_at IS NULL))),
   sides AS MATERIALIZED (SELECT DISTINCT x.company, x.entity FROM there a CROSS JOIN LATERAL (VALUES (a.seller, a.invoice), (a.buyer, a.bill)) x(company, entity)),

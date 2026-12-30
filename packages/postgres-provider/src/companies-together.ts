@@ -342,6 +342,9 @@ export interface ReadsBetween {
    * itself can no longer be read as a paper: left out alone. The label of each,
    * only where this person may read both types. */
   readonly gone: readonly string[];
+  /** No kind of invoice becomes a bill now, and none did between these: which
+   * invoices to look for is not known. */
+  readonly noKind: boolean;
   /** Companies in which no cost of goods is a field hidden from them. */
   readonly costed: readonly string[];
 }
@@ -391,6 +394,7 @@ export interface CompaniesTogether {
   readonly unread: ReadsBetween['unread'];
   /** Kinds of linked papers that can no longer be read: nothing of them is out. */
   readonly gone: ReadsBetween['gone'];
+  readonly noKind: ReadsBetween['noKind'];
   /** Null: there is too much of it to be read, and nothing of it is out. */
   readonly goods: TogetherGoods | null;
   /** Every account that holds something or that something is taken out of. */
@@ -465,6 +469,7 @@ export function addTogether(
   goods: TogetherGoodsFacts | null = null,
   unread: ReadsBetween['unread'] = [],
   gone: ReadsBetween['gone'] = [],
+  noKind: ReadsBetween['noKind'] = false,
 ): CompaniesTogether {
   const ids = facts.companies.map(({ company }) => company);
   const at = new Map(ids.map((id, n) => [id, n]));
@@ -804,6 +809,7 @@ export function addTogether(
     linked,
     unread,
     gone,
+    noKind,
     goods: between && {
       held: money(inGoods),
       lost: money(between.lost),
@@ -1019,7 +1025,14 @@ export function createCompaniesTogetherGateway({
     if (still.length !== companies.length) return { kind: 'unavailable' };
     return said.success
       ? said.data
-      : addTogether(facts!.data, linked, between, reads.unread, reads.gone);
+      : addTogether(
+          facts!.data,
+          linked,
+          between,
+          reads.unread,
+          reads.gone,
+          reads.noKind,
+        );
   };
   return {
     async offered(view, companies) {

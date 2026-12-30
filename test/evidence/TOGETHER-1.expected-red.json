@@ -732,22 +732,32 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "the same time reads the same",
-          "expected": "sales: 7270"
+          "expected": "sales: 8270"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "an invoice to a third company is still named",
+          "expected": "sales: 8270"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "not to who may not read bills there: the rest stays",
+          "expected": "sales: 8270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "another type of bill since: still the same",
-          "expected": "sales: 7270"
+          "expected": "sales: 8270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "bills of both types stand beside each other",
-          "expected": "sales: 6970"
+          "expected": "sales: 7970"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "a type nobody can read: said by its name",
-          "expected": "7566 !== 5666"
+          "expected": "8566 !== 6666"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
@@ -765,8 +775,8 @@
       "name": "t2-kind-taken-off-read",
       "claim": "The database reads the papers of a link whether its kind is declared now or not.",
       "file": "db/migrations/0408_companies_together_goods.sql",
-      "original": "= (t, e, a.seller, a.buyer, a.invoice, a.bill))\n        OR EXISTS (SELECT FROM jsonb_array_elements",
-      "replacement": "= (t, e, a.seller, a.buyer, a.invoice, a.bill))\n        AND EXISTS (SELECT FROM jsonb_array_elements",
+      "original": "AND b.buying_company_id = ANY(companies)),\n  there AS",
+      "replacement": "AND b.buying_company_id = ANY(companies)\n        AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) d WHERE (d->>'invoiceEntityId', d->>'billEntityId') = (b.invoice_entity_id, b.bill_entity_id))),\n  there AS",
       "test": {
         "files": ["test/postgres/together-kind-off.test.ts"]
       },
@@ -774,22 +784,93 @@
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "the same time reads the same",
-          "expected": "sales: 7270"
+          "expected": "sales: 8270"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "an invoice to a third company is still named",
+          "expected": "sales: 8270"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "not to who may not read bills there: the rest stays",
+          "expected": "sales: 8270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "another type of bill since: still the same",
-          "expected": "sales: 7270"
+          "expected": "sales: 8270"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "bills of both types stand beside each other",
-          "expected": "sales: 6970"
+          "expected": "sales: 7970"
         },
         {
           "file": "test/postgres/together-kind-off.test.ts",
           "name": "a type nobody can read: said by its name",
-          "expected": "7566 !== 5666"
+          "expected": "8566 !== 6666"
+        }
+      ]
+    },
+    {
+      "name": "t2-kind-off-third-company-asked",
+      "claim": "An invoice without a bill is named between two companies that have no bill of its kind, when others of the report have one.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "const between = invoice && bill ? everyPair : linked;",
+      "replacement": "const between = part && invoice && bill ? everyPair : linked;",
+      "test": {
+        "files": ["test/postgres/together-kind-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "the same time reads the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "an invoice to a third company is still named",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-kind-off-third-company-read",
+      "claim": "The database looks for invoices of a kind that is linked between any two of the companies.",
+      "file": "db/migrations/0408_companies_together_goods.sql",
+      "original": "OR ((a.invoice, a.bill) IN (SELECT l.invoice, l.bill FROM linked l)\n            OR EXISTS",
+      "replacement": "OR (EXISTS",
+      "test": {
+        "files": ["test/postgres/together-kind-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "the same time reads the same",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "an invoice to a third company is still named",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t2-kind-off-figures-stay",
+      "claim": "Who may not read a kind that is off, between two that have no bill of it, keeps every figure.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "              part ||\n",
+      "replacement": "              true ||\n",
+      "test": {
+        "files": ["test/postgres/together-kind-off.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-kind-off.test.ts",
+          "name": "not to who may not read bills there: the rest stays",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

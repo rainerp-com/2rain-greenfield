@@ -1275,9 +1275,12 @@ export function ownCompanyBills(
      * pair of which one kind of paper is not read is unread whole.
      *
      * A kind that was taken off in Customize is read on between two companies
-     * that have links of it: its papers stay, and would count twice. Only when
-     * a type of such links cannot be read by anybody any more, it is left out
-     * alone: `gone`, for whoever may read both types; for others it is unread.
+     * that have links of it: its papers stay, and would count twice. Between
+     * every other two of these it is asked for as well, so that an invoice of
+     * it without a bill is still named; who may not read it there keeps what
+     * else the two have. Only when a type of such links cannot be read by
+     * anybody any more, it is left out alone: `gone`, for whoever may read both
+     * types; for others it is unread.
      */
     async readBetween(
       view: RequestRuntimeView,
@@ -1314,12 +1317,10 @@ export function ownCompanyBills(
         const [invoice, bill] = [invoiceType, billType].map((type) =>
           items.find((item) => item.entityId === type && item.lines),
         );
-        const between =
-          part && invoice && bill
-            ? everyPair
-            : links.filter(
-                (one) => one.invoice === invoiceType && one.bill === billType,
-              );
+        const linked = links.filter(
+          (one) => one.invoice === invoiceType && one.bill === billType,
+        );
+        const between = invoice && bill ? everyPair : linked;
         const sells = new Set<string>();
         const buys = new Set<string>();
         for (const company of new Set(between.map(({ seller }) => seller)))
@@ -1339,9 +1340,13 @@ export function ownCompanyBills(
           )
             buys.add(company);
         for (const { seller, buyer } of between)
-          if (!(sells.has(seller) && buys.has(buyer)))
-            unread.set(`${seller} ${buyer}`, [seller, buyer]);
-          else if (invoice && bill)
+          if (!(sells.has(seller) && buys.has(buyer))) {
+            if (
+              part ||
+              linked.some((one) => one.seller === seller && one.buyer === buyer)
+            )
+              unread.set(`${seller} ${buyer}`, [seller, buyer]);
+          } else if (invoice && bill)
             pairs.push({ seller, invoice: invoiceType, buyer, bill: billType });
           else gone.add(typeLabel(view, invoiceType));
       }
@@ -1370,6 +1375,7 @@ export function ownCompanyBills(
         ),
         unread: [...unread.values()],
         gone: [...gone],
+        noKind: kinds.size === 0,
         costed,
       };
     },
