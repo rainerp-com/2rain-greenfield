@@ -1,3 +1,4 @@
+import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -3254,7 +3255,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               : '';
             if (first && last && role?.holdingRoleId !== undefined)
               // PREPAID-SPREAD-1: equal shares; odd cents fall inside the row.
-              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost${on} in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
+              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost${on} in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes under ${buttonNamed('recognizeOverTime')}.`;
             else if (first && last)
               detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly${on} over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
           }

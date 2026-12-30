@@ -34,7 +34,6 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { worldOver } from '../agent/agent-world.js';
 import { migrationsDirectory } from './customization-fixture.js';
 import { openItemApplication, openItemAuthored } from './open-item-fixture.js';
-import { formWith } from './page-form.js';
 import { withEphemeralPostgres } from './postgres.js';
 import { pageText } from './visible-text.js';
 
@@ -347,7 +346,10 @@ async function open(
       record: companyId,
     };
     const { asked, done } = await pressBooksAct(
-      (form) => page(who, at, form),
+      async (form) => {
+        const answer = await page(who, at, form);
+        return { status: answer.statusCode, html: answer.html };
+      },
       name,
       companyId,
       Object.fromEntries(

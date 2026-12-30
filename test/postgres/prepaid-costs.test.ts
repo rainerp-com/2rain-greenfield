@@ -1041,7 +1041,7 @@ test(
               const count = await entries(late);
               assert.equal(
                 await said(press(RUN, late, rest.recordId)),
-                `The books are closed through ${day}, so nothing can be booked on ${day}. Reopen that month on the company page first. Nothing was changed.`,
+                `The books are closed through ${day}, so nothing can be booked on ${day}. Reopen that month with “Reopen books to” first. Nothing was changed. If no page has the button “Reopen books to”, add it in Customize; it comes with “Books”.`,
                 'a closed month was not refused in words',
               );
               assert.equal(await entries(late), count);

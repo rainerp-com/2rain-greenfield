@@ -485,6 +485,7 @@ interface CustomizationTargets {
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
   readonly linkedSteps?: ServiceTargets['linkedSteps'];
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'];
   readonly linkedStepRemovals?: ServiceTargets['linkedStepRemovals'];
   readonly openedRecords?: ServiceTargets['openedRecords'];
   readonly openedRecordRemovals?: ServiceTargets['openedRecordRemovals'];
@@ -3544,9 +3545,12 @@ async function overview(
 
 /** BOOKS-PARTS-1: the change a new version waits for, filled in: the parts whose
  * buttons a page has, each on that page. */
-const partsKept = (targets: ServiceTargets) =>
+interface PartsOffered {
+  readonly enginePartOffers?: ServiceTargets['enginePartOffers'] | undefined;
+}
+const partsKept = (targets: PartsOffered) =>
   (targets.enginePartOffers ?? []).filter(({ keeps }) => keeps);
-const keepsButtons = (targets: ServiceTargets): string => {
+const keepsButtons = (targets: PartsOffered): string => {
   const kept = partsKept(targets);
   return kept.length
     ? `<form method="post" data-keep-buttons><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareEnginePart"><input type="hidden" name="keep" value="yes"><p>This adds, on the page where they stand today: ${escapeHtml(kept.map(({ label }) => label.replace(/ \(add it\)$/u, '')).join('; '))}. It gives nobody a right, and nothing that is posted changes.</p><button class="primary-action">Keep these buttons</button></form>`

@@ -138,7 +138,7 @@ for (const [name, changed] of [
               const screen = (form: Record<string, string> | null = null) =>
                 renderCustomizeScreen(
                   service as never,
-                  new URL('http://page.local/?customize'),
+                  'http://page.local/?customize',
                   form as never,
                 );
               const shown = await screen();

@@ -89,7 +89,7 @@ async function sees(
   assert.doesNotMatch(found.html, /bookkeeping_draft/u);
   return w.app.runtime.entry.run(
     { headers: { cookie: 'northstar-demo-actor=buyer' } },
-    (view: never) => Promise.resolve(operations(view)),
+    (view) => Promise.resolve(operations(view)),
   );
 }
 const company = (
@@ -183,7 +183,7 @@ test(
         }
         const offered = await w.app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
-          (view: never) => Promise.resolve(operations(view)),
+          (view) => Promise.resolve(operations(view)),
         );
         assert.deepEqual(offered, []);
       });
