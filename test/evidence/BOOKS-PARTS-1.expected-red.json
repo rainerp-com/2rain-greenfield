@@ -133,6 +133,11 @@
           "file": "test/unit/placed-things.test.ts",
           "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a new release that leaves out a page no part closes is not stored",
+          "expected": "PLACED_THING_RETIRED"
         }
       ]
     },
