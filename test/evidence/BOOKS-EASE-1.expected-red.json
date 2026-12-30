@@ -235,6 +235,11 @@
       "kills": [
         {
           "file": "test/unit/ask-from-list.test.ts",
+          "name": "only digits are a number, and no name that has them is taken",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/ask-from-list.test.ts",
           "name": "a wrong number in a form is said, and no other one stands in its place",
           "expected": "Nothing on the list has"
         }
