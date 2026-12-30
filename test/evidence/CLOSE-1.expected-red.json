@@ -282,6 +282,11 @@
           "file": "test/postgres/ledger-close.test.ts",
           "name": "nothing posts into a closed date: the writer is the one route and refuses every kind",
           "expected": "ledger\\.closeProjectionMismatch"
+        },
+        {
+          "file": "test/postgres/ledger-close.test.ts",
+          "name": "close refuses while a scheduled reversal is due on or before the close date",
+          "expected": "closeProjectionMismatch"
         }
       ]
     },
