@@ -155,6 +155,16 @@
           "file": "test/postgres/tax-boxes-goods.test.ts",
           "name": "half goes back: the credit turns half of both sides, the second the rest",
           "expected": "Total CAD 52\\.50"
+        },
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "beside a tax that is charged, and claimed by 0: 105.00, with its credit",
+          "expected": "payable: 5750"
+        },
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "without a number there nothing is claimed: 105.00, with its credit",
+          "expected": "payable: 5250"
         }
       ]
     },
