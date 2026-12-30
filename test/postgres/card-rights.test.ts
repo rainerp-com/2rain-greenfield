@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { BANK_PAPERS } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL,
@@ -202,6 +203,40 @@ test(
           assert.equal(await told('buyer', 'Of Ben'), 1);
           await w.names(bens.record, ida);
           assert.equal(await told('buyer', 'Of Ben'), 0);
+          await w.names(bens.record, ben);
+          assert.equal(await told('buyer', 'Of Ben'), 1);
+          // A record that was removed holds nothing.
+          await w.pool.query(
+            `UPDATE ${w.table(`${NS}:entity.${HELD}`).name} SET archived_at = clock_timestamp() WHERE record_id = $1`,
+            [bens.record],
+          );
+          assert.equal(await told('buyer', 'Of Ben'), 0);
+        },
+      );
+
+      await t.test(
+        'who may not open the paper reads that it is there, and not what it is called',
+        async () => {
+          const line = await (await card()).line(day(6), -1, 'Closed paper');
+          const slip = await w.slip('Nobody reads this', null, null);
+          assert.equal(await put('manager', SLIP, slip, line), 'done');
+          await w.photo(SLIP, slip);
+          await holds([`${NS}:permission.${SLIP}_read`]);
+          try {
+            const [row] = (await w.papers('buyer')).filter(
+              ({ text }) => text[BANK_PAPERS.words] === 'Closed paper',
+            );
+            assert.equal(row!.text[BANK_PAPERS.paper], 'There');
+            assert.doesNotMatch(JSON.stringify(row), /Nobody reads this/u);
+            const page = await w.visit(
+              w.recordUrl(SLIP, slip),
+              undefined,
+              'buyer',
+            );
+            assert.doesNotMatch(page.html, /Nobody reads this/u);
+          } finally {
+            await holds();
+          }
         },
       );
 
