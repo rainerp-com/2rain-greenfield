@@ -6,6 +6,7 @@ import type {
 import {
   openedSourceReport,
   sourceChoicesOf,
+  askedLine,
   type SourceReport,
 } from './declared-report.js';
 import { restsAsker, type RestsAsker } from './engine-rests.js';
@@ -1236,11 +1237,13 @@ export class SemanticQueryGateway {
   sourceReport(
     _view: IssuedRequestRuntimeView,
     report: RegisteredReport,
+    /** TAX-BOXES-1: the rows behind this line of it, in its place. */
+    lineId?: string,
   ): Promise<SourceReport | null> {
     const choices = sourceChoicesOf(report);
     const sources = choices && this.reportSources();
     return Promise.resolve(
-      sources ? openedSourceReport(sources, choices) : null,
+      sources ? openedSourceReport(sources, choices, lineId) : null,
     );
   }
 
@@ -1884,7 +1887,7 @@ export class SemanticQueryGateway {
       remaining,
       queries: this,
       ...(sourceChoicesOf(report) && {
-        reads: await this.sourceReport(view, report),
+        reads: await this.sourceReport(view, report, askedLine(req.parameters)),
       }),
     };
   }

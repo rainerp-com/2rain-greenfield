@@ -1419,7 +1419,7 @@ CREATE TRIGGER tax_return_entries_kept_whole BEFORE TRUNCATE ON platform.tax_ret
 CREATE FUNCTION north_star_internal.tax_rows_of(company uuid, since_day date, through_day date)
 RETURNS TABLE (entry_id uuid, entry_number bigint, entry_day date, day date, late_since date, late_through date, what text,
   component_id text, jurisdiction_id text, code text, rate numeric, account_id uuid, currency_code text, amount numeric,
-  source_type_id text, record_id uuid, owes boolean)
+  source_type_id text, record_id uuid, owes boolean, held text)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH scope AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
   filed AS MATERIALIZED (SELECT r.return_id, r.jurisdiction_id, r.since, r.through FROM scope CROSS JOIN platform.tax_returns r
@@ -1516,7 +1516,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       -- What a filing moved is in no return: it stands on its own day.
       CASE WHEN r.what = 'moved' THEN x.entry_day WHEN inside.return_id IS NOT NULL THEN greatest(x.entry_day, inside.since)
         WHEN own.return_id IS NOT NULL THEN (SELECT max(f.through) + 1 FROM filed f WHERE f.jurisdiction_id = k.jurisdiction_id)
-        ELSE x.entry_day END AS day, r.what = 'moved' OR inside.return_id IS NOT DISTINCT FROM own.return_id AS in_time
+        ELSE x.entry_day END AS day, r.what = 'moved' OR inside.return_id IS NOT DISTINCT FROM own.return_id AS in_time,
+      inside.return_id IS NOT NULL AS inside, x.entry_day < (SELECT min(f.since) FROM filed f WHERE f.jurisdiction_id = k.jurisdiction_id) AS earlier
     FROM scope CROSS JOIN told r JOIN entries x USING (entry_id)
     JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) =
       (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), r.component_id)
@@ -1526,32 +1527,39 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     LEFT JOIN filed own ON own.jurisdiction_id = k.jurisdiction_id AND x.entry_day BETWEEN own.since AND own.through)
   SELECT c.entry_id, c.entry_number, c.entry_day, c.day, CASE WHEN NOT c.in_time THEN c.late_since END, CASE WHEN NOT c.in_time THEN c.late_through END,
       c.what, c.component_id, c.jurisdiction_id, c.code, c.rate, c.account_id, c.currency_code, c.amount, c.source_type_id, c.record_id,
-      c.what IN ('taxSold', 'owing', 'claimed', 'owingClaimed', 'claimedByHand')
+      c.what IN ('taxSold', 'owing', 'claimed', 'owingClaimed', 'claimedByHand'),
+      CASE WHEN c.what = 'moved' THEN 'moved' WHEN c.inside THEN 'filed' WHEN NOT c.in_time THEN 'late' WHEN c.earlier THEN 'before' ELSE 'open' END
     FROM counted c WHERE c.day BETWEEN since_day AND through_day
+$$;
+
+-- The types whose papers this person may open in this company, by the one plain
+-- read of each, as the drill of the general ledger finds it (0387).
+CREATE FUNCTION north_star_internal.tax_types_seen(company uuid, released uuid) RETURNS text[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(array_agg(r.type_id), '{}') FROM (
+    SELECT q->>'sourceEntityId' AS type_id
+      FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries') q
+      WHERE q->>'queryType' = 'get' AND q->>'tier' = 'q0' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
+        AND q#>>'{legalEntityScope,cardinality}' = 'exactlyOne' AND q#>>'{filter,kind}' = 'booleanPredicate' AND q#>>'{filter,value}' = 'true'
+      GROUP BY 1 HAVING count(*) = 1 AND bool_and(north_star_internal.ledger_may(company, q->>'permissionId', q->>'sourceEntityId'))) r
 $$;
 
 -- The rows a report reads, behind the gate of the tax report. What a paper is, is
 -- told only to who may read that type; for another it reads `hidden`.
 CREATE FUNCTION north_star_internal.tax_source_rows(company uuid, released uuid, pinned_fence bigint, epoch text, since_day date, through_day date)
 RETURNS TABLE (row_id text, day date, entry_day date, entry text, late_for text, what text, tax text, office text, code text, rate numeric,
-  account text, currency text, amount numeric, from_type text, from_record uuid)
+  account text, currency text, amount numeric, from_type text, from_record uuid, held text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); catalog jsonb; seen text[]; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); seen text[]; BEGIN
   IF platform.tax_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
-  catalog := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog');
-  -- The one plain read of a type, as the drill of the general ledger finds it (0387).
-  SELECT coalesce(array_agg(r.type_id), '{}') INTO seen FROM (
-    SELECT q->>'sourceEntityId' AS type_id FROM jsonb_array_elements(catalog->'queries') q
-      WHERE q->>'queryType' = 'get' AND q->>'tier' = 'q0' AND q->>'lifecycle' = 'active' AND NOT (q ? 'readModel')
-        AND q#>>'{legalEntityScope,cardinality}' = 'exactlyOne' AND q#>>'{filter,kind}' = 'booleanPredicate' AND q#>>'{filter,value}' = 'true'
-      GROUP BY 1 HAVING count(*) = 1 AND bool_and(north_star_internal.ledger_may(company, q->>'permissionId', q->>'sourceEntityId'))) r;
+  seen := north_star_internal.tax_types_seen(company, released);
   RETURN QUERY SELECT concat_ws('/', r.entry_number, r.what, r.component_id, r.code, r.account_id), r.day, r.entry_day, r.entry_number::text,
       CASE WHEN r.late_since IS NOT NULL THEN r.late_since || ' to ' || r.late_through END, r.what, k.label, p.label, r.code, r.rate,
       a.account_code || ' ' || a.label, r.currency_code, round(r.amount / 10::numeric ^ u.minor_unit, u.minor_unit),
       CASE WHEN r.source_type_id = ANY (seen) THEN r.source_type_id WHEN r.source_type_id IS NOT NULL THEN 'hidden' END,
-      CASE WHEN r.source_type_id = ANY (seen) THEN r.record_id END
+      CASE WHEN r.source_type_id = ANY (seen) THEN r.record_id END, r.held
     FROM north_star_internal.tax_rows_of(company, since_day, through_day) r
     JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (t, e, r.component_id)
     JOIN platform.tax_places p ON (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, r.jurisdiction_id)
@@ -1585,15 +1593,18 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     AND north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal')
 $$;
 
--- What a return of these days holds and books. The same for the review and, under
+-- What a return of these days holds and books. It holds every entry with a row of
+-- the office, taxed or not. `also`: money paid by hand, or brought over, is moved
+-- only where the box of the form that says what is owed counts it. The same for the review and, under
 -- the company's lock, for the filing. Every refusal by its name.
-CREATE FUNCTION north_star_internal.tax_return_plan(company uuid, place text, since_day date, through_day date, account_code text, on_day date) RETURNS jsonb
+CREATE FUNCTION north_star_internal.tax_return_plan(company uuid, place text, since_day date, through_day date, account_code text, on_day date, also text[]) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   books platform.ledger_companies; last date; today date; found record; currency text; minor smallint; control platform.ledger_accounts;
   owed bigint; legs jsonb; plan jsonb; digest text; BEGIN
   SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
   IF books.books_start IS NULL THEN RAISE EXCEPTION 'taxReturn.booksNotStarted'; END IF;
+  IF also IS NULL OR NOT also <@ ARRAY['byHand', 'broughtOver'] THEN RAISE EXCEPTION 'taxReturn.boxDiffers'; END IF;
   IF NOT EXISTS (SELECT FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, place)) THEN
     RAISE EXCEPTION 'taxReturn.officeUnknown'; END IF;
   today := north_star_internal.ledger_business_day(company, statement_timestamp());
@@ -1635,12 +1646,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           (t, e, company, a.document_entity_id, a.record_id) AND i.entry_kind = 'posting' AND i.reason_code = 'openItem.issue')
     LIMIT 5) n;
   IF found.string_agg IS NOT NULL THEN RAISE EXCEPTION 'taxReturn.notTied: %', found.string_agg; END IF;
-  SELECT count(DISTINCT r.currency_code) AS n, min(r.currency_code) AS one, coalesce(sum(r.amount) FILTER (WHERE r.owes), 0) AS owed,
-      encode(sha256(convert_to(coalesce(string_agg(concat_ws('|', r.entry_id, r.what, r.component_id, r.code, r.account_id, r.amount, r.day, r.late_since), E'\n'
+  SELECT count(DISTINCT r.currency_code) AS n, min(r.currency_code) AS one, coalesce(sum(r.amount) FILTER (WHERE r.owes OR r.what = ANY (also)), 0) AS owed,
+      encode(sha256(convert_to(coalesce(string_agg(concat_ws('|', r.entry_id, r.what, r.component_id, r.code, r.account_id, r.amount, r.day, r.held, r.late_since), E'\n'
         ORDER BY r.entry_id, r.what, r.component_id, r.code COLLATE "C", r.account_id), ''), 'UTF8')), 'hex') AS digest
     INTO found FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place;
   IF found.n > 1 THEN RAISE EXCEPTION 'taxReturn.currencies'; END IF;
-  currency := found.one; owed := found.owed; digest := found.digest;
+  -- Without any tax the zeros are in the currency the books hold most of.
+  currency := coalesce(found.one, (SELECT b.currency_code FROM platform.ledger_balances b WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company)
+    GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1));
+  IF currency IS NULL THEN RAISE EXCEPTION 'taxReturn.booksNotStarted'; END IF;
+  owed := found.owed; digest := found.digest;
   SELECT a.* INTO control FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)
     AND a.account_code = tax_return_plan.account_code AND a.active
     AND a.kind_role_id IN ('northstar.ledger:role.other_current_liability', 'northstar.ledger:role.other_current_asset')
@@ -1650,26 +1665,48 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT coalesce(jsonb_agg(jsonb_build_object('accountId', s.account_id, 'qualifier', s.component_id, 'side', CASE WHEN s.amount > 0 THEN 'D' ELSE 'C' END,
       'amount', abs(s.amount)::bigint) ORDER BY a.account_code COLLATE "C", s.component_id COLLATE "C"), '[]') INTO legs
     FROM (SELECT r.account_id, r.component_id, sum(r.amount) AS amount FROM north_star_internal.tax_rows_of(company, since_day, through_day) r
-        WHERE r.jurisdiction_id = place AND r.owes GROUP BY 1, 2 HAVING sum(r.amount) <> 0) s
+        WHERE r.jurisdiction_id = place AND (r.owes OR r.what = ANY (also)) GROUP BY 1, 2 HAVING sum(r.amount) <> 0) s
     JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, s.account_id);
   IF owed <> 0 THEN legs := legs || jsonb_build_array(jsonb_build_object('accountId', control.account_id, 'side', CASE WHEN owed > 0 THEN 'C' ELSE 'D' END,
     'amount', abs(owed))); END IF;
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = currency;
   plan := jsonb_build_object('company', company, 'office', place, 'since', since_day, 'through', through_day, 'entryDay', on_day, 'currency', currency,
-    'minorUnit', minor, 'owedMinor', owed::text, 'account', control.account_id, 'legs', legs, 'rows', digest, 'closedThrough', books.closed_through);
+    'minorUnit', minor, 'owedMinor', owed::text, 'account', control.account_id, 'also', to_jsonb(also), 'legs', legs, 'rows', digest, 'closedThrough', books.closed_through);
   RETURN plan || jsonb_build_object('digest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
+
+-- Entries by name for a person: the day, the days they belong to, their tax and
+-- what was sold or bought. A paper this person may not open keeps its amounts and
+-- loses its name. Fifty by name; the count is of all.
+CREATE FUNCTION north_star_internal.tax_entries_named(company uuid, released uuid, place text, since_day date, through_day date, wanted text) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH seen AS MATERIALIZED (SELECT north_star_internal.tax_types_seen(company, released) AS types),
+  found AS (SELECT r.entry_id, r.entry_number, r.entry_day, r.source_type_id, r.record_id, min(r.late_since) AS late_since, min(r.late_through) AS late_through,
+      coalesce(sum(r.amount) FILTER (WHERE r.account_id IS NOT NULL), 0) AS tax,
+      coalesce(sum(r.amount) FILTER (WHERE r.account_id IS NULL AND r.what <> 'notClaimed' AND r.component_id = r.first_tax), 0) AS base,
+      row_number() OVER (ORDER BY r.entry_day, r.entry_number) AS n
+    FROM (SELECT x.*, min(x.component_id) OVER (PARTITION BY x.entry_id) AS first_tax
+        FROM north_star_internal.tax_rows_of(company, since_day, through_day) x WHERE x.jurisdiction_id = place) r
+    WHERE CASE wanted WHEN 'late' THEN r.late_since IS NOT NULL WHEN 'before' THEN r.held IN ('before', 'open')
+      ELSE r.what IN ('byHand', 'broughtOver') END
+    GROUP BY 1, 2, 3, 4, 5)
+  SELECT jsonb_build_object('count', count(*), 'rows', coalesce(jsonb_agg(jsonb_build_object('entry', f.entry_number::text, 'day', f.entry_day,
+      'of', f.late_since || ' to ' || f.late_through, 'taxMinor', f.tax::text, 'baseMinor', f.base::text,
+      'type', CASE WHEN f.source_type_id = ANY (s.types) THEN f.source_type_id END,
+      'record', CASE WHEN f.source_type_id = ANY (s.types) THEN f.record_id END) ORDER BY f.n) FILTER (WHERE f.n <= 50), '[]'))
+    FROM found f CROSS JOIN seen s
+$$;
 
 -- The review: the plan, with what a person reads beside the boxes. NULL: not theirs.
 CREATE FUNCTION platform.tax_return_review(company uuid, released uuid, pinned_fence bigint, epoch text, place text, since_day date, through_day date,
-  account_code text, on_day date) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); plan jsonb; BEGIN
+  account_code text, on_day date, also text[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); plan jsonb; books platform.ledger_companies;
+  first date; BEGIN
   IF NOT north_star_internal.tax_return_may(company, released, pinned_fence, epoch) THEN RETURN NULL; END IF;
+  SELECT * INTO books FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company);
   -- Without days: what the form can offer.
   IF place IS NULL OR through_day IS NULL THEN RETURN jsonb_build_object(
-    'today', north_star_internal.ledger_business_day(company, statement_timestamp()),
-    'booksStart', (SELECT c.books_start FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)),
-    'closedThrough', (SELECT c.closed_through FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company)),
+    'today', north_star_internal.ledger_business_day(company, statement_timestamp()), 'booksStart', books.books_start, 'closedThrough', books.closed_through,
     'offices', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.jurisdiction_id, 'label', p.label, 'next', (SELECT max(r.through) + 1 FROM platform.tax_returns r
           WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, p.jurisdiction_id) AND r.undone_at IS NULL)) ORDER BY p.label, p.jurisdiction_id), '[]')
       FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id) = (t, e) AND EXISTS (SELECT FROM platform.tax_components k
@@ -1678,23 +1715,29 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.active
         AND a.kind_role_id IN ('northstar.ledger:role.other_current_liability', 'northstar.ledger:role.other_current_asset')
         AND NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, a.account_id)))); END IF;
-  plan := north_star_internal.tax_return_plan(company, place, since_day, through_day, account_code, on_day);
-  RETURN plan || jsonb_build_object(
+  plan := north_star_internal.tax_return_plan(company, place, since_day, through_day, account_code, on_day, also);
+  SELECT coalesce(min(r.since), since_day) INTO first FROM platform.tax_returns r
+    WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) = (t, e, company, place) AND r.undone_at IS NULL;
+  RETURN plan || jsonb_build_object('revision', north_star_internal.ledger_company_live(company, false),
     'names', (SELECT coalesce(jsonb_object_agg(a.account_id, a.account_code || ' ' || a.label), '{}') FROM platform.ledger_accounts a
       WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company) AND a.account_id IN (SELECT (l->>'accountId')::uuid FROM jsonb_array_elements(plan->'legs') l)),
-    -- Fifty by name; the count is of all.
-    'late', (SELECT coalesce(jsonb_agg(jsonb_build_object('entry', l.entry_number::text, 'day', l.entry_day, 'of', l.late_since || ' to ' || l.late_through,
-        'amountMinor', l.amount::text) ORDER BY l.entry_number) FILTER (WHERE l.n <= 50), '[]') FROM (SELECT r.entry_number, r.entry_day, r.late_since, r.late_through,
-          coalesce(sum(r.amount) FILTER (WHERE r.owes), 0) AS amount, row_number() OVER (ORDER BY r.entry_number) AS n
-        FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place AND r.late_since IS NOT NULL GROUP BY 1, 2, 3, 4) l),
-    'lateCount', (SELECT count(DISTINCT r.entry_id) FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place AND r.late_since IS NOT NULL),
-    -- Tax of days before the first return stands in none, and is said.
-    'before', (SELECT count(DISTINCT x.entry_id) FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
-      JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (x.tenant_id, x.environment_id, l.qualifier)
-      WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND k.jurisdiction_id = place AND x.entry_kind = 'posting'
-        AND l.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')
-        AND x.accounting_date < coalesce((SELECT min(r.since) FROM platform.tax_returns r WHERE (r.tenant_id, r.environment_id, r.company_id, r.jurisdiction_id) =
-          (t, e, company, place) AND r.undone_at IS NULL), since_day))); END $$;
+    -- What could be counted beside the tax of the papers, by its kind.
+    'beside', (SELECT coalesce(jsonb_object_agg(b.what, b.amount::text), '{}') FROM (SELECT r.what, sum(r.amount) AS amount
+      FROM north_star_internal.tax_rows_of(company, since_day, through_day) r WHERE r.jurisdiction_id = place AND r.what IN ('byHand', 'broughtOver') GROUP BY 1) b),
+    -- Each tax account of the office: what stands on it, what this return moves, what stays.
+    'stands', (SELECT coalesce(jsonb_agg(jsonb_build_object('account', a.account_code || ' ' || a.label, 'tax', k.label, 'stoodMinor', h.stood::text,
+          'movesMinor', coalesce((SELECT sum(CASE l->>'side' WHEN 'D' THEN (l->>'amount')::numeric ELSE -(l->>'amount')::numeric END) FROM jsonb_array_elements(plan->'legs') l
+            WHERE l->>'accountId' = h.account_id::text AND l->>'qualifier' = h.qualifier), 0)::text) ORDER BY a.account_code COLLATE "C", k.label, h.qualifier), '[]')
+      FROM (SELECT l.account_id, l.qualifier, sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::numeric AS stood
+          FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id, environment_id, company_id, entry_id)
+          WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.accounting_date <= on_day AND x.currency_code = plan->>'currency'
+            AND l.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable') GROUP BY 1, 2) h
+      JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id, k.jurisdiction_id) = (t, e, h.qualifier, place)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, h.account_id)),
+    'late', north_star_internal.tax_entries_named(company, released, place, since_day, through_day, 'late'),
+    'byHand', north_star_internal.tax_entries_named(company, released, place, since_day, through_day, 'hand'),
+    'before', CASE WHEN first > books.books_start THEN north_star_internal.tax_entries_named(company, released, place, books.books_start, first - 1, 'before')
+      ELSE '{"count":0,"rows":[]}'::jsonb END); END $$;
 
 -- What a return says of itself, for the page that filed it or took it back.
 CREATE FUNCTION north_star_internal.tax_return_told(company uuid, filed uuid) RETURNS jsonb
@@ -1709,48 +1752,42 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Files it: the plan again under the company's lock, and nothing if it is another one.
-CREATE FUNCTION platform.tax_return_file(company uuid, released uuid, expected_fence bigint, epoch text, request uuid, said jsonb) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+CREATE FUNCTION north_star_internal.tax_return_file(company uuid, released uuid, person uuid, invocation uuid, request uuid, said jsonb) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; plan jsonb; entry uuid; filed uuid := gen_random_uuid();
-  owed_box jsonb; members jsonb; BEGIN
-  PERFORM north_star_internal.ledger_require_writer();
-  PERFORM FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, expected_fence) FOR SHARE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
-  IF epoch IS DISTINCT FROM 'northstar.current-policy/' || platform.lock_current_policy_epoch(t, e) THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
-  IF person IS NULL OR request IS NULL OR NOT north_star_internal.tax_return_may(company, released, expected_fence, epoch)
-     OR north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
-  -- As Close: every writer of the ledger is before this, or waits for it.
-  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR UPDATE;
-  plan := north_star_internal.tax_return_plan(company, said->>'office', (said->>'since')::date, (said->>'through')::date, said->>'account', (said->>'entryDay')::date);
+  plan jsonb; entry uuid; filed uuid := gen_random_uuid(); owed_box jsonb; members jsonb; BEGIN
+  plan := north_star_internal.tax_return_plan(company, said->>'office', north_star_internal.ledger_civil_date(said->>'since'),
+    north_star_internal.ledger_civil_date(said->>'through'), said->>'account', north_star_internal.ledger_civil_date(said->>'entryDay'),
+    ARRAY(SELECT jsonb_array_elements_text(said->'also')));
   IF plan->>'digest' IS DISTINCT FROM said->>'digest' THEN RAISE EXCEPTION 'taxReturn.changed'; END IF;
   -- The box that says what is owed is what the tax accounts say, or nothing is filed.
   SELECT b INTO owed_box FROM jsonb_array_elements(said->'boxes') b WHERE b->>'id' = said->>'owedBox';
-  IF owed_box IS NULL OR (owed_box->>'amount')::numeric * 10::numeric ^ coalesce((plan->>'minorUnit')::int, 2) IS DISTINCT FROM (plan->>'owedMinor')::numeric THEN
+  IF owed_box IS NULL OR (owed_box->>'amount')::numeric * 10::numeric ^ (plan->>'minorUnit')::int IS DISTINCT FROM (plan->>'owedMinor')::numeric THEN
     RAISE EXCEPTION 'taxReturn.boxDiffers'; END IF;
   -- What it holds, read before anything of it is written.
   SELECT coalesce(jsonb_agg(jsonb_build_object('entry', r.entry_id, 'late', r.late)), '[]') INTO members FROM (
-    SELECT i.entry_id, bool_or(i.late_since IS NOT NULL) AS late FROM north_star_internal.tax_rows_of(company, (plan->>'since')::date, (plan->>'through')::date) i
+    SELECT i.entry_id, bool_or(i.late_since IS NOT NULL) AS late
+      FROM north_star_internal.tax_rows_of(company, (plan->>'since')::date, (plan->>'through')::date) i
       WHERE i.jurisdiction_id = plan->>'office' AND i.what <> 'moved' GROUP BY 1) r;
   IF plan->'legs' <> '[]'::jsonb THEN
     entry := north_star_internal.ledger_write_entry(released, company, 'manual', jsonb_build_object('civil', plan->>'entryDay'), plan->>'currency', plan->'legs',
-      jsonb_build_object('operationReceiptId', filed, 'entryOrdinal', 1, 'reasonCode', 'tax.returnFiled'), NULL);
+      jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1, 'reasonCode', 'tax.returnFiled'), NULL);
     INSERT INTO platform.ledger_hand_tax_lines (tenant_id, environment_id, company_id, entry_id, line_number, component_id, tax_use)
       SELECT t, e, company, entry, n, l->>'qualifier', 'payment' FROM jsonb_array_elements(plan->'legs') WITH ORDINALITY x(l, n) WHERE l->>'qualifier' IS NOT NULL; END IF;
   INSERT INTO platform.tax_returns (tenant_id, environment_id, return_id, company_id, jurisdiction_id, office, form_id, form_label, since, through, currency_code,
       boxes, form, owed_box, owed_minor, rows_digest, entry_day, entry_id, filed_by, filed_request)
     SELECT t, e, filed, company, p.jurisdiction_id, p.label, said->>'formId', said->>'formLabel', (plan->>'since')::date, (plan->>'through')::date,
-        coalesce(plan->>'currency', said->>'currency'), said->'boxes', said->'form', said->>'owedBox', (plan->>'owedMinor')::bigint, plan->>'rows', (plan->>'entryDay')::date, entry, person, request
+        plan->>'currency', said->'boxes', said->'form', said->>'owedBox', (plan->>'owedMinor')::bigint, plan->>'rows', (plan->>'entryDay')::date, entry, person, request
       FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id, p.jurisdiction_id) = (t, e, plan->>'office');
   INSERT INTO platform.tax_return_entries (tenant_id, environment_id, return_id, company_id, jurisdiction_id, entry_id, late)
     SELECT t, e, filed, company, plan->>'office', (m->>'entry')::uuid, (m->>'late')::boolean FROM jsonb_array_elements(members) m;
-  RETURN north_star_internal.tax_return_told(company, filed); END $$;
+  RETURN filed; END $$;
 
 -- What taking a return back would do. NULL: not theirs, or there is none.
 CREATE FUNCTION platform.tax_return_undo_review(company uuid, released uuid, pinned_fence bigint, epoch text, filed uuid) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN north_star_internal.tax_return_may(company, released, pinned_fence, epoch) THEN (
-    SELECT north_star_internal.tax_return_told(company, r.return_id) || jsonb_build_object('entryDay', r.entry_day, 'owedMinor', r.owed_minor::text,
+    SELECT north_star_internal.tax_return_told(company, r.return_id) || jsonb_build_object('revision', north_star_internal.ledger_company_live(company, false), 'entryDay', r.entry_day, 'owedMinor', r.owed_minor::text,
         'currency', r.currency_code, 'minorUnit', u.minor_unit, 'today', north_star_internal.ledger_business_day(company, statement_timestamp()),
         'closedThrough', (SELECT c.closed_through FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (r.tenant_id, r.environment_id, r.company_id)),
         'later', EXISTS (SELECT FROM platform.tax_returns n WHERE (n.tenant_id, n.environment_id, n.company_id, n.jurisdiction_id) =
@@ -1762,25 +1799,18 @@ $$;
 
 -- Takes the last return of an office back: its entry turned back on a day, what it
 -- held free again, and the return stays with who took it back and when.
-CREATE FUNCTION platform.tax_return_undo(company uuid, released uuid, expected_fence bigint, epoch text, request uuid, filed uuid, on_day date) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; r platform.tax_returns; mirror uuid; BEGIN
-  PERFORM north_star_internal.ledger_require_writer();
-  PERFORM FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, expected_fence) FOR SHARE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
-  IF epoch IS DISTINCT FROM 'northstar.current-policy/' || platform.lock_current_policy_epoch(t, e) THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
-  IF person IS NULL OR request IS NULL OR NOT north_star_internal.tax_return_may(company, released, expected_fence, epoch)
-     OR north_star_internal.ledger_company_live(company, true) IS NULL THEN RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
-  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR UPDATE;
+CREATE FUNCTION north_star_internal.tax_return_undo(company uuid, released uuid, person uuid, request uuid, filed uuid, on_day date) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); r platform.tax_returns; mirror uuid; BEGIN
   SELECT * INTO r FROM platform.tax_returns x WHERE (x.tenant_id, x.environment_id, x.company_id, x.return_id) = (t, e, company, filed) FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
   IF r.undone_at IS NOT NULL THEN RAISE EXCEPTION 'taxReturn.undone'; END IF;
   IF EXISTS (SELECT FROM platform.tax_returns n WHERE (n.tenant_id, n.environment_id, n.company_id, n.jurisdiction_id) = (t, e, company, r.jurisdiction_id)
       AND n.undone_at IS NULL AND n.since > r.since) THEN RAISE EXCEPTION 'taxReturn.laterFiled'; END IF;
   IF r.entry_id IS NOT NULL THEN
     IF on_day IS NULL OR on_day < r.entry_day OR on_day > north_star_internal.ledger_business_day(company, statement_timestamp()) THEN
       RAISE EXCEPTION 'taxReturn.undoDay: %', r.entry_day; END IF;
+    -- The writer takes a reversal only with its row for that very day (0402 does the same).
     INSERT INTO platform.ledger_scheduled_reversals (tenant_id, environment_id, company_id, original_entry_id, currency_code, reverse_on, state)
       VALUES (t, e, company, r.entry_id, r.currency_code, on_day, 'due');
     mirror := north_star_internal.ledger_write_entry(released, company, 'reversal', jsonb_build_object('civil', to_char(on_day, 'YYYY-MM-DD')), r.currency_code,
@@ -1790,7 +1820,40 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.tax_returns SET undone_by = person, undone_at = clock_timestamp(), undone_request = request, undone_entry_id = mirror
     WHERE (tenant_id, environment_id, return_id) = (t, e, filed);
   UPDATE platform.tax_return_entries SET live = false WHERE (tenant_id, environment_id, return_id) = (t, e, filed) AND live;
-  RETURN north_star_internal.tax_return_told(company, filed); END $$;
+  RETURN filed; END $$;
+
+-- The one way in for both, on the journal's own Post: its permission, and the
+-- single-use confirmation of the press, consumed here as every posting does. The
+-- record is the company; `taxReturn` holds what the person said yes to.
+CREATE FUNCTION platform.tax_return_apply(grant_key uuid, released uuid, expected_fence bigint, operation text, request_key uuid, channel text,
+  policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; company uuid; said jsonb; invocation uuid; locked text; stored bigint; filed uuid; BEGIN
+  PERFORM north_star_internal.ledger_require_writer();
+  IF jsonb_typeof(input) IS DISTINCT FROM 'object' OR input - 'recordId' - 'expectedRevision' - 'arguments' <> '{}'
+     OR NOT coalesce(pg_input_is_valid(input->>'recordId', 'uuid'), false) OR (input->>'expectedRevision') !~ '^[1-9][0-9]{0,17}$'
+     OR jsonb_typeof(input->'arguments') IS DISTINCT FROM 'object' OR (input->'arguments') - 'taxReturn' <> '{}'
+     OR NOT coalesce(pg_input_is_valid(input#>>'{arguments,taxReturn}', 'jsonb'), false) THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  company := (input->>'recordId')::uuid; said := (input#>>'{arguments,taxReturn}')::jsonb;
+  invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.general_ledger', released, expected_fence, operation,
+    request_key, input, channel);
+  PERFORM FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (t, e, released, expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  locked := platform.lock_current_policy_epoch(t, e);
+  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;
+  IF person IS NULL OR NOT north_star_internal.tax_return_may(company, released, expected_fence, policy_version) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  stored := north_star_internal.ledger_company_live(company, true);
+  IF stored IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;
+  -- As Close: every writer of the ledger is before this, or waits for it.
+  PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) FOR UPDATE;
+  IF said->>'act' = 'file' THEN filed := north_star_internal.tax_return_file(company, released, person, invocation, request_key, said);
+  ELSIF said->>'act' = 'undo' AND pg_input_is_valid(said->>'return', 'uuid') THEN
+    filed := north_star_internal.tax_return_undo(company, released, person, request_key, (said->>'return')::uuid, north_star_internal.ledger_civil_date(said->>'day'));
+  ELSE RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  RETURN jsonb_build_object('invocationId', invocation, 'policyVersion', 'northstar.current-policy/' || locked, 'revision', stored,
+    'changes', jsonb_build_array(jsonb_build_object('fact', CASE said->>'act' WHEN 'file' THEN 'taxReturnFiled' ELSE 'taxReturnTakenBack' END, 'old', NULL, 'new', filed))); END $$;
 
 -- A return is turned back through its own act alone: by any other door its entry
 -- would go and the return would stay.
@@ -1826,11 +1889,10 @@ DO $access$ DECLARE tab text; routine regprocedure; BEGIN
   FOR routine IN SELECT p.oid::regprocedure FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname IN ('platform', 'north_star_internal') AND p.proname IN ('tax_owed_by_us', 'tax_returns_kept', 'tax_rows_of', 'tax_source_rows',
         'tax_source_returns', 'tax_return_may', 'tax_return_plan', 'tax_return_told', 'tax_return_review', 'tax_return_file', 'tax_return_undo_review',
-        'tax_return_undo', 'tax_return_entry_stands', 'tax_return_did', 'tax_return_companies') LOOP
+        'tax_return_undo', 'tax_return_apply', 'tax_types_seen', 'tax_entries_named', 'tax_return_entry_stands', 'tax_return_did', 'tax_return_companies') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION north_star_internal.tax_source_rows(uuid,uuid,bigint,text,date,date),
   north_star_internal.tax_source_returns(uuid,uuid,bigint,text) TO north_star_module_runtime;
-GRANT EXECUTE ON FUNCTION platform.tax_return_review(uuid,uuid,bigint,text,text,date,date,text,date),
-  platform.tax_return_file(uuid,uuid,bigint,text,uuid,jsonb), platform.tax_return_undo_review(uuid,uuid,bigint,text,uuid),
-  platform.tax_return_undo(uuid,uuid,bigint,text,uuid,uuid,date), platform.tax_return_did(uuid),
+GRANT EXECUTE ON FUNCTION platform.tax_return_review(uuid,uuid,bigint,text,text,date,date,text,date,text[]),
+  platform.tax_return_undo_review(uuid,uuid,bigint,text,uuid), platform.tax_return_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb), platform.tax_return_did(uuid),
   platform.tax_return_companies(uuid,bigint,text) TO north_star_runtime;

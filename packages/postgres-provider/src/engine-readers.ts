@@ -12,4 +12,5 @@ import './reminders-read.js';
 import './standing-open-read.js';
 import './step-due-read.js';
 import './stock-source-read.js';
+import './tax-source-read.js';
 import './time-read.js';

@@ -2,7 +2,7 @@ export {
   openedSourceReport,
   type SourceReport,
 } from '../../canonical-model/src/source-report-body.js';
-export { sourceChoicesOf } from './source-report.js';
+export { askedLine, sourceChoicesOf } from './source-report.js';
 import type { OpenItemCoverage } from '../../canonical-model/src/open-item-detail.js';
 import {
   createHash,

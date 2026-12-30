@@ -61,6 +61,7 @@ import {
 import './books-source-read.js';
 import './record-source-read.js';
 import './stock-source-read.js';
+import './tax-source-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { personOf } from './engine-read-common.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';

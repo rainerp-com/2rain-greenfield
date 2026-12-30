@@ -261,11 +261,10 @@ export const listsOf = (definition: unknown, typeIds: readonly string[]) =>
     return list ? [String(list.queryId)] : [];
   });
 
-export const booksSources = (
-  definition: unknown,
-): readonly EngineSourceDeclaration[] => {
-  const statement = statementOf(definition);
-  if (statement === undefined) return [];
+/** What a row came from: its kind of paper, the paper and its customer or
+ * supplier, each told with the right to the lists that name them. For every
+ * source whose rows are entries of the books. */
+export function paperColumns(definition: unknown) {
   // The ledger tells what a line came from only for a type with one plain
   // read; any other stands under "Another kind of record" for everybody.
   const papers = postingTypes(definition).filter(({ id }) => {
@@ -287,9 +286,6 @@ export const booksSources = (
   const parties = listsOf(definition, [
     ...new Set(withParty.flatMap((p) => [p.id, p.partyTypeId!])),
   ]);
-  const jobTypes = rows(definition, 'costObjects').map((one) =>
-    String(one.entityId),
-  );
   // What a line came from, and its job, are told with the right to the lists
   // that name them: without it a condition on them would find nothing, and
   // their money would stand somewhere else without a word.
@@ -297,14 +293,6 @@ export const booksSources = (
     definition,
     papers.map(({ id }) => id),
   );
-  const jobLists = listsOf(definition, [...new Set(jobTypes)]);
-  const parts = [
-    {
-      partId: `${BOOKS_PROVIDER}:part.books`,
-      label: 'The books',
-      rests: wholeLists([statement]),
-    },
-  ];
   const cameFrom: EngineColumnDeclaration = {
     columnId: BOOKS_COLUMNS.from,
     label: 'What it came from',
@@ -329,6 +317,36 @@ export const booksSources = (
         },
       ]
     : [];
+  // CASH-BASIS-1: which paper, and what settled it: told with the right to the
+  // lists of all of them, as what a line came from.
+  const settles = (
+    columnId: string,
+    label: string,
+    value: EngineValue = { kind: 'text' },
+  ): readonly EngineColumnDeclaration[] =>
+    paperLists.length
+      ? [{ columnId, label, empty: true, value, rests: wholeLists(paperLists) }]
+      : [];
+  return { cameFrom, party, settles };
+}
+
+export const booksSources = (
+  definition: unknown,
+): readonly EngineSourceDeclaration[] => {
+  const statement = statementOf(definition);
+  if (statement === undefined) return [];
+  const { cameFrom, party, settles } = paperColumns(definition);
+  const jobTypes = rows(definition, 'costObjects').map((one) =>
+    String(one.entityId),
+  );
+  const jobLists = listsOf(definition, [...new Set(jobTypes)]);
+  const parts = [
+    {
+      partId: `${BOOKS_PROVIDER}:part.books`,
+      label: 'The books',
+      rests: wholeLists([statement]),
+    },
+  ];
   const job: readonly EngineColumnDeclaration[] = jobTypes.length
     ? [
         {
@@ -340,16 +358,6 @@ export const booksSources = (
         },
       ]
     : [];
-  // CASH-BASIS-1: which paper, and what settled it: told with the right to the
-  // lists of all of them, as what a line came from.
-  const settles = (
-    columnId: string,
-    label: string,
-    value: EngineValue = { kind: 'text' },
-  ): readonly EngineColumnDeclaration[] =>
-    paperLists.length
-      ? [{ columnId, label, empty: true, value, rests: wholeLists(paperLists) }]
-      : [];
   const paidAmount = money(BOOKS_COLUMNS.paidAmount, 'Amount');
   const currency = ACCOUNT.find(
     ({ columnId }) => columnId === BOOKS_COLUMNS.currency,

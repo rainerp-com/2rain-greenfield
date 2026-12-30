@@ -11,13 +11,15 @@ import {
 } from './engine-sources.js';
 import { ReportBodyV5Schema, type ReportBodyV5 } from './schemas.js';
 import {
+  isFigureColumn,
   perOf,
   SOURCE_REPORT_VERSION,
   sourceReportMisfit,
   sourceReportProblem,
   type SourceReportChoices,
 } from './source-report.js';
-import { conditionColumns } from './source-condition.js';
+import { bindCondition, type Condition } from './condition.js';
+import { conditionColumns, sourceValues } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
 export const SOURCE_REPORT_SURFACE_READER = 275;
@@ -34,6 +36,8 @@ export interface SourceReport {
   readonly source: ProvidedSource;
   /** Where its movements stood, when the report shows a start and an end. */
   readonly stood?: ProvidedSource;
+  /** TAX-BOXES-1: these are the rows behind this one line of the report. */
+  readonly behind?: { readonly label: string; readonly turned: boolean };
 }
 
 /** The body, or what the author has to change, in words. */
@@ -135,10 +139,15 @@ const only = (
 export function openedSourceReport(
   sources: EngineSourceIndex,
   choices: SourceReportChoices,
+  /** The rows behind one named line, in place of the report. */
+  lineId?: string,
 ): SourceReport | null {
   const source = sources.of(choices.sourceId);
   if (!source || sourceReportMisfit(choices, (id) => sources.of(id)) !== null)
     return null;
+  const behind =
+    lineId === undefined ? null : behindLine(source, choices, lineId);
+  if (behind) return behind;
   const stood =
     choices.balance && source.stoodAt !== undefined
       ? sources.of(source.stoodAt)
@@ -147,5 +156,92 @@ export function openedSourceReport(
     choices,
     source: only(source, choices),
     ...(stood && { stood: only(stood, choices) }),
+  };
+}
+
+/** What stands in no line, as the address of the rows behind it. */
+export const REST_LINE = 'rest_of_it';
+/** Whether the lines of a report open their rows: not where a row is sorted by
+ * what stands against it, for then no row belongs to one line. */
+export const opensLines = ({ rows }: SourceReportChoices): boolean =>
+  rows.kind === 'lines' && !rows.against;
+/**
+ * TAX-BOXES-1: the rows behind one line of a statement, as a report of its own:
+ * the same rows that line adds up, each with its days and words, and their sum.
+ * The first line a row fits takes it, so a line leaves out what an earlier one
+ * takes. Null: there is no such line here.
+ */
+function behindLine(
+  source: ProvidedSource,
+  {
+    keep,
+    rows,
+    figures,
+    compare: _,
+    balance: __,
+    ...rest
+  }: SourceReportChoices,
+  lineId: string,
+): SourceReport | null {
+  if (rows.kind !== 'lines' || rows.against) return null;
+  const line = rows.lines.find((one) => one.lineId === lineId);
+  if (!line && lineId !== REST_LINE) return null;
+  const schemaVersion = 'v6' as const;
+  const all = (terms: readonly Condition[]): Condition =>
+    terms.length === 1
+      ? terms[0]!
+      : { kind: 'all', schemaVersion, terms: [...terms] };
+  const not = (term: Condition): Condition => ({
+    kind: 'not',
+    schemaVersion,
+    term,
+  });
+  const before: Condition[] = [];
+  const takes: Condition[] = [];
+  const wanted = new Set(line?.kind === 'sum' ? line.of : [lineId]);
+  for (const one of rows.lines) {
+    if (one.kind !== 'sorted') continue;
+    if (wanted.has(one.lineId)) takes.push(all([...before, one.when.where]));
+    before.push(not(one.when.where));
+  }
+  const mine: Condition = !line
+    ? all(before)
+    : takes.length === 1
+      ? takes[0]!
+      : { kind: 'any', schemaVersion, terms: takes };
+  // A currency or unit stands beside its figure already.
+  const beside = new Set(
+    source.columns.flatMap((column) => {
+      const per = perOf(column);
+      return per !== null && typeof per !== 'string' ? [per.columnId] : [];
+    }),
+  );
+  const shown = source.columns.filter(
+    (column) =>
+      column.known !== 'shown' &&
+      !isFigureColumn(column) &&
+      !beside.has(column.columnId),
+  );
+  if (!shown.length) return null;
+  const choices: SourceReportChoices = {
+    ...rest,
+    keep: bindCondition(
+      all([...(keep ? [keep.where] : []), mine]),
+      sourceValues(source),
+    ),
+    rows: {
+      kind: 'by',
+      columns: shown.map(({ columnId }) => ({ columnId })),
+    },
+    figures,
+    total: 'Together',
+  };
+  return {
+    choices,
+    source: only(source, choices),
+    behind: {
+      label: line?.label ?? rows.rest,
+      turned: line?.turned === true,
+    },
   };
 }
