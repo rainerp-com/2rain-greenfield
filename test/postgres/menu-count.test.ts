@@ -67,10 +67,14 @@ after(() => app?.close());
 /** What Ben's browser gets. Each session is a sign-in of its own. */
 const headers = { cookie: 'northstar-demo-actor=buyer' };
 type Counts = Record<string, { text: string; full: string }>;
-const ask = async (company: string | null = COMPANY, baseUrl = app.baseUrl) => {
+const ask = async (
+  company: string | null = COMPANY,
+  baseUrl = app.baseUrl,
+  of: string | null = w.ben.principal,
+) => {
   const response = await fetch(
     `${baseUrl}/?${new URLSearchParams({ menuCounts: '', ...(company && { company }) }).toString()}`,
-    { headers },
+    { headers: { ...headers, ...(of && { 'x-rain-menu-of': of }) } },
   );
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control') ?? '', /no-store/u);
@@ -194,6 +198,21 @@ test('from page to page nothing is counted again, until this person presses some
   await w.act(w.ana, JOB, 'archive', more);
 });
 
+test('a page somebody else left open in this browser gets no number of this person', async () => {
+  await w.holdsOnly(w.ben, { key: OFFICE, may });
+  assert.match(
+    await page(),
+    new RegExp(`data-principal="${w.ben.principal}"`, 'u'),
+  );
+  assert.ok((await ask()).counts[JOBS]);
+  // Neither those that are kept nor any that would be counted.
+  for (const again of [false, true]) {
+    if (again) await press();
+    for (const of of [w.ana.principal, null])
+      assert.deepEqual((await ask(COMPANY, app.baseUrl, of)).counts, {});
+  }
+});
+
 test('zero is told where the company asked for it, and nowhere else', async () => {
   await w.holdsOnly(w.ben, { key: OFFICE, may });
   await w.act(w.ana, JOB, 'archive', urgentJob);
@@ -258,7 +277,7 @@ test('a press that is held open costs a menu of twelve none of its numbers, nor 
   const menu = async () => {
     await press(full.baseUrl);
     const from = performance.now();
-    const { counts } = await ask(COMPANY, full.baseUrl);
+    const { counts } = await ask(COMPANY, full.baseUrl, world.ben.principal);
     assert.equal(Object.keys(counts).length, 12, JSON.stringify(counts));
     return performance.now() - from;
   };

@@ -85,10 +85,11 @@ import {
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import {
-  menuInTurn,
-  pressBegins,
+  MENU_OF_HEADER,
   menuCountMemory,
   menuSession,
+  menuTurns,
+  pressBegins,
   sessionNow,
 } from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
@@ -1719,17 +1720,20 @@ async function handleRequest(
       const company = url.searchParams.get('company');
       const answer = await entry.run(
         { headers: request.headers },
-        async (view) => {
-          const kept = menuCountMemory.recall(view, sessionNow(), company);
-          if (kept) return kept;
-          const keep = menuCountMemory.asking(view, sessionNow(), company);
-          const counts = await menuInTurn(
-            () => response.destroyed,
-            (one) => readMenuCounts(view, company, gateways, one),
-          );
-          if (counts && !response.destroyed) keep(counts);
-          return { age: 0, counts: counts ?? {} };
-        },
+        // A page somebody else left open in this browser gets none of theirs.
+        (view) =>
+          request.headers[MENU_OF_HEADER] === view.principalId
+            ? menuCountMemory.ask(
+                view,
+                sessionNow(),
+                company,
+                () => response.destroyed,
+                (gone, begins) =>
+                  menuTurns.menu(gone, begins, (one) =>
+                    readMenuCounts(view, company, gateways, one),
+                  ),
+              )
+            : Promise.resolve({ age: 0, counts: {} }),
       );
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify(answer));

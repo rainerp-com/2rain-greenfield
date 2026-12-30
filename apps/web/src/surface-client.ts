@@ -81,6 +81,8 @@ export const SURFACE_CLIENT_SCRIPT =
   // are asked at once, after the page is drawn, after a press answered in
   // place, and each minute while the page is in view; never in the background.
   // A page that brings numbers asked a moment ago shows those and asks none.
+  // It says whose menu it is: when somebody else signed in meanwhile in this
+  // browser, their numbers do not come here.
   // An answer without a number takes the old one away: none is better than an
   // old one that nobody marks as old.
   const nav = document.querySelector('nav[data-menu-counts]');
@@ -89,6 +91,7 @@ export const SURFACE_CLIENT_SCRIPT =
   let timer;
   let turn = 0;
   let last = -Infinity;
+  let asking;
   const show = (counts) => {
     for (const old of document.querySelectorAll('[data-menu-count]')) old.remove();
     for (const link of document.querySelectorAll('.sidebar a[data-nav-id]')) {
@@ -113,22 +116,26 @@ export const SURFACE_CLIENT_SCRIPT =
     clearTimeout(timer);
     if (document.hidden) return;
     const mine = ++turn;
+    // One question for a page: the one before it gives its place free.
+    asking?.abort();
+    asking = new AbortController();
     last = performance.now();
     let age = 0;
     let counts = {};
     try {
       const company = nav.dataset.menuCounts;
-      const response = await fetch('/?' + new URLSearchParams({ menuCounts: '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', headers: { accept: 'application/json' } });
+      const response = await fetch('/?' + new URLSearchParams({ menuCounts: '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', signal: asking.signal, headers: { accept: 'application/json', 'x-rain-menu-of': nav.dataset.principal } });
       if (response.ok) ({ age, counts } = await response.json());
     } catch { /* No number, and the menu stays. */ }
     if (mine !== turn) return;
     stand(age, counts);
   };
-  // Numbers asked a while ago are asked again that much sooner.
+  // Numbers counted a while ago are asked again that much sooner, but never at
+  // once: where many wait, they can be a minute old when they come.
   const stand = (age, counts) => {
     last = performance.now() - age;
     show(counts);
-    if (!document.hidden) timer = setTimeout(ask, MINUTE - age);
+    if (!document.hidden) timer = setTimeout(ask, Math.max(MINUTE / 3, MINUTE - age));
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return clearTimeout(timer);

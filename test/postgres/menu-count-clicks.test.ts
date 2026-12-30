@@ -154,6 +154,16 @@ test('it is asked again each minute while the page is in view, never behind it',
   await page.clock.fastForward(61_000);
   await beside(MACHINES).waitFor({ state: 'detached', timeout: 15_000 });
   await page.unroute('**/*menuCounts*');
+  await page.clock.fastForward(61_000);
+  await said(MACHINES, '5');
+  // Somebody else signs in, in another window: their numbers, which would be
+  // the same here, do not come to this page; its own come back with Ben.
+  await signIn('manager');
+  await page.clock.fastForward(61_000);
+  await beside(MACHINES).waitFor({ state: 'detached', timeout: 15_000 });
+  await signIn('buyer');
+  await page.clock.fastForward(61_000);
+  await said(MACHINES, '5');
 });
 
 test('after the own press the number is the new one', async () => {

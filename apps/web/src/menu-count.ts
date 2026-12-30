@@ -11,6 +11,8 @@ export interface MenuCountShown {
   readonly full: string;
 }
 export type MenuCountsShown = Readonly<Record<string, MenuCountShown>>;
+/** Whose menu a page shows, sent with the question for its numbers. */
+export const MENU_OF_HEADER = 'x-rain-menu-of';
 
 /** More than this is written "99+". */
 const MOST_WRITTEN = 99;
@@ -51,6 +53,13 @@ interface Person {
     readonly at: number;
     readonly counts: MenuCountsShown;
   };
+  /** What is being counted now, by whom it is for and the presses before it. */
+  readonly asked: Map<string, Asked>;
+}
+interface Asked {
+  readonly answer: Promise<KeptMenuCounts>;
+  /** Each page that waits for it, and whether it is gone. */
+  readonly pages: (() => boolean)[];
 }
 
 /**
@@ -89,7 +98,8 @@ export class MenuCountMemory {
       this.#people.delete(whose);
     }
     let person = this.#people.get(key);
-    if (!person) this.#people.set(key, (person = { presses: 0 }));
+    if (!person)
+      this.#people.set(key, (person = { presses: 0, asked: new Map() }));
     return person;
   }
 
@@ -113,24 +123,48 @@ export class MenuCountMemory {
     return { age: Math.round(age), counts: kept.counts };
   }
 
-  /** Numbers are being asked for; the answer is handed to what this returns. */
-  asking(
+  /**
+   * The numbers: those kept, else those being counted already for a page this
+   * person had open before, else counted now. A person who goes from page to
+   * page keeps their place that way: what was begun is finished and kept, unless
+   * they press something and no page waits for it any more.
+   */
+  async ask(
     view: RequestRuntimeView,
     session: string,
     company: string | null,
-  ): (counts: MenuCountsShown) => void {
+    gone: () => boolean,
+    count: (
+      gone: () => boolean,
+      begins: () => void,
+    ) => Promise<MenuCountsShown>,
+  ): Promise<KeptMenuCounts> {
+    const kept = this.recall(view, session, company);
+    if (kept) return kept;
     const person = this.#of(view, session);
     const { presses } = person;
-    // As old as the moment before the first of them was asked.
-    const at = this.now();
-    return (counts) => {
-      if (person.presses === presses)
-        person.kept = {
-          for: MenuCountMemory.#for(view, session, company),
-          at,
-          counts,
-        };
+    const whose = MenuCountMemory.#for(view, session, company);
+    const key = JSON.stringify([whose, presses]);
+    const running = person.asked.get(key);
+    if (running) {
+      running.pages.push(gone);
+      return running.answer;
+    }
+    const pages = [gone];
+    const counted = async () => {
+      // As old as the moment before the first of them was counted.
+      let at: number | undefined;
+      const counts = await count(
+        () => person.presses !== presses && pages.every((one) => one()),
+        () => (at ??= this.now()),
+      );
+      if (at === undefined) return { age: 0, counts };
+      if (person.presses === presses) person.kept = { for: whose, at, counts };
+      return { age: Math.round(this.now() - at), counts };
     };
+    const answer = counted().finally(() => person.asked.delete(key));
+    person.asked.set(key, { answer, pages });
+    return answer;
   }
 
   /** The person of this sign-in pressed something. */
@@ -148,45 +182,130 @@ export const menuCountMemory = new MenuCountMemory();
 export const menuSession = new AsyncLocalStorage<string>();
 export const sessionNow = (): string => menuSession.getStore() ?? '';
 
-/**
- * How many menus the whole program counts at once, for all people together,
- * each one number after the other. One: with two of them a save beside twenty
- * people took half as long again (MENU-COUNT-1, record). The numbers wait.
- */
-const MENUS_AT_ONCE = 1;
 /** The longest one number may take; without it the entry stands alone. */
 const MENU_COUNT_MS = 2_000;
-/** The longest one menu may take, so that a slow one holds up nobody long. */
+/** The longest one menu may count, so that a slow one holds up nobody long. */
 const MENU_MS = 6_000;
-/** The longest a menu waits for its turn; then it stays without numbers. */
+/** Once a menu has counted this long, the menus that have not go before it. */
+const QUICK_MS = 1_000;
+/** This long after it was asked, a menu gets no further turn. */
 const TURN_MS = 60_000;
 /** The longest one menu stands back for presses, for all its numbers together. */
 const STAND_BACK_MS = 300;
 
-/** So many pieces of work at a time, in the order they came. */
-export class Turns {
-  #running = 0;
-  readonly #waiting: (() => void)[] = [];
-  constructor(private readonly atOnce: number) {}
+/** One counting: with its bound, and null instead of a fault. */
+export type CountOne = <T>(work: () => Promise<T>) => Promise<T | null>;
+interface Waiting {
+  /** The place of its menu in the order they were asked. */
+  readonly place: number;
+  readonly quick: () => boolean;
+  readonly wanted: () => boolean;
+  readonly go: (turn: boolean) => void;
+}
 
-  /** The work, or null when it is not wanted any more once its turn comes. */
-  async take<T>(
-    wanted: () => boolean,
-    work: () => Promise<T>,
-  ): Promise<T | null> {
-    if (this.#running >= this.atOnce)
-      await new Promise<void>((go) => this.#waiting.push(go));
-    else this.#running += 1;
-    try {
-      return wanted() ? await work() : null;
-    } finally {
-      const next = this.#waiting.shift();
-      if (next) next();
-      else this.#running -= 1;
-    }
+/**
+ * MENU-COUNT-1: the program counts one number at a time, for all people
+ * together. More at once made a save beside twenty people take half as long
+ * again (record): the numbers wait, not the save.
+ *
+ * Whose number is next is asked anew after each. Menus go in the order they
+ * were asked, but one that has counted for a second lets those go first that
+ * have not: people with slow lists wait for each other, and nobody for them.
+ */
+export class MenuTurns {
+  #counting = false;
+  #choosing = false;
+  #menus = 0;
+  #pressing = 0;
+  readonly #waiting = new Set<Waiting>();
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly pause: () => Promise<unknown> = () =>
+      new Promise((next) => setTimeout(next, 10)),
+  ) {}
+
+  /** A press is being answered, until what this returns is called. */
+  pressBegins(): () => void {
+    this.#pressing += 1;
+    let ended = false;
+    return () => {
+      if (!ended) this.#pressing -= 1;
+      ended = true;
+    };
+  }
+
+  /** The numbers of one menu, each in its turn; none any more once `gone` says
+   * that nobody waits for them. `begins` is called before each is counted. */
+  menu<T>(
+    gone: () => boolean,
+    begins: () => void,
+    menu: (one: CountOne) => Promise<T>,
+  ): Promise<T> {
+    const place = this.#menus++;
+    const until = this.now() + TURN_MS;
+    let counted = 0;
+    let stoodBack = 0;
+    const waiting = {
+      place,
+      quick: () => counted < QUICK_MS,
+      wanted: () => !gone() && counted < MENU_MS && this.now() < until,
+    };
+    return menu(async (work) => {
+      if (!(await this.#turn(waiting))) return null;
+      let from = this.now();
+      while (
+        this.#pressing > 0 &&
+        stoodBack + this.now() - from < STAND_BACK_MS
+      )
+        await this.pause();
+      stoodBack += this.now() - from;
+      from = this.now();
+      try {
+        begins();
+        return await withinTime(
+          Math.min(MENU_COUNT_MS, MENU_MS - counted),
+          work,
+        );
+      } catch {
+        return null;
+      } finally {
+        counted += this.now() - from;
+        this.#counting = false;
+        this.#choose();
+      }
+    });
+  }
+
+  #turn(waiting: Omit<Waiting, 'go'>): Promise<boolean> {
+    return new Promise((go) => {
+      this.#waiting.add({ ...waiting, go });
+      this.#choose();
+    });
+  }
+
+  /** A moment later, so that the menu that just counted is asked as well. */
+  #choose(): void {
+    if (this.#choosing) return;
+    this.#choosing = true;
+    setImmediate(() => {
+      this.#choosing = false;
+      for (const one of this.#waiting)
+        if (!one.wanted()) {
+          this.#waiting.delete(one);
+          one.go(false);
+        }
+      if (this.#counting) return;
+      const next = [...this.#waiting].sort(
+        (a, b) => Number(b.quick()) - Number(a.quick()) || a.place - b.place,
+      )[0];
+      if (!next) return;
+      this.#waiting.delete(next);
+      this.#counting = true;
+      next.go(true);
+    });
   }
 }
-const menus = new Turns(MENUS_AT_ONCE);
+export const menuTurns = new MenuTurns();
 
 /**
  * What a request is to the menu, said by the route that answers it. `press`:
@@ -195,55 +314,20 @@ const menus = new Turns(MENUS_AT_ONCE);
  */
 export type PressKind = 'press' | 'streamed' | 'none';
 
-/** How many presses are being answered now, without those that stream. */
-let pressing = 0;
-/** A press of this sign-in, until `end` is called: the numbers of its menu are
- * asked anew, and whatever is still to be counted lets it go first. One that
- * streams can stay open as long as a page does, so nothing waits for it. */
+/** A press of this sign-in, until what this returns is called: the numbers of
+ * its menu are asked anew, and whatever is still to be counted lets it go
+ * first. One that streams can stay open as long as a page does, so nothing
+ * waits for it. */
 export function pressBegins(
   session: string,
   kind: Exclude<PressKind, 'none'>,
+  memory = menuCountMemory,
+  turns = menuTurns,
 ): () => void {
-  const runs = kind === 'press' ? 1 : 0;
-  pressing += runs;
-  menuCountMemory.pressed(session);
-  let ended = false;
+  const answered = kind === 'press' ? turns.pressBegins() : undefined;
+  memory.pressed(session);
   return () => {
-    menuCountMemory.pressed(session);
-    if (!ended) pressing -= runs;
-    ended = true;
+    memory.pressed(session);
+    answered?.();
   };
-}
-/** Lets running presses go first, for so long; how long it did. */
-async function standBack(longest: number): Promise<number> {
-  const from = performance.now();
-  while (pressing > 0 && performance.now() - from < longest)
-    await new Promise((next) => setTimeout(next, 10));
-  return performance.now() - from;
-}
-
-/** One counting: with its bound, and null instead of a fault. */
-export type CountOne = <T>(work: () => Promise<T>) => Promise<T | null>;
-
-/** The numbers of one menu when its turn comes; null when that was too late,
- * or `gone` says that nobody waits for them any more. */
-export function menuInTurn<T>(
-  gone: () => boolean,
-  menu: (one: CountOne) => Promise<T>,
-): Promise<T | null> {
-  const until = performance.now() + TURN_MS;
-  return menus.take(
-    () => !gone() && performance.now() < until,
-    () => {
-      const end = performance.now() + MENU_MS;
-      let stoodBack = 0;
-      return menu(async (work) => {
-        stoodBack += await standBack(STAND_BACK_MS - stoodBack);
-        const left = Math.min(MENU_COUNT_MS, end - performance.now());
-        return gone() || left <= 0
-          ? null
-          : withinTime(left, work).catch(() => null);
-      });
-    },
-  );
 }
