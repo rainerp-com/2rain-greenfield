@@ -164,6 +164,23 @@
           "expected": "an old file hid a correction"
         }
       ]
+    },
+    {
+      "name": "first-guess-list-after-forget",
+      "claim": "The list does not show a forgotten choice again because an old record came later.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "          change?.brought === true ||",
+      "replacement": "          (change?.brought === true && one.n < 0) ||",
+      "test": {
+        "files": ["test/postgres/first-guess.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-guess.test.ts",
+          "name": "an old record that comes after \"Forget\" does not bring the choice back",
+          "expected": "the list brought it back"
+        }
+      ]
     }
   ]
 }

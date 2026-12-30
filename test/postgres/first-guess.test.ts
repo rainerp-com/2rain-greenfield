@@ -12,6 +12,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
+import { CHOICES } from '../../packages/canonical-model/src/choice-source.js';
+import { REMEMBERED_SOURCE } from '../../packages/canonical-model/src/starting-value-schema.js';
 import {
   LEFT_EMPTY,
   NOT_FILLED,
@@ -33,6 +36,7 @@ import {
   relation,
 } from '../helpers/link-start-fixture.js';
 import { openLinkStartShop } from '../helpers/link-start-shop.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 
 const PLANTINGS = 'custom_plantings';
 const SHEDS = 'custom_sheds';
@@ -101,6 +105,7 @@ const shop = () =>
       guessing(PLANTINGS, SOIL, CUSTOMER),
       guessing(ROWS, CODE, field(`${ROWS}_what`), { suggest: 'yes' }),
     ]),
+    readyList(REMEMBERED_SOURCE),
   ]));
 type Shop = Awaited<ReturnType<typeof openLinkStartShop>>;
 
@@ -164,10 +169,10 @@ const brought = (
   customer: string,
   choice: string,
   day: string | null,
+  recordId: string = randomUUID(),
 ) =>
   s.w.run(s.w.ana.actor, async (view) => {
     const { operationMediation, operationGateway } = s.w.world.runtime;
-    const recordId = randomUUID();
     const done = await operationGateway.invoke(
       view,
       {
@@ -190,6 +195,23 @@ const brought = (
     );
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
     return recordId;
+  });
+
+/** How many rows of the list "What was chosen before" say this choice. */
+const listed = (s: Shop, choice: string) =>
+  s.w.run(s.w.ana.actor, async (view) => {
+    const { surfaceId } = readCompiledSurfaceManifest(view).surfaces.find(
+      ({ list }) => JSON.stringify(list ?? null).includes(REMEMBERED_SOURCE),
+    )!;
+    const { rows } = await readSourceView(
+      s.w.world.runtime.queryGateway,
+      view,
+      surfaceId,
+      'All',
+      COMPANY,
+    );
+    return rows.filter(({ values }) => values[CHOICES.choice] === choice)
+      .length;
   });
 
 test('a guess is shown with its reason, taken from the list, and filled in by nobody', async () => {
@@ -461,12 +483,22 @@ test('an old record that comes after "Forget" does not bring the choice back', a
   const customer = await s.customer();
   await brought(s, customer, 'shade', '2026-03-01');
   assert.equal((await remembered(s, customer))?.value, bed('shade'));
+  const before = await listed(s, 'Shade');
+  assert.ok(before > 0);
   await forget(s, customer, 'shade');
-  await brought(s, customer, 'shade', '2026-02-01');
+  // The list looks at the record with the lowest ID: the one that came later.
+  const low = `00000000${randomUUID().slice(8)}`;
+  await brought(s, customer, 'shade', '2026-02-01', low);
   assert.equal(await remembered(s, customer), null);
+  assert.equal(
+    await listed(s, 'Shade'),
+    before - 1,
+    'the list brought it back',
+  );
   // Chosen here again, it counts again.
   await s.create(PLANTINGS, { bed: bed('shade') }, { customer });
   assert.equal((await remembered(s, customer))?.value, bed('shade'));
+  assert.equal(await listed(s, 'Shade'), before);
 });
 
 test('behind very many old records the choice made here is still found', async () => {
@@ -490,6 +522,26 @@ test('behind very many old records the choice made here is still found', async (
     [one],
   );
   await s.create(PLANTINGS, { bed: bed('sunny') }, { customer });
+  // So many changes of other records since that the first step back, of 250,
+  // ends before the correction and finds only what the file brought in.
+  const busy = await s.w.admin.connect();
+  try {
+    await busy.query('BEGIN');
+    await busy.query('SET LOCAL session_replication_role = replica');
+    await busy.query(
+      `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
+       SELECT (jsonb_populate_record(d, jsonb_build_object(
+                 'change_document_id', gen_random_uuid(), 'invocation_id', gen_random_uuid(),
+                 'domain_event_id', gen_random_uuid(), 'outbox_id', gen_random_uuid(),
+                 'record_id', gen_random_uuid()))).*
+         FROM platform.trust_business_change_documents d, generate_series(1, 300)
+        WHERE d.record_id = $1`,
+      [one],
+    );
+    await busy.query('COMMIT');
+  } finally {
+    busy.release();
+  }
   for (const day of ['2026-02-01', '2026-02-02', '2026-02-03'])
     await brought(s, customer, 'shade', day);
   const now = (await remembered(s, customer))!;
