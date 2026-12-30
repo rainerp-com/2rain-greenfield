@@ -292,8 +292,6 @@ registerConfigBlock({
       queries: `kind=queryDefinition module@ref exportMaximumResultCount
         maximumResultCount listSumFields filter@guard
         aggregate(kind=queryAggregateSelection field@ref operator=sum selectionId)
-        generationSource(relation lines(relation quantity(fieldId itemFieldId
-          unit(fieldId itemBaseUnitFieldId))))
         legalEntityScope(kind=queryLegalEntityScope
           cardinality=exactlyOne|nonEmptySet
           operand(kind=queryParameterReference parameterId))
@@ -329,6 +327,7 @@ registerConfigBlock({
     'operations.orderAction': 'engine: what an order asks for',
     'operations.stockBinding': 'engine: accounts and values of a stock move',
     'operations.custody': 'engine: who has it, and how much',
+    'queries.generationSource': 'engine: what a made document reads there',
     'operations.generationTarget': 'engine: what a made document takes over',
   },
   states: (design): Statement => {
@@ -2027,7 +2026,7 @@ registerConfigBlock({
         'what starts it, and whether what it does starts it again',
       ]),
     ),
-    'workflows.trigger=goodsReceiptPosted': 'engine: what starts it',
+    'workflows.trigger=*': 'engine: what starts it',
   },
   states: (design): Statement => ({
     runs: rows(design, 'workflows').map((one) => {

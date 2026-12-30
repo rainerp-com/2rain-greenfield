@@ -8,6 +8,7 @@
 import '../../packages/canonical-model/src/config-blocks.js';
 import { namedKeys } from '../../packages/canonical-model/src/config-contract.js';
 import {
+  answerIn,
   keyIn,
   kindIsNew,
   kindsOf,
@@ -135,11 +136,14 @@ export function sweep(
             put(
               answers,
               `${here}=${word}`,
-              next.openAnswers.has(word)
-                ? 'open'
-                : next.answers?.has(word)
-                  ? (next.stands ?? 'read')
-                  : 'silent',
+              // A list that is not written down at all is silent.
+              !next.answers && !next.openAnswers.size
+                ? 'silent'
+                : (() => {
+                    const how = answerIn(next, word);
+                    if (how === 'said') return next.stands ?? 'read';
+                    return how === 'new' ? 'silent' : 'open';
+                  })(),
             );
         for (const some of can) visit(some, next, here);
       }

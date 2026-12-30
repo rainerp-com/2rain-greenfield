@@ -5,7 +5,8 @@
  * a known block is told from its first day, by nobody's care.
  *
  * It is written as the design is: `approval(decider@ref steps(approver(…)))`.
- * `kind=a|b` is a closed list: another answer is not known either. `effect:x(…)`
+ * `kind=a|b` is a closed list: another answer is not known either; `kind=*` says
+ * on purpose that any answer is only a name. `effect:x(…)`
  * is what `effect` holds when its `kind` (or `source`) is x. `*` stands for any key of a
  * map, and `@name` for a shape that is used in many places (`SHAPES`).
  */
@@ -205,6 +206,17 @@ export const kindIsNew = (node: KeyNode, kind: unknown): boolean =>
   typeof kind === 'string' &&
   !kindsOf(node).has(kind);
 
+/** How an answer stands: said, new, or said to be open. `*` in a list is any
+ * answer: each is only a name, and the block says so on purpose. */
+export function answerIn(
+  { answers, openAnswers }: KeyNode,
+  value: string,
+): 'said' | 'new' | { readonly because: string } {
+  const because = openAnswers.get(value) ?? openAnswers.get('*');
+  if (because !== undefined) return { because };
+  return !answers || answers.has(value) || answers.has('*') ? 'said' : 'new';
+}
+
 /**
  * Every place under this value that nobody has named, or that is said to be
  * open, with the value that stands there.
@@ -226,12 +238,15 @@ export function unnamedIn(
     return;
   }
   if (typeof value !== 'object') {
-    if (
-      typeof value === 'string' &&
-      (node.openAnswers.has(value) ||
-        (node.answers && !node.answers.has(value)))
-    )
-      put(`${place}=${value}`, value, node.openAnswers.get(value));
+    if (typeof value === 'string') {
+      const how = answerIn(node, value);
+      if (how !== 'said')
+        put(
+          `${place}=${value}`,
+          value,
+          how === 'new' ? undefined : how.because,
+        );
+    }
     return;
   }
   const row = value as Json;

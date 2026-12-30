@@ -66,11 +66,7 @@ registerConfigBlock({
         value(columnId datasetId)) secondary(columnId datasetId))))
         rows(conditions(compare operator=equals|notEquals|positive
         value@given) datasetId fillLabel) steps(bindings(path value@given)
-        each operation@ref stepId) stockImpacts(datasetId fields(available
-        item location onHand reserved) item@given location@given
-        locationStatus(field label query@ref usable)
-        onHand=decrease|increase|unchanged quantity@given query@ref
-        reserved=decrease|increase|unchanged)) children(columns(columnId field
+        each operation@ref stepId)) children(columns(columnId field
         format=money label orderKey presentation(priority
         role=detail|primary|quantity|secondary) reference(labelField@ref
         query@ref)) datasetId fieldScope(fieldId value(field=recordId
@@ -275,6 +271,8 @@ registerConfigBlock({
       'a button of a page: what it asks, what it presses',
     'surfaces.composition.actions.inputs.eligibility':
       'which records can be chosen there',
+    'surfaces.composition.actions.stockImpacts':
+      'engine: which figures of stock it shows beside',
     'surfaces.documentEditor.createValues': 'what it puts in by itself',
     'surfaces.documentEditor.lineCreateValues': 'what it puts in by itself',
     'surfaces.documentEditor.saveThen': 'an act it does after the save',
@@ -355,7 +353,7 @@ asksNothing(
   'documentTemplateRevisions',
   'how a paper looks',
   `currencyFieldId
-    documentKind=contract|customerStatement|invoice|label|purchaseOrder|quote|workOrder
+    documentKind=*
     entityId format(currency=CAD|EUR|GBP|USD dateStyle=long|medium|short
     locale=en-CA|en-US|fr-CA numberGrouping
     pageSize=A4|LABEL_100X150|LABEL_100X50|LABEL_50X25|LABEL_57X32|LABEL_62X29|LETTER
