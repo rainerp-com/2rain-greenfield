@@ -105,6 +105,16 @@ test(
             });
             assert.match(quiet.html, /data-step-review/u);
             assert.doesNotMatch(quiet.text, /for one line in a month/u);
+            // This company set no days, so an entry is never later than its line.
+            const later = await review(alone, {
+              rule: ruleId('rent'),
+              day: may,
+            });
+            assert.match(
+              later.text,
+              /later than your company allows after the day of the line/u,
+              later.text.slice(-1500),
+            );
           },
         );
 

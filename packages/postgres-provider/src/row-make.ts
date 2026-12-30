@@ -153,6 +153,7 @@ function storedCents(cents: bigint, places: number): string {
 }
 const isLink = (id: string) => id.includes(':relation.');
 
+const CLOSED_WORDS = 'The books are closed through ';
 const CLOSED = /^ledger\.closedBooks: (\d{4}-\d{2}-\d{2})/u;
 /** What a refusal of the books, of a record or of a host says to a person. */
 export function rowRefusal(error: unknown): StepRefused | null {
@@ -167,7 +168,7 @@ export function rowRefusal(error: unknown): StepRefused | null {
     if (day)
       return refused(
         'refused',
-        `The books are closed through ${day}. Name a later day, or ask who may to open that month again. Nothing was done.`,
+        `${CLOSED_WORDS}${day}. The first open day is ${dayAfter(day)}: name that one or a later one, or ask who may to open that month again. Nothing was done.`,
       );
     switch (message.split(':')[0]) {
       case 'rowMake.taken':
@@ -198,6 +199,11 @@ export function rowRefusal(error: unknown): StepRefused | null {
         return refused(
           'refused',
           'One of the accounts is kept by its own papers (what customers owe, what you owe suppliers), so nothing is booked on it by hand. Match the line with the paper instead.',
+        );
+      case 'bank.entryAfterPeriod':
+        return refused(
+          'refused',
+          'The entry would be later than your company allows after the day of the line. How many days that may be is said in Customize, where a match with the bank is set up. Nothing was done.',
         );
       case 'bank.entryFinished':
       case 'bank.entryFinishedReopen':
@@ -1185,6 +1191,9 @@ export function rowMakeEngines(options: {
         } satisfies StepReading;
       } catch (error) {
         const why = rowRefusal(error);
+        // Another day is all it takes, so the form stays as it was filled in.
+        if (day !== null && why?.sentence?.startsWith(CLOSED_WORDS))
+          return { ...asking, problem: why.sentence };
         if (why) return why;
         throw error;
       }
@@ -1687,7 +1696,9 @@ const digestOf = (value: {
   readonly waits: readonly RowWait[];
   readonly [other: string]: unknown;
 }) => canonicalizeAndHash(value as never).contentHash;
-const dayBefore = (day: string) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+const dayMoved = (day: string, by: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000)
     .toISOString()
     .slice(0, 10);
+const dayBefore = (day: string) => dayMoved(day, -1);
+const dayAfter = (day: string) => dayMoved(day, 1);

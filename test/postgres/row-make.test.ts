@@ -40,7 +40,11 @@ test(
   'a row is booked by a rule of the company, or by hand',
   { timeout: 900_000 },
   async (t) => {
-    const chain = rowRuleChain([RENT, FUEL, LOAN, BY_HAND, CHECKS]);
+    const chain = [
+      ...rowRuleChain([RENT, FUEL, LOAN, BY_HAND, CHECKS]),
+      // A line of a closed month is booked on a later day.
+      { kind: 'declareMatching', days: '45' },
+    ];
     const book = engineButton(chain, LINES, 'makeFromRow');
     const undo = engineButton(chain, MADE, 'undoMake');
     const check = engineButton(chain, LOG_PAGE, 'makeFromRow');
@@ -236,8 +240,21 @@ test(
             });
             assert.match(
               closed.text,
-              /The books are closed through/u,
+              /The books are closed through [\d-]+\. The first open day is [\d-]+: name that one/u,
               closed.text.slice(-1500),
+            );
+            // On a day that is open it goes, and says that the line is older.
+            const later = await review(late, {
+              rule: ruleId('fuel'),
+              day: april,
+            });
+            assert.match(
+              later.text,
+              new RegExp(
+                `The row is of ${march}, and this is dated ${april}`,
+                'u',
+              ),
+              later.text.slice(-1500),
             );
             await w.closeThrough(null);
             const use = (inUse: boolean) =>
