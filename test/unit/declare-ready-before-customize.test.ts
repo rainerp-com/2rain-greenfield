@@ -163,7 +163,7 @@ test('no step is offered that does not ask, and none that could lock a company o
   for (const capability of Object.keys(PRESSES_THAT_ASK))
     assert.match(
       capability,
-      /^northstar\.(?:ledger|inventory|booking|time|worklog):capability\./u,
+      /^northstar\.(?:ledger|booking|time|worklog):capability\./u,
     );
   assert.deepEqual(
     ids.filter((id) => /custom.*(?:release|role)|staff|sign_in/iu.test(id)),

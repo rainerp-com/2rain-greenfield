@@ -14,7 +14,6 @@ import { PRESSES_THAT_ASK } from '../../packages/canonical-model/src/ready-befor
 import { BOOKING_CAPABILITY } from '../../packages/canonical-model/src/booking.js';
 import { TIME_CAPABILITY } from '../../packages/canonical-model/src/time-clock.js';
 import { WORK_LOG_CAPABILITY } from '../../packages/canonical-model/src/work-log.js';
-import { INVENTORY_POSTING_CAPABILITY_ID } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import { LEDGER_CAPABILITY_EXECUTOR_FACTORIES } from '../../packages/postgres-provider/src/ledger-capability-executor.js';
 
 const PROVIDER = 'packages/postgres-provider/src';
@@ -114,12 +113,7 @@ test('a press that is offered belongs to an engine whose door asks', () => {
     ),
   );
   // These keep their evidence themselves and are asked for above.
-  const own = [
-    BOOKING_CAPABILITY,
-    INVENTORY_POSTING_CAPABILITY_ID,
-    TIME_CAPABILITY,
-    WORK_LOG_CAPABILITY,
-  ];
+  const own = [BOOKING_CAPABILITY, TIME_CAPABILITY, WORK_LOG_CAPABILITY];
   assert.deepEqual(
     Object.keys(PRESSES_THAT_ASK)
       .filter((capability) => !ledger.has(capability))

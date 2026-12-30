@@ -102,6 +102,7 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { createRecordCodesGateway } from './record-codes.js';
+import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
 import { createReadyBeforeGateway, readListsWith } from './ready-before.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
 import { recordCodeEngines } from './record-code-actions.js';
@@ -1294,6 +1295,7 @@ export function composeServingGateways(
     queryGateway,
     engines,
   });
+  const readyBefore: ReadyBeforeGateway = createReadyBeforeGateway(runtimePool);
   return {
     workflowAnswers,
     companyCivilDays,
@@ -1307,7 +1309,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     recordCodes,
-    readyBefore: createReadyBeforeGateway(runtimePool),
+    readyBefore,
     fileImports,
     pressTold,
     recordMerges,

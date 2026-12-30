@@ -29,7 +29,7 @@ No new login, role or table grant. Going past needs the right to the press itsel
 | Ruling | Done |
 |---|---|
 | M1 offered only where really asked | `PRESSES_THAT_ASK`; `ready-before-doors.test.ts` of the architecture tests lists every door with "asks" or "not offered". Moves are asked by the one state writer |
-| M2 a source that looks back some days | it says so (`tellsAll`) and is read whole for a check; one that cannot is not offered and the form says why |
+| M2 a source that looks back some days | not offered, and the form says why; the same for every other way a list leaves rows out in silence |
 | M3 `readyPast` | taken out in one place, part of the yes and of the form's key; the reason is tied to the press at commit |
 | M4 all rows, or rows that name this record | the check says which, by a chosen link; the approver reads it |
 | Locks | asked once before the lock, then after it within five seconds in total, else refused in words; READ COMMITTED is asked at the press and tested with two connections |
@@ -54,8 +54,8 @@ The ledger's own function runs first and unchanged under the lock, then the list
 |---|---|
 | Taking, sending, receiving and returning stock on a record of one company | asks before it locks, and again in the transaction that moves the goods |
 | Bookings: hold, confirm, hand over, return, exchange, cancel; also as a step of another press | the same |
-| Starting a clock, correcting time, a pay rate, the work log | the same; nobody confirms these, so no reason and no going past |
-| Stopping a clock | never offered: it would write down hours nobody worked |
+| Starting a clock, correcting time, a pay rate, the work log | the same; nobody confirms these, so no reason and no going past. Stopping a clock is never offered: it would write down hours nobody worked |
+| Posting an invoice, a bill or a payment, and bank work | **not offered yet**: they go through the door that asks, but no test here proves it for them; a small next piece |
 | Stock papers and counts that belong to every company | not offered: a list is of one company |
 | A customer's answer by a link, a signature | not offered: they have no right to a list, so nobody could say for them that it is empty |
 | The online card | not offered: money that was paid is written down whatever stands open |
@@ -65,12 +65,12 @@ The ledger's own function runs first and unchanged under the lock, then the list
 - `ready-before.test.ts` (PostgreSQL): the close with one draft bill and one bank line names both; past one with a kept reason; a made-up type; two people; no right; too slow; the wall; a second company; 100,000 rows in about 0.1 s (all open, and one open).
 - `ready-before-clicks.test.ts` (PostgreSQL): the pages, and a linked step that is held back.
 - `declare-ready-before-customize.test.ts`: every member; taken off, the design is exactly as before.
-- `ready-before-doors.test.ts` (PostgreSQL): parts from stock with a reason, a booking pressed twice, a clock clicked on its page.
+- `ready-before-doors.test.ts` (PostgreSQL): parts from stock with a reason, a booking confirmed twice, a clock clicked on its page. Hand over, return, exchange and the work log go through the same call and have no case of their own.
 - Controls, each seen red and put back: who may not see all of a list passes; a list that is too slow passes; other rows than the ones shown pass; the wall at commit; the reasons of another company; a reason outside the form's key; stock and a booking whose lists were not asked with their locks held.
 
 ## Checks
-- PostgreSQL, green: the two files above, `ledger-close` (23 cases, the same before and after), `linked-step`, `approved-linked-step`, `linked-step-move`, `guard-move`, `source-lists`, `source-list-clicks`, `books-gaps-month`, `books-gaps-money`, `money-asks-void`, `bank-reconciliation`, `step-posting-approval`, `document-stock-issue`, `unit-stock-custody`, `line-stock`, `booking-edges-exchange`, `clock-corrections`, `work-log`, `record-parts-rights`, `trust-substrate`, `staff-open-kinds`, `workflow-engine-transition`, `migrations`.
-- Unit, compiler and integration, whole: green in parts; what was red was put right and run again with its neighbours. Architecture the same. Left red here and not by this packet: tests that need the pinned Node 22.22.2 or a real docker (zone-data entries, container guard). "Ready before" goes together with every other part of Customize (part-pairs, none refused).
+- PostgreSQL, green, some before the last small changes: the three files above, `ledger-close` (23 cases, the same before and after), `linked-step`, `approved-linked-step`, `linked-step-move`, `guard-move`, `source-lists`, `source-list-clicks`, `books-gaps-month`, `books-gaps-money`, `money-asks-void`, `bank-reconciliation`, `step-posting-approval`, `document-stock-issue`, `unit-stock-custody`, `line-stock`, `booking-edges-exchange`, `clock-corrections`, `work-log`, `record-parts-rights`, `trust-substrate`, `staff-open-kinds`, `workflow-engine-transition`, `migrations`.
+- Unit, compiler, integration and architecture ran whole once, on slice 1; what was red was put right and run again with its neighbours. For slice 2 every file that touches it ran again, not the whole. Left red here and not by this packet: tests that need the pinned Node 22.22.2 or a real docker (zone-data entries, container guard). "Ready before" goes together with every other part of Customize (part-pairs, none refused).
 - Types (both), ESLint, Prettier, regen --check, expected-red list: clean. No full run was started.
 
 ## Test it yourself

@@ -115,11 +115,16 @@ export const PRESSES_THAT_ASK: Readonly<
   'northstar.ledger:capability.ledger_recognition_run': { day: 'date' },
   'northstar.ledger:capability.ledger_recognition_reverse': {},
   'northstar.ledger:capability.general_ledger': {},
-  'northstar.inventory:capability.posting': {},
   'northstar.booking:capability.commitments': {},
   'northstar.time:capability.entries': {},
   'northstar.worklog:capability.entries': {},
 });
+/** A press that moves the stock of its own paper says so in its definition, and
+ * the engine that moves it asks (`settlePress`), whichever engine that is. */
+const movesItsStock = (operation: Json): boolean =>
+  /^documentStock\//u.test(
+    String((operation.documentPosting as Json | undefined)?.bindingVersion),
+  );
 /** Time that is over is never held back: a clock that cannot be stopped would
  * write down hours nobody worked. */
 const stopsAClock = (operation: Json): boolean =>
@@ -176,7 +181,8 @@ export function readyPressRefusal(
   if (stopsAClock(operation)) return 'a running clock can always be stopped';
   if (
     effect.kind === 'registeredCapabilityEffect' &&
-    !PRESSES_THAT_ASK[capabilityOf(operation)]
+    !PRESSES_THAT_ASK[capabilityOf(operation)] &&
+    !movesItsStock(operation)
   )
     return 'its engine does not ask for lists yet';
   if (effect.kind === 'transitionStateEffect') {
