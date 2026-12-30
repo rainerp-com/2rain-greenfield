@@ -108,8 +108,8 @@
       "name": "bp1-changed-after",
       "claim": "A proof is never changed. The mutant lets the owner of the table change it.",
       "file": "db/migrations/0413_agent_trail.sql",
-      "original": "  RAISE EXCEPTION 'agent.proofKept' USING ERRCODE='55000'; END $$;",
-      "replacement": "  RETURN NEW; END $$;",
+      "original": "  RAISE EXCEPTION 'agent.proofKept' USING ERRCODE='55000'; END",
+      "replacement": "  RETURN NEW; END",
       "test": {
         "files": ["test/postgres/books-proof.test.ts"]
       },
