@@ -378,7 +378,6 @@ import {
   type CompiledDerivedTotal,
   type CompiledPricedValue,
 } from '../../canonical-model/src/line-totals.js';
-import { termUsesFunctions } from '../../canonical-model/src/derived-calculation.js';
 import type {
   CompiledAggregateFilter,
   CompiledAggregateWindow,
