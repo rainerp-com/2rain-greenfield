@@ -128,7 +128,14 @@ test(
                 'File says: Pier kites',
               );
               // A number read by eye is never certain.
-              await expect(lines.nth(0)).toContainText('Check this');
+              await expect(lines.nth(0)).toContainText('Check');
+              // Only what needs a person is counted, and named.
+              await expect(told).toContainText('Line 7 needs a look');
+              await expect(told).toContainText(
+                'Its sums are those of these lines.',
+              );
+              // What the design works out is never put in from a paper.
+              assert.equal(await cell(1, 'amount').inputValue(), '');
               await expect(page.locator('[data-paper-differs]')).toHaveCount(0);
               assert.deepEqual(
                 await w.counts(),

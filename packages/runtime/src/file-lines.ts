@@ -316,6 +316,8 @@ export interface PaperGiven {
 }
 export interface PaperReading extends PaperGiven {
   readonly answer: PaperAnswer;
+  /** Figures the design works out: a paper's own are compared, never put in. */
+  readonly compared: readonly string[];
 }
 /** What the server knows of a paper for one record type, for any page. */
 export interface PaperService {
@@ -328,7 +330,6 @@ export interface PaperService {
   given(
     view: RequestRuntimeView,
     paper: {
-      readonly entityId: string;
       readonly company: string;
       readonly target: PaperTarget;
       readonly answer: PaperAnswer;

@@ -64,7 +64,6 @@ import {
   type OpenPaperForm,
   type PaperFormOpener,
 } from './form-fill.js';
-import { renderFillButton } from './surface-composition.js';
 import type {
   PaperMark,
   PaperReading,
@@ -144,6 +143,7 @@ import {
   type LookupState,
   type PossibleDuplicates,
   type ReferenceLookup,
+  renderFillButton,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
 import {
@@ -222,8 +222,9 @@ type DraftRow = {
 };
 interface PaperNote {
   readonly value: ImmutableJsonValue;
-  /** `other`: the person's own value stands, and the paper says this. */
-  readonly kind: 'sure' | 'check' | 'empty' | 'other';
+  /** `read`: a number read by eye, nothing else said against it. `other`: the
+   * person's own value stands, and the paper says this. */
+  readonly kind: 'sure' | 'read' | 'check' | 'empty' | 'other';
   readonly says: string;
   readonly words?: string;
 }
@@ -2708,6 +2709,7 @@ async function editorResponse(
     read: PaperRow,
     given: GivenRecord,
     marks: readonly PaperMark[],
+    workedOut: ReadonlySet<string>,
   ) => {
     const laid = new Map<
       string,
@@ -2788,7 +2790,7 @@ async function editorResponse(
     for (const one of read.fields) {
       const { fieldId, value, shown } = one;
       const field = byId.get(fieldId);
-      if (!field || field.reference) continue;
+      if (!field || field.reference || workedOut.has(fieldId)) continue;
       if (!free(fieldId) && plain(draft.values[fieldId]) !== plain(value)) {
         notes.set(fieldId, {
           value: draft.values[fieldId] ?? null,
@@ -2815,10 +2817,8 @@ async function editorResponse(
       const check = doubts(fieldId);
       notes.set(fieldId, {
         value,
-        kind: one.check || check.length ? 'check' : 'sure',
-        says:
-          check.join(' ') ||
-          (one.check ? 'Check this: read by the assistant' : 'From file'),
+        kind: check.length ? 'check' : one.check ? 'read' : 'sure',
+        says: check.join(' ') || (one.check ? 'Check' : 'From file'),
         words: from(one),
       });
     }
@@ -2835,7 +2835,8 @@ async function editorResponse(
   const takePaper = async () => {
     const paper = buffer.paper;
     if (!paper || paper.undo) return;
-    const { answer, given, marks } = paper.reading;
+    const { answer, given, marks, compared } = paper.reading;
+    const workedOut = new Set(compared);
     const before = new Map(Object.entries(buffer.header.values));
     const header = await layRow(
       buffer.header,
@@ -2843,6 +2844,7 @@ async function editorResponse(
       answer,
       given,
       marks.filter(({ line }) => line === null),
+      workedOut,
     );
     // Whatever the header moved is taken back with it.
     for (const [id, value] of Object.entries(buffer.header.values))
@@ -2854,7 +2856,7 @@ async function editorResponse(
     );
     const first = kept.length + 1;
     buffer.lines = kept;
-    let marked = 0;
+    const doubted: number[] = [];
     const lines = new Set<string>();
     for (const [index, read] of rows.entries()) {
       const line = await newRow(definition.lineFields);
@@ -2867,9 +2869,15 @@ async function editorResponse(
         read,
         given.lines[0]?.rows[index] ?? {},
         own,
+        workedOut,
       );
-      if ([...(line.marks?.values() ?? [])].some(({ kind }) => kind !== 'sure'))
-        marked += 1;
+      if (
+        own.some(({ id }) => id === null) ||
+        [...(line.marks?.values() ?? [])].some(
+          ({ kind }) => kind !== 'sure' && kind !== 'read',
+        )
+      )
+        doubted.push(first + index);
     }
     paper.undo = { header, lines };
     // The paper's figures against its lines on the form as it stands: with what
@@ -2899,13 +2907,26 @@ async function editorResponse(
       })
       .catch(() => null);
     const count = [...(buffer.header.marks?.values() ?? [])].filter(
-      ({ kind }) => kind === 'sure' || kind === 'check',
+      ({ kind }) => ['sure', 'read', 'check'].includes(kind),
     ).length;
+    const everything = [buffer.header, ...buffer.lines].flatMap(({ marks }) => [
+      ...(marks?.values() ?? []),
+    ]);
+    // Said only where the paper gave a figure and all of them agree.
+    const figures = new Set(compared);
+    const compares = [answer, ...rows].some(({ fields }) =>
+      fields.some(({ fieldId }) => figures.has(fieldId)),
+    );
     const told = [
       `Filled ${String(count)} ${count === 1 ? 'field' : 'fields'} and ${String(rows.length)} ${rows.length === 1 ? 'line' : 'lines'} from ${paper.files.join(', ')}.`,
-      ...(marked
+      ...(doubted.length
         ? [
-            `${String(marked)} of ${String(rows.length)} ${rows.length === 1 ? 'line is' : 'lines are'} marked: look at ${marked === 1 ? 'it' : 'them'}.`,
+            `${doubted.length === 1 ? 'Line' : 'Lines'} ${doubted.slice(0, 10).join(', ')}${doubted.length > 10 ? ` and ${String(doubted.length - 10)} more` : ''} ${doubted.length === 1 ? 'needs' : 'need'} a look: what is missing or in doubt stands there.`,
+          ]
+        : []),
+      ...(everything.some(({ kind }) => kind === 'read')
+        ? [
+            'Numbers with “Check” were read by the assistant: compare them with the file.',
           ]
         : []),
       ...(answer.unread.length
@@ -2916,6 +2937,9 @@ async function editorResponse(
       ...marks.flatMap(({ id, line, reason }) =>
         id === null && line === null ? [reason] : [],
       ),
+      ...(compares && differs?.length === 0
+        ? ['Its sums are those of these lines.']
+        : []),
       'Nothing is saved until you save it yourself.',
     ];
     const at = (line: number | null) =>
@@ -5314,7 +5338,7 @@ async function editorResponse(
     const paperNote = (draft: DraftRow, fieldId: string) => {
       const note = noteOf(draft, fieldId);
       return note
-        ? `<small class="form-fill__mark form-fill__mark--${note.kind === 'sure' ? 'sure' : 'check'}" data-paper-mark="${note.kind}"${note.words ? ` title="${h(note.words)}"` : ''}>${h(note.says)}</small>${note.words ? `<span class="sr-only">${h(note.words)}</span>` : ''}`
+        ? `<small class="form-fill__mark form-fill__mark--${note.kind === 'sure' || note.kind === 'read' ? note.kind : 'check'}" data-paper-mark="${note.kind}"${note.words ? ` title="${h(note.words)}"` : ''}>${h(note.says)}</small>${note.words ? `<span class="sr-only">${h(note.words)}</span>` : ''}`
         : '';
     };
     const control = async (

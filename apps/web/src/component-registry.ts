@@ -318,6 +318,7 @@ import {
   renderFillButton,
   type CompositionData,
 } from './surface-composition.js';
+export { renderFillButton };
 /** LINE-HOST-1: the record's form says it too, through this registry. */
 export { lineRemovalWords } from './surface-composition.js';
 import { lineRemovalWords, type LineRecord } from './surface-composition.js';

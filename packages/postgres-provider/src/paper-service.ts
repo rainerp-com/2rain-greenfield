@@ -109,7 +109,7 @@ export function paperService(
         designWords(view, entityId),
         new Set(pickedTypes(view).keys()),
       ),
-    given: async (view, { entityId, company, target, answer }) => {
+    given: async (view, { company, target, answer }) => {
       const design = await designOf(view);
       const picked = pickedTypes(view);
       const types = new Map(
@@ -139,7 +139,15 @@ export function paperService(
               reason: `${label} cannot be found by its name.`,
             });
       };
-      return { ...(await paperGiven(target, answer, find)), answer };
+      return {
+        ...(await paperGiven(target, answer, find)),
+        answer,
+        compared: [target, ...target.lines].flatMap(({ fields }) =>
+          fields.flatMap(({ fieldId, compared }) =>
+            compared ? [fieldId] : [],
+          ),
+        ),
+      };
     },
     compare: async (view, { entityId, company, given }) => {
       const seen = await writer.look(view, {

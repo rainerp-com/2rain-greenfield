@@ -10,6 +10,7 @@ import type {
 } from './surface-contract.js';
 import { SavedDateTimeSchema } from '@north-star/canonical-model';
 import { renderFormControl } from './component-registry.js';
+export { renderFillButton } from './component-registry.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,

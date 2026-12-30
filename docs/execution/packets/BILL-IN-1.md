@@ -1,6 +1,6 @@
 # BILL-IN-1: a paper that arrives becomes a draft with all its lines
 
-Status: BUILDING (slice A built; slice B by the note below; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
+Status: BUILDING (slice A: CODE FINAL, gates in section 6; slice B by the note below; design read REVISE at a32f6dd7e8, its nine musts and the rulings of 2b24aa19b0 are in this text)
 CI tier: pull request
 Branch `packet/BILL-IN-1` from `packet/MAIL-2` a4a29c2b14, with main b4d5630f7b and `packet/LINES-AT-ONCE-1` 50067b7a0 (accepted, joined in BATCH-290) merged. Critical: outside content, money, rights, once only, one migration (slice B). Invented names only.
 
@@ -32,7 +32,7 @@ Migrations of START-1, MAIL-1, MAIL-2 stand at 0408 to 0412, their readers at 29
 - **One core** for a press and a workflow: `readPaper` and `admitPaper` (`file-lines.ts`). Each value of a line is admitted by the rule of a field. A line that cannot be read stands empty with its reason; one that cannot be placed, and a row of a sheet nobody took, are named. A cut-off answer is a refusal, never a paper with fewer lines.
 - **What a type can take** comes from its own design (`paper-record.ts`): fields, links, kinds of lines, and the figures it works out itself, which are compared and never written.
 - **Links:** the reader copies the words of the paper; `recordNamed` finds the record as this person. One: linked. None or several: marked at its line, which stays. The words of an ID are never looked up. No field or link of a bank or of payment terms is asked.
-- **On the form:** the paper is read into the person's own open form at the server; an ordinary press, with all they typed, takes it in. What they typed stays and "File says: …" stands beside it. What follows a chosen record follows as if they had chosen it. A mark goes when its value is changed. "Undo fill" brings back what was there.
+- **On the form:** the paper is read into the person's own open form at the server; an ordinary press, with all they typed, takes it in. What they typed stays and "File says: …" stands beside it. What follows a chosen record follows as if they had chosen it. A mark goes when its value is changed. The note above the form names the lines that need a person; a number only read by eye says "Check" and is not counted, or nobody would read the marks. What the design works out is never put in. "Undo fill" brings back what was there.
 - **Sums:** a rehearsal of the one writer (`look`, always undone) compares the paper's figures with the form as it stands: "Total: given 5650.00, but it is worked out as 4650.00." Where it cannot compare yet it says so.
 - **Limits:** a form takes 40 lines, more fills nothing and says the number; one kind of lines, the one the form shows; a new form alone; date with a time is typed by hand.
 - **The writer changed** by one line: a total over the lines is compared like every other worked-out figure (until now "no such column").
@@ -80,6 +80,10 @@ Values and words of a reading only through the record it made, field by field, a
 
 ## 6. Tests
 - **A, green:** `test/unit/paper-lines.test.ts` 10; `test/postgres/paper-record.test.ts` 6; `test/postgres/paper-form-clicks.test.ts` 8, in a browser: thirty lines, each linked or marked; what was typed stays; undo; both figures; one correction and Save; too many lines; another person's form; the reader is told no ID. On a kite festival no code names. Controls: `test/evidence/BILL-IN-1.expected-red.json`, six.
+- **Run on the final tree of slice A:** the three files above; `form-fill` 17, `record-with-lines` 8, `-rules` 8, `price-lists` 6, `lines-follow-clicks` 1, `starting-values-withheld` 7, `mail-received-lists` 7, `part-for-record-form` 1 (these eight before the last change of marks and words); of the files that read a changed one, 254 tests. Before that change: 885 unit tests, two red, both cured and run again; the architecture files, three red, cured and run again; both type checks, eslint, prettier, `regen-shared --check`, `check-expected-red`. The six controls ran red and restored (before that change; their lines are the same). Two of FILL-FROM-FILE-2 follow their moved line and were not run again.
+- **From the merge:** main's list "every step of the catalogue" did not know the steps of MAIL-1, MAIL-2 and START-1: ruled on in `design-writes.test.ts`.
+- **Not checked:** a real model has read no paper with lines; a phone; the whole unit, architecture and database suites; the real sign-in, where this is closed.
+- **Test it yourself (2 minutes):** `test/postgres/paper-form-clicks.test.ts`, with the recipe of BLOCKS-ROUND.
 - **B, done when:** 20 emails give 17 DRAFTS; the double, the advert and the false "pay this today" are refused, each with its reason; 30 lines, each linked or marked; a made-up type; a second company; a reader that takes a minute while another customer's workflow finishes; one PDF 500 times asks once; taken off, its readings stay.
 
 ## 7. Left out

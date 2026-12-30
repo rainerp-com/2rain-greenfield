@@ -290,7 +290,6 @@ export function createFormFillRoute(
           `This paper has ${String(count)} lines, and this form can take ${String(form.room)} more. Nothing was filled in.`,
         );
       const reading = await options.papers!.given(view, {
-        entityId: form.entityId,
         company: form.company,
         target,
         answer: { ...answer, notices: [...notices, ...answer.notices] },
