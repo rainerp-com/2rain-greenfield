@@ -38,19 +38,22 @@ type Books = Record<string, number>;
 const BEFORE: Books = {
   '1010': 400000,
   '1100': 100000,
+  '1400': 5000,
   '1500': 800000,
   '2000': -60000,
   '2300': -20000,
-  '3000': -980000,
+  '3000': -985000,
   '3500': -240000,
 };
-/** What each month moved: sales on account, money that came, rent, a bill. */
+/** What each month moved: sales on account, money that came, rent, a bill; and in
+ * the fourth the goods that were there were used up. */
 const moved = (month: number): Books => ({
   '1010': 90000 + month * 1000 - 30000,
   '1100': 10000,
+  ...(month === 3 && { '1400': -5000 }),
   '2000': -5000,
   '4000': -(100000 + month * 1000),
-  '6000': 35000,
+  '6000': month === 3 ? 40000 : 35000,
 });
 const plus = (a: Books, b: Books): Books =>
   Object.fromEntries(
@@ -96,6 +99,8 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
     );
     for (const [code, kind, label] of [
       ['1010', 'cash', 'Bank'],
+      ['1400', 'inventory_asset', 'Goods'],
+      ['2050', 'accrued_liability', 'Goods without a bill'],
       ['1500', 'fixed_asset', 'Machines'],
       ['2100', 'other_current_liability', 'Prepaid by guests'],
       ['2300', 'customer_deposits', 'Deposits'],
@@ -104,6 +109,17 @@ test('twelve months of old books', { timeout: 900_000 }, async (t) =>
       ['6000', 'expense', 'Rent'],
     ] as const)
       await w.put(code, kind, label);
+    // This company keeps stock in the books already: only stock documents write
+    // that account, and old books by month alone.
+    await setClosedThroughAsOwner(
+      w.pool,
+      `WITH both_ AS (SELECT a.tenant_id,a.environment_id,a.company_id,a.account_id AS goods,b.account_id AS waits FROM platform.ledger_accounts a
+              JOIN platform.ledger_accounts b USING (tenant_id,environment_id,company_id) WHERE a.company_id=$1 AND a.account_code='1400' AND b.account_code='2050'),
+            held AS (INSERT INTO platform.ledger_origin_accounts SELECT tenant_id,environment_id,company_id,unnest(ARRAY[goods,waits]) FROM both_)
+          INSERT INTO platform.stock_accounting_companies SELECT s.tenant_id,s.environment_id,s.company_id,s.goods,s.waits,p.release_id
+            FROM both_ s JOIN platform.active_release_pointers p USING (tenant_id,environment_id)`,
+      [COMPANY],
+    );
     /** Where all accounts stand at the end of a day, by plain sums. */
     const at = async (day: string, from = '0001-01-01') =>
       Object.fromEntries(

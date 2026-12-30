@@ -23,8 +23,15 @@ import {
   sideFields,
   twoSided,
 } from '../../packages/postgres-provider/src/two-sided-amount.js';
-import { fileCard } from '../../packages/operations-agent/src/file-plan.js';
-import type { FileJobState } from '../../packages/runtime/src/record-file-import.js';
+import {
+  fileCard,
+  fileOfWords,
+  notReadAnswer,
+} from '../../packages/operations-agent/src/file-plan.js';
+import type {
+  FileImportState,
+  FileJobState,
+} from '../../packages/runtime/src/record-file-import.js';
 import { entriesPage } from '../helpers/books-in-designs.js';
 import {
   BILL_TYPE,
@@ -333,4 +340,39 @@ test('moving over goes by what a type declares, under any name', () => {
       /northstar\.app|bookkeeping_|custom_[a-z]|Old books by month['"`]\s*\)/u,
       `${file} names a type`,
     );
+});
+
+test('the chat asks what the whole list is, and takes no other answer', () => {
+  const match = {
+    stage: 'match',
+    fields: [{ fieldId: 'month', label: 'Month' }],
+    columns: [
+      {
+        header: 'Month',
+        example: '2026-01',
+        proposal: { kind: 'field', fieldId: 'month' },
+      },
+    ],
+    money: [],
+    rows: 3,
+    missing: [],
+    ways: {
+      label: 'What the list has for each month',
+      choices: [
+        { id: 'stood', label: 'Where each account stood' },
+        { id: 'moved', label: 'What moved' },
+      ],
+    },
+  } as unknown as Extract<FileImportState, { stage: 'match' }>;
+  const asked = JSON.stringify(notReadAnswer('old.xlsx', 'journals', match));
+  assert.match(asked, /"way":\{"about":"What the list has for each month"/u);
+  assert.match(asked, /"id":"moved"/u);
+  const file = { name: 'old.xlsx', job: 'j', sheets: [] };
+  const read = (way: string) =>
+    fileOfWords(file as never, { way } as never, match as never);
+  assert.equal(read('moved').way, 'moved');
+  assert.throws(
+    () => read('both'),
+    /way: one of stood \(Where each account stood\)/u,
+  );
 });
