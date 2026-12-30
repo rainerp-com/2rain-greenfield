@@ -40,7 +40,7 @@
       "name": "xp1-old-mark",
       "claim": "An entry that changed after somebody said that it is right is worth a look again. The mutant leaves the figure out of the mark.",
       "file": "packages/postgres-provider/src/odd-source-read.ts",
-      "original": "        plainNumber(of.figure),\n",
+      "original": "              plainNumber(line.figure),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/odd-entries.test.ts"]
@@ -62,8 +62,8 @@
       "name": "xp1-said-in-silence",
       "claim": "What is said to be right is counted beside the list and never dropped in silence. The mutant drops it.",
       "file": "packages/postgres-provider/src/odd-source-read.ts",
-      "original": "  return marked.map(({ one, per, mark }) => {",
-      "replacement": "  return marked.filter(({ mark }) => !said.has(mark)).map(({ one, per, mark }) => {",
+      "original": "  return marked.map(({ one, mark }) => {",
+      "replacement": "  return marked.filter(({ mark }) => !said.has(mark)).map(({ one, mark }) => {",
       "test": {
         "files": ["test/postgres/odd-entries.test.ts"]
       },
@@ -84,8 +84,8 @@
       "name": "xp1-taken-back",
       "claim": "What was taken back does not count as booked. The mutant counts it.",
       "file": "packages/postgres-provider/src/odd-source-read.ts",
-      "original": "WHERE NOT back AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`",
-      "replacement": "WHERE NOT back)`",
+      "original": " AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`",
+      "replacement": ")`",
       "test": {
         "files": ["test/postgres/odd-entries-books.test.ts"]
       },
@@ -160,6 +160,62 @@
           "file": "test/postgres/report-explain-sql.test.ts",
           "name": "a column that is kept is passed over, and said",
           "expected": "a cause was told without its right"
+        }
+      ]
+    },
+    {
+      "name": "xp1-one-currency",
+      "claim": "Every currency or unit of a line of two lists is asked for its limit. The mutant asks the first alone.",
+      "file": "packages/canonical-model/src/source-explain.ts",
+      "original": "amounts: difference.amounts.map(",
+      "replacement": "amounts: difference.amounts.slice(0, 1).map(",
+      "test": {
+        "files": ["test/postgres/report-explain-sql.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: each currency of a line is asked",
+          "expected": "the second currency of a line is not asked"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "two lists: drawn loads against the same model",
+          "expected": "a line over the limit is not told"
+        }
+      ]
+    },
+    {
+      "name": "xp1-one-of-a-day",
+      "claim": "Every entry of the first day of a new pair stands there by itself. The mutant shows one for all of them.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": "let finding = ['thing', 'day', ...names].join(',');",
+      "replacement": "let finding = ['day', ...names].join(',');",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "every entry of the first day of a new pair, each with its own yes",
+          "expected": "an entry of that day is not told"
+        }
+      ]
+    },
+    {
+      "name": "xp1-day-not-read",
+      "claim": "An entry whose own day is changed after somebody said that it is right is worth a look again. The mutant keeps the other day alone in the mark.",
+      "file": "packages/postgres-provider/src/odd-source-read.ts",
+      "original": ": [rule.day, ...(rule.is.kind === 'month' ? [rule.is.other] : [])];",
+      "replacement": ": [...(rule.is.kind === 'month' ? [rule.is.other] : [])];",
+      "test": {
+        "files": ["test/postgres/odd-entries.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a day that changed is worth a look again",
+          "expected": "a day nobody read was said to be right"
         }
       ]
     }

@@ -543,6 +543,10 @@ registerEngineSourceReader({
       }
       if (relation.kind === 'rows' && (relation.partly || relation.unread))
         partly = true;
+      // Sorting 200,000 lines of books by their words needs more room than a
+      // small question does, else it goes by way of the disk. In this
+      // transaction alone.
+      await at.client.query("SELECT set_config('work_mem','64MB',true)");
       // A few rules in each statement, all in this snapshot: a statement has a
       // time of its own, shorter than that of the whole list.
       for (let first = 0; first < passes.length; first += RULES_AT_ONCE) {
