@@ -828,7 +828,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         -- CURRENCY-1: said only where a company told an account its currency.
         'label',a.label || coalesce(' (' || a.takes_currency || ')', '')) || CASE WHEN EXISTS (SELECT FROM platform.currency_setups s
             WHERE (s.tenant_id,s.environment_id,s.company_id)=(t,e,company)) THEN jsonb_build_object('currency',coalesce(a.takes_currency,
-          (SELECT c.home_currency FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)))) ELSE '{}'::jsonb END
+          (SELECT c.home_currency FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company))),
+          'abroad',coalesce(a.takes_currency<>(SELECT c.home_currency FROM platform.ledger_companies c WHERE (c.tenant_id,c.environment_id,c.company_id)=(t,e,company)),false)) ELSE '{}'::jsonb END
       ORDER BY a.account_code),'[]') FROM platform.ledger_accounts a
     WHERE (a.tenant_id,a.environment_id,a.company_id,a.kind_role_id)=(t,e,company,'northstar.ledger:role.cash') AND a.active
       AND NOT EXISTS (SELECT FROM platform.ledger_intercompany_accounts d WHERE (d.tenant_id,d.environment_id,d.company_id)=(t,e,company)

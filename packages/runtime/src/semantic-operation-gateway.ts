@@ -36,6 +36,7 @@ import {
   roleReadsOfView,
 } from './role-reads.js';
 import { recordWithoutFields } from './item-costs.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
@@ -949,6 +950,16 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** CURRENCY-1: what a posting rule books at home on this step, in the sentence that
+   * `previewMoveWarnings` says; null where there is none. */
+  previewRuleWorth?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: SemanticOperationExecutionRequest['definition'];
+    readonly recordId: string;
+    /** False for who may not see one of the figures it adds up. */
+    readonly amount: boolean;
+  }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -2646,6 +2657,8 @@ export interface CashAccountChoice {
   readonly label: string;
   /** CURRENCY-1: the one it is in, for a company with other currencies. */
   readonly currency?: string;
+  /** CURRENCY-1: that is not the currency of the books. */
+  readonly abroad?: boolean;
 }
 
 /**
@@ -3083,6 +3096,13 @@ export class SemanticOperationGateway {
       recordId,
       company,
     );
+    // CURRENCY-1: bound as it is read here; the page says this very sentence.
+    const worth = await this.previewRuleWorth(
+      view,
+      operationId,
+      recordId,
+      company,
+    );
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -3091,6 +3111,7 @@ export class SemanticOperationGateway {
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
+      ...(worth === null ? {} : { [RULE_WORTH_SEEN]: worth }),
       ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
@@ -3330,6 +3351,50 @@ export class SemanticOperationGateway {
       definition: definition as RegisteredTransitionOperationDefinition,
       recordId,
       company,
+    });
+  }
+
+  /**
+   * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
+   * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
+   * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
+   * posts on it, or in the money of the books.
+   */
+  async previewRuleWorth(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<string | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const reads =
+      company &&
+      definition?.lifecycle === 'active' &&
+      definition.effect.kind === 'transitionStateEffect'
+        ? readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          )
+        : null;
+    if (
+      !reads ||
+      !this.executor?.previewRuleWorth ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return this.executor.previewRuleWorth({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as SemanticOperationExecutionRequest['definition'],
+      recordId,
+      amount: !(
+        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+      ).length,
     });
   }
 
@@ -9578,6 +9643,9 @@ function assertClosedOperationArguments(
     admitted.add(BILLED_REST);
   // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
+  // CURRENCY-1: the rate and the worth the yes to a posting step was given to.
+  if (definition.effect.kind === 'transitionStateEffect')
+    admitted.add(RULE_WORTH_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

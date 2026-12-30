@@ -140,6 +140,13 @@ export const worthWords = (
 ): string =>
   `${currency} ${told.amount} at ${told.rate} of ${told.day}: ${told.currency} ${told.worth}.`;
 
+/** What the yes to a step of a posting rule was given to: the sentence that was read, word for
+ * word. It travels with the confirmed input; the writer compares it with what was booked. */
+export const RULE_WORTH_SEEN = 'ruleWorthSeen';
+/** Said where a press books otherwise than was read. Nothing was booked then. */
+export const worthChanged = (now: readonly string[]): string =>
+  `What this is worth in the currency of the books changed since you read it, so nothing was booked. It is now: ${now.join(' ')} Look again.`;
+
 const CODE = /^ledger\.([A-Za-z]+)(?:: ([\s\S]*))?$/u;
 
 /** By the message of a refusal, with or without its figures. */

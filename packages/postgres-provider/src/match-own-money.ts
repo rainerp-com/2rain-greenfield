@@ -270,6 +270,8 @@ export function ownMoneyMatch(options: {
     side: OwnSide,
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
+    /** CURRENCY-1: what the yes was given to; undefined where nobody read it (`again`). */
+    agreed: CurrencyWorth | null | undefined,
     again?: (client: PoolClient) => Promise<void>,
   ): Promise<void> => {
     const channel: Channel = again ? 'AGENT' : 'UI';
@@ -352,7 +354,10 @@ export function ownMoneyMatch(options: {
         const journal = await journals.journalOf(view);
         if (!journal) throw new TickFiguresChanged();
         const { from, to } = ends(company, line, side);
-        const worth = await worthOf(view, company, line, side);
+        const worth =
+          agreed === undefined
+            ? await worthOf(view, company, line, side)
+            : agreed;
         await journals.write(
           view,
           journal,
@@ -363,7 +368,7 @@ export function ownMoneyMatch(options: {
             day: dayOf(line, side),
             memo: `From ${from.code} ${from.label} to ${to.code} ${to.label}`,
             amount: deeds.plain(amountOf(line), line.minorUnit),
-            abroad: worth !== null,
+            worth,
             lines: [
               [to.code, 'debit'],
               [from.code, 'credit'],

@@ -23,6 +23,7 @@ import {
   type OperationReversibility,
 } from '../../canonical-model/src/reversibility.js';
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
+import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
 import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import {
   letsGoOfOthers,
@@ -158,6 +159,8 @@ export interface PinnedCatalog {
     readonly queryId: string;
     readonly relationId: string;
   }[];
+  /** CURRENCY-1: a posting rule books on this step. */
+  postsByRule(operation: RegisteredOperationDefinition): boolean;
   /** The entity an operation acts on, read from its declared read-back. */
   operationEntity(operation: RegisteredOperationDefinition): string;
 }
@@ -286,6 +289,13 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
           ) ?? []
       );
     },
+    postsByRule: ({ effect }) =>
+      effect.kind === 'transitionStateEffect' &&
+      readsOfPostingStep(
+        view.projections.query.payload,
+        effect.entity.targetId,
+        effect.transition.targetId,
+      ) !== null,
     operationEntity: (operation) =>
       'entity' in operation.effect
         ? operation.effect.entity.targetId
@@ -303,9 +313,11 @@ export function effectKind(operation: RegisteredOperationDefinition): string {
 
 /** Does the owner want a person warned of something before this move? */
 export const warnsBeforeMove = (
-  catalog: readonly RegisteredOperationDefinition[],
+  { operations: catalog, postsByRule }: PinnedCatalog,
   operation: RegisteredOperationDefinition,
 ): boolean =>
+  // CURRENCY-1: what a posting rule books at home is read before the yes.
+  postsByRule(operation) ||
   letsGoOfOthers(catalog, operation) ||
   // SELL-HOME-1: which slip its stock still needs.
   stockBesideMove(catalog, operation.effect) !== null ||

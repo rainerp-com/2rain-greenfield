@@ -101,6 +101,8 @@ import {
   BOOKING_LIMITED_COMMANDS,
   bookingStateLimit,
 } from '../../../packages/canonical-model/src/booking.js';
+import { RULE_WORTH_SEEN } from '../../../packages/canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../../packages/canonical-model/src/posted-amounts.js';
 import {
   cancelledOnlyStates,
   compiledStateField,
@@ -5150,6 +5152,8 @@ interface TaskSession {
     readonly arriving?: readonly ArrivingLotView[];
     /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
     readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
+    /** CURRENCY-1: what a posting step books at home, by operation and record. */
+    readonly worths?: Readonly<Record<string, string>>;
   } | null;
   /** LINES-MOVE-1: the lines and records to choose from, as first read. */
   offers?: TaskInputOffers;
@@ -8151,13 +8155,22 @@ async function submitTaskStage(
       // An exchange moves the other one by its own action: so do its rules.
       const looked: string[] = [...(exchange?.warnings ?? [])];
       const unlooked = new Set<string>();
+      const worths: Record<string, string> = {};
       const pinned = parsePinnedOperationCatalog(
         view.projections.operation.payload,
       );
       const ruled = ({ effect }: (typeof pinned)[number]) =>
         effect.kind === 'transitionStateEffect' &&
         effect.conditions !== undefined;
-      const moves = pinned.filter(
+      // CURRENCY-1: it books by a posting rule, maybe in another currency.
+      const booksByRule = ({ effect }: (typeof pinned)[number]) =>
+        effect.kind === 'transitionStateEffect' &&
+        readsOfPostingStep(
+          view.projections.query.payload,
+          effect.entity.targetId,
+          effect.transition.targetId,
+        ) !== null;
+      const warns = pinned.filter(
         (operation) =>
           ruled(operation) ||
           // SELL-HOME-1: which slip its stock still needs.
@@ -8170,6 +8183,9 @@ async function submitTaskStage(
               ),
             )),
       );
+      const moves = [
+        ...new Set([...warns, ...pinned.filter((one) => booksByRule(one))]),
+      ];
       for (const step of current.action.steps) {
         if (!moves.some((m) => m.operationId === step.operation.targetId))
           continue;
@@ -8184,7 +8200,12 @@ async function submitTaskStage(
           bound?.source === 'input' ||
           bound?.source === 'selected' ||
           bound?.source === 'literal';
-        if (!known) unlooked.add(step.operation.targetId);
+        // CURRENCY-1: of a posting rule alone the books say it, and only in another currency.
+        if (
+          !known &&
+          warns.some((m) => m.operationId === step.operation.targetId)
+        )
+          unlooked.add(step.operation.targetId);
         const ids =
           step.each && bound?.source === 'selected'
             ? includedRows
@@ -8216,6 +8237,17 @@ async function submitTaskStage(
                 current.data.scope,
               )),
             );
+            // CURRENCY-1: the yes holds for the rate it was shown.
+            const worth = await gateways.operationGateway.previewRuleWorth(
+              view as never,
+              step.operation.targetId,
+              id,
+              current.data.scope,
+            );
+            if (worth !== null) {
+              worths[`${step.operation.targetId} ${id}`] = worth;
+              looked.push(worth);
+            }
           }
       }
       if (generation !== current.preparation || current.confirmed)
@@ -8354,6 +8386,7 @@ async function submitTaskStage(
             : current.offers
               ? Object.freeze(moveLinesShown(current.offers, inputs))
               : null,
+        ...(Object.keys(worths).length && { worths }),
         ...(stock ? { stock } : {}),
         ...(exchange ? { exchange: exchange.lines } : {}),
         ...(exchangeFollow ?? bookingFollow ?? {}),
@@ -8669,6 +8702,12 @@ async function submitTaskStage(
       const moved = moveLinesAnswers(current.action, values);
       if (moved) object.arguments = moved;
       Object.assign(object, current.prepared?.stepCarries);
+      // CURRENCY-1: what a posting rule books at home, as it was shown.
+      const worth =
+        current.prepared?.worths?.[
+          `${step.operation.targetId} ${String(object.recordId)}`
+        ];
+      if (worth) object[RULE_WORTH_SEEN] = worth;
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,

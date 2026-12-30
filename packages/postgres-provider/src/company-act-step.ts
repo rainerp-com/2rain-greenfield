@@ -35,10 +35,18 @@ import {
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   bankCompletionTaskInputReview,
+  bankLinePostTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
+import {
+  pressAtWorth,
+  wordsAtHome,
+  worthAtHome,
+  WorthChanged,
+  type Abroad,
+} from './worth-before-yes.js';
 import { booksRefused } from './books-refused.js';
 import { currencyTaskInputReview } from './currency-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
@@ -157,6 +165,7 @@ export function companyActEngines(options: {
     bankCompletionTaskInputReview(pool),
     bankMatchTaskInputReview(pool),
     bankDepositTaskInputReview(pool),
+    bankLinePostTaskInputReview(pool),
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
     currencyTaskInputReview(pool),
@@ -318,6 +327,7 @@ export function companyActEngines(options: {
       ends,
     );
     return {
+      abroad: null,
       input: review.input as Readonly<Record<string, ImmutableJsonValue>>,
       parts: [
         {
@@ -347,6 +357,7 @@ export function companyActEngines(options: {
     const task = asTask(act, operation);
     const shown = new Map<string, string[]>();
     const notices: string[] = [];
+    let books: Abroad | undefined;
     const tables: StepPart[] = [];
     let bound: Readonly<Record<string, string>> = {};
     for (let page = 1, last = 1; page <= last; page += 1) {
@@ -358,6 +369,12 @@ export function companyActEngines(options: {
         return refused('refused', { sentence: seen.message });
       if (!seen) break;
       bound = seen.inputs;
+      if (seen.books)
+        books = {
+          company,
+          ...seen.books,
+          operationId: operation.operationId,
+        };
       for (const [id, words] of Object.entries(seen.shown)) {
         const before = shown.get(id) ?? [];
         // The same words on every page are said once.
@@ -378,11 +395,15 @@ export function companyActEngines(options: {
         inputs = { ...inputs, ...seen.carried };
       }
     }
+    // CURRENCY-1: what it books is worth this at home, before the yes and bound by it.
+    const worth = books ? await worthAtHome(pool, view, books) : null;
+    if (books) notices.push(...wordsAtHome(books.currency, worth));
     const revision = await revisionOf(view, operation, company);
     if (revision === null) return refused('notFound');
     const all: Readonly<Record<string, string>> = { ...inputs, ...bound };
     const nameOf = (id: string) => (shown.get(id) ?? []).join(' ');
     return {
+      abroad: books && worth ? { asked: books, worth } : null,
       input: {
         recordId: company,
         expectedRevision: revision,
@@ -519,7 +540,7 @@ export function companyActEngines(options: {
           if (why) return why;
           throw error;
         }
-        const { input, parts } = found;
+        const { input, parts, abroad } = found;
         return {
           kind: 'review',
           parts: [
@@ -529,30 +550,43 @@ export function companyActEngines(options: {
             },
             ...parts,
           ],
-          agreed: input,
+          agreed: abroad ? { input, worth: abroad.worth } : input,
           // The ledger finds what it locks under its own first lock.
           locks: null,
           run: async ({ requestKey }: StepYes) => {
             try {
-              const done = await operationGateway.invoke(
-                view as Held,
-                {
-                  schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                  operationId: operation.operationId,
-                  input: input as never,
-                  idempotencyKey: requestKey,
-                  confirmationGrant: mediation.issueConfirmationGrant(
-                    view as Held,
-                    operation.operationId,
-                    input as never,
-                  ),
-                },
-                way === 'tick'
-                  ? mediation.issueTickPress(view as Held, company)
-                  : mediation.issueInvocation(view as Held, 'UI', company),
-              );
+              const press = (own: RequestRuntimeView) =>
+                operationGateway.invoke(
+                  own as Held,
+                  {
+                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                    operationId: operation.operationId,
+                    input: input as never,
+                    idempotencyKey: requestKey,
+                    confirmationGrant: mediation.issueConfirmationGrant(
+                      own as Held,
+                      operation.operationId,
+                      input as never,
+                    ),
+                  },
+                  way === 'tick'
+                    ? mediation.issueTickPress(own as Held, company)
+                    : mediation.issueInvocation(own as Held, 'UI', company),
+                );
+              const done = await (abroad
+                ? pressAtWorth(
+                    pool,
+                    view,
+                    requestKey,
+                    abroad.asked,
+                    abroad.worth,
+                    press,
+                  )
+                : press(view));
               if (done.outcome !== 'succeeded') return refused('unavailable');
             } catch (error) {
+              if (error instanceof WorthChanged)
+                return refused('changed', { sentence: error.sentence });
               const why = refusalOf(error);
               if (why)
                 return closeWaitsFor(

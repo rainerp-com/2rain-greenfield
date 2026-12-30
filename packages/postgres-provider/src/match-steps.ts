@@ -73,6 +73,12 @@ import {
 } from './request-context.js';
 import { cashChoices, holdOpenRows } from './settle-rows.js';
 import { lockStepRecords } from './step-locks.js';
+import {
+  requireWorthRead,
+  WorthChanged,
+  wordsAtHome,
+  worthOn,
+} from './worth-before-yes.js';
 import type {
   FormReceipts,
   StepAsking,
@@ -268,6 +274,7 @@ function refusalOf(error: unknown): StepRefused | null {
 }
 /** What the engines of the payment refuse, in the words of this act. */
 function paymentRefused(error: unknown): StepRefused | null {
+  if (error instanceof WorthChanged) return refused('changed', error.sentence);
   if (error instanceof TickRowsLeft || error instanceof TickFiguresChanged)
     return refused('changed');
   if ((error as { readonly code?: unknown }).code === MOVE_APPROVAL_REQUIRED)
@@ -745,13 +752,17 @@ export function bankMatching(options: {
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
     again?: (client: PoolClient) => Promise<void>,
-    /** CURRENCY-1: done and undone, for what it says: the payments in another currency at home,
-     * and what each use gains or loses. */
-    looks?: string[],
+    /** CURRENCY-1: what it says of another currency: the payments at home, what each use gains
+     * or loses, the difference at home. `looks`: done and undone, to be read. `agreed`: what was
+     * read and said yes to; the press works it out once more and books nothing else. */
+    says?:
+      { readonly looks: string[] } | { readonly agreed: readonly string[] },
   ): Promise<void> => {
     // What the AI does in a run is told apart from a person's press, in every entry of it.
     const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
+    const looks = says && 'looks' in says ? says.looks : null;
+    const said = looks ?? [];
     const press = looks ? rehearseConfirmedSteps : commitConfirmedSteps;
     return press(pool, context, requestKey, async () => {
       const target = await storageOf(pool, view);
@@ -845,7 +856,7 @@ export function bankMatching(options: {
             // The one yes of this press covers it: no token of its own leaves.
             false,
           );
-          if (review.worth) looks?.push(review.worth);
+          if (review.worth) said.push(review.worth);
           await invoke(
             child,
             company,
@@ -882,14 +893,14 @@ export function bankMatching(options: {
               },
             };
             const words =
-              looks &&
+              says &&
               (await operationGateway.reviewUse(
                 child as Held,
                 apply,
                 input,
                 company,
               ));
-            if (words) looks.push(words);
+            if (words) said.push(words);
             await invoke(
               child,
               company,
@@ -929,8 +940,34 @@ export function bankMatching(options: {
           channel,
         ),
       );
+      if (says && chosen.apart !== 0n)
+        said.push(
+          ...(await withRecordWrite(pool, context, (client) =>
+            differenceAtHome(client, operation, company, line, chosen.apart),
+          )),
+        );
+      // Behind the locks: from the entries on nobody types a rate for this company.
+      if (says && 'agreed' in says) requireWorthRead(says.agreed, said);
     });
   };
+  /** CURRENCY-1: what a small difference is worth at home; nothing in the money of the books. */
+  const differenceAtHome = async (
+    client: PoolClient,
+    { operationId }: Operation,
+    company: string,
+    { currency, day, minorUnit }: Line,
+    apart: bigint,
+  ): Promise<readonly string[]> =>
+    wordsAtHome(
+      currency,
+      await worthOn(client, {
+        company,
+        currency,
+        day,
+        amount: plain(size(apart), minorUnit),
+        operationId,
+      }),
+    );
   const DONE = {
     kind: 'done',
     says: ['The line is matched.'],
@@ -1207,13 +1244,29 @@ export function bankMatching(options: {
     const proof = proofOf(line, read, view.release.releaseId);
     // CURRENCY-1: only where the company has other currencies, whose accounts say theirs.
     const abroad: string[] = [];
+    if (!payments.length && apart !== 0n)
+      try {
+        abroad.push(
+          ...(await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              differenceAtHome(client, operation, company, line, apart),
+          )),
+        );
+      } catch (error) {
+        const why = refusalOf(error);
+        if (why) return why;
+        throw error;
+      }
     if (payments.length) {
       const accounts = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) => cashChoices(client, view, payments[0]!.shape, company),
       );
-      if (accounts.some((one) => one.currency))
+      // In the money of the books there is nothing to say.
+      if (accounts.some((one) => one.abroad && one.currency === line.currency))
         try {
           await book(
             view,
@@ -1226,7 +1279,7 @@ export function bankMatching(options: {
             proof,
             randomUUID(),
             undefined,
-            abroad,
+            { looks: abroad },
           );
         } catch (error) {
           const why = paymentRefused(error);
@@ -1234,6 +1287,8 @@ export function bankMatching(options: {
           throw error;
         }
     }
+    // What is said of the difference is the last of it, and stands beside it.
+    const differs = abroad.length && apart !== 0n ? 1 : 0;
     return {
       kind: 'review',
       parts: [
@@ -1269,7 +1324,7 @@ export function bankMatching(options: {
               ({ party, amount, own }) =>
                 `A payment of ${money(amount)} ${isOut ? 'to' : 'from'} ${party.party} is booked on ${line.account}, dated ${line.day}, and used on ${own.map(({ paper }) => paper.number || paperWords(paper)).join(', ')}.`,
             ),
-            ...abroad,
+            ...abroad.filter((_, at) => at < abroad.length - differs),
             ...(payments.length
               ? ['No bank is told: the money moved already.']
               : []),
@@ -1279,6 +1334,7 @@ export function bankMatching(options: {
                 : ['Nothing is written into the books.']
               : [
                   `The difference of ${money(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
+                  ...abroad.slice(abroad.length - differs),
                 ]),
             `The whole match can be undone, under the matches of the bank${payments.length ? ', and what it booked goes with it' : ''}.`,
           ],
@@ -1309,7 +1365,7 @@ export function bankMatching(options: {
       locks: null,
       run: async ({ requestKey }) => {
         try {
-          if (payments.length)
+          if (payments.length || abroad.length)
             await book(
               view,
               operation,
@@ -1320,6 +1376,8 @@ export function bankMatching(options: {
               shapes,
               proof,
               requestKey,
+              undefined,
+              abroad.length ? { agreed: abroad } : undefined,
             );
           else
             await matched(
@@ -1331,11 +1389,12 @@ export function bankMatching(options: {
               requestKey,
             );
         } catch (error) {
-          const why = payments.length
-            ? paymentRefused(error)
-            : error instanceof SemanticOperationPolicyDeniedError
-              ? refused('notAllowed')
-              : refusalOf(error);
+          const why =
+            payments.length || abroad.length
+              ? paymentRefused(error)
+              : error instanceof SemanticOperationPolicyDeniedError
+                ? refused('notAllowed')
+                : refusalOf(error);
           if (why) return why;
           throw error;
         }
@@ -1441,6 +1500,7 @@ export function bankMatching(options: {
             side,
             proof,
             requestKey,
+            worth,
           );
         } catch (error) {
           const why = paymentRefused(error);
@@ -1556,6 +1616,7 @@ export function bankMatching(options: {
           side!,
           proof,
           requestKey,
+          undefined,
           same,
         );
     } catch (error) {

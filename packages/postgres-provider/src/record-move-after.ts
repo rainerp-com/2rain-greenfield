@@ -28,6 +28,7 @@ import {
   PostingRuleRefusal,
   linkedMoveBypassesRule,
   postRuleStep,
+  requireRuleWorthRead,
   postingRuleRefusalMessage,
   postingRuleWriteOf,
 } from './posting-rule-step.js';
@@ -47,6 +48,9 @@ export interface RecordMoveWritten {
   readonly companyOwned: boolean;
   /** Release verification arranges records only: it posts nothing. */
   readonly verifying: boolean;
+  /** CURRENCY-1: a person presses it, or the assistant for them: what they read of the
+   * worth of its entry. Absent for an automation, which nobody reads. */
+  readonly read?: { readonly worth: string | undefined };
 }
 
 /** The stored values that follow the write, each a no-op when nothing reads it. */
@@ -215,6 +219,14 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
         move.recordId,
         kind,
       );
+      if (kind === 'post' && move.read)
+        await requireRuleWorthRead(
+          client,
+          move.view.release.releaseId,
+          definition.operationId,
+          move.recordId,
+          move.read.worth,
+        );
     } catch (error) {
       throw error instanceof PostingRuleRefusal
         ? postingRefused(move, error.reason, error.message)

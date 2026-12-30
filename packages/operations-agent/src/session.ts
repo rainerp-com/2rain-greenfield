@@ -1,3 +1,4 @@
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -647,6 +648,12 @@ const hostOwnedKeys = new Set([
   'idempotencyKey',
   'confirmationGrant',
 ]);
+
+/** A payment or credit is used on papers by it, or taken off them. */
+const usesPayment = (operation: RegisteredOperationDefinition): boolean =>
+  'openItem' in operation &&
+  (operation.openItem?.bindingVersion === 'openItem.apply/v1' ||
+    operation.openItem?.bindingVersion === 'openItem.unapply/v1');
 
 export class OperationsAgentSession {
   readonly #options: OperationsAgentSessionOptions;
@@ -2745,6 +2752,25 @@ export class OperationsAgentSession {
     ];
   }
 
+  /** CURRENCY-1: the gain or loss of a use, in the words of its own page. */
+  async #useWords(
+    view: RequestRuntimeView,
+    step: Pick<PlanStep, 'operation' | 'arguments' | 'pinnedRevision'>,
+    recordId: string,
+  ): Promise<readonly string[]> {
+    const said = await this.#options.runtime.operationGateway.reviewUse(
+      view,
+      step.operation.operationId,
+      {
+        recordId,
+        expectedRevision: step.pinnedRevision ?? 1,
+        arguments: step.arguments ?? {},
+      },
+      this.#options.companyId,
+    );
+    return said ? [said] : [];
+  }
+
   // -------------------------------------------------------------------- plan
 
   #plan(
@@ -3049,12 +3075,21 @@ export class OperationsAgentSession {
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
         // BULK-1: a record with a warning is left out of a job, with the words.
-        if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
+        if (!step.bulk && warnsBeforeMove(catalog, step.operation))
           steps[index] = {
             ...step,
             warnings:
               typeof step.recordId === 'string'
                 ? await this.#moveWarnings(view, step.operation, step.recordId)
+                : [],
+          };
+        // CURRENCY-1: what using a payment on a paper, or taking it off, gains or loses.
+        else if (!step.bulk && usesPayment(step.operation))
+          steps[index] = {
+            ...step,
+            warnings:
+              typeof step.recordId === 'string'
+                ? await this.#useWords(view, step, step.recordId)
                 : [],
           };
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -4268,10 +4303,26 @@ export class OperationsAgentSession {
             }
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
-          if (warnsBeforeMove(pinnedCatalog(view).operations, step.operation)) {
-            const unread = (
-              await this.#moveWarnings(view, step.operation, recordId)
-            ).filter((one) => !step.warnings?.includes(one));
+          const uses = usesPayment(step.operation);
+          if (uses || warnsBeforeMove(pinnedCatalog(view), step.operation)) {
+            // CURRENCY-1: the writer books at what was read here and nothing else.
+            const worth = pinnedCatalog(view).postsByRule(step.operation)
+              ? await this.#options.runtime.operationGateway.previewRuleWorth(
+                  view,
+                  step.operation.operationId,
+                  recordId,
+                  this.#options.companyId,
+                )
+              : null;
+            if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+            const unread = [
+              ...new Set([
+                ...(uses
+                  ? await this.#useWords(view, step, recordId)
+                  : await this.#moveWarnings(view, step.operation, recordId)),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ].filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
               notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
               return null;

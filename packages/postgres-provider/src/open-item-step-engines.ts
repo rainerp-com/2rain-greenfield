@@ -34,6 +34,18 @@ import { getOf } from './line-stock-position-read.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import { withRecordRead } from './record-writer-transaction.js';
+import {
+  currencySentence,
+  RULE_WORTH_SEEN,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
+import {
+  pressAtWorth,
+  worthAtHome,
+  WorthChanged,
+  type Abroad,
+} from './worth-before-yes.js';
 import type {
   StepAnswers,
   StepEngine,
@@ -86,23 +98,51 @@ const press = async (
     SemanticOperationMediationAuthority['issueConfirmationGrant']
   >[2],
   yes: StepYes,
+  /** CURRENCY-1: the pool, and what was read of its worth at home. */
+  abroad?: {
+    readonly pool: Pool;
+    readonly asked: Abroad;
+    readonly worth: CurrencyWorth;
+  },
 ) => {
-  const done = await operationGateway.invoke(
-    view as OperationView,
-    {
-      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-      operationId,
-      input,
-      idempotencyKey: yes.requestKey,
-      // The person's one yes covers what `agreed` holds; it is compared first.
-      confirmationGrant: mediation.issueConfirmationGrant(
-        view as OperationView,
+  const act = (own: RequestRuntimeView) =>
+    operationGateway.invoke(
+      own as OperationView,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         operationId,
         input,
-      ),
-    },
-    mediation.issueInvocation(view as OperationView, 'UI', thing.company),
-  );
+        idempotencyKey: yes.requestKey,
+        // The person's one yes covers what `agreed` holds; it is compared first.
+        confirmationGrant: mediation.issueConfirmationGrant(
+          own as OperationView,
+          operationId,
+          input,
+        ),
+      },
+      mediation.issueInvocation(own as OperationView, 'UI', thing.company),
+    );
+  let done: Awaited<ReturnType<typeof act>>;
+  try {
+    done = await (abroad
+      ? pressAtWorth(
+          abroad.pool,
+          view,
+          yes.requestKey,
+          abroad.asked,
+          abroad.worth,
+          act,
+        )
+      : act(view));
+  } catch (error) {
+    if (error instanceof WorthChanged)
+      return {
+        kind: 'refused' as const,
+        reason: 'changed',
+        sentence: error.sentence,
+      };
+    throw error;
+  }
   return done.outcome === 'succeeded'
     ? { kind: 'done' as const, says: [] }
     : { kind: 'refused' as const, reason: 'unavailable' };
@@ -320,7 +360,24 @@ export function carryInEngine(
           reason: 'unavailable',
           sentence: `It is due on ${due}, before its own date, ${date}.`,
         };
+      // CURRENCY-1: what it comes to at home on that day, before the yes and bound by it.
+      const asked: Abroad = {
+        company: thing.company!,
+        currency: currency.trim().toUpperCase(),
+        day: now.day!,
+        amount: outstanding,
+        operationId: found.operationId,
+      };
+      let worth: CurrencyWorth | null;
+      try {
+        worth = await worthAtHome(options.pool, view, asked);
+      } catch (error) {
+        const why = error instanceof Error && currencySentence(error.message);
+        if (!why) throw error;
+        return { kind: 'refused', reason: 'unavailable', sentence: why };
+      }
       const agreed = {
+        ...(worth && { worth }),
         operation: found.operationId,
         day: now.day,
         number,
@@ -340,7 +397,15 @@ export function carryInEngine(
               },
             ],
           },
-          follows,
+          worth
+            ? {
+                ...follows,
+                sentences: [
+                  worthWords(asked.currency, worth),
+                  ...follows.sentences,
+                ],
+              }
+            : follows,
         ],
         agreed,
         locks: null,
@@ -357,6 +422,7 @@ export function carryInEngine(
                   arguments: { mode: 'create', number, outstanding },
                 },
                 yes,
+                worth ? { pool: options.pool, asked, worth } : undefined,
               )
             : CHANGED,
       };
@@ -433,32 +499,47 @@ export function moveEngine(options: Acting): StepEngine {
         )) === 'eligible'
       );
     },
-    read(view, thing, answers, { filled }) {
+    async read(view, thing, answers, { filled }) {
       const move = moveOf(view, thing, answers.operation);
-      if (!move) return Promise.resolve(UNAVAILABLE);
-      const agreed = { operation: move.operationId };
-      return Promise.resolve(
-        filled
-          ? {
-              kind: 'review' as const,
-              parts: [],
-              agreed,
-              locks: null,
-              run: (yes: StepYes) =>
-                press(
-                  options,
-                  view,
-                  thing,
-                  move.operationId,
-                  {
-                    recordId: thing.recordId,
-                    expectedRevision: Number(answers.revision),
-                  },
-                  yes,
-                ),
-            }
-          : { kind: 'ask' as const, parts: [], starts: {}, problem: null },
-      );
+      if (!move) return UNAVAILABLE;
+      // CURRENCY-1: what a posting rule books at home on this step.
+      const worth =
+        filled && thing.recordId
+          ? await options.operationGateway.previewRuleWorth(
+              view as OperationView,
+              move.operationId,
+              thing.recordId,
+              thing.company,
+            )
+          : null;
+      const agreed = {
+        operation: move.operationId,
+        ...(worth !== null && { worth }),
+      };
+      return filled
+        ? {
+            kind: 'review' as const,
+            parts:
+              worth === null
+                ? []
+                : [{ kind: 'follows' as const, sentences: [worth] }],
+            agreed,
+            locks: null,
+            run: (yes: StepYes) =>
+              press(
+                options,
+                view,
+                thing,
+                move.operationId,
+                {
+                  recordId: thing.recordId,
+                  expectedRevision: Number(answers.revision),
+                  ...(worth !== null && { [RULE_WORTH_SEEN]: worth }),
+                },
+                yes,
+              ),
+          }
+        : { kind: 'ask' as const, parts: [], starts: {}, problem: null };
     },
   };
 }

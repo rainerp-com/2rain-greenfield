@@ -37,6 +37,7 @@ import {
 import { recordChoices } from './record-choices.js';
 import { commitConfirmedSteps } from './record-writer-transaction.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { WorthChanged } from './worth-before-yes.js';
 import type {
   FormReceipts,
   StepAnswers,
@@ -307,7 +308,7 @@ export function moneyMoveEngine(options: {
                   day,
                   memo,
                   amount,
-                  abroad: worth !== null,
+                  worth,
                   lines: [
                     [to, 'debit'],
                     [from, 'credit'],
@@ -315,6 +316,8 @@ export function moneyMoveEngine(options: {
                 }),
             );
           } catch (error) {
+            if (error instanceof WorthChanged)
+              return refused('changed', error.sentence);
             // What moved since it was read; the ledger said no to all of it.
             const message = error instanceof Error ? error.message : '';
             if (message.startsWith('ledger.closedBooks'))

@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import {
   currencySentence,
+  worthChanged,
   worthWords,
   type CurrencyWorth,
 } from '../../canonical-model/src/currency-words.js';
@@ -227,6 +228,16 @@ export async function ruleWorthWords(
   recordId: string,
   amount: boolean,
 ): Promise<string | null> {
+  const told = await ruleWorthOf(client, releaseId, operationId, recordId);
+  return told && told[amount ? 0 : 1]!;
+}
+/** The same sentence with its amount, and as it is said to who may not see it. */
+async function ruleWorthOf(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+): Promise<readonly [string, string] | null> {
   const told = (
     await client.query<{
       told:
@@ -240,10 +251,38 @@ export async function ruleWorthWords(
     ])
   ).rows[0]!.told;
   if (!told) return null;
-  if ('refused' in told) return postingRuleRefusalMessage(told.refused);
-  return amount
-    ? `Booked as ${worthWords(told.paper, told)}`
-    : `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`;
+  if ('refused' in told) {
+    const why = postingRuleRefusalMessage(told.refused);
+    return [why, why];
+  }
+  return [
+    `Booked as ${worthWords(told.paper, told)}`,
+    `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`,
+  ];
+}
+
+/** CURRENCY-1: after the entry is written, in its transaction, where its writer keeps every
+ * rate of the company as it is until the end: a person's yes holds for the sentence they
+ * read and for no other, and without one nobody read it. */
+export async function requireRuleWorthRead(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+  seen: string | undefined,
+): Promise<void> {
+  const booked = await ruleWorthOf(client, releaseId, operationId, recordId);
+  if (!booked || booked.includes(seen ?? '')) return;
+  throw seen === undefined
+    ? new PostingRuleRefusal(
+        'postingRule.worthUnread',
+        'This step books an amount in another currency, and nobody read its rate and what it is worth. Open the record, press the step there and read it first. Nothing was booked.',
+      )
+    : new PostingRuleRefusal(
+        'postingRule.worthChanged',
+        // The amount only to who read one before.
+        worthChanged([booked[seen.startsWith('Booked as') ? 0 : 1]]),
+      );
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];

@@ -84,7 +84,10 @@ import {
 } from './tax-settings.js';
 import { waitsForBills } from '../../../packages/canonical-model/src/bills-paid.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
-import { currencySentence } from '../../../packages/canonical-model/src/currency-words.js';
+import {
+  currencySentence,
+  RULE_WORTH_SEEN,
+} from '../../../packages/canonical-model/src/currency-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   hasOwnRecords,
@@ -10442,6 +10445,17 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : undefined;
   };
+  /** CURRENCY-1: what a posting rule books at home on this move, for its yes. */
+  const ruleWorth = (operationId: string) =>
+    gateways.operationGateway.previewRuleWorth(
+      view,
+      operationId,
+      submission.recordId ?? '',
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? null,
+    );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -10461,6 +10475,7 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        ruleWorth,
       );
       if ('html' in task)
         return {
@@ -11967,12 +11982,18 @@ async function submitSurfaceRuntimeIntentInContext(
             },
             requestUrl,
           )),
-          (await heldWarning(
-            operation.operationId,
-            (prepared.review.linkedSteps ?? []).flatMap((entry) =>
-              runsStep(entry) ? [] : [entry.stepId],
+          // CURRENCY-1: what the yes is bound to is what is said.
+          saidOnce(
+            await heldWarning(
+              operation.operationId,
+              (prepared.review.linkedSteps ?? []).flatMap((entry) =>
+                runsStep(entry) ? [] : [entry.stepId],
+              ),
             ),
-          )) ?? [],
+            (
+              prepared.input as { readonly [RULE_WORTH_SEEN]?: string } | null
+            )?.[RULE_WORTH_SEEN],
+          ) ?? [],
         ]
           .flat()
           .join(' ') || undefined,
@@ -12342,6 +12363,15 @@ async function submitSurfaceRuntimeIntentInContext(
       if (credit) {
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
+      }
+      // CURRENCY-1: the same of what a posting rule books at home.
+      if (operation.transition) {
+        const seen = await ruleWorth(operation.operationId);
+        if (seen !== null) {
+          warned = saidOnce(warned, seen);
+          submission = { ...submission, [RULE_WORTH_SEEN]: seen };
+          input = { ...input, [RULE_WORTH_SEEN]: seen };
+        }
       }
       // CURRENCY-1: a post without a review of its own, in another currency.
       const [worthIn] =
@@ -14838,6 +14868,10 @@ function operationInput(
         typeof submission[FIGURES_SEEN] === 'string' &&
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+        // CURRENCY-1: and what a posting rule books at home, as the page said it.
+        ...(operation.transition && submission[RULE_WORTH_SEEN]
+          ? { [RULE_WORTH_SEEN]: submission[RULE_WORTH_SEEN] }
           : {}),
       };
 }
@@ -19182,6 +19216,11 @@ function renderVoidQuestion(
   });
 }
 
+/** The words before a yes, with the one the yes is bound to among them. */
+const saidOnce = (words: string | undefined, bound: string | undefined) =>
+  !bound || words?.includes(bound)
+    ? words
+    : [words, bound].filter(Boolean).join(' ');
 /** CURRENCY-1: what a post without a review of its own showed of its worth. */
 const WORTH_SEEN = 'worthSeen';
 /** The button that asks for an approval posts this beside the move itself. */
