@@ -1624,8 +1624,8 @@
       "name": "door-2-a-total-lets-it-through",
       "claim": "What a total over linked records is made of, and the link, is never written alone where a rule on saving reads it.",
       "file": "packages/canonical-model/src/app-alone.ts",
-      "original": "!toItsHeader.has(one.relationId))\n              take(one);",
-      "replacement": "!toItsHeader.has(one.relationId))\n              walk(one);",
+      "original": "!toItsHeader.has(one.relationId)\n            )\n              take(one);",
+      "replacement": "!toItsHeader.has(one.relationId)\n            )\n              walk(one);",
       "test": {
         "files": ["test/unit/app-alone.test.ts"]
       },
@@ -1650,7 +1650,7 @@
         {
           "file": "test/postgres/program-app-ask.test.ts",
           "name": "an ask lapses with what it rests on",
-          "expected": "The input did not match"
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },

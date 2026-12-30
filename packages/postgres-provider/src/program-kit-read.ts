@@ -5,6 +5,7 @@
  * for one type.
  */
 import { KIT, NO_MEANS } from '../../canonical-model/src/program-source.js';
+import { fieldsNamingRecords } from '../../canonical-model/src/named-records.js';
 import { roleSees } from '../../canonical-model/src/role-reads.js';
 import {
   programAskPermissionId,
@@ -32,7 +33,7 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
   fromABrowser:
     'Call it from a program of your own, never from a web page: a key in a page is a key for everybody.',
   notHere:
-    'There is no such list, or this app was not given it. The answer does not say which.',
+    'There is no such list or record, or this app was not given it. The answer does not say which. Every ID in a question, also one in a field, has to be of a record in a list that the app reads.',
   needsAPerson:
     'The act is not in what this app does by itself, or not with these fields, or the record is not in its first stage any more. Send the same to “/ask”: a person of the company then reads it and says yes or no.',
   nobodyMay:
@@ -106,6 +107,7 @@ const sample = (type: Kit['fields'][number]['fieldType']): unknown => {
 };
 interface Query {
   readonly queryId: string;
+  readonly sourceEntityId: string;
   readonly permissionId: string;
   readonly selections: readonly { readonly fieldId: string }[];
 }
@@ -149,6 +151,11 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       dataSourceQueryId ? [[dataSourceQueryId, label] as const] : [],
     ),
   );
+  const named = fieldsNamingRecords({
+    surface: at.view.projections.surface.payload,
+    queries,
+    relations: [],
+  });
   /** The acts that the last yes names and the design still lets it do alone. */
   const actsOf = (app: AppSigned) => {
     const held = new Set(app.pairs.map(([permission]) => permission));
@@ -243,7 +250,9 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
             (makes && must.length ? must : own.slice(0, 1)).map(
               ({ fieldId }) => [
                 fieldId,
-                sample(fields.get(fieldId)?.fieldType),
+                named.has(fieldId)
+                  ? '(an id)'
+                  : sample(fields.get(fieldId)?.fieldType),
               ],
             ),
           ),
