@@ -53,8 +53,6 @@ const choice = (label: string, ...options: string[]) => ({
 });
 const option = (f: string, o: string) =>
   fixed({ kind: 'text', value: id(`option.custom_${f}_${o}`) });
-const need = (operand: unknown) => ({ ...V, kind: 'required', operand });
-const not = (term: unknown) => ({ ...V, kind: 'not', term });
 const over = (relationId: string, fieldId: string) => ({
   ...V,
   kind: 'path',
@@ -81,17 +79,6 @@ const shared = (label: string, fields: readonly Row[] = []) => ({
 });
 const rights = (...types: string[]) =>
   types.flatMap((t) => [`${t}_create`, `${t}_read`, `${t}_update`]);
-const hide = (d: Row, local: string, fieldId: string) => {
-  const form = list(d, 'surfaces').find((s) =>
-    String(s.surfaceId).endsWith(`:surface.custom_${local}_form`),
-  )!;
-  form.form = {
-    kind: 'surfaceForm',
-    schemaVersion: 'v6',
-    ...(form.form as Row | undefined),
-    omit: [fieldId],
-  };
-};
 const flow = (
   workflowId: string,
   recordTypeId: string,

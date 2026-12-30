@@ -838,13 +838,6 @@ const stageNames = (design: unknown, stateIds: readonly string[]) =>
       ),
     )
     .join(' or ');
-const updateOf = (design: unknown, entityId: string) =>
-  operationsWith(
-    design,
-    (op) =>
-      effectOf(op).kind === 'updateRecordEffect' &&
-      target(effectOf(op).entity) === entityId,
-  );
 const linkTo = (design: unknown, relationId: string) =>
   target(rowOf(design, 'relations', 'relationId', relationId)?.targetEntity);
 export const CONDITION_ASKS: {

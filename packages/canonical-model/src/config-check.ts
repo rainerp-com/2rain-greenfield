@@ -21,7 +21,6 @@ import {
   checkAct,
   heldBehaviors,
   type ActValue,
-  type BehaviorChoice,
 } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
 import { alsoOf, NO_BLOCK, waitsFound } from './config-blocks.js';
@@ -139,7 +138,6 @@ interface Said {
 }
 const YES: Said = { can: 'yes', question: 'open', why: '' };
 
-type Also = NonNullable<Act['also']>[number];
 /** Everything a design's blocks state, put together once. */
 export interface Whole {
   readonly acts: ReadonlyMap<string, Act>;

@@ -4,7 +4,7 @@
  * answer and every way it may refuse, each with what helps then, and the
  * platform holds it to that at every run. When it breaks, runs too long or does
  * what it never stated, the save is refused, and the owner takes the program
- * off or mends it: nobody “goes on without it” (PLAN.md, FAULTS).
+ * off or mends it: nobody “goes on without it”.
  *
  * So the check of a design never asks what stands inside. It asks whether every
  * stated answer can be saved, and whether the record can still be made when the
