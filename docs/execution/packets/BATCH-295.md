@@ -1,8 +1,8 @@
 # BATCH-295 — the books, first part: they come in parts, nobody types a code, a list holds back the close, other ways of wear, hour rates by any field, hidden costs stay hidden
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
-Branch `packet/BATCH-295` from `packet/BATCH-293` at 06f115299b. **It holds batch 294, the bank, at e57bcda86d (`JOINED BATCH-294`), and with it batch 293 whole and main.** Integrator lane: no new feature. Critical: money, rights, the close. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks that stand (its record); the join adds none: the form of a button learned to say what is still open.
+Branch `packet/BATCH-295` from `packet/BATCH-293` at 06f115299b. **It holds batch 294, the bank, at 104916b210 (after `JOINED BATCH-294`; the last note names that commit), and with it batch 293 whole and main at b8ffbb94cf.** Integrator lane: no new feature. Critical: money, rights, the close. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks that stand (its record); the join adds none: the form of a button learned to say what is still open.
 
 ## For the owner: everything new, checked against the picture of the database
 Beside batch 294, whose own table stands in `BATCH-294.md`: **no new login, no right on a table for any login, no new tick, no new clock.** Five functions the pages' own login may call, five tables no login reaches, three columns, 30 inner functions nobody can call.
@@ -61,5 +61,18 @@ None: 0408 to 0433 state none of the 17 functions said anew here, and the four p
 2. What a part shows is offered for no first page or own page while the part is away, and the pages that lose something are named before it goes (`declare-engine-part-customize`).
 3. The way back to stock: above. 4. The record: here. `labour_rate_about` is dropped; nothing calls it.
 
-## Checked in the lane
-Being written.
+## Checked in the lane (no run on GitHub)
+- **On the last tree of the code:** both type checks; the build with its declarations; eslint and prettier on what the join changed; `regen-shared --check`, packed shards, `check-expected-red.sh` (9,203 entries), boundaries, document names, shipped release, demo, lineage; `surface-runtime-contract`. The database picture was made anew with the bank: beside batch 294 it is the table above and nothing else.
+- **The type check of the tests needs 5.31 GB**, more than the 5.24 it had: `ci.yml` gives it 6 GB, as the note ordered.
+- **PostgreSQL, green on the tree each ran on, not all on the last:** 37 files, more than the 25 of the rules, for the bank came in last: books and their parts (9), wear, hour rates and hidden costs (6), the close (2), the bank (9), numbers in the menu (2), and `first-stock`, `finish-cost-opening`, `outside-visitor`, `pay-file`, `source-rights-everywhere`, `source-own-records`, `migrations`, with the page budget and `own-pages-speed`.
+- **Unit and architecture:** 95 files of what the pieces and the bank changed. `customization-upgrade` is too long for this machine beside others: its cases of what is new here and 78 in all ran green, none red.
+- **Preflight**, before the bank came in, ended red for this machine only: its type step was stopped for memory (green alone, above), `records` asks for history this copy lacked (green once fetched), one architecture test does not end here. It found two lists of buttons and of yeses that lacked ours; cured.
+- **Controls red here and restored:** the three of `BATCH-295.expected-red.json`, the first two before the bank came in.
+- **Cured on the way, older than this join:** the last case of `menu-count` never ended (batch 293: a run without its page is waited for at the close, and the test's own model never answered).
+- **Not run here; GitHub answers them:** the whole suites, and the pieces' own controls whose lines did not move. One test of `repository-hygiene` needs Docker.
+
+## Test it yourself
+The walks stand under this heading in `WEAR-1.md`, `COST-RATE-1.md` and `CLOSE-LIST-1.md`. For the join, in the demo as owner: in Customize add the part "Books" to the page of a company; make a list of open work hold back the close; press "Close a month" there: the open rows stand before any yes, and with a reason you go past them. Take the part off again: a page of yours that shows something of it is named first.
+
+## Next
+One read of what came after 3d2bd0e1d5: the merge of the bank and its cures. The pieces and the join before it are accepted. For that read: `control`, `tickedRows` and `readStepSubmission` in `step-button.ts`; `one` (the value of a question) and `wrongAnswer` in `step-engines.ts`; `reviews` in `company-act-step.ts`; `pagesThatLose` in `declare-engine-part.ts`. **The numbers** 0440 and on, as the brief had them, are not possible: migrations have no gap. It lands only after the owner's own yes.
