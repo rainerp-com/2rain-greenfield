@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { INVOICE } from '../helpers/move-in-world.js';
 import { withLists } from '../helpers/ready-set-lists-world.js';
 
 const DAY = '2026-01-15';
@@ -105,8 +106,54 @@ test(
         assert.deepEqual(await w.net(), {});
       });
 
+      await t.test(
+        'a paper since the yes stops a list that was typed',
+        async () => {
+          // The server goes away as the balances are begun.
+          await w.pool
+            .query(`CREATE FUNCTION public.lists_gone() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+        IF NEW.state='running' AND NEW.description#>>'{file,step,kind}'='openBooks' THEN
+          RAISE EXCEPTION 'gone' USING ERRCODE='57P01'; END IF; RETURN NEW; END $$`);
+          await w.pool.query(
+            'CREATE TRIGGER lists_gone BEFORE UPDATE ON platform.bulk_jobs FOR EACH ROW EXECUTE FUNCTION public.lists_gone()',
+          );
+          const cut = await w.toEnd(at, await at.yes(review));
+          await w.pool.query('DROP FUNCTION public.lists_gone() CASCADE');
+          assert.match(cut.text, /not known yet/u, cut.text.slice(0, 1500));
+          const papers = { '1100': 150000, '2000': -45000, '3900': -105000 };
+          assert.deepEqual(await w.net(), papers);
+          // The rest would now be another one than was read.
+          const more = await w.confirm(
+            INVOICE,
+            await w.read(INVOICE, [
+              OWED[0]!,
+              ['Aspen', 'INV-99', '2026-01-02', '2026-02-02', '40.00'],
+            ]),
+          );
+          const stops = await w.toEnd(
+            at,
+            await at.press((await at.open()).form('goOn')),
+          );
+          assert.match(
+            stops.text,
+            /does not say what was agreed to any more/u,
+            stops.text.slice(0, 1500),
+          );
+          assert.deepEqual(await w.net(), {
+            ...papers,
+            '1100': 154000,
+            '3900': -109000,
+          });
+          await w.takeBack(INVOICE, more);
+          assert.deepEqual(await w.net(), papers);
+        },
+      );
+
       await t.test('one yes does all of it', async () => {
-        const done = await w.toEnd(at, await at.yes(review));
+        const done = await w.toEnd(
+          at,
+          await at.press((await at.open()).form('goOn')),
+        );
         assert.match(done.text, /All of it is done/u, done.text.slice(0, 3000));
         assert.equal(await w.firstDay(), DAY);
         assert.deepEqual(await w.net(), OPENED);

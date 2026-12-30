@@ -44,7 +44,11 @@ import { booksRefused } from './books-refused.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
-import { withRecordWrite } from './record-writer-transaction.js';
+import {
+  withRecordRead,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import { foldedKey } from './row-matches.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import type {
   StepAnswers,
@@ -154,6 +158,30 @@ const IN_USE: Readonly<
     asks: 'SELECT platform.ledger_account_used($1::uuid,$2) AS used',
     says: (name, use) =>
       `Account ${name} is in use by now: ${use === 'entry' ? 'an entry stands on it' : 'the settings of the books name it'}. Switched off, whatever books on it would be refused.`,
+  },
+};
+/** How the ledger is asked for a thing by its name, and whether it is the one the
+ * answers describe, in words. */
+const THERE: Readonly<
+  Record<
+    NonNullable<BooksAct['makes']>['thing'],
+    {
+      readonly asks: string;
+      readonly same: (
+        found: Readonly<Record<string, unknown>>,
+        answers: StepAnswers,
+      ) => string | null;
+    }
+  >
+> = {
+  account: {
+    asks: 'SELECT platform.ledger_account_rests($1::uuid,ARRAY[$2::text])->0 AS found',
+    same: ({ code, label, kind, active }, answers) =>
+      active === true &&
+      kind === answers.kind &&
+      foldedKey(String(label)) === foldedKey(answers.label ?? '')
+        ? `Account ${String(code)} “${String(label)}” is here already with this name and kind, so nothing is done.`
+        : null,
   },
 };
 /** Long text (a pasted statement) is told by how much it is. */
@@ -468,6 +496,20 @@ export function companyActEngines(options: {
           );
           const used = rows[0]?.used;
           return used ? IN_USE[what].says(name, used) : null;
+        },
+        standsAlready: async (view, thing, answers) => {
+          const { thing: what, by } = act.makes!;
+          const { rows } = await withRecordRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ found: Record<string, unknown> | null }>(
+                THERE[what].asks,
+                [answers.company ?? thing.company, answers[by] ?? ''],
+              ),
+          );
+          const found = rows[0]?.found;
+          return found ? THERE[what].same(found, answers) : null;
         },
       }),
       async read(view, thing, answers, { filled }) {

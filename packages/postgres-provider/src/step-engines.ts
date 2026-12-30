@@ -482,6 +482,14 @@ export interface StepEngine {
     thing: StepThing,
     answers: StepAnswers,
   ): Promise<string | null>;
+  /** BOOKS-START-1: whether what it would make is there already, just as these
+   * answers say, in words; null where it is not. A set then passes over it: it
+   * was made by hand, or stayed when the set was taken back. */
+  standsAlready?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    answers: StepAnswers,
+  ): Promise<string | null>;
   /** The companies this person may act in: for an entry that asks for one. */
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */

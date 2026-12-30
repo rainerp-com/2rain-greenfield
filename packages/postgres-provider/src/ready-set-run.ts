@@ -173,7 +173,15 @@ export interface ReadySetStepShown {
   readonly does: string;
   readonly effects: readonly string[];
   readonly parts: readonly StepPart[];
-  readonly state: 'todo' | 'done' | 'left' | 'stays' | 'refused' | 'unread';
+  readonly state:
+    | 'todo'
+    | 'done'
+    | 'left'
+    | 'stays'
+    | 'refused'
+    | 'unread'
+    /** What it would make is here already, just as it says. */
+    | 'there';
   /** Why it stays, or cannot be done. */
   readonly why?: string;
   /** How it is taken back later, or that it is not. */
@@ -666,6 +674,29 @@ export function createReadySetGateway(options: {
           ?.may(view, thing(company), withCompany(kind, company, {})))
       )
         lacking.push(kind);
+    // The same of each page of a list, as the page itself asks: the books want
+    // rights of their own beside that of the operation.
+    for (const { entityId, page, stepId } of set.lists ?? []) {
+      const key = listKey({ entityId, page });
+      const act = set.steps.find((one) => one.stepId === stepId)!.act;
+      const operation = found.get(key)?.operation;
+      if (!operation || lacking.includes(key)) continue;
+      const engine = engines.of(act as StepEngineKind);
+      const at = { ...thing(company), entityId };
+      if (
+        !engine ||
+        !(await engine.may(view, at, { operation })) ||
+        (
+          await engine.read(
+            view,
+            at,
+            { operation },
+            { filled: false, search: {} },
+          )
+        ).kind === 'refused'
+      )
+        lacking.push(key);
+    }
     if (lacking.length || others.length)
       return {
         kind: 'lacks',
@@ -933,6 +964,27 @@ export function createReadySetGateway(options: {
    * way to do it, that it is passed over, or that all ends here. It is told
    * with what the act said first. A step that posts cannot be undone alone
    * (`triedInRehearsal`): then the whole begins again, and knows by now. */
+  /** What a step would make may be there already, just as it says: then it is
+   * passed over, and that is said in place of why it was refused. */
+  const thereAlready = async (
+    view: RequestRuntimeView,
+    company: string,
+    { key, act, answers, list, undoes }: Wanted,
+    refusals: Map<string, string>,
+  ): Promise<'pass' | null> => {
+    if (list || undoes) return null;
+    const kind = act as StepEngineKind;
+    const there = await engines
+      .of(kind)
+      ?.standsAlready?.(
+        view,
+        thing(company),
+        withCompany(kind, company, answers),
+      );
+    if (!there) return null;
+    refusals.set(key, there);
+    return 'pass';
+  };
   /** Asks the lists of this app about the list of a step. */
   const listRead = async <T>(
     view: RequestRuntimeView,
@@ -1044,7 +1096,10 @@ export function createReadySetGateway(options: {
               if (!(error instanceof Stopped)) throw error;
               if (!refusals.has(step.key))
                 refusals.set(step.key, error.sentence);
-              const next = other.has(step.key) ? null : otherwise(step);
+              const next = other.has(step.key)
+                ? await thereAlready(view, company, step, refusals)
+                : (otherwise(step) ??
+                  (await thereAlready(view, company, step, refusals)));
               if (next) other.set(step.key, next);
               else stopped = step.key;
               again = next !== null && posts;
@@ -1421,6 +1476,8 @@ export function createReadySetGateway(options: {
             : [kept(other && other !== 'pass' ? other : step, told)];
       }),
     ];
+    if (!problems.length && !plan.length)
+      problems.push('All of this is here already. Nothing is to be done.');
     const goes = backWords([
       ...standing,
       ...all.filter(({ key }) => !left.has(key) && !stands.has(key)),
@@ -1443,6 +1500,9 @@ export function createReadySetGateway(options: {
             ...(goes.has(step.key) && { back: goes.get(step.key)! }),
             parts: told?.parts ?? [answersTold(step)],
             ...(stopped?.key === step.key && { why: stopped.sentence }),
+            ...(read?.other.get(step.key) === 'pass' && {
+              why: read.refusals.get(step.key)!,
+            }),
             // Its answers were changed after it was done.
             ...(done &&
               ![step, againOf(step)].some(
@@ -1455,11 +1515,13 @@ export function createReadySetGateway(options: {
               ? 'done'
               : left.has(step.key)
                 ? 'left'
-                : stopped?.key === step.key
-                  ? 'refused'
-                  : told
-                    ? 'todo'
-                    : 'unread',
+                : read?.other.get(step.key) === 'pass'
+                  ? 'there'
+                  : stopped?.key === step.key
+                    ? 'refused'
+                    : told
+                      ? 'todo'
+                      : 'unread',
           };
         }),
       },

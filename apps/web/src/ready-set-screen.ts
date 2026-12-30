@@ -196,6 +196,7 @@ const STATES: Readonly<Record<ReadySetStepShown['state'], string>> = {
   left: 'Left out',
   stays: 'Stays',
   refused: 'Cannot be done',
+  there: 'Here already',
   unread: 'Not looked at yet, because one before it cannot be done',
 };
 const stepRow = (
@@ -206,9 +207,11 @@ const stepRow = (
 ) => {
   const words = `<strong>${h(step.label)}</strong>`;
   return `<li data-ready-set-step="${h(step.key)}" data-ready-set-state="${step.state}">${
-    choose && step.state !== 'done'
-      ? `<label><input type="checkbox" name="${h(`do:${step.key}`)}" value="yes"${step.state === 'left' ? '' : ' checked'}> ${words}</label>`
-      : words
+    choose && step.state === 'there'
+      ? hidden(`do:${step.key}`, 'yes') + words
+      : choose && step.state !== 'done'
+        ? `<label><input type="checkbox" name="${h(`do:${step.key}`)}" value="yes"${step.state === 'left' ? '' : ' checked'}> ${words}</label>`
+        : words
   } (${STATES[step.state]})${step.why ? ` <span role="alert">${h(step.why)}</span>` : ''}<p>${h(step.does)}${step.effects.length ? ` <strong>${h(step.effects.join(' '))}</strong>` : ''}${step.back ? ` ${h(step.back)}` : ''}</p>${parts(step.parts)}</li>`;
 };
 

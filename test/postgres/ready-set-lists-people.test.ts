@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { booksGaps } from '../helpers/books-gaps-world.js';
 import { withLists } from '../helpers/ready-set-lists-world.js';
 
 const NS = 'northstar.app';
@@ -173,5 +174,62 @@ test(
           assert.deepEqual(await on(day), {}, day);
         assert.equal(await w.firstDay(), null);
       });
+
+      await t.test('taken back, another first day, started again', async () => {
+        // The accounts that entries stand on stayed, and are passed over.
+        const later = { ...typed, day: '2026-05-01' };
+        await w.give(
+          at,
+          await at.save(await at.open(), later),
+          'balances',
+          BALANCES,
+        );
+        const review = await at.save(await at.open(), {}, 'review');
+        assert.equal(review.status, 200, review.text.slice(0, 2500));
+        assert.match(
+          review.text,
+          /Account 1010 “Bank” is here already with this name and kind/u,
+        );
+        const done = await w.toEnd(at, await at.yes(review));
+        assert.match(done.text, /All of it is done/u, done.text.slice(0, 1500));
+        assert.equal(await w.firstDay(), '2026-05-01');
+        assert.deepEqual(await on('2026-04-29'), {});
+        assert.deepEqual(await on('2026-04-30'), stood(250000, 150000));
+        const back = await at.press((await at.open()).form('reviewBack'));
+        await w.toEnd(at, await at.yesBack(back));
+        assert.equal(await w.firstDay(), null);
+      });
+
+      await t.test(
+        'a second person, with all rights and with one less',
+        async () => {
+          const g = booksGaps({
+            ...w,
+            tenantId: w.scope[0],
+            environmentId: w.scope[1],
+          } as never);
+          const theirs = w.set('buyer');
+          await w.give(
+            at,
+            await at.save(await at.open(), typed),
+            'balances',
+            BALANCES,
+          );
+          await g.holds('buyer', null);
+          const seen = await theirs.open();
+          assert.match(seen.text, /old\.xlsx/u, seen.text.slice(0, 900));
+          // The file is kept for who gave it, so its rows are nobody else's to read.
+          const review = await theirs.save(seen, {}, 'review');
+          assert.equal(review.status, 422);
+          assert.match(review.text, /for the person who gave it/u);
+          assert.doesNotMatch(review.text, /2,500\.00/u);
+          await g.holds('buyer', null, [
+            'northstar.ledger:permission.journal_post',
+          ]);
+          const lacks = await theirs.open();
+          assert.notEqual(lacks.status, 200, lacks.text.slice(0, 900));
+          assert.doesNotMatch(lacks.text, /old\.xlsx/u);
+        },
+      );
     }),
 );

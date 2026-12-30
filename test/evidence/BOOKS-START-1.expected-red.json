@@ -568,6 +568,56 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "bs3-a-list-otherwise-than-agreed",
+      "claim": "A list is brought in only as it was read before the yes. The mutant takes whatever the list comes to when its turn comes, so a rest that nobody read is booked.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "if (seen.mark !== agreed.mark)",
+      "replacement": "if (seen.mark === '')",
+      "test": {
+        "files": ["test/postgres/ready-set-lists.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-set-lists.test.ts",
+          "name": "a paper since the yes stops a list that was typed",
+          "expected": "does not say what was agreed to any more"
+        }
+      ]
+    },
+    {
+      "name": "bs3-typed-over-the-list",
+      "claim": "Where a list is given its amounts count, and what was typed is only held against it. The mutant books what was typed.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "    given\n      ? {",
+      "replacement": "    given && !typed\n      ? {",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-edges.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "bs3-back-in-part-is-back",
+      "claim": "A list counts as taken back only when nothing of it is left. The mutant takes the end of the job for that, and the papers under balances that stayed go next.",
+      "file": "db/migrations/0415_ready_set_lists.sql",
+      "original": "        AND (step#>>'{list,act}'='true' OR b.done=b.total))",
+      "replacement": "        )",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-edges.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "bs3-one-yes-two-keys",
+      "claim": "A list is begun once under the key of its step, whoever presses twice. The mutant begins each job under a key of its own.",
+      "file": "packages/postgres-provider/src/file-import-lists.ts",
+      "original": "              [companyId, jobId, request],",
+      "replacement": "              [companyId, jobId, randomUUID()],",
+      "test": {
+        "files": ["test/postgres/ready-set-lists-people.test.ts"]
+      },
+      "kills": []
     }
   ]
 }
