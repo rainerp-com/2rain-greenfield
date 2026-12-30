@@ -1,0 +1,647 @@
+{
+ "lane": "PAPER",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "paper.files",
+   "name": "Files kept with a record",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "every record page",
+     "words": "Files; Attachments; Attach; Take photo; Show more files",
+     "at": "apps/web/src/component-registry.ts:11023",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "every record page",
+     "words": "Take off; Put back",
+     "at": "apps/web/src/component-registry.ts:11029",
+     "keptAwayBy": "switch",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "role form",
+     "words": "Opens and downloads files and photos; Adds files and photos",
+     "at": "packages/customization/src/role-choice-words.ts:22",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to fill in: old records can take files at once.",
+   "takeOff": "Hide the empty box; records that hold files keep showing them. Files are never erased.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.fileplaces",
+   "name": "Named places for photos and files",
+   "core": false,
+   "needs": [
+    "paper.files"
+   ],
+   "notBeside": [],
+   "kindsOfChange": [
+    "addDocumentField",
+    "addUploadCategory"
+   ],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "every form and record of that type",
+     "words": "Images and files; Save first, then add files",
+     "at": "apps/web/src/component-registry.ts:11021",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, Documents and reports",
+     "words": "A new files field; Internal categories; Customer photo categories",
+     "at": "apps/web/src/customize-screen.ts:4493",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old records get the empty place. Files already in the loose box do not move into it.",
+   "takeOff": "Not possible: no kind of change takes a place for files off; only rolling back the latest change does.",
+   "oneWay": true
+  },
+  {
+   "id": "paper.layout",
+   "name": "Own papers as PDF",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "kindsOfChange": [
+    "addDocumentTemplateRevision",
+    "retireDocumentTemplate"
+   ],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "record of a type with a paper",
+     "words": "Preview template; Generate PDF",
+     "at": "apps/web/src/component-registry.ts:11003",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, Documents and reports",
+     "words": "Document templates; Open templates",
+     "at": "apps/web/src/customize-screen.ts:7416",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "Document templates for a type",
+     "words": "Locale; Time zone (starts as UTC); Currency; Page size",
+     "at": "apps/web/src/customize-screen.ts:7616",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "role form",
+     "words": "May make and open papers of records it reads whole",
+     "at": "packages/customization/src/role-choice-words.ts:23",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Works for old records too; an issued bill prints as it was when issued.",
+   "takeOff": "Retired by one change; papers already made stay with their records. Links and emails that use it must go first.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.label",
+   "name": "Labels with a code",
+   "core": false,
+   "needs": [
+    "paper.layout",
+    "stock.codes"
+   ],
+   "notBeside": [
+    "paper.email",
+    "paper.link",
+    "paper.sign"
+   ],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "record of a type with a label",
+     "words": "Print label",
+     "at": "apps/web/src/component-registry.ts:10996",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for every old record that has a code.",
+   "takeOff": "Retired like any paper.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.sent",
+   "name": "Keeping track of what was sent",
+   "core": false,
+   "needs": [
+    "owed.invoices"
+   ],
+   "notBeside": [],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "record page",
+     "page": "every issued customer bill",
+     "words": "Sent; Not sent yet. The app does not send it for you.",
+     "at": "apps/web/src/surface-runtime.ts:6672",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "issued customer bill",
+     "words": "Mark as sent; Not sent after all",
+     "at": "packages/canonical-model/src/step-catalog.ts:2010",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "list",
+     "page": "lists of papers",
+     "words": "Issued, not sent",
+     "at": "packages/customization/src/open-item-role.ts:98",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bills from before would all read \"Not sent yet\"; they must start as \"not recorded\".",
+   "takeOff": "One answer of the bill type already takes it off; recorded sends stay stored.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.email",
+   "name": "Send papers by email",
+   "core": false,
+   "needs": [
+    "paper.layout"
+   ],
+   "notBeside": [
+    "paper.label"
+   ],
+   "kindsOfChange": [
+    "declareDocumentEmail"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "record in a stage it may be sent in",
+     "words": "Send by email",
+     "at": "packages/canonical-model/src/step-catalog.ts:2600",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "same record",
+     "words": "Email (an empty box until the first email)",
+     "at": "apps/web/src/component-registry.ts:13058",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "role form",
+     "words": "May send customers the papers it can open",
+     "at": "packages/customization/src/role-choice-words.ts:24",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old bills can be sent. The customer needs a field for the address, empty for everybody at first.",
+   "takeOff": "Taken off by one answer; the emails already recorded stay stored but are no longer shown on the page.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.remind",
+   "name": "Reminders of unpaid bills",
+   "core": false,
+   "needs": [
+    "paper.email",
+    "owed.dueterms"
+   ],
+   "notBeside": [],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Send by email in Customize",
+     "words": "List unpaid ones for a reminder this many days after they were due",
+     "at": "packages/customization/src/change-kinds/declare-document-email.ts:149",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bills that were late before are bills like any other; which of them are listed on the first day was not run.",
+   "takeOff": "Leave the days empty.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.link",
+   "name": "A link for a customer to read a paper",
+   "core": false,
+   "needs": [
+    "paper.layout"
+   ],
+   "notBeside": [
+    "paper.label"
+   ],
+   "kindsOfChange": [
+    "declareCustomerLink"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "record with a link",
+     "words": "Customer access",
+     "at": "packages/canonical-model/src/step-catalog.ts:1967",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "form",
+     "page": "new record type and new link",
+     "words": "Customer link recipient: No, Shared contact, Company contact",
+     "at": "apps/web/src/customize-screen.ts:4157",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, Documents and reports",
+     "words": "Share a published update",
+     "at": "apps/web/src/customize-screen.ts:3700",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "The link to the customer must have been marked as a recipient when it was made. If not, a second link has to be made and filled on every old record.",
+   "takeOff": "Goes with its paper. Open links end.",
+   "oneWay": true
+  },
+  {
+   "id": "paper.decide",
+   "name": "A customer says yes or no",
+   "core": false,
+   "needs": [
+    "paper.link",
+    "flow.stages"
+   ],
+   "notBeside": [
+    "paper.sign"
+   ],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Share a published update",
+     "words": "Approve moves the record; Decline moves the record",
+     "at": "apps/web/src/customize-screen.ts:3711",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "A type without lines can from that day be changed only in its first stage, old records too.",
+   "takeOff": "The link goes, the lock on the record stays, with no word about it.",
+   "oneWay": true
+  },
+  {
+   "id": "paper.handin",
+   "name": "A customer hands in files",
+   "core": false,
+   "needs": [
+    "paper.fileplaces"
+   ],
+   "notBeside": [],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "form",
+     "page": "Customize, Documents and reports",
+     "words": "Request files from a contact",
+     "at": "apps/web/src/customize-screen.ts:8329",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As a customer link: needs a link marked as recipient.",
+   "takeOff": "Not possible: no kind of change takes such a link off.",
+   "oneWay": true
+  },
+  {
+   "id": "paper.sign",
+   "name": "A signature on a paper",
+   "core": false,
+   "needs": [
+    "paper.layout",
+    "paper.link"
+   ],
+   "notBeside": [
+    "paper.decide"
+   ],
+   "kindsOfChange": [
+    "addDocumentField",
+    "amendSignatureConsent",
+    "retireSignatureSlot"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, Documents and reports",
+     "words": "Ask a contact to sign; Signing needs a record type with a document template",
+     "at": "apps/web/src/customize-screen.ts:4359",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "record with a signature",
+     "words": "Signatures",
+     "at": "apps/web/src/surface-runtime.ts:5010",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "needs",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for old records once their paper is made. A rule that waits for it locks later stages, old records too.",
+   "takeOff": "Retired, never removed; given signatures stay readable. The lock its rule brought goes with it.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.import",
+   "name": "Bringing in records from a file",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "kindsOfChange": [
+    "declareFileImport"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "list of that type, beside New",
+     "words": "Import from a file",
+     "at": "apps/web/src/surface-runtime.ts:5978",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize",
+     "page": "Customize, Record types and fields",
+     "words": "Records from a file",
+     "at": "packages/customization/src/change-kinds/declare-file-import.ts:371",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "record page",
+     "page": "record that came from a file",
+     "words": "Brought in from a file",
+     "at": "packages/canonical-model/src/paper-facts-source.ts:48",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "At any time.",
+   "takeOff": "One change; the records stay, which file they came from is stored and no longer shown.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.outsideview",
+   "name": "What people outside may see",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "kindsOfChange": [
+    "declareOutsideView"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, Record types and fields",
+     "words": "Show outside the company",
+     "at": "packages/customization/src/change-kinds/declare-outside-view.ts:286",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "At any time. Nothing is open until an owner opens the door.",
+   "takeOff": "Leave everything empty; first take it off the pages that show it.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.outsidepage",
+   "name": "A page for customers or everyone",
+   "core": false,
+   "needs": [
+    "paper.outsideview"
+   ],
+   "notBeside": [],
+   "kindsOfChange": [
+    "declareOutsidePage"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize, Record types and fields",
+     "words": "A page for people outside",
+     "at": "packages/customization/src/change-kinds/declare-outside-page.ts:119",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "At any time; its web address stays when its name changes.",
+   "takeOff": "Leave all parts empty.",
+   "oneWay": false
+  },
+  {
+   "id": "paper.connections",
+   "name": "Connections to other services",
+   "core": false,
+   "needs": [],
+   "notBeside": [],
+   "kindsOfChange": [],
+   "shows": [
+    {
+     "kind": "settings",
+     "page": "Customize, Company settings",
+     "words": "Company address and map settings",
+     "at": "apps/web/src/customize-screen.ts:3733",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "At any time.",
+   "takeOff": "Pause it on its page.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 10,
+ "handedOver": [
+  {
+   "lane": "ASSIST",
+   "what": "10 of 109 lines the drafting assistant reads for every company are about papers, files and outside pages"
+  },
+  {
+   "lane": "BOOKING",
+   "what": "the page behind \"Company address and map settings\" is about maps"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "a saved view that is a file for another program (list-file.ts), and lists as Excel or CSV"
+  },
+  {
+   "lane": "OWED",
+   "what": "what a customer statement states; only its paper and its email are here"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "the boxes on the role form; the rule which box is offered is one line"
+  }
+ ],
+ "notChecked": [
+  "The signed-in server: every page here was seen in the demo, which has no contact sign-in",
+  "Customer link pages on a real address for people outside",
+  "Which buttons the first set-up of a bill places for \"Mark as sent\"",
+  "Which late bills of before are listed on the first day of reminders",
+  "Whether a link can be marked as a recipient later by changing storage"
+ ]
+}
