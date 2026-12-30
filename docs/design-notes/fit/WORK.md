@@ -65,8 +65,8 @@ Everything is about main `412a72fd2`. `RAN`: I ran it and saw it. `READ`: read i
 1. **"Time rules" without a clock.** Drawn when any own type could have a clock, not when one has (`customize-screen.ts:8872` asks `timeEntries`, which lists all types, `customization/src/targets.ts:2815`). The change is even accepted: a rule for a clock that is not there. A, B. RAN, both
 2. **The whole "Work log" form,** four questions, for every own type without one (`customize-screen.ts:9113`). A, B. RAN
 3. **The whole "Time entries" form** in the same way (`customize-screen.ts:8494`). A, B. RAN
-4. **"Worker" among the roles** of customers and suppliers (`party/definition.ts:247`, `party/workspace.ts:313`). A, B. RAN
-5. **"not linked to a worker" under every entry** of a work log, although the log does not need workers (`surface-composition.ts:10589`). Anybody who uses the log alone. READ, also `0134_work_log.sql:314`
+4. **"Worker" among the roles** of customers and suppliers (`domain/src/party/definition.ts:247`, `party/workspace.ts:313`). A, B. RAN
+5. **"not linked to a worker" under every entry** of a work log, although the log does not need workers (`apps/web/src/surface-composition.ts:10589`). Anybody who uses the log alone. READ, also `0134_work_log.sql:314`
 6. **"People clock in and out on each record"** as a tick on every new record type in the signed-in form (`component-registry.ts:5600`). READ
 7. **"Record ID to link to this staff ID"** with two buttons on Manage staff, always (`staff-identity-http.ts:382`). READ
 8. **The assistant's first list** names six kinds that need a clock or a plan. RAN
@@ -86,7 +86,7 @@ Everything is about main `412a72fd2`. `RAN`: I ran it and saw it. `READ`: read i
   | Same with a clock on a second kind of job; she then clocks in on the first kind | Refused, `alreadyClockedIn` |
   | The day clock is added again; she presses | It ends |
 - **Hours that are money.** Hours not yet billed, waiting for a cost, or in an approved period must be named before a clock goes. Approvals already do it right: taken off, what was approved stays closed and the way back stays (`apply/declare-clock-asks.ts:152`).
-- **The plan** counts bookings and other plans the reader may not see, and says "other work" (`work-plan.ts:115`). It never shows a free day that is not free. Keep.
+- **The plan** counts bookings and other plans the reader may not see, and says "other work" (`apps/web/src/work-plan.ts:115`). It never shows a free day that is not free. Keep.
 - **A total over time** says Hidden to who may not see time, never a number (`customize-screen.ts:8778`). Keep.
 - **Two clocks at once, time that overlaps, closed months:** these checks belong to the engine, never to a part.
 
@@ -115,12 +115,12 @@ Everything is about main `412a72fd2`. `RAN`: I ran it and saw it. `READ`: read i
 | Questions at the end of a clock | 6 | `canonical-model/src/time-clock.ts:93` |
 | Actions on a page | 24; a clock takes 2, breaks 2, corrections 1, log 1 | `apply/shared.ts:156` |
 | Plans for a kind of work | 1 | `work-plan-revision.ts:139` |
-| Open work in a plan | 2,000; more is refused whole | `work-plan.ts:19` |
-| How far a plan looks | 366 days | `work-plan.ts:17` |
+| Open work in a plan | 2,000; more is refused whole | `canonical-model/src/work-plan.ts:19` |
+| How far a plan looks | 366 days | `canonical-model/src/work-plan.ts:17` |
 | Machines or people for one piece of work | 1 and 5 more | `work-plan-revision.ts:73` |
 | Dates written in one press | 50 | `work-plan-dates.ts:46` |
 | Working hours past midnight | not possible, so no night shift in a plan | record of SHOP-PLAN-2, Limits |
-| Work log | 4,000 characters, 8 kinds, no photos, no corrections | `0134:27`, `work-log.ts:54` |
+| Work log | 4,000 characters, 8 kinds, no photos, no corrections | `0134:27`, `canonical-model/src/work-log.ts:54` |
 | Hosts | own types only, no shipped one | `block-host.ts:83` |
 
 For G the first two and the plan hurt: 400 people over five companies share one rule and one plan of 2,000 pieces.
