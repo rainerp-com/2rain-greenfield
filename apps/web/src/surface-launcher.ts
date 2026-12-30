@@ -95,6 +95,8 @@ export interface LauncherRenderData {
     /** What the number does not say by itself: what is not in it, who worked it
      * out, or why there is none. */
     readonly note?: string;
+    /** There can be more: not all could be counted for this person. */
+    readonly partly?: true;
   }[];
   /** The company the page was entered in, carried by the scan form as the page carries it. */
   readonly scope: {
@@ -125,6 +127,7 @@ export type FirstPageShown =
       readonly value: string | null;
       /** What is not in the number, who worked it out, or why there is none. */
       readonly note?: string;
+      readonly partly?: true;
     }
   | {
       readonly kind: 'list';
@@ -213,6 +216,7 @@ export async function launcherMetrics(
       continue;
     let value: string | null = null;
     let note: string | undefined;
+    let partly = false;
     try {
       const coverage = await loadDeclaredListCounts(
         view,
@@ -225,6 +229,12 @@ export async function launcherMetrics(
           ? (coverage.sum?.value ?? null)
           : String(coverage.totalCount);
       note = notWhole(coverage);
+      partly = Boolean(
+        coverage?.partly ||
+        coverage?.untold ||
+        coverage?.reaches ||
+        coverage?.unread?.length,
+      );
     } catch (error) {
       // Preserve the drill-through and surface the unavailable value.
       if (target.list.source)
@@ -239,6 +249,7 @@ export async function launcherMetrics(
       href,
       value,
       ...(note && { note }),
+      ...(partly && { partly }),
     });
   }
   return cards;

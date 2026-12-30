@@ -300,6 +300,7 @@ import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { outsidePageSentences } from './outside-page-words.js';
 import { outsideViewSentences } from './outside-view-words.js';
+import { menuCountSentences } from './menu-count-words.js';
 import { companyLookSentences } from './company-look-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { billRulesSentences } from './bill-rules-draft.js';
@@ -1264,6 +1265,8 @@ export function renderReleaseDiff(input: {
   // OUTSIDE-1: what people outside the company may be shown.
   lines.push(...outsideViewSentences(from, to));
   lines.push(...outsidePageSentences(from, to));
+  // MENU-COUNT-1: which entries of the menu say how many there are.
+  lines.push(...menuCountSentences(from, to));
   lines.push(...companyLookSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(

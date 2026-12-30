@@ -144,6 +144,13 @@ function referencedIds(
     )
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    // MENU-COUNT-1: what is counted is named in the same one word.
+    if ((value as { kind?: unknown }).kind === 'declareMenuCount')
+      referencedIds(
+        (value as { counts?: string }).counts?.split(/ (?:view=)?/u),
+        out,
+        skipped,
+      );
     const { kind } = value as { kind?: unknown };
     // OUTSIDE-1: a field of a linked record is one word too, `link>field`.
     if (kind === 'declareOutsideView') {

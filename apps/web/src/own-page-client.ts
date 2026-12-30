@@ -178,12 +178,14 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   });
 
   /* ---- what the frame says ---- */
+  // A press was answered: this page is read again, and so is what the menu counts.
+  const pressDone = () => { document.dispatchEvent(new Event('northstar-own-did')); return read(false); };
   const answered = (goesOn) => {
     if (goesOn) { running = true; return; }
     const was = running;
     running = false;
     clearTimeout(pause);
-    if (was) void read(false);
+    if (was) void pressDone();
   };
   const arrived = (one) => {
     if (one !== coming && one !== frame) return;
@@ -195,7 +197,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       running = false;
       one.hidden = true;
       opened();
-      void read(false).then((state) => {
+      void (was ? pressDone() : read(false)).then((state) => {
         if (state === 'signedOut') tell(was ? 'You are signed out. Sign in, then look whether the last press was done.' : 'You are signed out.', { href: '/', words: 'Sign in' });
         else if (was) tell('The answer to the last press did not arrive. Look whether it was done.');
         else tell('This cannot be shown here.', { href: aside.querySelector('[data-own-whole]').href, words: 'Open it in the whole window' });
@@ -218,7 +220,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       if (one === coming && frame && frame !== one && !typedRow) settle(one);
       if (typedRow && frame && frame !== one) { one.remove(); coming = null; clearTimeout(pause); }
       else shut();
-      if (was) void read(false);
+      if (was) void pressDone();
       return;
     }
     clearTimeout(pause);

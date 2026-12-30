@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { escapeHtml } from './html.js';
+import type { PressKind } from './menu-count.js';
 import { registerStaticAsset } from './surface-assets.js';
 
 /** The transport seam the app server mounts: `/?assistant=...` requests. */
@@ -24,6 +25,8 @@ export interface AssistantMount {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** MENU-COUNT-1: whether somebody pressed, by what is asked of the assistant. */
+  presses(action: string | null): PressKind;
   /** SIGNIN-KEY-1: what the panel says before anybody types. */
   readonly notice?: string;
   /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */

@@ -127,7 +127,7 @@ test('receiving and amendment lock existing PO lines before the order, and close
   const locks = (source: string) =>
     [
       ...source.matchAll(
-        /await receiptRow\(\s*client,\s*binding\.(orderLine|order),\s*context,\s*[^,]+,\s*[^,]+,\s*true,/gu,
+        /await receiptRows?\(\s*client,\s*binding\.(orderLine|order),\s*context,\s*[^,]+,\s*[^,]+,\s*true,/gu,
       ),
     ].map((match) => match[1]);
   assert.deepEqual(locks(receipt), ['orderLine', 'order']);
@@ -135,4 +135,9 @@ test('receiving and amendment lock existing PO lines before the order, and close
   assert.deepEqual(locks(state), ['order']);
   assert.doesNotMatch(state, /FOR (?:NO KEY )?UPDATE|FOR (?:KEY )?SHARE/u);
   assert.match(goodsReceipt, /lock \? 'FOR NO KEY UPDATE OF row'/u);
+  // COUNT-SPEED-1: the order lines of a receipt together, in the order of their ids.
+  assert.match(
+    goodsReceipt,
+    /ORDER BY record_id\$\{lock \? ' FOR NO KEY UPDATE' : ''\}/u,
+  );
 });

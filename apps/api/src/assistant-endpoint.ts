@@ -39,6 +39,7 @@ import {
   type AiEmployeeSession,
 } from '../../../packages/postgres-provider/src/ai-employees.js';
 import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
+import type { PressKind } from '../../web/src/menu-count.js';
 
 /** USD per conversation (AGENT-3: at or below the charter's 2.00). */
 export const ASSISTANT_CONVERSATION_CAP_USD = 1.5;
@@ -239,6 +240,8 @@ export interface AssistantEndpoint {
     response: ServerResponse,
     url: URL,
   ): Promise<boolean>;
+  /** MENU-COUNT-1: whether somebody pressed, by what is asked. */
+  presses(action: string | null): PressKind;
   /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
   dropSignedOut(): Promise<void>;
   /** The person signed out: this sign-in's go now; `everywhere`, all theirs. */
@@ -408,6 +411,13 @@ export function createAssistantEndpoint(
         conversation.pending?.decide(false);
       }
     },
+    // The panel reads three by itself when a page opens; an answer streams.
+    presses: (action) =>
+      action === 'ask'
+        ? 'streamed'
+        : ['employees', 'history', 'latest'].includes(action ?? '')
+          ? 'none'
+          : 'press',
     async handle(request, response, url) {
       const action = url.searchParams.get('assistant');
       if (action === null) return false;

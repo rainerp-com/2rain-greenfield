@@ -116,6 +116,7 @@ import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
 import { outsidePageSchemas } from './outside-page-schema.js';
 import { outsideViewSchemas } from './outside-view-schema.js';
+import { menuCountSchemas } from './menu-count.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3978,6 +3979,7 @@ const outsideViews = {
   ...outsideViewSchemas(CanonicalIdSchema),
   ...outsidePageSchemas(CanonicalIdSchema),
 };
+const menuCounts = menuCountSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
@@ -4595,6 +4597,7 @@ const v6NormalizedShape = {
   ...orderedCosts,
   ...firstPages,
   ...outsideViews,
+  ...menuCounts,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
@@ -4803,6 +4806,7 @@ const v6AuthoredShape = {
   ...orderedCosts,
   ...firstPages,
   ...outsideViews,
+  ...menuCounts,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
