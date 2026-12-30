@@ -262,6 +262,13 @@ test('the approver reads what waits, for what, and who may go past it', () => {
     /no longer waits .* The reasons people gave stay/u,
   );
   assert.deepEqual(readyBeforeSentences(design, design), []);
+  // A wait before the way back from a step can shut that way.
+  const back = readyBefore('bookkeeping_books_reopen', choreList, tab);
+  assert.match(
+    readyBeforeSentences(design, booksAuthored([...base, back]))[0]!,
+    /is the way back from another step.* better leave it off/u,
+  );
+  assert.doesNotMatch(said!, /way back/u);
 });
 
 test('a reason belongs to the yes and to the key of the form', async () => {

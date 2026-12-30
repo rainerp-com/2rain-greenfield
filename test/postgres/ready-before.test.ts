@@ -47,6 +47,7 @@ import { readSourceView, readyList } from '../helpers/source-lists.js';
 const PAPERS = `${NS}:surface.custom_not_in_the_books_yet_list`;
 const BANK = `${NS}:surface.custom_not_matched_with_the_bank_list`;
 const CLOSE = 'bookkeeping_books_close';
+const REOPEN = 'bookkeeping_books_reopen';
 const FIRE = `${FIRING}_action_fire`;
 
 function design(): Json[] {
@@ -65,18 +66,23 @@ function design(): Json[] {
       who: choreColumn('has_it'),
       due: choreColumn('until'),
     }),
+    readyBefore(REOPEN, choreList, tabOf(now, choreList, 'Not done yet'), {
+      who: `${NS}:column.${CHORE}_link_firing`,
+    }),
   );
   chain.push(readyList(GONE_PAST_SOURCE)(booksAuthored(chain)) as Json);
   return chain;
 }
-/** The right to the list of the bills. */
-const readsBills = String(
-  (
-    (booksAuthored([supplierTypes()]).queries as Json[]).find(
-      ({ queryId }) => queryId === `${NS}:query.custom_office_bill_list`,
-    )!.permission as Json
-  ).targetId,
-);
+/** The right to the list of a type. */
+const readsList = (type: string) =>
+  String(
+    (
+      (booksAuthored([supplierTypes(), ...kilnTypes()]).queries as Json[]).find(
+        ({ queryId }) => queryId === `${NS}:query.${type}_list`,
+      )!.permission as Json
+    ).targetId,
+  );
+const readsBills = readsList('custom_office_bill');
 const last = (standing: ReadyStanding | null) =>
   standing!.checks.map(({ label, standing: s }) =>
     s.state === 'open'
@@ -186,6 +192,36 @@ test(
         });
         assert.equal((await fire(cold)).outcome, 'succeeded');
       });
+
+      await t.test(
+        'who has it is left out for a person who may not read that name',
+        async () => {
+          const firing = await k.made(FIRING, { name: 'Garden pots' });
+          const chore = await k.made(CHORE, { name: 'Stack it' }, { firing });
+          const row = async (actor: string) => {
+            const { checks } = (await k.standing(REOPEN, COMPANY, { actor }))!;
+            const { standing } = checks[0]!;
+            assert.equal(standing.state, 'open');
+            return standing.state === 'open' && standing.rows[0];
+          };
+          const due = null;
+          assert.deepEqual(await row('manager'), {
+            name: 'Stack it',
+            who: 'Garden pots',
+            due,
+          });
+          await g.holds('buyer', null, [readsList(FIRING)]);
+          assert.deepEqual(await row('buyer'), {
+            name: 'Stack it',
+            who: null,
+            due,
+          });
+          await k.press(`${CHORE}_action_do`, {
+            recordId: chore,
+            expectedRevision: 1,
+          });
+        },
+      );
 
       await t.test('a list that may not be gone past is not', async () => {
         const { checks } = (await k.standing(CLOSE, COMPANY, {

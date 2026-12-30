@@ -5,6 +5,7 @@ import {
 } from '../../../canonical-model/src/engine-sources.js';
 import {
   dayArgumentOf,
+  undoesAPress,
   pressedTypeOf,
   readyBeforeOf,
   readyCheckProblem,
@@ -209,6 +210,11 @@ export function readyCheckWords(
     check.mayPass
       ? 'Whoever may do it may go past open rows with a reason, which is kept for good.'
       : 'Nobody can go past open rows.',
+    ...(undoesAPress(operation)
+      ? [
+          `“${pressLabel(def, operationId)}” is the way back from another step. A list before it can leave no way back but Customize; better leave it off.`,
+        ]
+      : []),
   ].join(' ');
 }
 /** What the approver reads for each check that comes, changes or goes. */

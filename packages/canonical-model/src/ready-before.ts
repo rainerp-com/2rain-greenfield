@@ -98,16 +98,20 @@ export const declaresReadyBefore = (def: unknown): boolean =>
  * a check on any other would stand in the design and hold nothing back. A move of a
  * record is asked by the state writer and needs no entry. `day`: the argument that
  * is the day the press is about, for a list cut "up to the day of the press";
- * without it that is the company's today.
+ * without it that is the company's today. `undoes`: the press is the way back from
+ * another one, which the approver is told.
  *
  * Never here: a change of the design, roles and rights, signing in. A check there
  * that nobody may go past could never be taken off again.
  */
 export const PRESSES_THAT_ASK: Readonly<
-  Record<string, { readonly day?: string }>
+  Record<string, { readonly day?: string; readonly undoes?: true }>
 > = Object.freeze({
   'northstar.ledger:capability.ledger_books_close': { day: 'date' },
-  'northstar.ledger:capability.ledger_books_reopen': { day: 'date' },
+  'northstar.ledger:capability.ledger_books_reopen': {
+    day: 'date',
+    undoes: true,
+  },
   'northstar.ledger:capability.ledger_recognition_run': { day: 'date' },
   'northstar.ledger:capability.ledger_recognition_reverse': {},
   'northstar.ledger:capability.general_ledger': {},
@@ -118,6 +122,10 @@ const capabilityOf = (operation: unknown): string => {
 };
 export const dayArgumentOf = (operation: unknown): string | undefined =>
   PRESSES_THAT_ASK[capabilityOf(operation)]?.day;
+
+/** Is this press the way back from another one, as opening closed books is? */
+export const undoesAPress = (operation: unknown): boolean =>
+  PRESSES_THAT_ASK[capabilityOf(operation)]?.undoes === true;
 
 /** The record a press stands on, by its type. */
 export const pressedTypeOf = (
