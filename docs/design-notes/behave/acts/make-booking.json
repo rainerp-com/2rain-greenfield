@@ -1,0 +1,95 @@
+{
+  "act": "make a booking",
+  "entry": [
+    "packages/postgres-provider/src/booking-capability-executor.ts#prepareAuthorization",
+    "packages/postgres-provider/src/booking-capability-executor.ts#execute"
+  ],
+  "fixed": {
+    "command": [
+      "hold",
+      "confirm"
+    ],
+    "booking.operation": [
+      "hold",
+      "confirm"
+    ],
+    "booking?.operation": [
+      "hold",
+      "confirm"
+    ],
+    "request.definition.booking?.operation": [
+      "hold",
+      "confirm"
+    ],
+    "booking.bindingVersion": "booking.commitment/v1",
+    "booking?.bindingVersion": "booking.commitment/v1",
+    "request.definition.booking?.bindingVersion": "booking.commitment/v1",
+    "released_binding->>'bindingVersion'": "booking.commitment/v1",
+    "records(request.definition.booking) === 'losses'": false,
+    "unitStock": false,
+    "passed": false,
+    "!passed": true,
+    "declared": false,
+    "!declared": true
+  },
+  "stop": {
+    "booking-capability-executor\\.ts#(?:#settle\\w+|#moveUnitStock|#unitStock|#applyLoss|#stockOf|#asksBeforeOut|refuseHandedOverStart)$": "answers nothing for a hold or a confirm: its first line asks for another command (READ)",
+    "packages/postgres-provider/src/(?:inventory-\\w+|document-stock\\w*|goods-receipt|line-stock-\\w+|record-\\w+|linked-step-runner)\\.ts#": "stock of a booked unit: hand over and return only",
+    "^sql:north_star_internal\\.(?:booking_start_after_handover|booking_import|booking_fulfil|ledger_write_entry|workflow_\\w+|outside_\\w+|stock_\\w+|fixed_asset_\\w+)$": "another act or engine"
+  },
+  "sorted": [
+    {
+      "in": ".*(?:standing_|ai_)\\w*guard|.*\\.standing_\\w+",
+      "kind": "guard"
+    },
+    {
+      "in": ".*record_transitions|.*engine_facts",
+      "kind": "guard"
+    },
+    {
+      "code": "CANON_.*",
+      "kind": "guard"
+    },
+    {
+      "in": ".*booking_resolve_window",
+      "code": "booking.invalidInterval",
+      "kind": "must",
+      "value": "start"
+    },
+    {
+      "in": ".*booking_boundary",
+      "code": "booking.unresolvedBoundary",
+      "kind": "moment"
+    },
+    {
+      "in": ".*booking_boundary",
+      "kind": "guard"
+    },
+    {
+      "code": "booking\\.invalidQuantity|booking\\.kindNeedsLines",
+      "kind": "must",
+      "value": "quantity"
+    },
+    {
+      "code": "booking\\.(?:groupOperationRequired|classPlaceOperationRequired|kindEnded|possession\\w+|unitOutage|endpointChanged|tryAgain|startHandedOver)|stock\\..*",
+      "kind": "moment"
+    },
+    {
+      "in": "refuseSecondPossession|refuseCancelledOwner",
+      "kind": "moment"
+    },
+    {
+      "code": "booking\\.(?:lossStockRequired|stockTransferRequired|stockLinkRemoved|ownershipCycle|classPlaceInvalid|invalidResourcePlan|invalidResourceTimeOff|requiresReadCommitted)",
+      "kind": "guard"
+    },
+    {
+      "in": ".*booking_guard_plan",
+      "code": "%",
+      "kind": "moment"
+    },
+    {
+      "in": "prepareAuthorization|execute|press|join",
+      "kind": "guard"
+    }
+  ]
+}

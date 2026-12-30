@@ -1,0 +1,140 @@
+kind	value	sorted by	at	in	code
+guard		script	db/migrations/0033_definer_search_paths.sql:721	lock_current_policy_epoch	current policy epoch scope must be the trusted session scope
+guard		hand	db/migrations/0050_booking_commitments.sql:130	booking_boundary	booking.invalidCalendar
+moment		hand	db/migrations/0050_booking_commitments.sql:141	booking_boundary	booking.unresolvedBoundary
+guard		script	db/migrations/0050_booking_commitments.sql:223	booking_endpoint	booking.endpointUnavailable
+guard		script	db/migrations/0050_booking_commitments.sql:230	booking_endpoint	booking.endpointUnavailable
+guard		script	db/migrations/0050_booking_commitments.sql:233	booking_endpoint	booking.endpointUnavailable
+guard		script	db/migrations/0050_booking_commitments.sql:245	booking_require_permission	booking.endpointUnavailable
+must	start	script, a hand agrees	db/migrations/0053_booking_authority.sql:65	booking_resolve_window	booking.invalidInterval
+must	start	hand	db/migrations/0053_booking_authority.sql:68	booking_resolve_window	booking.invalidInterval
+must	start	hand	db/migrations/0053_booking_authority.sql:74	booking_resolve_window	booking.invalidInterval
+moment		script	db/migrations/0053_booking_authority.sql:80	booking_resolve_window	booking.elapsedInterval
+moment		script	db/migrations/0053_booking_authority.sql:83	booking_resolve_window	booking.startInPast
+moment		script	db/migrations/0053_booking_authority.sql:86	booking_resolve_window	booking.startInPast
+guard		hand	db/migrations/0056_booking_lock_order.sql:11	booking_entity_height	booking.ownershipCycle
+guard		script	db/migrations/0059_booking_fulfilment.sql:90	booking_evidence	booking.evidenceMismatch
+guard		script	db/migrations/0059_booking_fulfilment.sql:191	booking_write_evidence	booking.evidenceMismatch
+guard		script	db/migrations/0059_booking_fulfilment.sql:303	booking_lock_diaries	booking.lockSetLimit
+moment		hand	db/migrations/0059_booking_fulfilment.sql:305	booking_lock_diaries	booking.endpointChanged
+moment		script	db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noLongerAvailable
+moment		script	db/migrations/0059_booking_fulfilment.sql:627	booking_check_remaining	booking.capacityTaken
+guard		script	db/migrations/0062_booking_recovery.sql:253	booking_expire_kit	booking.evidenceMismatch
+guard		hand	db/migrations/0077_engine_fact_occurrences.sql:59	engine_facts	engine fact names a non-canonical ID
+guard		script, a hand agrees	db/migrations/0077_engine_fact_occurrences.sql:62	engine_facts	engine fact names no scope, record, subject or change
+guard		hand	db/migrations/0077_engine_fact_occurrences.sql:78	engine_facts	a claimed engine fact owner is not stored in this company
+guard		script	db/migrations/0078_booking_engine_facts.sql:68	booking_record_change	booking.evidenceMismatch
+guard		hand	db/migrations/0088_booking_class_reservation.sql:172	booking_check_places	booking.classPlaceInvalid
+guard		hand	db/migrations/0088_booking_class_reservation.sql:182	booking_check_places	booking.classPlaceInvalid
+guard		script	db/migrations/0088_booking_class_reservation.sql:214	booking_bind_class	booking.classMemberTypeMismatch
+moment		script	db/migrations/0088_booking_class_reservation.sql:373	booking_class_check	booking.classSearchLimit
+moment		script	db/migrations/0088_booking_class_reservation.sql:374	booking_class_check	booking.classCapacityTaken
+guard		script	db/migrations/0090_booking_resource_blocks.sql:41	booking_require_unblocked	booking.invalidResourceBlock
+guard		script	db/migrations/0090_booking_resource_blocks.sql:42	booking_require_unblocked	booking.resourceBlocked
+moment		script	db/migrations/0091_booking_resource_eligibility.sql:144	booking_check_eligibility	booking.resourceIneligible
+guard		script	db/migrations/0105_record_writer_attempts.sql:45	require_grant_attempt	import.grantAttemptMismatch
+guard		script	db/migrations/0121_legacy_approval_upgrade_freeze.sql:45	freeze_legacy_approval_switch	The purchase order approval setting is frozen for the platform upgrade. After activation, change approval in Customize.
+guard		script	db/migrations/0126_booking_exact_sets.sql:452	booking_record_kit	booking.evidenceMismatch
+guard		script	db/migrations/0126_booking_exact_sets.sql:459	booking_record_kit	booking.evidenceMismatch
+guard		script	db/migrations/0131_booking_member_blocks.sql:68	booking_require_unblocked	booking.invalidResourceBlock
+guard		script	db/migrations/0131_booking_member_blocks.sql:69	booking_require_unblocked	booking.resourceBlocked
+guard		script	db/migrations/0135_booking_possession_state.sql:32	booking_possession_state	booking.endpointUnavailable
+guard		script	db/migrations/0135_booking_possession_state.sql:37	booking_possession_state	booking.endpointUnavailable
+guard		script	db/migrations/0135_booking_possession_state.sql:47	booking_possession_state	booking.endpointUnavailable
+guard		script	db/migrations/0135_booking_possession_state.sql:58	booking_possession_state	booking.endpointUnavailable
+moment		hand	db/migrations/0137_booking_start_guard.sql:25	booking_guard_handed_over_start	booking.startHandedOver
+guard		script	db/migrations/0141_booking_state_limit.sql:33	booking_owner_state_allowed	booking.unsupportedBinding
+guard		script	db/migrations/0141_booking_state_limit.sql:40	booking_owner_state_allowed	booking.unsupportedBinding
+guard		script	db/migrations/0141_booking_state_limit.sql:44	booking_owner_state_allowed	booking.endpointUnavailable
+guard		hand	db/migrations/0156_ai_employee_accounts.sql:487	ai_change_attribution_guard	ai_employee.attribution
+guard		script	db/migrations/0158_line_fill_append_source.sql:26	seal_line_fill	lineFill.claimMismatch
+guard		hand	db/migrations/0197_booking_resource_plan.sql:44	booking_within_calendar	booking.invalidResourcePlan
+guard		hand	db/migrations/0197_booking_resource_plan.sql:89	booking_plan_refusal	booking.invalidResourcePlan
+guard		hand	db/migrations/0197_booking_resource_plan.sql:101	booking_plan_refusal	booking.invalidResourcePlan
+guard		hand	db/migrations/0197_booking_resource_plan.sql:111	booking_plan_refusal	booking.invalidResourceTimeOff
+guard		hand	db/migrations/0197_booking_resource_plan.sql:125	booking_plan_refusal	booking.invalidResourcePlan
+moment		script	db/migrations/0197_booking_resource_plan.sql:160	booking_guard_plan	booking.noLongerAvailable
+moment		hand	db/migrations/0197_booking_resource_plan.sql:161	booking_guard_plan	%
+guard		script	db/migrations/0205_booking_move_open.sql:112	booking_owner_state	booking.endpointUnavailable
+guard		script	db/migrations/0205_booking_move_open.sql:118	booking_owner_state	booking.unsupportedBinding
+guard		script	db/migrations/0221_unit_stock_custody.sql:150	booking_lock_endpoint_plans	booking.endpointUnavailable
+moment		hand	db/migrations/0221_unit_stock_custody.sql:151	booking_lock_endpoint_plans	booking.endpointChanged
+guard		hand	db/migrations/0245_standing_authority.sql:425	standing_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:434	standing_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:435	standing_attribution_guard	standing.needsAPerson
+guard		hand	db/migrations/0245_standing_authority.sql:439	standing_attribution_guard	standing.otherCompany
+guard		hand	db/migrations/0245_standing_authority.sql:441	standing_attribution_guard	standing.notListed
+guard		hand	db/migrations/0245_standing_authority.sql:445	standing_attribution_guard	standing.notOpen
+guard		hand	db/migrations/0245_standing_authority.sql:458	standing_change_attribution_guard	standing.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:488	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:491	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:518	ai_attribution_guard	ai_employee.attribution
+guard		hand	db/migrations/0245_standing_authority.sql:520	ai_attribution_guard	ai_employee.stopped
+moment		hand	db/migrations/0259_booked_unit_number.sql:110	booking_number_keep	stock.numberHeldByBooking
+guard		script	db/migrations/0268_reviewed_booking_steps.sql:31	booking_apply	booking.unexpectedModuleWrite
+moment		hand	db/migrations/0268_reviewed_booking_steps.sql:34	booking_apply	booking.tryAgain
+moment		hand	db/migrations/0293_booking_corrections.sql:1034	booking_guard_fixed_unit	booking.unitOutage
+moment		script	db/migrations/0293_booking_corrections.sql:1038	booking_guard_fixed_unit	booking.classUnitTaken
+guard		hand	db/migrations/0352_kind_count.sql:109	booking_unit_occupancy	booking.invalidResourceTimeOff
+guard		script	db/migrations/0352_kind_count.sql:123	booking_member_arrivals	booking.unsupportedBinding
+moment		script	db/migrations/0352_kind_count.sql:551	booking_class_check	booking.classCapacityTaken
+moment		script	db/migrations/0352_kind_count.sql:555	booking_class_check	booking.classSearchLimit
+moment		script	db/migrations/0352_kind_count.sql:556	booking_class_check	booking.classCapacityTaken
+moment		script	db/migrations/0352_kind_count.sql:591	booking_check_class_confirm	booking.classCapacityTaken
+moment		script	db/migrations/0352_kind_count.sql:596	booking_check_class_confirm	booking.classCapacityTaken
+moment		script	db/migrations/0352_kind_count.sql:602	booking_check_class_confirm	booking.classSearchLimit
+moment		script	db/migrations/0352_kind_count.sql:603	booking_check_class_confirm	booking.classCapacityTaken
+moment		hand	db/migrations/0352_kind_count.sql:1309	booking_kind_stock_keep	stock.askedByKind
+moment		hand	db/migrations/0352_kind_count.sql:1349	booking_stock_left	stock.bookingChanging
+moment		hand	db/migrations/0352_kind_count.sql:1358	booking_stock_left	stock.bookingChanging
+guard		script	db/migrations/0352_kind_count.sql:1561	booking_kind_short	booking.staleRelease
+guard		hand	db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists
+guard		hand	db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep
+guard		hand	db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest
+guard		hand	db/migrations/0397_going_out.sql:49	booking_apply	booking.requiresReadCommitted
+guard		script	db/migrations/0397_going_out.sql:52	booking_apply	booking.endpointUnavailable
+guard		script	db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease
+guard		script	db/migrations/0397_going_out.sql:71	booking_apply	booking.unsupportedBinding
+guard		script	db/migrations/0397_going_out.sql:126	booking_apply	booking.endpointUnavailable
+guard		script	db/migrations/0397_going_out.sql:128	booking_apply	booking.stalePolicy
+guard		script	db/migrations/0397_going_out.sql:138	booking_apply	booking.endpointUnavailable
+guard		script	db/migrations/0397_going_out.sql:146	booking_apply	booking.approvalRequired
+guard		script	db/migrations/0397_going_out.sql:151	booking_apply	booking.requestKeyConflict
+guard		script	db/migrations/0397_going_out.sql:153	booking_apply	booking.approvalSpent
+guard		script	db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision
+moment		script	db/migrations/0397_going_out.sql:162	booking_apply	booking.ownerStateNotAllowed
+must	quantity	script, a hand agrees	db/migrations/0397_going_out.sql:236	booking_apply	booking.invalidQuantity
+moment		hand, against the script	db/migrations/0397_going_out.sql:250	booking_apply	booking.groupOperationRequired
+moment		hand, against the script	db/migrations/0397_going_out.sql:252	booking_apply	booking.classPlaceOperationRequired
+moment		script	db/migrations/0397_going_out.sql:269	booking_apply	booking.closed
+guard		script	db/migrations/0397_going_out.sql:276	booking_apply	booking.staleRevision
+moment		script	db/migrations/0397_going_out.sql:277	booking_apply	booking.invalidState
+moment		script	db/migrations/0397_going_out.sql:345	booking_apply	booking.noLongerAvailable
+moment		script	db/migrations/0397_going_out.sql:346	booking_apply	booking.capacityTaken
+moment		script	db/migrations/0397_going_out.sql:346	booking_apply	booking.slotOccupied
+guard		script	db/migrations/0397_going_out.sql:348	booking_apply	booking.endpointUnavailable
+guard		hand, against the script	db/migrations/0406_made_cost.sql:1745	booking_stock_paired	booking.lossStockRequired
+guard		hand	db/migrations/0406_made_cost.sql:1760	booking_stock_paired	booking.stockLinkRemoved
+guard		hand, against the script	db/migrations/0406_made_cost.sql:1761	booking_stock_paired	booking.stockTransferRequired
+guard		hand	db/migrations/0406_made_cost.sql:1769	booking_stock_paired	booking.stockLinkRemoved
+guard		hand, against the script	db/migrations/0406_made_cost.sql:1773	booking_stock_paired	booking.stockTransferRequired
+guard		hand, against the script	db/migrations/0406_made_cost.sql:1780	booking_stock_paired	booking.stockTransferRequired
+moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:460	refuseSecondPossession	SEMANTIC_OPERATION_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:464	refuseSecondPossession	booking.possessionOutNow
+moment		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:466	refuseSecondPossession	booking.possessionAlreadyRecorded
+moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:467	refuseSecondPossession	SEMANTIC_OPERATION_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/booking-capability-executor.ts:496	refuseAsking	booking.kindEnded
+must	quantity	hand	packages/postgres-provider/src/booking-capability-executor.ts:511	refuseAsking	booking.kindNeedsLines
+moment		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:589	refuseCancelledOwner	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:817	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:832	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:844	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:880	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/booking-capability-executor.ts:949	execute	booking.approvalRequired
+guard		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:1012	press	error instanceof ExchangeMoveRefused ? error.cause : error
+guard		hand, against the script	packages/postgres-provider/src/booking-capability-executor.ts:1018	execute	error
+guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:1022	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/booking-capability-executor.ts:1035	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order
