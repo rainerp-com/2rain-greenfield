@@ -98,6 +98,9 @@ export const WEAR_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
     'Half in the first financial year needs a useful life of 12 months or more. Use a longer life, or choose a way without it.',
   halfBooked:
     'Whether the first financial year counts half is said before its first month is booked. Take the booked months back first, the newest first.',
+  // The same, where the question was left empty.
+  halfUnsaid:
+    'This asset counts half in its first financial year, and that stays. Answer Yes at “Half in the first financial year of the company” and read it again: that is enough, no booked month has to be taken back for it.',
   wearSame: 'It wears that way already. There is nothing to change.',
   wearNoChange:
     'Nothing was changed on this asset, so nothing can be taken back.',

@@ -31,7 +31,12 @@ import type {
   StepRefused,
   StepThing,
 } from './step-engines.js';
-import { wearTable, wearWords, type WearTold } from './wear-words.js';
+import {
+  WEAR_REFUSALS,
+  wearTable,
+  wearWords,
+  type WearTold,
+} from './wear-words.js';
 
 /** The way before the last change of an asset, as the register calls it. */
 const BEFORE = '-';
@@ -74,7 +79,10 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
   reason,
   ...(sentence && { sentence }),
 });
-const whyNot = (error: unknown): StepRefused => {
+const whyNot = (
+  error: unknown,
+  said?: { readonly wearHalfFirst: string | null },
+): StepRefused => {
   for (
     let at: unknown = error, depth = 0;
     at instanceof Error && depth < 4;
@@ -85,6 +93,9 @@ const whyNot = (error: unknown): StepRefused => {
     if (['unavailable', 'permissionDenied'].includes(code[2]!))
       return refused('notAllowed');
     if (/^(?:reviewChanged|stale)/u.test(code[2]!)) return refused('changed');
+    // Empty counts as no: refused so, the asset has half already.
+    if (code[2] === 'halfBooked' && said?.wearHalfFirst === null)
+      return refused('refused', WEAR_REFUSALS.halfUnsaid);
     return refused('refused', fixedAssetRefusal(at.message));
   }
   throw error;
@@ -314,7 +325,7 @@ export function wearEngine(options: {
       try {
         plan = await ask<Plan>(view, company, 'wear', said);
       } catch (error) {
-        return whyNot(error);
+        return whyNot(error, said);
       }
       const input = {
         recordId: company,
@@ -347,7 +358,7 @@ export function wearEngine(options: {
             );
             if (done.outcome !== 'succeeded') return refused('unavailable');
           } catch (error) {
-            return whyNot(error);
+            return whyNot(error, said);
           }
           return {
             kind: 'done',

@@ -308,6 +308,39 @@ test(
         });
 
         await t.test(
+          'an asset with half and a booked month: the question left empty asks for yes, not for the month back',
+          async () => {
+            const was = await months(2);
+            await w.asOwner(
+              `SELECT platform.fixed_asset_depreciate($1,asset_id,$2,$3) FROM platform.fixed_asset_numbers,
+                  (SELECT set_config('north_star.principal_id',$4,true)) s WHERE company_id=$1 AND asset_number=2`,
+              [COMPANY, inService.slice(0, 7), was[0], manager],
+            );
+            const drill = { ...asked, asset: '2', rate: '50' };
+            const empty = await at().review(drill);
+            assert.equal(empty.status, 422, empty.text.slice(0, 400));
+            assert.match(
+              empty.text,
+              /Answer Yes at “Half in the first financial year of the company”/u,
+              'who left the question empty is sent to take booked months back',
+            );
+            assert.doesNotMatch(empty.text, /Take the booked months back/u);
+            // Who says no means it: that needs the months back.
+            const no = await at().review({ ...drill, half: 'no' });
+            assert.equal(no.status, 422);
+            assert.match(no.text, /Take the booked months back first/u);
+            // And yes is not refused for the half any more, only while that
+            // year is not over in the books.
+            const yes = await at().review({ ...drill, half: 'yes' });
+            assert.match(
+              yes.text,
+              /that year is not over in the books|It counts from/u,
+            );
+            assert.deepEqual(await months(2), was);
+          },
+        );
+
+        await t.test(
           'the other company: not one of its accounts, and no word of it',
           async () => {
             const theirs = await at().review({ ...asked, company: other });

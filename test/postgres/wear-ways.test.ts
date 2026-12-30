@@ -410,6 +410,15 @@ test('the ways an asset wears', { timeout: 600_000 }, async (t) => {
             /fixedAsset\.halfYear: 2026-01/u,
           );
           await w.post(c, one, 3, 12);
+          // Left empty it counts as no; yes is all it needs.
+          await assert.rejects(
+            w.plan(c, {
+              wearAssetNumber: one.number,
+              wearWay: FALLING,
+              wearRate: '50',
+            }),
+            /fixedAsset\.halfBooked/u,
+          );
           const after = await w.choose(c, other);
           assert.equal(after.from, '2026-01');
           assert.equal(after.after.length, 18);
