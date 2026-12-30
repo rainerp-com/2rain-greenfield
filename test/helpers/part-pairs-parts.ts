@@ -78,6 +78,7 @@ import {
   preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
 import {
   collectTargets,
@@ -366,6 +367,22 @@ part('line.fill', 'Job tasks filled from the order', 'declareLineFill', {
   ],
   states: [state(`${JOB}_open`)],
 });
+// Everything that may go along does: an order cannot be saved without most.
+part(
+  'line.copy',
+  'A copy of an order with its lines',
+  'declareRecordCopy',
+  (authored: Row) =>
+    ({
+      kind: 'declareRecordCopy',
+      entity: entity(ORDER),
+      name: 'Again',
+      along: recordCopyOffers(authored as never)
+        .find((one) => one.entityId === entity(ORDER))!
+        .parts.map(({ value }) => value),
+      starts: 'asTheyWere',
+    }) as never,
+);
 part(
   'line.structure',
   'An order line can be another order',
@@ -2631,6 +2648,18 @@ part(
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
 part(
+  'rule.taken',
+  'The jobs of an order do no more than its lines say',
+  'declareTakenLimit',
+  {
+    kind: 'declareTakenLimit',
+    entity: entity(ORDER),
+    total: field(`${ORDER}_counted_on_jobs`),
+    atMost: field(`${ORDER}_quantity_in_all`),
+  },
+  { needs: ['calc.totalLinked', 'calc.totalPlain'] },
+);
+part(
   'form.farDates',
   'A date on an order says so when it is far away',
   'declareFarDates',
@@ -2651,6 +2680,49 @@ part('record.codes', 'A place has codes to scan', 'declareRecordCodes', {
   entity: 'northstar.app:entity.location',
   codes: 'addAndMake',
 });
+// PARTNER-CODES-1: the codes are rows of a type of their own, in the same set.
+part(
+  'record.partnerCodes',
+  'A place is found by what a partner calls it',
+  ['addRecordType', 'addLink', 'declarePartnerCodes'],
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Their code',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Code', type: 'text', required: true }],
+      },
+      ...(['party', 'location'] as const).map((target) => ({
+        kind: 'addLink',
+        entity: 'northstar.app:entity.custom_their_code',
+        target: `northstar.app:entity.${target}`,
+        label: target === 'party' ? 'Partner' : 'Place',
+        required: true,
+      })),
+      {
+        kind: 'declarePartnerCodes',
+        entity: 'northstar.app:entity.custom_their_code',
+        codes: 'on',
+        partner: 'northstar.app:relation.custom_their_code_partner',
+        thing: 'northstar.app:relation.custom_their_code_place',
+        code: 'northstar.app:field.custom_their_code_code',
+      },
+    ],
+  },
+);
+part(
+  'record.newBeside',
+  'A place can be added from a form that links to it',
+  'declareNewBeside',
+  {
+    kind: 'declareNewBeside',
+    entity: 'northstar.app:entity.location',
+    where: 'everywhere',
+    asks: [],
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',

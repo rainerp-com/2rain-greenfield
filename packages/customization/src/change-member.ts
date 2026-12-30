@@ -129,10 +129,17 @@ const KIND_EFFECTS: Readonly<
   declareChangeHistory: NONE,
   // GOING-OUT-1: a word before the yes, never a refusal.
   declareFarDates: NONE,
+  // TOTALS-RULE-1: a rule about what may be saved; nobody may do more.
+  declareTakenLimit: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
   declareRecordCodes: NONE,
+  // COPY-RECORD-1: whoever may add a record may start from one that is there.
+  declareRecordCopy: NONE,
+  // PARTNER-CODES-1: how records of a type are found, under its own rights.
+  declarePartnerCodes: NONE,
+  declareNewBeside: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -288,8 +295,12 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
   declareFarDates: 'Says how far away a date may be',
+  declareTakenLimit: 'Limits what other records take from a record',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
+  declareRecordCopy: 'Lets a record be copied with its lines',
+  declarePartnerCodes: 'Finds things by the codes of a partner',
+  declareNewBeside: 'Lets a record be added from the form that links to it',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Makes a page of your own',

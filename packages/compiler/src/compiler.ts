@@ -4,6 +4,8 @@ import {
   roleReadsProblem,
 } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { declaresFunctions } from '../../canonical-model/src/derived-calculation.js';
+import { FORMULA_FUNCTION_QUERY_READER } from '../../canonical-model/src/formula-functions.js';
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
@@ -152,7 +154,9 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
+import { partnerCodeProblem } from '../../canonical-model/src/partner-codes.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
+import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -902,6 +906,40 @@ function compileApplicationInternal(
             codeProblem.entityId,
           ),
           rule: codeProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // COPY-RECORD-1: a copy stands on a type that is there.
+  const copyProblem = recordCopyStops(packageRevision);
+  if (copyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordCopies',
+            copyProblem.entityId,
+          ),
+          rule: copyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // PARTNER-CODES-1: the same check Customize apply calls.
+  const partnerProblem = partnerCodeProblem(packageRevision);
+  if (partnerProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.partnerCodes',
+            partnerProblem.entityId,
+          ),
+          rule: partnerProblem.message,
         },
       ],
       maximumDiagnostics,
@@ -2676,15 +2714,14 @@ function decorateV3ProjectionPlans(
           ? rollups.get(query.sourceEntity.targetId)
           : undefined;
         // X12: a get's derived totals ride beside its totals, in order.
-        const totals = declared?.length
+        // FORMULAS-1: or alone, where they are about the day somebody looks.
+        const totals = readsRollups(query)
           ? derivedTotals.get(query.sourceEntity.targetId)
           : undefined;
-        return declared?.length
-          ? {
-              rollups: declared,
-              ...(totals?.length ? { derivedTotals: totals } : {}),
-            }
-          : {};
+        return {
+          ...(declared?.length ? { rollups: declared } : {}),
+          ...(totals?.length ? { derivedTotals: totals } : {}),
+        };
       };
       return {
         ...plan,
@@ -2694,7 +2731,8 @@ function decorateV3ProjectionPlans(
         roleReads ||
         hasReadModels ||
         hasListSums ||
-        rollups.size > 0
+        rollups.size > 0 ||
+        derivedTotals.size > 0
           ? {
               requiredRuntimeCapability: {
                 capabilityId: 'northstar.runtime:capability.query-catalog',
@@ -2725,6 +2763,9 @@ function decorateV3ProjectionPlans(
                     : 0,
                   rollups.size > 0 ? ROLLUP_QUERY_READER : 0,
                   derivedTotals.size > 0 ? DERIVED_TOTAL_QUERY_READER : 0,
+                  declaresFunctions(packageRevision, 'derivedTotals')
+                    ? FORMULA_FUNCTION_QUERY_READER
+                    : 0,
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
@@ -3467,6 +3508,9 @@ function verifyCompleteness(
     lineTotalsOf(packageRevision).derivedTotals.size > 0
       ? DERIVED_TOTAL_QUERY_READER
       : 0,
+    declaresFunctions(packageRevision, 'derivedTotals')
+      ? FORMULA_FUNCTION_QUERY_READER
+      : 0,
     hasBookingWindow(packageRevision) ? BOOKING_WINDOW_QUERY_READER : 0,
     hasBookingAvailability(packageRevision)
       ? bookingAvailabilityReaderFloor(packageRevision)
@@ -3549,7 +3593,8 @@ function verifyCompleteness(
     // feature's floor is exact only when no higher feature rides the catalog.
     (catalogQueryFloor
       ? queryFloor !== catalogQueryFloor
-      : lineTotalsOf(packageRevision).rollups.size > 0
+      : lineTotalsOf(packageRevision).rollups.size > 0 ||
+          lineTotalsOf(packageRevision).derivedTotals.size > 0
         ? queryFloor !== ROLLUP_QUERY_READER
         : hasBookingUsage(packageRevision) ||
             declaresOptionalReadModelDependency(packageRevision.queries)

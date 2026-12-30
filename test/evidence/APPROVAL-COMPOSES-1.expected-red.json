@@ -565,8 +565,8 @@
       "name": "approval-composes-approved-only-after-decline",
       "claim": "Review round 4 item 1, rule C: an approved move the owner did not declare holds nothing for a record that never had a hold released by a decline. The mutant drops the record check, so an approved move holds whenever the record holds nothing: a fresh record's approved Start tries to hold its 2 open units on a move the card never named (here refused, none being free).",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "original": "        !(await declinePending(client, cols, scope, company, hostId)))\n",
-      "replacement": "        (Date.now() < 0 && !(await declinePending(client, cols, scope, company, hostId))))\n",
+      "original": "        (await declinePending(client, cols, scope, company, hostId));\n",
+      "replacement": "        (Date.now() > 0 || (await declinePending(client, cols, scope, company, hostId)));\n",
       "test": {
         "files": ["test/postgres/approval-composes.test.ts"]
       },

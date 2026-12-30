@@ -846,6 +846,33 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // COPY-RECORD-1: emitted only when declared; what goes along is a set.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordCopies && {
+        recordCopies: authored.recordCopies
+          .map((copy) => ({ ...copy, along: sortedStrings(copy.along) }))
+          .sort((left, right) => compareCodeUnits(left.id, right.id)),
+      }),
+    // PARTNER-CODES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.partnerCodes && {
+        partnerCodes: [...authored.partnerCodes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // NEW-BESIDE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.newBeside && {
+        newBeside: authored.newBeside
+          .map((one) => ({
+            ...one,
+            asks: sortedStrings(one.asks),
+            ...(one.at && { at: sortedStrings(one.at) }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.entityId, right.entityId),
+          ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

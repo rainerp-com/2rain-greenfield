@@ -57,17 +57,27 @@ export function relationLinkLabel(
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+interface NamedPlace {
+  readonly fieldId: string;
+  readonly via?:
+    | readonly {
+        readonly relationId: string;
+        readonly queryId?: string;
+        /** PARTNER-CODES-1: the link that names whose code it is. */
+        readonly partner?: string | undefined;
+      }[]
+    | undefined;
+}
 /**
  * One place by its links and its field: what a form, the drafter and the list
  * of parts left out call it. No ID holds the sign between them.
  */
-export const placeToken = ({
-  via,
-  fieldId,
-}: {
-  readonly fieldId: string;
-  readonly via?:
-    | readonly { readonly relationId: string; readonly queryId?: string }[]
-    | undefined;
-}): string =>
+export const placeToken = (place: NamedPlace): string =>
+  [
+    leftOutToken(place),
+    ...(place.via ?? []).flatMap(({ partner }) => (partner ? [partner] : [])),
+  ].join('>');
+/** The same by its links and field alone, as the database puts it together
+ * (`document_names_place`, 0349). */
+export const leftOutToken = ({ via, fieldId }: NamedPlace): string =>
   [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');

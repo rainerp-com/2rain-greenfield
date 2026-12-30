@@ -25,7 +25,10 @@ import {
   WORKFLOW_GIVES_WAY_PARTS,
 } from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
-import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  retypedFormulaRule,
+  takenLimitSides,
+} from '../../canonical-model/src/formula-validation-bindings.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -245,6 +248,8 @@ export function finalFormulaConflict(
   for (const [patchIndex, change] of changes.entries()) {
     if (
       (change.kind === 'addValidation' && change.rule.ruleId === subject) ||
+      (change.kind === 'declareTakenLimit' &&
+        takenRuleOf(source, change)?.ruleId === subject) ||
       (change.kind === 'addCalculatedDisplayField' &&
         change.field.fieldId === subject)
     ) {
@@ -261,6 +266,19 @@ export function finalFormulaConflict(
   return conflict;
 }
 
+/** The limit that a change sets, in the design it leads to. */
+const takenRuleOf = (
+  {
+    formulaRules,
+  }: Extract<VersionedNormalizedApplicationPackage, { languageVersion: 'v6' }>,
+  change: { readonly entity: string; readonly total: string },
+) =>
+  formulaRules?.find(
+    (rule) =>
+      rule.targetId === change.entity &&
+      takenLimitSides(rule)?.total === change.total,
+  );
+
 function formulaConflicts(
   patch: SingleCustomizationPatch,
   original: Definition,
@@ -269,7 +287,8 @@ function formulaConflicts(
 ): ReplayConflict[] {
   if (
     patch.kind !== 'addValidation' &&
-    patch.kind !== 'addCalculatedDisplayField'
+    patch.kind !== 'addCalculatedDisplayField' &&
+    patch.kind !== 'declareTakenLimit'
   )
     return [];
   const before = normalizeApplicationPackage(
@@ -296,6 +315,21 @@ function formulaConflicts(
         },
       ];
     return [];
+  }
+  if (patch.kind === 'declareTakenLimit') {
+    // TOTALS-RULE-1: asked of both sides; it has no example of its own.
+    const rule = takenRuleOf(after, patch);
+    return rule &&
+      retypedFormulaRule({ ...before, formulaRules: [rule] }, after)
+      ? [
+          {
+            code: 'INCOMPATIBLE_TYPE',
+            subject: rule.ruleId,
+            expected: rule.fieldAnchors,
+            observed: 'The destination binds a different total or number.',
+          },
+        ]
+      : [];
   }
   if (retypedFormulaRule({ ...before, formulaRules: [patch.rule] }, after))
     return [

@@ -421,6 +421,7 @@ import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
   oneOfSeveralValidationDraft,
+  formulaValidationDraft,
   whenThenValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
@@ -478,6 +479,7 @@ interface CustomizationTargets {
   readonly programs?: readonly LogicBlockDefinition[] | undefined;
   readonly idlePrograms?: readonly string[] | undefined;
   readonly presentation?: ServiceTargets['presentation'];
+  readonly newBesideOffers?: ServiceTargets['newBesideOffers'];
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -757,6 +759,12 @@ import {
 } from './customize-condition.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
+import {
+  CHOICE_IN_TEXT,
+  TODAY_IN_STORED,
+} from '../../../packages/canonical-model/src/formula-types.js';
+import { NOT_A_NUMBER } from '../../../packages/canonical-model/src/line-totals.js';
+import type { ReadAs } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { factSubmitted, whenThenSubmitted } from './when-then-form.js';
 import {
   buttonConditionSentence,
@@ -771,8 +779,11 @@ import {
   formulaSampleId,
   formulaSampleKey,
   formulaText,
+  numbersRead,
   parseFormula,
   previewFormula,
+  readsToday,
+  sampleOf,
   type CustomizationPatch as FormulaPatch,
 } from '../../../packages/customization/src/index.js';
 import {
@@ -969,6 +980,8 @@ export interface CustomizeScreenService {
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
+  /** FORMULAS-1: the company's day, for a sample that asks TODAY. */
+  today?(actor?: TrustedRequestContext): Promise<string | undefined>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
   /** STARTER-2: the ready-made companies, for a person who may customize. */
   starters?(actor?: TrustedRequestContext): Promise<CustomizeStarters | null>;
@@ -2727,6 +2740,7 @@ export async function renderCustomizeScreen(
               (target) => target.entityId === submission.entity,
             ),
             submission,
+            await service.today?.(actor),
           );
           if (result.status === 'form')
             return page('Calculate a field', result.html);
@@ -2799,6 +2813,8 @@ export async function renderCustomizeScreen(
           const label = (submission.label ?? '').trim();
           if (!offer || !label)
             return failure('Choose what to total and name the total.');
+          const where = totalConditionsOf(submission, offer.relationId);
+          if (typeof where === 'string') return failure(where);
           return drafted(
             await service.draft(
               {
@@ -2815,6 +2831,7 @@ export async function renderCustomizeScreen(
                         aggregandFieldId: offer.aggregandFieldId,
                       }
                     : { operator: 'count' }),
+                  ...(where.length && { where }),
                   ...shownOn(submission),
                 },
               },
@@ -3195,28 +3212,35 @@ export async function renderCustomizeScreen(
                                   (await loadTargets()).layouts ?? [],
                                   submission,
                                 )
-                              : patchFromForm(
-                                  submission,
-                                  submission.kind === 'addValidation' ||
-                                    submission.kind === 'addRatio'
-                                    ? (
-                                        await loadTargets()
-                                      ).validationTargets?.find(
-                                        ({ entityId }) =>
-                                          entityId === submission.entity,
-                                      )
-                                    : undefined,
-                                  submission.kind ===
-                                    'addCalculatedDisplayField'
-                                    ? (
-                                        await loadTargets()
-                                      ).calculatedDisplayTargets?.find(
-                                        ({ recordSurfaceId }) =>
-                                          recordSurfaceId ===
-                                          submission.surface,
-                                      )
-                                    : undefined,
-                                ),
+                              : submission.kind === 'addLink' &&
+                                  submission.newBeside === 'on'
+                                ? withNewBeside(
+                                    patchFromForm(submission),
+                                    String(submission.target ?? ''),
+                                    await loadTargets(),
+                                  )
+                                : patchFromForm(
+                                    submission,
+                                    submission.kind === 'addValidation' ||
+                                      submission.kind === 'addRatio'
+                                      ? (
+                                          await loadTargets()
+                                        ).validationTargets?.find(
+                                          ({ entityId }) =>
+                                            entityId === submission.entity,
+                                        )
+                                      : undefined,
+                                    submission.kind ===
+                                      'addCalculatedDisplayField'
+                                      ? (
+                                          await loadTargets()
+                                        ).calculatedDisplayTargets?.find(
+                                          ({ recordSurfaceId }) =>
+                                            recordSurfaceId ===
+                                            submission.surface,
+                                        )
+                                      : undefined,
+                                  ),
             'visualBuilder',
             undefined,
             actor,
@@ -4669,6 +4693,33 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
  * line table the owner built. Records and lines saved before it keep it
  * empty; new ones pick it.
  */
+/** NEW-BESIDE-1: a link, and with it "+ New" beside it, where that was ticked.
+ * What the company said of the type before stays as it is. */
+function withNewBeside(
+  link: unknown,
+  target: string,
+  { newBesideOffers = [] }: CustomizationTargets,
+): unknown {
+  const now = newBesideOffers.find(({ entityId }) => entityId === target);
+  if (now?.now.where === 'everywhere') return link;
+  if (now?.now.where === 'chosen')
+    throw new Error(
+      `“${now.label}” can be added at some links only. Add this link first, then tick it under “Add from other forms”.`,
+    );
+  return {
+    kind: 'changeSet',
+    patches: [
+      link,
+      {
+        kind: 'declareNewBeside',
+        entity: target,
+        where: 'everywhere',
+        asks: [],
+      },
+    ],
+  };
+}
+
 function laterLinkForm(targets: CustomizationTargets): string {
   // BUILTIN-LINKS-1: built-in company documents (sales and purchase orders)
   // take an optional link to a record type you built, from the same catalog
@@ -4689,7 +4740,7 @@ function laterLinkForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!sources || !linkTargets) return '';
-  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><label><input type="checkbox" name="newBeside"> People who may add such a record can do so right beside it, at every link to that record type, with “+ New”</label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 /** FACTS-OF-DATES-1: "When …, then …" as two lists in the owner's own words,
@@ -4754,7 +4805,22 @@ function validationForm(
     )
     .join('');
   const subject = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addValidation"><input type="hidden" name="entity" value="${escapeHtml(entityId)}">`;
-  const literal = `<form class="panel" method="post">${subject}<label>Field <select name="fieldId" required>${fields}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;
+  // TOTALS-RULE-1: a total of its lines, or of what links to it, is asked
+  // before an action; at a save it stands beside a field that changes.
+  const totals = (target.totals ?? [])
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const totalGroup = totals
+    ? `<optgroup label="Totals of this record">${totals}</optgroup>`
+    : '';
+  const askedAt = target.actions?.length
+    ? `<label>Asked <select name="askedAt"><option value="">When it is saved</option>${target.actions.map((one) => `<option value="${escapeHtml(one.operationIds[0]!)}">Before “${escapeHtml(one.label)}”</option>`).join('')}</select></label>${totals ? '<p class="hint">A total can be the field that is checked only before an action. It is checked again after the action’s own steps: if they use up what a rule wants at least, the action can never be done.</p>' : ''}`
+    : '';
+  const checked = askedAt ? fields + totalGroup : fields;
+  const literal = `<form class="panel" method="post" data-customize-form="checkValidationField">${subject}${askedAt}<label>Field <select name="fieldId" required>${checked}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;
   const comparisons = VALIDATION_COMPARISONS.map(
     ([operator, label]) => `<option value="${operator}">${label}</option>`,
   ).join('');
@@ -4765,8 +4831,8 @@ function validationForm(
     )
     .join('');
   const comparison =
-    target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
+    target.fields.length > 1 || related || totals
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend>${askedAt}<label>Field to check <select name="fieldId" required>${checked}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${totalGroup}${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
   // SMALL-GAPS-271: at least one of several fields.
   const several = target.fields.filter((f) => f.valueType.kind !== 'boolean');
@@ -4774,10 +4840,24 @@ function validationForm(
     several.length > 1
       ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
       : '';
+  // FORMULAS-1: whatever a formula can say.
+  const { picker } = formulaFields(target, 'rule');
+  const readable = picker.filter(({ collection }) => collection === undefined);
+  const examples = (side: string, words: string) =>
+    `<fieldset><legend>${words}</legend>${readable
+      .filter(({ relationId, total }) => relationId === undefined && !total)
+      .map(
+        (field) =>
+          `<label>${escapeHtml(field.label)} <input name="${escapeHtml(`${side}:${field.fieldId}`)}" maxlength="400"></label>`,
+      )
+      .join(' ')}</fieldset>`;
+  const byFormula = readable.length
+    ? `<form method="post" data-customize-form="formulaRule">${subject}<input type="hidden" name="check" value="formula"><fieldset class="panel"><legend>A rule with a formula</legend><p class="hint">A record is saved only where the formula answers yes. Use the names of Excel, for example and([Start] &lt; [End], len([Code]) = 8). An empty value answers no; ask isblank([Field]) where it may be empty. today() is the day of the company.</p><label>Formula <textarea name="formula" rows="3" maxlength="2000" required></textarea></label><details><summary>Fields you can use</summary><ul class="formula-fields">${readable.map((field) => `<li><code>${escapeHtml(formulaName(field))}</code></li>`).join('')}</ul></details><label>Message when it is refused <input name="message" maxlength="240" required></label><details><summary>Two examples, only when you are asked for them</summary><p class="hint">Fill in the fields the formula reads, once for a record that may be saved and once for one that may not.</p>${examples('passes', 'May be saved')}${examples('refused', 'Is refused')}</details><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+    : '';
   const whenThen = target.facts
     ? `<form method="post" data-customize-form="whenThen">${subject}<input type="hidden" name="check" value="whenThen"><fieldset class="panel"><legend>When …, then …</legend><p class="hint">For example: a field or a link that is required only when a choice has one option, and a link that must be empty when it has another.</p>${whenThenFields(target.facts, 'save')}<p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
     : '';
-  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${backLink()}`;
+  return `${pageHeading('Add validation for ' + target.label)}${target.fields.length ? literal : ''}${whenThen}${comparison}${oneOf}${byFormula}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -5370,6 +5450,23 @@ export function patchFromForm(
           otherFieldId: second ?? first,
           ...(second ? { relationId: first } : {}),
           message: String(form.message ?? ''),
+          action: form.askedAt || undefined,
+        });
+      }
+      if (form.check === 'formula') {
+        const side = (name: string) =>
+          Object.fromEntries(
+            Object.entries(form).flatMap(([key, value]) =>
+              key.startsWith(`${name}:`) && typeof value === 'string'
+                ? [[key.slice(name.length + 1), value]]
+                : [],
+            ),
+          );
+        return formulaValidationDraft(validationTarget, {
+          formula: String(form.formula ?? ''),
+          message: String(form.message ?? ''),
+          passes: side('passes'),
+          refused: side('refused'),
         });
       }
       if (form.check === 'whenThen')
@@ -5389,6 +5486,7 @@ export function patchFromForm(
         check: String(form.check ?? ''),
         limit: String(form.limit ?? ''),
         message: String(form.message ?? ''),
+        action: form.askedAt || undefined,
       });
     case 'removeCompanyRule':
       return { kind: form.kind, logicBlockId: String(form.logicBlockId ?? '') };
@@ -7410,7 +7508,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>${whenEmptySlot('empty', index, fields[index]?.empty)}`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -7441,7 +7539,7 @@ function documentTemplateForm(
         (_, index) =>
           `<label>Column ${index + 1} <select name="column_${index}"><option value="">Leave empty</option>
       ${options(tablePlaces, table?.columns[index] ? [table.queryId, table.parentRelationId, placeToken(table.columns[index])].join('/') : undefined)}
-    </select></label>`,
+    </select></label><label><input type="checkbox" name="needed_${index}"${table?.columns[index]?.empty ? ' checked' : ''}> Needed (${index + 1})</label>`,
       ).join('')
     : '';
   const linkedPart = linkedTemplateFields(target, current, headerPlaces);
@@ -7500,7 +7598,16 @@ function documentTemplateForm(
     ${
       tableSlots
         ? `<details><summary>Line table</summary><label>Table heading <input name="tableLabel" maxlength="80" value="${value(table?.label)}"></label>
-      ${tableSlots}<label>Line currency field <select name="lineCurrency"><option value="">None</option>
+      ${tableSlots}<p>Without a tick an empty cell stays empty. With “Needed”, a paper with that cell empty is not made, and the person is told which.</p>
+      <label>Sort lines by <select name="lineOrder"><option value="">Their own order</option>${options(tablePlaces, table?.order ? [table.queryId, table.parentRelationId, placeToken(table.order)].join('/') : undefined)}</select></label>
+      <label>Which comes first <select name="lineOrderDirection">${options(
+        [
+          ['ascending', 'Lowest or earliest'],
+          ['descending', 'Highest or latest'],
+        ],
+        table?.order?.direction,
+      )}</select></label>
+      <label>Line currency field <select name="lineCurrency"><option value="">None</option>
       ${options(tableOptions, table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined)}</select></label></details>`
         : ''
     }
@@ -7514,6 +7621,21 @@ function documentTemplateForm(
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 }
+
+/** PAPERS-GAPS-1: what a printed field does when it is empty. */
+const whenEmptySlot = (
+  name: 'empty' | 'underEmpty',
+  index: number,
+  chosen: string | undefined,
+): string =>
+  `<label>If empty (${name === 'empty' ? '' : 'under '}${String(index + 1)}) <select name="${name}_${String(index)}">${options(
+    [
+      ['', 'Print its name with nothing'],
+      ['leaveOut', 'Leave the line out'],
+      ['stop', 'Needed: make no paper'],
+    ],
+    chosen ?? '',
+  )}</select></label>`;
 
 /** PAPER-NAMES-1. */
 const NAMES_WORDS =
@@ -7665,6 +7787,18 @@ function linkedTemplateFields(
                 ]
               : [],
           );
+  const underEmpty =
+    start < 0
+      ? []
+      : current!.layout
+          .slice(start)
+          .flatMap((block) =>
+            block.kind === 'field'
+              ? [block.empty]
+              : block.kind === 'worked'
+                ? [undefined]
+                : [],
+          );
   const linked = linkedOptions.length
     ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
       <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
@@ -7688,7 +7822,7 @@ function linkedTemplateFields(
   return `${linked}
     <details${under.length ? ' open' : ''}><summary>Under the tables</summary>
       <p>A worked-out figure prints as the record’s page shows it.</p>
-      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]))}</details>`;
+      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]) + whenEmptySlot('underEmpty', index, underEmpty[index]))}</details>`;
 }
 
 function queryTitle(id: string) {
@@ -8476,6 +8610,101 @@ function lineTotalOffers(targets: CustomizationTargets) {
   });
 }
 
+/** How a condition of a total compares, in the words of its form. */
+const TOTAL_COMPARES = [
+  ['equal', 'is'],
+  ['notEqual', 'is not'],
+  ['lessThan', 'is less than, or before'],
+  ['lessThanOrEqual', 'is at most, or on or before'],
+  ['greaterThan', 'is more than, or after'],
+  ['greaterThanOrEqual', 'is at least, or on or after'],
+  ['present', 'is filled in'],
+  ['absent', 'is empty'],
+] as const;
+const TOTAL_CONDITION_ROWS = ['1', '2'] as const;
+
+/**
+ * TOTALS-LINE-1: which rows a total counts, as the assistant can say it too: a
+ * field of theirs beside a value, or beside another field of the same row.
+ */
+function totalConditionRows(targets: CustomizationTargets): string {
+  const h = escapeHtml;
+  const all = targets.validationTargets ?? [];
+  const groups = new Map<string, string>();
+  for (const { relationId, collection } of all.flatMap(
+    ({ collections = [] }) => collections,
+  )) {
+    if (groups.has(relationId)) continue;
+    // A collection is called what its type is; of two types called the same
+    // none is guessed, and the total can be made without a condition.
+    const called = all.filter(({ label }) => label === collection);
+    const fields = (called.length === 1 ? called[0]!.fields : []).filter(
+      ({ valueType }) =>
+        ['text', 'integer', 'decimal', 'date', 'boolean'].includes(
+          valueType.kind,
+        ),
+    );
+    groups.set(
+      relationId,
+      fields.length
+        ? `<optgroup label="${h(collection)}">${fields.map(({ fieldId, label }) => `<option value="${h(`${relationId} ${fieldId}`)}">${h(label)}</option>`).join('')}</optgroup>`
+        : '',
+    );
+  }
+  const fields = [...groups.values()].join('');
+  return fields
+    ? `<details><summary>Count only some of them</summary>${TOTAL_CONDITION_ROWS.map(
+        (at) =>
+          `<p><label>Only where <select name="whereField.${at}"><option value="">every one counts</option>${fields}</select></label> <label>compares <select name="whereIs.${at}">${TOTAL_COMPARES.map(([is, words]) => `<option value="${is}">${h(words)}</option>`).join('')}</select></label> <label>with this value <input name="whereValue.${at}" maxlength="80" placeholder="10.5, 2026-04-30 or yes"></label> <label>or with this field <select name="whereOther.${at}"><option value="">no field</option>${fields}</select></label></p>`,
+      ).join('')}</details>`
+    : '';
+}
+
+/** The conditions a form states, or what is wrong with them. */
+function totalConditionsOf(
+  form: Readonly<Record<string, string | undefined>>,
+  relationId: string,
+): string | NonNullable<TotalValue['where']> {
+  const where: NonNullable<TotalValue['where']> = [];
+  for (const at of TOTAL_CONDITION_ROWS) {
+    const [link, fieldId] = (form[`whereField.${at}`] ?? '').split(' ');
+    const said = (form[`whereValue.${at}`] ?? '').trim();
+    const [otherLink, otherFieldId] = (form[`whereOther.${at}`] ?? '').split(
+      ' ',
+    );
+    if (!link || !fieldId) {
+      // Never a total over all of them where only some were meant.
+      if (said || otherLink)
+        return 'Choose which field of the counted records is compared.';
+      continue;
+    }
+    if (link !== relationId || (otherLink && otherLink !== relationId))
+      return 'A condition asks a field of the records this total counts.';
+    const operator = TOTAL_COMPARES.find(
+      ([is]) => is === form[`whereIs.${at}`],
+    )?.[0];
+    if (!operator) return 'Choose how the field is compared.';
+    if (operator === 'present' || operator === 'absent') {
+      where.push({ fieldId, operator });
+      continue;
+    }
+    if (!said === !otherFieldId)
+      return 'Compare with one value or with one other field.';
+    where.push({
+      fieldId,
+      operator,
+      ...(otherFieldId
+        ? { otherFieldId }
+        : { value: { yes: 'true', no: 'false' }[said.toLowerCase()] ?? said }),
+    });
+  }
+  return where;
+}
+type TotalValue = Extract<
+  Extract<CustomizationPatch, { kind: 'addDerivedValue' }>['value'],
+  { kind: 'total' }
+>;
+
 /** TOTALS-SHOWN-1: the total of a record's lines, or of what links to it. */
 function lineTotalForm(targets: CustomizationTargets): string {
   const options = lineTotalOffers(targets)
@@ -8485,7 +8714,7 @@ function lineTotalForm(targets: CustomizationTargets): string {
     )
     .join('');
   return options
-    ? `<form method="post" data-customize-form="addLineTotal"><fieldset class="panel"><legend>Total of its lines</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineTotal"><label>What to total <select name="offer" required>${options}</select></label><label>Name of the total <input name="label" maxlength="80" required></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft the total</button></p></fieldset></form>`
+    ? `<form method="post" data-customize-form="addLineTotal"><fieldset class="panel"><legend>Total of its lines</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineTotal"><label>What to total <select name="offer" required>${options}</select></label><label>Name of the total <input name="label" maxlength="80" required></label>${totalConditionRows(targets)}${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft the total</button></p></fieldset></form>`
     : '';
 }
 
@@ -9936,7 +10165,12 @@ export function lineStockEditForms(
           ? '<label><input type="checkbox" name="item_later" value="1"> A line may be written in words alone, and its item chosen later. This is not taken back.</label>'
           : `<p>A line may be written in words alone (“${escapeHtml(t.itemLater)}”), and its item chosen later.</p>`
       }</fieldset>`;
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // SETS-1: which other lines stand for the parts these lines take.
+      const sets =
+        t.sets.ways.length || t.sets.chosen !== null
+          ? `<fieldset><legend>One line that stands for a set</legend><input type="hidden" name="shown_sets" value="${escapeHtml(t.sets.chosen ?? '')}"><label>Its parts are taken from stock by <select name="sets"><option value="">No line stands for a set</option>${t.sets.ways.map(({ value, label }) => `<option value="${escapeHtml(value)}"${value === t.sets.chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></label><p>That line keeps its one price. Its parts are written on ${escapeHtml(t.linesLabel)} when it is saved, as its parts list says then.</p></fieldset>`
+          : '';
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}${sets}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -9990,6 +10224,10 @@ export function lineStockEditSubmission(
       shownLinesFollow: followTicks('shown_follow:'),
     }),
     ...(form.item_later === '1' && { itemLater: true }),
+    ...(typeof form.sets === 'string' && {
+      sets: form.sets || null,
+      shownSets: String(form.shown_sets ?? '') || null,
+    }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),
@@ -11120,6 +11358,21 @@ function drawingEditor(
   }${check ? results(check) : ''}<form class="panel" method="post" data-customize-form="logicBlock"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveLogicBlock"><label>Name <input name="label" required maxlength="80" value="${field('label')}"></label><label>Short ID <input name="id" required pattern="[a-z][a-z0-9\\-]{0,63}" value="${field('id')}"></label>${area('description', 'What it shows', 3)}${area('body', 'Code: rows.map(...) to parts { tag, class, style, attributes, record, children }; a part with the record of its row opens it. HTML and SVG parts; rules give classes a style, also on hover, dark, narrow, wide and print. A place without a row reads “nothing you can see here”, never “free”.', 24)}${area('examples', 'Examples (one per line: Label | {inputs} | {"drawing": {"links": [records in order], "texts": [words in it]}})', 6)}${area('inputs', 'What it gets (one per line: key | text, integer, date or boolean, with ? where it may be empty | Label)', 10)}${area('outputs', 'What it gives', 1)}${area('draws', 'The view it draws, which column fills what, and how tall it stands (small, medium, large, long, veryLong). “hidden” names the yes-or-no column that says a value is not shown to the person; without it, that person is shown the table.', 16)}<p><button name="intent" value="check">Run examples</button> <button class="primary-action" name="intent" value="draft">Draft drawing</button></p></form>`;
 }
 
+/** How a person writes this field in a formula. */
+const formulaName = ({
+  label,
+  link,
+  relationId,
+}: Pick<
+  ReturnType<typeof formulaFields>['picker'][number],
+  'label' | 'link' | 'relationId'
+>): string =>
+  link !== undefined
+    ? `[${link}].[${label}]`
+    : relationId
+      ? `header[${label}]`
+      : `[${label}]`;
+
 /** UNIVERSAL-CALCULATIONS-1: what the owner typed in the formula editor. */
 type FormulaInput = Readonly<Record<string, string>>;
 
@@ -11140,7 +11393,31 @@ export function formulaSelector(
 }
 
 const HELP =
-  'Use [Field name], header[Field name] for a number of the record this line belongs to, [Link].[Field name] for a number of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * /, min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), if(condition, then, otherwise) with =, <>, <, <=, >, >= and and(...), or(...), days(start, end) for whole days between two date fields, duration(start, end, hours, 2, up) for days, hours or minutes with places and rounding (half_up | up | down), weekdays(start, end) and weekend_days(start, end), shift(date, 365, days) and divide(a, b, 4) for a division kept to 4 places, sum([Lines].[Amount]), count([Lines]), lowest(...) and highest(...) for a total of the records a collection holds (a formula over totals is a new value of the record, computed when it is read). A leading minus negates a value (-[Margin]).';
+  'Use [Field name], header[Field name] for a field of the record this line belongs to, [Link].[Field name] for a field of the record a link points to (read when this record is saved; a later change there does not recalculate it), + − * / ^, & to join texts, "text" in quotes, yes and no, =, <>, <, <=, >, >=. Write the names you know from Excel, in any case, with a comma or a semicolon between.';
+/** FORMULAS-1: every name, by what it is for, with one line where ours has a
+ * rule of its own. */
+const FUNCTION_HELP: readonly (readonly [string, string])[] = [
+  [
+    'Numbers',
+    'sum(a, b) and average(a, b) leave empty values out; min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), roundup(x, 2), rounddown(x, 2), abs(x), int(x), mod(x, 7), power(x, 2) or x ^ 2, sqrt(x), divide(a, b, 4). Divisions and averages inside a function or a rounding are exact until the one rounding at the end.',
+  ],
+  [
+    'Conditions',
+    'if(condition, then, otherwise), and(...), or(...), not(...), ifs(condition, answer, ..., true, otherwise), switch([Field], "value", answer, ..., otherwise), iferror(formula, instead), isblank([Field]). A comparison with an empty value answers “no”, so ask isblank([Field]) first where a missing amount must not count.',
+  ],
+  [
+    'Dates',
+    'date + 30, date − date, today(), year(d), month(d), day(d), edate(d, 1), eomonth(d, 0), date(2026, 12, 31), days(end, start) with the end first as in Excel, weekdays(start, end), weekend_days(start, end), networkdays(start, end) with the last day, datedif(start, end, "m"), months(start, end), then_weeks(start, end), then_days(start, end), duration(start, end, hours, 2, up), shift(d, 365, days). today() works only in a new value that is worked out when somebody looks, not in a saved field.',
+  ],
+  [
+    'Texts',
+    'concat(a, " ", b), left(t, 3), right(t, 3), mid(t, 2, 3), upper(t), lower(t), trim(t), len(t), find("x", t), substitute(t, "old", "new"), text(x, "0.00") or text(d, "dd-mm-yyyy"), value(t). Texts are compared without regard to capitals; find(...) and the conditions of sumif, countif and the like look at them.',
+  ],
+  [
+    'Records of a collection',
+    'sum([Lines].[Amount]), average([Lines].[Amount]) (empty while one of the lines has no amount, where Excel would leave that line out), count([Lines]), lowest(...), highest(...), sumif([Lines].[Kind], "x", [Lines].[Amount]), sumifs, countif([Lines].[Kind], "x"), countifs, averageif, xlookup("x", [Lines].[Kind], [Lines].[Price]), vlookup and index([Lines].[Price], match("x", [Lines].[Kind], 0)) for the number of the record that fits: empty when none does, or when several do with different numbers. A formula over totals is a new value of the record, worked out when it is read.',
+  ],
+];
 
 /** The editor, with the owner's last input, a message and a sample result. */
 export function formulaForm(
@@ -11158,15 +11435,20 @@ export function formulaForm(
           `<option value="${escapeHtml(fieldId)}"${input.fieldId === fieldId ? ' selected' : ''}>${escapeHtml(label)}</option>`,
       )
       .join('') +
-    `<option value="${NEW_VALUE}"${input.fieldId === NEW_VALUE ? ' selected' : ''}>A new value (a formula over totals)</option>`;
+    `<option value="${NEW_VALUE}"${input.fieldId === NEW_VALUE ? ' selected' : ''}>A new value (worked out when somebody looks)</option>`;
   const names = picker
     .map(
-      ({ label, relationId, link, collection }) =>
-        `<li><code>${escapeHtml(collection !== undefined ? `sum([${collection}].[${label}])` : link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
+      ({ label, relationId, link, collection, holds, date }) =>
+        `<li><code>${escapeHtml(collection !== undefined ? (holds || date ? `countif([${collection}].[${label}], …)` : `sum([${collection}].[${label}])`) : link !== undefined ? `[${link}].[${label}]` : relationId ? `header[${label}]` : `[${label}]`)}</code></li>`,
     )
     .join('');
   // A collection's numbers are sampled as the totals the formula uses.
-  const used = parseFormula(input.formula ?? '', picker);
+  const used = parseFormula(
+    input.formula ?? '',
+    picker,
+    fillable.find(({ fieldId }) => fieldId === input.fieldId),
+    true,
+  );
   const totalSamples = (
     used.status === 'parsed' ? (used.aggregates ?? []) : []
   ).map(({ label }) => {
@@ -11177,12 +11459,34 @@ export function formulaForm(
     .filter(({ collection }) => collection === undefined)
     .map((entry) => ({ ...entry, fieldId: formulaSampleKey(entry) }))
     .map(
-      ({ fieldId, label, relationId, link, date }) =>
-        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="40" inputmode="${date ? 'text' : 'decimal'}" placeholder="${date ? 'YYYY-MM-DD' : 'number'}"></label>`,
+      ({ fieldId, label, relationId, link, date, holds, options }) =>
+        `<label>${escapeHtml(link !== undefined ? `${link} ${label}` : relationId ? `Header ${label}` : label)} <input name="${escapeHtml(`sample:${fieldId}`)}" value="${escapeHtml(input[`sample:${fieldId}`] ?? '')}" maxlength="${holds === 'text' ? '400' : '40'}" inputmode="${date || holds ? 'text' : 'decimal'}" placeholder="${escapeHtml(date ? 'YYYY-MM-DD' : holds === 'text' ? 'text' : holds === 'yesNo' ? 'yes or no' : holds === 'choice' ? (options ?? []).map((one) => one.label).join(' | ') : 'number')}"></label>`,
     )
     .concat(totalSamples)
     .join('');
-  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><label class="checkbox"><input type="checkbox" name="saved" value="keep"${input.saved === 'keep' ? ' checked' : ''}> Records that are saved already keep what was typed, until something in the formula is changed on them. Without this the formula cannot go live while there are records.</label><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+  return `<header class="surface-heading customize-heading"><a class="secondary-action" href="/">Back to the application</a><div><h1>${escapeHtml(`Calculate a field of ${target.label}`)}</h1></div></header><form class="panel" method="post" data-customize-form="formula"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addFormula"><input type="hidden" name="entity" value="${escapeHtml(target.entityId)}"><label>Field the formula fills <select name="fieldId" required>${targets}</select></label><label>Name of the new value <input name="newLabel" value="${escapeHtml(input.newLabel ?? '')}" maxlength="80"></label><label>Decimal places of the new value <input name="newScale" value="${escapeHtml(input.newScale ?? '2')}" maxlength="2" inputmode="numeric"></label><fieldset><legend>Where a new value is shown</legend>${boxesFor(input)}</fieldset><label for="formula-text">Formula</label><textarea id="formula-text" name="formula" rows="3" maxlength="2000" required>${escapeHtml(input.formula ?? '')}</textarea><p class="hint">${escapeHtml(HELP)}</p><details><summary>Functions</summary><dl class="formula-functions">${FUNCTION_HELP.map(([title, words]) => `<dt>${escapeHtml(title)}</dt><dd>${escapeHtml(words)}</dd>`).join('')}</dl></details><label class="checkbox"><input type="checkbox" name="emptyZero" value="yes"${input.emptyZero === 'yes' ? ' checked' : ''}> Empty numbers count as 0.</label><label class="checkbox"><input type="checkbox" name="saved" value="keep"${input.saved === 'keep' ? ' checked' : ''}> Records that are saved already keep what was typed, until something in the formula is changed on them. Without this the formula cannot go live while there are records.</label><details open><summary>Fields you can use</summary><ul class="formula-fields">${names}</ul></details><fieldset><legend>Sample values</legend>${samples}</fieldset>${outcome}<p><button name="step" value="check">Check with samples</button> <button class="primary-action" name="step" value="draft">Draft formula</button></p></form><p><a href="/?customize">Back to Customize</a></p>`;
+}
+
+/** FORMULAS-1: why what the formula gives cannot fill this field. */
+function unfitting(
+  fill: { readonly holds?: ReadAs | undefined },
+  gives: ReadAs | undefined,
+): string | null {
+  if (fill.holds === gives) return null;
+  switch (fill.holds) {
+    case 'text':
+      return 'This field is a text: make a text of the answer with TEXT or CONCAT.';
+    case 'yesNo':
+      return 'This field is a yes/no: fill it with a condition, such as [Amount] > 0.';
+    case 'date':
+      return 'This field is a date; the formula gives something else.';
+    case 'choice':
+      return 'A choice is filled with one of its options.';
+    default:
+      return gives === 'choice'
+        ? CHOICE_IN_TEXT
+        : NOT_A_NUMBER[gives ?? 'text'];
+  }
 }
 
 export type FormulaSubmission =
@@ -11201,6 +11505,8 @@ export type FormulaSubmission =
 export function formulaSubmission(
   target: LiteralValidationTarget | undefined,
   submission: FormulaInput,
+  /** The company's day. */
+  today: string = new Date().toISOString().slice(0, 10),
 ): FormulaSubmission {
   if (!target) return { status: 'form', html: formulaForm(undefined) };
   const { picker, fillable } = formulaFields(target);
@@ -11215,19 +11521,39 @@ export function formulaSubmission(
   const fresh = submission.fieldId === NEW_VALUE;
   const newLabel = (submission.newLabel ?? '').trim();
   const newScale = Number((submission.newScale ?? '2').trim());
-  const fill = fresh
-    ? newLabel && Number.isInteger(newScale) && newScale >= 0 && newScale <= 6
-      ? { fieldId: NEW_VALUE, label: newLabel, precision: 18, scale: newScale }
-      : undefined
-    : fillable.find(({ fieldId }) => fieldId === submission.fieldId);
+  let fill: ReturnType<typeof formulaFields>['fillable'][number] | undefined =
+    fresh
+      ? newLabel && Number.isInteger(newScale) && newScale >= 0 && newScale <= 6
+        ? {
+            fieldId: NEW_VALUE,
+            label: newLabel,
+            precision: 18,
+            scale: newScale,
+          }
+        : undefined
+      : fillable.find(({ fieldId }) => fieldId === submission.fieldId);
   if (!fill)
     return again(
       fresh
         ? 'Name the new value and give it 0 to 6 decimal places.'
-        : 'Choose the number field the formula fills.',
+        : 'Choose the field the formula fills.',
     );
-  const parsed = parseFormula(submission.formula ?? '', picker);
+  const formula = submission.formula ?? '';
+  const parsed = parseFormula(formula, picker, fill, true);
   if (parsed.status === 'refused') return again(parsed.message);
+  // FORMULAS-1: a new value takes the kind the formula gives.
+  if (fresh && parsed.gives && parsed.gives !== 'choice') {
+    fill = {
+      fieldId: NEW_VALUE,
+      label: newLabel,
+      precision: parsed.gives === 'text' ? 400 : 1,
+      scale: 0,
+      holds: parsed.gives,
+    };
+  }
+  const unfit = unfitting(fill, fresh ? undefined : parsed.gives);
+  if (unfit && !(fresh && parsed.gives !== 'choice')) return again(unfit);
+  if (!fresh && readsToday(parsed.term)) return again(TODAY_IN_STORED);
   const aggregates = parsed.aggregates ?? [];
   // UNIVERSAL-CALCULATIONS-2 ruling 3: a formula over a total of the
   // record's lines may also fill one of its number fields: stored,
@@ -11235,19 +11561,35 @@ export function formulaSubmission(
   // posted or issued. (The compile refuses a total it cannot keep current.)
   const samples = Object.fromEntries(
     [
-      ...picker.map(formulaSampleKey),
-      ...aggregates.map(({ label }) => formulaSampleId(label)),
-    ].flatMap((fieldId) => {
-      const value = (submission[`sample:${fieldId}`] ?? '').trim();
-      return value ? [[fieldId, value]] : [];
+      ...picker.map((entry) => ({ ...entry, key: formulaSampleKey(entry) })),
+      ...aggregates.map(({ label }) => ({ key: formulaSampleId(label) })),
+    ].flatMap(({ key, ...entry }) => {
+      const value = (submission[`sample:${key}`] ?? '').trim();
+      return value ? [[key, sampleOf(value, entry)]] : [];
     }),
   );
-  const result = previewFormula(parsed.term, fill, samples);
+  // "Empty numbers count as 0": the numbers of the record this formula reads.
+  const zeros = submission.emptyZero === 'yes' ? numbersRead(parsed.term) : [];
+  const result = previewFormula(
+    parsed.term,
+    fill,
+    { ...Object.fromEntries(zeros.map((id) => [id, '0'])), ...samples },
+    today,
+  );
+  const more = {
+    // Kept only where it is not what the names of today would print.
+    ...(formula.trim() === formulaText(parsed.term, picker, aggregates)
+      ? {}
+      : { typed: formula.trim() }),
+    ...(zeros.length
+      ? { absentAs: zeros.map((fieldId) => ({ fieldId, value: '0' })) }
+      : {}),
+  };
   const sample =
     result.status === 'value'
       ? `<p role="status" data-formula-sample="${escapeHtml(result.value)}">With these samples, ${escapeHtml(fill.label)} is ${escapeHtml(result.value)}.</p>`
       : result.status === 'empty'
-        ? `<p role="status" data-formula-sample="">With these samples, ${escapeHtml(fill.label)} stays empty: give every value the formula reads.</p>`
+        ? `<p role="status" data-formula-sample="">With these samples, ${escapeHtml(fill.label)} stays empty${result.why ? `. ${escapeHtml(result.why)}` : ': give every value the formula reads.'}</p>`
         : message(result.message);
   if (submission.step !== 'draft')
     return { status: 'form', html: formulaForm(target, submission, sample) };
@@ -11263,6 +11605,7 @@ export function formulaSubmission(
       ...(entry.aggregandFieldId
         ? { aggregandFieldId: entry.aggregandFieldId }
         : {}),
+      ...(entry.where ? { where: [...entry.where] } : {}),
     },
   }));
   const members = fresh
@@ -11279,6 +11622,7 @@ export function formulaSubmission(
             ...(entry.aggregandFieldId
               ? { aggregandFieldId: entry.aggregandFieldId }
               : {}),
+            ...(entry.where ? { where: [...entry.where] } : {}),
             // It only feeds the new value, which is the one shown.
             ...(submission.showAsked === undefined ? {} : { showOn: [] }),
           },
@@ -11292,6 +11636,10 @@ export function formulaSubmission(
             label: fill.label,
             scale: fill.scale,
             expression: parsed.term,
+            ...(fill.holds && fill.holds !== 'choice'
+              ? { gives: fill.holds }
+              : {}),
+            ...more,
             ...shownOn(submission),
           },
         },
@@ -11306,6 +11654,7 @@ export function formulaSubmission(
             kind: 'derived' as const,
             fieldId: fill.fieldId,
             expression: parsed.term,
+            ...more,
             ...(submission.saved === 'keep'
               ? { savedRecords: 'keep' as const }
               : {}),
@@ -11317,7 +11666,7 @@ export function formulaSubmission(
     member: (members.length === 1
       ? members[0]!
       : { kind: 'changeSet', patches: members }) as FormulaPatch,
-    preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
+    preview: `<section class="panel" aria-label="Formula preview"><p>${escapeHtml(`${fill.label} = ${more.typed ?? formulaText(parsed.term, picker, aggregates)}`)}</p>${Object.keys(samples).length ? sample : ''}</section>`,
   };
 }
 
@@ -11385,7 +11734,7 @@ export function renderChangeKindForm(
       // sent back is taken off.
       const ticked = field.chosen?.(offer) ?? [];
       if (field.control === 'checkboxes')
-        return `<fieldset><legend>${h(field.label)}</legend>${options
+        return `<fieldset${waiting(field)}><legend>${h(field.label)}</legend>${options
           .map(
             (o) =>
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,

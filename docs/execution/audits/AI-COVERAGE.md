@@ -570,6 +570,9 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declareRecordCopy | yes (schema) | yes | - |
+| declareTakenLimit | yes (schema) | yes | - |
+| declareNewBeside | yes (schema) | yes | - |
 | declareFarDates | yes (schema) | yes | - |
 | declareCompanyLook | yes (schema) | yes | - |
 | declareOwnCompanyBills | yes (schema) | yes | - |
@@ -589,6 +592,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareChangeHistory | yes (schema) | yes | - |
 | declareFileImport | yes (schema) | yes | - |
 | declareRecordCodes | yes (schema) | yes | - |
+| declarePartnerCodes | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareMonthlyBooks | yes (schema) | yes | - |
 | declareMadePlan | yes (schema) | yes | - |

@@ -39,7 +39,13 @@ export const BLOCKS = {
   link: { label: 'Links', kinds: ['addLink'], engines: [] },
   line: {
     label: 'Lines',
-    kinds: ['addLineTable', 'declareLineFill', 'declareStructure'],
+    // COPY-RECORD-1: a copy takes a record and its lines, as a fill takes lines.
+    kinds: [
+      'addLineTable',
+      'declareLineFill',
+      'declareRecordCopy',
+      'declareStructure',
+    ],
     engines: [],
   },
   stage: {
@@ -51,6 +57,8 @@ export const BLOCKS = {
     label: 'Rules',
     kinds: [
       'addValidation',
+      // TOTALS-RULE-1: a rule on what other records may take from a record.
+      'declareTakenLimit',
       'guardMove',
       'declareKeptWhile',
       'declareKeptLinks',
@@ -208,6 +216,8 @@ export const BLOCKS = {
       'declareFarDates',
       'declareFileImport',
       'declareRecordCodes',
+      'declarePartnerCodes',
+      'declareNewBeside',
       'declareBudget',
       'declareMonthlyBooks',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.

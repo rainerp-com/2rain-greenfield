@@ -1,0 +1,700 @@
+diff --git a/packages/canonical-model/src/bulk-change.ts b/packages/canonical-model/src/bulk-change.ts
+index 9ef16a3b4..eb7d379ad 100644
+--- a/packages/canonical-model/src/bulk-change.ts
++++ b/packages/canonical-model/src/bulk-change.ts
+@@ -14,7 +14,14 @@
+ import { z } from 'zod';
+
+ import { SavedDateTimeSchema } from './date-time-field.js';
+-import { evaluateDerivedField, parseTerm } from './line-totals.js';
++import type { FormulaFault, FormulaFunction } from './formula-functions.js';
++import {
++  evaluateDerivedField,
++  parseTerm,
++  roundsAQuotientTwice,
++  termReadsToday,
++  TODAY_KEY,
++} from './line-totals.js';
+ import type { DerivedTerm } from './line-totals-schema.js';
+
+ const id = z.string().min(5).max(180);
+@@ -57,7 +64,10 @@ export interface BulkField {
+   readonly bounds: {
+     readonly precision: number | null;
+     readonly scale: number | null;
++    readonly maximumLength?: number | null;
+   };
++  /** The options of a choice. */
++  readonly enumOptionIds?: readonly string[];
+ }
+
+ const NUMBERS: readonly string[] = [
+@@ -68,6 +78,69 @@ const NUMBERS: readonly string[] = [
+ ];
+ const MOMENTS: readonly string[] = ['dateFieldType', 'dateTimeFieldType'];
+
++/** FORMULAS-1: what a formula fills beside a number and a moment. */
++const HELD = {
++  textFieldType: 'text',
++  booleanFieldType: 'yesNo',
++  enumFieldType: 'choice',
++} as const;
++const held = (fieldKind: string) =>
++  Object.hasOwn(HELD, fieldKind)
++    ? HELD[fieldKind as keyof typeof HELD]
++    : undefined;
++const TEXTS: readonly FormulaFunction[] = [
++  'concat',
++  'left',
++  'right',
++  'mid',
++  'upper',
++  'lower',
++  'trim',
++  'substitute',
++  'text',
++];
++const DAYS: readonly FormulaFunction[] = ['today', 'edate', 'eomonth'];
++
++/** What kind of value a term gives; `null`: the field it copies says so. */
++function gives(term: DerivedTerm): 'number' | 'day' | 'text' | 'yesNo' | null {
++  switch (term.kind) {
++    case 'field':
++    case 'path':
++      return term.as === 'choice'
++        ? 'text'
++        : term.as === 'date'
++          ? 'day'
++          : (term.as ?? null);
++    case 'textLiteral':
++      // An answer left blank fits every kind.
++      return term.value === '' ? null : 'text';
++    case 'test':
++    case 'yesNoLiteral':
++      return 'yesNo';
++    case 'dateLiteral':
++    case 'shift':
++      return 'day';
++    case 'conditional':
++      return gives(term.then) ?? gives(term.else);
++    case 'choose':
++      return [...term.cases.map(({ then }) => then), term.else]
++        .flatMap((one) => (one ? [gives(one)] : []))
++        .reduce((found, one) => found ?? one, null);
++    case 'call':
++      return ['iferror', 'smallest', 'largest'].includes(term.name)
++        ? gives(term.args[0]!)
++        : term.name === 'isblank'
++          ? 'yesNo'
++          : TEXTS.includes(term.name)
++            ? 'text'
++            : DAYS.includes(term.name)
++              ? 'day'
++              : 'number';
++    default:
++      return 'number';
++  }
++}
++
+ /** The fields a value is worked out from. */
+ export function bulkReads(value: BulkValue): readonly string[] {
+   const found = new Set<string>();
+@@ -90,15 +163,79 @@ const readsALink = (one: unknown): boolean =>
+   ((one as { kind?: unknown }).kind === 'path' ||
+     Object.values(one).some(readsALink));
+
+-/** Why a change cannot be meant for this field; `null`: it can. */
++const WHOLE: readonly FormulaFunction[] = [
++  'int',
++  'len',
++  'find',
++  'year',
++  'month',
++  'day',
++];
++const KEEPS_WHOLE: readonly FormulaFunction[] = [
++  'abs',
++  'mod',
++  'total',
++  'smallest',
++  'largest',
++];
++/** Whether a term is always a whole number, by what the fields hold. */
++function isWhole(
++  term: DerivedTerm,
++  fields: ReadonlyMap<string, BulkField>,
++): boolean {
++  const all = (...terms: readonly DerivedTerm[]) =>
++    terms.every((one) => isWhole(one, fields));
++  switch (term.kind) {
++    case 'decimalLiteral':
++      return !term.value.includes('.');
++    case 'field': {
++      const field = fields.get(term.fieldId);
++      return (
++        field?.fieldKind === 'integerFieldType' || field?.bounds.scale === 0
++      );
++    }
++    case 'dayCount':
++    case 'calendarCount':
++      return true;
++    case 'round':
++      return term.scale === 0;
++    case 'arithmetic':
++      return term.operator !== 'divide' && all(term.left, term.right);
++    case 'least':
++    case 'greatest':
++      return all(term.left, term.right);
++    case 'conditional':
++      return all(term.then, term.else);
++    case 'call':
++      return (
++        WHOLE.includes(term.name) ||
++        (KEEPS_WHOLE.includes(term.name) && all(...term.args))
++      );
++    default:
++      return false;
++  }
++}
++
++/** Why a change cannot be meant for this field; `null`: it can. `fields`: what
++ * the operation says of the fields that the value reads. */
+ export function bulkValueRefusal(
+   target: BulkField,
+   value: BulkValue,
+-): 'notWorkedOut' | 'readsALink' | null {
++  fields: ReadonlyMap<string, BulkField> = new Map(),
++): 'notWorkedOut' | 'readsALink' | 'roundedTwice' | null {
+   if ('set' in value || value.work.kind === 'field') return null;
+   if (readsALink(value.work)) return 'readsALink';
+-  return NUMBERS.includes(target.fieldKind) ||
+-    (MOMENTS.includes(target.fieldKind) && value.work.kind === 'shift')
++  // As a calculated field refuses it: a root or a division rounded twice.
++  if (roundsAQuotientTwice(value.work, (term) => isWhole(term, fields)))
++    return 'roundedTwice';
++  const given = gives(value.work);
++  const kind = NUMBERS.includes(target.fieldKind)
++    ? 'number'
++    : MOMENTS.includes(target.fieldKind)
++      ? 'day'
++      : held(target.fieldKind);
++  return kind &&
++    (given === null || given === (kind === 'choice' ? 'text' : kind))
+     ? null
+     : 'notWorkedOut';
+ }
+@@ -106,7 +243,11 @@ export function bulkValueRefusal(
+ export type BulkWorkedOut =
+   | { readonly value: unknown }
+   /** This record cannot get it: a field is empty, or the result does not fit. */
+-  | { readonly cannot: 'empty' | 'tooLarge' | 'notReadable' };
++  | {
++      readonly cannot: 'empty' | 'tooLarge' | 'notReadable';
++      /** What went wrong in the formula (`FORMULA_FAULT_SENTENCES`). */
++      readonly why?: FormulaFault;
++    };
+
+ /** A day kept as a bare instant: its day, and what stands behind it. */
+ const INSTANT = /^(\d{4}-\d\d-\d\d)(T[\d:.]+Z)$/u;
+@@ -119,11 +260,18 @@ export function bulkValueOf(
+   target: BulkField,
+   value: BulkValue,
+   record: Readonly<Record<string, unknown>>,
++  /** The day of the company, fixed once for the whole job. */
++  today?: string,
+ ): BulkWorkedOut {
+   if ('set' in value) return { value: writableBulkValue(target, value.set) };
+   const reads = bulkReads(value);
+   if (!reads.every((fieldId) => Object.hasOwn(record, fieldId)))
+     return { cannot: 'notReadable' };
++  if (termReadsToday(value.work)) {
++    if (today === undefined) return { cannot: 'notReadable' };
++    record = { ...record, [TODAY_KEY]: today };
++  }
++  const answer = held(target.fieldKind);
+   const number = NUMBERS.includes(target.fieldKind);
+   // Another field as it is. A number may have more places there.
+   if (value.work.kind === 'field' && !number) {
+@@ -132,22 +280,36 @@ export function bulkValueOf(
+       ? { cannot: 'empty' }
+       : { value: writableBulkValue(target, from) };
+   }
+-  const first = number ? null : INSTANT.exec(String(record[reads[0]!]));
++  const first =
++    number || answer ? null : INSTANT.exec(String(record[reads[0]!]));
+   const whole = target.fieldKind === 'integerFieldType';
+   try {
+     const outcome = evaluateDerivedField(
+       {
+         expression: value.work,
+-        precision: whole ? 19 : (target.bounds.precision ?? 38),
++        precision: whole
++          ? 19
++          : answer === 'text'
++            ? (target.bounds.maximumLength ?? 10_000)
++            : (target.bounds.precision ?? 38),
+         scale: whole ? 0 : (target.bounds.scale ?? 0),
+         ...(number
+           ? {}
+-          : {
+-              valueType:
+-                first || typeof record[reads[0]!] === 'string'
+-                  ? ('date' as const)
+-                  : ('dateTime' as const),
+-            }),
++          : answer
++            ? {
++                valueType: answer,
++                ...(answer === 'choice'
++                  ? { options: target.enumOptionIds ?? [] }
++                  : {}),
++              }
++            : {
++                valueType:
++                  target.fieldKind === 'dateFieldType' ||
++                  first ||
++                  typeof record[reads[0]!] === 'string'
++                    ? ('date' as const)
++                    : ('dateTime' as const),
++              }),
+       },
+       first ? { ...record, [reads[0]!]: first[1] } : record,
+     );
+@@ -164,7 +326,7 @@ export function bulkValueOf(
+     // Copied from an empty field, a field that may be empty becomes so.
+     return value.work.kind === 'field' && !target.required
+       ? { value: null }
+-      : { cannot: 'empty' };
++      : { cannot: 'empty', ...(outcome.why ? { why: outcome.why } : {}) };
+   } catch (error) {
+     // Hours on a day without a time, or text where a number is meant.
+     if (error instanceof TypeError || error instanceof RangeError)
+diff --git a/packages/postgres-provider/src/bulk-jobs.ts b/packages/postgres-provider/src/bulk-jobs.ts
+index 32c34acf9..d27801ee9 100644
+--- a/packages/postgres-provider/src/bulk-jobs.ts
++++ b/packages/postgres-provider/src/bulk-jobs.ts
+@@ -37,6 +37,11 @@ import {
+   writableBulkValue,
+   type BulkDescription,
+ } from '../../canonical-model/src/bulk-change.js';
++import { FORMULA_FAULT_SENTENCES } from '../../canonical-model/src/formula-functions.js';
++import {
++  ROUNDED_QUOTIENT_SENTENCE,
++  termReadsToday,
++} from '../../canonical-model/src/line-totals.js';
+ import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+ import {
+@@ -255,6 +260,15 @@ export const BULK_SAYS = {
+     'Its old value was not shown to you, so it cannot be put back from here.',
+ } as const;
+
++/** FORMULAS-1: the day it is for the company, as its record pages have it. */
++const companyDay = async (client: PoolClient, tenantId: string) =>
++  (
++    await client.query<{ day: string }>(
++      `SELECT to_char(north_star_internal.inventory_business_period($1, transaction_timestamp()), 'YYYY-MM-DD') AS day`,
++      [tenantId],
++    )
++  ).rows[0]?.day;
++
+ const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
+   new Set<string>(inputContract?.closedArgumentKeys ?? []);
+
+@@ -538,12 +552,14 @@ export class BulkJobs {
+         throw new BulkRefusal(
+           `${localName(fieldId)} is not a field it writes.`,
+         );
+-      const refused = bulkValueRefusal(target, value);
++      const refused = bulkValueRefusal(target, value, fields);
+       if (refused)
+         throw new BulkRefusal(
+           refused === 'readsALink'
+             ? 'A new value is worked out from the record’s own fields only.'
+-            : `${localName(fieldId)} is no number and no date, so it cannot be worked out.`,
++            : refused === 'roundedTwice'
++              ? ROUNDED_QUOTIENT_SENTENCE
++              : `What is worked out does not fit ${localName(fieldId)}.`,
+         );
+       if ('set' in value) {
+         if (value.set === null && target.required)
+@@ -613,6 +629,20 @@ export class BulkJobs {
+       ? { ...description, recordIds: [...rest.keys()] }
+       : description;
+     const found = new Map<string, Found>();
++    // FORMULAS-1: one day for the whole job, however long it is prepared.
++    const today = change.some(
++      ([, value]) => 'work' in value && termReadsToday(value.work),
++    )
++      ? await withTrustedRequestRead(
++          this.pool,
++          trustedContextForRequestRuntimeView(view),
++          (client) =>
++            companyDay(
++              client,
++              trustedContextForRequestRuntimeView(view).tenantId,
++            ),
++        )
++      : undefined;
+     await this.snapshot(async () => {
+       for await (const page of this.#pages(view, wanted)) {
+         const read = <T>(work: (client: PoolClient) => Promise<T>) =>
+@@ -664,11 +694,17 @@ export class BulkJobs {
+             ([fieldId, value]) =>
+               [
+                 fieldId,
+-                bulkValueOf(fields.get(fieldId)!, value, values),
++                bulkValueOf(fields.get(fieldId)!, value, values, today),
+               ] as const,
+           );
+           const cannot = worked.flatMap(([, one]) =>
+-            'cannot' in one ? [one.cannot] : [],
++            'cannot' in one
++              ? [
++                  one.why
++                    ? `The new value cannot be worked out. ${FORMULA_FAULT_SENTENCES[one.why]}`
++                    : BULK_SAYS[one.cannot],
++                ]
++              : [],
+           )[0];
+           const after = Object.fromEntries(
+             worked.flatMap(([fieldId, one]) =>
+@@ -682,7 +718,7 @@ export class BulkJobs {
+             ),
+           );
+           const why = cannot
+-            ? BULK_SAYS[cannot]
++            ? cannot
+             : change.length > 0 && Object.keys(after).length === 0
+               ? BULK_SAYS.already
+               : evaluateRegisteredOperationPrecondition(
+diff --git a/test/postgres/bulk-formulas.test.ts b/test/postgres/bulk-formulas.test.ts
+new file mode 100644
+index 000000000..c53b8cdc1
+--- /dev/null
++++ b/test/postgres/bulk-formulas.test.ts
+@@ -0,0 +1,175 @@
++// postgres-suite: postgres-857 (estimate 120 s)
++/**
++ * FORMULAS-1 with BULK-1 on PostgreSQL: the formula table as what each record
++ * of a job gets, through the preview, the yes and the real operation gateway,
++ * on types a company made up. The names belong to this test alone.
++ */
++import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
++import test from 'node:test';
++
++import { placeDerivedTerm } from '../../packages/customization/src/apply/derived-value.js';
++import { parseFormula } from '../../packages/customization/src/index.js';
++import { COMPANY, NS } from '../agent/agent-world.js';
++import { RECORD } from '../helpers/formula-table.js';
++import {
++  CASES,
++  FIRST,
++  heapField,
++  HEAPS,
++  heapTypes,
++  pickerOf,
++} from '../helpers/formula-world.js';
++import { roleReadsRelease, shop } from '../helpers/role-reads-fixture.js';
++import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
++
++const types = [
++  { kind: 'changeSet', patches: heapTypes.slice(0, 80) },
++  { kind: 'changeSet', patches: heapTypes.slice(80) },
++];
++const canonical = (value: unknown) =>
++  typeof value === 'string' && /^-?\d+\.\d+$/u.test(value)
++    ? value.replace(/\.?0+$/u, '')
++    : value;
++
++test('the functions of Excel in one change to many records', async (t) => {
++  const { authored, said } = shop(...types);
++  assert.equal(said, null);
++  const w = await roleReadsWorldOf('bulk-formulas', roleReadsRelease(...types));
++  const jobs = w.world.runtime.bulkJobs!;
++  const grade = (heap: string) =>
++    pickerOf(authored, heap)
++      .flatMap(({ options }) => options ?? [])
++      .find(({ label }) => label === RECORD.Grade)!.id;
++  const made = (heap: string, name: string, more: object = {}) =>
++    w.made(heap, {
++      name,
++      ...Object.fromEntries(
++        Object.entries({ ...RECORD, ...more }).flatMap(([label, value]) =>
++          value === null
++            ? []
++            : [[label.toLowerCase(), label === 'Grade' ? grade(heap) : value]],
++        ),
++      ),
++    });
++  const work = (heap: string, formula: string) => {
++    const parsed = parseFormula(
++      formula,
++      pickerOf(authored, heap),
++      undefined,
++      true,
++    );
++    assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
++    return { work: placeDerivedTerm(parsed.term, 2).expression };
++  };
++  const prepare = (heap: string, change: object) =>
++    w.run(w.ana.actor, (view) =>
++      jobs.prepare(view, COMPANY, {
++        operationId: `${NS}:operation.${heap}_update`,
++        queryId: `${NS}:query.${heap}_list`,
++        list: {
++          [`${NS}:parameter.${heap}_list_legal_entity_scope`]: COMPANY,
++          list: { search: 'Heap' },
++        },
++        change,
++      }),
++    );
++  const done = async (heap: string, change: object) => {
++    const { job } = await prepare(heap, change);
++    await w.run(w.ana.actor, (view) =>
++      jobs.begin(view, COMPANY, job.jobId, randomUUID(), null),
++    );
++    for (;;) {
++      const now = await w.run(w.ana.actor, (view) =>
++        jobs.advance(view, COMPANY, job.jobId, 60_000),
++      );
++      if (now.done + now.skipped + now.failed === now.total) return now;
++    }
++  };
++  const why = async (heap: string, change: object) => {
++    const { job } = await prepare(heap, change);
++    const records = await w.run(w.ana.actor, (view) =>
++      jobs.records(view, COMPANY, job.jobId, ['skipped'] as never, 0, 10),
++    );
++    return records.map((one) => one.why);
++  };
++  const first = await made(FIRST, 'Heap 1');
++  const second = await made(FIRST, 'Heap 2', { Count: '5' });
++
++  for (const heap of HEAPS) {
++    const cases = CASES.filter((one) => one.heap === heap && !one.looked);
++    if (!cases.length) continue;
++    await t.test(`the cases of ${heap}`, async () => {
++      const id = heap === FIRST ? first : await made(heap, 'Heap 1');
++      const filled = cases.filter(({ answer }) => answer !== null);
++      const now = await done(
++        heap,
++        Object.fromEntries(
++          filled.map(({ out, formula }) => [
++            heapField(heap, out),
++            work(heap, formula),
++          ]),
++        ),
++      );
++      assert.equal(now.done, heap === FIRST ? 2 : 1, JSON.stringify(now));
++      const { values } = (await w.get(w.ana, heap, id))!;
++      for (const { out, formula, answer } of filled)
++        assert.equal(canonical(values[heapField(heap, out)]), answer, formula);
++      // What stays empty is written to no record.
++      for (const { out, formula } of cases.filter((one) => one.answer === null))
++        assert.equal(
++          (await why(heap, { [heapField(heap, out)]: work(heap, formula) }))
++            .length,
++          heap === FIRST ? 2 : 1,
++          formula,
++        );
++    });
++  }
++
++  await t.test(
++    'each record by its own values, exactly, on one day',
++    async () => {
++      const [rest, ready] = [
++        heapField(FIRST, 'Rest'),
++        heapField(FIRST, 'Ready'),
++      ];
++      await done(FIRST, {
++        [rest]: work(FIRST, 'ROUNDDOWN([Count] / 3 * 3; 2)'),
++        [ready]: work(FIRST, 'AND([Start] < TODAY(); [Count] > 6)'),
++      });
++      for (const [id, count, yes] of [
++        [first, '7.5', true],
++        [second, '5', false],
++      ] as const) {
++        const { values } = (await w.get(w.ana, FIRST, id))!;
++        assert.deepEqual(
++          [canonical(values[rest]), values[ready]],
++          [count, yes],
++        );
++      }
++    },
++  );
++
++  await t.test('what goes wrong is said, and nothing is written', async () => {
++    assert.deepEqual(
++      await why(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, '[Count] / [Nought]'),
++      }),
++      Array(2).fill(
++        'The new value cannot be worked out. It divides by nothing.',
++      ),
++    );
++    await assert.rejects(
++      prepare(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, 'UPPER([Code])'),
++      }),
++      /What is worked out does not fit/u,
++    );
++    await assert.rejects(
++      prepare(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, 'ROUND(SQRT([Count]) * 3; 2)'),
++      }),
++      /A rounding is applied once/u,
++    );
++  });
++});
+diff --git a/test/unit/bulk-formulas.test.ts b/test/unit/bulk-formulas.test.ts
+new file mode 100644
+index 000000000..05914a3d1
+--- /dev/null
++++ b/test/unit/bulk-formulas.test.ts
+@@ -0,0 +1,143 @@
++/**
++ * FORMULAS-1 with BULK-1: the formula table as what each record of a job gets,
++ * on a type a company made up. A list has the record's own values, so what
++ * counts other records is not among them.
++ */
++import assert from 'node:assert/strict';
++import test from 'node:test';
++
++import {
++  bulkValueOf,
++  bulkValueRefusal,
++  type BulkField,
++} from '../../packages/canonical-model/src/bulk-change.js';
++import { placeDerivedTerm } from '../../packages/customization/src/apply/derived-value.js';
++import { parseFormula } from '../../packages/customization/src/index.js';
++import { RECORD, TABLE_DAY } from '../helpers/formula-table.js';
++import {
++  CASES,
++  FIRST,
++  heapField,
++  heapTypes,
++  pickerOf,
++} from '../helpers/formula-world.js';
++import { shop } from '../helpers/role-reads-fixture.js';
++
++const { authored } = shop(
++  { kind: 'changeSet', patches: heapTypes.slice(0, 8) },
++  heapTypes.at(-1),
++);
++const picker = pickerOf(authored, FIRST);
++const options = picker.flatMap(({ options }) => options ?? []);
++const optionOf = (label: unknown) =>
++  options.find((option) => option.label === label)?.id;
++const record = Object.fromEntries(
++  Object.entries(RECORD).map(([label, value]) => [
++    heapField(FIRST, label),
++    label === 'Grade' ? optionOf(value) : value,
++  ]),
++);
++const KINDS = {
++  number: 'exactDecimalFieldType',
++  text: 'textFieldType',
++  yesNo: 'booleanFieldType',
++  date: 'dateFieldType',
++  choice: 'enumFieldType',
++} as const;
++const fieldOf = (gives: keyof typeof KINDS): BulkField => ({
++  fieldId: 'demo.app:field.out',
++  fieldKind: KINDS[gives],
++  required: false,
++  bounds: { precision: 18, scale: 2, maximumLength: 400 },
++  enumOptionIds: options.map(({ id }) => id),
++});
++const termOf = (formula: string, gives: keyof typeof KINDS) => {
++  const parsed = parseFormula(
++    formula,
++    picker,
++    gives === 'choice'
++      ? { holds: 'choice', options }
++      : gives === 'number'
++        ? {}
++        : { holds: gives },
++    true,
++  );
++  assert.ok(
++    parsed.status === 'parsed',
++    `${formula}: ${JSON.stringify(parsed)}`,
++  );
++  return placeDerivedTerm(parsed.term, 2).expression as never;
++};
++
++test('the table in a bulk change: each record gets the answer', () => {
++  let tried = 0;
++  for (const { name, formula, answer, gives: kind, looked } of CASES) {
++    const gives = kind as keyof typeof KINDS;
++    if (looked && name !== 'TODAY') continue;
++    const value = { work: termOf(formula, gives) };
++    const target = fieldOf(gives);
++    assert.equal(bulkValueRefusal(target, value), null, formula);
++    const got = bulkValueOf(target, value, record, TABLE_DAY);
++    if (answer === null) assert.ok('cannot' in got, formula);
++    else
++      assert.deepEqual(
++        got,
++        { value: gives === 'choice' ? optionOf(answer) : answer },
++        `${name}: ${formula}`,
++      );
++    tried += 1;
++  }
++  assert.equal(tried, 41 * 3);
++});
++
++test('what a formula gives must fit the field', () => {
++  const number = { work: termOf('[Count] * 2', 'number') };
++  for (const gives of ['text', 'yesNo', 'date', 'choice'] as const)
++    assert.equal(bulkValueRefusal(fieldOf(gives), number), 'notWorkedOut');
++  const text = { work: termOf('UPPER([Code])', 'text') };
++  for (const gives of ['number', 'yesNo', 'date'] as const)
++    assert.equal(bulkValueRefusal(fieldOf(gives), text), 'notWorkedOut');
++  // Nothing is written for a record whose formula goes wrong; it says why.
++  assert.deepEqual(
++    bulkValueOf(
++      fieldOf('number'),
++      { work: termOf('[Count] / [Nought]', 'number') },
++      record,
++    ),
++    { cannot: 'empty', why: 'dividedByNothing' },
++  );
++});
++
++test('what a calculated field refuses to round twice, a bulk change refuses too', () => {
++  const refusal = (formula: string, whole = false) =>
++    bulkValueRefusal(
++      fieldOf('number'),
++      { work: termOf(formula, 'number') },
++      new Map(
++        picker.map(({ fieldId }) => [
++          fieldId,
++          {
++            ...fieldOf('number'),
++            fieldId,
++            bounds: { precision: 18, scale: whole ? 0 : 2 },
++          },
++        ]),
++      ),
++    );
++  for (const formula of [
++    'ROUND(SQRT([Count]) * 3; 2)',
++    'INT(POWER([Count]; 0.5) + 1)',
++    'ROUND(POWER(2; [Count]) * 3; 2)',
++  ])
++    assert.equal(refusal(formula), 'roundedTwice', formula);
++  for (const formula of [
++    'ROUND(SQRT([Count]); 2)',
++    'ROUND([Count] / 3 * 3; 2)',
++    'ROUND(POWER([Count]; 2) * 3; 2)',
++    'ROUND(POWER(2; INT([Count])) * 3; 2)',
++    'SQRT([Count]) * 3',
++  ])
++    assert.equal(refusal(formula), null, formula);
++  // A field of whole numbers is a whole exponent.
++  assert.equal(refusal('ROUND(POWER(2; [Count]) * 3; 2)', true), null);
++});

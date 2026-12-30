@@ -5,7 +5,7 @@
  * they are; a number fixed when its line was saved, or kept from the person's
  * role, is not counted on. An unknown code chooses nothing, a scanner that ends
  * with two keys sends nothing, and no page with something typed in it is left.
- * The pop-up over a form is `scan-lines-kept-order`.
+ * The small form over a form is `new-beside-scan-clicks`.
  */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

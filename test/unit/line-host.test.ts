@@ -49,11 +49,13 @@ import {
 import {
   LINES_FOLLOW_OPERATION_READER,
   LINE_COST_OPERATION_READER,
+  LINE_STOCK_SETS_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
   TIMELINE_DETAIL_SURFACE_READER,
   WORK_PLAN_TOGETHER_READER,
 } from '../../packages/canonical-model/src/resource-timeline.js';
+import { NEW_BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/new-beside.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
 import { OWN_PAGE_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
@@ -89,6 +91,7 @@ import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model
 import {
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SAME_NAME_SURFACE_READER,
+  LAYOUT_TOTALS_SURFACE_READER,
 } from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
@@ -124,7 +127,11 @@ import {
 } from '../../packages/canonical-model/src/role-choices.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
+import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
+import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
+import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
+import { RECORD_COPY_OPERATION_READER } from '../../packages/canonical-model/src/record-copy.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
@@ -153,6 +160,10 @@ import {
   normalizeApplicationPackage,
   timeClockEngineFacts,
 } from '../../packages/canonical-model/src/index.js';
+import {
+  FORMULA_FUNCTION_OPERATION_READER,
+  FORMULA_FUNCTION_QUERY_READER,
+} from '../../packages/canonical-model/src/formula-functions.js';
 import { LINK_CONDITION_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
 import { CALENDAR_COUNT_OPERATION_READER } from '../../packages/canonical-model/src/derived-calculation.js';
 import {
@@ -343,7 +354,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
   // READ-SCOPE-1, MADE-PLAN-1, MOVE-IN-BOOKS-1, FACTS-OF-DATES-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, BOOKED_TIME_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, FORMULA_FUNCTION_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -509,12 +520,22 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // SCAN-1.
     RECORD_CODE_OPERATION_READER,
+    // COPY-RECORD-1.
+    RECORD_COPY_OPERATION_READER,
+    // SETS-1, in the family of operations.
+    LINE_STOCK_SETS_OPERATION_READER,
+    // PARTNER-CODES-1.
+    PARTNER_CODE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
+    // NEW-BESIDE-1, in the family of pages.
+    NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
     // ROLE-SHARED-2, in the family of pages and of operations.
     LAYOUT_SAME_NAME_SURFACE_READER,
+    // TOTALS-LINE-1, in the family of pages.
+    LAYOUT_TOTALS_SURFACE_READER,
     ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,
@@ -555,6 +576,13 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,
     NO_OTHER_OPERATION_READER,
+    // TOTALS-RULE-1, in the family of operations.
+    TAKEN_LIMIT_OPERATION_READER,
+    // PAPERS-GAPS-1, in the family of pages.
+    PAPER_GAPS_SURFACE_READER,
+    // FORMULAS-1: one number in two families.
+    FORMULA_FUNCTION_QUERY_READER,
+    FORMULA_FUNCTION_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  FarDatesPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  NewBesidePatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  FarDatesPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  NewBesidePatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

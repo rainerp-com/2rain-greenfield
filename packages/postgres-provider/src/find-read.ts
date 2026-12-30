@@ -14,6 +14,7 @@ import {
   type FindType,
 } from '../../canonical-model/src/find-source.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
+import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
 import { pinnedRecordCodes } from '../../canonical-model/src/record-codes.js';
 import {
   normalizeSearchText,
@@ -377,14 +378,15 @@ async function coded(
   lists: readonly Asked[],
   text: string,
 ): Promise<{ readonly rows: Rows; readonly unread: readonly string[] }> {
-  const types = new Set(
-    pinnedRecordCodes(view.projections.surface.payload).map(
-      ({ entityId }) => entityId,
-    ),
-  );
+  const { payload } = view.projections.surface;
+  const types = new Set([
+    ...pinnedRecordCodes(payload).map(({ entityId }) => entityId),
+    // PARTNER-CODES-1: and what a partner has codes for.
+    ...pinnedPartnerCodes(payload).map(({ thing }) => thing.entityId),
+  ]);
   const those = lists.filter(({ entityId }) => types.has(entityId));
-  const codes = recordCodesOn(pool);
-  if (!codes || !those.length) return { rows: [], unread: [] };
+  const codes = recordCodesOn(pool) ?? undefined;
+  if (!those.length) return { rows: [], unread: [] };
   try {
     const { records } = await recordsNamed(
       { view, company, queries: queryGateway, codes, only: 'codes' },
@@ -402,9 +404,11 @@ async function coded(
                   [FIND.record]: record,
                   [FIND.title]: asked.unnamed ? NAME_KEPT : one.label,
                   [FIND.type]: one.entityId,
-                  [FIND.where]: one.trackingNumber
-                    ? `Code of ${one.trackingNumber}: ${text}`
-                    : `Code: ${text}`,
+                  [FIND.where]: one.said
+                    ? `Code: ${one.said}`
+                    : one.trackingNumber
+                      ? `Code of ${one.trackingNumber}: ${text}`
+                      : `Code: ${text}`,
                   [FIND.fit]: FITS.exact,
                 },
               },

@@ -104,6 +104,8 @@ import {
   endsOrderedFor,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  LINES_TAKEN_OUT,
+  mayTakeLinesOut,
   postsStockDifference,
   STOCK_DIFFERENCE_INPUT,
 } from '../../canonical-model/src/stock-difference.js';
@@ -351,7 +353,7 @@ export type TrustedInvocationChannel =
 
 export const OPERATION_CATALOG_PAYLOAD_VERSION =
   'northstar.operation-catalog-payload/v0-provisional' as const;
-const OPERATION_POLICY_INPUT_VERSION =
+export const OPERATION_POLICY_INPUT_VERSION =
   'northstar.semantic-operation-policy-input/v1' as const;
 export const OPERATION_BOUNDARY_PERMISSION_ID =
   'northstar.runtime:permission.semantic-operation-boundary' as const;
@@ -849,6 +851,9 @@ export interface RegisteredCapabilityOperationAuthorization {
   readonly decisionInput: ImmutableJsonValue;
   readonly legalEntityReadScopeIds: readonly string[];
   readonly readBackArguments: ImmutableJsonValue;
+  /** COUNT-ORDER-2: operations whose work this input does as well. The person
+   * needs the right to each of them, in the same company. */
+  readonly alsoNeeds?: readonly string[];
 }
 
 export interface SemanticOperationParentGuard {
@@ -1959,7 +1964,20 @@ export type TaskStepPreview =
       }[];
       /** LINES-MOVE-1: the lines and records to choose from. */
       readonly lineMove?: LineMoveOffer;
+      /** COUNT-ORDER-2: what this person may press instead, right there. */
+      readonly ways?: readonly StepWayOut[];
     };
+/** A way out of a refused step: a press of its own that the page draws as a
+ * button. It asks its rights again and is judged as any other press. */
+export interface StepWayOut {
+  readonly label: string;
+  readonly operationId: string;
+  readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+  /** Other actions whose right it needs; offered only to who has them all. */
+  readonly needs?: readonly string[];
+  /** What the page says when it is done. */
+  readonly done: string;
+}
 
 /** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
  * the one into which the record's own action put the first, and the action
@@ -4093,6 +4111,22 @@ export class SemanticOperationGateway {
       readBackDefinition,
       ...at,
     });
+    if (preview?.kind === 'refused' && preview.ways) {
+      const { ways, ...refused } = preview;
+      const open: StepWayOut[] = [];
+      for (const { needs = [], ...way } of ways)
+        if (
+          (
+            await Promise.all(
+              [way.operationId, ...needs].map((id) =>
+                this.previewTaskEligibility(view, [id], at.company),
+              ),
+            )
+          ).every((answer) => answer === 'eligible')
+        )
+          open.push(way);
+      return open.length ? { ...refused, ways: open } : refused;
+    }
     if (preview?.kind !== 'preview' || !preview.needs) return preview;
     const { needs, ...shown } = preview;
     const refusal = await this.#withoutRight(
@@ -9062,6 +9096,24 @@ export class SemanticOperationGateway {
         capabilityAuthorization?.decisionInput ??
           (createCompany === undefined ? {} : { legalEntityId: createCompany }),
       );
+      for (const id of capabilityAuthorization?.alsoNeeds ?? []) {
+        const also = operationCatalog.find((op) => op.operationId === id);
+        if (also?.lifecycle !== 'active')
+          throw new SemanticOperationPolicyDeniedError(
+            request.operationId,
+            view,
+          );
+        await authorizeRequired(
+          also.permissionId,
+          Object.freeze({
+            input: capabilityAuthorization!.decisionInput,
+            kind: 'registeredSemanticOperationPolicyInput',
+            operationId: id,
+            requestId: view.requestId,
+            schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+          }),
+        );
+      }
       if (capabilityAuthorization) {
         if (targetAccess) {
           const { apply, read } = targetAccess;
@@ -9405,6 +9457,9 @@ function assertClosedOperationArguments(
   // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
   // and the costs stated for goods found. Its executor checks every entry.
   if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
+  // COUNT-ORDER-2: lines taken out of a reviewed count. Its executor refuses
+  // the key for every other command.
+  if (mayTakeLinesOut(definition)) admitted.add(LINES_TAKEN_OUT);
   // BOOKS-GAPS-1: the Post of a journal also turns a posted one back, on a day
   // the person read. Its executor knows those two keys and refuses any other.
   if (

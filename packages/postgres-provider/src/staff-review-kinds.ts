@@ -132,6 +132,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareFarDates',
   'declareFileImport',
   'declareRecordCodes',
+  'declareRecordCopy',
+  'declarePartnerCodes',
+  'declareNewBeside',
   'declareClockStages',
   'declareClockStart',
   'declareClockAsks',
@@ -172,6 +175,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareStockCosts',
   'declareTimeCorrections',
   'declareStructure',
+  'declareTakenLimit',
   'declareFirstPage',
   'declareCompanyLook',
   'declareStepDeadline',
@@ -311,7 +315,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=rules',
     ],
     // FACTS-OF-DATES-1: a rule about a link and the record behind it.
-    addValidation: ['whenThen'],
+    // FORMULAS-1: and a rule with a formula.
+    addValidation: ['whenThen', 'expression'],
     // SMALL-GAPS-275: a number that an action gives.
     declareNumbering: ['onMoves'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -397,6 +402,20 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'savedRecords',
       'kind=booking',
       'kind=calendarCount',
+      // FORMULAS-1: texts, days and yes or no in a formula.
+      'kind=call',
+      'kind=choose',
+      'kind=test',
+      'kind=textLiteral',
+      'kind=dateLiteral',
+      'kind=yesNoLiteral',
+      'kind=not',
+      'kind=yes',
+      'as',
+      'gives',
+      'emptyIs',
+      'rounding=awayFromZero',
+      'rounding=towardZero',
     ],
     // BATCH-276: a credit that lowers the account each of its lines was billed
     // to: a supplier's bill, or an invoice whose lines choose their account.

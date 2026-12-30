@@ -28,7 +28,8 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
-import { csvCell } from './report-csv-cell.js';
+import { dayCell, figureCell, type FileCell } from './excel-file.js';
+import { csvOfCells } from './report-csv-cell.js';
 import { isReportDay } from './report-period.js';
 import type { SourceReportPage } from './source-report.js';
 import { reportChart, type ReportChart } from './report-chart.js';
@@ -105,7 +106,9 @@ export interface ReportRequest {
   parameters: Readonly<Record<string, ReportParameter>>;
   pageSize: number;
   cursor?: string;
-  export?: { resultDigest: string };
+  /** The file is CSV unless an Excel file is asked for. `companyName`: as this
+   * person's own list of companies calls it; without one the file has its ID. */
+  export?: { resultDigest: string; format?: 'xlsx'; companyName?: string };
   /** REPORT-OPENS-1: somebody asks for void papers too. */
   voidPapers?: 'counted';
 }
@@ -194,6 +197,7 @@ export type ReportResult =
   | ReportPage
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
   | { kind: 'csv'; bytes: string; receiptId: string }
+  | { kind: 'xlsx'; bytes: Buffer; receiptId: string }
   /** BOOKS-REPORT-1: over what an engine lists. `days`: no such days;
    * `hidden`: the engine shows this person nothing here. */
   | SourceReportPage
@@ -301,13 +305,19 @@ export function displayColumnKey(report: RegisteredReport, value: GroupKey) {
   if (field?.type === 'boolean') return value === 'true' ? 'Yes' : 'No';
   return field?.options?.find((o) => o.id === value)?.label ?? value;
 }
-export function reportCsv(
+export const reportCsv = (...args: Parameters<typeof reportRows>): string =>
+  csvOfCells(reportRows(...args));
+
+/** The report's file, row by row, with what each value is. */
+export function reportRows(
   report: RegisteredReport,
   snapshot: ReportSnapshot,
   company: string,
   /** Said in a column of its own by a report that can leave void papers out. */
   voidLeftOut = false,
-) {
+  /** How a stored moment is written: a CSV keeps it as it is stored. */
+  moment: (instant: string) => FileCell = (instant) => instant,
+): FileCell[][] {
   const { body } = report.revision;
   const measures = effectiveMeasures(report);
   const labels = body.dimensions.map((_, i) => reportDimensionLabel(report, i));
@@ -337,15 +347,30 @@ export function reportCsv(
         : []),
     ]),
   ];
+  // EXCEL-OUT-1: what a key is, by the type of the field it groups by.
+  const keyCell = (i: number, r: GroupedRow): FileCell => {
+    const dim = body.dimensions[i]!;
+    const words = displayGroupKey(
+      report,
+      i,
+      r.keys[i] ?? null,
+      r.keyLabels?.[i],
+    );
+    const type =
+      dim.kind === 'age' || r.keys[i] === null
+        ? undefined
+        : reportColumnFor(report, dim)?.type;
+    if (type === 'integer' || type === 'decimal') return figureCell(words);
+    if (type === 'date') return dayCell(words);
+    return type === 'instant' && dim.kind !== 'calendar'
+      ? moment(words)
+      : words;
+  };
   // RB-1: a pivot's levels as their own rows; a column the line does not
   // group by is blank, like a total's keys.
   const line = (kind: string, r: GroupedRow, rowKeys: number) => {
-    const keys = [
-      ...body.dimensions.map((_, i) =>
-        i < rowKeys
-          ? displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i])
-          : '',
-      ),
+    const keys: FileCell[] = [
+      ...body.dimensions.map((_, i) => (i < rowKeys ? keyCell(i, r) : '')),
       ...(axisLabel === null
         ? []
         : [
@@ -356,54 +381,59 @@ export function reportCsv(
     ];
     return row(kind, r, keys);
   };
-  const row = (kind: string, r: GroupedRow, pivotKeys?: string[]) => {
-    const context = [
+  const row = (kind: string, r: GroupedRow, pivotKeys?: FileCell[]) => {
+    const context: FileCell[] = [
       kind,
       company,
-      snapshot.horizon.businessDate,
+      dayCell(snapshot.horizon.businessDate),
       snapshot.horizon.zone,
       snapshot.horizon.boundary,
-      snapshot.horizon.readInstant,
+      moment(snapshot.horizon.readInstant),
       ...(report.voidPapers ? [voidLeftOut ? 'Left out' : 'Counted'] : []),
     ];
     const keys =
       pivotKeys ??
-      body.dimensions.map((_, i) =>
-        kind === 'Total'
-          ? ''
-          : displayGroupKey(report, i, r.keys[i] ?? null, r.keyLabels?.[i]),
-      );
+      body.dimensions.map((_, i) => (kind === 'Total' ? '' : keyCell(i, r)));
+    const currency =
+      r.partition.kind === 'currency' ? r.partition.code : undefined;
     return [
-      ...[...context, ...keys, partitionLabel(r)].map((v) => csvCell(v)),
-      ...r.cells.flatMap((c) => [
-        csvCell(c.value ?? '', true),
-        csvCell(c.unitId ?? ''),
-        csvCell(String(c.recordsWithoutMeasure), true),
-        ...(c.exact
-          ? [csvCell(c.exact.sum, true), csvCell(String(c.exact.count), true)]
-          : []),
-      ]),
-    ].join(',');
+      ...context,
+      ...keys,
+      partitionLabel(r),
+      ...r.cells.flatMap((c, i): FileCell[] => {
+        // A count is a count, whatever currency its row is in.
+        const per =
+          measures[i]?.operator.kind === 'count'
+            ? undefined
+            : (c.unitId ?? currency);
+        return [
+          figureCell(c.value ?? null, per),
+          c.unitId ?? '',
+          figureCell(String(c.recordsWithoutMeasure)),
+          ...(c.exact
+            ? [figureCell(c.exact.sum, per), figureCell(String(c.exact.count))]
+            : []),
+        ];
+      }),
+    ];
   };
   const n = body.dimensions.length;
-  return (
-    [
-      header.map((v) => csvCell(v)).join(','),
-      ...(pivot
-        ? [
-            ...snapshot.groups.map((r) => line('Group', r, n)),
-            ...pivot.rowTotals.map((r) => line('Row total', r, n)),
-            ...pivot.subtotals.map((r) => line('Subtotal', r, 1)),
-            ...pivot.subtotalCells.map((r) => line('Subtotal', r, 1)),
-            ...pivot.columnTotals.map((r) => line('Column total', r, 0)),
-            ...snapshot.totals.map((r) => line('Total', r, 0)),
-          ]
-        : [
-            ...snapshot.groups.map((r) => row('Group', r)),
-            ...snapshot.totals.map((r) => row('Total', r)),
-          ]),
-    ].join('\r\n') + '\r\n'
-  );
+  return [
+    header,
+    ...(pivot
+      ? [
+          ...snapshot.groups.map((r) => line('Group', r, n)),
+          ...pivot.rowTotals.map((r) => line('Row total', r, n)),
+          ...pivot.subtotals.map((r) => line('Subtotal', r, 1)),
+          ...pivot.subtotalCells.map((r) => line('Subtotal', r, 1)),
+          ...pivot.columnTotals.map((r) => line('Column total', r, 0)),
+          ...snapshot.totals.map((r) => line('Total', r, 0)),
+        ]
+      : [
+          ...snapshot.groups.map((r) => row('Group', r)),
+          ...snapshot.totals.map((r) => row('Total', r)),
+        ]),
+  ];
 }
 export function reportPage(
   view: RequestRuntimeView,
@@ -551,6 +581,34 @@ export function groupedReportPage(
     resultDigest: binding,
     horizon: snapshot.horizon,
   };
+}
+
+/** What a report was narrowed to, in its own labels. */
+export function reportFilterWords(
+  report: RegisteredReport,
+  req: Pick<ReportRequest, 'parameters'>,
+): FileCell[][] {
+  return report.revision.body.filters.flatMap((filter): FileCell[][] => {
+    const value: unknown = req.parameters[filterParameterId(filter)];
+    const field = reportColumnFor(report, filter);
+    if (value === undefined || !field) return [];
+    const words = (one: unknown) =>
+      field.type === 'boolean'
+        ? one === 'true'
+          ? 'Yes'
+          : 'No'
+        : (field.options?.find((o) => o.id === one)?.label ?? String(one));
+    if (filter.kind === 'dateRange') {
+      const { from, until } = value as { from: string; until: string };
+      return [[field.label, dayCell(from), dayCell(until)]];
+    }
+    return [
+      [
+        field.label,
+        Array.isArray(value) ? value.map(words).join(', ') : words(value),
+      ],
+    ];
+  });
 }
 
 export function validReportParameters(

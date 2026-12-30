@@ -557,6 +557,21 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 .editor-create__explanation{color:var(--muted)}
 .editor-create[open]:not(:modal){position:static;inset:auto;grid-column:1/-1;width:100%;max-width:none;margin:0 0 var(--gap);box-shadow:none}
 .editor-create__footer{display:flex;justify-content:flex-end;gap:8px;margin:16px 0 0;padding:12px 20px;border-top:1px solid var(--rule);background:var(--sunk)}
+/* NEW-BESIDE-1: a small form of ours, in a frame over the page, or by itself. */
+.beside-new{justify-self:start;min-height:32px}
+.beside-dialog{width:calc(100% - 32px);max-width:44rem;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--sheet);overflow:hidden}
+.beside-dialog::backdrop{background:var(--scrim)}
+.beside-dialog[open]{display:flex;flex-direction:column}
+.beside-dialog__bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--rule)}
+.beside-dialog__bar p{margin:0;font-size:var(--t-small);color:var(--ink-2)}
+.beside-dialog__bar button{flex:none;margin-left:auto}
+.beside-dialog iframe[hidden]{display:none}
+.beside-dialog iframe{display:block;flex:0 1 auto;min-height:0;width:100%;height:24rem;max-height:calc(100dvh - 84px);border:0;background:var(--sheet)}
+body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
+body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
+body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
+body[data-beside] :is([data-beside-note],[data-beside-marks]).form-field__hint{margin:12px 0 0}
+@media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{flex:1 1 auto;height:auto!important;max-height:none}.beside-dialog__bar button{min-height:44px}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}
 .reference-control{display:grid;gap:6px}
@@ -1540,6 +1555,54 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .data-panel>form.form-fields[data-list-search]{grid-template-columns:minmax(0,28rem) auto;align-items:end;justify-content:start}
 .panel .record-section-group:first-child>summary{padding-top:0;min-height:0}
 .form-field>.form-empty-intent[open]>summary{position:absolute;top:0;right:0}
+/* BUTTON-FORMS-1: what a button asks before it acts stands in the marks of a
+   record's form, one ask under the other, each box as wide as its answer. */
+.form-fields[data-asks]{grid-template-columns:minmax(0,1fr);gap:16px}
+[data-asks] [data-ask-width]{--ask:28rem}
+[data-asks] [data-ask-width=short]{--ask:12rem}
+[data-asks] [data-ask-width=wide]{--ask:48rem}
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){width:100%;max-width:var(--ask);min-width:0}
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select){min-height:var(--ctl-h);padding:0 10px;font:inherit;font-size:var(--t-body)}
+[data-tick-ask]>.panel{margin-top:12px}
+[data-tick-ask]>.panel~p{margin-top:12px}
+:is(.ask-actions,form)+p:has(>[data-step-back]),[data-tick-ask]+p{margin-top:12px}
+[data-asks] textarea{min-height:88px;padding:8px 10px;font:inherit;font-size:var(--t-body);resize:vertical}
+[data-asks] :is(.form-field__hint,.field-error){max-width:48rem}
+[data-asks] .form-fill__mark{display:flex;width:max-content;align-items:center}
+.ask-search{display:flex;gap:8px;max-width:28rem}
+.ask-search>input{flex:1}
+.ask-search>button{flex:none}
+.ask-choices,.ask-lines{min-width:0;margin:0;padding:0;border:0}
+.ask-choices>legend,.ask-lines>legend{padding:0 0 6px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+.form-fields .ask-choices label{display:flex;align-items:center;gap:8px;min-height:32px;font-size:var(--t-body)}
+.form-fields .ask-choices input{width:16px;height:16px;min-height:16px;margin:0;accent-color:var(--accent)}
+.ask-lines>table{width:100%;border-collapse:collapse}
+.ask-lines th{padding:0 12px 6px 0;color:var(--ink-2);font-size:var(--t-small);font-weight:500;text-align:left}
+.ask-lines td{padding:0 12px 10px 0;vertical-align:top}
+.ask-lines td .ask-search{margin-bottom:6px}
+.ask-lines>button{justify-self:start}
+.ask-actions{margin:16px 0 0}
+[data-step-ask]>.form-field__hint{margin-top:8px}
+/* What a button reads out before the yes: tables with room between their columns. */
+:is([data-step-changes],[data-step-table]){margin:16px 0;border-collapse:collapse}
+:is([data-step-changes],[data-step-table]) caption{padding:0 0 6px;font-weight:600;text-align:left}
+:is([data-step-changes],[data-step-table]) :is(th,td){padding:6px 24px 6px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+[data-step-table] .numeric{text-align:right}
+.step-page>form{margin-top:12px}
+[data-link-filled]{margin:12px 0;padding:10px 14px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--accent-soft)}
+[data-link-filled] :is(p,ul){margin:0}
+[data-link-filled] ul{margin-top:6px;padding-left:18px}
+@container ledger (max-width:800px){
+[data-asks] :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea){min-height:44px;font-size:16px}
+.form-fields .ask-choices label{min-height:44px}
+.ask-lines :is(table,tbody,tr,td){display:block}
+.ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}
+.ask-lines td{padding:0 0 10px}
+.ask-lines tr[data-spare-line]{display:none}
+.ask-lines td::before{content:attr(data-column-label);display:block;margin-bottom:5px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
+table.review-pairs[data-asks] td[data-ask-width]{grid-template-columns:minmax(0,1fr);gap:5px}
+}
 .form-fields label:has(>.field-unit),.field-off:has(>.field-unit){grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .form-fields label:has(>.field-unit)>span:first-child{grid-column:1/-1}
 .form-field>.form-empty-intent>summary::-webkit-details-marker{display:none}

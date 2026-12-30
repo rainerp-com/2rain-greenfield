@@ -102,6 +102,7 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   },
   'documentTemplateRevisions[].layout[].via[].relationId': PRINTED,
   'documentTemplateRevisions[].layout[].columns[].via[].relationId': PRINTED,
+  'documentTemplateRevisions[].layout[].order.via[].relationId': PRINTED,
   'documentTemplateRevisions[].layout[].lines.columns[].via[].relationId':
     PRINTED,
   // LINK-START-1: what starts from a link follows it in the same write; a link

@@ -1,3 +1,8 @@
+import {
+  partnerCodesNamed,
+  thingsOf,
+  type LinkedRecord,
+} from './partner-codes.js';
 import { pinnedRecordReadQuery } from './record-read-state.js';
 import type { RecordCodesGateway } from './record-codes.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
@@ -32,6 +37,8 @@ export interface NamedRecord {
   readonly label: string | null;
   /** It was removed, or merged into another one: its page says which. */
   readonly archived: boolean;
+  /** PARTNER-CODES-1: whose code it was found by, "4711 at Acme". */
+  readonly said?: string;
 }
 export interface NamedRecords {
   readonly records: readonly NamedRecord[];
@@ -55,6 +62,9 @@ interface Ask {
   readonly only?: 'codes' | 'numbers';
   /** False: types every company shares were asked already, in another one. */
   readonly shared?: boolean;
+  /** PARTNER-CODES-1: what the form or record already names: the codes of a
+   * partner among these are asked, and nobody else's. `none`: no partner's. */
+  readonly named?: readonly LinkedRecord[] | 'none';
   /** One read after the other: they share the connection of a transaction. */
   readonly inOrder?: boolean;
 }
@@ -100,6 +110,19 @@ function resolvesOf(view: RequestRuntimeView): RegisteredQueryDefinition[] {
       ? [definition]
       : [];
   });
+}
+
+/**
+ * A type's own lookup, by exactly its name or its code: the one that a scan, a
+ * search, a file and a line somebody writes all ask. Two are none: nobody knows
+ * which one its owner means.
+ */
+export function ownLookup(
+  view: RequestRuntimeView,
+  entityId: string,
+): RegisteredQueryDefinition | undefined {
+  const own = resolvesOf(view).filter((one) => one.sourceEntityId === entityId);
+  return own.length === 1 ? own[0] : undefined;
 }
 
 /** What this person is not to know, or what is of no company here. */
@@ -150,7 +173,11 @@ export async function recordsNamed(
   const found = new Map<string, NamedRecord>();
   const keep = (one: NamedRecord) => {
     const key = `${one.entityId} ${one.recordId} ${one.trackingNumber ?? ''}`;
-    if (pages.has(one.entityId) && !found.has(key)) found.set(key, one);
+    const known = found.get(key);
+    // Found by its own code and by a partner's: the partner is still told.
+    if (known && one.said && !known.said)
+      found.set(key, { ...known, said: one.said });
+    if (pages.has(one.entityId) && !known) found.set(key, one);
   };
   /** The record through its type's own read; undefined: not for this person. */
   const readOne = async (entityId: string, recordId: string) => {
@@ -184,6 +211,29 @@ export async function recordsNamed(
       label: labelOf(read, resolveOf(one.entityId)),
       archived: read?.archived === true,
     });
+  }
+
+  // PARTNER-CODES-1: what a partner calls a record, before what it is called.
+  const things =
+    ask.only === 'numbers' || ask.named === 'none'
+      ? []
+      : thingsOf(
+          await partnerCodesNamed(
+            { view, company, queries, ...(ask.named && { named: ask.named }) },
+            text,
+          ).then(({ codes }) => codes),
+        );
+  for (const { thing, said: by } of things) {
+    const read = await readOne(thing.entityId, thing.recordId);
+    if (read)
+      keep({
+        entityId: thing.entityId,
+        recordId: thing.recordId,
+        trackingNumber: null,
+        label: labelOf(read, resolveOf(thing.entityId)) ?? thing.label,
+        archived: read.archived === true,
+        said: by,
+      });
   }
 
   if (ask.only === 'codes')

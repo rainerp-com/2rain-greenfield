@@ -9,9 +9,10 @@ import {
   UNANSWERED,
   sameValidationValue,
   type ResolvedOperand,
-  type ValidationOperand,
+  type RuleOperand,
   type ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
+import { readWorked } from '../../canonical-model/src/worked-rule.js';
 
 type Values = Readonly<Record<string, ValidationScalar | null>>;
 export type ValidationRelatedValues = Readonly<Record<string, Values | null>>;
@@ -98,9 +99,13 @@ export function lowerFormulaVerificationFixtures(
 
 function readWitnessOperand(
   witness: ValidationWitness,
-  operand: Exclude<ValidationOperand, { kind: 'literal' }>,
+  operand: Exclude<RuleOperand, { kind: 'literal' }>,
   binding?: BoundFormulaValidation,
 ): ResolvedOperand {
+  if (operand.kind === 'worked')
+    return readWorked(operand, (one) =>
+      readWitnessOperand(witness, one, binding),
+    );
   // G13: a witness record has no children, so a total it reads takes its
   // value over none (a count or sum is zero, a min or max absent); the
   // verifier writes exactly such a record, and the runtime computes the same.

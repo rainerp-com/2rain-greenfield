@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
+import { stockMovesOf } from '../../packages/postgres-provider/src/inventory-posting-service.js';
 import {
   executeStockCountChange,
   stockCountBinding,
@@ -296,6 +297,7 @@ test(
                 releaseContentHash: view.release.contentHash,
               },
               binding,
+              stockMovesOf(await governedStorageTarget()),
               {
                 authorization: {
                   decisionInput: { legalEntityId: fixture.scope },

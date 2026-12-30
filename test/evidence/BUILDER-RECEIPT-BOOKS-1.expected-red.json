@@ -5,7 +5,7 @@
     {
       "name": "owner-receipt-plan",
       "claim": "An unpriced plan alone cannot opt the company into stock accounting.",
-      "file": "db/migrations/0170_document_receipt_enrolment.sql",
+      "file": "db/migrations/0414_first_stock.sql",
       "original": "IF NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,",
       "replacement": "IF false AND NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(r,",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "owner-receipt-published",
       "claim": "Support a newly published actual receipt as the first stock accounting route.",
-      "file": "db/migrations/0170_document_receipt_enrolment.sql",
+      "file": "db/migrations/0414_first_stock.sql",
       "original": "OR (op#>>'{documentPosting,bindingVersion}'='documentStock/v5'",
       "replacement": "OR (false AND op#>>'{documentPosting,bindingVersion}'='documentStock/v5'",
       "test": {

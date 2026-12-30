@@ -674,6 +674,13 @@ function scanForBypass(
     // TICK-ACT-1: the one review of every action on ticked rows, imported only
     // by surface-runtime.ts; it writes values with the interpreter's own words.
     'apps/web/src/tick-actions.ts',
+    // NEW-BESIDE-1: the "+ New" button of a link and the words around a small
+    // form, drawn for the runtime, its registry, the composition, the editor and
+    // the one form of a button; the small form itself is the registry's own.
+    'apps/web/src/new-beside.ts',
+    // Its window, a part of the page script (surface-client.ts): a frame with
+    // that form and a way out. It holds no field and reads no record.
+    'apps/web/src/new-beside-client.ts',
     // SCAN-1: the window that reads a code with the camera, sent by the app server
     // alone. It shows no record and has no way to ask for one.
     'apps/web/src/scan-camera.ts',
@@ -750,6 +757,9 @@ function scanForBypass(
     // tick may not write, for SurfaceRuntime and its registry alone; it draws
     // no form, control or button (their markup is the registry's).
     'apps/web/src/tick-press.ts',
+    // NEW-BESIDE-1: makes the small form out of the compiled form of its type
+    // (fewer fields, never more), for SurfaceRuntime alone.
+    'apps/web/src/new-beside.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

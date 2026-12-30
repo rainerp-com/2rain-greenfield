@@ -11,7 +11,9 @@ import {
   type EngineValue,
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
-import { active, rows, target } from './record-fact.js';
+import { active, rows, target, type Json } from './record-fact.js';
+import { companyListOf } from './step-deadline.js';
+import { structureBindings } from './structure.js';
 
 export const STOCK_PROVIDER = 'northstar.stock';
 const S = `${STOCK_PROVIDER}:source.`;
@@ -20,6 +22,10 @@ export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
 export const STOCK_LOTS_SOURCE = `${S}lots_now`;
 export const STOCK_FREE_SOURCE = `${S}free_now`;
 export const STOCK_TO_TAKE_SOURCE = `${S}to_take`;
+/** SETS-1: how many whole sets the free stock makes, a list and a place a row. */
+export const STOCK_SETS_SOURCE = `${S}whole_sets`;
+/** SETS-1: what the parts of a line that stands for a set cost. */
+export const STOCK_SET_COSTS_SOURCE = `${S}set_costs`;
 /** SCAN-1: what came in with a lot or serial number, one number a row. */
 export const STOCK_CAME_IN_SOURCE = `${S}came_in`;
 /** Asked beside the days: the records without one stand there too. */
@@ -54,6 +60,17 @@ export const STOCK_COLUMNS = {
   which: `${NS}which`,
   movement: `${NS}movement`,
   arrived: `${NS}arrived`,
+  list: `${NS}parts_list`,
+  listName: `${NS}parts_list_name`,
+  sets: `${NS}whole_sets`,
+  stops: `${NS}stops`,
+  line: `${NS}line`,
+  lineName: `${NS}line_name`,
+  partsCost: `${NS}parts_cost`,
+  waits: `${NS}waits`,
+  soldFor: `${NS}sold_for`,
+  soldIn: `${NS}sold_in`,
+  margin: `${NS}sold_margin`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -146,6 +163,37 @@ function costedBy(definition: unknown): readonly string[] {
     .sort();
 }
 
+/** SETS-1: the lines tables whose priced lines get the cost of their parts: the
+ * type of the record, and of the lines that name a set. */
+function setsWithCost(definition: unknown) {
+  return rows(definition, 'operations').flatMap((operation) => {
+    const host = (operation.lineStock as Json | undefined)?.host as
+      Json | undefined;
+    const sets = host?.sets as Json | undefined;
+    if (
+      !active(operation) ||
+      !sets ||
+      (host?.costFor as Json | undefined)?.relation !== sets.of
+    )
+      return [];
+    const lines = rows(definition, 'relations').find(
+      (r) => active(r) && r.relationId === sets.lines,
+    );
+    return lines
+      ? [
+          {
+            record: String(host!.entity),
+            line: target(lines.sourceEntity),
+            sold: [sets.amount, sets.currency].filter(
+              (one): one is string =>
+                typeof one === 'string' && one.includes(':'),
+            ),
+          },
+        ]
+      : [];
+  });
+}
+
 export function stockSources(
   definition: unknown,
 ): readonly EngineSourceDeclaration[] {
@@ -193,6 +241,29 @@ export function stockSources(
     .map((q) => String(q.queryId))
     .sort()
     .slice(0, 1);
+  // SETS-1: the parts lists whose lines name an item, with their lines.
+  const lists = structureBindings(definition).flatMap(({ binding }) =>
+    binding.item ? [binding] : [],
+  );
+  const listRests = lists.flatMap(({ entity, lineEntity }) =>
+    [entity, lineEntity].flatMap((entityId) =>
+      rows(definition, 'queries').flatMap((q) =>
+        active(q) &&
+        q.queryType === 'list' &&
+        q.readModel === undefined &&
+        target(q.sourceEntity) === entityId &&
+        q.queryId === `${entityId.replace(':entity.', ':query.')}_list`
+          ? [String(q.queryId)]
+          : [],
+      ),
+    ),
+  );
+  const sold = setsWithCost(definition);
+  const soldFor = [...new Set(sold.flatMap(({ sold: fields }) => fields))];
+  const soldRest = { queryIds: [], fieldIds: soldFor };
+  const soldRests = sold.flatMap(({ record, line }) =>
+    [record, line].map((entityId) => companyListOf(definition, entityId, true)),
+  );
   const parts = [
     {
       partId: `${STOCK_PROVIDER}:part.stock`,
@@ -413,6 +484,160 @@ export function stockSources(
               {
                 ...parts[0]!,
                 rests: wholeLists([...movements, ...holds]),
+              },
+            ],
+            speaksOf: 'now' as const,
+          },
+        ]
+      : []),
+    ...(holds.length && listRests.length === lists.length * 2 && lists.length
+      ? [
+          {
+            ...shared,
+            sourceId: STOCK_SETS_SOURCE,
+            label: 'Whole sets that can be put together now',
+            row: 'one parts list at one place where a part of it is free, if only this set is sold',
+            columns: [
+              {
+                columnId: C.list,
+                label: 'Parts list',
+                value: {
+                  kind: 'record' as const,
+                  typeIds: [...new Set(lists.map(({ entity }) => entity))],
+                  title: { columnId: C.listName },
+                },
+              },
+              {
+                columnId: C.listName,
+                label: 'Parts list name',
+                value: { kind: 'text' as const },
+              },
+              // What it makes, where it says so.
+              ...item.map((one) => ({ ...one, empty: true as const })),
+              {
+                columnId: C.sets,
+                label: 'Whole sets',
+                value: { kind: 'count' as const, unit: 'sets' },
+                empty: true as const,
+              },
+              {
+                columnId: C.stops,
+                label: 'What stops more',
+                value: { kind: 'text' as const },
+                empty: true as const,
+                rests: wholeLists(items),
+              },
+            ],
+            parts: [
+              {
+                ...parts[0]!,
+                rests: wholeLists([...movements, ...holds, ...listRests]),
+              },
+            ],
+            speaksOf: 'now' as const,
+          },
+        ]
+      : []),
+    ...(sold.length && worth.length && !soldRests.includes(undefined)
+      ? [
+          {
+            ...shared,
+            sourceId: STOCK_SET_COSTS_SOURCE,
+            label: 'What sold sets cost',
+            row: 'one line that stands for a set whose parts left stock, with what they cost less what came back',
+            columns: [
+              {
+                columnId: C.line,
+                label: 'Line',
+                value: {
+                  kind: 'record' as const,
+                  typeIds: [...new Set(sold.map(({ line }) => line))],
+                  title: { columnId: C.lineName },
+                },
+              },
+              {
+                columnId: C.lineName,
+                label: 'Line, by name',
+                value: { kind: 'text' as const },
+              },
+              {
+                columnId: C.forRecord,
+                label: 'For',
+                value: {
+                  kind: 'record' as const,
+                  typeIds: [...new Set(sold.map(({ record }) => record))],
+                  title: { columnId: C.forName },
+                },
+              },
+              {
+                columnId: C.forName,
+                label: 'For, by name',
+                value: { kind: 'text' as const },
+              },
+              {
+                columnId: C.currency,
+                label: 'Currency',
+                value: { kind: 'text' as const },
+              },
+              {
+                columnId: C.partsCost,
+                label: 'What its parts cost so far',
+                value: {
+                  kind: 'money' as const,
+                  currency: { columnId: C.currency },
+                },
+                adds: true as const,
+              },
+              ...(soldFor.length
+                ? [
+                    {
+                      columnId: C.soldFor,
+                      label: 'Sold for',
+                      value: {
+                        kind: 'money' as const,
+                        currency: { columnId: C.soldIn },
+                      },
+                      adds: true as const,
+                      empty: true as const,
+                      rests: soldRest,
+                    },
+                    {
+                      columnId: C.soldIn,
+                      label: 'Sold in',
+                      value: { kind: 'text' as const },
+                      empty: true as const,
+                      rests: soldRest,
+                    },
+                    {
+                      // Only in the currency of the cost: nothing is changed.
+                      columnId: C.margin,
+                      label: 'Sold for, less what its parts cost so far',
+                      value: {
+                        kind: 'money' as const,
+                        currency: { columnId: C.currency },
+                      },
+                      adds: true as const,
+                      empty: true as const,
+                      rests: soldRest,
+                    },
+                  ]
+                : []),
+              {
+                columnId: C.waits,
+                label: 'Some cost of its record is not known yet',
+                value: { kind: 'yesNo' as const },
+              },
+            ],
+            parts: [
+              {
+                ...parts[0]!,
+                rests: wholeLists([
+                  ...new Set([
+                    ...movements,
+                    ...worth,
+                    ...soldRests.flatMap((one) => one ?? []),
+                  ]),
+                ]),
               },
             ],
             speaksOf: 'now' as const,

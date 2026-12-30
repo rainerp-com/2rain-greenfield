@@ -31,6 +31,7 @@
   "declareChangeHistory",
   "declareClockAsks",
   "declareFarDates",
+  "declareTakenLimit",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",
@@ -43,6 +44,7 @@
   "declareDue",
   "declareFileImport",
   "declareRecordCodes",
+  "declareRecordCopy",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",
@@ -84,5 +86,7 @@
   "saveWorkflow",
   "setTimeClockRules",
   "unNarrowPermission",
-  "declareCostLines"
+  "declareCostLines",
+  "declarePartnerCodes",
+  "declareNewBeside"
 ]

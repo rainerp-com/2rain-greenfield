@@ -13,6 +13,8 @@ import {
   STOCK_LOTS_SOURCE,
   STOCK_MOVEMENTS_SOURCE,
   STOCK_PROVIDER,
+  STOCK_SET_COSTS_SOURCE,
+  STOCK_SETS_SOURCE,
   STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
 import {
@@ -29,6 +31,17 @@ import {
 } from './fulfillment.js';
 import { freeAtIdentities } from './fulfillment-lifecycle.js';
 import { itemWorths, lotValue } from './item-worth.js';
+import {
+  decimalFraction,
+  structureBindings,
+} from '../../canonical-model/src/structure.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import {
+  partsOfThing,
+  readOpened,
+  SetPartsRefusal,
+  setsRules,
+} from './set-parts.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
 import { toTake } from './to-take-source.js';
@@ -258,16 +271,13 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   const s = base(at);
   const binding = stockHoldBinding(at.storage);
   if (!binding) return { kind: 'refused' };
-  const { rows } = await at.client.query<{
-    item_id: string;
-    place_id: string;
-    quantity: string;
-    item: string | null;
-    item_name: string | null;
-    item_code: string | null;
-    place: string | null;
-    unit: string;
-  }>(
+  const { rows } = await at.client.query<
+    Readonly<Record<keyof typeof NAMED, string | null>> & {
+      readonly item_id: string;
+      readonly place_id: string;
+      readonly quantity: string;
+    }
+  >(
     `SELECT h.item_id::text AS item_id,h.place_id::text AS place_id,trim_scale(h.quantity)::text AS quantity,${s.named} FROM (
         SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,sum(${s.m('quantity_delta')}) AS quantity
         FROM ${s.from} WHERE ${s.mine} GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})<>0) h ${s.names} LIMIT 20001`,
@@ -302,6 +312,275 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   };
 }
 
+/** SETS-1: more parts lists than this are not opened for one list. */
+const MOST_LISTS = 1_000;
+
+/**
+ * SETS-1: how many whole sets of each parts list the free stock of each place
+ * makes. Worked out from the same figure "What is free" gives, at each read;
+ * a list that cannot be opened stands there with its reason and no figure.
+ */
+async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
+  const binding = stockHoldBinding(at.storage);
+  if (!binding) return { kind: 'refused' };
+  const { client, storage } = at;
+  const company = at.companies[0]!.company;
+  const catalog = at.view.projections.operation.payload;
+  const itemType = base(at).item.entity.entityId;
+  const lists: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly name: string;
+    readonly makes: string | null;
+  }[] = [];
+  for (const { binding: structure } of structureBindings(catalog)) {
+    if (!structure.item) continue;
+    const s = new LineStockStorage(storage);
+    const type = s.entity(structure.entity);
+    const { rows } = await client.query<{
+      id: string;
+      name: string | null;
+      makes: string | null;
+    }>(
+      `SELECT l.${s.id(type)}::text AS id, l.${s.column(type, structure.title)}::text AS name,
+              ${structure.makes ? `l.${s.relation(type, structure.makes)}::text` : 'NULL::text'} AS makes
+         FROM ${s.table(type)} l
+        WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+          AND l.environment_id=north_star_internal.trusted_environment_id()
+          AND l.${s.company(type)}=$1::uuid AND l.${s.archived(type)} IS NULL
+        ORDER BY 1 LIMIT ${String(MOST_LISTS + 1)}`,
+      [company],
+    );
+    lists.push(
+      ...rows.map(({ id, name, makes }) => ({
+        entityId: structure.entity,
+        recordId: id,
+        name: name?.trim() || 'A parts list',
+        makes,
+      })),
+    );
+    if (lists.length > MOST_LISTS) return { kind: 'tooMany' };
+  }
+  // It refuses only what is more than it opens at once.
+  const read = await readOpened(
+    client,
+    storage,
+    catalog,
+    { entity: itemType },
+    lists,
+    company,
+  ).catch((error: unknown) => {
+    if (error instanceof SetPartsRefusal) return null;
+    throw error;
+  });
+  if (!read) return { kind: 'tooMany' };
+  const opened = lists.map((list) => {
+    try {
+      return {
+        ...list,
+        parts: partsOfThing(read, list, { entity: itemType }),
+        why: null,
+      };
+    } catch (error) {
+      if (!(error instanceof SetPartsRefusal)) throw error;
+      return { ...list, parts: [], why: error.message };
+    }
+  });
+  const s = base(at);
+  const wanted = [
+    ...new Set(opened.flatMap(({ parts }) => parts.map((p) => p.itemId))),
+  ];
+  const stands = (
+    await client.query<{ item: string; place_id: string; place: string }>(
+      `SELECT h.item_id::text AS item,h.place_id::text AS place_id,${s.place.sql} AS place FROM (
+          SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id
+          FROM ${s.from} WHERE ${s.mine} AND ${s.m('item_id')}::text=ANY(${s.bind(wanted)}::text[])
+          GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})>0) h ${s.names} LIMIT 20001`,
+      s.values,
+    )
+  ).rows;
+  if (stands.length > 20_000) return { kind: 'tooMany' };
+  const free = new Map(
+    (
+      await freeAtIdentities(
+        client,
+        binding,
+        { tenantId: at.view.tenantId, environmentId: at.view.environmentId },
+        company,
+        stands.map((one) => ({ item: one.item, location: one.place_id })),
+      )
+    ).map((one) => [`${one.item}/${one.location}`, decimalFraction(one.free)]),
+  );
+  const places = Map.groupBy(stands, ({ item }) => item);
+  const rows = opened.flatMap(({ parts, why, ...list }) => {
+    const row = (
+      place: { readonly id: string; readonly name: string } | null,
+      sets: string | null,
+      stops: string | null,
+    ) => ({
+      row_id: `${list.recordId}/${place?.id ?? ''}`,
+      list: `${list.entityId} ${list.recordId}`,
+      list_name: list.name,
+      makes: list.makes,
+      place: place?.name ?? null,
+      sets,
+      stops,
+    });
+    const needed = parts.filter(({ each }) => each.n > 0n);
+    if (why !== null) return [row(null, null, why)];
+    if (!needed.length)
+      return [row(null, null, 'Nothing on it is kept in stock.')];
+    const here = new Map(
+      needed.flatMap(({ itemId }) =>
+        (places.get(itemId) ?? []).map((one) => [one.place_id, one.place]),
+      ),
+    );
+    if (!here.size) return [row(null, '0', needed[0]!.sku)];
+    return [...here].map(([id, name]) => {
+      let least: { readonly sets: bigint; readonly sku: string | null } | null =
+        null;
+      for (const { itemId, sku, each } of needed) {
+        const there = free.get(`${itemId}/${id}`) ?? { n: 0n, d: 1n };
+        // Whole ones only: what is free, divided by what one needs.
+        const sets =
+          there.n <= 0n ? 0n : (there.n * each.d) / (there.d * each.n);
+        if (!least || sets < least.sets) least = { sets, sku };
+      }
+      return row({ id, name }, String(least!.sets), least!.sku);
+    });
+  });
+  const named = s.item;
+  return {
+    kind: 'statement',
+    text: `SELECT f.row_id,f.list,f.list_name,CASE WHEN ${named.id} IS NULL THEN NULL ELSE '${itemType} '||${named.id} END AS item,
+        CASE WHEN ${named.id} IS NULL THEN NULL ELSE ${named.sql} END AS called,${named.code ?? 'NULL::text'} AS item_code,f.place,f.sets,f.stops
+      FROM jsonb_to_recordset($2::jsonb) AS f(row_id text,list text,list_name text,makes text,place text,sets numeric,stops text)
+      ${named.on('f.makes', '$1')} WHERE $1::uuid IS NOT NULL`,
+    values: [company, JSON.stringify(rows)],
+    columns: {
+      list: C.list,
+      list_name: C.listName,
+      item: C.item,
+      called: C.itemName,
+      item_code: C.code,
+      place: C.place,
+      sets: C.sets,
+      stops: C.stops,
+    },
+  };
+}
+
+/** SETS-1: more records with sets than this are not read for one list. */
+const MOST_SOLD = 2_000;
+
+/**
+ * SETS-1: what the parts of each line that stands for a set cost. The books'
+ * own answer for each record (`line_cost_read`, as its page shows it), by the
+ * line that was sold; nothing is worked out a second way.
+ */
+async function setCosts(at: EngineReadAt): Promise<EngineRelation> {
+  const { client, storage, view } = at;
+  const company = at.companies[0]!.company;
+  const s = new LineStockStorage(storage);
+  const told: Record<string, string | null>[] = [];
+  let left = MOST_SOLD;
+  for (const { host, from } of setsRules(
+    storage,
+    view.projections.operation.payload,
+  )) {
+    if (host.costFor?.relation !== host.sets.of) continue;
+    const [record, line] = [s.entity(host.entity), s.entity(from)];
+    const name = recordNameSql(view, storage, host.entity, 'h')!;
+    const parent = s.relation(line, host.sets.lines);
+    const number = s.column(
+      line,
+      `${from.replace(':entity.', ':field.')}_line_number`,
+    );
+    const { amount, currency } = host.sets;
+    const sold = amount ? `l.${s.column(line, amount)}::numeric::text` : 'NULL';
+    const own = line.columns.some((c) => c.canonicalFieldId === currency);
+    const stands = !currency?.includes(':')
+      ? `'${currency ?? ''}'::text`
+      : own
+        ? `l.${s.column(line, currency)}::text`
+        : `r.${s.column(record, currency)}::text`;
+    const { rows } = await client.query<{
+      id: string;
+      name: string;
+      lines: Readonly<
+        Record<
+          string,
+          {
+            readonly n: string;
+            readonly for: string | null;
+            readonly in: string | null;
+          }
+        >
+      >;
+      told: {
+        readonly status: string;
+        readonly partsWaiting?: number;
+        readonly taken?: readonly {
+          readonly record: string | null;
+          readonly currency: string;
+          readonly amount: string;
+        }[];
+      } | null;
+    }>(
+      `SELECT h.${s.id(record)}::text AS id, ${name.sql} AS name, sold.lines,
+              north_star_internal.line_cost_read($2::uuid,$3::text,h.${s.id(record)},$1::uuid) AS told
+         FROM ${s.table(record)} h
+         JOIN (SELECT l.${parent} AS id, jsonb_object_agg(l.${s.id(line)}::text, jsonb_build_object('n', l.${number}::text, 'for', ${sold}, 'in', ${sold === 'NULL' ? 'NULL' : stands})) AS lines
+                 FROM ${s.table(line)} l JOIN ${s.table(record)} r ON r.tenant_id=l.tenant_id AND r.environment_id=l.environment_id AND r.${s.id(record)}=l.${parent}
+                WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+                  AND l.environment_id=north_star_internal.trusted_environment_id()
+                  AND l.${s.company(line)}=$1::uuid AND l.${s.relation(line, host.sets.thing)} IS NOT NULL
+                GROUP BY 1) sold ON sold.id=h.${s.id(record)}
+        WHERE h.tenant_id=north_star_internal.trusted_tenant_id()
+          AND h.environment_id=north_star_internal.trusted_environment_id()
+          AND h.${s.company(record)}=$1::uuid
+        ORDER BY 1 LIMIT ${String(left + 1)}`,
+      [company, view.release.releaseId, host.entity],
+    );
+    left -= rows.length;
+    if (left < 0) return { kind: 'tooMany' };
+    for (const one of rows) {
+      if (one.told?.status === 'withheld') return { kind: 'refused' };
+      for (const { record: of, currency, amount } of one.told?.taken ?? [])
+        if (of !== null && one.lines[of] !== undefined)
+          told.push({
+            row_id: `${of}/${currency}`,
+            line: `${from} ${of}`,
+            line_name: `${one.name}, line ${one.lines[of].n}`,
+            for_record: `${host.entity} ${one.id}`,
+            for_name: one.name,
+            currency,
+            parts_cost: amount,
+            sold_for: one.lines[of].for,
+            sold_in: one.lines[of].for && one.lines[of].in,
+            waits: one.told!.partsWaiting ? 'yes' : 'no',
+          });
+    }
+  }
+  return {
+    kind: 'statement',
+    text: `SELECT f.*,CASE WHEN f.sold_in=f.currency THEN f.sold_for-f.parts_cost END AS sold_margin FROM jsonb_to_recordset($1::jsonb) AS f(sold_for numeric,sold_in text,row_id text,line text,line_name text,for_record text,for_name text,currency text,parts_cost numeric,waits text)`,
+    values: [JSON.stringify(told)],
+    columns: {
+      line: C.line,
+      line_name: C.lineName,
+      for_record: C.forRecord,
+      for_name: C.forName,
+      currency: C.currency,
+      parts_cost: C.partsCost,
+      sold_for: C.soldFor,
+      sold_in: C.soldIn,
+      sold_margin: C.margin,
+      waits: C.waits,
+    },
+  };
+}
+
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
   prepare: (ask) =>
@@ -320,6 +599,10 @@ registerEngineSourceReader({
         return Promise.resolve(atDay(at));
       case STOCK_FREE_SOURCE:
         return freeNow(at);
+      case STOCK_SETS_SOURCE:
+        return wholeSets(at);
+      case STOCK_SET_COSTS_SOURCE:
+        return setCosts(at);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

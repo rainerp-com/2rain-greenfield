@@ -48,7 +48,7 @@ export const UNREAD_TOTALS: Readonly<Record<UnreadTotal, string>> = {
   tooMany: 'Not worked out: more than 50,000 lines',
   otherCurrency: 'Not one amount: an invoice is in another currency',
   noAmount: 'Not known: one of these records has no amount',
-  tooLarge: 'Not shown: the amount is longer than this field',
+  tooLarge: 'Too large to show here',
   notOut: 'Not known yet: nothing was handed over',
   stillOut: 'Not known yet: it is still out',
   timeWithGap: 'Not one time: it went out again after it was back',

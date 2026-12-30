@@ -1,6 +1,6 @@
 import { BUSINESS_DATE_FIELD_ID } from './formula-validation-bindings.js';
 import type { FormulaValidationRule } from './formula-validation-schema.js';
-import type { ValidationPredicate } from './formula-validation.js';
+import type { RulePredicate } from './formula-validation.js';
 
 export const LITERAL_VALIDATION_OPERATION_READER = 3;
 export const CROSS_FIELD_VALIDATION_OPERATION_READER = 4;
@@ -15,7 +15,7 @@ export function requiredFormulaValidationOperationReader(
     : LITERAL_VALIDATION_OPERATION_READER;
 }
 
-function usesOtherField(predicate: ValidationPredicate): boolean {
+function usesOtherField(predicate: RulePredicate): boolean {
   switch (predicate.kind) {
     case 'all':
     case 'any':

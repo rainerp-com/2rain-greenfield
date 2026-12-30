@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
 import {
   readStepSubmission,
   stepPage,
@@ -234,6 +235,17 @@ const DESIGNS = [
       entity: `${N}entity.${KILN}`,
       codes: 'addAndMake',
       camera: 'on',
+    },
+  ]),
+  // COPY-RECORD-1: a firing is started from the one before it.
+  design([
+    ...firings,
+    {
+      kind: 'declareRecordCopy',
+      entity: `${N}entity.${KILN}`,
+      name: 'Fire again',
+      along: [`${N}field.${KILN}_name`],
+      starts: 'asTheyWere',
     },
   ]),
 ];
@@ -463,6 +475,69 @@ const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
     { rowId: null, answers, search: {} },
     { url: '/?page', link: () => null, changes: () => [], requestKey: 'k' },
   );
+test('NEW-BESIDE-1: what is typed in the search box of a private question goes nowhere', () => {
+  for (const isPrivate of [false, true]) {
+    const { html } = stepPage(
+      {
+        kind: 'ask',
+        button: {
+          label: 'Give a word',
+          does: 'It gives a word.',
+          title: 'Give a word',
+          effects: [],
+          fixed: [],
+          actionId: 'a',
+        },
+        parts: [],
+        hints: [],
+        problem: null,
+        asks: [
+          {
+            id: 'who',
+            label: 'Who knows it',
+            type: 'record',
+            required: true,
+            value: '',
+            choices: [],
+            of: { entityId: 'e', linkId: null },
+            ...(isPrivate && { private: true as const }),
+          },
+        ],
+      } as unknown as StepAnswer,
+      { rowId: null, answers: {}, search: {} },
+      {
+        url: '/?page',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        beside: () => ({
+          entry: { entityId: 'e', asks: [] },
+          label: 'Keepers',
+          href: '/?surface=keepers&beside=',
+          quiet: false,
+        }),
+      },
+    );
+    assert.equal(html.includes('data-beside-search='), !isPrivate);
+    const [, opens] = /name="besideNew" value="([^"]*)"/u.exec(html)!;
+    const { href, kept } = readBesideNew(
+      {
+        besideNew: opens!.replaceAll('&quot;', '"').replaceAll('&amp;', '&'),
+        'ask:who': 'an-id',
+        'find:who': 'Cobalt',
+      },
+      '/?page',
+    )!;
+    assert.equal(href.includes('Cobalt'), !isPrivate);
+    assert.equal(JSON.stringify(kept).includes('Cobalt'), !isPrivate);
+    // Said once, also where the form is too long to be carried.
+    assert.equal(
+      besideLeft(kept),
+      isPrivate ? ' “Who knows it” has to be typed again.' : '',
+    );
+  }
+});
+
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
   quantity: '3.5',
@@ -1521,6 +1596,43 @@ test('a form keeps its key until it has done its work', () => {
   );
 });
 
+test('EXCEL-OUT-1: asked again, a file is of the kind that was asked for', () => {
+  const button = { actionId: 'a', label: 'x', title: 'x', yes: 'x' };
+  const yes = { digest: 'd', proof: 'p', requestKey: 'k', carry: null };
+  const kinds = (answer: StepAnswer, fileFormat: 'xlsx' | null) =>
+    stepPage(
+      answer,
+      { rowId: null, answers: {}, search: {}, yes },
+      {
+        url: '/',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        fileFormat,
+      },
+    )
+      .html.split('<form')
+      .slice(1)
+      .map((one) => one.includes('name="fileFormat" value="xlsx"'));
+  const refused = {
+    kind: 'refused',
+    button,
+    reason: 'changed',
+    sentence: 'x',
+  } as unknown as StepAnswer;
+  // "Look again", and the same yes once more.
+  const unknown = {
+    kind: 'unknown',
+    button,
+    sentence: 'x',
+    yes,
+  } as unknown as StepAnswer;
+  assert.deepEqual(kinds(refused, 'xlsx'), [true]);
+  assert.deepEqual(kinds(unknown, 'xlsx'), [true, true]);
+  assert.deepEqual(kinds(refused, null), [false]);
+  assert.deepEqual(kinds(unknown, null), [false, false]);
+});
+
 test('an act in parts that ends early says what the parts before did, whatever ended it', async () => {
   const entry = buttonEntry('giveNumbers')!;
   const { authored, option } = placeOf(entry);
@@ -2259,6 +2371,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.toPlace': 'company-moves-step',
   'moveToCompany.goods.item': 'company-moves-step',
   'countLine.what': 'scan-units-clicks',
+  'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
 };
 test('every ask for a record has a test that forges its answer', () => {
@@ -2464,6 +2577,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       stepStage: 'review',
       'ask:lines.0.item': 'x',
       'find:lines.0.item': 'bow',
+      'linked:lines.0.item': 'x',
     }),
     {
       actionId: 'a',
@@ -2471,6 +2585,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       step: 'review',
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
+      linked: { 'lines.0.item': 'x' },
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );

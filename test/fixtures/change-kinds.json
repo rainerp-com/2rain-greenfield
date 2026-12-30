@@ -4920,5 +4920,67 @@
       "types": {},
       "versions": ["gatheredCost/v1"]
     }
+  },
+  "declareRecordCopy": {
+    "change": {
+      "kind": "declareRecordCopy",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "name": "Again",
+      "along": [
+        "northstar.app:field.custom_repair_order_name",
+        "northstar.app:relation.custom_repair_order_take_from",
+        "northstar.app:field.custom_repair_order_lines_description",
+        "northstar.app:field.custom_repair_order_lines_qty",
+        "northstar.app:field.custom_repair_order_lines_price",
+        "northstar.app:relation.custom_repair_order_lines_item"
+      ],
+      "starts": "asTheyWere"
+    },
+    "writes": {
+      "ids": ["northstar.app:copy.custom_repair_order_again"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareTakenLimit": {
+    "change": {
+      "kind": "declareTakenLimit",
+      "entity": "northstar.app:entity.custom_pool",
+      "total": "northstar.app:field.custom_pool_drawn",
+      "atMost": "northstar.app:field.custom_pool_agreed"
+    },
+    "writes": {
+      "ids": ["northstar.app:rule.custom_taken_pool_drawn"],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declarePartnerCodes": {
+    "change": {
+      "kind": "declarePartnerCodes",
+      "entity": "northstar.app:entity.custom_tag",
+      "codes": "on",
+      "partner": "northstar.app:relation.custom_tag_grower",
+      "thing": "northstar.app:relation.custom_tag_bulb",
+      "code": "northstar.app:field.custom_tag_mark",
+      "words": "northstar.app:field.custom_tag_their_words"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareNewBeside": {
+    "change": {
+      "kind": "declareNewBeside",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "where": "everywhere"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

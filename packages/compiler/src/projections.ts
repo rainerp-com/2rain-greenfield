@@ -34,9 +34,17 @@ import {
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
 import {
+  bindPartnerCodes,
+  declaresPartnerCodes,
+} from '../../canonical-model/src/partner-codes.js';
+import {
   bindRecordCodes,
   declaresRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
+import {
+  bindRecordCopies,
+  declaresRecordCopy,
+} from '../../canonical-model/src/record-copy.js';
 import {
   pricedValues,
   startingEvidence,
@@ -79,6 +87,11 @@ import {
   ownPagesOf,
 } from '../../canonical-model/src/own-page.js';
 import {
+  bindNewBeside,
+  declaresNewBeside,
+  NEW_BESIDE_SURFACE_READER,
+} from '../../canonical-model/src/new-beside.js';
+import {
   COMPANY_LOOK_SURFACE_READER,
   companyLookOf,
   declaresCompanyLook,
@@ -110,6 +123,10 @@ import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
+import {
+  PAPER_GAPS_SURFACE_READER,
+  usesPaperGaps,
+} from '../../canonical-model/src/document-template-schema.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -434,8 +451,10 @@ import {
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SAME_NAME_SURFACE_READER,
+  LAYOUT_TOTALS_SURFACE_READER,
   asksSameName,
   holdsParts,
+  holdsPartTotals,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -892,7 +911,9 @@ export function lowerBaseProjectionPayloads(
       packageScope,
       queryCatalogPayload(packageRevision, currentStorageTarget),
       undefined,
-      calculatedFields.length > 0 || lineTotals.rollups.size > 0
+      calculatedFields.length > 0 ||
+        lineTotals.rollups.size > 0 ||
+        lineTotals.derivedTotals.size > 0
         ? {
             ...runtimeCapabilities[PROJECTION_FAMILY_IDS.queryCatalog],
             minimumVersion: Math.max(
@@ -1220,6 +1241,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(printsCodes)
                 ? PAPER_CODE_SURFACE_READER
                 : 0,
+              // PAPERS-GAPS-1: nor what to do with an empty field, or an order.
+              documents.templates?.revisions.some(usesPaperGaps)
+                ? PAPER_GAPS_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1505,6 +1530,16 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = { ...(surface.payload as object), companyLook: look };
   }
+  // NEW-BESIDE-1: what can be added from a form that links to it.
+  if (declaresNewBeside(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      newBeside: bindNewBeside(verificationPackageRevision),
+    };
+  }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
   if (declaresChangeHistory(verificationPackageRevision)) {
@@ -1568,6 +1603,26 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       recordCodes: bindRecordCodes(verificationPackageRevision),
+    };
+  }
+  // COPY-RECORD-1: what each copy takes along.
+  if (declaresRecordCopy(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordCopies: bindRecordCopies(verificationPackageRevision),
+    };
+  }
+  // PARTNER-CODES-1: the types whose rows are the codes of a partner.
+  if (declaresPartnerCodes(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      partnerCodes: bindPartnerCodes(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -2964,10 +3019,24 @@ function surfaceManifestPayload(
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
+    declaresNewBeside(original) ? NEW_BESIDE_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    holdsPartTotals(
+      original.surfaces,
+      new Set(
+        [
+          ...((original as { rollups?: readonly { fieldId: unknown }[] })
+            .rollups ?? []),
+          ...((original as { derivedTotals?: readonly { fieldId: unknown }[] })
+            .derivedTotals ?? []),
+        ].map(({ fieldId }) => String(fieldId)),
+      ),
+    )
+      ? LAYOUT_TOTALS_SURFACE_READER
+      : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -4327,6 +4396,11 @@ function verificationPlanPayload(
   const coreWrittenFieldIds = new Set(
     [...openItems.protectedFields.values()].flatMap((fields) => [...fields]),
   );
+  const workedOutFieldIds = new Set<string>(
+    packageRevision.languageVersion === 'v6'
+      ? (packageRevision.derivedDecimals ?? []).map(({ fieldId }) => fieldId)
+      : [],
+  );
   const confirmedFacts = confirmedFactEntities(packageRevision);
   const coreWrittenEntityIds = new Set(
     [...openItems.operations.values()].flatMap((binding) =>
@@ -4346,7 +4420,12 @@ function verificationPlanPayload(
       !ownNumberingOf(entry)?.onMoves &&
       !coreWrittenEntityIds.has(entry.entity.targetId),
   )) {
-    if (field.fieldType.kind === 'enumFieldType') {
+    // FORMULAS-1: nor is a choice a formula fills anybody's input: no write
+    // can name another option.
+    if (
+      field.fieldType.kind === 'enumFieldType' &&
+      !workedOutFieldIds.has(field.fieldId)
+    ) {
       addScenario({
         entityId: field.entity.targetId,
         kind: 'enumReject',

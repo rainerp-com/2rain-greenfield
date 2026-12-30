@@ -19,6 +19,7 @@ import {
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  aggregateShape,
   aggregateStageField,
   bindAggregateFilter,
   directlyWrittenEntityIds,
@@ -289,7 +290,7 @@ test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise 
     assert.ok(!real.has(id), `${id} is marked server-written`);
 });
 
-test('FAB-GAPS-3-S1 F1: totals beside a clock compile; a total over raised records still refuses', () => {
+test('FAB-GAPS-3-S1 F1: totals beside a clock compile; a total over raised records compiles since their maker asks it', () => {
   const authored = shop();
   assert.equal(
     refusalOf(
@@ -316,8 +317,35 @@ test('FAB-GAPS-3-S1 F1: totals beside a clock compile; a total over raised recor
         }),
       ]),
     ),
-    SERVER_WRITTEN,
-    'a total over records Raise inserts was admitted',
+    // TOTALS-RULE-1 (ruling of 29 December): their lines are held and counted by
+    // the ordinary create that Raise uses (totals-rule-made.test.ts).
+    'bound',
+    'a total over records Raise makes was refused',
+  );
+  // A credit inserts them past that create, so there the refusal stands.
+  const revision = v6(shop());
+  const byCredit = {
+    ...revision,
+    documentGenerations: (
+      revision as unknown as { documentGenerations: { target: object }[] }
+    ).documentGenerations.map((g) => ({
+      ...g,
+      target: { ...g.target, kind: 'credit' },
+    })),
+  } as unknown as typeof revision;
+  const link = revision.relations.find(
+    ({ sourceEntity }) => sourceEntity.targetId === TASK,
+  );
+  assert.ok(link);
+  assert.deepEqual(
+    aggregateShape(byCredit, {
+      entityId: link.targetEntity.targetId,
+      relationId: link.relationId,
+      operator: 'count',
+      maximumLines: 1000,
+    } as never),
+    { status: 'refused', message: SERVER_WRITTEN },
+    'a total over records a credit inserts was admitted',
   );
 });
 

@@ -29,9 +29,10 @@ import {
   isLabel,
   paperCodeRefusal,
 } from '../../canonical-model/src/label-paper.js';
-import type {
-  DocumentTemplatePointer,
-  DocumentTemplateRevision,
+import {
+  usesPaperGaps,
+  type DocumentTemplatePointer,
+  type DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
 
 import {
@@ -182,6 +183,16 @@ export function compileDocumentTemplates(
         );
       if (block.kind !== 'table') continue;
       const query = sourceQuery(definition, block.queryId, 'list');
+      if (
+        query &&
+        block.order &&
+        isOwnPlace(block.order) &&
+        !selectedField(definition, query, block.order.fieldId)
+      )
+        return refusal(
+          revisionId,
+          `“${block.label}” is sorted by “${block.order.label}”, which its list does not show.`,
+        );
       const relation = definition.relations.find(
         ({ relationId }) => relationId === block.parentRelationId,
       );
@@ -224,6 +235,10 @@ function linkedNamesRefusal(
   if (!printsLinkedNames(revision)) return null;
   const company = Boolean(header.legalEntityScope);
   for (const block of revision.layout) {
+    const sorted =
+      block.kind === 'table' && block.order && isLinkedPlace(block.order)
+        ? block.order
+        : null;
     const rows: readonly {
       readonly queryId: string;
       readonly columns: LinkedTableBlock['columns'];
@@ -238,12 +253,16 @@ function linkedNamesRefusal(
     for (const { queryId, columns } of rows) {
       const from = definition.queries.find((one) => one.queryId === queryId)
         ?.sourceEntity.targetId;
-      for (const column of columns.filter(isLinkedPlace)) {
+      for (const column of [
+        ...columns.filter(isLinkedPlace),
+        ...(sorted ? [sorted] : []),
+      ]) {
         const problem = linkedPlaceRefusal(
           definition,
           from ?? '',
           company,
           column,
+          header.sourceEntity.targetId,
         );
         if (problem) return `“${column.label}”: ${problem}`;
       }
@@ -530,6 +549,8 @@ function statementTemplateIsBound(
       surface.lifecycle === 'active' &&
       surface.openItemAccount,
   )?.openItemAccount;
+  // PAPERS-GAPS-1: a statement prints its frozen lines as they are.
+  if (usesPaperGaps(revision)) return false;
   if (
     !source ||
     !account ||

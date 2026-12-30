@@ -47,10 +47,10 @@ import {
 
 type Json = Record<string, unknown>;
 const PINS = {
-  budget: '400f7fb9fc672750536a713a3572c39f23afddb6871afb0a3530dbbe33bf34ce',
-  file: 'fa3ddf1d391de057b7d4019895fa3a6efb6c99f3204f9657f4529809f43d3f08',
-  oldest: '256cf195cdc678360123015e222fe15b7954dd26314e23512759e8654f074e23',
-  dueDate: '8b5c59764a472da465e491766704c7e48fe14e3f139239a3740610bdfebfc775',
+  budget: '8045b20f66c18faf568dbe4ab6234203924c266349692f8682479199ef8bb8eb',
+  file: '4e7ba9d189a7b9cfcdaf80bc7721f4731ddf4ec3a5e48de119ea7c71b1b7274d',
+  oldest: 'c3bcae57cb8a1d580b591bd4d30745b5149f4b6dfed8a1fd417f43c95801de2b',
+  dueDate: '399d8c79a1e2970d8b6342efc08f91ec4c9d121bdcd00297872a774c96a26b8a',
 };
 const { authored: plain } = composeSteps(MOVE_IN_STEPS.slice(0, -2));
 const apply = (base: Json, ...patches: Json[]): Json => {

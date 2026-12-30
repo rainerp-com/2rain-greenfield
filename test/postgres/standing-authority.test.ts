@@ -1090,6 +1090,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'north_star_internal.stock_part_person($1)',
         [w.west],
       ],
+      // FINISH-COST-1: the owner, who may type and read what goods cost.
+      'north_star_internal.stock_cost_owner': [
+        'north_star_internal.stock_cost_owner($1,(SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($2,$3)))',
+        [w.west, tenantId, environmentId],
+      ],
       // SALES-TAX-T1: a tax right, in one company, for the whole group and anywhere.
       'north_star_internal.tax_granted': [
         "north_star_internal.tax_granted($1,'northstar.tax:permission.registration_write','company') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_write','tenant') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_read','any')",

@@ -36,6 +36,7 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
       order?: string,
     ) => {
       const db = await w.pool.connect();
+      const acts: Promise<A | B>[] = [];
       let runs: Promise<[PromiseSettledResult<A>, PromiseSettledResult<B>]>;
       try {
         await db.query('BEGIN');
@@ -50,9 +51,11 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
           }
         };
         const one = first();
+        acts.push(one);
         one.catch(() => undefined);
         await until(1);
         const two = second();
+        acts.push(two);
         two.catch(() => undefined);
         await until(2);
         if (order)
@@ -68,6 +71,9 @@ test('BILL-PRICE-1: a take, a return and another bill beside the Issue', async (
       } finally {
         await db.query('ROLLBACK');
         db.release();
+        // Over before the next case, also where this one is red: an act still on
+        // its way would make that one red as well, or not, as the machine goes.
+        await Promise.allSettled(acts);
       }
       const done = await runs;
       for (const one of done)

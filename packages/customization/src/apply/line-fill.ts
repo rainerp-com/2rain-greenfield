@@ -10,6 +10,7 @@
  * the binder (`canonical-model/src/line-fill.ts`) stays the authority for
  * the rest (frozen states, priced lines, readers).
  */
+import { stateFieldIdOf } from '../../../canonical-model/src/record-fact.js';
 import { copyEngineButtons } from './engine-buttons.js';
 import {
   LINE_FILL_SENTENCES,
@@ -21,6 +22,8 @@ import {
   lineTableOf,
   type DeclareLineFill,
 } from '../line-fill.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
 import { isLineEntity } from './editor.js';
 import {
   type Json,
@@ -40,6 +43,69 @@ const targetOf = (value: unknown): string | undefined =>
 
 const active = (row: Json | undefined): row is Json =>
   row !== undefined && row.lifecycle !== 'retired';
+
+/**
+ * COPY-RECORD-1: a required field or link of the lines that a new fill leaves
+ * out, so that no line could ever be saved. Asked of the design a change leads
+ * to while it is DRAFTED, never when a recorded one is applied again: one that
+ * stands says it on its page instead.
+ */
+export function lineFillDraftProblem(
+  authored: Readonly<Json>,
+  members: readonly SingleCustomizationPatch[],
+): string | null {
+  const drafted = members.filter((one) => one.kind === 'declareLineFill');
+  if (!drafted.length) return null;
+  const design = authored as Json;
+  const started = new Set(
+    ((design.resolvedValues ?? []) as Json[])
+      .filter(({ suggest }) => suggest !== true)
+      .map(({ fieldId }) => String(fieldId)),
+  );
+  // A line with stages begins in its first one: the create gives it that.
+  for (const machine of list(design, 'stateMachines'))
+    if (active(machine)) started.add(stateFieldIdOf(machine));
+  const { workedOut } = lineFillGuarded(design);
+  const label = relationLabels(design);
+  for (const patch of drafted) {
+    const line = lineTableOf(
+      {
+        entities: list(design, 'entities'),
+        relations: list(design, 'relations'),
+      },
+      patch.lines,
+      patch.recordType,
+    );
+    const filled = new Set<string>(
+      [...patch.map, ...(patch.amounts ?? [])].map(({ to }) => to),
+    );
+    const left = (id: string) => !filled.has(id) && !started.has(id);
+    const missing = [
+      ...list(design, 'fields').flatMap((f) =>
+        active(f) &&
+        targetOf(f.entity) === line &&
+        f.presence === 'required' &&
+        !f.numbering &&
+        !workedOut(String(f.fieldId)) &&
+        left(String(f.fieldId))
+          ? [String(f.label)]
+          : [],
+      ),
+      ...list(design, 'relations').flatMap((r) =>
+        active(r) &&
+        r.ownership === 'reference' &&
+        targetOf(r.sourceEntity) === line &&
+        r.required === true &&
+        left(String(r.relationId))
+          ? [label(String(r.relationId))]
+          : [],
+      ),
+    ];
+    if (missing.length)
+      return `A line cannot be saved without ${missing.map((one) => `“${one}”`).join(', ')}, and this leaves ${missing.length === 1 ? 'it' : 'them'} out. Copy ${missing.length === 1 ? 'it' : 'them'} too, give ${missing.length === 1 ? 'it' : 'them'} a starting value, or let ${missing.length === 1 ? 'it' : 'them'} be empty.`;
+  }
+  return null;
+}
 
 export function declareLineFill(
   authored: Json,

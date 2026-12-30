@@ -49,6 +49,9 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { RecordCopyOffer } from './change-kinds/declare-record-copy.js';
+import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
+import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -68,6 +71,7 @@ import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js'
 import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
+import type { PartnerCodesOffer } from './change-kinds/declare-partner-codes.js';
 import type { RecordCodesOffer } from './change-kinds/declare-record-codes.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
@@ -144,7 +148,11 @@ import {
   type OpenedRecordRemoval,
   type OpenedRecordTarget,
 } from './opened-record.js';
-import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
+import {
+  guardMoveTargets,
+  ruledActions,
+  type GuardMoveTarget,
+} from './guard-move.js';
 import {
   activeSignatureSlots,
   relationLinkLabel,
@@ -609,6 +617,9 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly recordCopyOffers?: readonly RecordCopyOffer[];
+  readonly takenLimitOffers?: readonly TakenLimitOffer[];
+  readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -629,6 +640,7 @@ export interface CustomizationTargets {
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly fileImportOffers?: readonly FileImportOffer[];
   readonly recordCodesOffers?: readonly RecordCodesOffer[];
+  readonly partnerCodesOffers?: readonly PartnerCodesOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
@@ -1158,9 +1170,11 @@ export function documentOffers(
   const names = (
     query: Json,
     company: boolean,
+    /** The type of the paper's own record. */
+    header: string,
   ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
     const entityId = String((query.sourceEntity as Json).targetId);
-    const key = `${entityId} ${String(company)}`;
+    const key = `${entityId} ${String(company)} ${header}`;
     let found = placesOf.get(key);
     if (!found)
       placesOf.set(
@@ -1170,6 +1184,7 @@ export function documentOffers(
           entityId,
           company,
           linkName,
+          header,
         ).map((one) => ({
           fieldId: placeToken(one),
           label: one.label,
@@ -1208,6 +1223,7 @@ export function documentOffers(
   const listsOf = (
     relation: Json,
     company: boolean | null,
+    header: string,
     name: (childId: string) => string,
   ): DocumentTemplateTable[] => {
     const childId = String((relation.sourceEntity as Json).targetId);
@@ -1226,7 +1242,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
-        ...names(query, Boolean(query.legalEntityScope)),
+        ...names(query, Boolean(query.legalEntityScope), header),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1254,6 +1270,7 @@ export function documentOffers(
       listsOf(
         relation,
         company,
+        entityId,
         (childId) =>
           `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
       ).map((table) => ({
@@ -1265,6 +1282,7 @@ export function documentOffers(
           listsOf(
             under,
             company,
+            entityId,
             (childId) => entityLabel.get(childId) ?? childId,
           ),
         ),
@@ -1299,7 +1317,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 ...(worked.length && { worked }),
               };
             })
@@ -1327,7 +1345,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))
@@ -1580,6 +1598,9 @@ export function customizationTargets(
       fieldId: String(field.fieldId),
       label: String(field.label),
     }));
+  // TOTALS-RULE-1: the actions a rule can stop, by the stage they lead to.
+  const actionsOf = (entityId: string) =>
+    ruledActions(definition as unknown as Json, entityId);
   const validationTargets =
     definition.languageVersion === 'v6'
       ? recordTypes.flatMap(({ entityId, label }) => {
@@ -1908,7 +1929,51 @@ export function customizationTargets(
               });
             },
           );
+          // FORMULAS-1: the texts, yes/no and choices a formula reads and fills.
+          const otherKinds = (definition.relations ?? []).reduce<
+            NonNullable<LiteralValidationTarget['otherKinds']>
+          >(
+            (found, relation) => {
+              const from = (relation.sourceEntity as Json | undefined)
+                ?.targetId;
+              const to = (relation.targetEntity as Json | undefined)?.targetId;
+              if (
+                relation.lifecycle !== 'active' ||
+                relation.cardinality !== 'manyToOne' ||
+                from === to ||
+                (relation.ownership !== 'parentScopedChild' &&
+                  relation.ownership !== 'reference')
+              )
+                return found;
+              const relationId = String(relation.relationId);
+              return [
+                ...found,
+                ...(from === entityId
+                  ? kindsOf(definition, to)
+                      .filter(({ holds }) => holds !== 'date')
+                      .map((field) => ({
+                        ...field,
+                        relationId,
+                        ...(relation.ownership === 'reference'
+                          ? { link: linkLabel(relationId) }
+                          : {}),
+                      }))
+                  : []),
+                ...(to === entityId
+                  ? kindsOf(definition, from).map((field) => ({
+                      ...field,
+                      relationId,
+                      collection: entityLabel.get(String(from)) ?? String(from),
+                    }))
+                  : []),
+              ];
+            },
+            kindsOf(definition, entityId).filter(
+              ({ holds }) => holds !== 'date',
+            ),
+          );
           const facts = factOffers(definition, entityId, linkLabel);
+          const actions = actionsOf(entityId);
           return fields.length || asksMore(facts)
             ? [
                 {
@@ -1922,6 +1987,8 @@ export function customizationTargets(
                   ...(headerFields.length ? { headerFields } : {}),
                   ...(linkFields.length ? { linkFields } : {}),
                   ...(totals.length ? { totals } : {}),
+                  ...(actions.length ? { actions } : {}),
+                  ...(otherKinds.length ? { otherKinds } : {}),
                   ...(asksMore(facts) ? { facts } : {}),
                 },
               ]
@@ -3430,4 +3497,62 @@ function drawingsOf(definition: object): {
     return typeof list === 'string' ? { ...block, idle: list } : block;
   });
   return drawings.length ? { drawings } : {};
+}
+
+/** FORMULAS-1: the fields of a record type that hold no number. A stage is no
+ * choice here: actions move it. */
+function kindsOf(
+  definition: {
+    readonly fields: readonly Json[];
+    readonly stateMachines?: readonly Json[];
+  },
+  entityId: unknown,
+): readonly {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly holds: 'text' | 'yesNo' | 'choice' | 'date';
+  readonly options?: readonly { readonly id: string; readonly label: string }[];
+  readonly most?: number;
+}[] {
+  const stages = new Set(
+    (definition.stateMachines ?? []).map(
+      (machine) => (machine.stateField as Json | undefined)?.fieldId,
+    ),
+  );
+  const kinds = {
+    textFieldType: 'text',
+    booleanFieldType: 'yesNo',
+    enumFieldType: 'choice',
+    dateFieldType: 'date',
+  } as const;
+  return definition.fields.flatMap((field) => {
+    const type = field.fieldType as Json | undefined;
+    const kind = String(type?.kind);
+    if (
+      (field.entity as Json | undefined)?.targetId !== entityId ||
+      field.lifecycle !== 'active' ||
+      (field.classification !== 'public' &&
+        field.classification !== 'internal') ||
+      !Object.hasOwn(kinds, kind) ||
+      stages.has(field.fieldId)
+    )
+      return [];
+    const holds = kinds[kind as keyof typeof kinds];
+    return [
+      {
+        fieldId: String(field.fieldId),
+        label: String(field.label),
+        holds,
+        ...(holds === 'choice'
+          ? {
+              options: (type!.options as readonly Json[]).map((option) => ({
+                id: String(option.optionId),
+                label: String(option.label),
+              })),
+            }
+          : {}),
+        ...(holds === 'text' ? { most: Number(type!.maximumLength) } : {}),
+      },
+    ];
+  });
 }

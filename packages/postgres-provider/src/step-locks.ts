@@ -556,7 +556,10 @@ export async function lockStepKeys(
 }
 
 /** The longest owning path from a type to a root: a child is above its parent. */
-function heightOf(storage: StorageTargetPayloadV1, entityId: string): number {
+export function heightOf(
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): number {
   const parents = storage.relations.filter(
     (relation) =>
       relation.ownership === 'parentScopedChild' &&

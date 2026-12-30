@@ -154,7 +154,10 @@ import {
 } from '../../canonical-model/src/billed-moves.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
+  frozenLineStockBindings,
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
+  linePartsSql,
+  LineStockStorage,
   lineStockHoldMoveFeedsLines,
   lineStockLineFieldsWritten,
   requireNothingWaiting,
@@ -202,7 +205,26 @@ import {
   openLinePutBack,
   readLinePutBack,
 } from './line-put-back.js';
+import { structureBindings } from '../../canonical-model/src/structure.js';
+import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
+import {
+  areSetParts,
+  lockSetHeader,
+  lockSetLines,
+  makesSetParts,
+  markWentWith,
+  namesSet,
+  partByHand,
+  partDeeds,
+  SET_PARTS_REFUSED,
+  setsRules,
+  setNotesOfMove,
+  setStays,
+  SetPartsRefusal,
+  type SetLineWrite,
+  wentWith,
+} from './set-parts.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
   METER_READING_REFUSED,
@@ -248,7 +270,10 @@ import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { listConditions } from './list-condition-sql.js';
-import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
+import {
+  DEFAULT_TIME_TOTAL_SCALE,
+  MAXIMUM_TIMED_RECORDS,
+} from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
   countBetweenMoments,
@@ -266,7 +291,10 @@ import {
 } from '../../canonical-model/src/surface-presentation-schema.js';
 import { quantityOutputs } from '../../canonical-model/src/quantity-entry.js';
 import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
-import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import {
   issueLegalEntityReadScope,
   type FormerStart,
@@ -324,6 +352,8 @@ import {
   type LineFillPreview,
   type LineFillRequest,
   type SemanticOperationRequestEnvelope,
+  OPERATION_BOUNDARY_PERMISSION_ID,
+  OPERATION_POLICY_INPUT_VERSION,
   type TrustedInvocationChannel,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { z } from 'zod';
@@ -337,6 +367,8 @@ import {
   derivedOperandIds,
   derivedOperandsChanged,
   evaluateDerivedField,
+  termReadsToday,
+  TODAY_KEY,
   sameDecimal,
   sameDerivedValue,
   sameStoredOperand,
@@ -378,6 +410,8 @@ import {
 import {
   REPORT_READER_POLICY,
   reportCsv,
+  reportFilterWords,
+  reportRows,
   reportHash,
   reportPage,
   voidPapersLeftOut,
@@ -388,7 +422,17 @@ import {
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
-import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  periodWords,
+  saidWith,
+  sourceReportRows,
+} from '../../runtime/src/source-report.js';
+import {
+  dayCell,
+  excelFile,
+  momentCell,
+} from '../../runtime/src/excel-file.js';
+import { csvOfCells } from '../../runtime/src/report-csv-cell.js';
 import {
   runSourceReport,
   sourceReadable,
@@ -419,6 +463,7 @@ import {
   actionLineOwner,
   letActionTakeNumber,
   letActionWriteLine,
+  putOffTotals,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -426,6 +471,7 @@ import {
   writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { noteRuleReads } from './rule-reads.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -551,6 +597,17 @@ import {
   requireAmountLinkKept,
   type AmountScope,
 } from './approved-amount.js';
+import {
+  askWhenAllIsWritten,
+  holdTakenFrom,
+  keepWithinTaken,
+  lockPlace,
+  takenByRecords,
+  takenInOneAct,
+  takenSavepoint,
+  TAKEN_BUSY,
+  type TakenTeller,
+} from './taken-limits.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import {
   finishedLinks,
@@ -615,6 +672,13 @@ import {
   ownRecordsFor,
   type OwnRecords,
 } from '../../runtime/src/role-reads.js';
+import {
+  opensRecords,
+  totalsBehind,
+  type OpenedTotal,
+  type OpenTotalAsk,
+} from '../../runtime/src/total-records.js';
+import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import {
   RULE_READ_REFUSED,
   RULE_READ_UNSURE,
@@ -961,6 +1025,7 @@ import {
   type ListedStep,
   type StepLockRecord,
 } from './step-locks.js';
+import { storedPressNotes } from '../../runtime/src/press-notes.js';
 import { undoneStepNotes, undoneStepValue } from './step-notes.js';
 import type {
   LinkedMoveTarget,
@@ -1020,6 +1085,9 @@ interface MutationInput {
   /** JOB-RIGHT-1: a line that reads its header, written again after the
    * header's own write was judged. Set only by `rederiveLine`. */
   rederived?: true;
+  /** SETS-1: the platform writes this line as a part of a set. Set only by
+   * `#keepSetParts`; never parsed from a caller. */
+  ofSet?: true;
   /**
    * LINK-SET-LATER S1: the one link a set operation changes, its new target
    * (null clears it), and whether the actor may read that target in the
@@ -1063,6 +1131,14 @@ interface StartReads {
       readonly company: string | null;
     },
   ) => Promise<boolean>;
+  /** TOTALS-RULE-1: holds what a link that fills itself in takes from. */
+  readonly hold: (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    relationId: string,
+    target: string,
+    company: string | null,
+  ) => Promise<void>;
   /** The linked records read so far in this press, by type and ID. */
   readonly records: Map<string, QueryResultRow | null>;
 }
@@ -1593,8 +1669,26 @@ export class PostgresModuleRuntimeInterpreter
     }
     // The file holds what the page showed; when that changed, look again.
     if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
-    const bytes = sourceReportCsv(engine, page, input.company);
-    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    const called = input.export.companyName ?? input.company;
+    const rows = sourceReportRows(engine, page, called);
+    const written = csvOfCells(rows);
+    // One limit for both files: what a CSV may hold, an Excel file holds too.
+    if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
+    const bytes =
+      input.export.format === 'xlsx'
+        ? excelFile({
+            title: report.label,
+            rows,
+            about: [
+              ['Made', page.made],
+              ...page.times.map((_, at) => ['Period', periodWords(page, at)]),
+              ...(page.times.length
+                ? []
+                : [['As it is on', dayCell(page.today)]]),
+              ...saidWith(page).map((words) => ['Note', words]),
+            ],
+          })
+        : written;
     return this.#issueReportCsv(request, bytes, verifyAuthority, {
       source: engine.source.sourceId,
       times: page.times,
@@ -1822,13 +1916,27 @@ export class PostgresModuleRuntimeInterpreter
         ? page
         : { kind: 'narrow' };
     }
-    const bytes = reportCsv(
-      report,
-      snapshot,
-      input.company,
-      voidPapersLeftOut(report, input),
-    );
-    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    const voidLeftOut = voidPapersLeftOut(report, input);
+    const called = input.export.companyName ?? input.company;
+    const written = reportCsv(report, snapshot, called, voidLeftOut);
+    if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
+    const { zone } = snapshot.horizon;
+    const bytes =
+      input.export.format === 'xlsx'
+        ? excelFile({
+            title: report.label,
+            rows: reportRows(report, snapshot, called, voidLeftOut, (instant) =>
+              momentCell(instant, zone),
+            ),
+            about: [
+              ['Business date', dayCell(snapshot.horizon.businessDate)],
+              ['Made', momentCell(snapshot.horizon.readInstant, zone)],
+              ['Times', zone],
+              ...reportFilterWords(report, used),
+              ...Object.values(moved).map(({ said }) => ['Note', said]),
+            ],
+          })
+        : written;
     const issued = { ...request, input: used };
     return this.#issueReportCsv(issued, bytes, verifyAuthority, {
       measures: report.revision.body.measures.map((m) => m.measureId),
@@ -1842,7 +1950,7 @@ export class PostgresModuleRuntimeInterpreter
   /** The file is handed over only once its receipt is stored. */
   async #issueReportCsv(
     { view, input, report, remaining }: GroupedExecution,
-    bytes: string,
+    bytes: string | Buffer,
     verifyAuthority: (client: PoolClient) => Promise<void>,
     counted: Readonly<Record<string, unknown>>,
   ): Promise<ReportResult> {
@@ -1862,7 +1970,7 @@ export class PostgresModuleRuntimeInterpreter
             : input.parameters,
         ),
         ...counted,
-        format: 'csv',
+        format: typeof bytes === 'string' ? 'csv' : 'xlsx',
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),
@@ -1911,7 +2019,9 @@ export class PostgresModuleRuntimeInterpreter
       verifyAuthority,
     );
     remaining();
-    return { kind: 'csv', bytes, receiptId };
+    return typeof bytes === 'string'
+      ? { kind: 'csv', bytes, receiptId }
+      : { kind: 'xlsx', bytes, receiptId };
   }
 
   async executeAggregate(
@@ -2658,7 +2768,26 @@ export class PostgresModuleRuntimeInterpreter
           (await isOwnRecord(client, storage, recordId, own)))
       );
     };
-    return { may, records: new Map() };
+    const hold: StartReads['hold'] = (
+      client,
+      storage,
+      relationId,
+      target,
+      company,
+    ) => {
+      const entityId = storage.relations.find(
+        (one) => one.relationId === relationId,
+      )?.sourceEntityId;
+      return entityId === undefined
+        ? Promise.resolve()
+        : holdTakenFrom(
+            client,
+            { view: request.view, storage },
+            [{ entityId, links: [{ [relationId]: target }] }],
+            company,
+          );
+    };
+    return { may, hold, records: new Map() };
   }
 
   #quantityGrant(
@@ -2903,7 +3032,11 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<void> {
     const { view, binding, context, recordId } = request;
     const catalog = view.projections.operation.payload;
-    if (!holdsArrivalsFor(catalog, binding.targetLineEntity)) return;
+    if (
+      !holdsArrivalsFor(catalog, binding.targetLineEntity) &&
+      !makesSetParts(catalog, binding.targetLineEntity)
+    )
+      return;
     const storage = await this.#loadPinnedStorageTarget(client, request);
     const target = requiredEntity(storage, binding.targetEntity);
     const lines = requiredEntity(storage, binding.sourceLineEntity);
@@ -3066,7 +3199,7 @@ export class PostgresModuleRuntimeInterpreter
       async (client) => {
         if (channel === 'WORKFLOW')
           await assertWorkflowWriteFence(client, writer, this.#workflowRunId);
-        return withModuleRuntimeRole(client, async () => {
+        const filled = async () => {
           if (binding.mode !== 'append')
             await assertLineFillEmpty(
               client,
@@ -3074,6 +3207,14 @@ export class PostgresModuleRuntimeInterpreter
               request.binding,
               request.recordId,
             );
+          // TOTALS-RULE-1: the preview holds every record its lines name under
+          // a weaker lock; the ones they take from come first, and stronger.
+          await holdTakenFrom(
+            client,
+            { view, storage: scope.storage },
+            await linksOfFill(client, request, scope),
+            scope.company,
+          );
           const preview = await readLineFillPreview(
             client,
             request,
@@ -3108,6 +3249,8 @@ export class PostgresModuleRuntimeInterpreter
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
           const startReads = this.#startReads({ view, context });
+          const totals = this.#totalsReader(writer);
+          const counted: LiveLines = new Map();
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -3157,6 +3300,7 @@ export class PostgresModuleRuntimeInterpreter
               line,
               request.create,
               derived.input,
+              counted,
             );
             const reads = await this.#decideOnWrite(client, context, () =>
               this.#authorizeValidationReads(
@@ -3175,6 +3319,7 @@ export class PostgresModuleRuntimeInterpreter
               false,
               reads,
               this.#boundWriteInvariants(scope.storage),
+              totals.authorize,
             );
             refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
             await insertRecord(
@@ -3202,6 +3347,15 @@ export class PostgresModuleRuntimeInterpreter
               line,
               writer,
               prepared.input,
+            );
+            // SETS-1: and one that stands for a set has its parts.
+            await this.#keepSetParts(
+              client,
+              writer,
+              scope.storage,
+              this.#preparing(writer, view.entryPolicyVersion),
+              line,
+              { recordId: id, creates: true, asks: true },
             );
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
@@ -3273,7 +3427,18 @@ export class PostgresModuleRuntimeInterpreter
             'line-fill-o1',
           );
           return { command, mutationResult: { lineFill, readBack } };
-        });
+        };
+        return withModuleRuntimeRole(client, () =>
+          takenInOneAct(
+            client,
+            {
+              verifying: this.#documentNumbers === 'verificationSentinel',
+              tells: this.#takenTeller(writer),
+            },
+            (ask) => ask(),
+            filled,
+          ),
+        );
       },
       undefined,
       async (client) => {
@@ -4329,7 +4494,7 @@ export class PostgresModuleRuntimeInterpreter
               null,
               readable,
               prior,
-              undefined,
+              this.#totalsReader(press).authorize,
               undefined,
               true,
             );
@@ -4746,23 +4911,8 @@ export class PostgresModuleRuntimeInterpreter
     const readsAggregates = validationBindingsFor(request, parsedInput).some(
       (binding) => binding.aggregates?.length,
     );
-    let aggregatePolicyCurrent = false;
-    const authorizeAggregate: AggregateReadAuthorizer = (
-      client,
-      queryId,
-      permissionId,
-      legalEntityId,
-    ) =>
-      aggregatePolicyCurrent
-        ? this.#decideOnWrite(client, request.context, () =>
-            this.#authorizeAggregateRead(
-              request,
-              queryId,
-              permissionId,
-              legalEntityId,
-            ),
-          )
-        : Promise.resolve(false);
+    const totals = this.#totalsReader(asked);
+    const authorizeAggregate = totals.authorize;
     // G16 A1: a company-scoped target get is authorized in the SOURCE
     // record's company: the authorized create company here, and on update
     // the owner locked in the authorize step below (never membership-only).
@@ -4874,6 +5024,18 @@ export class PostgresModuleRuntimeInterpreter
     );
     if (unrun && !ownAttempt?.whole)
       throw new LinkedStepRefusalError('refused', unrun.compiled.stepId);
+    // TOTALS-RULE-1: what the whole press takes from other records is asked
+    // once, when all that it writes is written.
+    const tells = this.#takenTeller(asked);
+    const inOneAct =
+      <T>(run: (client: PoolClient) => Promise<T>) =>
+      (client: PoolClient) =>
+        takenInOneAct(
+          client,
+          { verifying: verifier, tells },
+          (ask) => withModuleRuntimeRole(client, ask),
+          () => run(client),
+        );
     const receipt = await this.#trust
       .executeIdempotentAcceptedMutation<SemanticRecordDto | null>(
         request.context,
@@ -4887,7 +5049,7 @@ export class PostgresModuleRuntimeInterpreter
           pointerId: request.view.pointer.pointerId,
           fence: request.view.pointer.fence,
         }),
-        async (client) => {
+        inOneAct(async (client) => {
           // The trust service holds the admitting generation on a receipt miss.
           if (
             needsQuantityLock &&
@@ -4910,11 +5072,7 @@ export class PostgresModuleRuntimeInterpreter
             authorizedValidationReads.clear();
             authorizedValidationReads.add(RULE_READS_UNSURE);
           }
-          if (readsAggregates)
-            aggregatePolicyCurrent =
-              this.#documentNumbers === 'verificationSentinel' ||
-              (await lockedPolicyVersion(client, request)) ===
-                request.policyVersion;
+          if (readsAggregates) await totals.current(client);
           const currentStorage = await this.#loadPinnedStorageTarget(
             client,
             request,
@@ -5111,6 +5269,53 @@ export class PostgresModuleRuntimeInterpreter
                       },
                     }
                   : numbered;
+                // SETS-1: the record of such a line once, in the strongest lock
+                // its parts need; and what a person says of one part by hand.
+                const setCatalog = request.view.projections.operation.payload;
+                const ofSets =
+                  !verifier &&
+                  (makesSetParts(setCatalog, currentEntity.entityId) ||
+                    areSetParts(setCatalog, currentEntity.entityId));
+                if (ofSets) {
+                  const rowsOf = {
+                    entityId: currentEntity.entityId,
+                    recordId:
+                      request.definition.effect.kind === 'createRecordEffect'
+                        ? null
+                        : entered.recordId,
+                    relations: entered.relations,
+                  };
+                  if (rowsOf.recordId === null)
+                    await lockSetLines(
+                      client,
+                      currentStorage,
+                      setCatalog,
+                      rowsOf,
+                    );
+                  await lockSetHeader(
+                    client,
+                    currentStorage,
+                    setCatalog,
+                    rowsOf,
+                  );
+                }
+                const byHand = ofSets
+                  ? await partByHand(client, currentStorage, setCatalog, {
+                      effectKind: request.definition.effect.kind,
+                      entityId: currentEntity.entityId,
+                      recordId: entered.recordId,
+                      patch: entered.patch,
+                      relations: entered.relations,
+                    }).catch((error: unknown) => {
+                      throw setRefusal(error, request.definition.operationId);
+                    })
+                  : {};
+                const dealt = Object.keys(byHand).length
+                  ? {
+                      ...entered,
+                      patch: Object.freeze({ ...entered.patch, ...byHand }),
+                    }
+                  : entered;
                 // ADR-0094 obligation 9: a line write on a totalled relation
                 // locks its existing row, then the header (after the company
                 // lock and dateTime resolution), before any path read; create
@@ -5119,6 +5324,65 @@ export class PostgresModuleRuntimeInterpreter
                 // prepared, so validations and write invariants see them. An
                 // update's one locked prior-row read is taken here, before the
                 // header lock, keeping the line-then-header order.
+                // TOTALS-RULE-1: what this record and its lines take from is
+                // held first of all: the values below read the same records
+                // under a weaker lock, and two people who both hold that one
+                // would wait for each other.
+                const moving = activeLineMoving({
+                  entityId: currentEntity.entityId,
+                  recordId: parsedInput.recordId,
+                  effectKind: request.definition.effect.kind,
+                });
+                await holdTakenFrom(
+                  client,
+                  { view: request.view, storage: currentStorage },
+                  [
+                    {
+                      entityId: currentEntity.entityId,
+                      links: [
+                        entered.relations,
+                        ...(entered.linkSet?.target
+                          ? [
+                              {
+                                [entered.linkSet.relationId]:
+                                  entered.linkSet.target,
+                              },
+                            ]
+                          : []),
+                        ...(moving ? [{ [moving.relationId]: moving.to }] : []),
+                        // A button that makes several: for all of them at once.
+                        ...(raised?.further ?? []).flatMap(({ request }) =>
+                          isRecord(request.input) &&
+                          isRecord(request.input.relations)
+                            ? [
+                                request.input.relations as Record<
+                                  string,
+                                  string
+                                >,
+                              ]
+                            : [],
+                        ),
+                      ],
+                    },
+                    ...(raised?.lines
+                      ? [
+                          {
+                            entityId: raised.lines.lineEntityId,
+                            links: [
+                              ...raised.rows,
+                              ...(raised.further ?? []).flatMap(
+                                ({ rows }) => rows,
+                              ),
+                            ].map((row) => row.relations ?? {}),
+                          },
+                        ]
+                      : []),
+                  ],
+                  entered.editCompany ?? writerCompany(currentEntity, entered),
+                  request.definition.effect.kind === 'createRecordEffect'
+                    ? undefined
+                    : { entity: currentEntity, recordId: entered.recordId },
+                );
                 // SANDBOXED-LOGIC-2: approved logic blocks used on this
                 // record add their re-validated values inside
                 // `prepareMutation` (applyLogicBlocksToWrite), the site every
@@ -5140,7 +5404,7 @@ export class PostgresModuleRuntimeInterpreter
                       currentStorage,
                       currentEntity,
                       dated,
-                      entered,
+                      dealt,
                       request.definition.effect.kind,
                       surfacePayload,
                     ),
@@ -5158,7 +5422,7 @@ export class PostgresModuleRuntimeInterpreter
                   currentEntity,
                   request.definition,
                   // LINK-START-1: a link that was filled in counts too.
-                  { ...entered, relations: derived.input.relations },
+                  { ...dealt, relations: derived.input.relations },
                 );
                 const input = derived.input;
                 const preparation = await prepareMutation(
@@ -5186,7 +5450,43 @@ export class PostgresModuleRuntimeInterpreter
                   currentEntity,
                   expandAddressInputs(currentEntity, preparation.input),
                 );
+                // SETS-1: what a line that stands for a set does to its parts,
+                // told on the change document of that line.
+                const partChanges: BusinessFieldChangeInput[] = [];
+                const keepParts = async (
+                  line: StorageEntity,
+                  write: Omit<SetLineWrite, 'entityId'>,
+                ) => {
+                  const kept = await this.#keepSetParts(
+                    client,
+                    { ...request, policyVersion },
+                    currentStorage,
+                    prepareMutation,
+                    line,
+                    write,
+                  );
+                  partChanges.push(...kept.changes);
+                  return kept.parts;
+                };
                 const write = async () => {
+                  const { kind } = request.definition.effect;
+                  const own = { recordId: input.recordId, creates: false };
+                  const line = {
+                    entityId: currentEntity.entityId,
+                    recordId: input.recordId,
+                  };
+                  const gone =
+                    kind === 'archiveRecordEffect'
+                      ? await keepParts(currentEntity, {
+                          ...own,
+                          leaving: true,
+                          asks: false,
+                        })
+                      : [];
+                  const back =
+                    kind === 'restoreRecordEffect' && ofSets
+                      ? await wentWith(client, currentStorage, setCatalog, line)
+                      : [];
                   const stored = await executeMutationOnClient(
                     client,
                     currentStorage,
@@ -5197,6 +5497,62 @@ export class PostgresModuleRuntimeInterpreter
                     this.#capabilityFactories,
                     this.#documentNumbers,
                   );
+                  await markWentWith(
+                    client,
+                    currentStorage,
+                    setCatalog,
+                    line,
+                    gone,
+                  );
+                  if (kind !== 'archiveRecordEffect')
+                    await keepParts(currentEntity, {
+                      ...own,
+                      // Given its set only now, it is as new as an added one.
+                      creates:
+                        kind === 'createRecordEffect' ||
+                        namesSet(setCatalog, currentEntity.entityId, [
+                          ...(input.linkSet ? [input.linkSet.relationId] : []),
+                          ...Object.keys(input.relations),
+                        ]),
+                      again:
+                        kind === 'updateRecordEffect' &&
+                        preparation.changes.every(saysTheSame),
+                      wentWith: back,
+                      asks:
+                        kind !== 'updateRecordEffect' ||
+                        asksForParts(
+                          setCatalog,
+                          currentEntity.entityId,
+                          preparation.changes,
+                        ),
+                    });
+                  // Before its parts were back it stood for goods of its own,
+                  // and held them where its item is kept in stock by now.
+                  if (back.length)
+                    await settleHeldLine(
+                      client,
+                      currentStorage,
+                      currentEntity,
+                      request,
+                      input,
+                    );
+                  // A part somebody brought back says what its line says now.
+                  if (
+                    kind === 'restoreRecordEffect' &&
+                    areSetParts(setCatalog, currentEntity.entityId)
+                  )
+                    for (const above of await this.#linesAbove(
+                      client,
+                      currentStorage,
+                      setCatalog,
+                      currentEntity,
+                      input.recordId,
+                    ))
+                      await keepParts(above.line, {
+                        recordId: above.recordId,
+                        creates: false,
+                        asks: false,
+                      });
                   await validateSelectionSources(
                     client,
                     currentStorage,
@@ -5282,10 +5638,10 @@ export class PostgresModuleRuntimeInterpreter
                   lines: () =>
                     effectKind === 'updateRecordEffect' ||
                     effectKind === 'transitionStateEffect'
-                      ? rederiveHeaderLines(
+                      ? this.#rederiveLines(
                           client,
                           currentStorage,
-                          request,
+                          { ...request, policyVersion },
                           prepareMutation,
                           currentEntity,
                           input.recordId,
@@ -5293,7 +5649,6 @@ export class PostgresModuleRuntimeInterpreter
                           // re-read by the lines like a typed one.
                           preparation.input.patch,
                           verifier,
-                          this.#boundWriteInvariants(currentStorage),
                         )
                       : effectKind === 'restoreRecordEffect'
                         ? rederiveRestoredLine(
@@ -5379,6 +5734,7 @@ export class PostgresModuleRuntimeInterpreter
                   }[],
                 ): Promise<void> => {
                   const { line, create } = target;
+                  const counted: LiveLines = new Map();
                   for (const row of rows) {
                     const given = parseMutationInput(
                       create,
@@ -5411,6 +5767,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       create,
                       seed,
+                      counted,
                     );
                     const derivedLine = await deriveStoredDecimals(
                       client,
@@ -5479,6 +5836,12 @@ export class PostgresModuleRuntimeInterpreter
                       dated,
                       seed.recordId,
                     );
+                    if (!verifier)
+                      await keepParts(line, {
+                        recordId: seed.recordId,
+                        creates: true,
+                        asks: true,
+                      });
                   }
                 };
                 const requireCreatedTotals = () =>
@@ -5586,13 +5949,16 @@ export class PostgresModuleRuntimeInterpreter
                   command: acceptedCommand(
                     { ...request, policyVersion },
                     withChanges(
-                      refilled
+                      refilled || partChanges.length
                         ? {
                             ...preparation,
-                            changes: mergeFieldChanges(
-                              preparation.changes,
-                              refilled.changes,
-                            ),
+                            changes: [
+                              ...mergeFieldChanges(
+                                preparation.changes,
+                                refilled?.changes ?? [],
+                              ),
+                              ...partChanges,
+                            ],
                           }
                         : preparation,
                     ),
@@ -6024,7 +6390,7 @@ export class PostgresModuleRuntimeInterpreter
               },
             ),
           };
-        },
+        }),
         (raised?.serialize &&
           (async (client) =>
             raised.serialize!(client, async (company) =>
@@ -6134,6 +6500,21 @@ export class PostgresModuleRuntimeInterpreter
           const update =
             request.definition.effect.kind === 'updateRecordEffect' ||
             request.definition.effect.kind === 'setRelationEffect';
+          // SETS-1: the line that names a set, then its parts, before either
+          // is held alone: whoever writes one of them comes the same way.
+          if (this.#documentNumbers !== 'verificationSentinel')
+            await withModuleRuntimeRole(client, () =>
+              lockSetLines(
+                client,
+                storage,
+                request.view.projections.operation.payload,
+                {
+                  entityId: entity.entityId,
+                  recordId: parsedInput.recordId,
+                  relations: {},
+                },
+              ),
+            );
           recordCompany = entity.legalEntity
             ? await withModuleRuntimeRole(client, () =>
                 readRecordCompany(client, entity, parsedInput.recordId, {
@@ -6246,10 +6627,18 @@ export class PostgresModuleRuntimeInterpreter
             request.view.projections.operation.payload,
             request.definition.effect.entity.targetId,
           ) ||
+          makesSetParts(
+            request.view.projections.operation.payload,
+            request.definition.effect.entity.targetId,
+          ) ||
           (request.definition.effect.kind === 'updateRecordEffect' &&
             request.definition.inputContract?.headerDependents?.some(
               ({ lineEntityId }) =>
                 holdsArrivalsFor(
+                  request.view.projections.operation.payload,
+                  lineEntityId,
+                ) ||
+                makesSetParts(
                   request.view.projections.operation.payload,
                   lineEntityId,
                 ),
@@ -6318,6 +6707,41 @@ export class PostgresModuleRuntimeInterpreter
               this.#providerErrorMappings,
             ) ?? error);
       });
+    // SETS-1: a move that holds says what Take says of the sets it held for.
+    const setNotes =
+      receipt.mutationResult &&
+      request.definition.effect.kind === 'transitionStateEffect'
+        ? await setNotesOfMove(
+            this.pool,
+            request.context,
+            request.view.projections.operation.payload,
+            (client) => this.#loadPinnedStorageTarget(client, request),
+            {
+              operationId: request.definition.operationId,
+              recordId: parsedInput.recordId,
+            },
+          )
+        : [];
+    const undone = linkedPlan?.steps.some(
+      ({ compiled }) => compiled.whenRefused,
+    )
+      ? (
+          await undoneStepNotes(
+            this.pool,
+            request.context,
+            receipt.changeDocumentId,
+            linkedPlan.steps
+              .filter(({ compiled }) => compiled.whenRefused)
+              .map(({ compiled }) => auditFieldId(compiled.stepId)),
+            parsePinnedOperationCatalog(
+              request.view.projections.operation.payload,
+            ),
+          )
+        ).capabilityResult
+      : undefined;
+    const said = storedPressNotes(
+      setNotes.map((text) => ({ text, plain: text, about: [] })),
+    );
     return Object.freeze({
       kind: 'semanticOperationResult',
       operationId: request.definition.operationId,
@@ -6332,18 +6756,13 @@ export class PostgresModuleRuntimeInterpreter
       schemaVersion: SEMANTIC_OPERATION_RESULT_VERSION,
       // STEPS-1 (d): a step left undone is said on the page, and said again to
       // a repeated request: it is read from what the action stored.
-      ...(linkedPlan?.steps.some(({ compiled }) => compiled.whenRefused)
-        ? await undoneStepNotes(
-            this.pool,
-            request.context,
-            receipt.changeDocumentId,
-            linkedPlan.steps
-              .filter(({ compiled }) => compiled.whenRefused)
-              .map(({ compiled }) => auditFieldId(compiled.stepId)),
-            parsePinnedOperationCatalog(
-              request.view.projections.operation.payload,
-            ),
-          )
+      ...(undone || setNotes.length
+        ? {
+            capabilityResult: {
+              notes: [...(undone?.notes ?? []), ...said.notes],
+              noteReads: [...(undone?.noteReads ?? []), ...said.noteReads],
+            },
+          }
         : {}),
       trust: Object.freeze({
         changeDocumentId: receipt.changeDocumentId,
@@ -6856,6 +7275,19 @@ export class PostgresModuleRuntimeInterpreter
         )
       : [];
     const revision = await under(async () => {
+      const acted = [
+        ...records,
+        ...charged,
+        ...undone.records,
+        ...booked.map(({ unit }) => unit),
+        ...(await billedLineRecords(
+          client,
+          storage,
+          request.view,
+          request.context,
+          steps,
+        )),
+      ];
       await lockStepRecords(
         client,
         storage,
@@ -6863,16 +7295,13 @@ export class PostgresModuleRuntimeInterpreter
         [
           ...hosts,
           ...bought,
-          ...records,
-          ...charged,
-          ...undone.records,
-          ...booked.map(({ unit }) => unit),
-          ...(await billedLineRecords(
+          ...acted,
+          // TOTALS-RULE-1: and what they take from, in the same one order.
+          ...(await takenByRecords(
             client,
-            storage,
-            request.view,
-            request.context,
-            steps,
+            { view: request.view, storage },
+            acted,
+            company,
           )),
         ],
         others,
@@ -7239,6 +7668,13 @@ export class PostgresModuleRuntimeInterpreter
     );
     const command = await withModuleRuntimeRole(client, async () => {
       try {
+        await holdTakenFrom(
+          client,
+          { view: request.view, storage },
+          [{ entityId: entity.entityId, links: [] }],
+          parsed.editCompany ?? company,
+          { entity, recordId },
+        );
         await lockTotalledParents(
           client,
           storage,
@@ -7294,16 +7730,15 @@ export class PostgresModuleRuntimeInterpreter
         // changes recorded on B's change document.
         const { withChanges } = await after.totals({
           lines: () =>
-            rederiveHeaderLines(
+            this.#rederiveLines(
               client,
               storage,
-              request,
+              { ...request, policyVersion },
               prepare,
               entity,
               parsed.recordId,
               preparation.input.patch,
               verifier,
-              this.#boundWriteInvariants(storage),
             ),
           own: () =>
             refreshOwnTotals(
@@ -7523,6 +7958,364 @@ export class PostgresModuleRuntimeInterpreter
     return granted;
   }
 
+  /**
+   * SETS-1: the parts of a line that stands for a set, written in that line's
+   * own save, each by the action a person would use and with their right to it.
+   * Each goes through the shared preparation and the one writer, so a waiting
+   * slip, parts that are out, a hold and a total are asked as for any line.
+   */
+  async #keepSetParts(
+    client: PoolClient,
+    request: SemanticOperationExecutionRequest,
+    storage: StorageTargetPayloadV1,
+    prepare: PrepareMutation,
+    line: StorageEntity,
+    write: Omit<SetLineWrite, 'entityId'>,
+  ): Promise<{
+    readonly changes: readonly BusinessFieldChangeInput[];
+    /** The parts that were written. */
+    readonly parts: readonly string[];
+  }> {
+    const { view } = request;
+    const catalog = view.projections.operation.payload;
+    // Verification arranges records that belong to nothing.
+    if (
+      this.#documentNumbers === 'verificationSentinel' ||
+      !makesSetParts(catalog, line.entityId)
+    )
+      return { changes: [], parts: [] };
+    const { operationId } = request.definition;
+    const sets = await partDeeds(client, storage, catalog, {
+      ...write,
+      entityId: line.entityId,
+    }).catch(async (error: unknown) => {
+      // What a list is called is told to whoever may read lists.
+      const company =
+        error instanceof SetPartsRefusal && error.unnamed
+          ? await readRecordCompany(client, line, write.recordId)
+          : null;
+      // And a part by its name, to whoever may read those lines as well.
+      const asked = [
+        ...structureBindings(catalog).map(({ binding }) => binding.entity),
+        ...(error instanceof SetPartsRefusal && error.names === 'part'
+          ? setsRules(storage, catalog).flatMap(({ from, host }) =>
+              from === line.entityId ? [host.lineEntity] : [],
+            )
+          : []),
+      ];
+      const reads =
+        company === null ||
+        (await this.#decideOnWrite(client, request.context, async () => {
+          for (const entityId of asked)
+            if (
+              !(await this.#authorizeLinkTargetRead(
+                { view, policyVersion: null },
+                company,
+                entityId,
+              ))
+            )
+              return false;
+          return true;
+        }));
+      throw setRefusal(error, operationId, !reads);
+    });
+    const parts: string[] = [];
+    const changes: BusinessFieldChangeInput[] = [];
+    const operations = parsePinnedOperationCatalog(catalog);
+    const invariants = this.#boundWriteInvariants(storage);
+    const starts = this.#startReads(request);
+    for (const { entityId, company, deeds, line: number } of sets) {
+      const part = requiredEntity(storage, entityId);
+      const allowed = new Set<string>();
+      for (const deed of deeds) {
+        const definition = operations.find(
+          (op) =>
+            op.lifecycle === 'active' &&
+            op.effect.kind === deed.kind &&
+            'entity' in op.effect &&
+            op.effect.entity.targetId === entityId &&
+            'inputContract' in op,
+        ) as RegisteredRecordOperationDefinition | undefined;
+        if (!definition)
+          throw failure(
+            'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+            'The parts of a set have no action that writes them.',
+            entityId,
+          );
+        if (!allowed.has(definition.operationId)) {
+          if (!(await this.#mayWritePart(client, request, definition, company)))
+            throw failure(
+              SET_PARTS_REFUSED,
+              'This line stands for a set, and its parts are lines that your role may not write. Ask whoever sets up the roles. Nothing was saved.',
+              request.definition.operationId,
+            );
+          allowed.add(definition.operationId);
+        }
+        const partId = 'recordId' in deed ? deed.recordId : randomUUID();
+        if (!parts.includes(partId)) parts.push(partId);
+        const written: SemanticOperationExecutionRequest = {
+          ...request,
+          definition,
+          input: { recordId: partId },
+        };
+        const seed: MutationInput =
+          deed.kind === 'createRecordEffect'
+            ? {
+                ...parseMutationInput(
+                  definition,
+                  {
+                    recordId: partId,
+                    legalEntityId: company,
+                    // A number of its own is given to it, never written.
+                    values: Object.fromEntries(
+                      Object.entries(deed.values).filter(
+                        ([fieldId]) =>
+                          !definition.inputContract?.assignedFields?.some(
+                            (one) => one.fieldId === fieldId,
+                          ),
+                      ),
+                    ),
+                    relations: deed.relations,
+                  },
+                  view.projections.surface.payload,
+                ),
+                ofSet: true,
+              }
+            : {
+                recordId: partId,
+                expectedRevision: deed.revision,
+                patch: 'values' in deed ? deed.values : {},
+                relations: {},
+                systemInput: null,
+                editCompany: company,
+                ofSet: true,
+              };
+        const filled =
+          deed.kind === 'createRecordEffect'
+            ? await resolveStartingValues(
+                client,
+                storage,
+                part,
+                definition,
+                view,
+                await assignDocumentNumbers(
+                  client,
+                  part,
+                  definition,
+                  await withCostFor(client, view, part, definition, seed, true),
+                  this.#documentNumbers,
+                ),
+                { verifying: false, reads: starts },
+              )
+            : seed;
+        const derived = await deriveStoredDecimals(
+          client,
+          storage,
+          part,
+          definition,
+          view,
+          filled,
+        );
+        await lockTotalledParents(
+          client,
+          storage,
+          part,
+          definition,
+          derived.input,
+        );
+        const prepared = await prepare(
+          client,
+          written,
+          storage,
+          part,
+          derived.input,
+          false,
+          ASK_RULE_READS,
+          invariants,
+        );
+        refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+        await executeMutationOnClient(
+          client,
+          storage,
+          part,
+          written,
+          expandedInput(part, prepared.input),
+          [],
+          this.#capabilityFactories,
+          this.#documentNumbers,
+        ).catch((error: unknown) => {
+          // Said of the line the person changed, and of the part that is out.
+          if (
+            error instanceof ModuleRuntimeInterpreterError &&
+            error.code === LINE_STOCK_PARTS_OUT
+          )
+            throw failure(
+              LINE_STOCK_PARTS_OUT,
+              `Line ${number} stands for a set, and a part of it is still out. ${error.message}`,
+              operationId,
+            );
+          throw error;
+        });
+        const totals = await refreshHeaderTotals(
+          client,
+          storage,
+          written,
+          prepare,
+          part,
+          prepared.input,
+          false,
+          invariants,
+        );
+        changes.push(
+          ...prepared.changes.map((change) =>
+            Object.freeze({
+              ...change,
+              fieldId: auditFieldId(`line.${partId}.${change.fieldId}`),
+            }),
+          ),
+        );
+        // A total read again after each part is told once, as it stands last.
+        for (const total of totals) {
+          const at = changes.findIndex((one) => one.fieldId === total.fieldId);
+          if (at < 0) changes.push(total);
+          else
+            changes[at] = Object.freeze({
+              ...changes[at]!,
+              newState: total.newState,
+            });
+        }
+      }
+    }
+    return { changes, parts };
+  }
+
+  /** SETS-1: the lines a header edit works out again, and the parts of those
+   * that stand for a set: their number may come from the record. */
+  async #rederiveLines(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    request: SemanticOperationExecutionRequest,
+    prepare: PrepareMutation,
+    header: StorageEntity,
+    headerId: string,
+    patch: Readonly<Record<string, ImmutableJsonValue>>,
+    verifying: boolean,
+  ): Promise<readonly BusinessFieldChangeInput[]> {
+    const written = new Map<string, string[]>();
+    const changes = [
+      ...(await rederiveHeaderLines(
+        client,
+        storage,
+        request,
+        prepare,
+        header,
+        headerId,
+        patch,
+        verifying,
+        this.#boundWriteInvariants(storage),
+        written,
+      )),
+    ];
+    const catalog = request.view.projections.operation.payload;
+    for (const [entityId, ids] of written) {
+      if (verifying || !makesSetParts(catalog, entityId)) continue;
+      const line = requiredEntity(storage, entityId);
+      for (const recordId of ids) {
+        // The record is held already: its lines are asked for, never waited on.
+        await lockSetLines(
+          client,
+          storage,
+          catalog,
+          { entityId, recordId, relations: {} },
+          false,
+        ).catch((error: unknown) => {
+          throw (error as { code?: unknown }).code === '55P03'
+            ? failure(
+                HEADER_LINES_BUSY,
+                'A line of this record is being changed by someone else. Try again.',
+                entityId,
+              )
+            : error;
+        });
+        changes.push(
+          ...(
+            await this.#keepSetParts(client, request, storage, prepare, line, {
+              recordId,
+              creates: false,
+              asks: true,
+            })
+          ).changes,
+        );
+      }
+    }
+    return changes;
+  }
+
+  /** SETS-1: the lines a part names, one for each rule. */
+  async #linesAbove(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    catalog: unknown,
+    part: StorageEntity,
+    recordId: string,
+  ): Promise<
+    readonly { readonly line: StorageEntity; readonly recordId: string }[]
+  > {
+    const found = [];
+    for (const { host, from } of setsRules(storage, catalog)) {
+      if (host.lineEntity !== part.entityId) continue;
+      const link = storage.relations.find(
+        ({ relationId }) => relationId === host.sets.of,
+      )!.relationColumn.physicalName;
+      const { rows } = await client.query<{ id: string | null }>(
+        `SELECT ${quoted(link)}::text AS id FROM north_star_module.${quoted(part.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${quoted(part.recordIdentity.column)} = $1`,
+        [recordId],
+      );
+      const line = requiredEntity(storage, from);
+      for (const { id } of rows) if (id) found.push({ line, recordId: id });
+    }
+    return found;
+  }
+
+  /** SETS-1: the right of the action that writes a part, in its company, by
+   * the live policy the write itself holds. */
+  async #mayWritePart(
+    client: PoolClient,
+    { view, context, policyVersion }: SemanticOperationExecutionRequest,
+    definition: RegisteredRecordOperationDefinition,
+    company: string,
+  ): Promise<boolean> {
+    if (!this.#validationReadPolicy) return false;
+    return this.#decideOnWrite(client, context, async () => {
+      const policy = await this.#validationReadPolicy!(view.release.releaseId);
+      const input = {
+        input: { legalEntityId: company },
+        operationId: definition.operationId,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      };
+      for (const [permissionId, kind] of [
+        [OPERATION_BOUNDARY_PERMISSION_ID, 'semanticOperationPolicyInput'],
+        [definition.permissionId, 'registeredSemanticOperationPolicyInput'],
+      ] as const) {
+        const { decision, policyVersion: decided } =
+          await authorizeCurrentPolicy(policy, view, permissionId, {
+            ...input,
+            kind,
+          });
+        if (
+          decision !== 'ALLOW' ||
+          (policyVersion !== null && decided !== policyVersion)
+        )
+          return false;
+      }
+      return true;
+    });
+  }
+
   /** `prepareMutationOnClient` as one write lends it to the writes it makes: a
    * rule of theirs is asked for when it is prepared (`ASK_RULE_READS`). */
   #preparing(
@@ -7535,6 +8328,7 @@ export class PostgresModuleRuntimeInterpreter
       policyVersion,
     );
     const asked = new Map<string, Promise<ReadonlySet<string>>>();
+    const totals = this.#totalsReader({ ...request, policyVersion });
     return async (
       client,
       written,
@@ -7543,7 +8337,9 @@ export class PostgresModuleRuntimeInterpreter
       input,
       verifying,
       reads,
-      ...rest
+      writeInvariants,
+      // TOTALS-RULE-1: a write that a write makes reads its totals as well.
+      authorizeAggregate = totals.authorize,
     ) =>
       prepareMutationOnClient(
         quantities,
@@ -7556,8 +8352,141 @@ export class PostgresModuleRuntimeInterpreter
         reads === ASK_RULE_READS
           ? await this.#askRuleReads(client, written, input, asked)
           : reads,
-        ...rest,
+        writeInvariants,
+        authorizeAggregate,
       );
+  }
+
+  /**
+   * TOTALS-RULE-1: whether this person may be told what is left of a record:
+   * by the right to open it and the records that are added up, all of them and
+   * every field that is read, in the company of the record.
+   */
+  #takenTeller(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'policyVersion'
+    >,
+  ): TakenTeller {
+    const { view, context } = request;
+    return async (client, storage, limit, { recordId, company }) => {
+      const readPolicy = this.#validationReadPolicy;
+      if (this.#documentNumbers === 'verificationSentinel' || !readPolicy)
+        return null;
+      // A person is told what the record's own page tells them, by the very
+      // decision of that page; a narrowed or unstated server shows no total.
+      if (this.#queryPolicyNarrowing !== 'none') return null;
+      const entity = requiredEntity(storage, limit.entityId);
+      if (
+        // A shared record is taken from by every company; nobody is asked for
+        // the right to read them all.
+        company === null &&
+        limit.totals.some(
+          ({ childEntityId }) =>
+            requiredEntity(storage, childEntityId).legalEntity,
+        )
+      )
+        return null;
+      const labels = (storage as Partial<PinnedStorageTarget>).guardLabels;
+      const titled = labels && listTitleColumn(labels, entity);
+      const companies = company === null ? [] : [company];
+      const gets = (
+        view.projections.query.payload as unknown as {
+          readonly queries: readonly RegisteredQueryDefinition[];
+        }
+      ).queries.filter(
+        (one) =>
+          one.lifecycle === 'active' &&
+          one.queryType === 'get' &&
+          one.sourceEntityId === limit.entityId &&
+          !one.readModel,
+      );
+      const totals = limit.totals.map(({ fieldId }) => fieldId);
+      const shown = gets.filter((one) =>
+        totals.every((id) => one.rollups?.some((sum) => sum.fieldId === id)),
+      );
+      if (!shown.length) return null;
+      const told = await this.#decideOnWrite(client, context, async () => {
+        if (
+          !(await this.#authorizeLinkTargetRead(
+            { view, policyVersion: null },
+            company,
+            limit.entityId,
+          ))
+        )
+          return null;
+        const policy = await readPolicy(view.release.releaseId);
+        const page = new SemanticQueryGateway(policy);
+        for (const { queryId } of shown) {
+          const withheld = await page.previewWithheldTotals(
+            view as Parameters<typeof page.previewWithheldTotals>[0],
+            queryId,
+            companies,
+          );
+          if (totals.some((id) => withheld.has(id))) return null;
+        }
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          [limit.limitField, ...(titled ? [titled.canonicalFieldId] : [])],
+          undefined,
+          companies,
+        );
+        if (hidden.has(limit.limitField)) return null;
+        // The record itself may be one of somebody else.
+        return hasOwnRecords(view) &&
+          (await ownRecordsFor(policy, view, companies)).has(limit.entityId)
+          ? null
+          : { title: titled && !hidden.has(titled.canonicalFieldId) };
+      });
+      if (!told) return null;
+      if (!told.title || !titled) return '';
+      const values: unknown[] = [recordId];
+      const { rows } = await client.query<{ title: string | null }>(
+        `SELECT ${quoted(titled.physicalName)}::text AS title
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}`,
+        values,
+      );
+      return rows[0]?.title?.trim() ?? '';
+    };
+  }
+
+  /**
+   * TOTALS-RULE-1: how every write of a request asks whether its person may
+   * read the records a rule's total adds up: by the policy version the request
+   * was let in under, held against a change until the write is done.
+   */
+  #totalsReader(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'policyVersion'
+    >,
+  ): {
+    readonly current: (client: PoolClient) => Promise<boolean>;
+    readonly authorize: AggregateReadAuthorizer;
+  } {
+    let held: boolean | undefined;
+    const current = async (client: PoolClient) =>
+      (held ??=
+        this.#documentNumbers === 'verificationSentinel' ||
+        (await lockedPolicyVersion(client, request)) === request.policyVersion);
+    return {
+      current,
+      authorize: (client, queryId, permissionId, legalEntityId) =>
+        this.#decideOnWrite(
+          client,
+          request.context,
+          async () =>
+            (await current(client)) &&
+            this.#authorizeAggregateRead(
+              request,
+              queryId,
+              permissionId,
+              legalEntityId,
+            ),
+        ),
+    };
   }
 
   /** ROLE-LINE-1: the same for a write that a write makes: a line of a button,
@@ -7808,7 +8737,7 @@ export class PostgresModuleRuntimeInterpreter
    * unreadable, so the rule refuses as unreadable: never a partial total.
    */
   async #authorizeAggregateRead(
-    request: SemanticOperationExecutionRequest,
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'policyVersion'>,
     queryId: string,
     permissionId: string,
     legalEntityId: string | null,
@@ -8033,6 +8962,48 @@ async function assertRestorableLineFill(
       ? { id: claim.source_id, digest: claim.source_digest }
       : null,
   );
+}
+
+/** The records that the lines of a fill will name, both headers being held. */
+async function linksOfFill(
+  client: PoolClient,
+  { binding }: LineFillRequest,
+  { company, storage, template }: LineFillScope,
+): Promise<Parameters<typeof holdTakenFrom>[2]> {
+  const source = requiredEntity(storage, binding.sourceLineEntity);
+  const linkOf = (relationId: string) =>
+    storage.relations.find(
+      (one) =>
+        one.relationId === relationId && one.sourceEntityId === source.entityId,
+    );
+  const pairs = binding.map.flatMap((pair) => {
+    const link = linkOf(pair.from);
+    return link ? [{ to: pair.to, link }] : [];
+  });
+  const parent = linkOf(binding.sourceLines);
+  if (!pairs.length || !parent) return [];
+  const rows = await fillRecords(
+    client,
+    source,
+    company,
+    parent.relationColumn.physicalName,
+    template.recordId,
+    '',
+    pairs.map(({ link }) => link.relationColumn.physicalName),
+  );
+  return [
+    {
+      entityId: binding.targetLineEntity,
+      links: rows.map((row) =>
+        Object.fromEntries(
+          pairs.map(({ link, to }) => [
+            to,
+            row[link.relationColumn.physicalName] as string | null,
+          ]),
+        ),
+      ),
+    },
+  ];
 }
 
 async function readLineFillPreview(
@@ -9075,8 +10046,9 @@ async function fillingWhatMayChange<T>(
       made: false,
       filled: new Set(),
     });
+  const taken = await takenSavepoint(client, 'starting_values');
   const back = async () => {
-    await client.query('ROLLBACK TO SAVEPOINT starting_values');
+    await taken();
     forget();
   };
   /** Null: refused with what was filled in, and taken back. */
@@ -9098,7 +10070,9 @@ async function fillingWhatMayChange<T>(
         fill.refused ||
         !(fill.made || how.stay || how.says) ||
         !(error instanceof ModuleRuntimeInterpreterError) ||
-        code === 'MODULE_REVISION_CONFLICT'
+        code === 'MODULE_REVISION_CONFLICT' ||
+        // Somebody else has the record: no rule refused what was filled in.
+        code === TAKEN_BUSY
       )
         throw error;
       await back();
@@ -9107,7 +10081,6 @@ async function fillingWhatMayChange<T>(
   };
   const without = () =>
     accept({ allowed: false, made: false, filled: new Set() });
-  await client.query('SAVEPOINT starting_values');
   const filled = new Set<string>();
   let accepted = await tried({}, filled);
   if (!accepted && effect.kind === 'setRelationEffect') {
@@ -9815,6 +10788,9 @@ async function startFromPlaces(
     return input;
   }
   const target = found.value as string | null;
+  // The person may not see whom the link is about, and then only this tells
+  // that it became another since they looked.
+  noteRuleReads(() => [entity.entityId, input.recordId, fieldId, target]);
   if (!prior)
     return target === null
       ? input
@@ -10062,6 +11038,9 @@ async function readPlace(
   if (linkTo !== undefined) {
     const target = linkOf(at.row, place.fieldId);
     if (target === null) return { value: null };
+    // TOTALS-RULE-1: a record that is taken from by this link is held for the
+    // write at once, never first under the weaker lock below.
+    await reads?.hold(client, storage, rule.fieldId, target, company);
     // Held as the insert holds it: nobody archives it in between.
     const named = await open(linkTo, target, [], 'FOR SHARE');
     if ('why' in named) return { value: null, why: named.why };
@@ -11478,8 +12457,9 @@ async function readStoredTotals(
         total.fieldId,
       );
     out[total.fieldId] =
-      withRollupValues(prior, [plan], row).rollupValues?.[total.fieldId] ??
-      null;
+      requireRoom(withRollupValues(prior, [plan], row)).rollupValues?.[
+        total.fieldId
+      ] ?? null;
   }
   return out;
 }
@@ -11574,12 +12554,15 @@ export async function readApprovalAmount(
     record,
     company,
   );
-  const { values } = withRollups(
+  const { values, unreadTotals = {} } = withRollups(
     { ...toDto(entity, record, query.selections), values: record.values },
     { ...record, rollupValues: read as Record<string, string | null> },
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
+  // An amount nobody can read decides nothing.
+  if (unreadTotals[declared.fieldId] === 'tooLarge')
+    throw derivedTotalTooLarge(declared.fieldId);
   return { amount: text(values[declared.fieldId]), currency, ...over };
 }
 
@@ -12576,6 +13559,7 @@ async function applyLogicBlocksToWrite(
       stateFieldId,
       added,
     );
+  noteRuleReads(() => [entity.entityId, input.recordId, added]);
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -13042,6 +14026,51 @@ type PrepareMutation = typeof prepareMutationOnClient extends (
   ? (...rest: R) => T
   : never;
 
+/** SETS-1: a refusal of what a set is made of, as the writer says it. */
+const setRefusal = (
+  error: unknown,
+  operationId: string,
+  unnamed = false,
+): unknown =>
+  error instanceof SetPartsRefusal
+    ? failure(
+        SET_PARTS_REFUSED,
+        (unnamed && error.unnamed) || error.message,
+        operationId,
+      )
+    : error;
+
+/** A field written with what it had: a save tells every field it was given. */
+const saysTheSame = ({
+  oldState,
+  newState,
+}: BusinessFieldChangeInput): boolean => {
+  const said = (state: BusinessValueStateInput) =>
+    'value' in state && typeof state.value === 'string' ? state.value : null;
+  const [was, now] = [said(oldState), said(newState)];
+  const number = /^-?\d+(?:\.\d+)?$/u;
+  return was !== null && now !== null && number.test(was) && number.test(now)
+    ? sameDecimal(was, now)
+    : canonicalize(oldState as never) === canonicalize(newState as never);
+};
+
+/** SETS-1: whether a save of a line that names a set asks for the parts it
+ * lacks: its number changed, or it was saved again just as it is. A new price
+ * alone does not. */
+function asksForParts(
+  catalog: unknown,
+  entityId: string,
+  changes: readonly BusinessFieldChangeInput[],
+): boolean {
+  if (!makesSetParts(catalog, entityId)) return false;
+  const numbers = new Set(
+    frozenLineStockBindings(catalog).flatMap(({ binding: { host } }) =>
+      host.sets ? [auditFieldId(host.sets.quantity)] : [],
+    ),
+  );
+  return !changes.length || changes.some((one) => numbers.has(one.fieldId));
+}
+
 async function rederiveHeaderLines(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -13052,6 +14081,8 @@ async function rederiveHeaderLines(
   patch: Readonly<Record<string, ImmutableJsonValue>>,
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
+  /** SETS-1: takes the lines that were written, by their type. */
+  writtenIds?: Map<string, string[]>,
 ): Promise<readonly BusinessFieldChangeInput[]> {
   // Review N1: a move without arguments carries no header dependents; when a
   // calculation set header fields on it, the lines re-derive as the record
@@ -13129,6 +14160,10 @@ async function rederiveHeaderLines(
         )),
       );
     await settleHeldLines(client, storage, line, request, written);
+    writtenIds?.set(line.entityId, [
+      ...(writtenIds.get(line.entityId) ?? []),
+      ...written.map(({ recordId }) => recordId),
+    ]);
   }
   return changes;
 }
@@ -13309,6 +14344,12 @@ async function rederiveLine(
     : prepared.changes;
 }
 
+/** TOTALS-RULE-1: the live lines of each header, by link and record, while one
+ * list of new lines is written. The header stays locked from the first to the
+ * last, so only the list itself adds to them: they are counted once, and not
+ * for each line again, which takes long where 100,000 are counted. */
+type LiveLines = Map<string, number>;
+
 /**
  * ADR-0094 obligation 9. A write of a line on a totalled relation takes the
  * header row FOR NO KEY UPDATE once, before any path read, so later FOR SHARE
@@ -13317,7 +14358,9 @@ async function rederiveLine(
  * the caller), header row, new line rows. An update, archive or restore locks
  * its own row first, so no writer holds the header and waits on an existing
  * line. Create and restore then count the header's LIVE lines under the lock
- * and refuse line N+1 by name (obligation 1).
+ * and refuse line N+1 by name (obligation 1). A record that only links to it
+ * takes the same lock, so that a rule reads a settled total, and is never
+ * counted or refused (TOTALS-FREE-1).
  */
 async function lockTotalledParents(
   client: PoolClient,
@@ -13327,10 +14370,22 @@ async function lockTotalledParents(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
+  counted?: LiveLines,
 ): Promise<void> {
   const totalled = definition.inputContract?.totalledRelations;
   if (!totalled?.length) return;
   const kind = definition.effect.kind;
+  // The writer's company, before any parent is looked up.
+  const company = input.editCompany ?? writerCompany(entity, input);
+  const parents: {
+    readonly relationId: string;
+    /** The most lines of a document; null: a record that only links to it. */
+    readonly maximumLines: number | null;
+    readonly header: StorageEntity;
+    readonly parentColumn: string;
+    readonly parentId: string;
+    readonly headerScope: string | null | undefined;
+  }[] = [];
   for (const { relationId, maximumLines } of totalled) {
     // G13: the records of a link aggregated by their target lock it too, so
     // a rule reading the aggregate and a child write are serialized.
@@ -13374,10 +14429,41 @@ async function lockTotalledParents(
     // G16 N1: the header is looked up in the writer's company BEFORE it is
     // locked or counted, so another company's header id is neither locked
     // nor counted and refuses later exactly as an unknown id does.
-    const company = input.editCompany ?? writerCompany(entity, input);
     const headerScope =
       (input.editCompany && header.legalEntity?.column) ||
       companyScopedTargetColumn(header, relation, company);
+    parents.push({
+      relationId,
+      // TOTALS-FREE-1: only the lines of a document have a most. How many
+      // records link to one is no reason to refuse a save, nor to count them.
+      maximumLines:
+        relation.ownership === 'parentScopedChild' ? maximumLines : null,
+      header,
+      parentColumn,
+      parentId,
+      headerScope,
+    });
+  }
+  // TOTALS-RULE-1: several parents of one record are taken in the one order of
+  // locks, not in the order the release lists them: from A to B and from B to A
+  // at once would wait for each other.
+  const placed = parents.map((one) => ({
+    ...one,
+    place: lockPlace(storage, {
+      entity: one.header,
+      recordId: one.parentId,
+      company,
+    }),
+  }));
+  placed.sort((a, b) => (a.place < b.place ? -1 : a.place > b.place ? 1 : 0));
+  for (const {
+    header,
+    headerScope,
+    maximumLines,
+    parentColumn,
+    parentId,
+    relationId,
+  } of placed) {
     const locked = await client.query(
       `SELECT 1
          FROM north_star_module.${quoted(header.physicalTableName)}
@@ -13394,17 +14480,24 @@ async function lockTotalledParents(
     if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
-    const values: unknown[] = [parentId];
-    const live = await client.query<{ lines: string }>(
-      `SELECT count(*)::text AS lines
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
-          AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
-      values,
-    );
-    if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)
+    if (maximumLines === null) continue;
+    const at = `${relationId} ${parentId.toLowerCase()}`;
+    let lines = counted?.get(at);
+    if (lines === undefined) {
+      const values: unknown[] = [parentId];
+      const live = await client.query<{ lines: string }>(
+        `SELECT count(*)::text AS lines
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
+            AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
+        values,
+      );
+      lines = Number(live.rows[0]?.lines ?? 0);
+    }
+    counted?.set(at, lines + 1);
+    if (lines >= maximumLines)
       throw failure(
         'MODULE_LINE_MAXIMUM_EXCEEDED',
         `a record holds at most ${String(maximumLines)} lines`,
@@ -13555,6 +14648,28 @@ async function prepareMutationOnClient(
       input.editCompany ??
         (await readRecordCompany(client, entity, input.recordId)),
     );
+  // SETS-1: a part stays with the line it is a part of, and a line that was
+  // taken apart with its parts, whichever door the write came through.
+  if (!verifying && input.ofSet !== true && input.rederived !== true) {
+    const refused = await setStays(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      {
+        entityId: entity.entityId,
+        recordId: input.recordId,
+        moves:
+          activeLineMoving({
+            entityId: entity.entityId,
+            recordId: input.recordId,
+            effectKind: request.definition.effect.kind,
+          }) !== undefined,
+        link: input.linkSet ?? null,
+      },
+    );
+    if (refused)
+      throw failure(SET_PARTS_REFUSED, refused, request.definition.operationId);
+  }
   let prepared = await prepareMutationBody(
     grant,
     client,
@@ -14556,18 +15671,60 @@ async function prepareMutationBody(
       null,
       input.patch,
     );
-    if (bindings.length)
+    // COPY-RECORD-1: of a record that comes with its lines, a rule that reads a
+    // total is asked once they all stand, never on a total of none.
+    const later =
+      authorizeAggregate !== undefined &&
+      bindings.some((binding) => binding.aggregates?.length) &&
+      putOffTotals(input.recordId, request.context, (writer) =>
+        withModuleRuntimeRole(writer, () =>
+          requireCreatedTotalsValidation(
+            writer,
+            request,
+            storage,
+            entity,
+            input,
+            verifying,
+            authorizedValidationReads,
+            authorizeAggregate,
+            true,
+          ),
+        ),
+      );
+    const asked = later
+      ? bindings.filter((binding) => !binding.aggregates?.length)
+      : bindings;
+    if (asked.length)
       await requireFormulaValidation(
         client,
         request,
         storage,
         entity,
         input,
-        bindings,
+        asked,
         pinnedBusinessDate,
         authorizedValidationReads,
         undefined,
         authorizeAggregate,
+      );
+    // TOTALS-RULE-1: its lines may be written after it, in the same act.
+    if (
+      authorizeAggregate &&
+      !later &&
+      bindings.some((one) => one.aggregates?.length)
+    )
+      askWhenAllIsWritten(client, `made ${input.recordId}`, () =>
+        requireCreatedTotalsValidation(
+          client,
+          request,
+          storage,
+          entity,
+          input,
+          verifying,
+          authorizedValidationReads,
+          authorizeAggregate,
+          true,
+        ),
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
     // POSTED-FREEZE-1: a line created under a posted or issued document.
@@ -14784,9 +15941,47 @@ async function prepareMutationBody(
       pinnedBusinessDate,
       authorizedValidationReads,
       prior,
-      undefined,
+      authorizeAggregate,
       undefined,
       true,
+    );
+  // TOTALS-RULE-1: the steps of this very action may add what a total counts,
+  // and the action itself writes fields: at the end the row is read again.
+  const totalled = guards.filter(({ aggregates }) => aggregates?.length);
+  if (totalled.length)
+    askWhenAllIsWritten(
+      client,
+      `${request.definition.operationId} ${input.recordId}`,
+      async () => {
+        const left = await loadRawRecord(
+          client,
+          entity,
+          input.recordId,
+          true,
+          [],
+          true,
+          input.editCompany,
+        );
+        if (!left)
+          throw failure(
+            'MODULE_RECORD_NOT_FOUND',
+            'module record was not found',
+          );
+        await requireFormulaValidation(
+          client,
+          request,
+          storage,
+          entity,
+          { ...input, patch: {} },
+          totalled,
+          pinnedBusinessDate,
+          authorizedValidationReads,
+          left,
+          authorizeAggregate,
+          undefined,
+          true,
+        );
+      },
     );
   const writesArguments =
     kind === 'transitionStateEffect' && Object.keys(input.patch).length > 0;
@@ -15071,6 +16266,8 @@ function validationBindingsFor(
   }
   return parseFormulaValidationBindings(projection.payload).filter(
     (binding) => {
+      // A limit on what is taken is asked by both sides (`taken-limits.ts`).
+      if (binding.taken) return false;
       const direct = binding.rule.boundOperationIds.includes(operationId);
       if (direct && effect.kind !== 'updateRecordEffect') return true;
       return (
@@ -15104,6 +16301,9 @@ async function requireFormulaValidation(
   // from this stored row, while every other operand stays the create's own.
   aggregateRecord?: RawRecord,
   transitionGuard = false,
+  // TOTALS-RULE-1: `prior` is a record this act made, as it stands at the end:
+  // a rule for new records is asked of all of it.
+  made = false,
 ): Promise<void> {
   // X3 A1: every binding decided on a move is TRUE-only, whatever an older
   // payload says (the compiler emits the policy; the runtime enforces it).
@@ -15244,7 +16444,7 @@ async function requireFormulaValidation(
     ...linked,
     // X3: a guard is decided on the stored row every time, never skipped as
     // "nothing watched changed".
-    ...(previousValues && !transitionGuard
+    ...(previousValues && !transitionGuard && !made
       ? { previousValues, updatedFieldIds: Object.keys(input.patch) }
       : {}),
     aggregateValues: await loadValidationAggregates(
@@ -15541,19 +16741,24 @@ async function requireCreatedTotalsValidation(
   verifying: boolean,
   authorizedValidationReads: ReadonlySet<string>,
   authorizeAggregate: AggregateReadAuthorizer,
+  /** When all of the act is written: every value is read from the row, which a
+   * later step may have changed since. */
+  atEnd = false,
 ): Promise<void> {
   const bindings = validationBindingsFor(request, input).filter(
     (binding) => binding.aggregates?.length,
   );
   if (!bindings.length) return;
   const formula = request.view.projections.formulaRule;
+  const company = input.editCompany ?? writerCompany(entity, input);
   const record = await loadRawRecord(
     client,
     entity,
     input.recordId,
-    false,
+    atEnd,
     [],
     true,
+    company,
   );
   if (!record)
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
@@ -15562,15 +16767,25 @@ async function requireCreatedTotalsValidation(
     request,
     storage,
     entity,
-    input,
+    atEnd
+      ? {
+          ...input,
+          ...(company && { editCompany: company }),
+          patch: {},
+          relations: {},
+          startedLinks: {},
+        }
+      : input,
     bindings,
     formula && verifying
       ? formulaVerificationBusinessDate(formula.payload)
       : null,
     authorizedValidationReads,
-    undefined,
+    atEnd ? record : undefined,
     authorizeAggregate,
     record,
+    false,
+    atEnd,
   );
 }
 
@@ -15607,8 +16822,10 @@ async function loadValidationAggregates(
   const company = !legalEntityReadScopeRequirement(entity)
     ? null
     : prior
-      ? await readRecordCompany(client, entity, prior.recordId, {
+      ? // Every writer holds this row already; a page that only asks takes none.
+        await readRecordCompany(client, entity, prior.recordId, {
           pinnedCompany: input.editCompany,
+          unlocked: true,
         })
       : typeof input.systemInput?.value === 'string'
         ? input.systemInput.value
@@ -15624,20 +16841,7 @@ async function loadValidationAggregates(
       ))
     )
       continue;
-    const plan = resolveAggregatePlan(storage, entity, {
-      fieldId: aggregate.fieldId,
-      lineEntityId: aggregate.childEntityId,
-      relationId: aggregate.relationId,
-      source: aggregate.source,
-      operator: aggregate.operator,
-      ...(aggregate.aggregandFieldId !== undefined
-        ? { aggregandFieldId: aggregate.aggregandFieldId }
-        : {}),
-      precision: aggregate.precision,
-      scale: aggregate.scale,
-      ...(aggregate.filter ? { filter: aggregate.filter } : {}),
-      ...(aggregate.window ? { window: aggregate.window } : {}),
-    });
+    const plan = rulePlan(storage, entity, aggregate);
     if (!prior) {
       const ends = [plan.window?.from, plan.window?.to].filter(
         (end): end is AggregateWindowEnd => end !== undefined,
@@ -15686,10 +16890,47 @@ async function loadValidationAggregates(
     }
     // A total that does not fit its precision is refused by name.
     out[aggregate.fieldId] =
-      withRollupValues(prior, [plan], row).rollupValues?.[aggregate.fieldId] ??
-      null;
+      requireRoom(withRollupValues(prior, [plan], row)).rollupValues?.[
+        aggregate.fieldId
+      ] ?? null;
   }
   return out;
+}
+
+/** How a total that a rule names is added up, in the pinned storage. */
+const rulePlan = (
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  aggregate: BoundValidationAggregate,
+): RollupReadPlan =>
+  resolveAggregatePlan(storage, entity, {
+    fieldId: aggregate.fieldId,
+    lineEntityId: aggregate.childEntityId,
+    relationId: aggregate.relationId,
+    source: aggregate.source,
+    operator: aggregate.operator,
+    ...(aggregate.aggregandFieldId !== undefined
+      ? { aggregandFieldId: aggregate.aggregandFieldId }
+      : {}),
+    precision: aggregate.precision,
+    scale: aggregate.scale,
+    ...(aggregate.filter ? { filter: aggregate.filter } : {}),
+    ...(aggregate.window ? { window: aggregate.window } : {}),
+  });
+
+/** TOTALS-RULE-1: what is taken of the row `TAKEN_RECORD` names, as text. An
+ * absent end of its period takes nothing. */
+export function takenTotalSql(
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  aggregate: BoundValidationAggregate,
+  values: unknown[],
+): string {
+  const plan = {
+    ...rulePlan(storage, entity, aggregate),
+    emptyIsNothing: true as const,
+  };
+  return `coalesce((${rollupSubquery(entity, plan, 'taken_line', TAKEN_RECORD, undefined, values)})::text, '0')`;
 }
 
 async function loadFormulaPaths(
@@ -15841,6 +17082,12 @@ async function loadFormulaPaths(
         ),
       );
   }
+  noteRuleReads(() => [
+    source.entityId,
+    input.recordId,
+    relationKeys,
+    pathValues,
+  ]);
   return { pathValues, previousRelationKeys, relationKeys, unseen };
 }
 
@@ -17683,13 +18930,22 @@ async function insertRecord(
       creating: true,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: writerCompany(entity, input),
+    creating: true,
+    links: input.relations,
+  });
   await client.query(
     `INSERT INTO north_star_module.${quoted(entity.physicalTableName)}
        (${columns.map(quoted).join(', ')})
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await withinTaken();
   await amountKept();
+  if (linksJudged(mode))
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   await requireStays(
     client,
     storage,
@@ -17721,6 +18977,27 @@ async function insertRecord(
  * calculations, its rule is for real records and is not asked of these. */
 const linksJudged = (mode: DocumentNumberMode) =>
   mode !== 'verificationSentinel';
+
+/** PARTNER-CODES-1: whichever writer comes, one code of one partner stands for
+ * one thing; the refusal rolls the write back. */
+async function requireOwnCode(
+  client: PoolClient,
+  { view, storage }: AmountScope,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const taken = await partnerCodeTaken(
+    client,
+    storage,
+    view.projections.surface.payload,
+    entity,
+    recordId,
+  );
+  if (taken)
+    throw failure(PARTNER_CODE_TAKEN, taken.sentence, entity.entityId, {
+      ...taken,
+    });
+}
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
@@ -18094,6 +19371,24 @@ async function updateRecord(
     company: input.editCompany,
     into: parent?.to,
   });
+  const withinTaken = await keepWithinTaken(client, scope, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+    links: Object.fromEntries(
+      scope.storage.relations.flatMap((relation) =>
+        relation.sourceEntityId !== entity.entityId
+          ? []
+          : [
+              ...Object.values(input.startedLinks ?? {}),
+              ...(parent ? [{ column: parent.column, target: parent.to }] : []),
+            ].flatMap(({ column, target }) =>
+              relation.relationColumn.physicalName === column
+                ? [[relation.relationId, target]]
+                : [],
+            ),
+      ),
+    ),
+  });
   const values: unknown[] = [];
   const assignments = columnAssignments(entity, input, values);
   for (const { column, target } of Object.values(input.startedLinks ?? {}))
@@ -18117,8 +19412,10 @@ async function updateRecord(
         ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );
+  await withinTaken();
   requireMutation(result.rowCount);
   await amountKept();
+  await requireOwnCode(client, scope, entity, input.recordId);
 }
 
 /**
@@ -18285,6 +19582,7 @@ function linkSetBindings(
       ids.add(op.operationId);
   return parseFormulaValidationBindings(projection.payload).filter(
     (binding) =>
+      !binding.taken &&
       binding.rule.boundOperationIds.some((id) => ids.has(id)) &&
       ((binding.watchedRelationIds ?? []).includes(relationId) ||
         (binding.paths ?? []).some((path) => path.relationId === relationId)),
@@ -18743,6 +20041,11 @@ async function setRecordLink(
       ownValuesStay: true,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+    links: { [relation.relationId]: input.linkSet.target },
+  });
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -18754,7 +20057,9 @@ async function setRecordLink(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   await amountKept();
+  await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /**
@@ -18802,6 +20107,10 @@ async function transitionRecordState(
       ownValuesStay: Object.keys(input.patch).length === 0,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+  });
   const values: unknown[] = [];
   const result = await client.query(
     `UPDATE north_star_module.${quoted(entity.physicalTableName)}
@@ -18815,6 +20124,10 @@ async function transitionRecordState(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
+  // PARTNER-CODES-1: a move may write a value it asks for.
+  if (Object.keys(input.patch).length)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   // X30 (X15): the single state writer's check, in this transaction (a
   // refusal rolls the UPDATE back): an approved edge moves only with a
   // decision this transaction consumed.
@@ -19640,6 +20953,10 @@ async function setArchiveState(
       ownValuesStay: Object.keys(input.patch).length === 0,
     },
   );
+  const withinTaken = await keepWithinTaken(client, { view, storage }, entity, {
+    recordId: input.recordId,
+    company: input.editCompany,
+  });
   const clears = entity.columns
     .filter((column) => Object.hasOwn(input.patch, column.canonicalFieldId))
     .map((column) => `, ${quoted(column.physicalName)} = NULL`)
@@ -19654,7 +20971,10 @@ async function setArchiveState(
     values,
   );
   requireMutation(result.rowCount);
+  await withinTaken();
   await amountKept();
+  if (!archive)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */
@@ -19700,7 +21020,7 @@ async function lockLifecycleRecord(
   );
 }
 
-async function assertNoActiveDependents(
+export async function assertNoActiveDependents(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
@@ -20043,6 +21363,16 @@ export function identicalReadKey(
       request.list,
       request.legalEntityReadScope?.legalEntityIds ?? null,
       'companyListScope' in request ? (request.companyListScope ?? null) : null,
+      // TOTALS-LINE-1: which totals were asked, of which records, and which of
+      // them is opened: a read that asks for less never answers one for more.
+      'rollups' in request
+        ? [
+            request.rollups ?? null,
+            [...(request.ownTotals ?? [])],
+            request.besides ?? null,
+            request.openTotal ?? null,
+          ]
+        : null,
     ])}`;
   } catch {
     return null;
@@ -20115,6 +21445,7 @@ async function executeQueryOnClient(
           request.rollups,
           request.view.release.releaseId,
           request.view,
+          request.ownTotals,
         )
       : [];
   let readScope = await verifyLegalEntityReadScope(
@@ -20178,60 +21509,91 @@ async function executeQueryOnClient(
         entity,
         args.relationTargets,
       );
-      const record = await loadScopedRawRecord(
+      const asked = [
+        recordId,
+        ...(('besides' in request && request.besides) || []).map((id) =>
+          requiredUuid(id, 'recordId'),
+        ),
+      ];
+      const found = await loadScopedRawRecords(
         client,
         entity,
-        recordId,
+        asked,
         includeArchived,
         filterPlans,
         readScope,
         targets,
         rollupPlans,
       );
-      const others = new Set<string>();
       const own = 'ownRecords' in request ? request.ownRecords : undefined;
-      for (const { relationId, targetEntityId } of own ? targets : []) {
-        const linked = record?.relationTargets?.[relationId];
-        const plans = own!.get(targetEntityId);
-        if (
-          linked &&
-          plans &&
-          !(await isOwnRecord(client, storage, linked, plans))
-        )
-          others.add(relationId);
-      }
-      const dto =
-        record &&
-        withRollups(
-          withRelationTargets(
-            toDto(entity, record, definition.selections),
+      const today = await todayFor(client, request, definition.derivedTotals);
+      const read = async (record: RawRecord | null) => {
+        const others = new Set<string>();
+        for (const { relationId, targetEntityId } of own ? targets : []) {
+          const linked = record?.relationTargets?.[relationId];
+          const plans = own!.get(targetEntityId);
+          if (
+            linked &&
+            plans &&
+            !(await isOwnRecord(client, storage, linked, plans))
+          )
+            others.add(relationId);
+        }
+        const dto =
+          record &&
+          withRollups(
+            withRelationTargets(
+              toDto(entity, record, definition.selections),
+              record,
+              targets,
+              others,
+            ),
             record,
-            targets,
-            others,
-          ),
-          record,
-          'rollups' in request ? request.rollups : undefined,
-          definition.derivedTotals,
-        );
-      const company = request.legalEntityReadScope?.legalEntityIds;
-      const visible =
-        dto && recordFactReader && company?.length === 1
-          ? await recordFactReader(
-              client,
-              storage,
-              definition.queryId,
-              dto,
-              company[0]!,
-              request.view.release.releaseId,
-              request.view.projections.query.payload,
-            )
-          : dto;
-      return queryResult(
+            'rollups' in request ? request.rollups : undefined,
+            definition.derivedTotals,
+            today,
+          );
+        const company = request.legalEntityReadScope?.legalEntityIds;
+        const visible =
+          dto && recordFactReader && company?.length === 1
+            ? await recordFactReader(
+                client,
+                storage,
+                definition.queryId,
+                dto,
+                company[0]!,
+                request.view.release.releaseId,
+                request.view.projections.query.payload,
+              )
+            : dto;
+        return visible;
+      };
+      const records: SemanticRecordDto[] = [];
+      for (const record of found) {
+        const one = await read(record);
+        if (one) records.push(one);
+      }
+      const result = queryResult(
         definition.queryId,
-        visible ? 'exact' : 'not-found',
-        visible ? [visible] : [],
+        records.length ? 'exact' : 'not-found',
+        records,
         null,
       );
+      const opening = 'openTotal' in request ? request.openTotal : undefined;
+      return opening && records[0]
+        ? {
+            ...result,
+            openedTotal: await openTotal(
+              client,
+              entity,
+              rollupPlans,
+              request as SemanticQueryExecutionRequest,
+              records[0],
+              opening,
+              readScope,
+            ),
+          }
+        : result;
     }
     case 'list': {
       if (args.boardPage !== undefined) {
@@ -23539,6 +24901,9 @@ interface FigureRowsPlan {
    * correction line cannot cancel another line's open demand or supply.
    */
   readonly floored: boolean;
+  /** SETS-1: of those lines, the ones that count themselves and not through
+   * the parts that stand for them (`linePartsSql`); absent where none can. */
+  readonly ownOnly?: (alias: string) => string;
 }
 
 interface FigureWithinPlan {
@@ -23717,6 +25082,7 @@ function figurePartsPlanner(
   view?: RequestRuntimeView,
 ) {
   const entities = new Map<string, StorageEntity>();
+  const lineTables = new LineStockStorage(storage);
   const entityOf = (queryId: string) => {
     const entityId = authorizedEntityIds[queryId];
     if (!entityId)
@@ -23769,6 +25135,12 @@ function figurePartsPlanner(
     return Object.freeze({
       entity: target,
       floored: matchThrough === 'relation',
+      ...(matchThrough === 'relation' &&
+        target.legalEntity &&
+        lineTables.partTables(target.entityId).length > 0 && {
+          ownOnly: (alias: string) =>
+            `NOT ${linePartsSql(lineTables, target.entityId, quoted(alias))}`,
+        }),
       matchColumn:
         matchThrough === 'relation'
           ? linked()
@@ -24604,8 +25976,12 @@ function figureSumSql(
 ): string {
   return `(SELECT coalesce(sum(${figureTermSql(sum, aliases, readScope, values)}), 0)
          FROM north_star_module.${quoted(sum.rows.entity.physicalTableName)} AS ${quoted(aliases.rows)}${sum.within ? figureParentJoinSql(sum.within, sum.rows, aliases.rows, aliases.parent, readScope, values) : ''}
-        WHERE ${match(aliases.rows)})`;
+        WHERE ${match(aliases.rows)}${ownRowsSql(sum.rows, aliases.rows)})`;
 }
+
+/** SETS-1: of the rows, only those that count themselves. */
+const ownRowsSql = (rows: FigureRowsPlan, alias: string): string =>
+  rows.ownOnly ? ` AND ${rows.ownOnly(alias)}` : '';
 
 /** What one row adds to its figure. */
 function figureTermSql(
@@ -24800,7 +26176,7 @@ function figureTotalSql(
         : undefined,
     ),
     joins,
-    among,
+    `${among}${ownRowsSql(sum.rows, aliases.rows)}`,
     {
       recordId: qualified(sourceAlias, entity.recordIdentity.column),
       company: null,
@@ -26900,14 +28276,16 @@ async function matchResolveRecords(
           const kept =
             target === undefined
               ? null
-              : await loadScopedRawRecord(
-                  client,
-                  entity,
-                  target,
-                  false,
-                  filterPlans,
-                  readScope,
-                );
+              : ((
+                  await loadScopedRawRecords(
+                    client,
+                    entity,
+                    [target],
+                    false,
+                    filterPlans,
+                    readScope,
+                  )
+                )[0] ?? null);
           if (kept) found.set(kept.recordId, kept);
         }
         return [...found.values()];
@@ -27658,21 +29036,26 @@ async function loadRawRecord(
   return result.rows[0] ? rawRecord(entity, result.rows[0]) : null;
 }
 
-async function loadScopedRawRecord(
+/** TOTALS-LINE-1: several records of one type in one statement, in the order
+ * they were asked; one the reader may not see is not among them. */
+async function loadScopedRawRecords(
   client: PoolClient,
   entity: StorageEntity,
-  recordId: string,
+  recordIds: readonly string[],
   includeArchived: boolean,
   filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   relationTargets: readonly RelationTargetPlan[] = [],
   rollups: readonly RollupReadPlan[] = [],
-): Promise<RawRecord | null> {
+): Promise<readonly RawRecord[]> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   appendLegalEntityReadScopePredicate(entity, readScope, values, predicates);
+  const [first] = recordIds;
   predicates.push(
-    `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
+    recordIds.length === 1
+      ? `${quoted(entity.recordIdentity.column)} = ${parameter(values, first)}`
+      : `${quoted(entity.recordIdentity.column)} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
   );
   appendQueryFilterPredicates(entity, filterPlans, values, predicates);
   // ADR-0094: each total is computed in the same statement as its record,
@@ -27684,14 +29067,36 @@ async function loadScopedRawRecord(
     selectSql(
       entity,
       predicates,
-      'LIMIT 1',
+      `LIMIT ${String(recordIds.length)}`,
       relationTargets.map((target) => target.column),
       expressions,
     ),
     values,
   );
-  const row = result.rows[0];
-  if (!row) return null;
+  const rows = new Map(
+    result.rows.map((row) => [
+      String(row[entity.recordIdentity.column]).toLowerCase(),
+      row,
+    ]),
+  );
+  const records: RawRecord[] = [];
+  for (const recordId of recordIds) {
+    const row = rows.get(recordId.toLowerCase());
+    if (row)
+      records.push(
+        await scopedRawRecord(client, entity, row, relationTargets, rollups),
+      );
+  }
+  return records;
+}
+
+async function scopedRawRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  row: QueryResultRow,
+  relationTargets: readonly RelationTargetPlan[],
+  rollups: readonly RollupReadPlan[],
+): Promise<RawRecord> {
   // TIME-TOTALS-1: clocked-time totals are read after the record, in the
   // same transaction, under the runtime login.
   const timeValues = rollups.some((plan) => timeTotalPlan(plan))
@@ -27851,6 +29256,7 @@ function selectSql(
 }
 
 const ROLLUP_RECORD_ALIAS = 'rollup_record';
+export const TAKEN_RECORD = ROLLUP_RECORD_ALIAS;
 
 interface AggregateColumn {
   /** The physical column (a date-time's stored instant). */
@@ -27897,8 +29303,13 @@ interface RollupReadPlan {
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   /** JOB-RIGHT-1: which children count, by their ids, in place of a value. */
   readonly members?: true;
+  /** TOTALS-RULE-1: a child without an amount yet takes nothing. */
+  readonly emptyIsNothing?: true;
   /** JOB-RIGHT-1: only what this one child gives to the total. */
   readonly onlyChild?: string;
+  /** TOTALS-LINE-1: only the reader's own children, for the figure that is
+   * opened as theirs; never for the total of a page or a list. */
+  readonly own?: readonly ResolvedOwnRecords[];
   readonly precision: number;
   readonly scale: number;
   /** G13: the filter over the children's own columns. */
@@ -28137,8 +29548,13 @@ function resolveAggregatePlan(
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
     ...(aggregandTotal ? { aggregandTotal } : {}),
+    // TOTALS-FREE-1: of linked records there may be more than a design wrote
+    // down; their clocked time is added over as many as its function takes.
     ...(spec.maximumLines !== undefined
-      ? { maximumLines: spec.maximumLines }
+      ? {
+          maximumLines:
+            spec.source === 'link' ? MAXIMUM_TIMED_RECORDS : spec.maximumLines,
+        }
       : {}),
     operator: spec.operator,
     precision: spec.precision,
@@ -28160,20 +29576,25 @@ function rollupReadPlans(
   authorized: SemanticQueryExecutionRequest['rollups'],
   releaseId: string,
   view: RequestRuntimeView,
+  ownTotals?: SemanticQueryExecutionRequest['ownTotals'],
 ): readonly RollupReadPlan[] {
   if (!definition.rollups?.length || !authorized) return [];
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) =>
-      resolveAggregatePlan(
+    .map((rollup) => {
+      const plan = resolveAggregatePlan(
         storage,
         entity,
         rollupSpec(rollup),
         releaseId,
         view,
-      ),
-    );
+      );
+      const own = ownTotals?.get(rollup.fieldId);
+      return own
+        ? { ...plan, own: own.map((one) => resolveOwnRecords(storage, one)) }
+        : plan;
+    });
 }
 
 /** A compiled get total as the spec both read paths resolve. */
@@ -28348,6 +29769,7 @@ function aggregateFilterMalformedSql(
 const VALIDATION_INTEGER_TEXT_LIMIT = 40;
 /** The text an aggregate reads when a counted child is malformed (B5). */
 const MALFORMED_AGGREGATE_TEXT = 'malformed';
+export const MALFORMED_TAKEN_TOTAL = MALFORMED_AGGREGATE_TEXT;
 /** TIME-TOTALS-1: the company column of a record, or NULL when it has none. */
 function companySql(alias: string, entity: StorageEntity): string {
   const owner = legalEntityReadScopeRequirement(entity);
@@ -28416,6 +29838,237 @@ function rollupExpression(
 }
 
 /**
+ * Which children of a record a total counts, beside their link to it: the one
+ * child asked for, the reader's own, the filter and the window. The figure and
+ * the list of the records behind it (TOTALS-LINE-1) are both made of this, so
+ * neither can hold a record the other leaves out.
+ */
+function countedChildren(
+  plan: RollupReadPlan,
+  line: string,
+  values: unknown[],
+  anchorSql: WindowAnchorSql,
+): {
+  readonly conditions: string[];
+  /** The window's ends; one that is absent leaves the total without a value. */
+  readonly anchors: readonly string[];
+  readonly filterMalformed: string | null;
+} {
+  const conditions: string[] = [];
+  const filterMalformed = plan.filter
+    ? aggregateFilterMalformedSql(plan.filter, line)
+    : null;
+  if (plan.onlyChild !== undefined)
+    conditions.push(
+      `${qualified(line, plan.lines.recordIdentity.column)} = ${parameter(values, plan.onlyChild)}`,
+    );
+  for (const own of plan.own ?? [])
+    conditions.push(ownRecordsPredicate(plan.lines, own, values, line));
+  if (plan.filter)
+    conditions.push(
+      filterMalformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
+        : aggregateFilterSql(plan.filter, line, values),
+    );
+  const anchors: string[] = [];
+  if (plan.window) {
+    const dated = qualified(line, plan.window.column);
+    for (const [end, side] of [
+      [plan.window.from, 'from'],
+      [plan.window.to, 'to'],
+    ] as const) {
+      if (!end) continue;
+      const anchor = anchorSql(end);
+      anchors.push(anchor);
+      const bound = windowEndSql(end, plan.window.valueType, anchor, values);
+      const operator =
+        side === 'from'
+          ? end.inclusive
+            ? '>='
+            : '>'
+          : end.inclusive
+            ? '<='
+            : '<';
+      conditions.push(`(${dated} ${operator} ${bound})`);
+    }
+  }
+  return { conditions, anchors, filterMalformed };
+}
+
+/**
+ * TOTALS-LINE-1: the records behind one total of the record just read, or
+ * behind a formula over totals, through the reader of the reports' figures
+ * (`readFigureRecords`) and in the read's own snapshot. The rows are narrowed
+ * by `countedChildren`, as the figure is, before anything is counted. Totals
+ * over rows of several types have no one list: each is opened by itself.
+ */
+async function openTotal(
+  client: PoolClient,
+  entity: StorageEntity,
+  plans: readonly RollupReadPlan[],
+  request: SemanticQueryExecutionRequest,
+  record: SemanticRecordDto,
+  { fieldId, offset, count }: OpenTotalAsk,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<OpenedTotal> {
+  const { definition, view } = request;
+  const behind = totalsBehind(definition, fieldId);
+  if (
+    !behind.length ||
+    record.withheldFieldIds?.includes(fieldId) ||
+    behind.some((one) => record.withheldFieldIds?.includes(one.fieldId))
+  )
+    return { kind: 'withheld' };
+  const read = behind.flatMap(
+    (one) => plans.find((plan) => plan.fieldId === one.fieldId) ?? [],
+  );
+  const lines = read[0]?.lines;
+  const ownOnly = read.some((plan) => plan.own?.length);
+  if (
+    !lines ||
+    read.length !== behind.length ||
+    behind.some((one) => !opensRecords(one)) ||
+    read.some((plan) => plan.lines.entityId !== lines.entityId)
+  )
+    return {
+      kind: 'several',
+      own: read.flatMap((plan) => (plan.own?.length ? [plan.fieldId] : [])),
+    };
+  const companies = readScope?.legalEntityIds ?? [];
+  const index = lines.indexes.find(
+    (one) =>
+      one.indexKind === 'relation' &&
+      one.columnNames.includes(read[0]!.parentColumn),
+  );
+  if (lines.legalEntity && companies.length !== 1)
+    return { kind: 'narrow', ownOnly };
+  if (!index) return { kind: 'unready', ownOnly };
+  const [only] = read.length === 1 ? read : [];
+  const added =
+    only?.aggregandColumn &&
+    behind[0]!.aggregandFieldId !== undefined &&
+    only.operator !== 'count'
+      ? { fieldId: behind[0]!.aggregandFieldId, column: only.aggregandColumn }
+      : undefined;
+  const settings = await client.query<{ timeout: string; at: Date }>(
+    "SELECT pg_catalog.current_setting('statement_timeout') AS timeout, pg_catalog.transaction_timestamp() AS at",
+  );
+  const { timeout, at } = settings.rows[0]!;
+  const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
+  const reading: Parameters<typeof readFigureRecords>[2] = lines;
+  const answer = await readFigureRecords(
+    {
+      figure: { partition: { kind: 'unitless' }, keys: [] },
+      offset,
+      count,
+    },
+    client,
+    reading,
+    [],
+    {
+      view,
+      scope: { legalEntityIds: companies },
+      remaining: () => Math.max(1, Math.floor(deadline - performance.now())),
+      input: {
+        queryId: definition.queryId,
+        company: companies[0] ?? '',
+        parameters: {},
+        pageSize: count,
+      },
+      report: {
+        accessPath: {
+          table: lines.physicalTableName,
+          index: index.physicalName,
+          keys: index.columnNames,
+        },
+        columns: added
+          ? [
+              {
+                fieldId: added.fieldId,
+                type: 'decimal',
+                scale: only!.scale,
+                columnName: added.column,
+                label: '',
+              },
+            ]
+          : [],
+        measures: [
+          {
+            measureId: fieldId,
+            label: '',
+            operator: added
+              ? { kind: only!.operator, fieldId: added.fieldId }
+              : { kind: 'count' },
+          },
+        ],
+        revision: {
+          body: {
+            version: 'grouped-report/v2',
+            dimensions: [],
+            filters: [],
+            measures: [],
+            links: [],
+          },
+        },
+      } as unknown as RegisteredReport,
+    },
+    {
+      readInstant: at.toISOString(),
+      businessDate: '',
+      zone: 'UTC',
+      boundary: '00:00',
+    },
+    {
+      range: (alias, values, predicates) => {
+        const parent = 'opened_record';
+        const counted = read.map((plan) => {
+          const { conditions } = countedChildren(plan, alias, values, (end) =>
+            qualified(parent, end.column),
+          );
+          return [
+            `${qualified(alias, plan.parentColumn)} = ${qualified(parent, entity.recordIdentity.column)}`,
+            ...conditions,
+          ].join(' AND ');
+        });
+        const id = parameter(values, record.recordId);
+        predicates.push(
+          `(${read.map((plan) => `${qualified(alias, plan.parentColumn)} = ${id}`).join(' OR ')})`,
+          `${qualified(alias, lines.archive.archivedAtColumn)} IS NULL`,
+          `EXISTS (SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(parent)}
+            WHERE ${qualified(parent, 'tenant_id')} = ${qualified(alias, 'tenant_id')}
+              AND ${qualified(parent, 'environment_id')} = ${qualified(alias, 'environment_id')}
+              AND ${qualified(parent, entity.recordIdentity.column)} = ${id}${sameCompanySql(alias, lines, parent, entity)}
+              AND (${counted.map((one) => `(${one})`).join(' OR ')}))`,
+        );
+      },
+      grain: () => undefined,
+      link: () => undefined,
+    },
+    REPORT_READER_POLICY,
+    (table, name, keys) => reportIndexReady(client, table, name, keys),
+  );
+  // The reader bounds its own statements; the page's next ones keep theirs.
+  await client.query(
+    "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
+    [timeout],
+  );
+  return answer.kind === 'records'
+    ? {
+        kind: 'records',
+        entityId: lines.entityId,
+        ownOnly,
+        records: answer.records.map(({ recordId, values }) => ({
+          recordId,
+          value: added ? (values[0] ?? null) : null,
+        })),
+        ...(added && { adds: true as const }),
+        recordCount: answer.recordCount,
+        readInstant: answer.horizon.readInstant,
+      }
+    : { kind: answer.kind === 'unavailable' ? 'unready' : 'narrow', ownOnly };
+}
+
+/**
  * One total as a scalar subquery over the children of the row `recordAlias`
  * names (ROLLUPS-S1: the record, or a child row for an inner total).
  */
@@ -28470,20 +30123,16 @@ function rollupSubquery(
     : plan.operator === 'count' || amount === null
       ? 'count(*)'
       : plan.operator === 'sum'
-        ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
+        ? plan.emptyIsNothing
+          ? `coalesce(sum(${amount}), 0)`
+          : `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
-  const conditions: string[] = [];
-  const filterMalformed = plan.filter
-    ? aggregateFilterMalformedSql(plan.filter, line)
-    : null;
-  if (plan.onlyChild !== undefined)
-    conditions.push(`${child} = ${parameter(values, plan.onlyChild)}`);
-  if (plan.filter)
-    conditions.push(
-      filterMalformed
-        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
-        : aggregateFilterSql(plan.filter, line, values),
-    );
+  const { conditions, anchors, filterMalformed } = countedChildren(
+    plan,
+    line,
+    values,
+    anchorSql,
+  );
   const innerMalformed =
     plan.aggregandTotal && !timeInner
       ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
@@ -28492,28 +30141,6 @@ function rollupSubquery(
     filterMalformed && innerMalformed
       ? `(${filterMalformed} OR ${innerMalformed})`
       : (filterMalformed ?? innerMalformed);
-  const anchors: string[] = [];
-  if (plan.window) {
-    const dated = qualified(line, plan.window.column);
-    for (const [end, side] of [
-      [plan.window.from, 'from'],
-      [plan.window.to, 'to'],
-    ] as const) {
-      if (!end) continue;
-      const anchor = anchorSql(end);
-      anchors.push(anchor);
-      const bound = windowEndSql(end, plan.window.valueType, anchor, values);
-      const operator =
-        side === 'from'
-          ? end.inclusive
-            ? '>='
-            : '>'
-          : end.inclusive
-            ? '<='
-            : '<';
-      conditions.push(`(${dated} ${operator} ${bound})`);
-    }
-  }
   // TIME-TOTALS-1: a roll-up of clocked time states every live linked
   // record (no company or scope narrowing that could skip one silently, at
   // most one past its bound) with its company and the totalling record's;
@@ -28576,7 +30203,7 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-  timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
+  timeValues?: ReadonlyMap<string, ReadTimeTotal | 'tooLarge' | null>,
   madeValues?: ReadonlyMap<string, MadeTotal>,
   bookedValues?: ReadonlyMap<string, BookedTime>,
 ): RawRecord {
@@ -28585,6 +30212,12 @@ function withRollupValues(
   const running: Record<string, RunningTime> = {};
   // MADE-PLAN-1: the record opens, and the total says why it has no value.
   const unread: Record<string, UnreadTotal> = {};
+  // TOTALS-ROOM-1: one that does not fit says so; the record still opens.
+  const figure = (plan: RollupReadPlan, text: string) => {
+    if (fitsRollup(plan, text)) return [plan.fieldId, text] as const;
+    unread[plan.fieldId] = 'tooLarge';
+    return [plan.fieldId, null] as const;
+  };
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
@@ -28599,9 +30232,7 @@ function withRollupValues(
           );
         if (made === 'withheld') withheld.push(plan.fieldId);
         else if (typeof made === 'string') unread[plan.fieldId] = made;
-        else if (fitsRollup(plan, made.value))
-          return [plan.fieldId, made.value];
-        else unread[plan.fieldId] = 'tooLarge';
+        else return figure(plan, made.value);
         return [plan.fieldId, null];
       }
       if (plan.booked) {
@@ -28614,11 +30245,7 @@ function withRollupValues(
           );
         if (booked === 'withheld') withheld.push(plan.fieldId);
         else if (typeof booked === 'string') unread[plan.fieldId] = booked;
-        else
-          return [
-            plan.fieldId,
-            checkedRollupText(plan, String(booked[plan.booked.count])),
-          ];
+        else return figure(plan, String(booked[plan.booked.count]));
         return [plan.fieldId, null];
       }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
@@ -28634,7 +30261,11 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        if (time.running) {
+        if (time === 'tooLarge') {
+          unread[plan.fieldId] = time;
+          return [plan.fieldId, null];
+        }
+        if (time.running && fitsRollup(plan, time.value)) {
           const { with: shown } = time.running;
           running[plan.fieldId] = Object.freeze({
             ...time.running,
@@ -28642,7 +30273,7 @@ function withRollupValues(
             with: shown !== null && fitsRollup(plan, shown) ? shown : null,
           });
         }
-        return [plan.fieldId, checkedRollupText(plan, time.value)];
+        return figure(plan, time.value);
       }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
@@ -28652,7 +30283,7 @@ function withRollupValues(
           'a total filter compares a stored value outside the validation bound',
           plan.fieldId,
         );
-      return [plan.fieldId, checkedRollupText(plan, text)];
+      return figure(plan, text);
     }),
   );
   return Object.freeze({
@@ -28669,21 +30300,37 @@ function withRollupValues(
 }
 
 /**
- * Obligation 5: a total that does not fit its declared precision is refused
- * by name, never shown truncated.
+ * TOTALS-ROOM-1: PostgreSQL counts in a bigint, 19 digits, and one table can
+ * hold far fewer rows than that. The precision a release pins for a count is
+ * that of its line maximum, which linked records can outgrow, so a count, and
+ * a total that adds or compares counts, has this room in every release.
+ */
+const COUNT_DIGITS = 19;
+
+/**
+ * Obligation 5: a total that does not fit its declared precision is never
+ * shown truncated. A read says so in its place; a write is refused by name.
  */
 function fitsRollup(plan: RollupReadPlan, text: string): boolean {
   const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-  return whole.length <= plan.precision - plan.scale;
+  const counts = (plan.aggregandTotal ?? plan).operator === 'count';
+  return (
+    whole.length <=
+    Math.max(plan.precision - plan.scale, counts ? COUNT_DIGITS : 0)
+  );
 }
-function checkedRollupText(plan: RollupReadPlan, text: string): string {
-  if (!fitsRollup(plan, text))
-    throw failure(
-      'MODULE_ROLLUP_VALUE_OVERFLOW',
-      'the total does not fit its declared precision',
-      plan.fieldId,
-    );
-  return text;
+
+/** What is stored or decided from totals: refused where one does not fit,
+ * for "too large" is not "none". */
+function requireRoom(record: RawRecord): RawRecord {
+  for (const [fieldId, why] of Object.entries(record.rollupUnread ?? {}))
+    if (why === 'tooLarge')
+      throw failure(
+        'MODULE_ROLLUP_VALUE_OVERFLOW',
+        'the total does not fit its declared precision',
+        fieldId,
+      );
+  return record;
 }
 
 /** A total of clocked time as it was read, with what still runs beside it. */
@@ -28735,7 +30382,8 @@ async function resolveTimeTotals(
   memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-): Promise<ReadonlyMap<string, ReadTimeTotal | null>> {
+): Promise<ReadonlyMap<string, ReadTimeTotal | 'tooLarge' | null>> {
+  const values = new Map<string, ReadTimeTotal | 'tooLarge' | null>();
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
@@ -28747,15 +30395,24 @@ async function resolveTimeTotals(
         'a total filter compares a stored value outside the validation bound',
         plan.fieldId,
       );
-    if (plan.aggregandTotal && input.records.length > (plan.maximumLines ?? 0))
-      throw failure(
-        'MODULE_ROLLUP_VALUE_OVERFLOW',
-        'the total reads more records than its declared line maximum',
-        plan.fieldId,
+    const over =
+      plan.aggregandTotal !== undefined &&
+      input.records.length > (plan.maximumLines ?? 0);
+    // TOTALS-ROOM-1: over its bound none is read, and only that is decided.
+    const others =
+      over &&
+      input.companies.some(
+        (company) => company === null || company !== input.parent,
       );
-    return [{ plan, time, input }];
+    return [
+      {
+        plan,
+        time,
+        input: over ? { ...input, records: [], companies: [] } : input,
+        over: over && (others ? null : ('tooLarge' as const)),
+      },
+    ];
   });
-  const values = new Map<string, ReadTimeTotal | null>();
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
   // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
@@ -28763,7 +30420,7 @@ async function resolveTimeTotals(
   await MODULE_RUNTIME_READ_ROLE.restore(client, true);
   let failed = false;
   try {
-    for (const { plan, time, input } of asked) {
+    for (const { plan, time, input, over } of asked) {
       // A roll-up also asks for the totalling record itself, in its own
       // company, NOT counted: a roll-up with no records is still decided by
       // the permission, and the record never adds its own time, even when
@@ -28814,6 +30471,11 @@ async function resolveTimeTotals(
         );
       if (!whole) {
         values.set(plan.fieldId, null);
+        continue;
+      }
+      // More records than its bound: never the time of a part of them.
+      if (over !== false) {
+        values.set(plan.fieldId, over);
         continue;
       }
       const counts = (plan.aggregandTotal ?? plan).operator === 'count';
@@ -29018,6 +30680,8 @@ function runningOf(
   derivedTotals: readonly CompiledDerivedTotal[],
   withheld: readonly string[],
   values: Readonly<Record<string, ImmutableJsonValue>>,
+  /** FORMULAS-1: the company's day, as the figures without it had it. */
+  today: string | undefined,
 ): Pick<SemanticRecordDto, 'runningTime'> {
   const running: Record<string, RunningTime> = {};
   for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
@@ -29034,7 +30698,10 @@ function runningOf(
     // Never a figure made of one that is not known.
     let worked: string | null = null;
     if (of.every((time) => time.with !== null)) {
-      const outcome = evaluateDerivedField(total, now);
+      const outcome = evaluateDerivedField(
+        total,
+        today === undefined ? now : { ...now, [TODAY_KEY]: today },
+      );
       if (outcome.kind === 'value' && typeof outcome.value === 'string')
         worked = outcome.value;
     }
@@ -29054,14 +30721,41 @@ function runningOf(
   return { runningTime: Object.freeze(running) };
 }
 
+const derivedTotalTooLarge = (fieldId: string) =>
+  failure(
+    'MODULE_DERIVED_VALUE_OVERFLOW',
+    'the derived total does not fit its declared precision',
+    fieldId,
+  );
+/**
+ * FORMULAS-1: the day it is for the company, asked only where a value that is
+ * worked out at the look reads it; the same day its rules compare with.
+ */
+async function todayFor(
+  client: PoolClient,
+  request: { readonly context: { readonly tenantId: string } },
+  derivedTotals: readonly CompiledDerivedTotal[] | undefined,
+): Promise<string | undefined> {
+  if (!derivedTotals?.some(({ expression }) => termReadsToday(expression)))
+    return undefined;
+  const { rows } = await client.query<{ day: string }>(
+    `SELECT to_char(north_star_internal.inventory_business_period($1, transaction_timestamp()), 'YYYY-MM-DD') AS day`,
+    [request.context.tenantId],
+  );
+  return rows[0]?.day;
+}
+
 /** The get's totals: a value, absent (`null`), or withheld (named). */
 function withRollups(
   dto: SemanticRecordDto,
   record: RawRecord,
-  rollups: SemanticQueryExecutionRequest['rollups'],
+  asked: SemanticQueryExecutionRequest['rollups'],
   derivedTotals: readonly CompiledDerivedTotal[] = [],
+  /** FORMULAS-1: the company's day, where a value asks for it. */
+  today?: string,
 ): SemanticRecordDto {
-  if (!rollups) return dto;
+  if (!asked && !derivedTotals.length) return dto;
+  const rollups = asked ?? { authorized: [], withheld: [] };
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
@@ -29085,7 +30779,10 @@ function withRollups(
     }
     let outcome: ReturnType<typeof evaluateDerivedField>;
     try {
-      outcome = evaluateDerivedField(total, values);
+      outcome = evaluateDerivedField(
+        total,
+        today === undefined ? values : { ...values, [TODAY_KEY]: today },
+      );
     } catch {
       throw failure(
         'MODULE_FIELD_VALUE_INVALID',
@@ -29093,13 +30790,11 @@ function withRollups(
         total.fieldId,
       );
     }
-    if (outcome.kind === 'overflow')
-      throw failure(
-        'MODULE_DERIVED_VALUE_OVERFLOW',
-        'the derived total does not fit its declared precision',
-        total.fieldId,
-      );
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+    if (outcome.kind === 'overflow') {
+      unread[total.fieldId] = 'tooLarge';
+      continue;
+    }
     // What is left of a total that has no value says the same.
     const [why] = [...derivedOperandIds(total.expression)].flatMap(
       (operand) => unread[operand] ?? [],
@@ -29110,7 +30805,15 @@ function withRollups(
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
-    ...runningOf(record, rollups.authorized, derivedTotals, withheld, values),
+    ...(rollups.own ? { ownTotalFieldIds: rollups.own } : {}),
+    ...runningOf(
+      record,
+      rollups.authorized,
+      derivedTotals,
+      withheld,
+      values,
+      today,
+    ),
     ...(Object.keys(unread).length
       ? { unreadTotals: Object.freeze(unread) }
       : {}),
@@ -29326,7 +31029,12 @@ export async function loadPinnedStorageTarget(
     (request.view.projections.formulaRule !== undefined &&
       parseFormulaValidationBindings(
         request.view.projections.formulaRule.payload,
-      ).some((binding) => linkedInGuardShape(binding.rule) !== null)) ||
+      ).some(
+        // TOTALS-RULE-1: a limit names the record that is taken from, too.
+        (binding) =>
+          binding.taken !== undefined ||
+          linkedInGuardShape(binding.rule) !== null,
+      )) ||
     // BOOKING-EDGES-1: so do these, and a record that others hold.
     catalog.some(
       (operation) =>

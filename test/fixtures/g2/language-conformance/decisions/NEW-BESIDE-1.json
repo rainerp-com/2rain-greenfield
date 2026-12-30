@@ -1,0 +1,10 @@
+{
+  "packet": "NEW-BESIDE-1",
+  "rationale": {
+    "unobserved": "NEW-BESIDE-1: a company says beside which links a new record may be added (`newBeside`); no first-party package declares one. test/unit/declare-new-beside-customize.test.ts observes it present, absent, at chosen links, at all and wrong; test/postgres/new-beside-customize-clicks.test.ts and new-beside-rights.test.ts publish it and serve it on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.newBeside.$presence",
+    "authoredLanguage:$.newBeside[].at.$presence"
+  ]
+}

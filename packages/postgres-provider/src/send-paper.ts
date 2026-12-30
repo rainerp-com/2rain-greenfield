@@ -425,9 +425,12 @@ export function emailEngine(
         }),
         ...(!starts.address && {
           hints: [
-            own
-              ? `The address of ${name} reads “${own}”, which is not one email address. Correct it there, or type one address here.`
-              : `${name} has no email address that you can see. Type it.`,
+            {
+              ask: 'address',
+              says: own
+                ? `The address of ${name} reads “${own}”, which is not one email address. Correct it there, or type one address here.`
+                : `${name} has no email address that you can see. Type it.`,
+            },
           ],
         }),
         problem: null,

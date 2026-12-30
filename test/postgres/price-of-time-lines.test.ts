@@ -1,4 +1,4 @@
-// postgres-suite: postgres-754 (estimate 110 s)
+// postgres-suite: postgres-726 (estimate 110 s)
 /**
  * OUTSIDE-1 on PostgreSQL: the price of the agreed time of a record whose LINES
  * are let, each with dates and a stage of its own, beside an amount of the

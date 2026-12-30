@@ -279,7 +279,7 @@ export function linksNaming(
     (e) => e.entityId === entityId && e.companyOwnership === 'entityOwned',
   );
   const lists = new Map(
-    linkedChoices(released, entityId, owned, (id) => id, 1).map(
+    linkedChoices(released, entityId, owned, (id) => id, undefined, 1).map(
       ({ via: [link] }) => [link!.relationId, link!.queryId] as const,
     ),
   );
@@ -463,6 +463,7 @@ export function outsideTypes(
       entityId,
       company,
       (id) => relationLinkLabel(def as Row, id),
+      undefined,
       1,
     ).flatMap(({ via: [link], fieldId, label }): OutsideLinkedChoice[] => {
       const { relationId, queryId } = link!;

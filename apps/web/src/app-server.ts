@@ -2414,9 +2414,20 @@ async function handleRequest(
           page.mapPage
             ? [origins.maps.origin]
             : []),
-          ...(page.holdsDrawing || page.ownPage ? ["'self'"] : []),
+          ...(page.holdsDrawing || page.ownPage || page.opensBeside
+            ? ["'self'"]
+            : []),
         ]),
     );
+    // NEW-BESIDE-1: only a small form stands in a frame, and only in ours.
+    if (page.besideForm)
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'self'",
+        ),
+      );
     const toured =
       !framed &&
       roleGuide &&
@@ -2435,6 +2446,7 @@ async function handleRequest(
       response,
       !framed &&
         assistant &&
+        !page.besideForm &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
         ? withAssistantPanel(toured, assistant.notice)

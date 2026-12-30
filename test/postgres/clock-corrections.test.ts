@@ -1250,7 +1250,7 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
     const form = await press(w.ana);
     assert.match(
       form.html,
-      /name="ask:startedAt" required value="2027-04-05T09:00"/u,
+      /name="ask:startedAt"[^>]* required value="2027-04-05T09:00"/u,
     );
     const typed = {
       stepStage: 'review',

@@ -242,8 +242,8 @@
       "name": "step-edges-savepoint-released-refused",
       "claim": "The same when the move is refused and stays undone. The mutant goes back to the savepoint and leaves it open.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "        await client.query('RELEASE SAVEPOINT linked_move_optional');\n        return stays(",
-      "replacement": "        return stays(",
+      "original": "    await client.query('RELEASE SAVEPOINT linked_move_optional');\n    return stays(why, message);",
+      "replacement": "    return stays(why, message);",
       "test": {
         "files": ["test/postgres/step-edges.test.ts"],
         "namePattern": "^(?:E1:\\ a\\ job\\ that\\ starts,\\ or\\ stays,\\ and\\ then\\ the\\ bill\\ of\\ the\\ same\\ list|E2:\\ the\\ same\\ on\\ a\\ move\\ that\\ counts\\ its\\ lines)$"

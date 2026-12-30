@@ -26,8 +26,13 @@ import { outcome, SCOPE, timeWorld, type Person } from './time-clock-world.js';
 
 export const roleReadsWorld = (name: string, ...changes: readonly unknown[]) =>
   roleReadsWorldOf(name, roleReadsRelease(...changes));
-export async function roleReadsWorldOf(name: string, release: unknown) {
-  const w = await timeWorld(name, release);
+export async function roleReadsWorldOf(
+  name: string,
+  release: unknown,
+  /** A world the caller opened itself. */
+  own?: Parameters<typeof timeWorld>[2],
+) {
+  const w = await timeWorld(name, release, own);
   await w.link(w.ana);
   await w.link(w.ben);
   const at = [w.tenant, w.environment];

@@ -195,6 +195,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     // SCREENS-UPGRADE-1: Save, on a list row edited in place.
     '<button type="submit" class="primary-action" aria-label="${escapeHtml(`S': 1,
+    // NEW-BESIDE-1: "Use this one", for a record that is there already; and,
+    // hidden, what Enter presses: Save, not the "+ New" that stands before it.
+    '<button type="submit" class="secondary-action" name="${BESIDE_USE}" valu': 1,
+    '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">': 2,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
@@ -261,6 +265,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
     '<button class="secondary-action">': 5,
+    // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
+    '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {
@@ -285,6 +291,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="taskStage" value="dismissConfirm">': 1,
     // COUNT-BOOKS-1: + Retry, where a later step was refused.
     '<button name="taskStage" value="retry">': 3,
+    // COUNT-ORDER-2: a way out that a refused review offers.
+    '<button name="taskStage" value="way">': 1,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
@@ -370,7 +378,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SCAN-1: + Undo, of the last scan. No step of a declared Task.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
+    // PARTNER-CODES-1: + Remember a code. No step of a declared Task.
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 6,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,

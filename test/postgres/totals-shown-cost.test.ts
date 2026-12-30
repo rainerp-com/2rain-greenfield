@@ -85,7 +85,8 @@ test(
           );
           const text = await response.text();
           assert.equal(response.status, 200, text.slice(0, 500));
-          return text;
+          // A figure may be a link to what it counted (TOTALS-LINE-1).
+          return text.replace(/<a data-total-opens [^>]*>([^<]*)<\/a>/gu, '$1');
         };
         const pages = async () => ({
           list: await html({ surface: `${ns}:surface.item_list` }),
