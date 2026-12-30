@@ -21,3 +21,7 @@ a71aa33157ac35f54dd3c9e4f36bd65b5c5e0861:test/postgres/trust-substrate.test.ts:g
 # The test appends a repeated character as its dummy signature. This single
 # historical line is present in the all-refs scan even on unrelated branches.
 896584cf583b3b9c0321f3197411780dced03285:apps/web/test/surface-runtime-contract.test.ts:generic-api-key:4186
+# BOOKS-IN-1: a commit that held compiled copies of the test files, taken out again in 791447d41f. Line 38 is
+# `secretFixtureValue`, the invented value of test/postgres/trust-substrate.test.ts, which stands on main in the
+# open. Not a credential. The history scan covers every ref, so this one spot reds every run until listed.
+ba8c70f78fa100a5b56ce18bbb98bf41bf057953:test/postgres/trust-substrate.test.js:generic-api-key:38
