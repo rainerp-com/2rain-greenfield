@@ -87,6 +87,9 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   sayYes: THEIR_ANSWER,
   sayNo: THEIR_ANSWER,
   stopRun: THEIR_ANSWER,
+  takeActBack: {
+    person: 'A person reads what is taken back and says yes to exactly that',
+  },
   tryAgain: THEIR_ANSWER,
   addAiLimit: OWNER,
   liftAiLimit: OWNER,

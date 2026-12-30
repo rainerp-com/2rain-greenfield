@@ -9,7 +9,7 @@ import test from 'node:test';
 
 /** Rows about a record of a company, or a paper of one: that record names the
  * contact itself, by a link or by its stored id, and is asked. */
-const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_cursors booking_resources
+const HANGS_ON_A_RECORD = `agent_trail agent_trail_ties address_geocodes bill_clearing_claims booking_owner_cursors booking_resources
   contact_access_events contact_decisions contact_enrollments contact_grants cost_hours cost_plans cost_waits custody_events daily_items
   docgen_raised_records document_match_evaluations document_tax_assessments fixed_assets inventory_document_grants
   intercompany_bills inventory_movement_facts ledger_entries ledger_journal_repeat_drafts ledger_journal_repeats ledger_recognition_credits

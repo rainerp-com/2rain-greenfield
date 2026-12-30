@@ -67,7 +67,7 @@ export async function seenFields(
 ): Promise<ReadonlyMap<string, SeenField>> {
   const ask = asked(gateways, view, company);
   const lists = new Map<string, string[]>();
-  const wanted = new Set(fieldIds);
+  const wanted = new Set(fieldIds.filter((id) => id.includes(':field.')));
   for (const { queryId, selections = [] } of queriesOf(view))
     for (const { fieldId } of selections)
       if (wanted.has(fieldId))
@@ -87,6 +87,17 @@ export async function seenFields(
       see,
       label: fieldLabel(view, fieldId) ?? wordsOf(fieldId),
     });
+  }
+  // BOOKS-ASK-1: a figure of a report or a source is theirs only when all it
+  // was worked out from is.
+  for (const id of fieldIds) {
+    if (wanted.has(id)) continue;
+    const { label, whole } = await gateways.queryGateway.seesSource(
+      view as never,
+      id,
+      company,
+    );
+    seen.set(id, { see: whole ? 'yes' : 'hidden', label });
   }
   return seen;
 }
@@ -108,7 +119,16 @@ export async function keptFrom(
   const kept = new Set<string>();
   for (const id of used) {
     const query = byId.get(id);
-    if (!query) continue;
+    if (!query) {
+      if (!/:source\.|:query\.custom_report_/u.test(id)) continue;
+      const { label, whole } = await gateways.queryGateway.seesSource(
+        view as never,
+        id,
+        company,
+      );
+      if (!whole) kept.add(label);
+      continue;
+    }
     const type = typeLabel(view, query.sourceEntityId);
     const { open, kept: fields } = await ask(id);
     if (!open) kept.add(type);

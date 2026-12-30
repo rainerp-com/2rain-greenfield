@@ -13,6 +13,7 @@ import {
   BOOKS_WHY_PAID_SOURCE,
   GOODS_CHOICE,
   GOODS_COUNT,
+  markColumnId,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
@@ -117,11 +118,16 @@ const paperNames = (at: EngineReadAt) =>
     ),
   ].map((typeId) => ({ typeId }));
 /** What the paper of a row is called, or what settled it. */
-function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
+function paperJoins(
+  at: EngineReadAt,
+  side: 'from' | 'by',
+  alias: string,
+  types: readonly { readonly typeId: string }[] = paperNames(at),
+) {
   const joins: string[] = [];
   const cases: string[] = [];
   const values: string[] = [];
-  for (const [i, { typeId }] of paperNames(at).entries()) {
+  for (const [i, { typeId }] of types.entries()) {
     const paper = recordNameSql(
       at.view,
       at.storage,
@@ -135,6 +141,42 @@ function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
     cases.push(`WHEN ${own} THEN ${paper.sql}`);
   }
   return { joins, cases, values };
+}
+/** BOOKS-ASK-1: the marks the company named, as one column each. Who is told of
+ * one may read its list; a mark that is hidden all the same says only that. */
+function markColumns(at: EngineReadAt, wanted: (columnId: string) => boolean) {
+  const { ledgerDimensions } = at.view.projections.query.payload as {
+    readonly ledgerDimensions?: {
+      readonly kinds: readonly {
+        readonly dimensionId: string;
+        readonly entityId: string;
+      }[];
+    };
+  };
+  return (ledgerDimensions?.kinds ?? []).flatMap(
+    ({ dimensionId, entityId }, i) => {
+      const columnId = markColumnId(dimensionId);
+      if (!wanted(columnId)) return [];
+      const record = recordNameSql(
+        at.view,
+        at.storage,
+        entityId,
+        `m${String(i)}`,
+      );
+      // The kind is a word of the release: its letters are checked, not bound,
+      // so that the statement can say it in both places.
+      if (!record || !/^[a-z][A-Za-z0-9]{0,63}$/u.test(dimensionId)) return [];
+      const id = `(b.marks->>'${dimensionId}')`;
+      return [
+        {
+          columnId,
+          name: `mark_${String(i)}`,
+          join: record.on(`CASE WHEN ${id}<>'hidden' THEN ${id} END`, '$1'),
+          sql: `CASE WHEN ${id}='hidden' THEN 'Not shown to you' ELSE ${record.sql} END`,
+        },
+      ];
+    },
+  );
 }
 const UNFOLLOWED =
   'Not told: a payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. A figure without it would be too small.';
@@ -296,6 +338,17 @@ registerEngineSourceReader({
         said,
       };
     }
+    const paper = named(C.paper, () =>
+      paperJoins(
+        at,
+        'from',
+        'f',
+        known
+          .filter((typeId) => typeId !== OTHER_RECORD)
+          .map((typeId) => ({ typeId })),
+      ),
+    );
+    const marks = markColumns(at, wanted);
     return {
       kind: 'statement',
       text: `SELECT b.*,${groupSql()} AS account_group,
@@ -303,12 +356,18 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job
+          ${party.sql} AS party,${job.sql} AS job,${paper.sql} AS paper,
+          ${wanted(C.record) ? `CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type||' '||b.from_record END` : 'NULL::text'} AS record${marks.map(({ name, sql }) => `,${sql} AS ${name}`).join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
-        ${[...party.joins, ...job.joins].join(' ')}`,
+        ${[...party.joins, ...job.joins, ...paper.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
+        ...Object.fromEntries(
+          marks.map(({ name, columnId }) => [name, columnId]),
+        ),
+        paper: C.paper,
+        record: C.record,
         day: C.day,
         entry: C.entry,
         how: C.how,

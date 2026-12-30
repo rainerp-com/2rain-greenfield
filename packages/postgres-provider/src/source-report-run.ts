@@ -69,10 +69,16 @@ import {
   withTrustedRequestRead,
 } from './request-context.js';
 import {
+  listSourceRows,
   sortLevelStatement,
   sortSourceStatement,
   type SqlInput,
 } from './source-report-sql.js';
+import {
+  takingColumns,
+  type SourceTaking,
+} from '../../canonical-model/src/source-ask.js';
+import type { SourceRowsPage } from '../../runtime/src/sources-answer.js';
 
 export interface SourceRun {
   readonly pool: Pool;
@@ -180,13 +186,25 @@ const atTime = (
   ...(time && speaksOf === 'day' && { day: time.through }),
 });
 
-export async function runSourceReport(
+export type SourceRunAnswer =
+  Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' };
+
+/** A report as a person opens it. */
+export const runSourceReport = (
   run: SourceRun,
   report: SourceReport,
   parameters: Readonly<Record<string, unknown>>,
-): Promise<
-  Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' }
-> {
+): Promise<SourceRunAnswer> =>
+  runSource(run, report, parameters, {}) as Promise<SourceRunAnswer>;
+
+/** The same, or what BOOKS-ASK-1 takes out of it: one line, other days, the
+ * single rows. The rights, the snapshot and the reading are these alone. */
+export async function runSource(
+  run: SourceRun,
+  report: SourceReport,
+  parameters: Readonly<Record<string, unknown>>,
+  taking: SourceTaking,
+): Promise<SourceRunAnswer | SourceRowsPage> {
   const { source, stood } = report;
   const asked = sourceReportAsk(report, parameters);
   if (!asked) return { kind: 'days' };
@@ -206,12 +224,18 @@ export async function runSourceReport(
         };
   const mine = await seen(run, source);
   const theirs = stood && (await seen(run, stood));
-  const used = usedSourceColumns(source, choices);
+  const by = [...sortedBy(choices), ...takingColumns(taking, conditionColumns)];
+  const used = new Set([
+    ...usedSourceColumns(source, choices),
+    ...by,
+    // Single rows show all there is to a row.
+    ...(taking.rows ? source.columns.map((c) => c.columnId) : []),
+  ]);
   const kept = new Set([...mine.kept].filter((id) => used.has(id)));
   if (
     !mine.partIds.length ||
     (theirs && !theirs.partIds.length) ||
-    sortedBy(choices).some((id) => kept.has(id))
+    by.some((id) => kept.has(id))
   )
     return { kind: 'hidden' };
   const hidden = new Set([...figureIds(choices)].filter((id) => kept.has(id)));
@@ -263,7 +287,8 @@ export async function runSourceReport(
     const first = { from, through };
     if (from !== given) moved.push(firstDayMoved('From', given, first));
     times.push(first);
-    if (choices.compare)
+    if (taking.against) times.push(taking.against);
+    else if (choices.compare)
       times.push(
         // What stands at a day is set beside the day before the period.
         source.speaksOf === 'day' && choices.compare === 'before'
@@ -355,13 +380,15 @@ export async function runSourceReport(
         kept: may.kept,
         hidden,
         most: run.groups * 10,
+        ...(of === source && { taking }),
       });
       const said: string[] = [];
       let workedOut: WorkedOutMark | undefined;
-      const sorted = async (
+      const reading = async <T>(
         time: SourcePeriod | undefined,
         before: EngineRelation | null,
-      ): Promise<SourceSorted | None> => {
+        read: (input: SqlInput) => Promise<T | null>,
+      ): Promise<T | None> => {
         const relation =
           before ??
           (await relationOf(source, mine, timeOf(source, time, now.day)));
@@ -376,7 +403,7 @@ export async function runSourceReport(
         if (relation.kind === 'rows') workedOut ??= relation.workedOut;
         await budget(client);
         return (
-          (await sortSourceStatement(client, {
+          (await read({
             ...on(source, relation, mine),
             ...(choices.day !== undefined && {
               day: choices.day,
@@ -399,10 +426,32 @@ export async function runSourceReport(
         `SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD HH24:MI') AS made`,
         [now.zone],
       );
+      const answered = () => ({
+        times,
+        today: now.day,
+        made: `${clock[0]!.made} (${now.zone})`,
+        // The same is said once, whichever time it was said of.
+        said: [
+          ...new Set([...moved, ...said, ...(partly ? [NOT_ALL_COUNTED] : [])]),
+        ],
+        workedOut,
+      });
+      if (taking.rows) {
+        const listed = await reading(times[0], ready[0]!, (input) =>
+          listSourceRows(client, input),
+        );
+        return 'kind' in listed
+          ? listed
+          : ({ kind: 'listed', listed, ...answered() } as const);
+      }
       const readings: SourceReading[] = [];
       for (const [at, before] of ready.entries()) {
         const time = times[at];
-        const lines = await sorted(time, before);
+        const lines: SourceSorted | None = await reading(
+          time,
+          before,
+          (input) => sortSourceStatement(client, input),
+        );
         if ('kind' in lines) return lines;
         if (!stood || !time || hidden.size) {
           readings.push({ sorted: lines });
@@ -414,18 +463,7 @@ export async function runSourceReport(
         if ('kind' in closing) return closing;
         readings.push({ sorted: lines, opening, closing });
       }
-      return {
-        kind: 'read',
-        readings,
-        times,
-        today: now.day,
-        made: `${clock[0]!.made} (${now.zone})`,
-        // The same is said once, whichever time it was said of.
-        said: [
-          ...new Set([...moved, ...said, ...(partly ? [NOT_ALL_COUNTED] : [])]),
-        ],
-        workedOut,
-      } as const;
+      return { kind: 'read', readings, ...answered() } as const;
     });
   }).catch((error: unknown): None => {
     const why =
@@ -434,6 +472,19 @@ export async function runSourceReport(
     return { kind: 'refused', why };
   });
   remaining();
+  if (answer.kind === 'listed') {
+    const { listed, times, today, made, said, workedOut } = answer;
+    return {
+      kind: 'rows',
+      ...listed,
+      kept: [...kept],
+      times,
+      today,
+      made,
+      said,
+      ...(workedOut && { workedOut }),
+    };
+  }
   if (answer.kind !== 'read') return answer;
   const parts: SourceReportPart[] = composeSourceReport({
     source,
