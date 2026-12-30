@@ -75,7 +75,7 @@
     },
     {
       "name": "cs1-own-records-on-a-page",
-      "claim": "A row read together with the others of its page is held to the person's own records as one read by itself is (silent harm: the amounts of somebody else's order).",
+      "claim": "A row read together with the others of its page is held to the person's own records as one read by itself is (silent harm: a page reads somebody else's order; the reads after it still refuse the amount, so the words alone differ).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "        request.filterPlans.map((plan) =>\n          plan.kind === 'ownRecordsPlan'\n            ? resolveOwnRecords(storage, plan)\n            : plan,\n        ),\n        values,\n        predicates,\n      );\n      const { rows }",
       "replacement": "        request.filterPlans.filter((plan) => plan.kind !== 'ownRecordsPlan'),\n        values,\n        predicates,\n      );\n      const { rows }",
@@ -86,7 +86,7 @@
         {
           "file": "test/postgres/charge-speed-kinds.test.ts",
           "name": "who sees only their own orders gets the amounts of those, and of the others nothing",
-          "expected": "is told an amount"
+          "expected": ", on the page"
         }
       ]
     }
