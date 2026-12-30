@@ -58,7 +58,8 @@ export async function explainLines(
   const idle = explainProblem(
     source,
     explain,
-    explainedReport(choices, theirs),
+    // Whoever asks may have named the other time by its days.
+    { ...explainedReport(choices, theirs), twoColumns: true },
   );
   if (idle !== null)
     return {

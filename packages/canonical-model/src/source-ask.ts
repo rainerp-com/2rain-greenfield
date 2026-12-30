@@ -689,6 +689,11 @@ export function askSource(
     ...(asItStands && !rest && base.balance && { balance: base.balance }),
     ...(compare && { compare }),
     ...(base?.opens && { opens: base.opens }),
+    // EXPLAIN-1: what changed is said of the report's own lines and figures.
+    ...(asItStands &&
+      !wanted.length &&
+      (compare !== undefined || against !== undefined) &&
+      base.explain && { explain: base.explain }),
     csv: false,
   };
   // One statement has one currency or unit; other figures need rows of words.

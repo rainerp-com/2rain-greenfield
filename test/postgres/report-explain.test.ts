@@ -12,6 +12,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { withHistoryWorld } from '../helpers/change-history-world.js';
 import {
   reportRows,
@@ -167,6 +169,80 @@ test('what changed, on a page', { timeout: 600_000 }, async (t) => {
           'Russet: 200.00 more (1,710.75 to 1,910.75)',
         ],
       ]);
+    });
+
+    await t.test('the assistant tells the same figures', async () => {
+      const session = (actor: string) =>
+        new OperationsAgentSession({
+          runtime: f.app.runtime,
+          personHeaders: { cookie: `northstar-demo-actor=${actor}` },
+          companyId: f.scope,
+          approve: () => Promise.resolve(false),
+          immediateEdits: [],
+        });
+      const ask = async (
+        report: typeof PRESSED,
+        more: Record<string, unknown> = {},
+      ) =>
+        JSON.parse(
+          JSON.stringify(
+            (
+              await session('manager').call('erp_query', {
+                queryId: reportQueryId(String(report.reportId)),
+                arguments: { ...JUNE, ...more },
+              } as never)
+            ).content,
+          ),
+        ) as Record<string, any>;
+      const told = await ask(PRESSED);
+      assert.equal(told.outcome, 'exact', JSON.stringify(told, null, 1));
+      assert.deepEqual(told.whatChanged.lines[1], {
+        row: 'North',
+        figure: 'Pressed',
+        change: '760.74 l',
+        percent: '63.4 %',
+        by: ['Orchard, the record'],
+        causes: [
+          {
+            cause: 'Weir',
+            change: '650.50 l',
+            before: '1100.00 l',
+            now: '1750.50 l',
+          },
+          {
+            cause: 'Moss',
+            change: '210.25 l',
+            before: '0.00 l',
+            now: '210.25 l',
+          },
+        ],
+        theRest: { causes: 2, change: '-100.01 l' },
+      });
+      // Beside other days than the report's own, and not where it asks another
+      // question than the report does.
+      const other = await ask(PRESSED, {
+        compare: { from: '2027-07-01', through: '2027-07-31' },
+      });
+      assert.equal(other.whatChanged.lines[1].change, '-7039.26 l');
+      assert.equal(
+        (await ask(PRESSED, { by: ['Apple'] })).whatChanged,
+        undefined,
+      );
+
+      const two = await ask(CARRIED);
+      assert.equal(two.outcome, 'exact', JSON.stringify(two, null, 1));
+      assert.deepEqual(two.rows[1], {
+        row: 'North',
+        figures: {
+          Pressed: '1960.74 l',
+          Carried: '1760.74 l',
+          Difference: '200 l',
+        },
+      });
+      assert.equal(two.whatChanged.lines[0].causes[0].cause, 'Russet');
+      const no = await ask(CARRIED, { by: ['Apple'] });
+      assert.equal(no.outcome, 'refused');
+      assert.match(no.reason, /sets two lists beside each other/u);
     });
 
     await t.test('another company has none of it', async () => {
