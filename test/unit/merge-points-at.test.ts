@@ -164,6 +164,9 @@ const GAPS: Answers = {
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
+  'a record that stands in a file for another program is not asked: its row stays with the record the file was made with, and the record that is kept can stand in a file of its own':
+    words(`
+    list_file_rows`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -236,7 +239,7 @@ const NO_RECORD = [
     ledger_dimension_sets ledger_entry_counters
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
-    ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
+    ledger_recognition_postings ledger_scheduled_reversals list_files open_item_approval_grants
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
