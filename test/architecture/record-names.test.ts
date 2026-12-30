@@ -93,6 +93,8 @@ const ADMITTED: readonly {
       'direct-delivery.ts': 4,
       'docgen-bill.ts': 3,
       'docgen-capability-executor.ts': 1,
+      // COLLECT-SAYS-1: of types that Collect bills, for who may read them.
+      'docgen-collect-blank.ts': 1,
       'docgen-collect.ts': 2,
       'docgen-hand-typed.ts': 1,
       'docgen-invoiced-guard.ts': 1,
