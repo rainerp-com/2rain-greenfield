@@ -58,6 +58,8 @@ test('a file that posts, brought in and taken back in the chat', async (t) => {
     assert.ok('job' in kept, JSON.stringify(kept));
     let limits: AiLimit[] = [];
     let cards: PlanForApproval[] = [];
+    /** What the person says to a card. */
+    let yes = false;
     /** What happens while the person reads the card. */
     let meanwhile = () => {};
     const session = () =>
@@ -74,7 +76,7 @@ test('a file that posts, brought in and taken back in the chat', async (t) => {
         approve: (card) => {
           cards.push(card);
           meanwhile();
-          return Promise.resolve(true);
+          return Promise.resolve(yes);
         },
       });
     type Said = Record<string, unknown>;
@@ -122,6 +124,7 @@ test('a file that posts, brought in and taken back in the chat', async (t) => {
       'one that is set between the card and the yes stops it',
       async () => {
         limits = [];
+        yes = true;
         meanwhile = () => {
           limits = [limit()];
         };
