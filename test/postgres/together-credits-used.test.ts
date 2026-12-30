@@ -156,7 +156,7 @@ test(
         ) => {
           const got = await read();
           const at = got.text.slice(-2500);
-          assert.deepEqual(got.unused, { costs: 0, sales: 0, ...unused }, at);
+          assert.deepEqual(got.unused, { costs: 0, sales: 0, ...unused });
           assert.deepEqual(
             [
               got.sales + got.unused.sales + got.credited.sales,
