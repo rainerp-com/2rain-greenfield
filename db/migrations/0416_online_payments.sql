@@ -733,6 +733,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         LEFT JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id, l.account_id) = (d.tenant_id, d.environment_id, d.entry_id, d.bank_account_id)
         LEFT JOIN platform.bank_entry_totals m ON (m.tenant_id, m.environment_id, m.entry_id, m.entry_line) = (l.tenant_id, l.environment_id, l.entry_id, l.line_number)
         WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (t, e, $1, 'posted') AND d.payout_id IS NOT NULL),
+      -- As `pay_payout_before` has it, asked once for all of them.
+      old AS MATERIALIZED (SELECT DISTINCT r.payout_id FROM platform.pay_payments y JOIN platform.pay_payout_parts r
+          ON (r.tenant_id, r.environment_id, r.company_id, r.at_service) = (y.tenant_id, y.environment_id, y.company_id, y.at_service)
+            AND y.reference = CASE r.kind WHEN 'payment' THEN r.reference ELSE r.of_payment END
+        WHERE (y.tenant_id, y.environment_id, y.company_id, y.about, y.differs) = (t, e, $1, 'payment', 'before')),
       lines AS MATERIALIZED (SELECT q.* FROM north_star_internal.pay_payout_lines($1, ARRAY(SELECT o.payout_id FROM platform.pay_payouts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.state) = (t, e, $1, 'sent')
             AND NOT o.trial AND o.payout_id NOT IN (SELECT b.payout_id FROM brought b))) q),
       stand AS MATERIALIZED (SELECT x.payout, x.currency, round(x.amount / 10::numeric ^ v.minor_unit, v.minor_unit) AS amount
@@ -755,7 +760,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           FROM stand s WHERE s.payout = o.payout_id AND s.currency <> o.currency) END,
         g.stuck AND coalesce(w.to_book, false), g.stuck AND coalesce(w.to_hear, false)
       FROM platform.pay_payouts o JOIN conns c ON c.connection_id = o.connection_id
-      CROSS JOIN LATERAL (SELECT north_star_internal.pay_payout_before(o) AS before) z
+      CROSS JOIN LATERAL (SELECT coalesce(o.differs = 'before', false) OR o.payout_id IN (SELECT x.payout_id FROM old x) AS before) z
       -- Until the service said of every payment in it when it was paid, nothing of them is told either.
       CROSS JOIN LATERAL (SELECT z.before, NOT z.before AND NOT (c.since AND EXISTS (SELECT FROM platform.pay_payout_parts r JOIN platform.pay_payments y
           ON (y.tenant_id, y.environment_id, y.company_id, y.at_service, y.about, y.state) = (r.tenant_id, r.environment_id, r.company_id, r.at_service, 'payment', 'heard')
