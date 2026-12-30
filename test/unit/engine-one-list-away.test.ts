@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { ACCOUNTS_PROVIDER } from '../../packages/canonical-model/src/accounts-source.js';
 import {
   COMPANY_QUERY_PROVIDER,
   engineProviderKeys,
@@ -32,7 +33,12 @@ const named = (holds: string) =>
 
 /** A day or a period, or the company's own lists: only a report asks for them.
  * `everyColumnToldTruly` takes each right away from a report on every source. */
-const REPORTS = ['northstar.ledger', 'northstar.records'];
+const REPORTS = [
+  'northstar.ledger',
+  // BOOKS-EASE-1: the books keep no list of them that a page can be made of.
+  ACCOUNTS_PROVIDER,
+  'northstar.records',
+];
 
 test('every engine that lets others list something is read without one list, each in turn', () => {
   const ofOneRecord = globSync('packages/canonical-model/src/*-source.ts')

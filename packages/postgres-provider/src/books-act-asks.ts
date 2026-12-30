@@ -68,6 +68,7 @@ interface At {
   readonly companies: () => Promise<readonly StepChoice[]>;
 }
 
+const LEDGER = 'northstar.ledger';
 const DAY = 86_400_000;
 const moved = (day: string, days: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY)
@@ -143,7 +144,7 @@ async function booksAsked(
   at: At,
 ): Promise<BooksAsked> {
   const { pool, rowsOfRecord } = options;
-  const L = (name: string) => `northstar.ledger:capability.ledger_${name}`;
+  const L = (name: string) => `${LEDGER}:capability.ledger_${name}`;
 
   /** One answer of a function that asks the right itself. What it refuses, or
    * keeps from this person, is not known here, and the question is asked. */
