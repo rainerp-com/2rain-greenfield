@@ -481,7 +481,13 @@ moreTest(
     ]);
     // A view that says nothing of it offers nothing, and is not searched.
     await w.live(
-      withView(({ order: _o, narrowBy: _n, search: _s, ...view }) => view),
+      withView((view) =>
+        Object.fromEntries(
+          Object.entries(view).filter(
+            ([key]) => !['order', 'narrowBy', 'search'].includes(key),
+          ),
+        ),
+      ),
     );
     await w.worker();
     const again = await w.open();

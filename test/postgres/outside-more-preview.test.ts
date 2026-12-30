@@ -16,7 +16,6 @@ import type { Json } from '../helpers/outside-door-world.js';
 import {
   CHANGES_OF_MORE,
   HOUR,
-  moreShop,
   PAGE_TITLE,
   sizeOf,
   Z,
@@ -305,7 +304,8 @@ test('to staff who do not see a field nothing is ordered, offered or found by it
   // The order of the note would tell it: here it is that of the records alone.
   const { rows } = await w.admin.query<{ name: string }>(
     `SELECT "${zibbetColumn(Z.name)}" AS name FROM north_star_module."${zibbetTable.physicalTableName}"
-      WHERE "${zibbetColumn(Z.shown)}" ORDER BY record_id LIMIT 24`,
+      WHERE record_id=ANY($1) AND "${zibbetColumn(Z.shown)}" ORDER BY record_id LIMIT 24`,
+    [ids],
   );
   assert.deepEqual(
     names(await look(titled('note'))),

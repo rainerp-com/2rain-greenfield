@@ -26,11 +26,7 @@ import {
   siteHandler,
   type SiteReader,
 } from '../../apps/api/src/site-http.js';
-import {
-  siteGate,
-  SITE_LIMITS,
-  type SiteGate,
-} from '../../apps/api/src/site-limits.js';
+import { siteGate, type SiteGate } from '../../apps/api/src/site-limits.js';
 import { siteSettings } from '../../apps/api/src/site-main.js';
 import type {
   PageAnswer,
