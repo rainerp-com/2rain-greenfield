@@ -261,7 +261,11 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
     '<button class="secondary-action">': 5,
-    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
+    // BOOKS-EASE-1: "Add up" under ticked rows, "Show what goes with it", and
+    // the one Enter presses in a form with both.
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 3,
+    '<button class="secondary-action ask-leads" name="stepStage" value="edit"': 1,
+    '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage': 1,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.
