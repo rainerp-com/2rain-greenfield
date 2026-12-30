@@ -1,30 +1,30 @@
 /**
- * ACCRUE-1: what a company says is expected. One entry of `expectedRules` says
+ * ACCRUE-1: what a company says is expected. One entry of `noBillYetRules` says
  * what is looked at (what stands in the books by party and account, or the
  * records of ANY type) and what counts as regular. Nothing is stored, sent or
  * posted by it, and a design without an entry keeps every byte it had. The
- * arithmetic is `expected-work.ts`; what is listed, `expected-source.ts`.
+ * arithmetic is `no-bill-yet-work.ts`; what is listed, `no-bill-yet-source.ts`.
  */
 import { z } from 'zod';
 
 import { listsOf, statementOf } from './books-sources.js';
 import { sourcesBeside, type ProvidedSource } from './engine-sources.js';
 import {
-  expectedNumbersProblem,
-  type ExpectedNumbers,
-} from './expected-work.js';
+  noBillYetNumbersProblem,
+  type NoBillYetNumbers,
+} from './no-bill-yet-work.js';
 import { isItemEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 /** This engine in the shared catalogue. */
-export const EXPECTED_ENGINE = 'northstar.expected';
+export const NO_BILL_YET_ENGINE = 'northstar.no_bill_yet';
 /** A lower runtime does not know the key and would show no such list. */
-export const EXPECTED_OPERATION_READER = 297;
+export const NO_BILL_YET_OPERATION_READER = 297;
 
 const count = z.number().int().min(1).max(24);
-export const expectedSchemas = (id: z.ZodType<string>) => ({
-  expectedRules: z
+export const noBillYetSchemas = (id: z.ZodType<string>) => ({
+  noBillYetRules: z
     .array(
       z.strictObject({
         id,
@@ -80,21 +80,21 @@ export const expectedSchemas = (id: z.ZodType<string>) => ({
     .max(32)
     .refine(
       (all) => new Set(all.map((one) => one.id)).size === all.length,
-      'expectedRules: one entry for each name',
+      'noBillYetRules: one entry for each name',
     )
     .optional(),
 });
-export type ExpectedRule = NonNullable<
-  z.infer<z.ZodObject<ReturnType<typeof expectedSchemas>>>['expectedRules']
+export type NoBillYetRule = NonNullable<
+  z.infer<z.ZodObject<ReturnType<typeof noBillYetSchemas>>>['noBillYetRules']
 >[number];
 
-export const expectedRulesOf = (def: unknown): readonly ExpectedRule[] =>
-  rows(def, 'expectedRules') as unknown as readonly ExpectedRule[];
-export const declaresExpected = (def: unknown): boolean =>
-  expectedRulesOf(def).length > 0;
+export const noBillYetRulesOf = (def: unknown): readonly NoBillYetRule[] =>
+  rows(def, 'noBillYetRules') as unknown as readonly NoBillYetRule[];
+export const declaresNoBillYet = (def: unknown): boolean =>
+  noBillYetRulesOf(def).length > 0;
 
 /** A type whose records are looked at. */
-export interface ExpectedPapers {
+export interface NoBillYetPapers {
   readonly entityId: string;
   readonly label: string;
   readonly listQueryId: string;
@@ -116,7 +116,7 @@ export interface ExpectedPapers {
     readonly stageFieldId: string;
     readonly stageIds: readonly string[];
   };
-  readonly amount?: ExpectedAmount;
+  readonly amount?: NoBillYetAmount;
   /** Its party and its stage stand on the record it is a line of. */
   readonly parent?: {
     readonly relationId: string;
@@ -124,12 +124,12 @@ export interface ExpectedPapers {
     readonly listQueryId: string;
   };
 }
-interface ExpectedAmount {
+interface NoBillYetAmount {
   readonly fieldId: string;
   readonly currency: { readonly code: string } | { readonly fieldId: string };
 }
 /** Finished work, and the papers that name it. */
-export interface ExpectedDone {
+export interface NoBillYetDone {
   readonly stateIds?: readonly string[];
   readonly quantityFieldId?: string;
   /** What names goods: the receipt counts those, so such a row is left out. */
@@ -161,7 +161,7 @@ export interface ExpectedDone {
     };
   };
 }
-export interface BoundExpected {
+export interface BoundNoBillYet {
   readonly id: string;
   readonly label: string;
   readonly numbers: {
@@ -170,8 +170,8 @@ export interface BoundExpected {
     readonly stopAfter: number;
     readonly from: string;
   };
-  readonly papers: readonly ExpectedPapers[];
-  readonly done?: ExpectedDone;
+  readonly papers: readonly NoBillYetPapers[];
+  readonly done?: NoBillYetDone;
   readonly period?: {
     readonly fromFieldId: string;
     readonly toFieldId: string;
@@ -182,7 +182,7 @@ export interface BoundExpected {
     readonly dayColumnId: string;
     readonly quantityColumnId: string;
     /** The records that say up to when it is paid, and since when. */
-    readonly paid?: ExpectedPapers & { readonly onFieldId: string };
+    readonly paid?: NoBillYetPapers & { readonly onFieldId: string };
   };
   /** Lists beyond those of the papers. */
   readonly alsoListIds?: readonly string[];
@@ -227,7 +227,7 @@ const amountOf = (
   def: unknown,
   entityId: string,
   fieldId: string,
-): ExpectedPapers['amount'] => {
+): NoBillYetPapers['amount'] => {
   const stated = rows(typeOf(def, entityId)?.reportSource, 'amounts').find(
     (one) => one.fieldId === fieldId,
   );
@@ -243,8 +243,8 @@ const amountOf = (
 };
 
 /** The papers of the design that name a party and post to the books. */
-export function papersWithParty(def: unknown): readonly ExpectedPapers[] {
-  return rows(def, 'openItems').flatMap((item): ExpectedPapers[] => {
+export function papersWithParty(def: unknown): readonly NoBillYetPapers[] {
+  return rows(def, 'openItems').flatMap((item): NoBillYetPapers[] => {
     const entityId = String(item.entityId);
     const type = typeOf(def, entityId);
     const listQueryId = companyList(def, entityId);
@@ -297,17 +297,17 @@ function journalLists(def: unknown): readonly string[] {
 }
 
 /** One rule with everything it goes by, or why it does not hold, in words. */
-export function boundExpected(
+export function boundNoBillYet(
   def: unknown,
-  rule: ExpectedRule,
-): BoundExpected | string {
+  rule: NoBillYetRule,
+): BoundNoBillYet | string {
   const numbers = {
     months: rule.months,
     least: rule.least,
     stopAfter: rule.stopAfter,
     from: rule.from,
   };
-  const problem = expectedNumbersProblem({ ...numbers, from: 0n });
+  const problem = noBillYetNumbersProblem({ ...numbers, from: 0n });
   if (problem) return problem;
   const common = { id: rule.id, label: rule.label, numbers };
   if (rule.records && rule.period)
@@ -367,7 +367,7 @@ export function boundExpected(
   };
 }
 
-type Common = Pick<BoundExpected, 'id' | 'label' | 'numbers'>;
+type Common = Pick<BoundNoBillYet, 'id' | 'label' | 'numbers'>;
 /** The columns a list can be added up by: a day, and how much. */
 export const countedColumns = ({
   columns,
@@ -385,13 +385,13 @@ export const countedColumns = ({
 });
 function boundCounted(
   def: unknown,
-  counted: NonNullable<ExpectedRule['counted']>,
+  counted: NonNullable<NoBillYetRule['counted']>,
   common: Common,
-): BoundExpected | string {
+): BoundNoBillYet | string {
   const { sourceId, dayColumnId, quantityColumnId, paid } = counted;
   const books = booksOf(def);
   if (typeof books === 'string') return books;
-  const source = sourcesBeside(def, EXPECTED_ENGINE).find(
+  const source = sourcesBeside(def, NO_BILL_YET_ENGINE).find(
     (one) => one.sourceId === sourceId,
   );
   const { days, quantities } = source
@@ -402,7 +402,7 @@ function boundCounted(
     !quantities.some(({ columnId }) => columnId === quantityColumnId)
   )
     return 'Choose a list that says a day and how much, such as the time people clocked.';
-  let paidBy: (ExpectedPapers & { readonly onFieldId: string }) | undefined;
+  let paidBy: (NoBillYetPapers & { readonly onFieldId: string }) | undefined;
   if (paid) {
     const type = typeOf(def, paid.entityId);
     const listQueryId = type && companyList(def, paid.entityId);
@@ -435,7 +435,7 @@ function boundCounted(
   };
 }
 /** What the books are asked by, or why they cannot be. */
-const booksOf = (def: unknown): BoundExpected['books'] | string => {
+const booksOf = (def: unknown): BoundNoBillYet['books'] | string => {
   const statementQueryId = statementOf(def);
   const journalListIds = journalLists(def);
   return statementQueryId && journalListIds.length === 2
@@ -444,9 +444,9 @@ const booksOf = (def: unknown): BoundExpected['books'] | string => {
 };
 function boundPeriod(
   def: unknown,
-  { entityId, fromFieldId, toFieldId }: NonNullable<ExpectedRule['period']>,
+  { entityId, fromFieldId, toFieldId }: NonNullable<NoBillYetRule['period']>,
   common: Common,
-): BoundExpected | string {
+): BoundNoBillYet | string {
   const books = booksOf(def);
   if (typeof books === 'string') return books;
   const paper = papersWithParty(def).find(
@@ -501,9 +501,9 @@ const stockPapers = (def: unknown) =>
 const NUMBERS = ['quantityFieldType', 'exactDecimalFieldType'];
 function boundDone(
   def: unknown,
-  records: NonNullable<ExpectedRule['records']>,
+  records: NonNullable<NoBillYetRule['records']>,
   common: Common,
-): BoundExpected | string {
+): BoundNoBillYet | string {
   const books = booksOf(def);
   if (typeof books === 'string') return books;
   const { entityId, dayFieldId, partyRelationId, amountFieldId } = records;
@@ -600,7 +600,7 @@ function amountWithin(
   entityId: string,
   fieldId: string,
   parentId: string | undefined,
-): ExpectedAmount | undefined {
+): NoBillYetAmount | undefined {
   const own = amountOf(def, entityId, fieldId);
   if (own) return own;
   const stated = rows(typeOf(def, entityId)?.reportSource, 'amounts').find(
@@ -616,8 +616,8 @@ function amountWithin(
 function billOf(
   def: unknown,
   workId: string,
-  done: NonNullable<NonNullable<ExpectedRule['records']>['done']>,
-): ExpectedDone['bill'] | string {
+  done: NonNullable<NonNullable<NoBillYetRule['records']>['done']>,
+): NoBillYetDone['bill'] | string {
   const wrong =
     'Choose the link by which a supplier’s bill, or a line of one, names this work.';
   const link = rows(def, 'relations').find(
@@ -695,12 +695,12 @@ export const billLinksTo = (def: unknown, entityId: string): readonly Json[] =>
   );
 
 /** What does not hold together, in words, or null. */
-export function expectedProblem(
+export function noBillYetProblem(
   def: unknown,
 ): { readonly subject: string; readonly message: string } | null {
-  const rules = expectedRulesOf(def);
+  const rules = noBillYetRulesOf(def);
   for (const rule of rules) {
-    const bound = boundExpected(def, rule);
+    const bound = boundNoBillYet(def, rule);
     if (typeof bound === 'string') return { subject: rule.id, message: bound };
   }
   // Two would each expect the same bill.
@@ -715,20 +715,22 @@ export function expectedProblem(
   return null;
 }
 /** The rules as the surface manifest carries them. */
-export const bindExpected = (def: unknown): readonly BoundExpected[] =>
-  expectedRulesOf(def).flatMap((rule) => {
-    const bound = boundExpected(def, rule);
+export const bindNoBillYet = (def: unknown): readonly BoundNoBillYet[] =>
+  noBillYetRulesOf(def).flatMap((rule) => {
+    const bound = boundNoBillYet(def, rule);
     return typeof bound === 'string' ? [] : [bound];
   });
-export const expectedOf = (surfacePayload: unknown): readonly BoundExpected[] =>
-  (surfacePayload as { expected?: readonly BoundExpected[] } | null)
-    ?.expected ?? [];
+export const noBillYetOf = (
+  surfacePayload: unknown,
+): readonly BoundNoBillYet[] =>
+  (surfacePayload as { noBillYet?: readonly BoundNoBillYet[] } | null)
+    ?.noBillYet ?? [];
 
 /** What a company said of its numbers, over what the design started with. */
 export const numbersIn = (
-  { months, least, stopAfter, from }: BoundExpected['numbers'],
+  { months, least, stopAfter, from }: BoundNoBillYet['numbers'],
   minorUnit: number,
-): ExpectedNumbers => ({
+): NoBillYetNumbers => ({
   months,
   least,
   stopAfter,

@@ -9,15 +9,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { runMerge } from '../../packages/postgres-provider/src/record-merge-state.js';
 import {
   BILLS,
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -31,10 +31,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-merged',
+      'no-bill-yet-merged',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const last = firstOf(-1).slice(0, 7);
         const supplier = async (name: string) => {
@@ -101,7 +101,7 @@ test(
             assert.equal(await x.post(draft, company), 'succeeded');
             await merge(old, kept);
             const row = await x.rowAt(company, 'stands');
-            assert.equal(row.values[EXPECTED.with], 'Fern Ltd');
+            assert.equal(row.values[NO_BILL_YET.with], 'Fern Ltd');
             assert.deepEqual(await x.at(company, -1), [
               'Posted for now 410.00',
             ]);
@@ -134,7 +134,7 @@ test(
       },
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
-      withExpected(BILLS),
+      withNoBillYet(BILLS),
     );
   },
 );

@@ -8,16 +8,16 @@ import test from 'node:test';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
-  EXPECTED_OPERATION_READER,
-  expectedProblem,
-} from '../../packages/canonical-model/src/expected.js';
-import { EXPECTED_SOURCE } from '../../packages/canonical-model/src/expected-source.js';
+  NO_BILL_YET_OPERATION_READER,
+  noBillYetProblem,
+} from '../../packages/canonical-model/src/no-bill-yet.js';
+import { NO_BILL_YET_SOURCE } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
-  expectedKind,
-  expectedOffers,
-  expectedSentences,
-} from '../../packages/customization/src/change-kinds/declare-expected.js';
+  noBillYetKind,
+  noBillYetOffers,
+  noBillYetSentences,
+} from '../../packages/customization/src/change-kinds/declare-no-bill-yet.js';
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
@@ -44,9 +44,9 @@ const base = (): Json =>
       ],
     },
   ]) as Json;
-const BOOKS = { kind: 'declareExpected', label: 'Monthly bills' };
+const BOOKS = { kind: 'declareNoBillYet', label: 'Monthly bills' };
 const REPORT = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Kiln reports',
   entity: KILN,
   day: kiln('read_on'),
@@ -59,7 +59,10 @@ const outcome = (...patches: readonly Json[]) =>
 const refused = (...patches: readonly Json[]): string => {
   const done = outcome(...patches);
   assert.equal(done.status, 'refused');
-  assert.equal((done as { code: string }).code, 'CUSTOMIZE_EXPECTED_INVALID');
+  assert.equal(
+    (done as { code: string }).code,
+    'CUSTOMIZE_NO_BILL_YET_INVALID',
+  );
   return (done as { message: string }).message;
 };
 const normal = (source: Json) =>
@@ -67,14 +70,14 @@ const normal = (source: Json) =>
 const offersList = (source: Json) => {
   const found = engineCatalogue(normal(source));
   assert.deepEqual(found.problems, []);
-  return found.sources.get(EXPECTED_SOURCE);
+  return found.sources.get(NO_BILL_YET_SOURCE);
 };
 
 void test('a rule is added, changed and taken off by its name, and leaves no trace', () => {
   const before = base();
   const on = applied(before as never, [BOOKS, REPORT]) as Json;
   assert.deepEqual(
-    (on.expectedRules as Json[]).map(({ label, months, least, stopAfter }) => [
+    (on.noBillYetRules as Json[]).map(({ label, months, least, stopAfter }) => [
       label,
       months,
       least,
@@ -88,23 +91,23 @@ void test('a rule is added, changed and taken off by its name, and leaves no tra
   const changed = applied(on as never, [
     { ...REPORT, months: '3', least: '3' },
   ]);
-  const [, report] = changed.expectedRules as Json[];
+  const [, report] = changed.noBillYetRules as Json[];
   assert.deepEqual([report!.months, report!.least], [3, 3]);
   const off = applied(changed, [
     { ...BOOKS, remove: 'yes' },
-    { kind: 'declareExpected', label: 'Kiln reports', remove: 'yes' },
+    { kind: 'declareNoBillYet', label: 'Kiln reports', remove: 'yes' },
   ]);
   assert.deepEqual(off, before);
   assert.deepEqual(on.permissions, before.permissions);
   assert.deepEqual(on.operations, before.operations);
   assert.ok(
     !postingOperationReaderFloors(normal(before)).includes(
-      EXPECTED_OPERATION_READER,
+      NO_BILL_YET_OPERATION_READER,
     ),
   );
   assert.ok(
     postingOperationReaderFloors(normal(on)).includes(
-      EXPECTED_OPERATION_READER,
+      NO_BILL_YET_OPERATION_READER,
     ),
   );
 });
@@ -138,7 +141,7 @@ void test('without a rule no list is offered; with one it rests on everything it
   )!.ready!;
   assert.deepEqual(
     alone!.buttons!.map(({ does }) => does),
-    ['answerExpected', 'sayExpected'],
+    ['answerNoBillYet', 'sayNoBillYet'],
   );
 });
 
@@ -186,7 +189,7 @@ const withWork = (): Json =>
     },
   ]) as Json;
 const OUTSIDE = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Outside work',
   entity: WORK,
   day: glaze('finished_on'),
@@ -196,7 +199,7 @@ const OUTSIDE = {
   billed: `${NS}:relation.custom_fee_note_lines_glaze_job`,
 };
 const PERIOD = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Bills by their days',
   entity: `${NS}:entity.custom_fee_note`,
   firstDay: `${NS}:field.custom_fee_note_from_day`,
@@ -204,7 +207,7 @@ const PERIOD = {
 };
 
 void test('finished work and a paper that says its days stand under the same kind', () => {
-  const offer = expectedOffers(withWork()).find(
+  const offer = noBillYetOffers(withWork()).find(
     ({ entityId }) => entityId === WORK,
   )!;
   assert.deepEqual(
@@ -230,7 +233,7 @@ void test('finished work and a paper that says its days stand under the same kin
   assert.ok(
     work.rests.links!.some(({ relationId }) => relationId === OUTSIDE.party),
   );
-  const [first, second] = expectedSentences(withWork(), on);
+  const [first, second] = noBillYetSentences(withWork(), on);
   assert.match(
     `${first!} ${second!}`,
     /which finished work has no bill yet.*goods count when they are received.*by its days from “From day” to “To day”/su,
@@ -296,7 +299,7 @@ void test('work that is a line of an order rests on the link to the order and on
       target: LINES,
     },
     {
-      kind: 'declareExpected',
+      kind: 'declareNoBillYet',
       label: 'Ordered work',
       entity: LINES,
       day: line('finished_on'),
@@ -349,7 +352,7 @@ void test('what does not hold together is refused in words', () => {
     /goes with a record type/u,
   );
   assert.match(
-    refused({ kind: 'declareExpected', label: 'Gone', remove: 'yes' }),
+    refused({ kind: 'declareNoBillYet', label: 'Gone', remove: 'yes' }),
     /Nothing expected is called “Gone”/u,
   );
   // A name keeps what it looks at: words and drafts hang on it.
@@ -361,9 +364,9 @@ void test('what does not hold together is refused in words', () => {
   const forged = {
     ...(applied(base() as never, [REPORT]) as Json),
   };
-  (forged.expectedRules as { records: Json }[])[0]!.records.dayFieldId =
+  (forged.noBillYetRules as { records: Json }[])[0]!.records.dayFieldId =
     kiln('name');
-  assert.match(expectedProblem(forged)!.message, /Choose the date of/u);
+  assert.match(noBillYetProblem(forged)!.message, /Choose the date of/u);
 });
 
 void test('the approver reads what is looked at, that nothing posts by itself, and what stays', () => {
@@ -371,7 +374,7 @@ void test('the approver reads what is looked at, that nothing posts by itself, a
     base(),
     applied(base() as never, [BOOKS, REPORT]) as Json,
   ];
-  const [books, report] = expectedSentences(from, to);
+  const [books, report] = noBillYetSentences(from, to);
   assert.match(books!, /at least 5 of the last 6 months/u);
   assert.match(books!, /a person posts it/u);
   assert.match(report!, /a “Kiln report” by “Read on”/u);
@@ -381,12 +384,12 @@ void test('the approver reads what is looked at, that nothing posts by itself, a
       one,
       /Nothing is posted by itself, and no permission is added/u,
     );
-  assert.match(expectedSentences(to, from)[0]!, /no longer expected/u);
-  assert.deepEqual(expectedSentences(to, to), []);
+  assert.match(noBillYetSentences(to, from)[0]!, /no longer expected/u);
+  assert.deepEqual(noBillYetSentences(to, to), []);
 });
 
 void test('the form and the assistant give the same member, and the kind waits for its review', () => {
-  const offers = expectedOffers(base());
+  const offers = noBillYetOffers(base());
   assert.match(offers[0]!.label, /^What stands in the books/u);
   const report = offers.find(({ entityId }) => entityId === KILN)!;
   assert.deepEqual(
@@ -394,13 +397,13 @@ void test('the form and the assistant give the same member, and the kind waits f
     ['Read on', 'Sent on'],
   );
   const typed = {
-    ...expectedKind.builder!.offerInput!(report as never),
+    ...noBillYetKind.builder!.offerInput!(report as never),
     label: 'Kiln reports',
     day: report.days[0]!.value,
   };
   assert.deepEqual(
-    expectedKind.drafter!.input!.parse({ kind: 'declareExpected', ...typed }),
+    noBillYetKind.drafter!.input!.parse({ kind: 'declareNoBillYet', ...typed }),
     CustomizationPatchSchema.parse(REPORT),
   );
-  assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareExpected'));
+  assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareNoBillYet'));
 });

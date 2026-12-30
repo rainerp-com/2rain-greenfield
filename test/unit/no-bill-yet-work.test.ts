@@ -4,9 +4,9 @@ import test from 'node:test';
 import {
   atPrice,
   earnedThrough,
-  EXPECTED_START,
-  expectedNumbersProblem,
-  expectedRows,
+  NO_BILL_YET_START,
+  noBillYetNumbersProblem,
+  noBillYetRows,
   leftOfWork,
   monthOfPeriod,
   monthsOfPapers,
@@ -15,15 +15,15 @@ import {
   standsAt,
   type CamePaper,
   type DaysPaper,
-  type ExpectedAsk,
-  type ExpectedTake,
+  type NoBillYetAsk,
+  type NoBillYetTake,
   type WorkBill,
   likeWork,
   owedAfter,
   paidBefore,
   type PaidRecord,
   type WorkFacts,
-} from '../../packages/canonical-model/src/expected-work.js';
+} from '../../packages/canonical-model/src/no-bill-yet-work.js';
 
 const paper = (
   day: string,
@@ -43,8 +43,8 @@ const SIX = [380, 440, 400, 420, 415, 405].map((amount, i) =>
 const take = (
   month: string,
   end: string,
-  more: Partial<ExpectedTake> = {},
-): ExpectedTake => ({
+  more: Partial<NoBillYetTake> = {},
+): NoBillYetTake => ({
   month: `${month}-01`,
   end: `${end}-01`,
   draftId: `${month} ${end}`,
@@ -53,8 +53,8 @@ const take = (
   turnedBack: false,
   ...more,
 });
-const ask = (more: Partial<ExpectedAsk> = {}): ExpectedAsk => ({
-  numbers: EXPECTED_START,
+const ask = (more: Partial<NoBillYetAsk> = {}): NoBillYetAsk => ({
+  numbers: NO_BILL_YET_START,
   today: '2027-01-04',
   closedThrough: '2026-11-30',
   booksStart: '2026-01-01',
@@ -62,8 +62,8 @@ const ask = (more: Partial<ExpectedAsk> = {}): ExpectedAsk => ({
   ...more,
 });
 /** Month, month-end, state and amount of each row. */
-const told = (one: ExpectedAsk) =>
-  expectedRows(one).map(
+const told = (one: NoBillYetAsk) =>
+  noBillYetRows(one).map(
     ({ month, end, state, amount }) =>
       `${month.slice(0, 7)} at ${end.slice(0, 7)}: ${state} ${amount === null ? '-' : (Number(amount) / 100).toFixed(2)}`,
   );
@@ -72,7 +72,7 @@ const told = (one: ExpectedAsk) =>
 const inMonth = (
   month: string,
   papers: readonly CamePaper[],
-  takes: readonly ExpectedTake[],
+  takes: readonly NoBillYetTake[],
 ) =>
   Number(
     papers
@@ -93,7 +93,7 @@ const nextMonth = (month: string) =>
 
 void test('the power bill is missing: 410.00 from six months, and the difference falls into the next', () => {
   assert.deepEqual(told(ask()), ['2026-12 at 2026-12: missing 410.00']);
-  const [row] = expectedRows(ask());
+  const [row] = noBillYetRows(ask());
   assert.equal(row!.why.came.length, 6);
   assert.deepEqual([row!.why.lowest, row!.why.highest], [38_000n, 44_000n]);
   const real = [...SIX, paper('2027-01-08', 432)];
@@ -101,7 +101,7 @@ void test('the power bill is missing: 410.00 from six months, and the difference
   assert.equal(inMonth('2026-12', real, takes), 410);
   assert.equal(inMonth('2027-01', real, takes), 22);
   // It stays as posted, and names the paper that has come since.
-  const [stands] = expectedRows(
+  const [stands] = noBillYetRows(
     ask({ papers: real, takes, today: '2027-01-10' }),
   );
   assert.equal(stands!.state, 'stands');
@@ -129,7 +129,7 @@ void test('a paper of a later month takes no row away and overtakes no draft', (
 void test('a paper of the month itself overtakes the draft, and stands beside what was posted', () => {
   const papers = [...SIX, paper('2026-12-28', 432)];
   assert.deepEqual(told(ask({ papers })), []);
-  const at = (one: Partial<ExpectedTake>) =>
+  const at = (one: Partial<NoBillYetTake>) =>
     told(ask({ papers, takes: [take('2026-12', '2026-12', one)] }));
   assert.deepEqual(at({ state: 'draft' }), [
     '2026-12 at 2026-12: overtaken 410.00',
@@ -182,7 +182,7 @@ void test('a bill that stays away is carried to every month-end: January shows 4
 });
 
 void test('a supplier who stopped is not expected for ever, and what is carried stays', () => {
-  const at = (today: string, more: Partial<ExpectedAsk> = {}) =>
+  const at = (today: string, more: Partial<NoBillYetAsk> = {}) =>
     told(ask({ today, closedThrough: '2027-02-28', ...more }));
   // December and January went by without one: March is not expected, and what
   // nobody ever drafted ends with the months that are looked at.
@@ -215,7 +215,7 @@ void test('whose month a paper is: the average counts six months, not five', () 
   const months = monthsOfPapers(papers, new Set());
   assert.equal(months.get('2026-11-03 424'), '2026-10-01');
   assert.equal(months.get('2026-11-28 428'), '2026-11-01');
-  const [row] = expectedRows(ask({ papers }));
+  const [row] = noBillYetRows(ask({ papers }));
   assert.equal(row!.amount, 41_533n);
   assert.equal(row!.why.came.length, 6);
 });
@@ -242,7 +242,7 @@ void test('what a person said and a stated period go before the day; a credit on
   );
   // 405.00 less 45.00 in November: 2,415.00 over six months.
   const papers = [...SIX, paper('2026-11-30', -45)];
-  assert.equal(expectedRows(ask({ papers }))[0]!.amount, 40_250n);
+  assert.equal(noBillYetRows(ask({ papers }))[0]!.amount, 40_250n);
   // Alone in December it is no bill that came.
   assert.deepEqual(told(ask({ papers: [...SIX, paper('2026-12-10', -45)] })), [
     '2026-12 at 2026-12: missing 410.00',
@@ -265,7 +265,7 @@ void test('before the month has ended the row stands without a press; an entry b
 
 void test('a paper that is only a draft lowers no amount and says that it is here', () => {
   const papers = [...SIX, paper('2026-12-28', 5, { posted: false })];
-  const [row] = expectedRows(ask({ papers }));
+  const [row] = noBillYetRows(ask({ papers }));
   assert.deepEqual([row!.state, row!.amount], ['here', 41_000n]);
   const later = [...SIX, paper('2027-01-03', 432, { posted: false })];
   assert.deepEqual(told(ask({ papers: later })), [
@@ -280,15 +280,15 @@ void test('a type without money, the smallest amount, a closed month, and what a
   assert.deepEqual(told(ask({ papers: report })), [
     '2026-12 at 2026-12: missing -',
   ]);
-  const numbers = { ...EXPECTED_START, from: 41_001n };
+  const numbers = { ...NO_BILL_YET_START, from: 41_001n };
   assert.deepEqual(told(ask({ numbers })), []);
   assert.deepEqual(told(ask({ closedThrough: '2026-12-31' })), []);
   assert.deepEqual(told(ask({ never: '2026-12-01' })), [
     '2026-12 at 2026-12: dismissed 410.00',
   ]);
-  assert.equal(expectedNumbersProblem(EXPECTED_START), null);
+  assert.equal(noBillYetNumbersProblem(NO_BILL_YET_START), null);
   assert.match(
-    expectedNumbersProblem({ ...EXPECTED_START, least: 7 })!,
+    noBillYetNumbersProblem({ ...NO_BILL_YET_START, least: 7 })!,
     /more months than are looked at/u,
   );
 });
@@ -313,7 +313,7 @@ const workBill = (
 const work = (
   today: string,
   bills: readonly WorkBill[] = [],
-  takes: readonly ExpectedTake[] = [],
+  takes: readonly NoBillYetTake[] = [],
 ) =>
   owedRows({
     today,
@@ -524,7 +524,7 @@ void test('a bill in another currency: no amount without a quantity, and nothing
   };
   assert.equal(leftOfWork(WORK, [dollars], 2), null);
   assert.equal(leftOfWork(WORK, [{ ...dollars, quantity: '5' }], 2), 66_500n);
-  const at = (takes: readonly ExpectedTake[]) =>
+  const at = (takes: readonly NoBillYetTake[]) =>
     work('2027-01-03', [dollars], takes);
   assert.deepEqual(at([]), ['2026-12 look 0.00']);
   // Our entry and that bill are both in the month: one of them is too much.

@@ -12,7 +12,7 @@
 import { dayInMonth, monthOf, monthsOn } from './monthly-books.js';
 
 /** What a company counts as regular. */
-export interface ExpectedNumbers {
+export interface NoBillYetNumbers {
   /** How many months are looked at. */
   readonly months: number;
   /** In how many of them it came at least. */
@@ -22,16 +22,16 @@ export interface ExpectedNumbers {
   /** Nothing below this amount, in minor units. */
   readonly from: bigint;
 }
-export const EXPECTED_START = {
+export const NO_BILL_YET_START = {
   months: 6,
   least: 5,
   stopAfter: 2,
   from: 0n,
-} as const satisfies ExpectedNumbers;
+} as const satisfies NoBillYetNumbers;
 export const MOST_MONTHS_LOOKED_AT = 24;
 
 /** Why the numbers do not hold together, in words, or null. */
-export function expectedNumbersProblem(one: ExpectedNumbers): string | null {
+export function noBillYetNumbersProblem(one: NoBillYetNumbers): string | null {
   const whole = (value: number, most: number) =>
     Number.isSafeInteger(value) && value >= 1 && value <= most;
   if (!whole(one.months, MOST_MONTHS_LOOKED_AT))
@@ -93,7 +93,7 @@ function asOf<T extends { readonly day: string; readonly stood?: Stood }>(
   });
 }
 /** An entry this engine drafted for one month of the thing at one month-end. */
-export interface ExpectedTake {
+export interface NoBillYetTake {
   readonly month: string;
   readonly end: string;
   readonly draftId: string;
@@ -220,7 +220,7 @@ function placedPapers(
 }
 
 /** What came in the months before one, and what it comes to on average. */
-export interface ExpectedWhy {
+export interface NoBillYetWhy {
   /** The months it came in, each with its papers; the oldest first. */
   readonly came: readonly {
     readonly month: string;
@@ -239,10 +239,10 @@ const divided = (sum: bigint, by: bigint) =>
 
 function whyOf(
   month: string,
-  numbers: ExpectedNumbers,
+  numbers: NoBillYetNumbers,
   byMonth: ReadonlyMap<string, readonly CamePaper[]>,
-): { readonly why: ExpectedWhy; readonly regular: boolean } {
-  const found: ExpectedWhy['came'][number][] = [];
+): { readonly why: NoBillYetWhy; readonly regular: boolean } {
+  const found: NoBillYetWhy['came'][number][] = [];
   let missed = 0;
   for (let back = numbers.months; back >= 1; back -= 1) {
     const one = monthsOn(month, -back);
@@ -285,7 +285,7 @@ function whyOf(
 }
 
 /** Numbered in the order a list shows them. */
-export type ExpectedState =
+export type NoBillYetState =
   /** Nothing is here and nothing is drafted: it can be drafted. */
   | 'missing'
   /** Both the paper and our entry are in this month. */
@@ -306,15 +306,15 @@ export type ExpectedState =
   /** More came than usual, and which month each is for was guessed. */
   | 'came';
 
-export interface ExpectedRow {
+export interface NoBillYetRow {
   /** The month it is for, and the month-end it is owed at. */
   readonly month: string;
   readonly end: string;
-  readonly state: ExpectedState;
+  readonly state: NoBillYetState;
   /** What a draft comes to, or what was drafted or posted. */
   readonly amount: bigint | null;
-  readonly why: ExpectedWhy;
-  readonly take?: ExpectedTake;
+  readonly why: NoBillYetWhy;
+  readonly take?: NoBillYetTake;
   /** The paper that has come: in time (`both`, `here`, `overtaken`), or dated
    * later than this month-end, which changes nothing here. */
   readonly paper?: CamePaper;
@@ -338,11 +338,11 @@ export interface OpenMonths {
   readonly closedThrough: string | null;
   readonly booksStart: string | null;
 }
-export interface ExpectedAsk extends OpenMonths {
-  readonly numbers: ExpectedNumbers;
+export interface NoBillYetAsk extends OpenMonths {
+  readonly numbers: NoBillYetNumbers;
   readonly papers: readonly CamePaper[];
   /** The newest take of each month and month-end whose draft is not archived. */
-  readonly takes?: readonly ExpectedTake[];
+  readonly takes?: readonly NoBillYetTake[];
   /** Months a person said nothing comes for. */
   readonly dismissed?: ReadonlySet<string>;
   readonly said?: SaidByHand;
@@ -351,7 +351,7 @@ export interface ExpectedAsk extends OpenMonths {
   readonly hand?: readonly HandEntry[];
 }
 
-export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
+export function noBillYetRows(ask: NoBillYetAsk): readonly NoBillYetRow[] {
   const { numbers, today, papers } = ask;
   const takes = ask.takes ?? [];
   const dismissed = ask.dismissed ?? new Set<string>();
@@ -396,7 +396,7 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
   const always = moves ? null : at(today);
   const now = monthOf(today);
   const begin = firstOpenMonth(ask);
-  const rows: ExpectedRow[] = [];
+  const rows: NoBillYetRow[] = [];
   // Owed at every month-end that is still open, and in the month that runs.
   for (let end = begin; end <= now; end = monthsOn(end, 1)) {
     const lastDay = endOfMonth(end);
@@ -416,8 +416,8 @@ export function expectedRows(ask: ExpectedAsk): readonly ExpectedRow[] {
         takes.some((one) => one.month === month && one.end < end);
       const never = ask.never !== undefined && month >= ask.never;
       const row = (
-        state: ExpectedState,
-        more: Partial<ExpectedRow> = {},
+        state: NoBillYetState,
+        more: Partial<NoBillYetRow> = {},
       ): void => {
         rows.push({ month, end, state, amount: why.average, why, ...more });
       };
@@ -530,7 +530,7 @@ const dayAfter = (day: string) =>
 
 /** The latest day of a month it came on, of the months that were looked at. */
 function usualDayPassed(
-  why: ExpectedWhy,
+  why: NoBillYetWhy,
   papers: readonly CamePaper[],
   today: string,
 ): boolean {
@@ -560,7 +560,7 @@ export interface OwedThing extends OpenMonths {
   readonly papers: readonly CamePaper[];
   /** By their month-end: an entry that stands keeps its row, whatever became of
    * what it was made for. */
-  readonly takes: readonly ExpectedTake[];
+  readonly takes: readonly NoBillYetTake[];
   /** Whether a person said that nothing comes, at a month-end. */
   readonly dismissed: (end: string) => boolean;
   /** Entries by hand that may be it, or were said to be, at a month-end. */
@@ -570,7 +570,7 @@ export interface OwedThing extends OpenMonths {
   /** The entries a person said were it, of a month. */
   readonly said?: (month: string) => ReadonlySet<string> | undefined;
 }
-const NO_MONTHS: ExpectedWhy = {
+const NO_MONTHS: NoBillYetWhy = {
   came: [],
   looked: 0,
   average: null,
@@ -578,8 +578,8 @@ const NO_MONTHS: ExpectedWhy = {
   highest: null,
 };
 /** The same principle for a thing whose amount is known and not guessed. */
-export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
-  const rows: ExpectedRow[] = [];
+export function owedRows(ask: OwedThing): readonly NoBillYetRow[] {
+  const rows: NoBillYetRow[] = [];
   let told = false;
   for (
     let end = firstOpenMonth(ask);
@@ -599,9 +599,9 @@ export function owedRows(ask: OwedThing): readonly ExpectedRow[] {
     );
     const later = asOf(papers, lastDay).find(({ day }) => day > lastDay);
     const add = (
-      state: ExpectedState,
+      state: NoBillYetState,
       amount: bigint | null,
-      more: Partial<ExpectedRow> = {},
+      more: Partial<NoBillYetRow> = {},
     ) => {
       rows.push({ month, end, state, amount, why: NO_MONTHS, ...more });
     };

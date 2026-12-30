@@ -1,36 +1,36 @@
 /**
  * ACCRUE-1: what came, what was said and what was drafted, read once for a page
  * or, under the company's key, for a press; the arithmetic is
- * `expected-work.ts`. The lines are those every report reads (0412), so the gate
+ * `no-bill-yet-work.ts`. The lines are those every report reads (0412), so the gate
  * of the statements is asked again by the database. Who may be told is asked
- * before, of everything a rule rests on (`restsOfExpected`). It writes nothing.
+ * before, of everything a rule rests on (`restsOfNoBillYet`). It writes nothing.
  */
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import {
-  expectedOf,
+  noBillYetOf,
   fromMinor,
   minorOf,
   numbersIn,
-  type BoundExpected,
-  type ExpectedDone,
-  type ExpectedPapers,
-} from '../../canonical-model/src/expected.js';
+  type BoundNoBillYet,
+  type NoBillYetDone,
+  type NoBillYetPapers,
+} from '../../canonical-model/src/no-bill-yet.js';
 import {
-  EXPECTED,
-  EXPECTED_LIMIT,
-  EXPECTED_PROVIDER,
-  EXPECTED_STATES,
-  expectedPartId,
-  expectedRuleOption,
-} from '../../canonical-model/src/expected-source.js';
+  NO_BILL_YET,
+  NO_BILL_YET_LIMIT,
+  NO_BILL_YET_PROVIDER,
+  NO_BILL_YET_STATES,
+  noBillYetPartId,
+  noBillYetRuleOption,
+} from '../../canonical-model/src/no-bill-yet-source.js';
 import {
   atPrice,
   earnedThrough,
   endOfMonth,
-  expectedRows,
+  noBillYetRows,
   firstOpenMonth,
   leftOfWork,
   lessQuantities,
@@ -44,8 +44,8 @@ import {
   standsAt,
   type CamePaper,
   type DaysPaper,
-  type ExpectedRow,
-  type ExpectedTake,
+  type NoBillYetRow,
+  type NoBillYetTake,
   type HandEntry,
   type PaidOnce,
   type PaidRecord,
@@ -54,7 +54,7 @@ import {
   type StoodBefore,
   type WorkBill,
   type WorkFacts,
-} from '../../canonical-model/src/expected-work.js';
+} from '../../canonical-model/src/no-bill-yet-work.js';
 import {
   monthOf,
   monthsOn,
@@ -94,7 +94,7 @@ import { moduleRead } from './stock-numbers-read.js';
 
 /** How the two logins of a read are reached: on their own, or inside the one
  * transaction of a press. */
-export interface ExpectedReach {
+export interface NoBillYetReach {
   readonly login: <T>(read: (client: PoolClient) => Promise<T>) => Promise<T>;
   readonly tables: <T>(read: (client: PoolClient) => Promise<T>) => Promise<T>;
   /** Take the company's key first, so that nobody says or takes meanwhile. */
@@ -103,7 +103,7 @@ export interface ExpectedReach {
 export const reachOfPage = (
   pool: Pool,
   view: RequestRuntimeView,
-): ExpectedReach => ({
+): NoBillYetReach => ({
   login: (read) =>
     withTrustedRequestRead(
       pool,
@@ -116,13 +116,13 @@ export const reachOfPage = (
 export const reachInside = (
   client: PoolClient,
   locking: boolean,
-): ExpectedReach => ({
+): NoBillYetReach => ({
   login: (read) => read(client),
   tables: (read) => withModuleRuntimeRole(client, () => read(client)),
   locking,
 });
 
-export interface ExpectedAccount {
+export interface NoBillYetAccount {
   readonly id: string;
   readonly code: string;
   readonly label: string;
@@ -185,7 +185,7 @@ export interface Kept {
   readonly booksStart: string | null;
   readonly closedThrough: string | null;
   readonly ofGoods: readonly string[];
-  readonly accounts: readonly ExpectedAccount[];
+  readonly accounts: readonly NoBillYetAccount[];
   readonly repeated: readonly string[];
   /** Entries by hand that were turned back, by their number: on which day. */
   readonly back: Readonly<Record<string, string>>;
@@ -194,12 +194,12 @@ export interface Kept {
 }
 
 /** One thing that is kept apart: who, on which account, in which currency. */
-export interface ExpectedThing {
+export interface NoBillYetThing {
   readonly key: string;
-  readonly rule: BoundExpected;
+  readonly rule: BoundNoBillYet;
   readonly party: { readonly typeId: string; readonly id: string } | null;
   readonly partyName: string | null;
-  readonly account: ExpectedAccount | null;
+  readonly account: NoBillYetAccount | null;
   readonly currency: string | null;
   readonly income: boolean;
   /** One known thing: finished work, or a paper that says its days. */
@@ -255,8 +255,8 @@ export interface HandOn extends HandEntry {
 }
 export interface FoundRow {
   readonly rowId: string;
-  readonly thing: ExpectedThing;
-  readonly row: ExpectedRow;
+  readonly thing: NoBillYetThing;
+  readonly row: NoBillYetRow;
   readonly papers: ReadonlyMap<string, PaperRecord & CamePaper>;
   readonly take?: Take;
   /** Entries by hand that may be it, on whatever account, where nobody said yet
@@ -267,7 +267,7 @@ export interface FoundRow {
   /** Papers of the same party on the same account, in another currency. */
   readonly foreign?: readonly PaperRecord[];
 }
-export interface Expected {
+export interface NoBillYet {
   readonly kept: Kept;
   readonly rows: readonly FoundRow[];
   readonly words: readonly Word[];
@@ -303,7 +303,7 @@ const noWorkKey = (id: string) => `${recordKey(id)}:none`;
  * no month-end before it. */
 const notInBooksKey = (id: string, end: string) => `${recordKey(id)}:${end}`;
 /** The scopes a word may stand for, the closest first. */
-export const scopesOf = (thing: ExpectedThing): readonly string[] => [
+export const scopesOf = (thing: NoBillYetThing): readonly string[] => [
   thing.key,
   ...(thing.party ? [`party ${thing.party.typeId} ${thing.party.id}`] : []),
   ...(thing.account ? [`account ${thing.account.id}`] : []),
@@ -311,8 +311,8 @@ export const scopesOf = (thing: ExpectedThing): readonly string[] => [
 ];
 /** `nth`: the draft of a second entry that stands for the same. */
 const rowIdOf = (
-  { key, rule }: ExpectedThing,
-  { month, end }: Pick<ExpectedRow, 'month' | 'end'>,
+  { key, rule }: NoBillYetThing,
+  { month, end }: Pick<NoBillYetRow, 'month' | 'end'>,
   nth?: string,
 ) =>
   createHash('sha256')
@@ -327,7 +327,7 @@ const HERE =
 function tableOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
-  papers: ExpectedPapers,
+  papers: NoBillYetPapers,
 ) {
   const entity = storage.entities.find((e) => e.entityId === papers.entityId);
   const relationOf = (relationId: string | undefined) =>
@@ -535,7 +535,7 @@ async function papersOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  one: ExpectedPapers,
+  one: NoBillYetPapers,
   booked: readonly Booked[],
 ): Promise<readonly Line[]> {
   const table = tableOf(view, storage, one);
@@ -578,7 +578,7 @@ async function draftsOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  one: ExpectedPapers,
+  one: NoBillYetPapers,
   since: string,
 ): Promise<readonly Line[]> {
   const table = tableOf(view, storage, one);
@@ -606,7 +606,7 @@ async function recordsOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  one: ExpectedPapers,
+  one: NoBillYetPapers,
   since: string,
 ): Promise<readonly Line[]> {
   const table = tableOf(view, storage, one);
@@ -651,8 +651,8 @@ async function worksOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  one: ExpectedPapers,
-  done: ExpectedDone,
+  one: NoBillYetPapers,
+  done: NoBillYetDone,
   since: string,
   ids: readonly string[],
 ): Promise<readonly Work[]> {
@@ -717,7 +717,7 @@ async function billsOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  { bill }: ExpectedDone,
+  { bill }: NoBillYetDone,
   works: readonly string[],
 ): Promise<readonly Billed[]> {
   const paperId = bill.parent?.entityId ?? bill.entityId;
@@ -755,7 +755,7 @@ async function namelessOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  { bill }: ExpectedDone,
+  { bill }: NoBillYetDone,
   parties: readonly string[],
   since: string,
 ): Promise<readonly (Omit<Line, 'code'> & { readonly net: string })[]> {
@@ -795,8 +795,8 @@ async function periodsOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  one: ExpectedPapers,
-  period: NonNullable<BoundExpected['period']>,
+  one: NoBillYetPapers,
+  period: NonNullable<BoundNoBillYet['period']>,
   since: string,
 ): Promise<
   ReadonlyMap<string, { readonly from: string; readonly to: string }>
@@ -821,7 +821,7 @@ async function countedOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  counted: NonNullable<BoundExpected['counted']>,
+  counted: NonNullable<BoundNoBillYet['counted']>,
   since: string,
 ): Promise<readonly { readonly day: string; readonly much: string }[]> {
   const source = view.engines?.sources.find(
@@ -881,7 +881,7 @@ async function paidThrough(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  paid: ExpectedPapers & { readonly onFieldId: string },
+  paid: NoBillYetPapers & { readonly onFieldId: string },
 ): Promise<readonly Paid[]> {
   const table = tableOf(view, storage, paid);
   const on = table?.column(paid.onFieldId);
@@ -938,16 +938,16 @@ async function archivedOf(
 
 type Stated = PaperRecord & DaysPaper;
 interface Building {
-  readonly thing: ExpectedThing;
+  readonly thing: NoBillYetThing;
   readonly papers: Map<string, PaperRecord & CamePaper>;
 }
 
 /** Of the types the rules name as a party: which record each one that was merged
  * away became. Restoring it takes that back. */
 async function mergedParties(
-  reach: ExpectedReach,
+  reach: NoBillYetReach,
   storage: StorageTargetPayloadV1,
-  rules: readonly BoundExpected[],
+  rules: readonly BoundNoBillYet[],
 ): Promise<Merged> {
   const found = new Map<string, string>();
   for (const typeId of new Set(
@@ -999,7 +999,7 @@ function stayed(kept: Kept, merged: Merged): Kept {
  * there ever was. What was settled counts as long as its month is read. */
 function readSince(
   kept: Kept,
-  rules: readonly BoundExpected[],
+  rules: readonly BoundNoBillYet[],
 ): { readonly kept: Kept; readonly since: string } {
   const looked = Math.max(
     ...rules.map(({ numbers }) => numbers.months),
@@ -1035,14 +1035,14 @@ function readSince(
 /** What was said and drafted for these rules; null for a company without
  * books. */
 export async function keptOf(
-  reach: ExpectedReach,
+  reach: NoBillYetReach,
   view: RequestRuntimeView,
   company: string,
-  rules: readonly BoundExpected[],
+  rules: readonly BoundNoBillYet[],
 ): Promise<Kept | null> {
   const { rows } = await reach.login((client) =>
     client.query<{ kept: Kept | null }>(
-      'SELECT platform.expected_read($1,$2,$3::text[],$4) AS kept',
+      'SELECT platform.no_bill_yet_read($1,$2,$3::text[],$4) AS kept',
       [
         view.release.releaseId,
         company,
@@ -1062,14 +1062,14 @@ export async function keptOf(
 
 /** Every row of the rules that are asked for; null for a company without
  * books. */
-export async function readExpected(
-  reach: ExpectedReach,
+export async function readNoBillYet(
+  reach: NoBillYetReach,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
   ruleIds?: readonly string[],
-): Promise<Expected | typeof TOO_MUCH | null> {
-  const rules = expectedOf(view.projections.surface.payload).filter(
+): Promise<NoBillYet | typeof TOO_MUCH | null> {
+  const rules = noBillYetOf(view.projections.surface.payload).filter(
     ({ id }) => ruleIds === undefined || ruleIds.includes(id),
   );
   // Every draft is asked for, whichever rules are: an entry made for another
@@ -1078,7 +1078,7 @@ export async function readExpected(
     reach,
     view,
     company,
-    expectedOf(view.projections.surface.payload),
+    noBillYetOf(view.projections.surface.payload),
   );
   // A company without books has no month that ends.
   if (!every) return null;
@@ -1236,7 +1236,7 @@ function stoodBefore(
 }
 /** One known thing with what is owed of it at each month-end. */
 interface KnownThing {
-  readonly thing: ExpectedThing;
+  readonly thing: NoBillYetThing;
   readonly papers: ReadonlyMap<string, PaperRecord & CamePaper>;
   readonly monthAt: (end: string) => string | null;
   readonly owedAt: (lastDay: string) => bigint | null;
@@ -1251,19 +1251,19 @@ async function rowsOf(
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
   company: string,
-  rules: readonly BoundExpected[],
+  rules: readonly BoundNoBillYet[],
   kept: Kept,
   since: string,
   merged: Merged,
   /** The drafts of every rule. */
   ours: ReadonlySet<string>,
-): Promise<Expected> {
+): Promise<NoBillYet> {
   const byCode = new Map(kept.accounts.map((one) => [one.code, one]));
   const byId = new Map(kept.accounts.map((one) => [one.id, one]));
   const things = new Map<string, Building>();
   const names = new Map(await namesOf(client, view, storage, company, merged));
   const building = (
-    rule: BoundExpected,
+    rule: BoundNoBillYet,
     key: string,
     income: boolean,
   ): Building => {
@@ -1287,7 +1287,7 @@ async function rowsOf(
     return one;
   };
   const partyOf = (
-    one: ExpectedPapers,
+    one: NoBillYetPapers,
     line: Pick<Line, 'party' | 'party_name'>,
   ) => {
     if (!one.party || line.party === null) return null;
@@ -1298,7 +1298,7 @@ async function rowsOf(
     return { typeId, id: line.party };
   };
   const paperOf = (
-    one: ExpectedPapers,
+    one: NoBillYetPapers,
     line: Line,
     posted: boolean,
   ): PaperRecord & CamePaper => {
@@ -1324,7 +1324,7 @@ async function rowsOf(
     kept.takes.map(({ draft }) => draft),
   );
   /** Our own entry for a thing, while it stands at a month-end. */
-  const entryAt = (rule: BoundExpected, key: string, lastDay: string) => {
+  const entryAt = (rule: BoundNoBillYet, key: string, lastDay: string) => {
     const { takes } = ofThing(kept, rule.id, key);
     const there = takes.filter(
       ({ draft, posted }) => posted !== undefined && !gone.has(draft),
@@ -1338,7 +1338,7 @@ async function rowsOf(
   };
   const entryWords = (one: Take) =>
     `our entry ${String(one.entry)} of ${repeatDayWords(endOfMonth(one.end))}, ${amountWords(minorOf(one.posted!, minorUnitOf(one.currency)), one.currency)!}`;
-  const saidOther = (rule: BoundExpected, key: string, id: string) =>
+  const saidOther = (rule: BoundNoBillYet, key: string, id: string) =>
     ofThing(kept, rule.id, key).words.some(
       ({ kind, words }) =>
         kind === 'apart' &&
@@ -1370,7 +1370,7 @@ async function rowsOf(
     (read ??= booksOf(client, view, company, kept, since, billTypes));
   for (const rule of rules)
     if (rule.period) {
-      const [paper] = rule.papers as [ExpectedPapers];
+      const [paper] = rule.papers as [NoBillYetPapers];
       const { booked } = await inBooks();
       // By party, account and currency, with those that were taken back.
       const stated = new Map<string, Stated[]>();
@@ -1709,7 +1709,7 @@ async function rowsOf(
         },
       });
     } else if (rule.done) {
-      const [work] = rule.papers as [ExpectedPapers];
+      const [work] = rule.papers as [NoBillYetPapers];
       const { done } = rule;
       const taken = new Set(
         kept.takes.flatMap(({ rule: id, thing }) =>
@@ -2192,7 +2192,7 @@ async function rowsOf(
   otherCurrencies(rows, things);
   for (const one of known) rows.push(...rowsOfKnown(one, kept, gone, hand));
   const once = onlyOnce(rows, kept);
-  if (once.length > EXPECTED_LIMIT) throw new TooMany();
+  if (once.length > NO_BILL_YET_LIMIT) throw new TooMany();
   return {
     kept,
     rows: once,
@@ -2222,7 +2222,7 @@ function otherCurrencies(
   things: ReadonlyMap<string, Building>,
 ) {
   const byAccount = new Map<string, Building[]>();
-  const at = ({ rule, party, account }: ExpectedThing) =>
+  const at = ({ rule, party, account }: NoBillYetThing) =>
     `${rule.id} ${party?.id ?? ''} ${account?.id ?? ''}`;
   for (const one of things.values()) {
     if (!one.thing.account || !one.thing.party) continue;
@@ -2283,12 +2283,12 @@ function ofThing(kept: Kept, rule: string, thing: string) {
  * were taken for two parties, one of which was merged into the other since, are
  * two entries that stand. */
 function takesOf(
-  thing: ExpectedThing,
+  thing: NoBillYetThing,
   kept: Kept,
   gone: ReadonlySet<string>,
 ): {
   readonly byDraft: ReadonlyMap<string, Take>;
-  readonly takes: readonly ExpectedTake[];
+  readonly takes: readonly NoBillYetTake[];
 } {
   const live = ofThing(kept, thing.rule.id, thing.key).takes.filter(
     (one) => !gone.has(one.draft),
@@ -2297,7 +2297,7 @@ function takesOf(
   for (const one of live)
     if (one.part === 'entry')
       newest.set(`${one.takenAs} ${one.month} ${one.end}`, one);
-  const takes = [...newest.values()].map((one): ExpectedTake => {
+  const takes = [...newest.values()].map((one): NoBillYetTake => {
     const opposite = live.findLast(({ of }) => of === one.draft);
     const minor = minorUnitOf(one.currency);
     return {
@@ -2362,9 +2362,9 @@ function saidOf(
 }
 /** Each row by its ID; a second entry for the same has one of its own. */
 function foundRows(
-  rows: readonly ExpectedRow[],
+  rows: readonly NoBillYetRow[],
   byDraft: ReadonlyMap<string, Take>,
-  of: (row: ExpectedRow) => Omit<FoundRow, 'rowId' | 'row' | 'take'>,
+  of: (row: NoBillYetRow) => Omit<FoundRow, 'rowId' | 'row' | 'take'>,
 ): readonly FoundRow[] {
   const seen = new Set<string>();
   return rows.map((row) => {
@@ -2462,9 +2462,9 @@ const RANK = { period: 0, done: 1, counted: 2, repeats: 3 } as const;
 const rankOf = ({ thing }: FoundRow) => RANK[thing.one?.kind ?? 'repeats'];
 /** The account a cost goes to: its own, or the one a person chose for it. */
 export const costAccountOf = (
-  thing: ExpectedThing,
+  thing: NoBillYetThing,
   kept: Kept,
-): ExpectedAccount | null => {
+): NoBillYetAccount | null => {
   if (thing.account) return thing.account;
   const said = scopesOf(thing)
     .map((scope) =>
@@ -2486,7 +2486,7 @@ export const costAccountOf = (
  * never offered. The row that stays names those that went.
  */
 function onlyOnce(rows: readonly FoundRow[], kept: Kept): readonly FoundRow[] {
-  const LIVE: ReadonlySet<ExpectedRow['state']> = new Set([
+  const LIVE: ReadonlySet<NoBillYetRow['state']> = new Set([
     'drafted',
     'overtaken',
     'stands',
@@ -2558,7 +2558,7 @@ function onlyOnce(rows: readonly FoundRow[], kept: Kept): readonly FoundRow[] {
 }
 
 function rowsOfThing(
-  thing: ExpectedThing,
+  thing: NoBillYetThing,
   papers: ReadonlyMap<string, PaperRecord & CamePaper>,
   kept: Kept,
   gone: ReadonlySet<string>,
@@ -2575,7 +2575,7 @@ function rowsOfThing(
     )
     .find((one) => one !== undefined);
   const numbers = numbersIn(
-    (regular?.words as unknown as BoundExpected['numbers'] | undefined) ??
+    (regular?.words as unknown as BoundNoBillYet['numbers'] | undefined) ??
       thing.rule.numbers,
     minor,
   );
@@ -2584,7 +2584,7 @@ function rowsOfThing(
     if (kind === 'paper') months.set(String(words.paper), String(words.month));
   const { others, ...said } = saidOf(own);
   const { byDraft, takes } = takesOf(thing, kept, gone);
-  const rows = expectedRows({
+  const rows = noBillYetRows({
     numbers,
     today: kept.today,
     closedThrough: kept.closedThrough,
@@ -2660,7 +2660,7 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
   const before = thing.one?.before?.(lastDay) ?? null;
   // It may be there already, and nobody can know it.
   const unsure = unsureOf(found);
-  const says: Readonly<Record<ExpectedRow['state'], string | null>> = {
+  const says: Readonly<Record<NoBillYetRow['state'], string | null>> = {
     missing: thing.income
       ? 'Nothing is drafted for income: your company makes this one itself.'
       : named
@@ -2774,38 +2774,38 @@ function valuesOf(
       .sort((a, b) => (a.day < b.day ? -1 : 1))
       .at(-1);
   return {
-    [EXPECTED.rule]: expectedRuleOption(thing.rule.id),
-    [EXPECTED.with]: thing.partyName,
-    [EXPECTED.withRecord]: thing.party
+    [NO_BILL_YET.rule]: noBillYetRuleOption(thing.rule.id),
+    [NO_BILL_YET.with]: thing.partyName,
+    [NO_BILL_YET.withRecord]: thing.party
       ? `${thing.party.typeId} ${thing.party.id}`
       : null,
-    [EXPECTED.account]: thing.account
+    [NO_BILL_YET.account]: thing.account
       ? `${thing.account.code} ${thing.account.label}`
       : null,
-    [EXPECTED.month]: monthWords(row.month),
-    [EXPECTED.day]: endOfMonth(row.end),
-    [EXPECTED.state]: EXPECTED_STATES[row.state],
-    [EXPECTED.amount]: money(row.amount),
-    [EXPECTED.currency]: thing.currency,
-    [EXPECTED.lowest]: money(row.why.lowest),
-    [EXPECTED.highest]: money(row.why.highest),
-    [EXPECTED.why]: whyWords(found),
-    [EXPECTED.last]: last?.name ?? null,
-    [EXPECTED.lastRecord]: last ? `${last.typeId} ${last.id}` : null,
-    [EXPECTED.draft]: take
+    [NO_BILL_YET.month]: monthWords(row.month),
+    [NO_BILL_YET.day]: endOfMonth(row.end),
+    [NO_BILL_YET.state]: NO_BILL_YET_STATES[row.state],
+    [NO_BILL_YET.amount]: money(row.amount),
+    [NO_BILL_YET.currency]: thing.currency,
+    [NO_BILL_YET.lowest]: money(row.why.lowest),
+    [NO_BILL_YET.highest]: money(row.why.highest),
+    [NO_BILL_YET.why]: whyWords(found),
+    [NO_BILL_YET.last]: last?.name ?? null,
+    [NO_BILL_YET.lastRecord]: last ? `${last.typeId} ${last.id}` : null,
+    [NO_BILL_YET.draft]: take
       ? take.entry === undefined
         ? 'Draft'
         : `Entry ${String(take.entry)}`
       : null,
-    [EXPECTED.draftRecord]:
+    [NO_BILL_YET.draftRecord]:
       take && journalType ? `${journalType} ${take.draft}` : null,
-    [EXPECTED.note]: noteWords(found, kept),
-    [EXPECTED.can]: canDraft(found) ? 'yes' : 'no',
+    [NO_BILL_YET.note]: noteWords(found, kept),
+    [NO_BILL_YET.can]: canDraft(found) ? 'yes' : 'no',
   };
 }
 
 registerEngineSourceReader({
-  provider: EXPECTED_PROVIDER,
+  provider: NO_BILL_YET_PROVIDER,
   prepare: async ({
     view,
     company,
@@ -2814,11 +2814,11 @@ registerEngineSourceReader({
     declared,
   }): Promise<EngineRelation> => {
     const storage = await storageOf(pool, view);
-    const asked = expectedOf(view.projections.surface.payload)
+    const asked = noBillYetOf(view.projections.surface.payload)
       .map(({ id }) => id)
-      .filter((id) => partIds.includes(expectedPartId(id)));
+      .filter((id) => partIds.includes(noBillYetPartId(id)));
     if (!asked.length) return { kind: 'rows', rows: [] };
-    const found = await readExpected(
+    const found = await readNoBillYet(
       reachOfPage(pool, view),
       view,
       storage,

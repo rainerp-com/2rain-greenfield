@@ -8,17 +8,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
-import { EXPECTED_NOT_CHECKED } from '../../packages/postgres-provider/src/expected-post.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
+import { NO_BILL_YET_NOT_CHECKED } from '../../packages/postgres-provider/src/no-bill-yet-post.js';
 import { withoutRight } from '../helpers/books-ask-world.js';
 import {
   BILLS,
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -28,10 +28,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-twice',
+      'no-bill-yet-twice',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const [last, now] = [firstOf(-1).slice(0, 7), firstOf(0).slice(0, 7)];
         const states = async (company: string) =>
@@ -43,7 +43,7 @@ test(
           state: 'missing' | 'both' = 'missing',
         ) => {
           const { rowId } = await x.rowAt(company, state);
-          const form = x.press(company, rowId, 'draftExpected');
+          const form = x.press(company, rowId, 'draftNoBillYet');
           const seen = await form.read({ account: '2300' });
           const done = await form.yes(seen, { account: '2300' });
           assert.equal(done.kind, 'done', JSON.stringify(done));
@@ -66,7 +66,7 @@ test(
           reason = '',
         ) => {
           const { rowId } = await x.rowAt(company, state);
-          const form = x.press(company, rowId, 'answerExpected');
+          const form = x.press(company, rowId, 'answerNoBillYet');
           const seen = await form.read({ answer, reason });
           const done = await form.yes(seen, { answer, reason });
           // The answer was lost, and the same form is sent again.
@@ -97,7 +97,7 @@ test(
               async () => {
                 const said = await x.post(draft, company);
                 assert.ok(
-                  said.endsWith(EXPECTED_NOT_CHECKED),
+                  said.endsWith(NO_BILL_YET_NOT_CHECKED),
                   `it was posted, or something was told: ${said}`,
                 );
                 assert.doesNotMatch(said, /432|Paper/u);
@@ -120,7 +120,7 @@ test(
               async () => {
                 const said = await x.post(draft, company);
                 assert.ok(
-                  said.endsWith(EXPECTED_NOT_CHECKED),
+                  said.endsWith(NO_BILL_YET_NOT_CHECKED),
                   `it was posted, or something was told: ${said}`,
                 );
                 await assert.rejects(x.list(company));
@@ -172,7 +172,7 @@ test(
             ]);
             const { rowId } = await x.rowAt(company, 'here');
             const no = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .read({ account: '2300' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
             await waiting.issue('432');
@@ -198,10 +198,10 @@ test(
             assert.deepEqual(await states(company), ['Look first 410.00']);
             const row = await x.rowAt(company, 'look');
             const number = /entry (\d+) of/u.exec(
-              String(row.values[EXPECTED.note]),
+              String(row.values[NO_BILL_YET.note]),
             )![1]!;
             const no = await x
-              .press(company, row.rowId, 'draftExpected')
+              .press(company, row.rowId, 'draftNoBillYet')
               .read({ account: '2300' });
             assert.equal(no.kind, 'refused');
             await say(company, 'look', `not ${number}`);
@@ -216,7 +216,7 @@ test(
             await bill.six(company);
             const { rowId } = await x.rowAt(company, 'missing');
             const unsaid = await x
-              .press(company, rowId, 'answerExpected')
+              .press(company, rowId, 'answerNoBillYet')
               .read({ answer: 'once' });
             assert.match(JSON.stringify(unsaid), /Say why, in a few words/u);
             await say(company, 'missing', 'once', 'The shop was closed');
@@ -226,7 +226,7 @@ test(
             await say(company, 'missing', 'good', 'The contract has ended');
             assert.deepEqual(await states(company), ['Not expected 410.00']);
             const { rows } = await w.pool.query<{ n: string }>(
-              'SELECT count(*)::text AS n FROM platform.expected_words WHERE company_id=$1',
+              'SELECT count(*)::text AS n FROM platform.no_bill_yet_words WHERE company_id=$1',
               [company],
             );
             assert.equal(rows[0]!.n, '4');
@@ -247,7 +247,7 @@ test(
               from: '500',
             };
             const done = await x
-              .press(company, rowId, 'sayExpected')
+              .press(company, rowId, 'sayNoBillYet')
               .done(numbers);
             assert.equal(done.kind, 'done', JSON.stringify(done));
             assert.deepEqual(await states(company), []);
@@ -256,7 +256,7 @@ test(
       },
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
-      withExpected(BILLS),
+      withNoBillYet(BILLS),
     );
   },
 );

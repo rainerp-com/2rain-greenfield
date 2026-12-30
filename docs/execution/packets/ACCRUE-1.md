@@ -9,47 +9,47 @@ Base: `packet/BOOKS-ASK-1` at 3c77403a71 (accepted). Critical: money, rights, co
 
 **A company adds this by** placing the list "Expected and not here" in Customize and saying what counts as regular. **It sees then** what is missing, why it is expected and how much, with one press that drafts the entry. **Without it** nothing is expected, nothing is asked, and there is no list or button.
 
-**RULE ZERO.** Which blocks make this, and can a company build the same? One more source of the shared catalogue, shown by the general list, report or part, and three entries of the step catalogue on its rows. A company places, changes and takes them off itself, by hand or by the assistant's draft (`declareExpected`). No code names a trade, type, supplier or account.
+**RULE ZERO.** Which blocks make this, and can a company build the same? One more source of the shared catalogue, shown by the general list, report or part, and three entries of the step catalogue on its rows. A company places, changes and takes them off itself, by hand or by the assistant's draft (`declareNoBillYet`). No code names a trade, type, supplier or account.
 
 ## For the owner: everything new, before anything lands
 | What | In plain words |
 |---|---|
-| Table `platform.expected_words` (0414) | What a company said: months, regularity, smallest amount, accounts, an average cost, what does not come, which entry by hand was it, and that two things are both owed; why and by whom. Only added to. No login reads it directly. |
-| Table `platform.expected_takes` (0414) | Which draft was made for which missing thing, by whom, on which form, and since which month anything was still owed then. Same protection. |
-| `expected_read`, `expected_say`, `expected_take` | Read, say and take, for the pages' login only. Each asks who it is, the company, and the right to read journals (`ledger_repeat_access`, 0310); the last two also the right to make a journal draft. The first tells two things more since the read: which entries by hand were turned back and when, and the currency the books are mostly kept in. |
-| `expected_draft` | **Asked at every Post of a journal:** was this draft made for something missing? It asks no right, and tells the pages' login the rule's name, the month and whether it is the newest; no party, account or amount. |
-| Inside only: `expected_lock`, `expected_journal`, `expected_entry`, `expected_gone`, `expected_immutable` | One lock for a company; the type of a journal; the entry a draft became, with the job and marks of its lines; whether a draft is archived; the guard. No login may call them. |
+| Table `platform.no_bill_yet_words` (0414) | What a company said: months, regularity, smallest amount, accounts, an average cost, what does not come, which entry by hand was it, and that two things are both owed; why and by whom. Only added to. No login reads it directly. |
+| Table `platform.no_bill_yet_takes` (0414) | Which draft was made for which missing thing, by whom, on which form, and since which month anything was still owed then. Same protection. |
+| `no_bill_yet_read`, `no_bill_yet_say`, `no_bill_yet_take` | Read, say and take, for the pages' login only. Each asks who it is, the company, and the right to read journals (`ledger_repeat_access`, 0310); the last two also the right to make a journal draft. The first tells two things more since the read: which entries by hand were turned back and when, and the currency the books are mostly kept in. |
+| `no_bill_yet_draft` | **Asked at every Post of a journal:** was this draft made for something missing? It asks no right, and tells the pages' login the rule's name, the month and whether it is the newest; no party, account or amount. |
+| Inside only: `no_bill_yet_lock`, `no_bill_yet_journal`, `no_bill_yet_entry`, `no_bill_yet_gone`, `no_bill_yet_immutable` | One lock for a company; the type of a journal; the entry a draft became, with the job and marks of its lines; whether a draft is archived; the guard. No login may call them. |
 | New logins, roles, rights of a person | None. A robot never stands in these tables as the person. |
 
-- **What is closed in the real sign-in** is the change `declareExpected` (`staff-review-kinds.ts`), so no company can add it. The three buttons themselves are handed over (`composition-root.ts`) and **would work** in a design an installer had put there with such a rule. Income that is missing is shown, and never drafted.
+- **What is closed in the real sign-in** is the change `declareNoBillYet` (`staff-review-kinds.ts`), so no company can add it. The three buttons themselves are handed over (`composition-root.ts`) and **would work** in a design an installer had put there with such a rule. Income that is missing is shown, and never drafted.
 - **Hours:** whoever may see that list reads the average cost of an hour. With one person employed that is their pay. The page says so.
 
 ## What it does
-- **Three providers of one shape** (`expected-work.ts`, exact, no database): what repeats in the books or in any record type; what was done and not billed (finished work, or a list of hours at one average); what a paper says of its period.
+- **Three providers of one shape** (`no-bill-yet-work.ts`, exact, no database): what repeats in the books or in any record type; what was done and not billed (finished work, or a list of hours at one average); what a paper says of its period.
 - **Regular** is 6 months looked at, in at least 5 of them, no longer after 2 without it, from 0.00 on: my starting values, which a company changes.
 - **What is owed at a month-end** is all that is owed at its last day, less what stands in the books **on that day**. What stays away is carried, a draft for each month-end, each turned back on the day after (0154).
 - **Twice is refused:** one lock and one take for a thing at a month-end; the Post asks again inside its own transaction. Who may not read all of it always reads the same neutral words.
 - **Rights:** each rule rests on all lists and links it is worked out from and on the journal, whole.
 
 ## The second read
-- **The must.** At a month-end, a bill of the same party, account and currency for the same days that stood there and was taken back since is taken off what the new one owes, never below 0.00; the row names it. Two old ones, two new ones, or days that overlap in part: "Look first", each named with its amount, nothing drafted. Where the old one did not stand, nothing changes. Tests: `expected-taken-back` (five), `expected-done`, unit. Control `ac1-entered-again`: 1,270.00.
+- **The must.** At a month-end, a bill of the same party, account and currency for the same days that stood there and was taken back since is taken off what the new one owes, never below 0.00; the row names it. Two old ones, two new ones, or days that overlap in part: "Look first", each named with its amount, nothing drafted. Where the old one did not stand, nothing changes. Tests: `no-bill-yet-taken-back` (five), `no-bill-yet-done`, unit. Control `ac1-entered-again`: 1,270.00.
 - **Has another rule the same hole?** (Read in the code, not run.) *Finished work:* not while both bills name the same record. Yes where the first bill did not name the work, or the work itself was archived and entered again: the month then holds the old bill and is offered the work once more. *Hours:* yes where the record that says "paid up to" is archived or called off later and entered again: its hours count as unpaid at the month-end before. A person can say "Paid up to" for that month-end. **Neither is cured here; both need an order.**
 - **Shoulds.** 1 "It does not come any more" counts from the month-end it was said at, for finished work too, and "does not come for" is that month-end alone; the review says so. 2 A bill booked before the months that are read and taken back since is no credit, and stood until then, in all three ways. 3 The drafts of every rule are known as ours, whichever rules are asked. 4 Control `ac1-lost-row`.
 
 ## The six musts of the first read, each with its test (PostgreSQL) and a control
 | Must | Cure | Test |
 |---|---|---|
-| 1 A bill taken back later | The books are read day by day (for a paper that says its days: above). December keeps 432.00 and offers nothing, also at the Post; from the next month-end on it is owed again. The same for finished work | `expected-taken-back`, unit |
-| 2 Work changed after its entry | An entry is known by its record alone. Moved earlier or another supplier: one row, no second draft. Moved later, called off, archived: "Twice in this month", why, and the opposite: 0.00 | `expected-corrected` |
-| 3 A bill in another currency | No amount without a quantity on both sides: "Look first", no draft, a person says that it was the whole | `expected-corrected`, unit |
-| 4 Two counted lists | The list is in the key: 1,200.00 and 900.00, two drafts, 2,100.00 | `expected-lists` |
-| 5 An entry by hand | Asked for in all three ways, on a chosen account before the review. "Was it" counts while that entry stands: January 0.00 | `expected-corrected`, `expected-taken-back`, unit |
-| 6 A merged supplier | Its bills, words and entries count for the one that stayed; the three lines in `merge-points-at` | `expected-merged` |
+| 1 A bill taken back later | The books are read day by day (for a paper that says its days: above). December keeps 432.00 and offers nothing, also at the Post; from the next month-end on it is owed again. The same for finished work | `no-bill-yet-taken-back`, unit |
+| 2 Work changed after its entry | An entry is known by its record alone. Moved earlier or another supplier: one row, no second draft. Moved later, called off, archived: "Twice in this month", why, and the opposite: 0.00 | `no-bill-yet-corrected` |
+| 3 A bill in another currency | No amount without a quantity on both sides: "Look first", no draft, a person says that it was the whole | `no-bill-yet-corrected`, unit |
+| 4 Two counted lists | The list is in the key: 1,200.00 and 900.00, two drafts, 2,100.00 | `no-bill-yet-lists` |
+| 5 An entry by hand | Asked for in all three ways, on a chosen account before the review. "Was it" counts while that entry stands: January 0.00 | `no-bill-yet-corrected`, `no-bill-yet-taken-back`, unit |
+| 6 A merged supplier | Its bills, words and entries count for the one that stayed; the three lines in `merge-points-at` | `no-bill-yet-merged` |
 
 **Shoulds.** 1 "Reverse on" must be the day after. 2 "Does not come" stops its draft. 3 The opposite carries job and marks. 4 The row names what it hides, and a person keeps both. 5 A row "Came, look for which month". 6 The average of that month-end or before. 7 "CAD 90.00 more than the entry says". 8, 9 Said in the row. 10 Below. 11 True words at the Post. 12 The links to the order and its supplier are asked. 13 The currency the books are mostly kept in. 14 Above.
 
 ## Checks
-- **PostgreSQL, on this code:** `expected` 5, `-carry` 6, `-twice` 8, `-done` 7, `-hours` 5, `-lists` 3, `-merged` 4, `-taken-back` 14, `-corrected` 13 (each with its frame), all green. Not run again, for nothing they read has changed: `-customize`, `ledger-document-post`, `repeating-journals`, `books-gaps-journals`, `source-rights-everywhere`.
+- **PostgreSQL, on this code:** `no-bill-yet` 5, `-carry` 6, `-twice` 8, `-done` 7, `-hours` 5, `-lists` 3, `-merged` 4, `-taken-back` 14, `-corrected` 13 (each with its frame), all green. Not run again, for nothing they read has changed: `-customize`, `ledger-document-post`, `repeating-journals`, `books-gaps-journals`, `source-rights-everywhere`.
 - **No database:** both type projects, exit 0; lint and format of the files touched. The 34 unit files that name this engine, its rules or the catalogues it stands in: green but `link-set-later` (below).
 - **Architecture:** all files, 548 tests. Red here and not by this piece: three "matrix pre-lock" and one "matrix lock" need real Docker, and two "cannot record its lease" (one was red at e5ab68382a). Six more asked for Docker; run again with the stand-in for it, they are green.
 - **Controls:** 26. Red as declared and restored on this code: the five new ones and the 11 whose code or tests were touched. The other ten were red at dc600cd252; each still names its text once.

@@ -1,31 +1,31 @@
 import { nameLocal } from '../../../canonical-model/src/due-again.js';
 import {
-  expectedProblem,
-  type ExpectedRule,
-} from '../../../canonical-model/src/expected.js';
-import { EXPECTED_START } from '../../../canonical-model/src/expected-work.js';
+  noBillYetProblem,
+  type NoBillYetRule,
+} from '../../../canonical-model/src/no-bill-yet.js';
+import { NO_BILL_YET_START } from '../../../canonical-model/src/no-bill-yet-work.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
-/** ACCRUE-1: one entry in `expectedRules`, changed or taken off by its name. No
+/** ACCRUE-1: one entry in `noBillYetRules`, changed or taken off by its name. No
  * permission, action, field or stored value is written. */
-export function applyExpected(
+export function applyNoBillYet(
   authored: Json,
-  patch: Extract<SingleCustomizationPatch, { kind: 'declareExpected' }>,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareNoBillYet' }>,
 ): Outcome | null {
   const fail = (sentence: string) =>
-    refusal('CUSTOMIZE_EXPECTED_INVALID', sentence);
+    refusal('CUSTOMIZE_NO_BILL_YET_INVALID', sentence);
   const namespace = String(list(authored, 'entities')[0]?.entityId).split(
     ':',
   )[0]!;
-  const id = `${namespace}:expected.${nameLocal(patch.label)}`;
-  const rules = [...((authored.expectedRules ?? []) as ExpectedRule[])];
+  const id = `${namespace}:no_bill_yet.${nameLocal(patch.label)}`;
+  const rules = [...((authored.noBillYetRules ?? []) as NoBillYetRule[])];
   const known = rules.findIndex((rule) => rule.id === id);
   if (patch.remove) {
     if (known < 0) return fail(`Nothing expected is called “${patch.label}”.`);
     rules.splice(known, 1);
-    if (rules.length) authored.expectedRules = rules;
-    else delete authored.expectedRules;
+    if (rules.length) authored.noBillYetRules = rules;
+    else delete authored.noBillYetRules;
     return null;
   }
   const work = [
@@ -97,14 +97,14 @@ export function applyExpected(
     );
   const whole = (value: string | undefined, start: number) =>
     value === undefined ? start : Number(value);
-  const rule: ExpectedRule = {
+  const rule: NoBillYetRule = {
     id,
     label: patch.label,
-    months: whole(patch.months, old?.months ?? EXPECTED_START.months),
-    least: whole(patch.least, old?.least ?? EXPECTED_START.least),
+    months: whole(patch.months, old?.months ?? NO_BILL_YET_START.months),
+    least: whole(patch.least, old?.least ?? NO_BILL_YET_START.least),
     stopAfter: whole(
       patch.stopAfter,
-      old?.stopAfter ?? EXPECTED_START.stopAfter,
+      old?.stopAfter ?? NO_BILL_YET_START.stopAfter,
     ),
     from: patch.from ?? old?.from ?? '0',
     ...(counts && {
@@ -161,7 +161,7 @@ export function applyExpected(
   };
   if (known < 0) rules.push(rule);
   else rules[known] = rule;
-  authored.expectedRules = rules;
-  const problem = expectedProblem(authored);
+  authored.noBillYetRules = rules;
+  const problem = noBillYetProblem(authored);
   return problem && fail(problem.message);
 }

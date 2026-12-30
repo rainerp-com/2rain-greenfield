@@ -2097,11 +2097,11 @@ const cases = {
     subject: id('entity.bookkeeping_draft'),
   },
   // ACCRUE-1: a record type that is looked at identifies it.
-  declareExpected: {
+  declareNoBillYet: {
     source: base,
     conflict: retiredJournal,
     change: {
-      kind: 'declareExpected',
+      kind: 'declareNoBillYet',
       label: 'Monthly journals',
       entity: id('entity.bookkeeping_draft'),
       day: id('field.bookkeeping_draft_date'),

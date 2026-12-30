@@ -9,17 +9,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { monthWords } from '../../packages/canonical-model/src/monthly-books.js';
 import { applied } from '../helpers/books-ask-design.js';
 import {
   BILLS,
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
@@ -37,7 +37,7 @@ const KILN_REPORT = {
   ],
 };
 const REPORTS = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Kiln reports',
   entity: `${NS}:entity.custom_kiln_report`,
   day: kiln('read_on'),
@@ -48,10 +48,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-carry',
+      'no-bill-yet-carry',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const owed = async (company: string) =>
@@ -74,7 +74,7 @@ test(
             for (let n = 0; n < 3; n += 1) {
               const { rowId } = await x.rowAt(company, 'missing');
               const done = await x
-                .press(company, rowId, 'draftExpected')
+                .press(company, rowId, 'draftNoBillYet')
                 .done({ account: '2300' });
               assert.equal(done.kind, 'done', JSON.stringify(done));
               const [made] = (done as { made: readonly { recordId: string }[] })
@@ -107,7 +107,7 @@ test(
                 ),
               company,
             });
-            assert.ok(asked.includes('northstar.expected:source.not_here'));
+            assert.ok(asked.includes('northstar.no_bill_yet:source.not_here'));
           },
         );
 
@@ -120,7 +120,7 @@ test(
             for (let n = 0; n < 2; n += 1) {
               const { rowId } = await x.rowAt(company, 'missing');
               const done = await x
-                .press(company, rowId, 'draftExpected')
+                .press(company, rowId, 'draftNoBillYet')
                 .done({ account: '2300' });
               made.push(
                 (done as { made: readonly { recordId: string }[] }).made[0]!
@@ -187,17 +187,20 @@ test(
             }
             const { rows } = await x.list(company);
             const found = rows.find(({ values }) =>
-              String(values[EXPECTED.day]).startsWith(key(-1)),
+              String(values[NO_BILL_YET.day]).startsWith(key(-1)),
             );
             assert.ok(found, JSON.stringify(rows));
-            assert.equal(found.values[EXPECTED.month], monthWords(firstOf(-1)));
-            assert.equal(found.values[EXPECTED.amount] ?? null, null);
+            assert.equal(
+              found.values[NO_BILL_YET.month],
+              monthWords(firstOf(-1)),
+            );
+            assert.equal(found.values[NO_BILL_YET.amount] ?? null, null);
             assert.match(
-              String(found.values[EXPECTED.why]),
+              String(found.values[NO_BILL_YET.why]),
               /^It came in 6 of the 6 months before, the last one is of 5 /u,
             );
             const no = await x
-              .press(company, found.rowId, 'draftExpected')
+              .press(company, found.rowId, 'draftNoBillYet')
               .read({ account: '2300' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
             assert.deepEqual(await x.told(other), []);
@@ -207,7 +210,7 @@ test(
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
       (authored) =>
-        withExpected(
+        withNoBillYet(
           BILLS,
           REPORTS,
         )(applied(authored as never, [KILN_REPORT]) as never),

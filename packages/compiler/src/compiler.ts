@@ -154,7 +154,7 @@ import { changeHistoryProblem } from '../../canonical-model/src/change-history.j
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
-import { expectedProblem } from '../../canonical-model/src/expected.js';
+import { noBillYetProblem } from '../../canonical-model/src/no-bill-yet.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -940,18 +940,18 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // ACCRUE-1: the same check Customize apply calls.
-  const expectedWrong = expectedProblem(packageRevision);
-  if (expectedWrong)
+  const noBillYetWrong = noBillYetProblem(packageRevision);
+  if (noBillYetWrong)
     return failure(
       [
         {
           ...compilerDiagnostic(
             'COMPILER_TYPE_INVALID',
             'typeCheck',
-            '$.expectedRules',
-            expectedWrong.subject,
+            '$.noBillYetRules',
+            noBillYetWrong.subject,
           ),
-          rule: expectedWrong.message,
+          rule: noBillYetWrong.message,
         },
       ],
       maximumDiagnostics,

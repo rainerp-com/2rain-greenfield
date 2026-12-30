@@ -2067,13 +2067,13 @@
     },
     {
       "schema": "platform",
-      "table": "expected_words",
+      "table": "no_bill_yet_words",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
     {
       "schema": "platform",
-      "table": "expected_takes",
+      "table": "no_bill_yet_takes",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

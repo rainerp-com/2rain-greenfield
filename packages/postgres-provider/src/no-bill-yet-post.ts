@@ -11,8 +11,8 @@
  */
 import type { PoolClient } from 'pg';
 
-import { expectedOf } from '../../canonical-model/src/expected.js';
-import { endOfMonth } from '../../canonical-model/src/expected-work.js';
+import { noBillYetOf } from '../../canonical-model/src/no-bill-yet.js';
+import { endOfMonth } from '../../canonical-model/src/no-bill-yet-work.js';
 import { monthsOn } from '../../canonical-model/src/monthly-books.js';
 import type {
   CurrentPolicyGateway,
@@ -20,23 +20,23 @@ import type {
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
-import { mayReadExpected } from './expected-action.js';
+import { mayReadNoBillYet } from './no-bill-yet-action.js';
 import {
   noteWords,
   reachInside,
-  readExpected,
+  readNoBillYet,
   TOO_MUCH,
   TOO_MUCH_WORDS,
-} from './expected-read.js';
+} from './no-bill-yet-read.js';
 import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { journalShapeOf } from './repeating-journals.js';
 
-export const EXPECTED_NOT_CHECKED =
+export const NO_BILL_YET_NOT_CHECKED =
   'Something this entry rests on has changed or cannot be checked by you. Somebody who may read it has to look at “Expected and not here” first.';
 
 /** Why this draft may not be posted now, in words; null where it may. */
-export async function expectedPostProblem(
+export async function noBillYetPostProblem(
   client: PoolClient,
   {
     view,
@@ -61,7 +61,7 @@ export async function expectedPostProblem(
         readonly end: string;
         readonly newest: boolean;
       } | null;
-    }>('SELECT platform.expected_draft($1,$2) AS made', [company, recordId])
+    }>('SELECT platform.no_bill_yet_draft($1,$2) AS made', [company, recordId])
   ).rows[0]!;
   if (!made) return null;
   const target = await storage();
@@ -100,13 +100,13 @@ export async function expectedPostProblem(
     return 'This draft was made again since. Reopen and archive this one, and post the newer one.';
   // The opposite only takes out what stands: it rests on no paper.
   if (made.part === 'opposite') return null;
-  const rules = expectedOf(view.projections.surface.payload);
+  const rules = noBillYetOf(view.projections.surface.payload);
   if (
     !policy ||
-    !(await mayReadExpected(queryGateway, policy, view, company, rules))
+    !(await mayReadNoBillYet(queryGateway, policy, view, company, rules))
   )
-    return EXPECTED_NOT_CHECKED;
-  const all = await readExpected(
+    return NO_BILL_YET_NOT_CHECKED;
+  const all = await readNoBillYet(
     reachInside(client, false),
     view,
     target,
@@ -116,6 +116,6 @@ export async function expectedPostProblem(
   const found = all?.rows.find(({ take }) => take?.draft === recordId);
   if (all && found?.row.state === 'drafted') return null;
   return found
-    ? (noteWords(found, all!.kept) ?? EXPECTED_NOT_CHECKED)
+    ? (noteWords(found, all!.kept) ?? NO_BILL_YET_NOT_CHECKED)
     : 'This is not expected any more, or its month is closed. Reopen the draft and archive it.';
 }

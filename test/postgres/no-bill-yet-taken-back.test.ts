@@ -13,12 +13,17 @@ import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js
 import { applied } from '../helpers/books-ask-design.js';
 import {
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
-import { DESIGN, note, RULES, worksWorld } from '../helpers/expected-works.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
+import {
+  DESIGN,
+  note,
+  RULES,
+  worksWorld,
+} from '../helpers/no-bill-yet-works.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
@@ -33,10 +38,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-taken-back',
+      'no-bill-yet-taken-back',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const { open, work, paper, stated } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
@@ -184,7 +189,7 @@ test(
               assert.deepEqual(await x.at(company, -1), ['Look first -']);
               const { rowId } = await x.rowAt(company, 'look');
               const no = await x
-                .press(company, rowId, 'draftExpected')
+                .press(company, rowId, 'draftNoBillYet')
                 .read({ account: '2300', cost: '6000' });
               assert.equal(no.kind, 'refused', JSON.stringify(no));
               return x.noteAt(company, 'look');
@@ -238,7 +243,7 @@ test(
             );
             const { rowId } = await x.rowAt(company, 'look');
             const no = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
             assert.equal(
@@ -476,7 +481,7 @@ test(
             const openFrom = async (draft: string) =>
               (
                 await w.pool.query<{ day: string }>(
-                  "SELECT to_char(open_from,'YYYY-MM-DD') AS day FROM platform.expected_takes WHERE record_id=$1",
+                  "SELECT to_char(open_from,'YYYY-MM-DD') AS day FROM platform.no_bill_yet_takes WHERE record_id=$1",
                   [draft],
                 )
               ).rows[0]!.day;
@@ -507,7 +512,7 @@ test(
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
       (authored) =>
-        withExpected(...RULES)(applied(authored as never, DESIGN) as never),
+        withNoBillYet(...RULES)(applied(authored as never, DESIGN) as never),
     );
   },
 );

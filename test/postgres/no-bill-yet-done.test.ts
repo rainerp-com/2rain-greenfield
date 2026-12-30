@@ -8,15 +8,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { applied } from '../helpers/books-ask-design.js';
 import {
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import {
   DESIGN,
   glaze,
@@ -24,7 +24,7 @@ import {
   RULES,
   WORK,
   worksWorld,
-} from '../helpers/expected-works.js';
+} from '../helpers/no-bill-yet-works.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -34,10 +34,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-done',
+      'no-bill-yet-done',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const { open, work, named, paper, stated, drafted } = worksWorld(w, x);
@@ -55,13 +55,13 @@ test(
             const job = await work(company, dayIn(-1, '12'));
             const [row, ...more] = (await x.list(company)).rows;
             assert.equal(more.length, 0);
-            assert.equal(row!.values[EXPECTED.amount], '1140.00');
+            assert.equal(row!.values[NO_BILL_YET.amount], '1140.00');
             assert.match(
-              String(row!.values[EXPECTED.why]),
+              String(row!.values[NO_BILL_YET.why]),
               /^“Blue tiles” was finished on 12 .*: 12 at CAD 95\.00, before tax\. No paper that names it is in the books on /u,
             );
             const unsaid = await x
-              .press(company, row!.rowId, 'draftExpected')
+              .press(company, row!.rowId, 'draftNoBillYet')
               .read({ account: '2300' });
             assert.match(
               JSON.stringify(unsaid),
@@ -130,7 +130,9 @@ test(
             const [first, second] = [part(days(-2)), part(days(-2) + days(-1))];
             const { rows: found } = await x.list(company);
             assert.deepEqual(
-              found.map(({ values }) => Number(values[EXPECTED.amount]) * 100),
+              found.map(
+                ({ values }) => Number(values[NO_BILL_YET.amount]) * 100,
+              ),
               [first, second],
             );
             for (let n = 0; n < 2; n += 1)
@@ -191,7 +193,7 @@ test(
           assert.match(await x.noteAt(company, 'look'), names);
           const { rowId } = await x.rowAt(company, 'look');
           const no = await x
-            .press(company, rowId, 'draftExpected')
+            .press(company, rowId, 'draftNoBillYet')
             .read({ account: '2300', cost: '6000' });
           assert.equal(no.kind, 'refused', JSON.stringify(no));
         };
@@ -265,7 +267,7 @@ test(
             );
             const { rowId } = await x.rowAt(company, 'dismissed');
             const no = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
             await x.say(company, 'dismissed', /is something else: both are/u);
@@ -283,7 +285,7 @@ test(
               await work(company, dayIn(-1, day));
             await drafted(company, { cost: '6000' });
             const [draft] = (await x.list(company)).rows.flatMap(
-              ({ values }) => values[EXPECTED.draftRecord] ?? [],
+              ({ values }) => values[NO_BILL_YET.draftRecord] ?? [],
             );
             assert.equal(
               await x.post(String(draft).split(' ')[1]!, company),
@@ -438,10 +440,10 @@ test(
             assert.match((await rows(company)).join(), /410\.00/u);
             await work(company, dayIn(-1, '12'));
             const both = (await x.list(company)).rows.filter(
-              ({ values }) => values[EXPECTED.day] === lastDayIn(-1),
+              ({ values }) => values[NO_BILL_YET.day] === lastDayIn(-1),
             );
             assert.deepEqual(
-              both.map(({ values }) => values[EXPECTED.amount]),
+              both.map(({ values }) => values[NO_BILL_YET.amount]),
               ['1140.00'],
             );
             const draft = await drafted(company, { cost: '6000' });
@@ -456,7 +458,7 @@ test(
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
       (authored) =>
-        withExpected(
+        withNoBillYet(
           ...RULES.slice(0, -1),
           // Small differences are not asked for here.
           { ...RULES.at(-1), from: '50' },

@@ -8,15 +8,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { monthWords } from '../../packages/canonical-model/src/monthly-books.js';
 import {
   BILLS,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -28,10 +28,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected',
+      'no-bill-yet',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const company = await w.company();
         const other = await w.company();
@@ -59,19 +59,19 @@ test(
             );
             const row = await x.rowAt(company, 'missing');
             assert.match(
-              String(row.values[EXPECTED.why]),
+              String(row.values[NO_BILL_YET.why]),
               /^It came in 6 of the 6 months before, CAD 410\.00 on average/u,
             );
             assert.deepEqual(
-              [row.values[EXPECTED.lowest], row.values[EXPECTED.highest]],
+              [row.values[NO_BILL_YET.lowest], row.values[NO_BILL_YET.highest]],
               ['380.00', '440.00'],
             );
             const form = await x
-              .press(company, row.rowId, 'draftExpected')
+              .press(company, row.rowId, 'draftNoBillYet')
               .read(null);
             assert.equal(form.kind, 'ask', JSON.stringify(form));
             const seen = await x
-              .press(company, row.rowId, 'draftExpected')
+              .press(company, row.rowId, 'draftNoBillYet')
               .read({ account: '2300' });
             assert.equal(seen.kind, 'review', JSON.stringify(seen));
             const text = JSON.stringify(seen);
@@ -85,7 +85,7 @@ test(
           async () => {
             const { rowId } = await x.rowAt(company, 'missing');
             const both = [1, 2].map(() =>
-              x.press(company, rowId, 'draftExpected'),
+              x.press(company, rowId, 'draftNoBillYet'),
             );
             const seen = await Promise.all(
               both.map((one) => one.read({ account: '2300' })),
@@ -102,7 +102,7 @@ test(
             assert.match(said, /The draft is made: CAD 410\.00/u);
             assert.match(said, /Somebody made this draft before/u);
             const { rows } = await w.pool.query<{ id: string }>(
-              'SELECT record_id AS id FROM platform.expected_takes',
+              'SELECT record_id AS id FROM platform.no_bill_yet_takes',
             );
             assert.equal(rows.length, 1);
             draft = rows[0]!.id;
@@ -126,7 +126,7 @@ test(
       },
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
-      withExpected(BILLS),
+      withNoBillYet(BILLS),
     );
   },
 );

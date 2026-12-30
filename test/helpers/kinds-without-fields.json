@@ -30,7 +30,7 @@
   "declareBuyingOrders",
   "declareChangeHistory",
   "declareClockAsks",
-  "declareExpected",
+  "declareNoBillYet",
   "declareFarDates",
   "declareClockStages",
   "declareClockStart",

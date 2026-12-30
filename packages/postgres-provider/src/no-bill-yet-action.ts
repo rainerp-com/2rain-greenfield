@@ -10,16 +10,16 @@ import type { Pool, PoolClient } from 'pg';
 
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import {
-  expectedOf,
+  noBillYetOf,
   fromMinor,
   numbersIn,
-  type BoundExpected,
-} from '../../canonical-model/src/expected.js';
-import { restsWith } from '../../canonical-model/src/expected-source.js';
+  type BoundNoBillYet,
+} from '../../canonical-model/src/no-bill-yet.js';
+import { restsWith } from '../../canonical-model/src/no-bill-yet-source.js';
 import {
   endOfMonth,
-  expectedNumbersProblem,
-} from '../../canonical-model/src/expected-work.js';
+  noBillYetNumbersProblem,
+} from '../../canonical-model/src/no-bill-yet-work.js';
 import { restsTogether } from '../../canonical-model/src/engine-sources.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import {
@@ -54,19 +54,19 @@ import {
   noteWords,
   reachInside,
   reachOfPage,
-  readExpected,
+  readNoBillYet,
   scopesOf,
   whyWords,
   costAccountOf,
-  type Expected,
-  type ExpectedAccount,
+  type NoBillYet,
+  type NoBillYetAccount,
   keptOf,
-  type ExpectedReach,
-  type ExpectedThing,
+  type NoBillYetReach,
+  type NoBillYetThing,
   type FoundRow,
   TOO_MUCH,
   TOO_MUCH_WORDS,
-} from './expected-read.js';
+} from './no-bill-yet-read.js';
 import { postOf } from './journal-turn-back.js';
 import {
   withRecordWrite,
@@ -92,12 +92,12 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
 });
 
 /** Whether this person may be told everything these rules rest on. */
-export async function mayReadExpected(
+export async function mayReadNoBillYet(
   queryGateway: SemanticQueryGateway,
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   company: string,
-  rules: readonly BoundExpected[],
+  rules: readonly BoundNoBillYet[],
 ): Promise<boolean> {
   const sources = view.engines?.sources ?? [];
   // A list that is not there any more has no right to ask, and tells nothing.
@@ -117,9 +117,9 @@ export async function mayReadExpected(
   return allowed !== null;
 }
 /** What is refused under the lock: nothing was written. */
-class ExpectedChanged extends Error {}
+class NoBillYetChanged extends Error {}
 
-const LAST = 'northstar.expected/v1';
+const LAST = 'northstar.no_bill_yet/v1';
 interface Draft {
   readonly draftId: string;
   readonly number: number;
@@ -148,9 +148,9 @@ interface Draft {
 function draftOf(
   company: string,
   found: FoundRow,
-  { kept }: Expected,
+  { kept }: NoBillYet,
   account: string,
-  cost: ExpectedAccount | null,
+  cost: NoBillYetAccount | null,
 ): Draft {
   const { thing, row, take } = found;
   const opposite = row.state === 'both';
@@ -220,7 +220,7 @@ function draftOf(
   };
 }
 
-export function expectedEngines({
+export function noBillYetEngines({
   pool,
   policy,
   queryGateway,
@@ -240,7 +240,7 @@ export function expectedEngines({
   >;
 }): readonly StepEngine[] {
   const rulesOf = (view: RequestRuntimeView) =>
-    expectedOf(view.projections.surface.payload);
+    noBillYetOf(view.projections.surface.payload);
   const may = async (view: RequestRuntimeView, thing: StepThing) => {
     if (!thing.company) return false;
     const shape = journalShapeOf(view, await storageOf(pool, view));
@@ -251,16 +251,16 @@ export function expectedEngines({
         [shape.create, shape.createLine],
         thing.company,
       )) === 'eligible' &&
-      mayReadExpected(queryGateway, policy, view, thing.company, rulesOf(view))
+      mayReadNoBillYet(queryGateway, policy, view, thing.company, rulesOf(view))
     );
   };
   const find = async (
-    reach: ExpectedReach,
+    reach: NoBillYetReach,
     view: RequestRuntimeView,
     storage: StorageTargetPayloadV1,
     { company, rowId }: StepThing,
   ) => {
-    const all = await readExpected(reach, view, storage, company!);
+    const all = await readNoBillYet(reach, view, storage, company!);
     if (all === TOO_MUCH) return TOO_MUCH;
     const found = all?.rows.find((one) => one.rowId === rowId);
     return all && found ? { all, found } : null;
@@ -339,15 +339,18 @@ export function expectedEngines({
     kind: string,
     words: object,
   ) =>
-    client.query('SELECT platform.expected_say($1,$2,$3,$4,$5,$6,$7::jsonb)', [
-      view.release.releaseId,
-      company,
-      id,
-      rule,
-      about,
-      kind,
-      JSON.stringify(words),
-    ]);
+    client.query(
+      'SELECT platform.no_bill_yet_say($1,$2,$3,$4,$5,$6,$7::jsonb)',
+      [
+        view.release.releaseId,
+        company,
+        id,
+        rule,
+        about,
+        kind,
+        JSON.stringify(words),
+      ],
+    );
   const create = (
     view: RequestRuntimeView,
     company: string,
@@ -368,7 +371,7 @@ export function expectedEngines({
         mediation.issueInvocation(child as never, 'UI', company),
       );
       if (done.outcome !== 'succeeded')
-        throw Object.assign(new Error('expected.notAllowed'), {
+        throw Object.assign(new Error('noBillYet.notAllowed'), {
           code: 'SEMANTIC_OPERATION_POLICY_DENIED',
         });
     });
@@ -427,10 +430,10 @@ export function expectedEngines({
       );
   };
   const inWords = (error: unknown): StepRefused => {
-    if (error instanceof ExpectedChanged) return refused('changed');
+    if (error instanceof NoBillYetChanged) return refused('changed');
     const message = error instanceof Error ? error.message : '';
-    if (message === 'expected.changed') return refused('changed');
-    if (message === 'expected.notEnded') return refused('notNow');
+    if (message === 'noBillYet.changed') return refused('changed');
+    if (message === 'noBillYet.notEnded') return refused('notNow');
     if (message === 'ledger.unavailable') return refused('notAllowed');
     const books = booksRefused(error);
     if (books) return refused('refused', books);
@@ -440,7 +443,7 @@ export function expectedEngines({
   const saying = async (
     view: RequestRuntimeView,
     thing: StepThing,
-    agreed: (now: { all: Expected; found: FoundRow }) => unknown,
+    agreed: (now: { all: NoBillYet; found: FoundRow }) => unknown,
     yes: { stillAgreed: (again: unknown) => boolean },
     word: (client: PoolClient, now: FoundRow) => Promise<unknown>,
     says: string,
@@ -458,7 +461,7 @@ export function expectedEngines({
             thing,
           );
           if (!now || now === TOO_MUCH || !yes.stillAgreed(agreed(now)))
-            throw new ExpectedChanged();
+            throw new NoBillYetChanged();
           await word(client, now.found);
         },
       );
@@ -475,10 +478,10 @@ export function expectedEngines({
     answers: Readonly<Record<string, string>>,
     filled: boolean,
     found: FoundRow,
-    all: Expected,
+    all: NoBillYet,
   ): StepAsking | StepReading => {
     // What counts for this month-end: said of it, or of the last one before it.
-    const saidBefore = (words: Expected['words']) =>
+    const saidBefore = (words: NoBillYet['words']) =>
       words
         .filter(
           (one) =>
@@ -531,7 +534,7 @@ export function expectedEngines({
         ],
         problem: filled ? problem : null,
       };
-    const agreed = ({ all: one }: { all: Expected }) => ({
+    const agreed = ({ all: one }: { all: NoBillYet }) => ({
       said,
       before: saidBefore(one.words) ?? null,
     });
@@ -608,7 +611,7 @@ export function expectedEngines({
 
   return [
     {
-      kind: 'draftExpected',
+      kind: 'draftNoBillYet',
       may,
       async did(view, thing, requestKey) {
         const take = (await keptBy(view, thing))?.takes.find(
@@ -831,11 +834,11 @@ export function expectedEngines({
                           ),
                         )
                       )
-                        throw new ExpectedChanged();
+                        throw new NoBillYetChanged();
                       const { rows } = await client.query<{
                         earlier: string | null;
                       }>(
-                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric,$13,$14::date) AS earlier',
+                        'SELECT platform.no_bill_yet_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric,$13,$14::date) AS earlier',
                         [
                           view.release.releaseId,
                           company,
@@ -915,7 +918,7 @@ export function expectedEngines({
       },
     },
     {
-      kind: 'answerExpected',
+      kind: 'answerNoBillYet',
       may,
       did: saidBefore(firstWord),
       async read(view, thing, answers, { filled }) {
@@ -1111,7 +1114,7 @@ export function expectedEngines({
       },
     },
     {
-      kind: 'sayExpected',
+      kind: 'sayNoBillYet',
       may,
       did: saidBefore((requestKey) => requestKey),
       async read(view, thing, answers, { filled }) {
@@ -1146,7 +1149,7 @@ export function expectedEngines({
           ? 'Choose for what it counts.'
           : !plain
             ? 'Give the smallest amount as a number, 0 for any.'
-            : expectedNumbersProblem(numbersIn(asked, minorUnitOf(currency)));
+            : noBillYetNumbersProblem(numbersIn(asked, minorUnitOf(currency)));
         if (!filled || problem)
           return {
             kind: 'ask',
@@ -1164,7 +1167,7 @@ export function expectedEngines({
           };
         const scope = answers.scope === 'all' ? '' : answers.scope!;
         const old = counts(scope);
-        const agreed = ({ all: one }: { all: Expected }) => ({
+        const agreed = ({ all: one }: { all: NoBillYet }) => ({
           scope,
           asked,
           old: numbersFor(one, about, scope),
@@ -1223,8 +1226,8 @@ export function expectedEngines({
 }
 /** From which month on somebody said that it does not come any more. */
 const neverFrom = (
-  { words }: Expected,
-  { rule, key }: ExpectedThing,
+  { words }: NoBillYet,
+  { rule, key }: NoBillYetThing,
 ): string | null => {
   const last = words.findLast(
     (one) => one.kind === 'good' && one.rule === rule.id && one.thing === key,
@@ -1284,7 +1287,7 @@ const plainAmount = (amount: string) =>
     ? amount.replace(/0+$/u, '').replace(/\.$/u, '')
     : amount;
 /** For what the numbers of a row can be said, the closest first. */
-const scopesChoices = (thing: ExpectedThing): readonly StepChoice[] =>
+const scopesChoices = (thing: NoBillYetThing): readonly StepChoice[] =>
   scopesOf(thing).map((scope) =>
     scope === ''
       ? { id: 'all', label: `Everything under “${thing.rule.label}”` }
@@ -1302,10 +1305,10 @@ const scopesChoices = (thing: ExpectedThing): readonly StepChoice[] =>
   );
 /** The numbers that count for a scope: its own, or those of a wider one. */
 function numbersFor(
-  { words }: Expected,
-  thing: ExpectedThing,
+  { words }: NoBillYet,
+  thing: NoBillYetThing,
   scope: string,
-): BoundExpected['numbers'] {
+): BoundNoBillYet['numbers'] {
   const all = scopesOf(thing);
   for (const one of all.slice(all.indexOf(scope))) {
     const said = words.findLast(
@@ -1314,7 +1317,7 @@ function numbersFor(
         word.rule === thing.rule.id &&
         word.thing === one,
     );
-    if (said) return said.words as unknown as BoundExpected['numbers'];
+    if (said) return said.words as unknown as BoundNoBillYet['numbers'];
   }
   return thing.rule.numbers;
 }

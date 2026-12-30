@@ -11,9 +11,9 @@ import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.j
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
-  bindExpected,
-  declaresExpected,
-} from '../../canonical-model/src/expected.js';
+  bindNoBillYet,
+  declaresNoBillYet,
+} from '../../canonical-model/src/no-bill-yet.js';
 import {
   bindMonthlyBooks,
   declaresMonthlyBooks,
@@ -1562,13 +1562,13 @@ export function lowerBaseProjectionPayloads(
     };
   }
   // ACCRUE-1: what is expected, with everything it goes by.
-  if (declaresExpected(verificationPackageRevision)) {
+  if (declaresNoBillYet(verificationPackageRevision)) {
     const surface = plans.find(
       (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      expected: bindExpected(verificationPackageRevision),
+      noBillYet: bindNoBillYet(verificationPackageRevision),
     };
   }
   // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.

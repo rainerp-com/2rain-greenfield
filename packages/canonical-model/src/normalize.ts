@@ -733,8 +733,8 @@ function normalizeParsed(
       }),
     // ACCRUE-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
-      authored.expectedRules && {
-        expectedRules: [...authored.expectedRules].sort((left, right) =>
+      authored.noBillYetRules && {
+        noBillYetRules: [...authored.noBillYetRules].sort((left, right) =>
           compareCodeUnits(left.id, right.id),
         ),
       }),

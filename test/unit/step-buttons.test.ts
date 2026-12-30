@@ -330,14 +330,15 @@ DESIGNS.push(
 // ACCRUE-1: the books, with the list of what is expected and not here.
 {
   const books = applied(writtenOff(), {
-    kind: 'declareExpected',
+    kind: 'declareNoBillYet',
     label: 'Monthly bills',
   });
   DESIGNS.push(
     applied(
       books,
       ...customizationTargets(defOf(books) as never).lists.find(
-        ({ surfaceId }) => surfaceId === 'northstar.expected:source.not_here',
+        ({ surfaceId }) =>
+          surfaceId === 'northstar.no_bill_yet:source.not_here',
       )!.ofSource!.ready![0]!.patches,
     ),
   );

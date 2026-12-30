@@ -1,6 +1,6 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { storageOf } from './charge-so-far.js';
-import { expectedPostProblem } from './expected-post.js';
+import { noBillYetPostProblem } from './no-bill-yet-post.js';
 import { randomUUID } from 'node:crypto';
 import {
   resultKinds,
@@ -708,7 +708,7 @@ const RECOGNITION_REVERSE: LedgerAction = Object.freeze({
  */
 /** ACCRUE-1: a draft made for something missing is asked again at its Post; a
  * way back, which the same operation posts, never is. */
-async function reviewExpectedDraft(
+async function reviewNoBillYetDraft(
   client: PoolClient,
   request: Execution,
   company: string,
@@ -721,7 +721,7 @@ async function reviewExpectedDraft(
   if (object(given) && (REVERSAL_DIGEST in given || TURNED_BACK_ON in given))
     return;
   const { view } = request;
-  const problem = await expectedPostProblem(client, {
+  const problem = await noBillYetPostProblem(client, {
     view,
     company,
     recordId,
@@ -729,7 +729,7 @@ async function reviewExpectedDraft(
     queryGateway: service.queryGateway,
     policy: service.policy,
   });
-  if (problem) refused(`expected.notNow: ${problem}`);
+  if (problem) refused(`noBillYet.notNow: ${problem}`);
 }
 
 const DOCUMENT_POST: LedgerAction = Object.freeze({
@@ -738,7 +738,7 @@ const DOCUMENT_POST: LedgerAction = Object.freeze({
   argumentKeys: Object.freeze([]),
   engineGrants: Object.freeze([LEDGER_JOURNAL_POST_GRANT]),
   target: 'document',
-  review: reviewExpectedDraft,
+  review: reviewNoBillYetDraft,
 });
 
 /**

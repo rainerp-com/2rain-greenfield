@@ -391,7 +391,7 @@
     "declare-monthly-books.ts": "stood on 27 December 2026",
     "declare-numbering.ts": "stood on 27 December 2026",
     "declare-ordered-cost.ts": "stood on 27 December 2026",
-    "declare-expected.ts": "the list block over the shared catalogue: what a company says comes every month, of the books or of any record type (ACCRUE-1; expected-carry, on a made-up type)",
+    "declare-no-bill-yet.ts": "the list block over the shared catalogue: what a company says comes every month, of the books or of any record type (ACCRUE-1; no-bill-yet-carry, on a made-up type)",
     "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",

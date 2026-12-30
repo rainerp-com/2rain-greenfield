@@ -119,9 +119,9 @@ const STEP_EXEMPT: Exempt = {
   'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
     'addAiLimit liftAiLimit answerAsk',
   'a journal draft, whose day and amounts are the books’ own; no field of a design is chosen for them':
-    'draftExpected',
+    'draftNoBillYet',
   'what a person says of something expected is kept by the engine, never on a record':
-    'answerExpected sayExpected',
+    'answerNoBillYet sayNoBillYet',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack',
   'the clock says it': 'clockIn clockOut',
@@ -182,7 +182,7 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules expectedRules farDates firstPages mapPlacements monthlyBooks orderedCosts ownPages stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules noBillYetRules farDates firstPages mapPlacements monthlyBooks orderedCosts ownPages stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'a person types or uploads it':
@@ -448,7 +448,7 @@ const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the last day a paper says it is for: it is read there':
-    'expectedRules[].period.toFieldId',
+    'noBillYetRules[].period.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'until when a day is worked':
     'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',
@@ -1053,7 +1053,7 @@ const CHANGE_EXEMPT: Exempt = {
   'what a field starts from or is worked out from, read apart':
     'addCalculatedDisplayField addDerivedValue declareStartingValue',
   'it shows, orders, finds or lays out what is there':
-    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareExpected declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
+    'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareNoBillYet declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':

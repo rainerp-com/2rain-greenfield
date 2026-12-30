@@ -2,7 +2,7 @@
  * ACCRUE-1: "Expected and not here" as rows of the shared catalogue. One row is
  * one thing that came every month and is not here at a month-end, with its
  * amount, why it is expected, and what was drafted for it. It names no type, no
- * party and no account: the rules of the design (`expected.ts`) say all.
+ * party and no account: the rules of the design (`no-bill-yet.ts`) say all.
  */
 import {
   registerEngineSourceProvider,
@@ -15,20 +15,20 @@ import {
 } from './engine-sources.js';
 import type { Condition } from './condition.js';
 import {
-  boundExpected,
-  EXPECTED_ENGINE,
-  expectedRulesOf,
-  type BoundExpected,
-} from './expected.js';
-import type { ExpectedState } from './expected-work.js';
-import { EXPECTED_ROWS } from './step-catalog.js';
+  boundNoBillYet,
+  NO_BILL_YET_ENGINE,
+  noBillYetRulesOf,
+  type BoundNoBillYet,
+} from './no-bill-yet.js';
+import type { NoBillYetState } from './no-bill-yet-work.js';
+import { NO_BILL_YET_ROWS } from './step-catalog.js';
 
-const P = EXPECTED_ENGINE;
-export const EXPECTED_PROVIDER = P;
-export const EXPECTED_SOURCE = EXPECTED_ROWS;
+const P = NO_BILL_YET_ENGINE;
+export const NO_BILL_YET_PROVIDER = P;
+export const NO_BILL_YET_SOURCE = NO_BILL_YET_ROWS;
 /** With more rows, or more papers behind them, nothing is told. */
-export const EXPECTED_LIMIT = 2_000;
-export const EXPECTED = {
+export const NO_BILL_YET_LIMIT = 2_000;
+export const NO_BILL_YET = {
   rule: `${P}:column.rule`,
   with: `${P}:column.with`,
   withRecord: `${P}:column.with_record`,
@@ -49,7 +49,7 @@ export const EXPECTED = {
   can: `${P}:column.can_be_drafted`,
 } as const;
 /** Numbered, because a choice stands in the order of its IDs. */
-export const EXPECTED_STATES: Readonly<Record<ExpectedState, string>> = {
+export const NO_BILL_YET_STATES: Readonly<Record<NoBillYetState, string>> = {
   missing: `${P}:state.s1_missing`,
   both: `${P}:state.s2_both`,
   overtaken: `${P}:state.s3_overtaken`,
@@ -61,33 +61,34 @@ export const EXPECTED_STATES: Readonly<Record<ExpectedState, string>> = {
   dismissed: `${P}:state.s9_dismissed`,
   came: `${P}:state.t1_came`,
 };
-export const EXPECTED_STATE_WORDS: Readonly<Record<ExpectedState, string>> = {
-  missing: 'Not here',
-  both: 'Twice in this month',
-  overtaken: 'Drafted, not needed any more',
-  look: 'Look first',
-  here: 'Here, not posted',
-  soon: 'Late in a month that still runs',
-  drafted: 'Drafted',
-  stands: 'Posted for now',
-  dismissed: 'Not expected',
-  came: 'Came, look for which month',
-};
+export const NO_BILL_YET_STATE_WORDS: Readonly<Record<NoBillYetState, string>> =
+  {
+    missing: 'Not here',
+    both: 'Twice in this month',
+    overtaken: 'Drafted, not needed any more',
+    look: 'Look first',
+    here: 'Here, not posted',
+    soon: 'Late in a month that still runs',
+    drafted: 'Drafted',
+    stands: 'Posted for now',
+    dismissed: 'Not expected',
+    came: 'Came, look for which month',
+  };
 const local = (id: string) => id.split(':')[1]!.replaceAll('.', '_');
-export const expectedPartId = (ruleId: string) => `${P}:part.${local(ruleId)}`;
-export const expectedRuleOption = (ruleId: string) =>
+export const noBillYetPartId = (ruleId: string) => `${P}:part.${local(ruleId)}`;
+export const noBillYetRuleOption = (ruleId: string) =>
   `${P}:rule.${local(ruleId)}`;
 
 /** Everything a rule is worked out from. Every record of each list counts: what
  * a person does not see would be called missing. */
-export function restsOfExpected({
+export function restsOfNoBillYet({
   papers,
   books,
   done,
   period,
   counted,
   alsoListIds = [],
-}: Omit<BoundExpected, 'id' | 'label' | 'numbers'>): EngineRests {
+}: Omit<BoundNoBillYet, 'id' | 'label' | 'numbers'>): EngineRests {
   const queryIds = [
     ...new Set([
       ...(books ? [books.statementQueryId, ...books.journalListIds] : []),
@@ -166,10 +167,10 @@ export function restsOfExpected({
 
 /** With a list of another engine: everything that rests on, every part of it. */
 export function restsWith(
-  rule: BoundExpected,
+  rule: BoundNoBillYet,
   sources: readonly ProvidedSource[],
 ): EngineRests {
-  const own = restsOfExpected(rule);
+  const own = restsOfNoBillYet(rule);
   const source = sources.find(
     ({ sourceId }) => sourceId === rule.counted?.sourceId,
   );
@@ -203,7 +204,7 @@ const money = (
 ): EngineColumnDeclaration => ({
   columnId,
   label,
-  value: { kind: 'money', currency: { columnId: EXPECTED.currency } },
+  value: { kind: 'money', currency: { columnId: NO_BILL_YET.currency } },
   empty: true,
   ...(adds && { adds: true as const }),
 });
@@ -225,7 +226,7 @@ const record = (
     : [];
 const states = (
   operator: 'equal' | 'notEqual',
-  ...of: readonly ExpectedState[]
+  ...of: readonly NoBillYetState[]
 ): Condition => ({
   kind: 'all',
   schemaVersion: 'v6',
@@ -233,11 +234,11 @@ const states = (
     kind: 'comparison',
     schemaVersion: 'v6',
     operator,
-    left: { kind: 'engine', schemaVersion: 'v6', valueId: EXPECTED.state },
+    left: { kind: 'engine', schemaVersion: 'v6', valueId: NO_BILL_YET.state },
     right: {
       kind: 'literal',
       schemaVersion: 'v6',
-      scalar: { kind: 'text', value: EXPECTED_STATES[state] },
+      scalar: { kind: 'text', value: NO_BILL_YET_STATES[state] },
     },
   })),
 });
@@ -261,8 +262,8 @@ export const journalTypeOf = (def: unknown): readonly string[] => {
 registerEngineSourceProvider({
   provider: P,
   sources: (def): readonly EngineSourceDeclaration[] => {
-    const rules = expectedRulesOf(def).flatMap((rule) => {
-      const bound = boundExpected(def, rule);
+    const rules = noBillYetRulesOf(def).flatMap((rule) => {
+      const bound = boundNoBillYet(def, rule);
       return typeof bound === 'string' ? [] : [bound];
     });
     if (!rules.length) return [];
@@ -275,92 +276,92 @@ registerEngineSourceProvider({
     ].sort();
     const drafts = rules.some(({ books }) => books) ? journalTypeOf(def) : [];
     const shown = [
-      EXPECTED.rule,
-      ...(parties.length ? [EXPECTED.with] : []),
-      ...(drafts.length ? [EXPECTED.account] : []),
-      EXPECTED.month,
-      EXPECTED.day,
-      EXPECTED.state,
-      EXPECTED.amount,
-      EXPECTED.why,
-      EXPECTED.last,
-      EXPECTED.note,
+      NO_BILL_YET.rule,
+      ...(parties.length ? [NO_BILL_YET.with] : []),
+      ...(drafts.length ? [NO_BILL_YET.account] : []),
+      NO_BILL_YET.month,
+      NO_BILL_YET.day,
+      NO_BILL_YET.state,
+      NO_BILL_YET.amount,
+      NO_BILL_YET.why,
+      NO_BILL_YET.last,
+      NO_BILL_YET.note,
     ];
     return [
       {
-        sourceId: EXPECTED_SOURCE,
+        sourceId: NO_BILL_YET_SOURCE,
         label: 'Expected and not here',
         row: 'One thing that comes every month and is not here at the end of a month.',
         explains:
           'It is expected when it came in enough of the months that are looked at, by the numbers of your company. The amount is what it came to in the months it came, divided by their number; costs are without the tax you get back. It is owed at the end of every month until it comes, or until somebody says that it will not. What brings goods in is not here: goods received without a bill are in the books already.',
         columns: [
           {
-            columnId: EXPECTED.rule,
+            columnId: NO_BILL_YET.rule,
             label: 'What',
             value: {
               kind: 'choice',
               options: rules.map(({ id, label }) => ({
-                optionId: expectedRuleOption(id),
+                optionId: noBillYetRuleOption(id),
                 label,
               })),
             },
           },
           // The list is known by its first text, so none stands here for nothing.
-          ...(parties.length ? [text(EXPECTED.with, 'With whom')] : []),
+          ...(parties.length ? [text(NO_BILL_YET.with, 'With whom')] : []),
           ...record(
-            EXPECTED.withRecord,
+            NO_BILL_YET.withRecord,
             'With whom (record)',
             parties,
-            EXPECTED.with,
+            NO_BILL_YET.with,
           ),
-          ...(drafts.length ? [text(EXPECTED.account, 'Account')] : []),
-          text(EXPECTED.month, 'For the month'),
+          ...(drafts.length ? [text(NO_BILL_YET.account, 'Account')] : []),
+          text(NO_BILL_YET.month, 'For the month'),
           {
-            columnId: EXPECTED.day,
+            columnId: NO_BILL_YET.day,
             label: 'Owed at',
             value: { kind: 'date' },
           },
           {
-            columnId: EXPECTED.state,
+            columnId: NO_BILL_YET.state,
             label: 'State',
             value: {
               kind: 'choice',
-              options: Object.entries(EXPECTED_STATES).map(
+              options: Object.entries(NO_BILL_YET_STATES).map(
                 ([state, optionId]) => ({
                   optionId,
-                  label: EXPECTED_STATE_WORDS[state as ExpectedState],
+                  label: NO_BILL_YET_STATE_WORDS[state as NoBillYetState],
                 }),
               ),
             },
           },
-          money(EXPECTED.amount, 'Amount', true),
-          text(EXPECTED.currency, 'Currency'),
-          money(EXPECTED.lowest, 'Lowest month'),
-          money(EXPECTED.highest, 'Highest month'),
-          text(EXPECTED.why, 'Why'),
-          text(EXPECTED.last, 'Last one'),
+          money(NO_BILL_YET.amount, 'Amount', true),
+          text(NO_BILL_YET.currency, 'Currency'),
+          money(NO_BILL_YET.lowest, 'Lowest month'),
+          money(NO_BILL_YET.highest, 'Highest month'),
+          text(NO_BILL_YET.why, 'Why'),
+          text(NO_BILL_YET.last, 'Last one'),
           ...record(
-            EXPECTED.lastRecord,
+            NO_BILL_YET.lastRecord,
             'Last one (record)',
             [...new Set(papers.map(({ entityId }) => entityId))].sort(),
-            EXPECTED.last,
+            NO_BILL_YET.last,
           ),
-          text(EXPECTED.draft, 'Entry'),
+          text(NO_BILL_YET.draft, 'Entry'),
           ...record(
-            EXPECTED.draftRecord,
+            NO_BILL_YET.draftRecord,
             'Entry (record)',
             drafts,
-            EXPECTED.draft,
+            NO_BILL_YET.draft,
           ),
-          text(EXPECTED.note, 'Note'),
+          text(NO_BILL_YET.note, 'Note'),
           {
-            columnId: EXPECTED.can,
+            columnId: NO_BILL_YET.can,
             label: 'Can be drafted',
             value: { kind: 'yesNo' },
           },
         ],
         parts: rules.map((rule) => ({
-          partId: expectedPartId(rule.id),
+          partId: noBillYetPartId(rule.id),
           label: rule.label,
           rests: restsWith(rule, beside),
         })),
@@ -368,13 +369,13 @@ registerEngineSourceProvider({
         companies: 'one',
         ownStep: true,
         order: [
-          { columnId: EXPECTED.day, direction: 'ascending' },
-          { columnId: EXPECTED.state, direction: 'ascending' },
+          { columnId: NO_BILL_YET.day, direction: 'ascending' },
+          { columnId: NO_BILL_YET.state, direction: 'ascending' },
           ...(parties.length
-            ? [{ columnId: EXPECTED.with, direction: 'ascending' as const }]
+            ? [{ columnId: NO_BILL_YET.with, direction: 'ascending' as const }]
             : []),
         ],
-        limits: { rows: EXPECTED_LIMIT },
+        limits: { rows: NO_BILL_YET_LIMIT },
         ready: [
           {
             label: 'Expected and not here',
@@ -383,8 +384,8 @@ registerEngineSourceProvider({
                 label: 'To look at',
                 columns: shown,
                 sort: [
-                  { column: EXPECTED.day, direction: 'ascending' },
-                  { column: EXPECTED.state, direction: 'ascending' },
+                  { column: NO_BILL_YET.day, direction: 'ascending' },
+                  { column: NO_BILL_YET.state, direction: 'ascending' },
                 ],
                 conditions: states('notEqual', 'stands', 'dismissed'),
               },
@@ -397,10 +398,10 @@ registerEngineSourceProvider({
             ],
             buttons: [
               ...(drafts.length
-                ? [{ label: 'Draft the entry', does: 'draftExpected' }]
+                ? [{ label: 'Draft the entry', does: 'draftNoBillYet' }]
                 : []),
-              { label: 'Say what it is', does: 'answerExpected' },
-              { label: 'What is regular', does: 'sayExpected' },
+              { label: 'Say what it is', does: 'answerNoBillYet' },
+              { label: 'What is regular', does: 'sayNoBillYet' },
             ],
           },
         ],

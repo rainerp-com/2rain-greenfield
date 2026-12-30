@@ -9,14 +9,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
-import { EXPECTED_SOURCE } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET_SOURCE } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { applied } from '../helpers/books-ask-design.js';
 import {
   BILLS,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-} from '../helpers/expected-world.js';
+} from '../helpers/no-bill-yet-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 import { readyList } from '../helpers/source-lists.js';
@@ -26,15 +26,15 @@ test(
   { timeout: 900_000 },
   async () => {
     await withResultMarks(
-      'expected-customize',
+      'no-bill-yet-customize',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const company = await w.company();
         await sixBills(w).six(company);
         const customize = await openCustomizeService({
           databaseUrl: w.databaseUrl,
-          tenantSlug: 'expected-customize',
+          tenantSlug: 'no-bill-yet-customize',
           compiledApplication: w.compiled!,
         });
         const { service } = customize;
@@ -48,7 +48,7 @@ test(
         try {
           await assert.rejects(x.list(company), /there is no such list/u);
           const ruled = applied(w.authored as never, [BILLS]);
-          const list = readyList(EXPECTED_SOURCE)(ruled as never) as {
+          const list = readyList(NO_BILL_YET_SOURCE)(ruled as never) as {
             patches?: readonly unknown[];
           };
           const both = {
@@ -63,14 +63,14 @@ test(
           assert.match((await owed()).join(), /Not here \| 410\.00$/u);
           const { rowId } = await x.rowAt(company, 'missing');
           const done = await x
-            .press(company, rowId, 'draftExpected')
+            .press(company, rowId, 'draftNoBillYet')
             .done({ account: '2300' });
           assert.equal(done.kind, 'done', JSON.stringify(done));
           assert.match((await owed()).join(), /Drafted \| 410\.00$/u);
           assert.equal((await service.rollback()).status, 'rolledBack');
           await assert.rejects(x.list(company), /there is no such list/u);
           const { rows } = await w.pool.query<{ n: string }>(
-            'SELECT count(*)::text AS n FROM platform.expected_takes WHERE company_id=$1',
+            'SELECT count(*)::text AS n FROM platform.no_bill_yet_takes WHERE company_id=$1',
             [company],
           );
           assert.equal(rows[0]!.n, '1');

@@ -8,28 +8,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import {
   TIME,
   TIME_SOURCES,
 } from '../../packages/canonical-model/src/index.js';
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
 import { applied } from '../helpers/books-ask-design.js';
-import { clockWorld, FIRING } from '../helpers/expected-clock.js';
+import { clockWorld, FIRING } from '../helpers/no-bill-yet-clock.js';
 import {
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
-  withExpected,
-} from '../helpers/expected-world.js';
-import { DESIGN, RULES, worksWorld } from '../helpers/expected-works.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
+import { DESIGN, RULES, worksWorld } from '../helpers/no-bill-yet-works.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
 type Json = Record<string, unknown>;
 const counted = (label: string, list: string) => ({
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label,
   list,
   listDay: TIME.day,
@@ -49,7 +49,7 @@ const design = (authored: Json): Json => {
     typed as never,
     draftTimeEntries(typed as never, { entityId: FIRING }, []) as never,
   ) as Json;
-  return withExpected(
+  return withNoBillYet(
     RULES[1] as Json,
     counted('Hours not paid yet', TIME_SOURCES.days),
     counted('Extra for hours', TIME_SOURCES.entries),
@@ -61,10 +61,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-lists',
+      'no-bill-yet-lists',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const { open } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
         /** What one costs, said on the row of a list at a month-end. */
@@ -77,11 +77,11 @@ test(
         ) => {
           const row = (await x.list(company)).rows.find(
             ({ values }) =>
-              values[EXPECTED.day] === lastDayIn(months) &&
-              String(values[EXPECTED.rule]).includes(what),
+              values[NO_BILL_YET.day] === lastDayIn(months) &&
+              String(values[NO_BILL_YET.rule]).includes(what),
           );
           assert.ok(row, JSON.stringify(await x.told(company)));
-          const done = await x.press(company, row.rowId, 'sayExpected').done({
+          const done = await x.press(company, row.rowId, 'sayNoBillYet').done({
             rate,
             currency,
             through: lastDayIn(months - 1),

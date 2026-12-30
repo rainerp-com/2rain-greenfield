@@ -55,7 +55,7 @@ const ASKED: Answers = {
     bill_clearing_claims stock_return_credit_uses stock_return_credits_due`),
   'what is expected of a supplier and was drafted for it, which counts for the one that stayed: `mergedParties`':
     words(`
-    expected_takes expected_words`),
+    no_bill_yet_takes no_bill_yet_words`),
   'a record that has another one, or that another one has: `record_holds_among`, `require_record_archivable`':
     words(`
     record_holds`),
@@ -412,7 +412,7 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
-  expectedRules:
+  noBillYetRules:
     'rules: names record types; bills, words and entries of a merged supplier count for the one that stayed, `mergedParties`',
   recordFollowers:
     'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',

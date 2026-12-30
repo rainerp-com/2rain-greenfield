@@ -221,7 +221,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   check: {
     agent: 'clock isolation kept noProof proofKept',
-    expected: 'immutable invalid',
+    noBillYet: 'immutable invalid',
     ai_employee: 'historyImmutable',
     bulk: 'kept',
     companyMove: 'half tried',
@@ -423,12 +423,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Set the accounts for this partner in both companies first.',
   'ledger.intercompanyOffsetRefused':
     'The accounts between the two companies are booked by this step itself. Choose another account on each side.',
-  'expected.changed':
+  'noBillYet.changed':
     'Something changed since you looked. Nothing was made. Look at the row again.',
-  'expected.notAllowed':
+  'noBillYet.notAllowed':
     'You may not make a journal draft here. Nothing was made.',
-  'expected.notEnded': 'The month has not ended yet. Nothing was made.',
-  'expected.notNow':
+  'noBillYet.notEnded': 'The month has not ended yet. Nothing was made.',
+  'noBillYet.notNow':
     'This entry was drafted for something that is expected and not here, and it cannot be posted now. Look at “Expected and not here”.',
   'ledger.repeatAccount':
     'One of the accounts is not active in this company. Correct it on the journal first.',
@@ -1847,7 +1847,7 @@ export function refusalWords(error: unknown): RefusalWords | null {
       const own = closed
         ? closedBooksSentence(at.message)
         : // ACCRUE-1: the check at the Post says what came, to who may read it.
-          code === 'expected.notNow' && at.message.startsWith(`${code}: `)
+          code === 'noBillYet.notNow' && at.message.startsWith(`${code}: `)
           ? at.message.slice(code.length + 2)
           : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
             (code.includes('.') ? elsewhere(new Error(code)) : null));

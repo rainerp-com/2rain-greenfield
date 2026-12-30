@@ -4144,7 +4144,7 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed pairs); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
-    declareExpected: {
+    declareNoBillYet: {
       since: '2026-12-30',
       owner: 'orchestrator: live-scored eval wave',
       reason:

@@ -14,11 +14,11 @@ import { monthWords } from '../../packages/canonical-model/src/monthly-books.js'
 import { applied } from '../helpers/books-ask-design.js';
 import {
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
   sixBills,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import {
   DESIGN,
   DONE_BY,
@@ -26,7 +26,7 @@ import {
   note,
   RULES,
   worksWorld,
-} from '../helpers/expected-works.js';
+} from '../helpers/no-bill-yet-works.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { withoutRight } from '../helpers/books-ask-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
@@ -37,10 +37,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-corrected',
+      'no-bill-yet-corrected',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const bill = sixBills(w);
         const { open, work, named, paper } = worksWorld(w, x);
         const key = (n: number) => firstOf(n).slice(0, 7);
@@ -160,7 +160,7 @@ test(
             );
             const { rowId } = await x.rowAt(company, 'look');
             const no = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
             await x.say(company, 'look', /does not come any more/u);
@@ -203,7 +203,7 @@ test(
             await work(company, dayIn(-1, '12'));
             const { rowId } = await x.rowAt(company, 'missing');
             const seen = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .read({ account: '2300', cost: '6000' });
             assert.equal(
               seen.kind,
@@ -314,7 +314,7 @@ test(
             const review = async (nth: number) => {
               const { rowId } = await x.rowAt(company, 'dismissed', nth);
               const seen = await x
-                .press(company, rowId, 'answerExpected')
+                .press(company, rowId, 'answerNoBillYet')
                 .read({ answer: 'back', reason: 'It comes' });
               assert.equal(seen.kind, 'review', JSON.stringify(seen));
               return JSON.stringify(seen);
@@ -359,7 +359,7 @@ test(
       false,
       { volume: LINEAGE_INSTALL_VOLUME } as never,
       (authored) =>
-        withExpected(...RULES)(applied(authored as never, DESIGN) as never),
+        withNoBillYet(...RULES)(applied(authored as never, DESIGN) as never),
     );
   },
 );

@@ -7,13 +7,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 import {
-  EXPECTED,
-  EXPECTED_SOURCE,
-  EXPECTED_STATE_WORDS,
-  EXPECTED_STATES,
-} from '../../packages/canonical-model/src/expected-source.js';
+  NO_BILL_YET,
+  NO_BILL_YET_SOURCE,
+  NO_BILL_YET_STATE_WORDS,
+  NO_BILL_YET_STATES,
+} from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js';
-import type { ExpectedState } from '../../packages/canonical-model/src/expected-work.js';
+import type { NoBillYetState } from '../../packages/canonical-model/src/no-bill-yet-work.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { applied } from './books-ask-design.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
@@ -23,16 +23,18 @@ import { readSourceView, readyList } from './source-lists.js';
 
 type Json = Record<string, unknown>;
 export const BILLS = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Monthly bills',
 } as const;
 
 /** The rules, then the list its engine suggests, with its three buttons. */
-export const withExpected =
+export const withNoBillYet =
   (...rules: readonly Json[]) =>
   (authored: Json): Json => {
     const ruled = applied(authored as never, rules) as Json;
-    return applied(ruled as never, [readyList(EXPECTED_SOURCE)(ruled)]) as Json;
+    return applied(ruled as never, [
+      readyList(NO_BILL_YET_SOURCE)(ruled),
+    ]) as Json;
   };
 
 /** The 28th of a month so many from this one, or another day of it. */
@@ -97,7 +99,7 @@ export function sixBills(w: MarksWorld) {
   };
 }
 
-export function expectedWorld(w: MarksWorld) {
+export function noBillYetWorld(w: MarksWorld) {
   const as = <T>(
     actor: string,
     work: Parameters<typeof w.app.entry.run<T>>[1],
@@ -122,7 +124,7 @@ export function expectedWorld(w: MarksWorld) {
   ) =>
     as(actor, async (view) => {
       const surface = surfaces(view as never).find(
-        (one) => one.list?.source?.sourceId === EXPECTED_SOURCE,
+        (one) => one.list?.source?.sourceId === NO_BILL_YET_SOURCE,
       );
       assert.ok(surface, 'there is no such list');
       return readSourceView(
@@ -134,9 +136,9 @@ export function expectedWorld(w: MarksWorld) {
       );
     });
   const wordOf = Object.fromEntries(
-    Object.entries(EXPECTED_STATES).map(([state, id]) => [
+    Object.entries(NO_BILL_YET_STATES).map(([state, id]) => [
       id,
-      EXPECTED_STATE_WORDS[state as ExpectedState],
+      NO_BILL_YET_STATE_WORDS[state as NoBillYetState],
     ]),
   );
   /** Month, day it is owed at, account, state and amount of each row. */
@@ -144,18 +146,18 @@ export function expectedWorld(w: MarksWorld) {
     (await list(company, view === undefined ? {} : { view })).rows.map(
       ({ values }) =>
         [
-          values[EXPECTED.month],
-          values[EXPECTED.day],
-          String(values[EXPECTED.account] ?? '-').split(' ')[0],
-          wordOf[String(values[EXPECTED.state])],
-          values[EXPECTED.amount] ?? '-',
+          values[NO_BILL_YET.month],
+          values[NO_BILL_YET.day],
+          String(values[NO_BILL_YET.account] ?? '-').split(' ')[0],
+          wordOf[String(values[NO_BILL_YET.state])],
+          values[NO_BILL_YET.amount] ?? '-',
         ].join(' | '),
     );
   /** One press of one person on one row. */
   const press = (
     company: string,
     rowId: string,
-    action: 'draftExpected' | 'answerExpected' | 'sayExpected',
+    action: 'draftNoBillYet' | 'answerNoBillYet' | 'sayNoBillYet',
     actor = 'manager',
   ) => {
     const key = randomUUID();
@@ -207,9 +209,9 @@ export function expectedWorld(w: MarksWorld) {
         yes(await read(values), values),
     };
   };
-  const rowAt = async (company: string, state: ExpectedState, nth = 0) => {
+  const rowAt = async (company: string, state: NoBillYetState, nth = 0) => {
     const rows = (await list(company)).rows.filter(
-      ({ values }) => values[EXPECTED.state] === EXPECTED_STATES[state],
+      ({ values }) => values[NO_BILL_YET.state] === NO_BILL_YET_STATES[state],
     );
     const found = rows[nth];
     assert.ok(found, `no row ${state}: ${JSON.stringify(await told(company))}`);
@@ -320,12 +322,12 @@ export function expectedWorld(w: MarksWorld) {
   /** Drafts what a row of this state offers. */
   const draft = async (
     company: string,
-    state: ExpectedState = 'missing',
+    state: NoBillYetState = 'missing',
     answers = {},
     nth = 0,
   ) => {
     const { rowId } = await rowAt(company, state, nth);
-    const done = await press(company, rowId, 'draftExpected').done({
+    const done = await press(company, rowId, 'draftNoBillYet').done({
       account: '2300',
       ...answers,
     });
@@ -336,13 +338,13 @@ export function expectedWorld(w: MarksWorld) {
   /** Says what a row of this state is, by the start of the answer's words. */
   const say = async (
     company: string,
-    state: ExpectedState,
+    state: NoBillYetState,
     words: RegExp,
     reason = 'It is so',
     nth = 0,
   ) => {
     const { rowId } = await rowAt(company, state, nth);
-    const form = press(company, rowId, 'answerExpected');
+    const form = press(company, rowId, 'answerNoBillYet');
     const asked = JSON.stringify(await form.read(null));
     const found = [
       ...asked.matchAll(/\{"id":"([^"]+)","label":"((?:[^"\\]|\\.)*)"\}/gu),
@@ -386,8 +388,8 @@ export function expectedWorld(w: MarksWorld) {
     );
     assert.equal(rowCount, 1);
   };
-  const noteAt = async (company: string, state: ExpectedState) =>
-    String((await rowAt(company, state)).values[EXPECTED.note]);
+  const noteAt = async (company: string, state: NoBillYetState) =>
+    String((await rowAt(company, state)).values[NO_BILL_YET.note]);
   return {
     as,
     list,

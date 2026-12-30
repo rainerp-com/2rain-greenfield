@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { NO_BILL_YET } from '../../packages/canonical-model/src/no-bill-yet-source.js';
 import {
   TIME,
   TIME_SOURCES,
@@ -17,13 +17,13 @@ import { repeatDayWords } from '../../packages/canonical-model/src/monthly-books
 import { draftTimeEntries } from '../../packages/customization/src/index.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { withoutRight } from '../helpers/books-ask-world.js';
-import { clockWorld, FIRING } from '../helpers/expected-clock.js';
+import { clockWorld, FIRING } from '../helpers/no-bill-yet-clock.js';
 import {
   dayIn,
-  expectedWorld,
+  noBillYetWorld,
   lastDayIn,
-  withExpected,
-} from '../helpers/expected-world.js';
+  withNoBillYet,
+} from '../helpers/no-bill-yet-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
@@ -50,7 +50,7 @@ const DESIGN = [
   },
 ];
 const HOURS = {
-  kind: 'declareExpected',
+  kind: 'declareNoBillYet',
   label: 'Hours not paid yet',
   list: TIME_SOURCES.days,
   listDay: TIME.day,
@@ -65,7 +65,7 @@ const design = (authored: Json): Json => {
     typed as never,
     draftTimeEntries(typed as never, { entityId: FIRING }, []) as never,
   ) as Json;
-  return withExpected(HOURS)(clocked);
+  return withNoBillYet(HOURS)(clocked);
 };
 
 test(
@@ -73,10 +73,10 @@ test(
   { timeout: 900_000 },
   async (t) => {
     await withResultMarks(
-      'expected-hours',
+      'no-bill-yet-hours',
       'bill',
       async (w) => {
-        const x = expectedWorld(w);
+        const x = noBillYetWorld(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
         const company = await w.company();
         await w.pool.query(
@@ -97,8 +97,8 @@ test(
           await worked(dayIn(-1, day), 8);
         const rows = async () =>
           (await x.list(company)).rows.map(({ values }) => [
-            values[EXPECTED.day],
-            values[EXPECTED.amount] ?? null,
+            values[NO_BILL_YET.day],
+            values[NO_BILL_YET.amount] ?? null,
           ]);
         const numbers = (through: string) => ({
           rate: '30',
@@ -111,13 +111,13 @@ test(
           async () => {
             const { rows: found } = await x.list(company);
             assert.equal(found.length, 1, JSON.stringify(found));
-            assert.equal(found[0]!.values[EXPECTED.amount] ?? null, null);
+            assert.equal(found[0]!.values[NO_BILL_YET.amount] ?? null, null);
             assert.match(
-              String(found[0]!.values[EXPECTED.note]),
+              String(found[0]!.values[NO_BILL_YET.note]),
               /what one costs on average, and up to which day it stood in the books on/u,
             );
             const no = await x
-              .press(company, found[0]!.rowId, 'draftExpected')
+              .press(company, found[0]!.rowId, 'draftNoBillYet')
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));
           },
@@ -128,13 +128,13 @@ test(
           async () => {
             const { rowId } = (await x.list(company)).rows[0]!;
             const done = await x
-              .press(company, rowId, 'sayExpected')
+              .press(company, rowId, 'sayNoBillYet')
               .done(numbers(dayIn(-1, '15')));
             assert.equal(done.kind, 'done', JSON.stringify(done));
             const [row] = (await x.list(company)).rows;
             assert.deepEqual(await rows(), [[lastDayIn(-1), '1200.00']]);
             assert.match(
-              String(row!.values[EXPECTED.why]),
+              String(row!.values[NO_BILL_YET.why]),
               /^40 h after 15 .* up to .*, at CAD 30\.00$/u,
             );
             const { rows: people } = await w.pool.query<{ id: string }>(
@@ -159,7 +159,7 @@ test(
             await withoutRight(w)(permission, async () => {
               await assert.rejects(rows());
               const no = await x
-                .press(company, rowId, 'draftExpected')
+                .press(company, rowId, 'draftNoBillYet')
                 .read({ account: '2300', cost: '6000' });
               assert.equal(no.kind, 'refused', JSON.stringify(no));
             });
@@ -171,7 +171,7 @@ test(
           async () => {
             const { rowId } = (await x.list(company)).rows[0]!;
             const done = await x
-              .press(company, rowId, 'draftExpected')
+              .press(company, rowId, 'draftNoBillYet')
               .done({ account: '2300', cost: '6000' });
             assert.equal(done.kind, 'done', JSON.stringify(done));
             const draft = (done as { made: readonly { recordId: string }[] })
@@ -254,11 +254,11 @@ test(
           /** “Paid up to”, said on the row of a month-end. */
           const paidUpTo = async (end: string, through: string) => {
             const row = (await x.list(company)).rows.find(
-              ({ values }) => values[EXPECTED.day] === end,
+              ({ values }) => values[NO_BILL_YET.day] === end,
             );
             assert.ok(row, `no row at ${end}`);
             const said = await x
-              .press(company, row.rowId, 'sayExpected')
+              .press(company, row.rowId, 'sayNoBillYet')
               .done(numbers(through));
             assert.equal(said.kind, 'done', JSON.stringify(said));
           };
@@ -281,7 +281,7 @@ test(
               .press(
                 company,
                 (await x.rowAt(company, 'look')).rowId,
-                'draftExpected',
+                'draftNoBillYet',
               )
               .read({ account: '2300', cost: '6000' });
             assert.equal(no.kind, 'refused', JSON.stringify(no));

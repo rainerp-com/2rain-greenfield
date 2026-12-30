@@ -127,9 +127,9 @@ export type StepEngineKind =
   | 'costsBack'
   | 'becomeEquipment'
   | 'backToStock'
-  | 'draftExpected'
-  | 'answerExpected'
-  | 'sayExpected';
+  | 'draftNoBillYet'
+  | 'answerNoBillYet'
+  | 'sayNoBillYet';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -582,8 +582,8 @@ const ANSWERED_BEFORE =
 /** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
 /** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
-export const EXPECTED_ROWS = 'northstar.expected:source.not_here';
-const EXPECTED_BY =
+export const NO_BILL_YET_ROWS = 'northstar.no_bill_yet:source.not_here';
+const NO_BILL_YET_BY =
   'whoever may make journal drafts here, and may read everything the row is worked out from,';
 
 /** BULK-1: the source whose rows are the changes to many records that run in a
@@ -3488,11 +3488,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     },
   }),
   // ACCRUE-1: what is expected and not here. A draft, and two words of a person.
-  draftExpected: engine('draftExpected', ['record', 'draft', 'figures'], {
+  draftNoBillYet: engine('draftNoBillYet', ['record', 'draft', 'figures'], {
     notAStep: 'a person reads why it is expected, and says yes to the draft',
     button: {
       version: 1,
-      on: { row: EXPECTED_ROWS },
+      on: { row: NO_BILL_YET_ROWS },
       label: 'Draft the entry',
       does: 'It makes one journal draft for what is missing: the cost of the month on its last day, against costs that are owed. The journal says itself that it is turned back on the day after. Where the paper has come in the same month, it drafts the opposite of the entry that stands. Nothing is posted.',
       asks: [
@@ -3511,8 +3511,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
       ],
-      whoMay: EXPECTED_BY,
-      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
       keys: 'form',
       reads: [
         'why it is expected, and every paper behind the amount',
@@ -3533,11 +3533,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  answerExpected: engine('answerExpected', ['record', 'value'], {
+  answerNoBillYet: engine('answerNoBillYet', ['record', 'value'], {
     notAStep: 'a person says what they know of it',
     button: {
       version: 1,
-      on: { row: EXPECTED_ROWS },
+      on: { row: NO_BILL_YET_ROWS },
       label: 'Say what it is',
       does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is, that two things that may be one are both owed. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
       asks: [
@@ -3550,8 +3550,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         { ...REASON, required: false },
       ],
-      whoMay: EXPECTED_BY,
-      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
       keys: 'form',
       reads: ['what is expected and why', 'what follows from the answer'],
       refusals: {
@@ -3564,11 +3564,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: 'underLocks',
     },
   }),
-  sayExpected: engine('sayExpected', ['record', 'value'], {
+  sayNoBillYet: engine('sayNoBillYet', ['record', 'value'], {
     notAStep: 'a person says what counts as regular in this company',
     button: {
       version: 1,
-      on: { row: EXPECTED_ROWS },
+      on: { row: NO_BILL_YET_ROWS },
       label: 'What is regular here',
       does: 'It keeps what this company counts as regular: how many months are looked at, in how many of them it came, after how many without it nothing is expected, and from which amount on. Of something that is counted, such as hours, it keeps what one costs on average, and up to which day it stood in the books at the end of the month. Nothing is drafted or posted.',
       asks: [
@@ -3623,8 +3623,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
       ],
-      whoMay: EXPECTED_BY,
-      offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
+      whoMay: NO_BILL_YET_BY,
+      offered: { byDesign: () => [answers(NO_BILL_YET_ROWS)] },
       keys: 'form',
       reads: ['what counts now, and what will count', 'for what it counts'],
       refusals: {

@@ -4889,15 +4889,15 @@
       "versions": ["gatheredCost/v1"]
     }
   },
-  "declareExpected": {
+  "declareNoBillYet": {
     "change": {
-      "kind": "declareExpected",
+      "kind": "declareNoBillYet",
       "label": "Monthly journals",
       "entity": "northstar.app:entity.bookkeeping_draft",
       "day": "northstar.app:field.bookkeeping_draft_date"
     },
     "writes": {
-      "ids": ["northstar.app:expected.monthly_journals"],
+      "ids": ["northstar.app:no_bill_yet.monthly_journals"],
       "types": {},
       "versions": []
     }

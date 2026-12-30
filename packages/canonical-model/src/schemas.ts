@@ -93,7 +93,7 @@ import {
   SOURCE_REPORT_VERSION,
   SourceReportChoicesSchema,
 } from './source-report.js';
-import { expectedSchemas } from './expected.js';
+import { noBillYetSchemas } from './no-bill-yet.js';
 import { monthlyBookSchemas } from './monthly-books.js';
 import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
@@ -3899,7 +3899,7 @@ const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 const monthlyBooks = {
   ...monthlyBookSchemas(CanonicalIdSchema),
   // ACCRUE-1: what comes every month, so that it is missed when it does not.
-  ...expectedSchemas(CanonicalIdSchema),
+  ...noBillYetSchemas(CanonicalIdSchema),
 };
 // INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
 const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);

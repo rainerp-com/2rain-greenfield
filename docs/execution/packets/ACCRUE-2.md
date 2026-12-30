@@ -11,16 +11,16 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/re
 
 | Part | What it does now | Test (PostgreSQL), control |
 |---|---|---|
-| 1 Finished work entered again | An old record that was archived or called off, of the same supplier and currency, whose bill stood at the month-end: with the same day and name its 1,140.00 is taken off, and December holds 1,140.00, not 2,280.00. Only the day, the name or the amount the same, two old ones or two new ones: "Look first" | `expected-done`, `ac2-work-again`, `ac2-never-guess` |
-| 1 The first bill never named the work | Taken back, of just as much, and a later bill names the work: taken off. Any other that was taken back, or one of just as much that still stands: "Look first" | `expected-done`, the same two |
-| 2 Hours (the must) | A pay record that was in the books at the month-end and was archived or called off later: "Look first" names it and the new one, each with its day in the books. December is neither offered 1,200.00 again nor taken away. "Was not in the books on 31 December": 1,200.00 is offered. "Paid up to" 31 December: no row. The first answer counts for that month-end and those before it, never for a later one | `expected-hours`, `ac2-pay-again` |
-| 3 Our own entry for the old bill | While it stands the new bill says "Look first" and names the entry; after its opposite 650.00 is offered. The same for finished work | `expected-taken-back`, `expected-done`, `ac2-entry-stands` |
-| 4 An old bill without days | Named on the new row with its day and amount. Nothing is taken off, and the row can still be drafted | `expected-taken-back`, `ac2-no-days` |
-| 5 "It is expected again" | Before the press it says for which month "does not come any more" was said, and that this is taken back as well | `expected-corrected`, `ac2-takes-back-more` |
-| Should 1 | An entry that is posted stays "Posted for now" where only something unsure speaks against it; the row says what, and the way out both ways: said that it is the same, its opposite is offered. "Is for no work of this supplier" is said once for a bill and counts for all of it; "is something else" is for one work | `expected-done`, `-hours`, unit |
+| 1 Finished work entered again | An old record that was archived or called off, of the same supplier and currency, whose bill stood at the month-end: with the same day and name its 1,140.00 is taken off, and December holds 1,140.00, not 2,280.00. Only the day, the name or the amount the same, two old ones or two new ones: "Look first" | `no-bill-yet-done`, `ac2-work-again`, `ac2-never-guess` |
+| 1 The first bill never named the work | Taken back, of just as much, and a later bill names the work: taken off. Any other that was taken back, or one of just as much that still stands: "Look first" | `no-bill-yet-done`, the same two |
+| 2 Hours (the must) | A pay record that was in the books at the month-end and was archived or called off later: "Look first" names it and the new one, each with its day in the books. December is neither offered 1,200.00 again nor taken away. "Was not in the books on 31 December": 1,200.00 is offered. "Paid up to" 31 December: no row. The first answer counts for that month-end and those before it, never for a later one | `no-bill-yet-hours`, `ac2-pay-again` |
+| 3 Our own entry for the old bill | While it stands the new bill says "Look first" and names the entry; after its opposite 650.00 is offered. The same for finished work | `no-bill-yet-taken-back`, `no-bill-yet-done`, `ac2-entry-stands` |
+| 4 An old bill without days | Named on the new row with its day and amount. Nothing is taken off, and the row can still be drafted | `no-bill-yet-taken-back`, `ac2-no-days` |
+| 5 "It is expected again" | Before the press it says for which month "does not come any more" was said, and that this is taken back as well | `no-bill-yet-corrected`, `ac2-takes-back-more` |
+| Should 1 | An entry that is posted stays "Posted for now" where only something unsure speaks against it; the row says what, and the way out both ways: said that it is the same, its opposite is offered. "Is for no work of this supplier" is said once for a bill and counts for all of it; "is something else" is for one work | `no-bill-yet-done`, `-hours`, unit |
 | Should 2 | Work that was called off is compared by its name or amount alone only with work of its month or of one beside it | unit |
-| Should 3 | Work that was taken off whole stands under "Everything" as "Not expected 0.00", with its reason and the answer "is something else: both are owed" | `expected-done`, `ac2-says-so` |
-| Should 4 | A bill on two cost accounts, booked and taken back on one day: our entry for each account is found | `expected-taken-back`, `ac2-two-accounts` |
+| Should 3 | Work that was taken off whole stands under "Everything" as "Not expected 0.00", with its reason and the answer "is something else: both are owed" | `no-bill-yet-done`, `ac2-says-so` |
+| Should 4 | A bill on two cost accounts, booked and taken back on one day: our entry for each account is found | `no-bill-yet-taken-back`, `ac2-two-accounts` |
 
 ## Decisions
 - Should 2 says "the same month or the next". I took the month before as well: a job entered again with its right, earlier day would else be offered twice without a word.
@@ -39,7 +39,7 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/re
 - Two different jobs of one supplier on one day with one name cannot be told apart once one of them is archived.
 
 ## Checks
-- **PostgreSQL, on this code, all green:** `expected` 5, `-carry` 6, `-twice` 8, `-done` 12, `-hours` 6, `-lists` 3, `-merged` 4, `-taken-back` 16, `-corrected` 14 (each with its frame), `-customize`, `books-gaps-journals`, `source-rights-everywhere`.
+- **PostgreSQL, on this code, all green:** `no-bill-yet` 5, `-carry` 6, `-twice` 8, `-done` 12, `-hours` 6, `-lists` 3, `-merged` 4, `-taken-back` 16, `-corrected` 14 (each with its frame), `-customize`, `books-gaps-journals`, `source-rights-everywhere`.
 - **Controls:** all 26 of ACCRUE-1 and the 7 here, red as declared and restored. Two old ones redden a new test as well and now say so (`ac1-paid-hours-again`, `ac1-any-stage`).
 - **No database:** both type projects, exit 0; lint and format of the files touched; language coverage; `regen-shared --check`; `check-expected-red.sh`. The unit files beside it are green but `link-set-later` "only the listed doors", red in ACCRUE-1 already.
 - **Architecture:** 548 tests. `record-names` was red by this piece and is cured: its list admits one read more, the name of a bill. Eight are red here for the machine: four want real Docker, two "cannot record its lease" (both named by ACCRUE-1), two look for older commits this shallow copy does not have.

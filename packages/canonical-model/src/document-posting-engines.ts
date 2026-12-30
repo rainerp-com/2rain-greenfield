@@ -59,7 +59,10 @@ import {
   companyBudgetOf,
 } from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
-import { declaresExpected, EXPECTED_OPERATION_READER } from './expected.js';
+import {
+  declaresNoBillYet,
+  NO_BILL_YET_OPERATION_READER,
+} from './no-bill-yet.js';
 import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   RECORD_FOLLOWER_OPERATION_READER,
@@ -857,7 +860,7 @@ export function postingOperationReaderFloors(
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // ACCRUE-1: nor what is expected and not here.
-  if (declaresExpected(revision)) declared.push(EXPECTED_OPERATION_READER);
+  if (declaresNoBillYet(revision)) declared.push(NO_BILL_YET_OPERATION_READER);
   // INTERCO-BILL-1: nor the bills between our own companies.
   if (declaresOwnCompanyBills(revision))
     declared.push(OWN_COMPANY_BILLS_OPERATION_READER);

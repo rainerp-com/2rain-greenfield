@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { BILLS, lastDayIn, type expectedWorld } from './expected-world.js';
+import { BILLS, lastDayIn, type noBillYetWorld } from './no-bill-yet-world.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import type { MarksWorld } from './result-marks-world.js';
 
@@ -70,7 +70,7 @@ export const DESIGN = [
 export const RULES = [
   BILLS,
   {
-    kind: 'declareExpected',
+    kind: 'declareNoBillYet',
     label: 'Outside work',
     entity: WORK,
     day: glaze('finished_on'),
@@ -85,7 +85,7 @@ export const RULES = [
     ),
   },
   {
-    kind: 'declareExpected',
+    kind: 'declareNoBillYet',
     label: 'Bills by their days',
     entity: NOTE,
     firstDay: note('from_day'),
@@ -93,7 +93,10 @@ export const RULES = [
   },
 ];
 
-export function worksWorld(w: MarksWorld, x: ReturnType<typeof expectedWorld>) {
+export function worksWorld(
+  w: MarksWorld,
+  x: ReturnType<typeof noBillYetWorld>,
+) {
   const open = async (since = -1) => {
     const company = await w.company();
     await w.pool.query(
@@ -196,7 +199,7 @@ export function worksWorld(w: MarksWorld, x: ReturnType<typeof expectedWorld>) {
   const drafted = async (company: string, answers = {}) => {
     const { rowId } = await x.rowAt(company, 'missing');
     const done = await x
-      .press(company, rowId, 'draftExpected')
+      .press(company, rowId, 'draftNoBillYet')
       .done({ account: '2300', ...answers });
     assert.equal(done.kind, 'done', JSON.stringify(done));
     return (done as { made: readonly { recordId: string }[] }).made[0]!
