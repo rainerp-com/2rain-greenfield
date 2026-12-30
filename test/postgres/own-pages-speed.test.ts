@@ -77,9 +77,11 @@ test('own-pages-speed: a page over 10,000 records', async (t) => {
   const full = await page(FULL);
   t.diagnostic(JSON.stringify({ list, many, full }));
   // The page's own line. The list's page is not measured against it.
+  // Two of them ask what is held (LOT-TRACE-1), one for each stock figure of
+  // the page: held stock is not free. They were 157 and 285 before that.
   assert.deepEqual(
     { many: many.statements, full: full.statements },
-    { many: 157, full: 285 },
+    { many: 159, full: 287 },
   );
   // The clock. When PAGES-1 was built the list's own page took 2,668 ms, for it
   // read every record to prove its company, and a whole page had to be under it.
