@@ -7,6 +7,7 @@ import {
   documentDeadline,
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
+import { papersBack } from './row-papers.js';
 import { labelledThing } from '../../../packages/runtime/src/label-address.js';
 import { displayInstant } from './date-time-field.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
@@ -63,6 +64,13 @@ export function mountDocumentHttp(
     // SCAN-1: labels to print, of one record or of several.
     const labels =
       request.method === 'GET' && mode === 'labels' && gateway.labels;
+    // YEAR-SLIPS-1: the papers a report makes for its rows.
+    const papersPrint =
+      request.method === 'GET' && mode === 'report-papers' && gateway.rowPapers;
+    const papersMake =
+      request.method === 'POST' &&
+      mode === 'report-papers-make' &&
+      gateway.rowPapers;
     const statements = gateway.statements;
     const statementIssue =
       request.method === 'POST' && mode === 'statement-issue' && statements;
@@ -93,12 +101,16 @@ export function mountDocumentHttp(
     );
     response.setHeader('x-content-type-options', 'nosniff');
     const write =
-      upload || Boolean(generate || statementIssue || statementResume || turn);
+      upload ||
+      Boolean(
+        generate || statementIssue || statementResume || turn || papersMake,
+      );
     const read =
       byteRead ||
       Boolean(
         templatePreview ||
         labels ||
+        papersPrint ||
         statementPreview ||
         statementDownload ||
         signatureReceipt,
@@ -302,6 +314,58 @@ export function mountDocumentHttp(
             );
             if (!publicationCommitting) remainingMilliseconds();
             return json(response, 201, metadata);
+          }
+          if (papersMake) {
+            const all = (name: string) => url.searchParams.getAll(name);
+            const outcome = await papersMake
+              .make(
+                view,
+                {
+                  queryId: url.searchParams.get('report') ?? '',
+                  company: target.companyId ?? '',
+                  parameters: {
+                    ...Object.fromEntries(
+                      ['from', 'through', 'days'].flatMap((name) => {
+                        const value = url.searchParams.get(name);
+                        return value === null ? [] : [[name, value]];
+                      }),
+                    ),
+                    ...(all('also').length && { also: all('also') }),
+                  },
+                },
+                {
+                  digest: url.searchParams.get('review') ?? '',
+                  last: url.searchParams.get('last'),
+                },
+                deadline,
+              )
+              .then(({ kind }) => kind)
+              .catch((error: unknown) => {
+                if (!(error instanceof DocumentRequestError)) throw error;
+                // The look it goes back to says why, as it reads it now.
+                return error.status === 409 ? 'changed' : 'failed';
+              });
+            const back = url.searchParams.get('back') ?? '';
+            if (!back.startsWith('/?') || /[\r\n]/u.test(back))
+              return json(response, 200, { outcome });
+            response.writeHead(303, { location: papersBack(back, outcome) });
+            return response.end();
+          }
+          if (papersPrint) {
+            const bytes = await papersPrint.print(
+              view,
+              target.companyId ?? '',
+              url.searchParams.getAll('paper'),
+              deadline,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/pdf');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              'inline; filename="papers.pdf"',
+            );
+            return response.end(bytes);
           }
           if (labels) {
             const bytes = await labels.call(

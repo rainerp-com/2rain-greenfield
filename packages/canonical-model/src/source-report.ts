@@ -223,6 +223,18 @@ export function unsaidChoice(
     ? `“${name}” does not ask for a choice this report makes.`
     : null;
 }
+/** YEAR-SLIPS-1: why no papers are made over this source, or null. One that
+ * leaves rows out by who is looking gives a sum that is too small without a
+ * word, and no right that is kept with a paper could say so. */
+export const noPapersOver = ({
+  label: name,
+  judged,
+  rows,
+}: Pick<EngineSourceDeclaration, 'label' | 'judged' | 'rows'>):
+  string | null =>
+  judged || rows === 'mine'
+    ? `“${name}” shows each person only what is theirs, so its sums are not the same for everybody and no papers are made from it.`
+    : null;
 /** What does not hold together, in words a person can act on, or null. */
 export function sourceReportProblem(
   choices: SourceReportChoices,
@@ -320,6 +332,10 @@ export function sourceReportMisfit(
     const first = rows.kind === 'by' ? rows.columns[0]!.columnId : undefined;
     if (columns.get(first ?? '')?.value.kind !== 'record')
       return 'A paper for each row needs a list whose first column is a record: a customer, an item, any record of your own.';
+    const kept = noPapersOver(source);
+    if (kept) return kept;
+    if (choices.balance)
+      return 'A paper has no place for a start and an end. Take them away from this report, or make a second report for the papers.';
     if (choices.compare)
       return 'A paper is made of one period. Take the other period away from this report, or make a second report for the papers.';
     const { least } = choices.papers;
@@ -328,6 +344,8 @@ export function sourceReportMisfit(
       if (!figure)
         return 'Say of which figure of this report a paper is left out when it is small.';
       const { value } = columns.get(figure.columnId)!;
+      if (value.kind === 'quantity' && typeof value.unit !== 'string')
+        return `“${figure.label}” can be in several units, and 5 of one is not 5 of another: no paper can be left out by it.`;
       const fixed =
         value.kind === 'money' && typeof value.currency === 'string';
       if (value.kind === 'money' && !fixed && !least.currency)

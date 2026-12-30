@@ -7353,6 +7353,8 @@ function renderKnownEntry(
     return `${currency && /\d/u.test(cell.text) ? `${escapeHtml(currency)} ` : ''}${plainCell(cell)}`;
   };
   const plainCell = (cell: PartCell) => {
+    if (cell.page)
+      return `<a href="${escapeHtml(cell.page)}" target="_blank" rel="noopener">${escapeHtml(cell.text)}</a>`;
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
       ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`

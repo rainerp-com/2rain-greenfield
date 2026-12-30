@@ -113,6 +113,8 @@ export interface PartCell {
   readonly value?: string;
   /** The record it names, where this person may open it. */
   readonly record?: { readonly entityId: string; readonly recordId: string };
+  /** An address of this application itself that it opens. */
+  readonly page?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {

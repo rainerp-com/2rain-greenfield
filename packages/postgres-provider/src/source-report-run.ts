@@ -156,6 +156,39 @@ const reachedDay = (
   today: string,
 ): string | undefined => reaches && addSourceDays(today, 1 - reaches.most);
 
+/** What is read of a report once its rights, its days and an engine's own step
+ * are through. */
+interface Prepared {
+  readonly report: SourceReport;
+  /** With the days within which the reader looks. */
+  readonly choices: SourceReportChoices;
+  readonly asked: NonNullable<ReturnType<typeof sourceReportAsk>>;
+  readonly times: readonly SourcePeriod[];
+  /** The first day the source goes back to, when its rows grow for good. */
+  readonly since: string | undefined;
+  /** A part of the source is kept from this person. */
+  readonly partly: boolean;
+  /** Columns the report uses, and figures of it, that are kept from them. */
+  readonly kept: ReadonlySet<string>;
+  readonly hidden: ReadonlySet<string>;
+  readonly read: (snapshot: ReportSnapshot) => Promise<SourceRead | None>;
+}
+interface SourceRead {
+  readonly kind: 'read';
+  readonly readings: readonly SourceReading[];
+  /** Something was left out of the rows, whoever left it out. */
+  readonly partly: boolean;
+  readonly today: string;
+  readonly made: string;
+  readonly said: readonly string[];
+  readonly workedOut: WorkedOutMark | undefined;
+}
+/** One read in the snapshot of whoever asks: the page opens its own; whoever
+ * reads more beside the report hands in the one that all of it is read in. */
+export type ReportSnapshot = <T>(
+  read: (client: PoolClient) => Promise<T>,
+) => Promise<T>;
+
 type Time = Pick<EngineReadAt, 'day' | 'period'>;
 const timeOf = (
   source: ProvidedSource,
@@ -180,13 +213,13 @@ const atTime = (
   ...(time && speaksOf === 'day' && { day: time.through }),
 });
 
-export async function runSourceReport(
+/** Everything before the figures: rights, days, and an engine's own step. No
+ * snapshot is open while it works, so none of it can end one. */
+export async function prepareSourceReport(
   run: SourceRun,
   report: SourceReport,
   parameters: Readonly<Record<string, unknown>>,
-): Promise<
-  Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' }
-> {
+): Promise<Prepared | None | { readonly kind: 'days' }> {
   const { source, stood } = report;
   const asked = sourceReportAsk(report, parameters);
   if (!asked) return { kind: 'days' };
@@ -283,7 +316,7 @@ export async function runSourceReport(
       `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
     );
   // A part is never shown as the whole.
-  let partly = mine.partly || theirs?.partly === true;
+  const keptParts = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   const chosen = Object.fromEntries(
     (choices.chosen ?? []).map(({ choiceId, optionId }) => [
@@ -324,116 +357,161 @@ export async function runSourceReport(
           )
         : null,
     );
-  // An engine's own refusal in the database, in its own words.
-  const refusals = new Map<string, string>();
-  const answer = await withReportReadSnapshot(pool, context, async (client) => {
-    await budget(client);
-    const person = await personOf(client);
-    return withModuleRuntimeRole(client, async () => {
-      const relationOf = (
-        of: ProvidedSource,
-        may: Seen,
-        time: Time,
-      ): Promise<EngineRelation> => {
-        const reader = engineSourceReader(of.provider);
-        if (!reader.source) throw new Error(`${of.sourceId} has no reader`);
-        return reader.source(
-          { client, storage, companies: [now], person, ...told(of, may, time) },
-          of.sourceId,
-          may.partIds,
+  const read = async (snapshot: ReportSnapshot): Promise<SourceRead | None> => {
+    let partly = keptParts;
+    // An engine's own refusal in the database, in its own words.
+    const refusals = new Map<string, string>();
+    return snapshot(async (client): Promise<SourceRead | None> => {
+      await budget(client);
+      const person = await personOf(client);
+      return withModuleRuntimeRole(client, async () => {
+        const relationOf = (
+          of: ProvidedSource,
+          may: Seen,
+          time: Time,
+        ): Promise<EngineRelation> => {
+          const reader = engineSourceReader(of.provider);
+          if (!reader.source) throw new Error(`${of.sourceId} has no reader`);
+          return reader.source(
+            {
+              client,
+              storage,
+              companies: [now],
+              person,
+              ...told(of, may, time),
+            },
+            of.sourceId,
+            may.partIds,
+          );
+        };
+        const on = (
+          of: ProvidedSource,
+          relation: SqlInput['relation'],
+          may: Seen,
+        ) => ({
+          source: of,
+          choices,
+          now,
+          relation,
+          kept: may.kept,
+          hidden,
+          most: run.groups * 10,
+        });
+        const said: string[] = [];
+        let workedOut: WorkedOutMark | undefined;
+        const sorted = async (
+          time: SourcePeriod | undefined,
+          before: EngineRelation | null,
+        ): Promise<SourceSorted | None> => {
+          const relation =
+            before ??
+            (await relationOf(source, mine, timeOf(source, time, now.day)));
+          if (relation.kind !== 'statement' && relation.kind !== 'rows')
+            return none(relation);
+          said.push(...(relation.said ?? []));
+          if (relation.kind === 'statement')
+            for (const [code, why] of Object.entries(relation.refusals ?? {}))
+              refusals.set(code, why);
+          if (relation.kind === 'rows' && (relation.partly || relation.unread))
+            partly = true;
+          if (relation.kind === 'rows') workedOut ??= relation.workedOut;
+          await budget(client);
+          return (
+            (await sortSourceStatement(client, {
+              ...on(source, relation, mine),
+              ...(choices.day !== undefined && {
+                day: choices.day,
+                period: time,
+              }),
+            })) ?? NARROW
+          );
+        };
+        const level = async (day: string): Promise<SortedLevel[] | None> => {
+          const relation = await relationOf(stood!, theirs!, { day });
+          if (relation.kind !== 'statement' && relation.kind !== 'rows')
+            return none(relation);
+          await budget(client);
+          return (
+            (await sortLevelStatement(client, on(stood!, relation, theirs!))) ??
+            NARROW
+          );
+        };
+        const { rows: clock } = await client.query<{ made: string }>(
+          `SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD HH24:MI') AS made`,
+          [now.zone],
         );
-      };
-      const on = (
-        of: ProvidedSource,
-        relation: SqlInput['relation'],
-        may: Seen,
-      ) => ({
-        source: of,
-        choices,
-        now,
-        relation,
-        kept: may.kept,
-        hidden,
-        most: run.groups * 10,
-      });
-      const said: string[] = [];
-      let workedOut: WorkedOutMark | undefined;
-      const sorted = async (
-        time: SourcePeriod | undefined,
-        before: EngineRelation | null,
-      ): Promise<SourceSorted | None> => {
-        const relation =
-          before ??
-          (await relationOf(source, mine, timeOf(source, time, now.day)));
-        if (relation.kind !== 'statement' && relation.kind !== 'rows')
-          return none(relation);
-        said.push(...(relation.said ?? []));
-        if (relation.kind === 'statement')
-          for (const [code, why] of Object.entries(relation.refusals ?? {}))
-            refusals.set(code, why);
-        if (relation.kind === 'rows' && (relation.partly || relation.unread))
-          partly = true;
-        if (relation.kind === 'rows') workedOut ??= relation.workedOut;
-        await budget(client);
-        return (
-          (await sortSourceStatement(client, {
-            ...on(source, relation, mine),
-            ...(choices.day !== undefined && {
-              day: choices.day,
-              period: time,
-            }),
-          })) ?? NARROW
-        );
-      };
-      const level = async (day: string): Promise<SortedLevel[] | None> => {
-        const relation = await relationOf(stood!, theirs!, { day });
-        if (relation.kind !== 'statement' && relation.kind !== 'rows')
-          return none(relation);
-        await budget(client);
-        return (
-          (await sortLevelStatement(client, on(stood!, relation, theirs!))) ??
-          NARROW
-        );
-      };
-      const { rows: clock } = await client.query<{ made: string }>(
-        `SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD HH24:MI') AS made`,
-        [now.zone],
-      );
-      const readings: SourceReading[] = [];
-      for (const [at, before] of ready.entries()) {
-        const time = times[at];
-        const lines = await sorted(time, before);
-        if ('kind' in lines) return lines;
-        if (!stood || !time || hidden.size) {
-          readings.push({ sorted: lines });
-          continue;
+        const readings: SourceReading[] = [];
+        for (const [at, before] of ready.entries()) {
+          const time = times[at];
+          const lines = await sorted(time, before);
+          if ('kind' in lines) return lines;
+          if (!stood || !time || hidden.size) {
+            readings.push({ sorted: lines });
+            continue;
+          }
+          const opening = await level(addSourceDays(time.from, -1));
+          const closing = await level(time.through);
+          if ('kind' in opening) return opening;
+          if ('kind' in closing) return closing;
+          readings.push({ sorted: lines, opening, closing });
         }
-        const opening = await level(addSourceDays(time.from, -1));
-        const closing = await level(time.through);
-        if ('kind' in opening) return opening;
-        if ('kind' in closing) return closing;
-        readings.push({ sorted: lines, opening, closing });
-      }
-      return {
-        kind: 'read',
-        readings,
-        times,
-        today: now.day,
-        made: `${clock[0]!.made} (${now.zone})`,
-        // The same is said once, whichever time it was said of.
-        said: [
-          ...new Set([...moved, ...said, ...(partly ? [NOT_ALL_COUNTED] : [])]),
-        ],
-        workedOut,
-      } as const;
+        return {
+          kind: 'read',
+          readings,
+          partly,
+          today: now.day,
+          made: `${clock[0]!.made} (${now.zone})`,
+          // The same is said once, whichever time it was said of.
+          said: [
+            ...new Set([
+              ...moved,
+              ...said,
+              ...(partly ? [NOT_ALL_COUNTED] : []),
+            ]),
+          ],
+          workedOut,
+        } as const;
+      });
+    }).catch((error: unknown): None => {
+      const why =
+        error instanceof Error ? refusals.get(error.message) : undefined;
+      if (why === undefined) throw error;
+      return { kind: 'refused', why };
     });
-  }).catch((error: unknown): None => {
-    const why =
-      error instanceof Error ? refusals.get(error.message) : undefined;
-    if (why === undefined) throw error;
-    return { kind: 'refused', why };
-  });
-  remaining();
+  };
+  return {
+    report,
+    choices,
+    asked,
+    times,
+    since,
+    partly: keptParts,
+    kept,
+    hidden,
+    read,
+  };
+}
+
+/** The page of a report: its own snapshot, and no more lines than it shows. */
+export async function runSourceReport(
+  run: SourceRun,
+  report: SourceReport,
+  parameters: Readonly<Record<string, unknown>>,
+): Promise<
+  Omit<SourceReportPage, 'resultDigest'> | None | { readonly kind: 'days' }
+> {
+  const prepared = await prepareSourceReport(run, report, parameters);
+  if ('kind' in prepared) return prepared;
+  const { source } = report;
+  const { choices, asked, hidden, times } = prepared;
+  const answer = await prepared.read((read) =>
+    withReportReadSnapshot(
+      run.pool,
+      trustedContextForRequestRuntimeView(run.view),
+      read,
+    ),
+  );
+  run.remaining();
   if (answer.kind !== 'read') return answer;
   const parts: SourceReportPart[] = composeSourceReport({
     source,
@@ -451,7 +529,7 @@ export async function runSourceReport(
   return {
     kind: 'source',
     parts,
-    times: answer.times,
+    times,
     at: source.speaksOf === 'day' ? 'day' : 'period',
     days: asked.days,
     today: answer.today,

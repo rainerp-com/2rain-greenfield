@@ -127,6 +127,7 @@ import {
   fieldsHiddenFromRoles,
   roleReadsOfView,
 } from '../../runtime/src/role-reads.js';
+import type { RowPapersGateway } from '../../runtime/src/row-papers.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 import {
   customerDecisionCandidates,
@@ -258,6 +259,8 @@ export class PostgresDocumentGateway implements DocumentGateway {
     private readonly companyBrand: CompanyDocumentBrandResolver,
     /** SCAN-1: the codes of a record, read as the person who asks. */
     private readonly codes: Pick<RecordCodesGateway, 'codesOf'>,
+    /** YEAR-SLIPS-1. */
+    readonly rowPapers: RowPapersGateway,
   ) {
     this.statements = new PostgresCustomerStatements(
       pool,

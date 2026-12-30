@@ -80,7 +80,7 @@ export interface LinkedNameSource {
 /** Records asked for in one read. */
 const PER_READ = 100;
 const LINKS_PER_READ = 8;
-const EMPTY = '-';
+export const EMPTY = '-';
 
 const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
   Array.from({ length: Math.ceil(all.length / size) }, (_, index) =>
@@ -89,7 +89,7 @@ const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
 
 /** A field of a list, as `documentSourceField` finds it; an address too, whose
  * column holds the text of it. */
-const sourceField: typeof documentSourceField = (
+export const sourceField: typeof documentSourceField = (
   context,
   query,
   entity,
@@ -422,34 +422,15 @@ type Column = LinkedPlace<{ readonly fieldId: string; readonly label: string }>;
 /** The text of one place beside one printed row. */
 export type LinkedCells = (rowId: string, column: Column) => string;
 
-export function linkedNamesReader({
-  view,
-  target,
-  template,
-  context,
-  gateway,
-  signal,
-  definition,
-  asIssued,
-}: {
-  readonly view: RequestRuntimeView;
-  readonly target: DocumentTarget;
-  readonly template: DocumentTemplateRevision;
-  readonly context: DocumentSourceContext;
-  readonly gateway: SemanticQueryGateway;
-  readonly signal: AbortSignal;
-  readonly definition: PaperDefinition;
-  readonly asIssued: () => Promise<AsIssued | null>;
-}) {
-  const reads = linkedRecordReads(view, target, gateway, signal);
-  const leftOut: LeftOutPart[] = [];
-  const sources: LinkedNameSource[] = [];
+/** How a paper writes a value of a field, and a text of its own; `where` names
+ * it when it cannot be printed. */
+export function printedWords(
+  definition: PaperDefinition,
+  template: DocumentTemplateRevision,
+) {
   const fieldsById = new Map(
     definition.fields.map((field) => [String(field.fieldId), field]),
   );
-  let moment: Promise<AsIssued | null> | undefined;
-  const then = () => (moment ??= asIssued());
-
   /** Told to somebody who may read this very value. */
   const printable = (text: string, where: string): string => {
     const character = unprintableInPdf(text);
@@ -498,6 +479,35 @@ export function linkedNamesReader({
       where,
     );
   };
+  return { say, printable };
+}
+
+export function linkedNamesReader({
+  view,
+  target,
+  template,
+  context,
+  gateway,
+  signal,
+  definition,
+  asIssued,
+}: {
+  readonly view: RequestRuntimeView;
+  readonly target: DocumentTarget;
+  readonly template: DocumentTemplateRevision;
+  readonly context: DocumentSourceContext;
+  readonly gateway: SemanticQueryGateway;
+  readonly signal: AbortSignal;
+  readonly definition: PaperDefinition;
+  readonly asIssued: () => Promise<AsIssued | null>;
+}) {
+  const reads = linkedRecordReads(view, target, gateway, signal);
+  const leftOut: LeftOutPart[] = [];
+  const sources: LinkedNameSource[] = [];
+  let moment: Promise<AsIssued | null> | undefined;
+  const then = () => (moment ??= asIssued());
+
+  const { say } = printedWords(definition, template);
 
   /** The places of `columns`, read beside rows of one list or the header. */
   const read = async (

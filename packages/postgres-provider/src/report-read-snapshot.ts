@@ -10,6 +10,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
+  ReadSnapshotPolicyChangedError,
   withReadSnapshot,
   withTrustedRequestRead,
   type ReadSnapshotHandle,
@@ -45,3 +46,7 @@ export function withReportSnapshot<T>(
     { retry: false },
   );
 }
+
+/** YEAR-SLIPS-1: whether a snapshot ended because the state of rights moved. */
+export const readSnapshotGone = (error: unknown): boolean =>
+  error instanceof ReadSnapshotPolicyChangedError;
