@@ -1020,7 +1020,8 @@ test(
               };
               try {
                 failsOn = 'unreadable';
-                const failing = await hand(dot, 'unreadable', tray);
+                const own = await make(TRAY, { name: 'Smudged' });
+                const failing = await hand(dot, 'unreadable', own);
                 await passes(async () => (await running())[0] === 'readerAway');
                 assert.deepEqual(await running(), ['readerAway']);
                 // Tried many times already: again in six hours.
@@ -1030,7 +1031,7 @@ test(
                    SET session_replication_role = origin;`,
                 );
                 papers.set('readable', slip('S-9'));
-                const next = await hand(dot, 'readable', tray);
+                const next = await hand(dot, 'readable', own);
                 await passes(async () => (await running()).length === 1);
                 assert.deepEqual(await became(next), ['trays: started']);
                 assert.equal((await reading(next))!.outcome, 'made');
