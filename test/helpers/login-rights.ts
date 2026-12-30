@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 /** One line for each right a login really has, by whatever way it came. */
 export const LOGIN_RIGHTS = `
   SELECT 'role ' || r.rolname AS one FROM pg_roles r WHERE r.rolname <> $1 AND pg_has_role($1, r.oid, 'MEMBER')
@@ -22,3 +24,23 @@ export const LOGIN_RIGHTS = `
     WHERE has_schema_privilege($1, n.oid, 'USAGE') AND has_function_privilege($1, p.oid, 'EXECUTE') AND (n.nspname <> 'pg_catalog' OR p.provolatile = 'v')
       AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
   ORDER BY 1`;
+
+/** The closed list in a file. PostgreSQL's own `binary_upgrade_*` functions
+ * come and go with its minor versions: such a line falls out only where this
+ * PostgreSQL has no function of that name. Every other line is asked. */
+export const rightsListed = async (
+  pool: { query: (text: string) => Promise<{ rows: { proname: string }[] }> },
+  file: string,
+): Promise<string[]> => {
+  const { rows } = await pool.query(
+    "SELECT DISTINCT proname FROM pg_catalog.pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace AND proname LIKE 'binary\\_upgrade\\_%'",
+  );
+  const here = new Set(rows.map(({ proname }) => `function ${proname}`));
+  return (await readFile(file, 'utf8'))
+    .split('\n')
+    .filter((line) => line && !line.startsWith('#'))
+    .filter(
+      (line) => !line.startsWith('function binary_upgrade_') || here.has(line),
+    )
+    .sort();
+};

@@ -6,7 +6,6 @@
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import test, { after, before } from 'node:test';
 
@@ -21,7 +20,7 @@ import {
   OTHERS_LINES_LEFT_OUT,
 } from '../../packages/canonical-model/src/outside-view.js';
 import { endOutsideSessions } from '../../packages/postgres-provider/src/outside-door.js';
-import { LOGIN_RIGHTS } from '../helpers/login-rights.js';
+import { LOGIN_RIGHTS, rightsListed } from '../helpers/login-rights.js';
 import {
   ASKED,
   BY_CREW,
@@ -1237,12 +1236,10 @@ test('the login for customers may do what its closed list says and nothing else'
   const { rows } = await pool.query<{ one: string }>(LOGIN_RIGHTS, [
     'north_star_customer',
   ]);
-  const list = (
-    await readFile('test/postgres/outside-customer-rights.txt', 'utf8')
-  )
-    .split('\n')
-    .filter((line) => line && !line.startsWith('#'));
-  assert.deepEqual(rows.map(({ one }) => one).sort(), [...list].sort());
+  assert.deepEqual(
+    rows.map(({ one }) => one).sort(),
+    await rightsListed(pool, 'test/postgres/outside-customer-rights.txt'),
+  );
   const { rows: role } = await pool.query(
     "SELECT rolconnlimit AS most, rolpassword AS password FROM pg_authid WHERE rolname='north_star_customer'",
   );

@@ -7291,7 +7291,7 @@ async function submitTaskStage(
         (listed?.certain
           ? listed.sentence
           : typedRefusal(failure)
-            ? 'This was refused, perhaps because you may not do it any more. Nothing was changed. Open the record again to see how it stands.'
+            ? 'This was refused, perhaps because you may not do it any more. Nothing was changed. Open it again to see how the record stands.'
             : null);
       // Not known whether it was done: the same press asks for its receipt.
       return taskDocument(

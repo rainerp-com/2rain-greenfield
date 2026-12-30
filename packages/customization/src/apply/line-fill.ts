@@ -10,6 +10,7 @@
  * the binder (`canonical-model/src/line-fill.ts`) stays the authority for
  * the rest (frozen states, priced lines, readers).
  */
+import { stateFieldIdOf } from '../../../canonical-model/src/record-fact.js';
 import { copyEngineButtons } from './engine-buttons.js';
 import {
   LINE_FILL_SENTENCES,
@@ -61,6 +62,9 @@ export function lineFillDraftProblem(
       .filter(({ suggest }) => suggest !== true)
       .map(({ fieldId }) => String(fieldId)),
   );
+  // A line with stages begins in its first one: the create gives it that.
+  for (const machine of list(design, 'stateMachines'))
+    if (active(machine)) started.add(stateFieldIdOf(machine));
   const { workedOut } = lineFillGuarded(design);
   const label = relationLabels(design);
   for (const patch of drafted) {
