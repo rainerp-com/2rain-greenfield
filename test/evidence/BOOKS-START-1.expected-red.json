@@ -422,6 +422,11 @@
           "file": "test/postgres/books-start-clicks.test.ts",
           "name": "who issued papers already is told why not",
           "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a start half taken back is not put back over papers issued since",
+          "expected": "200 !== 422"
         }
       ]
     },
@@ -446,8 +451,8 @@
       "name": "bs1-go-on-over-issued-papers",
       "claim": "A yes of which nothing is done yet does not begin books over papers that were issued since.",
       "file": "packages/postgres-provider/src/ready-set-run.ts",
-      "original": "        if (run.state === 'agreed' && !run.standing.length) {\n",
-      "replacement": "        if (run.state === 'open') {\n",
+      "original": "        if (run.state === 'agreed') {\n          const held",
+      "replacement": "        if (run.state === 'open') {\n          const held",
       "test": {
         "files": ["test/postgres/books-start-clicks.test.ts"]
       },
@@ -455,6 +460,33 @@
         {
           "file": "test/postgres/books-start-clicks.test.ts",
           "name": "a yes of last week does not begin books over papers issued since",
+          "expected": "200 !== 409"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "nor by a yes to putting back that was cut off before its step",
+          "expected": "200 !== 409"
+        }
+      ]
+    },
+    {
+      "name": "bs1-put-back-over-issued-papers",
+      "claim": "A start that was half taken back does not begin books over papers issued since. The mutant asks only whether anything of the run stands.",
+      "file": "packages/postgres-provider/src/ready-set-run.ts",
+      "original": "    if (standing.length && (await hasRow(view, company, begins)) === true)\n",
+      "replacement": "    if (standing.length && begins)\n",
+      "test": {
+        "files": ["test/postgres/books-start-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "a start half taken back is not put back over papers issued since",
+          "expected": "200 !== 422"
+        },
+        {
+          "file": "test/postgres/books-start-clicks.test.ts",
+          "name": "nor by a yes to putting back that was cut off before its step",
           "expected": "200 !== 409"
         }
       ]

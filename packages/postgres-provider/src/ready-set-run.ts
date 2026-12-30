@@ -952,7 +952,7 @@ export function createReadySetGateway(options: {
     const stands = new Map(standing.map((one) => [one.key, one]));
     const wanted = all.filter(({ key }) => !left.has(key) && !stands.has(key));
     // What holds it back may have come since it was begun.
-    const held = standing.length ? null : await heldBack(view, at.company, set);
+    const held = await heldBackNow(view, at.company, set, standing);
     const problems = [
       ...(held ? [held] : []),
       ...missingAnswers(set, answers),
@@ -1233,9 +1233,14 @@ export function createReadySetGateway(options: {
         if (run.state === 'agreed' && found.cannot)
           return refused(found.cannot);
         // The yes may be of last week: what holds the set back may have come
-        // since, and is asked as long as nothing of it stands.
-        if (run.state === 'agreed' && !run.standing.length) {
-          const held = await heldBack(view, at.company, found.set);
+        // since.
+        if (run.state === 'agreed') {
+          const held = await heldBackNow(
+            view,
+            at.company,
+            found.set,
+            run.standing,
+          );
           if (held) return refused(held);
         }
         try {
@@ -1318,6 +1323,23 @@ export function createReadySetGateway(options: {
     },
   };
   return Object.freeze(gateway);
+
+  /** The same for a run that was begun. It is not asked again only while
+   * something of the run stands AND what the set is there to begin is known to be
+   * there: a taking back that was cut off leaves some of its steps standing after
+   * the first of them, on which the rest was built, is gone. */
+  async function heldBackNow(
+    view: RequestRuntimeView,
+    company: string,
+    set: ReadySet,
+    standing: readonly unknown[],
+  ): Promise<string | null> {
+    if (!set.offered?.unless) return null;
+    const begins = set.offered.noneIn;
+    if (standing.length && (await hasRow(view, company, begins)) === true)
+      return null;
+    return heldBack(view, company, set);
+  }
 
   /** Why this set cannot be begun in this company; null where it can. */
   async function heldBack(
@@ -1413,17 +1435,27 @@ export function createReadySetGateway(options: {
     company: string,
     id: string,
   ): Promise<boolean> {
+    return (await hasRow(view, company, id)) === false;
+  }
+
+  /** Whether it has a row there; null where that cannot be known. */
+  async function hasRow(
+    view: RequestRuntimeView,
+    company: string,
+    id: string,
+  ): Promise<boolean | null> {
     try {
       if (id.includes(':entity.'))
-        return (await anyRecord(queryGateway, view, id, company)) === false;
+        return await anyRecord(queryGateway, view, id, company);
       const rows = await options.rowsOfSource(view, {
         sourceId: id,
         company,
         most: 1,
       });
-      return rows !== null && !rows.leftOut && rows.rows.length === 0;
+      if (rows?.rows.length) return true;
+      return !rows || rows.leftOut ? null : false;
     } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return false;
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
       throw error;
     }
   }

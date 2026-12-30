@@ -48,6 +48,8 @@ const invoiceType = {
 const OTHER_YARD = '10000000-0000-4000-8000-0000000000ac';
 const THIRD_YARD = '10000000-0000-4000-8000-0000000000ad';
 const FOURTH_YARD = '10000000-0000-4000-8000-0000000000ae';
+const FIFTH_YARD = '10000000-0000-4000-8000-0000000000af';
+const SIXTH_YARD = '10000000-0000-4000-8000-0000000000b0';
 const NS = 'northstar.app';
 
 test(
@@ -63,6 +65,8 @@ test(
           [OTHER_YARD, 'Second Yard'],
           [THIRD_YARD, 'Third Yard'],
           [FOURTH_YARD, 'Fourth Yard'],
+          [FIFTH_YARD, 'Fifth Yard'],
+          [SIXTH_YARD, 'Sixth Yard'],
         ] as const) {
           const made = await w.world.invoke('legal_entity_create', {
             recordId,
@@ -215,10 +219,80 @@ test(
             assert.equal(await s.firstDay(FOURTH_YARD), null);
             // The yes that can do nothing any more is put away.
             const away = await fourth.press(waits.form('putAway'));
+            // A page of before that goes on is not told that it was done.
+            const late = await fourth.press(waits.form('goOn'));
+            assert.match(late.text, /taken back or put away/u);
             assert.doesNotMatch(away.text, /began this/u);
             const today = (await s.today(FOURTH_YARD)).text;
             assert.doesNotMatch(today, /begun and is not done yet/u);
             assert.match(today, /has issued papers already/u);
+          },
+        );
+
+        /** Books that were begun and whose taking back was cut off: the first
+         * day is gone, an account still stands. */
+        const halfBack = async (company: string) => {
+          const at = s.at(START_THE_BOOKS.setId, company);
+          const review = await at.save(
+            await at.open(),
+            {
+              day,
+              place: 'other',
+              'accounts.0.code': '1010',
+              'accounts.0.name': 'Bank',
+              'accounts.0.kind': 'cash',
+            },
+            'review',
+          );
+          assert.equal(review.status, 200, review.text.slice(0, 900));
+          const done = await at.yes(review);
+          assert.match(done.text, /All of it is done/u);
+          const heal = await s.cutAt('1010', 'back');
+          await at.yesBack(await at.press(done.form('reviewBack')));
+          await heal();
+          assert.equal(await s.firstDay(company), null);
+          assert.deepEqual(await s.accounts(company), ['1010 Bank']);
+          return at;
+        };
+
+        await t.test(
+          'a start half taken back is not put back over papers issued since',
+          async () => {
+            const fifth = await halfBack(FIFTH_YARD);
+            const half = await fifth.open();
+            // Nothing holds it back yet.
+            const free = await fifth.press(half.form('review'));
+            assert.equal(free.status, 200, free.text.slice(0, 900));
+            await invoice('Halfway back', '40', FIFTH_YARD);
+            const review = await fifth.press(half.form('review'));
+            assert.equal(review.status, 422);
+            assert.match(review.text, /has issued papers already/u);
+            assert.equal(await s.firstDay(FIFTH_YARD), null);
+            // The way out is there: the rest is taken back.
+            const over = await fifth.press(half.form('goOn'));
+            assert.match(over.text, /It was taken back/u);
+            assert.deepEqual(await s.accounts(FIFTH_YARD), ['1010 Bank off']);
+          },
+        );
+
+        await t.test(
+          'nor by a yes to putting back that was cut off before its step',
+          async () => {
+            const sixth = await halfBack(SIXTH_YARD);
+            const half = await sixth.open();
+            const review = await sixth.press(half.form('review'));
+            const heal = await s.cutAt('first day');
+            assert.match((await sixth.yes(review)).text, /not known yet/u);
+            await heal();
+            await invoice('After that yes', '40', SIXTH_YARD);
+            const waits = await sixth.open();
+            const goes = await sixth.press(waits.form('goOn'));
+            assert.equal(goes.status, 409, goes.text.slice(0, 700));
+            assert.match(goes.text, /has issued papers already/u);
+            assert.equal(await s.firstDay(SIXTH_YARD), null);
+            const back = await sixth.press(waits.form('reviewBack'));
+            await sixth.yesBack(back);
+            assert.deepEqual(await s.accounts(SIXTH_YARD), ['1010 Bank off']);
           },
         );
 

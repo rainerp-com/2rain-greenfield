@@ -208,7 +208,7 @@ function open(
       : '';
   if (state === 'done' || state === 'takenBack')
     return whole(
-      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : steps.length ? 'It was taken back. What stays is said below.' : 'It was taken back. It can be begun again.'}</p>${list}${takeBack}${
+      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : steps.length ? 'It was taken back. What stays is said below.' : 'It was taken back or put away, and nothing of it is left to do. It can be begun again.'}</p>${list}${takeBack}${
         shown.onceBy === undefined
           ? ''
           : shown.onceBy
