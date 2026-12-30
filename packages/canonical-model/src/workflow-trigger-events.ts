@@ -16,6 +16,7 @@ import {
   RECORD_CREATED_TRIGGER_READER,
   RECORD_TRANSITIONED_TRIGGER_READER,
   SCHEDULED_FIELD_TRIGGER_READER,
+  WORKFLOW_PAPERS_SURFACE_READER,
   WORKFLOW_PROPOSES_SURFACE_READER,
 } from './workflows.js';
 import type { ClockViewTarget } from './clock-start.js';
@@ -164,12 +165,15 @@ export const workflowGrantReaderFloor = (
       readonly operations: readonly string[];
       readonly proposes?: readonly string[] | undefined;
       readonly reads?: readonly string[] | undefined;
+      readonly papers?: readonly unknown[] | undefined;
     };
   }[],
 ): number =>
-  workflows.some(({ grants }) => grants.proposes ?? grants.reads)
-    ? WORKFLOW_PROPOSES_SURFACE_READER
-    : 0;
+  workflows.some(({ grants }) => grants.papers)
+    ? WORKFLOW_PAPERS_SURFACE_READER
+    : workflows.some(({ grants }) => grants.proposes ?? grants.reads)
+      ? WORKFLOW_PROPOSES_SURFACE_READER
+      : 0;
 
 /** The TypeScript name the body's `event` parameter has for each member. */
 export function workflowEventTypeName(trigger: WorkflowTrigger): string {

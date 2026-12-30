@@ -30,6 +30,7 @@ import {
   readDeclaration,
   type WorkflowReads,
 } from './workflow-engine-reads.js';
+import type { PaperFill } from '../../canonical-model/src/paper-fill.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { workflowEventDeclaration } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
@@ -50,6 +51,8 @@ export interface WorkflowGrants {
   readonly proposes?: readonly string[] | undefined;
   /** Sources and figures of engines the body reads. */
   readonly reads?: readonly string[] | undefined;
+  /** BILL-IN-1: the record types a paper may be read into. */
+  readonly papers?: readonly PaperFill[] | undefined;
 }
 
 /** Generated per member from WORKFLOW_TRIGGER_EVENT_FIELDS (ADR-0073 A1). */
@@ -163,6 +166,12 @@ export type WorkflowCall =
       readonly input: Readonly<Record<string, ImmutableJsonValue>>;
       readonly says: string;
     }
+  | {
+      /** BILL-IN-1: file number `file` of the email that began this run. */
+      readonly kind: 'readPaper';
+      readonly file: number;
+      readonly as: string;
+    }
   | { readonly kind: 'withdraw'; readonly ticket: number }
   | { readonly kind: 'waitFor'; readonly branches: readonly FlowBranch[] };
 
@@ -242,6 +251,15 @@ export function generateWorkflowSdk(
       : [],
   );
 
+  const papers = new Set(
+    (grants.papers ?? []).map(({ recordTypeId }) => recordTypeId),
+  );
+  if (papers.size && version === LEGACY_WORKFLOW_SDK_VERSION)
+    throw new Error('A workflow that reads papers needs the current SDK');
+  if (papers.size && !(typeof trigger === 'object' && trigger.kind === 'mail'))
+    throw new Error(
+      'A workflow reads the files of the email that starts it: let an email start it',
+    );
   const approvalMethods = legacyApproval
     ? ''
     : [...operations.values()].map(approvalDeclaration).join('\n');
@@ -254,7 +272,7 @@ export function generateWorkflowSdk(
       ${version === LEGACY_WORKFLOW_SDK_VERSION ? "sleep(milliseconds: number): void;\n      waitForEvent(type: ReceiptEvent['type'], timeoutMs: number): ReceiptEvent | null;" : '/** Maximum 90 days (7776000000 ms). */\n      sleep(milliseconds: number): void;'}
       ${legacyApproval ? 'requestApproval(summary: string): boolean;\n      ' : ''}${[...[...queries.values()].map((one) => queryDeclaration(one, flows)), ...(grants.reads ?? []).map((id) => readDeclaration(known, id))].join('\n')}
       ${[...operations.values()].map(operationDeclaration).join('\n')}
-    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}}
+    ${approvalMethods ? `${approvalMethods}\n    ` : ''}${flows ? `${[...proposed.values()].map(proposeDeclaration).join('\n')}${FLOW_METHODS}\n    ` : ''}${papers.size ? readPaperDeclaration([...papers].sort()) : ''}}
   `;
   return Object.freeze({
     release: Object.freeze({
@@ -297,6 +315,22 @@ export function generateWorkflowSdk(
         return call;
       }
       switch (value.kind) {
+        case 'readPaper':
+          assertKeys(value, WORKFLOW_CALL_ENVELOPES.readPaper);
+          if (typeof value.as !== 'string' || !papers.has(value.as))
+            throw new Error(
+              `Workflow may not read a paper into ${String(value.as)}: no such grant`,
+            );
+          if (
+            typeof value.file !== 'number' ||
+            !Number.isInteger(value.file) ||
+            value.file < 1 ||
+            value.file > MOST_FILES_OF_AN_EMAIL
+          )
+            throw new Error(
+              `Workflow readPaper: file is the number of a file of the email, from 1 to ${String(MOST_FILES_OF_AN_EMAIL)}`,
+            );
+          return { kind: 'readPaper', file: value.file, as: value.as };
         case 'query':
         case 'operation': {
           const { kind, id, input } = value;
@@ -399,6 +433,13 @@ export function generateWorkflowSdk(
     },
   });
 }
+
+/** As many as MAIL-2 keeps of one email. */
+const MOST_FILES_OF_AN_EMAIL = 10;
+const readPaperDeclaration = (types: readonly string[]) =>
+  `/** Reads file number \`file\` of the email (1 is the first line of event.files) into a DRAFT of this type, for a person to check. "refused" says why, and nothing was made. */
+      readPaper(input: { file: number; as: ${types.map((one) => JSON.stringify(one)).join(' | ')} }): Readonly<{ outcome: "made" | "there" | "refused"; recordId: string | null; reason: string }>;
+    `;
 
 /**
  * CODE-FLOW-1: the record type an act is on, by the read of its own operation:
@@ -747,6 +788,7 @@ export const WORKFLOW_CALL_ENVELOPES = Object.freeze({
   now: ['kind'],
   sleep: ['kind', 'milliseconds'],
   requestApproval: ['kind', 'summary', 'operationId', 'input'],
+  readPaper: ['kind', 'file', 'as'],
 } as const);
 
 /**

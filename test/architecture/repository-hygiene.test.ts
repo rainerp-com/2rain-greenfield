@@ -688,6 +688,7 @@ const suiteDefinitions = [
       'test/unit/workflow-conditions.test.ts',
       'test/unit/workflow-engine-readers.test.ts',
       'test/unit/workflow-happened.test.ts',
+      'test/unit/workflow-papers.test.ts',
       'test/unit/workflow-picture.test.ts',
       'test/unit/workflow-triggers.test.ts',
       'test/unit/workspace-contract.test.ts',

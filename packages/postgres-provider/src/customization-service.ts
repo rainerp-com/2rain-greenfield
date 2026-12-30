@@ -9187,6 +9187,12 @@ function workflowLabels(
     if (label) labels.set(operationId, label);
   for (const { entityId, label } of definition.entities)
     labels.set(entityId, label);
+  // A link is called as the type it points to, where it has no name of its own.
+  for (const { relationId, targetEntity } of definition.relations)
+    labels.set(
+      relationId,
+      `the link to ${labels.get(targetEntity.targetId) ?? targetEntity.targetId}`,
+    );
   const reads = workflows.flatMap(({ grants }) => grants.reads ?? []);
   const catalogue = reads.length ? engineCatalogue(definition) : null;
   for (const id of reads)

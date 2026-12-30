@@ -1,0 +1,13 @@
+{
+  "packet": "BILL-IN-1",
+  "rationale": {
+    "unobserved": "The record types a workflow may read papers into, with what may be filled, what it is held against and what it may cost, are opt-in members of a workflow a company saves through Customize (saveWorkflow); the first-party release declares none. test/unit/workflow-papers.test.ts covers what may be named, how it reads to whoever approves, and what a type that is gone does to it, on record types that no code names."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.workflows[].grants.papers.$presence",
+    "authoredLanguage:$.workflows[].grants.papers[].account.$presence",
+    "authoredLanguage:$.workflows[].grants.papers[].file.$presence",
+    "authoredLanguage:$.workflows[].grants.papers[].names.$presence",
+    "authoredLanguage:$.workflows[].grants.papers[].sender.$presence"
+  ]
+}

@@ -190,6 +190,7 @@ export interface FlowMade {
     readonly queries: readonly string[];
     readonly proposes?: readonly string[];
     readonly reads?: readonly string[];
+    readonly papers?: readonly object[];
   };
   readonly body: string;
   readonly fixtures: readonly unknown[];

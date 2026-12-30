@@ -616,5 +616,8 @@ export function workflowSdkBindingDigest(
     }),
     // What each gives is worked out from the live design (`enginesInUse`).
     ...(grants.reads && { reads: grants.reads }),
+    // What may be filled stands in the grant itself; the design is asked anew
+    // whenever it changes (`workflowRestsBecause`).
+    ...(grants.papers && { papers: grants.papers }),
   }).digest;
 }

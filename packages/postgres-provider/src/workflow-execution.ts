@@ -70,7 +70,10 @@ export const WORKFLOW_ENGINE_BUILD = 'quickjs-emscripten@0.32.0';
 export const WORKFLOW_HOST_VERSION = 'northstar.workflow-host/v1';
 export { WORKFLOW_SDK_VERSION } from './workflow-sdk-version.js';
 
-type EffectCall = Extract<WorkflowCall, { kind: 'query' | 'operation' }>;
+type EffectCall = Extract<
+  WorkflowCall,
+  { kind: 'query' | 'operation' | 'readPaper' }
+>;
 type FlowWorkflowCall = Extract<
   WorkflowCall,
   { kind: 'propose' | 'withdraw' | 'waitFor' }
@@ -1649,7 +1652,7 @@ function pendingDispatch(run: Run, journal: Journal): Dispatch | null {
 }
 
 function isEffect(call: WorkflowCall): call is EffectCall {
-  return call.kind === 'query' || call.kind === 'operation';
+  return ['query', 'operation', 'readPaper'].includes(call.kind);
 }
 
 async function insertJournal(

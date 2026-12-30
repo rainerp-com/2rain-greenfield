@@ -46,6 +46,8 @@ export const CLOCK_TRIGGER_READER = 293;
 export const CLOCK_DUE_EVENT_TYPE = 'northstar.runtime:event.clock-due';
 /** MAIL-2: a workflow that an email starts. Provisional. */
 export const MAIL_TRIGGER_READER = 294;
+/** BILL-IN-1: a workflow that may read a paper into a record. Provisional. */
+export const WORKFLOW_PAPERS_SURFACE_READER = 295;
 /** The platform event type a definition that an email starts persists. */
 export const MAIL_RECEIVED_EVENT_TYPE = 'northstar.runtime:event.mail-received';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';

@@ -1,3 +1,4 @@
+import { PAPER_FILL_TYPES, PaperFillSchema } from './paper-fill.js';
 import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
 import { LIST_FILE_DATES } from './list-file.js';
@@ -4371,6 +4372,21 @@ export const WorkflowDefinitionSchema = z.strictObject({
      * body may read, as `queries` are. Absent: none.
      */
     reads: workflowGrantIds.min(1).optional(),
+    /**
+     * BILL-IN-1: the record types a paper may be read into, each with what may
+     * be filled and what it may cost. Absent: the body reads no paper.
+     */
+    papers: z
+      .array(PaperFillSchema)
+      .min(1)
+      .max(PAPER_FILL_TYPES)
+      .refine(
+        (fills) =>
+          new Set(fills.map(({ recordTypeId }) => recordTypeId)).size ===
+          fills.length,
+        'Each record type once',
+      )
+      .optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
