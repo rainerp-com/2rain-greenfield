@@ -1012,9 +1012,13 @@ registerConfigBlock({
   block: 'step over a link',
   reads: ['stateMachines.transitions.linkedSteps.whenLinkEmpty'],
   states: (design): Statement => ({
-    needs: eachMove(design, (_machine, t, actIds) =>
-      rows(t, 'linkedSteps')
-        .filter((step) => step.relationId && step.whenLinkEmpty === 'stop')
+    // A rule may answer no, so its step asks for the link only sometimes.
+    needs: eachMove(mergedSteps(design), (_machine, t, actIds) =>
+      stepsOfMove(mergedSteps(design), t)
+        .filter(
+          (step) =>
+            step.relationId && step.whenLinkEmpty === 'stop' && !step.rule,
+        )
         .flatMap((step) =>
           actIds.map((actId) => ({
             actId,

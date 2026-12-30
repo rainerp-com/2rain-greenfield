@@ -13,10 +13,7 @@ import {
 } from '../../packages/canonical-model/src/code-ring.js';
 import { checkConfig } from '../../packages/canonical-model/src/config-check.js';
 import type { LogicBlockDefinition } from '../../packages/canonical-model/src/logic-block.js';
-import {
-  applyInRing,
-  RingStop,
-} from '../../packages/postgres-provider/src/code-ring-run.js';
+import { applyInRing, RingStop } from '../helpers/code-ring-run.js';
 import {
   askRules,
   readRules,
@@ -350,6 +347,32 @@ test('12. nobody holds the right to go on without it: found before approval', ()
     }),
   );
   assert.ok(found.some(({ question }) => question === 'who'));
+});
+
+test('a test is no proof: examples, inputs at the bounds, and what only the ring still catches', async () => {
+  // Every whole number the field takes ends somewhere: draw there.
+  const drawn = [0, 1, -1, 999_999_999, -999_999_999];
+  const wrongAt = async (body: string) => {
+    const design = casks(body);
+    const [{ block }] = logicBlocksUsedOn(
+      design as never,
+      entity('cask'),
+    ) as unknown as [{ block: LogicBlockDefinition }];
+    const byExample = (await releaseLogicBlockIssues(design)).length > 0;
+    let byDrawing = false;
+    for (const litres of drawn)
+      byDrawing ||=
+        (await evaluateApprovedLogicBlock(block, { litres })).status !==
+        'evaluated';
+    return { design, byExample, byDrawing };
+  };
+  const loops = (when: string) =>
+    `if (${when}) { while (true) { /* never ends */ } } ${GOOD}`;
+  const large = await wrongAt(loops('input.litres > 90000'));
+  assert.deepEqual([large.byExample, large.byDrawing], [false, true]);
+  const one = await wrongAt(loops('input.litres === 4711'));
+  assert.deepEqual([one.byExample, one.byDrawing], [false, false]);
+  await caught(one.design, 'tookTooLong', {}, { [LITRES]: '4711' });
 });
 
 test('a rule of an action: what fails is gone on without today, and a yes that can never be done is found', async () => {

@@ -1,4 +1,3 @@
-// postgres-suite: none (CONFIG-1, a proof on a branch: run by hand)
 /**
  * CONFIG-1 section 6.4: the role of the only approvers is taken away. The
  * design did not change, and it no longer holds: who is told today?

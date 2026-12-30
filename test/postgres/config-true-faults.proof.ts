@@ -1,4 +1,3 @@
-// postgres-suite: none (CONFIG-1, a proof on a branch: run by hand)
 /**
  * CONFIG-1 section 6.1: findings of the check in designs the repository has,
  * as a person meets them. The first three are of the company of

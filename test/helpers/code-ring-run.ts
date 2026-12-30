@@ -6,6 +6,9 @@
  * After each of the middle two, somebody who may can go on without it.
  *
  * The walls of the isolate stay what they are: this only reads what came out.
+ * It stands among the tests: in a build it becomes a part of
+ * `applyLogicBlockUses`, the one place that runs a program at a save, and no
+ * second one beside it (`logic-block-authority.test.ts`).
  */
 import {
   isStated,
@@ -13,16 +16,16 @@ import {
   type CodeRing,
   type RingCatch,
   type StatedRefusal,
-} from '../../canonical-model/src/code-ring.js';
+} from '../../packages/canonical-model/src/code-ring.js';
 import {
   applyLogicBlockUses,
   LogicBlockUseRefusal,
   type LogicBlockBound,
-} from './logic-block-binding.js';
+} from '../../packages/postgres-provider/src/logic-block-binding.js';
 import type {
   LogicBlockEvaluation,
   LogicBlockRefusalCode,
-} from './logic-block-runtime.js';
+} from '../../packages/postgres-provider/src/logic-block-runtime.js';
 
 export type RingOutcome =
   | {

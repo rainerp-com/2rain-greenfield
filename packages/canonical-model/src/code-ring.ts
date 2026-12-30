@@ -3,7 +3,7 @@
  * code. Nobody can say by reading what any program will do, so nobody tries.
  * The program STATES what it may answer and every way it may refuse, each with
  * what helps then, and the platform holds it to that at every run
- * (`code-ring-run.ts` of the provider package). For everything it does beside
+ * (`test/helpers/code-ring-run.ts` in this proof). For everything it does beside
  * that, and for "too long" and "failed", the design names a way on that hangs
  * on no program: somebody who may go on without it.
  *

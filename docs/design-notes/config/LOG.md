@@ -16,3 +16,5 @@
 - 2026-12-30 17:17 section 3 begins: which kinds state themselves (190 parts of part-pairs-parts.ts, each added to a company)
 - 2026-12-30 17:20 section 3 done: 115 kinds, 56 state themselves, 8 but for their engine's inside, 40 by hand, 11 not tried. Section 6.4 and 6.5 begin
 - 2026-12-30 17:26 sections 6.4 and 6.5 done; 31 faults, 16 of them pass the compiler today; findings also pressed the other way round (4 kinds refused by the application)
+- 2026-12-30 17:40 PROOF.md written; last runs repeated after the last change of code (config-check, people, faults-met: green; findings unchanged)
+- 2026-12-30 17:51 BEHAVE-1's contract read (it was pushed meanwhile) and set beside this one in PROOF.md section 2, by reading only; true-faults and the ten real designs run again on the last code: green, none refused; boundaries pass

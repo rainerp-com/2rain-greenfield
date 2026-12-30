@@ -1,6 +1,5 @@
-// postgres-suite: none (CONFIG-1, a proof on a branch: run by hand)
 /**
- * CONFIG-1, the other way round of `config-check.test.ts`: where the check says
+ * CONFIG-1, the other way round of `config-check.proof.ts`: where the check says
  * "does not hold", the application refuses the press, so the finding is no
  * false alarm. One company with one fault of each kind an owner can really
  * save today: no part of Customize and no compiler stops any of them.

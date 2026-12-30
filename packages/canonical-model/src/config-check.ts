@@ -72,9 +72,8 @@ export interface Finding {
 export interface ConfigReport {
   readonly verdict: 'holds' | 'doesNotHold' | 'notKnown';
   readonly findings: readonly Finding[];
-  /** Needs that were asked, and how many of them hold. */
+  /** How many needs were asked. */
   readonly asked: number;
-  readonly held: number;
   /** What it takes for granted, a sentence each. */
   readonly takes: readonly string[];
   /** Decided too, and yet only a hint: nothing is stopped by it. */
@@ -1408,7 +1407,6 @@ export function checkConfig(
         },
       ],
       asked: 0,
-      held: 0,
       takes,
       types: new Map(),
       hints: [],
@@ -1430,7 +1428,6 @@ function walked(
   const real = new Walk(design, whole, rights, false, most).run();
   const findings: Finding[] = [...goneNames(design)];
   let asked = 0;
-  let held = 0;
   const seen = new Set<string>();
   const add = (one: Finding) => {
     const about = one.entityId ?? whole.acts.get(one.subject)?.entityId;
@@ -1462,9 +1459,7 @@ function walked(
         act.by.kind === 'step' || act.unasked ? [] : free.stoppedAt(act, stage);
       if (act.by.kind === 'step' || act.unasked) continue;
       asked += act.needs.length + 1;
-      held += act.needs.length + 1;
       for (const { need, said } of primary) {
-        held -= 1;
         add({
           answer: 'doesNotHold',
           question: said.question,
@@ -1506,7 +1501,6 @@ function walked(
           continue;
         }
         if (stands && said.can === 'no' && said.question === 'when') {
-          held -= 1;
           add({
             answer: 'doesNotHold',
             question: 'when',
@@ -1637,7 +1631,6 @@ function walked(
       ]);
       continue;
     }
-    held -= 1;
     const partner = ring && ring !== one ? ring : undefined;
     add({
       answer: 'doesNotHold',
@@ -1658,7 +1651,6 @@ function walked(
         (act) => act.by.kind === 'step' && act.to === stateId,
       );
       if (engines && !real.at(entityId).has(stateId)) {
-        held += 1;
         continue; // an engine's stage that no part of this design uses
       }
       const structurally =
@@ -1692,7 +1684,6 @@ function walked(
         });
         continue;
       }
-      held += 1;
     }
   }
   for (const wait of waitsFound(design)) {
@@ -1730,7 +1721,6 @@ function walked(
       [...follows].map(([id, labels]) => [id, [...new Set(labels)]]),
     ),
     asked,
-    held,
     takes,
     hints: [...hints.values()],
     types: new Map(

@@ -1,4 +1,3 @@
-// postgres-suite: none (CONFIG-1, a proof on a branch: run by hand)
 /**
  * CONFIG-1 section 6.3, on designs the repository has itself: every act the
  * check calls possible on every record type of which it says that it holds, in

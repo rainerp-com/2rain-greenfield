@@ -471,7 +471,7 @@ export class ConfigDriver {
     return recordId;
   }
   /** Brings about what a need asks for, by other acts of the check. */
-  async #meet(need: Need, recordId: string, entityId: string): Promise<void> {
+  async #meet(need: Need, recordId: string): Promise<void> {
     const { want, where } = need;
     if (where.at === 'linked' && want.kind === 'stage') {
       const other = this.#links.get(`${where.relationId} of ${recordId}`);
@@ -545,7 +545,6 @@ export class ConfigDriver {
           cure: '',
         },
         recordId,
-        act.entityId,
       );
     }
   }
@@ -553,8 +552,7 @@ export class ConfigDriver {
   async perform(act: Act, recordId: string, words: string): Promise<string> {
     const who = this.at.people.get(words)!;
     for (const need of act.needs)
-      if (need.otherwise === 'refuse')
-        await this.#meet(need, recordId, act.entityId);
+      if (need.otherwise === 'refuse') await this.#meet(need, recordId);
     await this.#steps(act, recordId);
     const read = () => this.at.world.read(this.local(act.entityId), recordId);
     const input = async (): Promise<Values> => ({

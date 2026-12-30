@@ -1,4 +1,3 @@
-// postgres-suite: none (CONFIG-1, a proof on a branch: run by hand)
 /**
  * CONFIG-1 section 6.3: the check against the application, not against itself.
  * Ten small designs of a made-up trade, all of which the check says hold: a
