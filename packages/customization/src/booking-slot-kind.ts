@@ -15,12 +15,16 @@ import {
   actionsOf,
   active,
   bookingOf,
+  byOwnerAndRole,
   labelOf,
+  ns,
   ownerPage,
+  pageProblem,
+  ref,
   rows,
   taskOf,
   type Row,
-} from './booking-slot-pause.js';
+} from './booking-slot-reads.js';
 
 /**
  * KIND-COUNT-1: a role that books one thing by its name may also ask for some
@@ -69,12 +73,6 @@ export const slotKindDraft = [
   }),
 ] as const;
 
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
 const ASK = ['hold', 'confirm', 'cancel', 'changeInterval'] as const;
 const VERBS = [
   ...ASK,
@@ -251,13 +249,8 @@ function roleProblem(source: unknown, hold: Row): string | null {
   const owner = labelOf(source, String(b.ownerEntity));
   const resource = String(b.resourceEntity);
   const page = ownerPage(source, String(b.ownerEntity));
-  if (!page) return SLOT_KIND_SENTENCES.noPage(owner);
-  if (
-    !actionsOf(page).some(
-      (a) => a.actionId === taskOf(String(hold.operationId)),
-    )
-  )
-    return SLOT_KIND_SENTENCES.noBookings(roleOf(hold));
+  const unplaced = pageProblem(source, hold, SLOT_KIND_SENTENCES, roleOf(hold));
+  if (unplaced) return unplaced;
   if (!linkTarget(source as Row, resource))
     return SLOT_KIND_SENTENCES.noList(labelOf(source, resource));
   if (!kindOffers(source, hold).length)
@@ -306,9 +299,7 @@ export function slotKindTargets(source: unknown): SlotKindTarget[] {
         ...(problem && { problem }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */

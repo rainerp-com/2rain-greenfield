@@ -4,6 +4,17 @@ import { z } from 'zod';
 
 import { recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
+import {
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  labelOf,
+  ns,
+  ref,
+  rows,
+  target,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * HIRE-CORRECT-1: the dates of a live booking can be changed from the record
@@ -35,28 +46,6 @@ export const slotDatesDraft = [
     slotId: z.string().max(200),
   }),
 ] as const;
-
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
-const target = (value: unknown) =>
-  String((value as Row | undefined)?.targetId ?? '');
-const bookingOf = (op: Row) => op.booking as Row | undefined;
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
 
 export const slotDatesTaskId = (slotId: string) =>
   slotId.replace(':slot.', ':action.') + '_change_dates';
@@ -228,9 +217,7 @@ export function slotDatesTargets(source: unknown): SlotDatesTarget[] {
       ...(r.task && { allowed: { record: recordOf(r.task) } }),
       ...(r.problem !== null && { problem: r.problem }),
     }))
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */

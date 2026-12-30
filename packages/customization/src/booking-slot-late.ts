@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { slotDatesTargets } from './booking-slot-dates.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../canonical-model/src/booking-binding-schema.js';
+import { bookingOf, rows, type Row } from './booking-slot-reads.js';
 
 /**
  * GOING-OUT-1: what a role books can still be handed over once its booked end
@@ -32,12 +33,6 @@ export const slotLateDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const bookingOf = (op: Row) => op.booking as Row | undefined;
 /** What the other actions of a role take from its hand-over: a new end is a
  * matter of the hand-over alone, whichever of them was chosen first. */
 export const asHandedOver = (booking: Row): Row => {

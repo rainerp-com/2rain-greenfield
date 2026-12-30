@@ -5,6 +5,21 @@ import { z } from 'zod';
 
 import { recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
+import {
+  actionsOf,
+  active,
+  bookingOf,
+  byOwnerAndRole,
+  handOvers,
+  labelOf,
+  ns,
+  ownerPage,
+  pageProblem,
+  ref,
+  roleLabel,
+  rows,
+  type Row,
+} from './booking-slot-reads.js';
 
 /**
  * HIRE-CORRECT-1: what was recorded of a hand-over or a return can be put
@@ -39,21 +54,6 @@ export const slotCorrectionsDraft = [
   }),
 ] as const;
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
-const ns = (value: string) => value.split(':')[0]!;
-const ref = (kind: string, targetId: string) => ({
-  kind,
-  targetId,
-  schemaVersion: 'v6',
-});
-const bookingOf = (op: Row) => op.booking as Row | undefined;
-
 export function slotCorrectionsIds(slotId: string) {
   const at = (kind: string, rest: string) =>
     slotId.replace(':slot.', `:${kind}.`) + '_' + rest;
@@ -79,38 +79,11 @@ export function slotCorrectionsRevision(
   );
 }
 
-/** Every tracked role of single records, by its Hand over. */
-const handOvers = (source: unknown) =>
-  rows(source, 'operations').filter(
-    (op) =>
-      active(op) &&
-      bookingOf(op)?.bindingVersion === 'booking.fulfilment/v1' &&
-      bookingOf(op)!.kind === 'unit' &&
-      bookingOf(op)!.operation === 'start' &&
-      bookingOf(op)!.fulfilmentMode === 'tracked',
-  );
 const correctionOf = (source: unknown, slotId: string) =>
   rows(source, 'operations').find(
     (op) =>
       active(op) && op.operationId === slotCorrectionsIds(slotId).operationId,
   );
-const labelOf = (source: unknown, entityId: string) =>
-  String(
-    rows(source, 'entities').find((e) => e.entityId === entityId)?.label ??
-      entityId,
-  );
-const roleLabel = (start: Row) =>
-  String(start.label ?? '').replace(/^Hand over /u, '');
-function ownerPage(source: unknown, ownerEntity: string) {
-  const local = (ownerEntity.split(':')[1] ?? '').split('.').slice(1).join('.');
-  return rows(source, 'surfaces').find(
-    (s) =>
-      s.surfaceId === `${ns(ownerEntity)}:surface.${local}_detail` &&
-      s.surfaceRole === 'record' &&
-      active(s),
-  );
-}
-const actionsOf = (page: Row | undefined) => rows(page?.composition, 'actions');
 
 export const SLOT_CORRECTIONS_SENTENCES = Object.freeze({
   notTracked: (role: string) =>
@@ -133,10 +106,8 @@ function roleProblem(source: unknown, start: Row): string | null {
   const b = bookingOf(start)!;
   const owner = labelOf(source, String(b.ownerEntity));
   const page = ownerPage(source, String(b.ownerEntity));
-  if (!page) return SLOT_CORRECTIONS_SENTENCES.noPage(owner);
-  const task = String(start.operationId).replace(':operation.', ':action.');
-  if (!actionsOf(page).some((a) => a.actionId === task))
-    return SLOT_CORRECTIONS_SENTENCES.noBookings(roleLabel(start));
+  const unplaced = pageProblem(source, start, SLOT_CORRECTIONS_SENTENCES);
+  if (unplaced) return unplaced;
   if (
     !correctionOf(source, String(b.slotId)) &&
     actionsOf(page).length + 3 > RECORD_ACTION_DISPLAY_LIMIT
@@ -188,9 +159,7 @@ export function slotCorrectionsTargets(
         ...(problem && { problem }),
       };
     })
-    .sort((a, b) =>
-      `${a.ownerLabel} ${a.role}`.localeCompare(`${b.ownerLabel} ${b.role}`),
-    );
+    .sort(byOwnerAndRole);
 }
 
 /** What the owner turns on, in full: the form and the approver read the same. */

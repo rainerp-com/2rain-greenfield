@@ -7,6 +7,7 @@ import {
   slotTasksRevision,
 } from './booking-slot.js';
 import type { z } from 'zod';
+import { active, rows, type Row } from './booking-slot-reads.js';
 
 /**
  * CUSTOMIZE-FORMS-2 (BOOKING-SLOT-UI §3.1, slice 3): the catalog the
@@ -19,13 +20,6 @@ import type { z } from 'zod';
  * missing Tasks is not listed.
  */
 
-type Row = Record<string, unknown>;
-const rows = (source: unknown, key: string): Row[] => {
-  const value = (source as Row | null)?.[key];
-  return Array.isArray(value) ? (value as Row[]) : [];
-};
-const active = (row: Row | undefined): row is Row =>
-  row !== undefined && row.lifecycle !== 'retired';
 const VERBS = ['hold', 'confirm', 'cancel'] as const;
 const TASK_LABEL = { hold: 'Hold', confirm: 'Confirm', cancel: 'Cancel' };
 
