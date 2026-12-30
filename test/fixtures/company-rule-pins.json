@@ -55,10 +55,10 @@
     ]
   },
   "customerBWords": {
-    "targets": "49bf93aa7942a82c542a15e9ab48c28706fc681b4209e4477955d1ddb770555c",
-    "prompt": "c949ac72a429c162f1d8355affbd0920a104dcdf3641f0fe0bf0bc01265b98bb",
-    "schema": "90bc5d9328be43d605e4374bc29083568fea6bcf86c07e6b60288aafe23ebbc4",
-    "words": "c318de93e41682ff3d33c1a7e262ca2cb51b0bb847c10fd6241719a4e5e60945",
+    "targets": "87ae4b20cd2fd91b27f07b2d315f5a6da1d3fc83628491b6bbc6b21f557620df",
+    "prompt": "bae94ec7126e10ae36b3cbc9db5604a5834e63043dafd18c2952cd08152c266e",
+    "schema": "240e66db6e954615fad28f95adfa48ef9942c5a3227cf5c8e6add041093a54d5",
+    "words": "fd357c1c1a6cebb0d907468eacdea219c3064e1ab7c7b7ee4cd32d26098ad939",
     "diff": "38591af5b45cebb44a49926f2022ce553b9681aef2f234c47015118e476fa4b0"
   }
 }
