@@ -14828,23 +14828,41 @@ async function suggestionsFor(
     ? input[operation.systemInputArgumentKey]
     : null;
   const left = leftEmptyShown(input).leftEmpty ?? [];
-  const asked = (
-    await gateways.operationGateway.suggestStarts(
-      view,
-      operation.operationId,
-      {
-        relations,
-        values: (input.values ?? {}) as Readonly<Record<string, unknown>>,
-      },
-      typeof company === 'string' ? company : null,
-    )
-  ).filter(
-    ({ fieldId, link }) =>
-      submission[`${SUGGESTION_SEEN}${fieldId}`] !== 'yes' &&
-      !left.includes(fieldId) &&
-      // CHOICE-MEMORY-1: only what this form asks can be shown on it.
-      (link || submission[`value:${fieldId}`] !== undefined),
+  const values = (input.values ?? {}) as Readonly<Record<string, unknown>>;
+  const inCompany = typeof company === 'string' ? company : null;
+  const shown = ({ fieldId, link }: SuggestedStart) =>
+    submission[`${SUGGESTION_SEEN}${fieldId}`] !== 'yes' &&
+    !left.includes(fieldId) &&
+    // CHOICE-MEMORY-1: only what this form asks can be shown on it.
+    (link || submission[`value:${fieldId}`] !== undefined);
+  const known = await gateways.operationGateway.suggestStarts(
+    view,
+    operation.operationId,
+    { relations, values },
+    inCompany,
   );
+  // FIRST-GUESS-1: asked once, for what is blank and was not seen yet.
+  const guesses = await gateways.operationGateway.guessStarts(
+    view,
+    [
+      {
+        operationId: operation.operationId,
+        relations,
+        values,
+        not: [
+          ...left,
+          ...known.map(({ fieldId }) => fieldId),
+          ...Object.keys(submission).flatMap((key) =>
+            key.startsWith(SUGGESTION_SEEN)
+              ? [key.slice(SUGGESTION_SEEN.length)]
+              : [],
+          ),
+        ],
+      },
+    ],
+    inCompany,
+  );
+  const asked = [...known, ...guesses[0]!].filter(shown);
   // Only somebody the form can show already chosen is suggested.
   const found: (SuggestedStart & { option?: SurfaceRelationPickerOption })[] =
     [];
@@ -14893,7 +14911,9 @@ async function suggestionsFor(
     suggested: Object.fromEntries(
       found.map((one) => [one.fieldId, proposalNote(one)]),
     ),
-    remembered: found.flatMap(({ fieldId, told }) => (told ? [fieldId] : [])),
+    remembered: found.flatMap(({ fieldId, told, guess }) =>
+      told || guess !== undefined ? [fieldId] : [],
+    ),
   };
 }
 

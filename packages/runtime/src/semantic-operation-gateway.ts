@@ -3,6 +3,7 @@ import {
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
   proposedStarts,
+  type CompiledMemory,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { ChosenTold } from '../../canonical-model/src/starting-value.js';
 import type { VoidAgain } from '../../canonical-model/src/open-item-void.js';
@@ -897,6 +898,53 @@ export interface SuggestedStart {
   readonly link: boolean;
   readonly from?: string;
   readonly told?: ChosenTold;
+  /** FIRST-GUESS-1: nothing was chosen before; why this could be it. */
+  readonly guess?: string;
+}
+/** FIRST-GUESS-1: more than so many values are no list to guess from. */
+export const GUESSED_FROM_AT_MOST = 300;
+/** FIRST-GUESS-1: a new record of which the form shows blank fields. */
+export interface GuessCase {
+  readonly operationId: string;
+  readonly relations: Readonly<Record<string, string>>;
+  readonly values?: Readonly<Record<string, unknown>>;
+  /** Of a line: the fields and links of its record, as they are typed. */
+  readonly above?: Readonly<Record<string, unknown>>;
+  /** Fields that have a proposal already, or that a person left empty. */
+  readonly not?: readonly string[];
+}
+/** FIRST-GUESS-1: never a choice: it has no count, no day and nobody's name. */
+export interface GuessedChoice {
+  readonly value: ImmutableJsonValue;
+  /** Why, in one line. */
+  readonly guess: string;
+}
+export interface GuessQuestion extends Omit<ChoiceQuestion, 'same'> {
+  readonly cases: readonly {
+    readonly same: ChoiceQuestion['same'][number];
+    /** What is known of it, by its label: only what the person of `view` may
+     * read. It is told to the model as data. */
+    readonly words: Readonly<Record<string, string>>;
+  }[];
+}
+/** What this person may choose: each value with what it is called. */
+export type GuessList = readonly {
+  readonly value: string;
+  readonly label: string;
+}[];
+export interface GuessAsked {
+  readonly list: GuessList;
+  /** What of the record may be told, and what it is called. */
+  readonly tells: NonNullable<CompiledMemory['guess']>;
+}
+export interface GuessAsks {
+  /** The case, by its place, and the field a guess may be made for. */
+  readonly open: readonly {
+    readonly at: number;
+    readonly fieldId: string;
+    readonly entityId: string;
+  }[];
+  readonly lists: ReadonlyMap<string, GuessAsked>;
 }
 /** CHOICE-MEMORY-1: what was chosen before for the same values. */
 export interface ProposedChoice extends ChosenTold {
@@ -963,6 +1011,24 @@ export interface SemanticOperationExecutor {
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> &
       ChoiceQuestion,
   ): Promise<readonly (ProposedChoice | null)[]>;
+  /** FIRST-GUESS-1: what may be guessed, and from which lists. */
+  guessAsks?(
+    request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
+      readonly cases: readonly {
+        readonly entityId: string;
+        /** Absent: every field of the type that lets the form guess. */
+        readonly fieldId?: string;
+        readonly record: {
+          readonly values: Readonly<Record<string, unknown>>;
+          readonly links: Readonly<Record<string, string | null>>;
+          readonly given?: Readonly<Record<string, unknown>>;
+          readonly above?: Readonly<Record<string, unknown>>;
+        };
+        readonly not?: readonly string[];
+      }[];
+      readonly company: string | null;
+    },
+  ): Promise<GuessAsks>;
   askChoicesTogether?(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'> & {
       readonly definition: RegisteredRecordOperationDefinition;
@@ -4133,6 +4199,93 @@ export class SemanticOperationGateway {
         ...question,
       })) ?? question.same.map(() => null)
     );
+  }
+
+  /**
+   * FIRST-GUESS-1: what may be guessed for new records of these actions, by
+   * the rights of `view`; or, with a question, for one field without a record.
+   */
+  async guessAsks(
+    view: IssuedRequestRuntimeView,
+    asked: readonly GuessCase[] | GuessQuestion,
+    company: string | null,
+  ): Promise<GuessAsks | null> {
+    assertRequestRuntimeView(view);
+    const cases: Parameters<
+      NonNullable<SemanticOperationExecutor['guessAsks']>
+    >[0]['cases'][number][] = [];
+    if ('cases' in asked)
+      for (const { same } of asked.cases)
+        cases.push({
+          entityId: asked.entityId,
+          fieldId: asked.fieldId,
+          record: { values: {}, links: {}, given: same },
+        });
+    else {
+      const may = new Map<string, string | null>();
+      for (const one of asked) {
+        if (!may.has(one.operationId)) {
+          const definition = readPinnedOperationCatalog(view).find(
+            (op) => op.operationId === one.operationId,
+          ) as RegisteredRecordOperationDefinition | undefined;
+          may.set(
+            one.operationId,
+            definition?.effect.kind === 'createRecordEffect' &&
+              (await this.previewTaskEligibility(
+                view,
+                [one.operationId],
+                company,
+              )) === 'eligible'
+              ? definition.effect.entity.targetId
+              : null,
+          );
+        }
+        const entityId = may.get(one.operationId);
+        // Its place among the cases stays, also where nothing is asked.
+        cases.push({
+          entityId: entityId ?? '',
+          record: {
+            values: one.values ?? {},
+            links: one.relations,
+            ...(one.above && { above: one.above }),
+          },
+          ...(one.not && { not: one.not }),
+        });
+      }
+    }
+    return (
+      (await this.executor?.guessAsks?.({
+        view,
+        context: trustedContextForRequestRuntimeView(view),
+        cases,
+        company,
+      })) ?? null
+    );
+  }
+
+  /**
+   * FIRST-GUESS-1: a guess for the blank fields of new records, one list for
+   * each, where nothing was chosen before. One question for all of them.
+   * Without a model there are none. It writes nothing.
+   */
+  guessStarts(
+    _view: IssuedRequestRuntimeView,
+    cases: readonly GuessCase[],
+    _company: string | null,
+  ): Promise<readonly (readonly SuggestedStart[])[]> {
+    return Promise.resolve(cases.map(() => []));
+  }
+
+  /**
+   * FIRST-GUESS-1: the same for an engine that has words and no record yet.
+   * `proposeChoices` never answers with a guess: whoever asks here knows that
+   * it is none of a person's choices and no proof of anything.
+   */
+  guessChoices(
+    _view: IssuedRequestRuntimeView,
+    question: GuessQuestion,
+  ): Promise<readonly (GuessedChoice | null)[]> {
+    return Promise.resolve(question.cases.map(() => null));
   }
 
   /** CHOICE-MEMORY-1: before a press that makes many records by this action. */

@@ -358,6 +358,10 @@ export interface ChosenTold {
 export const chosenWords = ({ times, more, last, by }: ChosenTold): string =>
   `chosen ${more ? 'at least ' : ''}${times === 1 ? 'once' : `${String(times)} times`} before${last === null ? '' : `, last on ${last}`}${by === null ? '' : ` by ${by}`}`;
 
+/** FIRST-GUESS-1: never told as a choice, and never without its reason. */
+export const guessWords = (why: string): string =>
+  `A guess, nothing was chosen before: ${why}`;
+
 /** Why a place that holds something gives nothing. */
 export type PlaceRefusal = 'unseen' | 'archived' | 'company' | 'long';
 /** What one place gave; a null value without a reason: nothing is there. */

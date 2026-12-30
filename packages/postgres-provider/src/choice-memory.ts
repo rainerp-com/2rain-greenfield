@@ -21,6 +21,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { CompiledMemory } from '../../canonical-model/src/starting-value-schema.js';
 import {
   CHOSEN_WORDS,
+  LEFT_EMPTY,
   type ChosenTold,
 } from '../../canonical-model/src/starting-value.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
@@ -75,6 +76,9 @@ export interface RememberedChoice {
   readonly order: string | null;
   readonly at: string | null;
   readonly documentId: string | null;
+  /** FIRST-GUESS-1: it was brought in from somewhere else; the day it is of,
+   * where the company said which date that is. Nobody here chose it. */
+  readonly brought?: { readonly day: string | null };
 }
 
 const entityOf = (storage: StorageTargetPayloadV1, id: string): Entity => {
@@ -178,7 +182,12 @@ export async function sameValues(
 
 /** The records that count, joined to the record they stand on where a field it
  * goes by stands there. `where` holds all but what has to be the same. */
-export function countedRecords(asked: MemoryAsked, values: unknown[]) {
+export function countedRecords(
+  asked: MemoryAsked,
+  values: unknown[],
+  /** FIRST-GUESS-1: instead, those on which a person left the field empty. */
+  emptied = false,
+) {
   const { storage, remembers, company, own } = asked;
   const entity = entityOf(storage, asked.entityId);
   const bind = (value: unknown) => `$${String(values.push(value))}`;
@@ -198,9 +207,13 @@ export function countedRecords(asked: MemoryAsked, values: unknown[]) {
     ...(entity.legalEntity
       ? [`s.${q(entity.legalEntity.column)} = ${bind(company)}::uuid`]
       : []),
-    `${chosen} IS NOT NULL`,
-    `${chosen}::text <> ''`,
-    `${kind} IS NOT NULL`,
+    ...(emptied
+      ? [`${chosen} IS NULL`, `${basis} = ${bind(LEFT_EMPTY)}`]
+      : [
+          `${chosen} IS NOT NULL`,
+          `${chosen}::text <> ''`,
+          `${kind} IS NOT NULL`,
+        ]),
   ];
   for (const plan of own.get(asked.entityId) ?? [])
     where.push(ownRecordsCondition(storage, plan, values, 's'));
@@ -210,7 +223,10 @@ export function countedRecords(asked: MemoryAsked, values: unknown[]) {
     );
   const parents = new Map<string, string>();
   const joins: string[] = [];
-  for (const { via, entityId } of remembers.same) {
+  for (const { via, entityId } of [
+    ...remembers.same,
+    ...(remembers.day ? [remembers.day] : []),
+  ]) {
     if (via === undefined || parents.has(via)) continue;
     const alias = `p${String(parents.size)}`;
     parents.set(via, alias);
@@ -235,9 +251,13 @@ export function countedRecords(asked: MemoryAsked, values: unknown[]) {
       one.sourceEntityId === asked.entityId &&
       one.ownership === 'parentScopedChild',
   );
+  const { day } = remembers;
   return {
     chosen: `${chosen}::text`,
     kind,
+    day: day
+      ? `to_char(${day.via === undefined ? 's' : parents.get(day.via)!}.${q(columnOf(storage, day.entityId, day.fieldId).name)}, 'YYYY-MM-DD')`
+      : 'NULL',
     id: `s.${q(entity.recordIdentity.column)}`,
     parent: line ? `s.${q(line.relationColumn.physicalName)}::text` : 'NULL',
     parentType: line?.targetEntityId ?? null,
@@ -319,6 +339,8 @@ interface Candidate {
   readonly choice: string;
   readonly parent: string | null;
   readonly kind: 'chosen' | 'checked';
+  /** The day of the record, where the company says which date that is. */
+  readonly day: string | null;
 }
 interface Chosen {
   readonly order: string;
@@ -327,8 +349,11 @@ interface Chosen {
   /** `person`: it is what the words say; `checked`: the program wrote it and a
    * person said yes to it; `program`: nobody did. */
   readonly writer: 'person' | 'checked' | 'program';
+  /** It came from somewhere else, with a file. */
+  readonly brought: boolean;
 }
 
+const BROUGHT = `(i.channel = 'IMPORT')`;
 const WRITER = `CASE WHEN i.channel NOT IN ('AGENT','SYSTEM','WORKFLOW')
                          AND x.execution_principal_kind = 'HUMAN' THEN 'person'
                     WHEN x.approving_human_id IS NOT NULL THEN 'checked'
@@ -357,16 +382,17 @@ async function chosenAt(
       `SELECT c.id, coalesce(d.stored_order, p.stored_order)::text AS "order",
               coalesce(d.recorded_at, p.recorded_at) AS at,
               coalesce(d.change_document_id, p.change_document_id)::text AS document,
-              coalesce(d.writer, p.writer) AS writer
+              coalesce(d.writer, p.writer) AS writer,
+              coalesce(d.brought, p.brought) AS brought
          FROM (SELECT DISTINCT * FROM unnest($3::text[], $4::text[]) u(id, parent)) c
          LEFT JOIN LATERAL (
-           SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer
+           SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer, ${BROUGHT} AS brought
              FROM ${DOCUMENTS}
               AND x.record_type = $5 AND x.record_id = c.id
               AND (x.changes @> $6::jsonb OR x.changes @> $7::jsonb)
             ORDER BY x.stored_order DESC LIMIT 1) d ON true
          LEFT JOIN LATERAL (
-           SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer
+           SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer, ${BROUGHT} AS brought
              FROM ${DOCUMENTS}
               AND d.stored_order IS NULL
               AND x.record_type = $8 AND x.record_id = c.parent
@@ -397,7 +423,7 @@ async function candidatesOf(
 }> {
   const values: unknown[] = [];
   const bind = (value: unknown) => `$${String(values.push(value))}`;
-  const { chosen, kind, id, parent, parentType, from, where, same } =
+  const { chosen, kind, id, parent, parentType, from, where, same, day } =
     countedRecords(asked, values);
   const one = questions.length === 1 ? questions[0]! : null;
   const compared = same.map(({ column, type, kind: of, said }, at) => {
@@ -411,7 +437,7 @@ async function candidatesOf(
     ...compared,
     ...(among === null ? [] : [`${id} = ANY(${bind(among)}::uuid[])`]),
   ].join('\n          AND ');
-  const columns = `${id}::text AS id, ${chosen} AS choice, ${parent} AS parent, ${kind} AS kind`;
+  const columns = `${id}::text AS id, ${chosen} AS choice, ${parent} AS parent, ${kind} AS kind, ${day} AS day`;
   const text = one
     ? `SELECT 0 AS at, ${columns} FROM ${from} WHERE ${all}
         ${among === null ? `LIMIT ${String(REMEMBERED_AT_MOST + 1)}` : ''}`
@@ -429,6 +455,52 @@ async function candidatesOf(
     rows: one ? rows : rows.map((row) => ({ ...row, at: row.at - 1 })),
     parentType,
   };
+}
+
+const dayAt = (at: Date) => at.toISOString().slice(0, 10);
+/** The day of what was brought in: never later than the day it came. */
+const dayOf = ({ at }: Chosen, day: string | null): string | null =>
+  day === null || day > dayAt(at) ? null : day;
+
+/**
+ * FIRST-GUESS-1: what was brought in stands where its own day puts it: before
+ * the first choice that was made here on that day or later. What was made here
+ * keeps the order it was stored in, for `recorded_at` is told by two clocks.
+ * Without a day of its own it stands with the day it came, as made here.
+ */
+function placesOf(
+  counted: readonly {
+    readonly order: bigint;
+    readonly day: string | null;
+    readonly change?: Chosen | undefined;
+  }[],
+): (one: (typeof counted)[number]) => string {
+  const own = ({ change, day }: (typeof counted)[number]) =>
+    change?.brought ? dayOf(change, day) : null;
+  const here = counted
+    .filter((one) => own(one) === null)
+    .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0));
+  let last = '';
+  const until = here.map(({ change }) => {
+    const day = change ? dayAt(change.at) : '';
+    return (last = day > last ? day : last);
+  });
+  const places = new Map<(typeof counted)[number], string>();
+  // As text: the place among those made here, then the day.
+  const at = (n: number, day: string) => `${String(n).padStart(9, '0')} ${day}`;
+  for (const [n, one] of here.entries()) places.set(one, at(n, '~'));
+  for (const one of counted) {
+    const day = own(one);
+    if (day === null) continue;
+    let [low, high] = [0, here.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (until[middle]! >= day) high = middle;
+      else low = middle + 1;
+    }
+    places.set(one, at(low, day));
+  }
+  return (one) => places.get(one)!;
 }
 
 /** By choice, the one a person chose last first; one that was only ever checked
@@ -455,6 +527,7 @@ function inOrder(
       },
     ];
   });
+  const place = placesOf(counted);
   const newer = (
     a: (typeof counted)[number],
     b: (typeof counted)[number],
@@ -463,17 +536,21 @@ function inOrder(
       ? a.chosen
         ? -1
         : 1
-      : a.order !== b.order
-        ? a.order < b.order
+      : place(a) !== place(b)
+        ? place(a) < place(b)
           ? 1
           : -1
-        : a.id < b.id
-          ? 1
-          : -1;
+        : a.order !== b.order
+          ? a.order < b.order
+            ? 1
+            : -1
+          : a.id < b.id
+            ? 1
+            : -1;
   return [
     ...Map.groupBy(counted.sort(newer), ({ choice }) => choice).entries(),
   ].map(([choice, all]) => {
-    const { id, change } = all[0]!;
+    const { id, change, day } = all[0]!;
     return {
       choice,
       recordId: id,
@@ -482,6 +559,7 @@ function inOrder(
       order: change?.order ?? null,
       at: change?.at.toISOString() ?? null,
       documentId: change?.document ?? null,
+      ...(change?.brought && { brought: { day: dayOf(change, day) } }),
     };
   });
 }
@@ -517,7 +595,7 @@ async function walkedBack(
          SELECT (SELECT min(stored_order)::text FROM step) AS until,
                 (SELECT count(*) FROM step) = ${String(many)} AS "full",
                 (SELECT coalesce(jsonb_agg(jsonb_build_array(x.record_id, x.stored_order::text,
-                          x.recorded_at, x.change_document_id, ${WRITER})), '[]')
+                          x.recorded_at, x.change_document_id, ${WRITER}, ${BROUGHT})), '[]')
                    FROM ${DOCUMENTS}
                     AND x.change_document_id IN (SELECT change_document_id FROM newest)) AS seen`,
         [
@@ -531,15 +609,16 @@ async function walkedBack(
     );
     const { until, full, seen } = step.rows[0]!;
     const fresh: string[] = [];
-    for (const [id, order, moment, document, writer] of seen as [
+    for (const [id, order, moment, document, writer, brought] of seen as [
       string,
       string,
       string,
       string,
       Chosen['writer'],
+      boolean,
     ][])
       if (!at.has(id)) {
-        at.set(id, { order, at: new Date(moment), document, writer });
+        at.set(id, { order, at: new Date(moment), document, writer, brought });
         fresh.push(id);
       }
     if (fresh.length)
@@ -552,7 +631,10 @@ async function walkedBack(
             of === choice &&
             kind === 'chosen' &&
             at.get(id)?.order === order &&
-            at.get(id)?.writer === 'person',
+            at.get(id)?.writer === 'person' &&
+            // One that was brought in may be of an older day than what
+            // was stored before it: then the walk goes on.
+            !at.get(id)?.brought,
         ),
       )
     )
@@ -605,6 +687,34 @@ export async function chosenBefore(
           : inOrder(own, when, false, forgotten, prints[place]!);
   }
   return answers;
+}
+
+/** FIRST-GUESS-1: for which of these values a person left the field empty, on a
+ * record that the one who asks may open: that is a no, and it is kept. */
+export async function turnedDown(
+  asked: MemoryAsked,
+  questions: readonly (readonly (string | null)[])[],
+): Promise<readonly boolean[]> {
+  const values: unknown[] = [];
+  const { from, where, same } = countedRecords(asked, values, true);
+  const bind = (value: unknown) => `$${String(values.push(value))}`;
+  const { rows } = await asked.client.query<{ at: number }>(
+    `SELECT a.at::int AS at
+       FROM unnest(${same.map((_one, n) => `${bind(questions.map((said) => said[n] ?? null))}::text[]`).join(', ')})
+            WITH ORDINALITY a(${same.map((_one, n) => `v${String(n)}`).join(', ')}, at)
+      WHERE EXISTS (SELECT FROM ${from}
+                     WHERE ${[
+                       ...where,
+                       ...same.map(({ column, type, kind, said }, n) =>
+                         kind === 'text'
+                           ? `${said} = a.v${String(n)}`
+                           : `${column} = a.v${String(n)}::${type}`,
+                       ),
+                     ].join(' AND ')})`,
+    values,
+  );
+  const down = new Set(rows.map(({ at }) => at - 1));
+  return questions.map((_one, at) => down.has(at));
 }
 
 /** What some records say and chose, with everything that was chosen for the same
@@ -679,8 +789,16 @@ export async function choiceTold(
       )
     : { rows: [] };
   const of = new Map(rows.map((row) => [row.id, row]));
-  return choices.map(({ times, more, documentId }) => {
+  return choices.map(({ times, more, documentId, brought }) => {
     const row = documentId === null ? undefined : of.get(documentId);
+    // Whoever brought it in is not who chose it.
+    if (brought)
+      return {
+        times,
+        ...(more && { more }),
+        last: brought.day ?? row?.last ?? null,
+        by: null,
+      };
     return {
       times,
       ...(more && { more }),

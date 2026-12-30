@@ -142,6 +142,7 @@ import {
 import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
 import { forgetChoiceEngine } from './choice-forget.js';
+import { firstGuess, type FirstGuess, type GuessModel } from './first-guess.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_PROVIDER,
@@ -615,6 +616,7 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
+  operationGateway.guessesFrom(firstGuess({ operationGateway, queryGateway }));
   const approvals = new PostgresMoveApprovalService(
     runtimePool,
     queryGateway,
@@ -1859,6 +1861,35 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ) {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.proposeChoices(...args));
+  }
+
+  /** FIRST-GUESS-1: who makes the guesses; without a model there are none. */
+  #guesses: FirstGuess | undefined;
+  guessesFrom(guesses: FirstGuess): void {
+    this.#guesses = guesses;
+  }
+  /** The model of this server, each call counted by whoever hands it in. */
+  guessWith(model: GuessModel | null): void {
+    this.#guesses!.model = model;
+  }
+
+  override async guessAsks(
+    ...args: Parameters<SemanticOperationGateway['guessAsks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.guessAsks(...args));
+  }
+
+  override async guessStarts(
+    ...args: Parameters<SemanticOperationGateway['guessStarts']>
+  ) {
+    return this.#guesses?.starts(...args) ?? super.guessStarts(...args);
+  }
+
+  override async guessChoices(
+    ...args: Parameters<SemanticOperationGateway['guessChoices']>
+  ) {
+    return this.#guesses?.choices(...args) ?? super.guessChoices(...args);
   }
 
   override async askChoicesTogether(

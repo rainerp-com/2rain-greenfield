@@ -3,7 +3,10 @@ import {
   startingValues,
   type CompiledStartingValue,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
-import { chosenWords } from '../../../packages/canonical-model/src/starting-value.js';
+import {
+  chosenWords,
+  guessWords,
+} from '../../../packages/canonical-model/src/starting-value.js';
 import type { SuggestedStart } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { escapeHtml } from './html.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
@@ -106,10 +109,13 @@ export const suggestedFrom = (from: string): string =>
 export const proposalNote = ({
   from,
   told,
-}: Pick<SuggestedStart, 'from' | 'told'>): string =>
-  told
-    ? `Proposed: ${chosenWords(told)}. Save to keep it, or choose another one.`
-    : suggestedFrom(from ?? '');
+  guess,
+}: Pick<SuggestedStart, 'from' | 'told' | 'guess'>): string =>
+  guess !== undefined
+    ? `${guessWords(guess)}${/[.!?…]$/u.test(guess) ? '' : '.'} Save to keep it, or choose another one.`
+    : told
+      ? `Proposed: ${chosenWords(told)}. Save to keep it, or choose another one.`
+      : suggestedFrom(from ?? '');
 /** Above the form: why nothing was saved yet. */
 export const SUGGESTED_FIRST =
   'Nothing was saved yet. What you left blank has a suggestion: look at it, change it if it is not right, and save again.';
