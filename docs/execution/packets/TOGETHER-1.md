@@ -1,6 +1,6 @@
 # TOGETHER-1: several companies as one
 
-Status: BUILDING (slice 2 is built and green in the lane; the musts of the read of slice 1 come first)
+Status: BUILT (slices 1 and 2; gates green in the lane; the full run rides the orchestrator's batch)
 CI tier: pull request
 Branch `packet/TOGETHER-1` from b4d5630f7b. Critical: money and company separation. Slice 1 is the brief's 1 to 4, slice 2 its 5. Invented names and amounts only.
 
@@ -12,12 +12,14 @@ Branch `packet/TOGETHER-1` from b4d5630f7b. Critical: money and company separati
 | `platform.ledger_together_goods` | `north_star_runtime`, as 0380 | the statements of EVERY company named (0380's gate), then both papers of each pair (`intercompany_pair_may`), then in each company the right to what goods cost (`stock_cost_right`) | It gives the program the papers two own companies made for each other and how the goods in them moved, so that what one earned from the other is not counted; a person who lacks one of these rights gets nothing of it |
 
 ## Where this stands
-Slice 1 closed at `CODE FINAL TOGETHER-1 SLICE 1`; its runs stand in that commit's record. The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1-design`.
-- **Slice 2, green on PostgreSQL:** `together-goods` 10 cases through the app's own actions (ordered, received, taken out, billed, added to stock, half sold on, half sold back) on an order type made up in Customize; `together-papers` 4, `-reports` 8, `-split` 6, `companies-together` and `-rights`, `own-company-bills` 4 files, `source-rights-everywhere`, five that read open accounts. `check:schema` passes.
-- **Unit:** `goods-between` 29: the plan's figures and every case of must 5. Types, lint, the unit files that name a changed module, and architecture but for what needs Docker or a user that is not root.
-- **Controls, red and restored on the last code:** seven `t2-`, four `t1-`, `ir1-fee-taken-out`; the other older ones on slice 1.
-- **Not run:** the whole unit suite on slice 2, a browser, the full run. A third own company, moved on at cost, made into something else, sent back and earlier times are proved on the arithmetic, not through the app.
-- **Known limits:** the assistant can name a list only once it stands in the design; changing the set-up and taking it off through the assistant has no test of its own.
+The reads are `reviews/TOGETHER-1-design.md` and `reviews/TOGETHER-1-code-1.md` (branches `claude/review-TOGETHER-1-design`, `-code-1`).
+- **The read of slice 1, cured:** M1 a bill made again is one bill, and the whole difference has a row where the papers do not add up to it; M2 both amounts are said, in each month; M3 a line of 0.00 stops only itself. Shoulds 1, 3 to 10, 12 to 14 done. 2: tested with a new bill; no lock was added, the key of a line in the database holds it. 11: the two periods of a comparison are two moments, and so are the papers, which leave the figures only where they equal the books.
+- **Should 15:** another tenant, only own records and a hidden field are tested, with controls; "two currencies" has the control `ir1-one-currency`. **Still without a test:** the set-up through the assistant, a comparison period, credits and part payments and an earlier year in the source, a share in a split, a void that frees its lines.
+- **Green on PostgreSQL:** `together-goods` 10 cases through the app's own actions on an order type made up in Customize (ordered, received, taken out, billed, added to stock, half sold on, half sold back); `-papers` 6, `-reports` 9, `-split` 9; `companies-together` and `-rights`, `own-company-bills` 4 files, `source-rights-everywhere`, `docgen-bill`, `builder-line-billing`, `pairs-fix`, `staff-open-kinds`, `stage-bills-sections`, `many-makers`, five that read open accounts. `check:schema` passes.
+- **Unit:** `goods-between` 35: the plan's figures, must 5, the five corrections. Types, lint, the unit files that name a changed module; architecture but for what needs Docker or a user that is not root. The whole unit suite was green on slice 1.
+- **Controls, red and restored on the last code:** ten `t1-`, eight `t2-`; `ir1-fee-taken-out` and the other older ones before the cures.
+- **Not run:** the whole unit suite after slice 1, a browser, the full run. A third own company, moved on at cost, made into something else, sent back and earlier times are proved on the arithmetic, not through the app.
+- **For the joiner:** the read's list holds: `DOCGEN_LINE_CUSTOMER_SURFACE_READER` above the highest number, `seenInEach` and `limited`, `askIn` in every `SourceRun`, `taken.stocked` inside `pressed.one`, 0409 stated again with every lane's rows.
 
 **A company adds this by** making a list of its own (account number, shared line) and a report in Customize that reads "Several companies as one" and names that list; **sees then** one income statement and one balance sheet of its companies, what was taken out and what could not be; **and without it** no screen, list or question says anything of it.
 
