@@ -426,18 +426,33 @@ test(
           ['1500', 'D', 60_000],
           ['3000', 'C', 60_000],
         ]);
-        const bought = await open('putAssetInService');
+        const inUse = async () => {
+          const bought = await open('putAssetInService');
+          await done(
+            'putAssetInService',
+            await at('putAssetInService').send({
+              'ask:company': COMPANY,
+              'ask:description': 'Skiff',
+              ...pick(bought.html, 'entryNumber', /Boats, 600\.00/u),
+              'ask:inService': first,
+              'ask:lifeMonths': '60',
+              'ask:residual': '0.00',
+            }),
+          );
+        };
+        await inUse();
+        // Taken back alone, though the form filled a day in by itself.
+        const wrong = await open('putAssetInService');
+        assert.notEqual(boxOf(wrong.html, 'inService'), '');
         await done(
           'putAssetInService',
           await at('putAssetInService').send({
             'ask:company': COMPANY,
-            'ask:description': 'Skiff',
-            ...pick(bought.html, 'entryNumber', /Boats, 600\.00/u),
-            'ask:inService': first,
-            'ask:lifeMonths': '60',
-            'ask:residual': '0.00',
+            'ask:inService': boxOf(wrong.html, 'inService'),
+            ...pick(wrong.html, 'withdrawAssetNumber', /1 Skiff/u),
           }),
         );
+        await inUse();
         const wear = await open('depreciateAssets');
         const month = boxOf(wear.html, 'month');
         assert.match(month, new RegExp(` ${first.slice(0, 4)}$`, 'u'));
@@ -452,7 +467,7 @@ test(
         const gone = await open('disposeOfAsset');
         assert.match(
           wordsOf(gone.html, 'assetNumber')[0]!,
-          /1 Skiff, 590\.00 CAD, in service/u,
+          /2 Skiff, 590\.00 CAD, in service/u,
         );
       });
 

@@ -87,6 +87,9 @@ export interface BooksAct {
   readonly adds?: { readonly of: string; readonly as: string };
   /** One pick that answers two arguments: `12:3` is entry 12, line 3. */
   readonly splits?: { readonly of: string; readonly as: string };
+  /** This question is answered alone: what the form filled in by itself beside
+   * it is then not sent. */
+  readonly alone?: string;
   readonly posts?: true;
   readonly undo: string | { readonly entry: BooksActKind };
   /** The ledger proposes the whole of it, and that is what is confirmed: no
@@ -469,6 +472,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       ),
     ],
     splits: { of: 'entryNumber', as: 'lineNumber' },
+    alone: 'withdrawAssetNumber',
     undo: { entry: 'putAssetInService' },
   },
   {

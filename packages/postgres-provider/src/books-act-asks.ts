@@ -723,7 +723,8 @@ export function booksActAsks(options: {
               lineNumber: one.line_number,
             }),
             label: `${dayText(one.day)} · ${one.label}`,
-            detail: `${bankDecimal(one.dr, one.minor_unit)} ${one.currency_code}, entry ${one.entry_number}`,
+            // Two alike of one entry are told apart by their line.
+            detail: `${bankDecimal(one.dr, one.minor_unit)} ${one.currency_code}, entry ${one.entry_number}${rows.some((other) => other !== one && other.entry_number === one.entry_number) ? `, line ${String(one.line_number)}` : ''}`,
           })),
           ...offer('withdrawAssetNumber', await assets(at, inUse)),
         },

@@ -584,6 +584,9 @@ export function companyActEngines(options: {
         const all: Record<string, string> = { ...answers };
         for (const [id, { value }] of Object.entries(now?.known ?? {}))
           all[id] = answers[id] || value;
+        if (act.alone && answers[act.alone])
+          for (const [id, start] of Object.entries(now?.starts ?? {}))
+            if (id !== act.alone && all[id] === start) all[id] = '';
         if (act.joins)
           all[act.joins.of] = [all[act.joins.of], all[act.joins.from]]
             .filter(Boolean)

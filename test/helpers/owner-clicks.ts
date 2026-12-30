@@ -963,7 +963,10 @@ export function ownerClicks(
           text,
         );
         // An account is known by its number, whatever stands beside it.
-        const numbered = offered.filter((one) => one.startsWith(value + ' '));
+        // A line of an entry by what stands at its end.
+        const numbered = offered.filter(
+          (one) => one.startsWith(value + ' ') || one.endsWith(', ' + value),
+        );
         const meant =
           !offered.includes(value) && numbered.length === 1
             ? numbered[0]!
