@@ -1,3 +1,4 @@
+import { MENU_MOST } from '../../../packages/canonical-model/src/ask-list.js';
 import { askedByButton } from '../../../packages/canonical-model/src/step-catalog.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
@@ -6729,7 +6730,7 @@ function taxAccounts(page: TaxMain): string {
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Put account”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
@@ -8693,7 +8694,7 @@ function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
  * ADR-0036 §2 authorises exactly four client behaviours and a scripted combobox
  * is none of them, so the choice was between a native control and nothing.
  */
-const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
+const ENUM_SELECT_MAXIMUM_OPTIONS = MENU_MOST;
 
 /**
  * The compiled surface says what a field IS; this decides what it looks like.

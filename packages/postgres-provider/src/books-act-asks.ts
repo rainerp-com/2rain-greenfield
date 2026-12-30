@@ -10,6 +10,7 @@
 import type { Pool } from 'pg';
 
 import {
+  anyAccount,
   askedAccount,
   ACCOUNTS_COLUMNS,
   ACCOUNTS_SOURCE,
@@ -32,11 +33,7 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { choicesFrom } from './ask-choices.js';
-import {
-  bankDecimal,
-  singleCandidatePairs,
-  type MatchReview,
-} from './bank-completion-review.js';
+import { bankDecimal, type MatchReview } from './bank-completion-review.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import {
   withTrustedRequestCheck,
@@ -54,6 +51,8 @@ export interface BooksAsked {
     Record<string, { readonly value: string; readonly says: string }>
   >;
   readonly hints: readonly StepHint[];
+  /** What a person has to read before the yes. */
+  readonly notices?: readonly string[];
   /** Papers that are not in the books yet, for an act that goes on without them
    * only by a yes; the yes is to this very list. */
   readonly without?: { readonly digest: string; readonly says: string };
@@ -262,9 +261,27 @@ export function booksActAsks(options: {
       };
     };
 
+  /** For who prepares the month and may not read the books: the accounts whose
+   * lines wait, as the list of those lines names them to this person. Without
+   * that list, the account that was typed. */
+  const withLines = async (at: At): Promise<readonly StepChoice[] | null> => {
+    const left = await choicesFrom(rowsOfRecord, at.view, at.company, {
+      sourceId: BANK_LEFT_SOURCE,
+      answer: BANK_LEFT.account,
+      says: [BANK_LEFT.account],
+      only: { [BANK_LEFT.where]: ['statement'] },
+    });
+    const { bankAccountId: typed } = at.answers;
+    return left.kind === 'offered' && left.choices.length
+      ? left.choices.map((one) => ({ ...one, id: one.id.split(' ')[0]! }))
+      : typed
+        ? [{ id: typed, label: typed }]
+        : null;
+  };
+
   /** The bank accounts that have a statement open, with what that says. */
   const openStatements = async (at: At) => {
-    const all = await accounts(at, 'cash');
+    const all = (await accounts(at, 'cash')) ?? (await withLines(at));
     if (!all) return null;
     const read = (bankAccountId: string) =>
       told<MatchReview>(
@@ -375,7 +392,13 @@ export function booksActAsks(options: {
       };
     },
     [L('account_put')]: async (at) => {
-      const all = await accounts(at);
+      const every = await choicesFrom(
+        rowsOfRecord,
+        at.view,
+        at.company,
+        anyAccount,
+      );
+      const all = every.kind === 'offered' ? every.choices : null;
       const { code = '' } = at.answers;
       if (!all) return { ...NONE, starts: { active: 'yes' } };
       const now = all.find(({ id }) => id === code.trim());
@@ -397,12 +420,21 @@ export function booksActAsks(options: {
         ({ values }) => values[ACCOUNTS_COLUMNS.code] === now.id,
       );
       const kind = row?.values[ACCOUNTS_COLUMNS.kind] ?? '';
+      const active =
+        row?.values[ACCOUNTS_COLUMNS.inUse] === 'true' ? 'yes' : 'no';
       const name = now.label.slice(now.id.length).trim();
       return {
         ...NONE,
-        starts: { label: name, active: 'yes', expectedActive: 'yes' },
+        starts: { label: name, active },
+        notices: [
+          `“${now.label}” is there already. This changes that account and adds no new one.`,
+        ],
         known: {
           expectedLabel: { value: name, says: `${now.label} is there.` },
+          expectedActive: {
+            value: active,
+            says: active === 'yes' ? 'It is in use.' : 'It is switched off.',
+          },
           ...(kind && {
             kind: { value: kind, says: 'Its kind stays as it is.' },
           }),
@@ -454,6 +486,60 @@ export function booksActAsks(options: {
       const lines = review.lines ?? [];
       const said = (line: Line) =>
         `${dayText(line.date)} · ${money(line.amount)} ${review.currency ?? ''} · ${line.description}`;
+      // The review names five entries for a line at most; of a line that has more
+      // the others come from the list of what no statement has yet.
+      const bank = asked.choices.bankAccountId?.find(
+        ({ id }) => id === asked.starts.bankAccountId,
+      );
+      const left =
+        bank &&
+        lines.some(
+          (line) => Number(line.candidateCount ?? 0) > line.candidates.length,
+        )
+          ? await choicesFrom(rowsOfRecord, at.view, at.company, {
+              sourceId: BANK_LEFT_SOURCE,
+              says: [BANK_LEFT.day],
+              amount: BANK_LEFT.amount,
+              only: {
+                [BANK_LEFT.where]: ['books'],
+                [BANK_LEFT.account]: [bank.label],
+              },
+            })
+          : null;
+      const candidates = (line: Line) => {
+        const named = line.candidates.map((one) => ({
+          id: entryName(one),
+          books: `Entry ${entryName(one)} of ${dayText(one.date)}${one.reference ? `, ${one.reference}` : ''}${one.returnedWith != null ? `, returned with entry ${String(one.returnedWith)}: tick both` : ''}`,
+        }));
+        if (
+          left?.kind !== 'offered' ||
+          Number(line.candidateCount ?? 0) <= named.length
+        )
+          return named;
+        const known = new Set(named.map(({ id }) => id));
+        return [
+          ...named,
+          ...left.choices.flatMap(({ id, label, amount: of }) => {
+            const [entryNumber = '', at = '1'] = id.split('/');
+            const entry = entryName({ entryNumber, lineNumber: Number(at) });
+            return of?.value === money(line.amount) && !known.has(entry)
+              ? [{ id: entry, books: `Entry ${entry} of ${label}` }]
+              : [];
+          }),
+        ];
+      };
+      const open = lines.filter(({ match }) => !match);
+      const meant = open.map((line) => ({ line, entries: candidates(line) }));
+      /** One line and one entry that fit each other alone. */
+      const sure = meant.flatMap(({ line, entries }) =>
+        entries.length === 1 &&
+        Number(line.candidateCount ?? 1) === 1 &&
+        meant.filter((one) =>
+          one.entries.some(({ id }) => id === entries[0]!.id),
+        ).length === 1
+          ? [`${String(line.line)}=${entries[0]!.id}`]
+          : [],
+      );
       const amount = (line: Line) => ({
         amount: { value: money(line.amount), currency: review.currency ?? '' },
       });
@@ -473,23 +559,18 @@ export function booksActAsks(options: {
         // reads it and may take the tick away.
         starts: {
           ...asked.starts,
-          pairs: singleCandidatePairs(review).replaceAll(' ', ''),
+          pairs: sure.join(','),
         },
         choices: {
           ...asked.choices,
-          pairs: lines
-            .filter(({ match }) => !match)
-            .flatMap((line) =>
-              line.candidates.map((one) => {
-                const books = `Entry ${entryName(one)} of ${dayText(one.date)}${one.reference ? `, ${one.reference}` : ''}${one.returnedWith != null ? `, returned with entry ${String(one.returnedWith)}: tick both` : ''}`;
-                return {
-                  id: `${String(line.line)}=${entryName(one)}`,
-                  label: `${said(line)} is ${books}`,
-                  ...amount(line),
-                  cells: cells(line, books),
-                };
-              }),
-            ),
+          pairs: meant.flatMap(({ line, entries }) =>
+            entries.map(({ id, books }) => ({
+              id: `${String(line.line)}=${id}`,
+              label: `${said(line)} is ${books}`,
+              ...amount(line),
+              cells: cells(line, books),
+            })),
+          ),
           unmatch: lines.flatMap((line) => {
             if (!line.match) return [];
             const books = `Entry ${entryName(line.match)}`;
@@ -671,10 +752,39 @@ export function booksActAsks(options: {
       },
       choices: await between(at),
     }),
-    [L('intercompany_reverse')]: async (at) => ({
-      ...NONE,
-      starts: { date: (await today(at)) ?? '' },
-    }),
+    [L('intercompany_reverse')]: async (at) => {
+      const found = await told<{
+        more: boolean;
+        steps: readonly {
+          id: string;
+          other: string;
+          ours: boolean;
+          day: string;
+          entry: number | string;
+          currency: string;
+          amount: string;
+        }[];
+      }>(at, 'platform.ledger_intercompany_steps($1,$2,$3)');
+      const names = new Map(
+        (await at.companies()).map(({ id, label }) => [id, label]),
+      );
+      return {
+        ...NONE,
+        starts: { date: (await today(at)) ?? '' },
+        ...(found && {
+          choices: {
+            transactionId: found.steps.map((one) => ({
+              id: one.id,
+              label: `${dayText(one.day)} · ${one.ours ? 'to' : 'from'} ${names.get(one.other) ?? 'another company'}`,
+              detail: `${one.amount} ${one.currency}, entry ${String(one.entry)}`,
+            })),
+          },
+        }),
+        hints: found?.more
+          ? ['The last 200 stand here. An older one is not listed.']
+          : [],
+      };
+    },
   };
   return async (act, at) => {
     const help =

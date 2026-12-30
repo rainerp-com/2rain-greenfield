@@ -14,6 +14,7 @@ import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import { BANK_LEFT_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { calledAct } from '../helpers/books-act-press.js';
 import { asSaved } from '../helpers/as-saved.js';
 import {
   bookButton,
@@ -112,7 +113,7 @@ test(
         await t.test(
           'the list of the bank stands, the journals do not',
           async () => {
-            await press(actionOf('Start bank reconciliation'), {
+            await press(actionOf(calledAct('startReconciliation')), {
               bankAccountId: '1010',
               currency: 'CAD',
               periodStart: day,
@@ -154,7 +155,7 @@ test(
                 currency: 'CAD',
                 reason: 'It was the wrong month',
               };
-              const button = actionOf('Discard bank reconciliation');
+              const button = actionOf(calledAct('discardReconciliation'));
               await goesLive(false);
               const gone = await w.visit(w.recordUrl(LOG, record));
               assert.doesNotMatch(gone.text, /bank reconciliation/u);

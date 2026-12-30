@@ -623,6 +623,15 @@ export function companyActEngines(options: {
               rows: [{ label: 'Company', value: name?.label ?? company }],
             },
             ...parts,
+            ...(now?.notices?.length
+              ? [
+                  {
+                    kind: 'follows' as const,
+                    title: 'Read this first',
+                    sentences: now.notices,
+                  },
+                ]
+              : []),
           ],
           agreed: input,
           // The ledger finds what it locks under its own first lock.

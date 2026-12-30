@@ -230,15 +230,25 @@ function picked(
   search: string,
   name: string,
   aria: string,
+  lists: Set<string>,
 ): string {
   const choices = ask.choices ?? [];
   const menu = `<select ${name}><option value="">Choose</option>${optionsOf(ask.value)(choices)}</select>`;
-  if (!ask.letters && choices.length <= MENU_MOST) return menu;
+  if (!ask.letters && !ask.many && choices.length <= MENU_MOST) return menu;
   const now = choices.find(({ id }) => id === ask.value);
-  const list = `offers-${ask.id}`;
-  const few = ask.letters !== undefined && choices.length <= MENU_MOST;
+  const list = `offers-${ask.list ?? ask.id}`;
+  const few =
+    !ask.many && ask.letters !== undefined && choices.length <= MENU_MOST;
+  const listId = ask.letters === undefined ? list : `offers-${ask.id}`;
+  const offers = () => {
+    if (ask.many || lists.has(listId)) return '';
+    lists.add(listId);
+    return `<datalist id="${h(listId)}">${choices.map((one) => `<option value="${h(boxWords(one, choices))}">${h(pickWords(one))}</option>`).join('')}</datalist>`;
+  };
   const box = (attributes: string) =>
-    `<input ${attributes} list="${h(list)}" autocomplete="off" placeholder="Type a few letters" value="${h(ask.letters ?? (now ? boxWords(now, choices) : search))}"><datalist id="${h(list)}">${choices.map((one) => `<option value="${h(boxWords(one, choices))}">${h(pickWords(one))}</option>`).join('')}</datalist>`;
+    `<input ${attributes}${ask.many ? '' : ` list="${h(listId)}"`} autocomplete="off" placeholder="Letters of its number or name" value="${h(ask.letters ?? (now ? boxWords(now, choices) : search))}">${offers()}`;
+  // Several lines of one group pick from one list, which stands there once; one
+  // that letters made shorter is its own.
   const find = `name="${h(SEARCH + ask.id)}"`;
   // The words are a way to the menu below; the menu is what is sent.
   return few
@@ -291,6 +301,8 @@ function control(
     describedBy: '',
     wrong: false,
   },
+  /** The lists that stand on the page already. */
+  lists: Set<string> = new Set(),
 ): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
   const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
@@ -302,7 +314,7 @@ function control(
       return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
-      return picked(ask, search, name, aria);
+      return picked(ask, search, name, aria, lists);
     case 'several':
       return tickedRows(ask, under);
     case 'yesNo':
@@ -472,20 +484,27 @@ export function stepPage(
         : from.linked;
       /** One ask: its box, and under it what explains it, what is wrong with
        * it, and that a link filled it in. */
+      const lists = new Set<string>();
       const field = (ask: StepAskShown, called?: string) => {
         const id = domId(ask.id);
         const says = hintsAt(ask.id);
         const wrong = beside === true && problemAt === ask.id;
         const filled = stillLinked(ask.value, linked?.[ask.id]);
         return {
-          box: control(ask, from.search[ask.id] ?? '', called, {
-            describedBy: [
-              ...(says.length ? [`${id}-hint`] : []),
-              ...(wrong ? [`${id}-error`] : []),
-              ...(filled ? [`${id}-link`] : []),
-            ].join(' '),
-            wrong,
-          }),
+          box: control(
+            ask,
+            from.search[ask.id] ?? '',
+            called,
+            {
+              describedBy: [
+                ...(says.length ? [`${id}-hint`] : []),
+                ...(wrong ? [`${id}-error`] : []),
+                ...(filled ? [`${id}-link`] : []),
+              ].join(' '),
+              wrong,
+            },
+            lists,
+          ),
           under: `${ask.leads && (ask.choices?.length ?? 0) > 1 ? '<button class="secondary-action ask-leads" name="stepStage" value="edit" formnovalidate>Show what goes with it</button>' : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };

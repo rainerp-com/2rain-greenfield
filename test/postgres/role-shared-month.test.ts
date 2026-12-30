@@ -5,6 +5,7 @@
  * closing and every journal of its own stay the owner's.
  */
 import assert from 'node:assert/strict';
+import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
@@ -37,6 +38,8 @@ const RIGHTS = [
   'bookkeeping_account_put',
   'bookkeeping_fixed_asset_depreciate',
 ];
+
+const called = (kind: string) => buttonEntry(kind)!.button.label;
 
 test('a role books the due costs and prepares the bank of its own company', async (t) => {
   await withRoleSharedWorld('role-shared-month', async (w) => {
@@ -234,24 +237,24 @@ test('a role books the due costs and prepares the bank of its own company', asyn
         const text = pageText(shown.html);
         assert.match(text, /North Yard/u);
         for (const label of [
-          'Book the months that are due',
-          'Start bank reconciliation',
-          'Match statement lines',
+          called('recognizeOverTime'),
+          called('startReconciliation'),
+          called('matchBankLines'),
         ])
           assert.ok(text.includes(label), label);
         for (const label of [
-          'Take back the last months booked',
-          'Complete bank reconciliation',
-          'Reopen bank reconciliation',
-          'Discard bank reconciliation',
-          'Post bank fee or interest',
-          'Deposit receipts',
-          'Close books through',
-          'Reopen books',
-          'Put account',
-          'Set up chart',
-          'Depreciate fixed assets',
-          'Set books start',
+          called('reverseRecognized'),
+          called('completeReconciliation'),
+          called('reopenReconciliation'),
+          called('discardReconciliation'),
+          called('postBankLine'),
+          called('depositReceipts'),
+          called('closeBooks'),
+          called('reopenBooks'),
+          called('putAccount'),
+          called('setUpChart'),
+          called('depreciateAssets'),
+          called('setBooksStart'),
         ])
           assert.ok(!text.includes(label), label);
         const other = await page(PRIYA, south);
@@ -415,17 +418,13 @@ test('a role books the due costs and prepares the bank of its own company', asyn
           }, w.priyaId);
         assert.equal((await review(north)).lines.length, 11);
         assert.equal(await review(south), null);
-        // Nothing typed yet: the page proposes what fits.
+        // Nothing ticked yet: the form offers what fits, and has it ticked.
         const proposed = await w.task(PRIYA, north, 'bank_match', {
           bank: '1010',
         });
-        assert.match(
-          proposed.review,
-          new RegExp(
-            `Lines with one candidate: 1=${numbers[0]!}, 2=${numbers[1]!},`,
-            'u',
-          ),
-        );
+        for (const entry of numbers.slice(0, 2))
+          assert.match(proposed.review, new RegExp(`Entry ${entry} of `, 'u'));
+        assert.match(proposed.review, /\d+ ticked, CAD /u);
         const matched = await w.task(PRIYA, north, 'bank_match', {
           bank: '1010',
           pairs: numbers

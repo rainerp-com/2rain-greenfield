@@ -75,7 +75,12 @@ import {
   scannedThing,
   type ScannedThing,
 } from '../../runtime/src/record-codes.js';
-import { choicesFrom, MOST_CHOICES, type AskChoices } from './ask-choices.js';
+import {
+  choicesFrom,
+  MOST_CHOICES,
+  MOST_SENT,
+  type AskChoices,
+} from './ask-choices.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
@@ -505,6 +510,11 @@ export interface StepAskShown {
   readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
+  /** BOOKS-EASE-1: how many there are, where that is more than a form carries:
+   * `choices` then holds the one that is chosen, and letters find the others. */
+  readonly many?: number;
+  /** The list it is picked from, which several lines of a group share. */
+  readonly list?: string;
   /** BOOKS-EASE-1: letters that were typed for it and name no one yet; the
    * choices are then those that have them, or all where none has. */
   readonly letters?: string;
@@ -1276,6 +1286,14 @@ export function createStepButtonGateway(options: {
     const having = letters ? pickedByWords(choices, letters) : [];
     return having.length ? having : choices;
   };
+  /** No form carries a list of thousands: the server looks the letters up. */
+  const sent = (choices: readonly StepChoice[], chosen: string) =>
+    choices.length <= MOST_SENT
+      ? { choices }
+      : {
+          choices: choices.filter(({ id }) => id === chosen),
+          many: choices.length,
+        };
   const BLANK_LINES = 5;
   const asked = (
     button: Button,
@@ -1293,6 +1311,7 @@ export function createStepButtonGateway(options: {
       ask: StepAsk,
       label: string,
       key: string,
+      offeredAs: string,
       choices: readonly StepChoice[] | undefined,
     ): StepAskShown => ({
       id: key,
@@ -1314,9 +1333,9 @@ export function createStepButtonGateway(options: {
                 : ''
               : ''))),
       ...(['choice', 'several', 'record', 'company'].includes(ask.type) &&
-        !untold(ask, choices) && {
-          choices: narrowed(choices ?? [], letters[key]),
-        }),
+        !untold(ask, choices) &&
+        sent(narrowed(choices ?? [], letters[key]), answers[key] ?? '')),
+      list: offeredAs,
       ...(letters[key] && { letters: letters[key] }),
       ...(worded.top.some(
         ({ ask: other }) =>
@@ -1326,7 +1345,7 @@ export function createStepButtonGateway(options: {
           !asking.choices?.[other.id]?.length,
       ) && { leads: true as const }),
       // A text may be typed all the same: these are what it is likely to be.
-      ...(ask.type === 'text' && choices?.length && { choices }),
+      ...(ask.type === 'text' && choices?.length && sent(choices, '')),
     });
     return {
       kind: 'ask',
@@ -1349,7 +1368,7 @@ export function createStepButtonGateway(options: {
         )
         .map(({ ask, label }): StepAskShown | StepAskLinesShown => {
           if (ask.type !== 'lines')
-            return one(ask, label, ask.id, asking.choices?.[ask.id]);
+            return one(ask, label, ask.id, ask.id, asking.choices?.[ask.id]);
           const last = linesIn(ask, answers).at(-1) ?? -1;
           const count = Math.min(ask.most, last + 1 + BLANK_LINES);
           return {
@@ -1365,6 +1384,7 @@ export function createStepButtonGateway(options: {
                     inner.ask as StepAsk,
                     inner.label,
                     `${ask.id}.${String(at)}.${inner.ask.id}`,
+                    `${ask.id}.${inner.ask.id}`,
                     asking.choices?.[`${ask.id}.${inner.ask.id}`],
                   ),
                 ),
@@ -1451,7 +1471,7 @@ export function createStepButtonGateway(options: {
           ...(seen.hints ?? []),
           ...all.flatMap(({ id, offered }) =>
             offered.kind === 'offered'
-              ? []
+              ? offered.said.map((says) => ({ ask: id, says }))
               : [
                   {
                     ask: id,

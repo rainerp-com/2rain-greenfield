@@ -47,9 +47,56 @@ export function choiceOf(
   );
   return found[0]!.id;
 }
+/** The answer a person gives to a question by the words of one that is offered:
+ * out of its menu, or typed as the browser completes it in a long list. */
+export function pick(
+  html: string,
+  ask: string,
+  words: string | RegExp,
+): Readonly<Record<string, string>> {
+  const box = new RegExp(`<input[^>]*name="find:${ask}"[^>]*>`, 'u').exec(
+    html,
+  )?.[0];
+  if (!box) return { [`ask:${ask}`]: choiceOf(html, ask, words) };
+  const list = attribute(box, 'list');
+  const [, offered = ''] =
+    new RegExp(`<datalist id="${list}">(.*?)</datalist>`, 'su').exec(html) ??
+    [];
+  const all = [...offered.matchAll(/<option[^>]*>[^<]*/gu)].map(([one]) => ({
+    typed: attribute(one, 'value'),
+    words: plain(one),
+  }));
+  const found = all.filter((one) =>
+    typeof words === 'string' ? one.words === words : words.test(one.words),
+  );
+  assert.equal(
+    found.length,
+    1,
+    `${ask}: ${all.map((o) => o.words).join('; ')}`,
+  );
+  return { [`find:${ask}`]: found[0]!.typed };
+}
+/** Everything that is offered for a question, as it is read. */
+export function wordsOf(html: string, ask: string): readonly string[] {
+  const box = new RegExp(`<input[^>]*name="find:${ask}"[^>]*>`, 'u').exec(
+    html,
+  )?.[0];
+  if (!box) return choicesIn(html, ask).map(({ words }) => words);
+  const [, offered = ''] =
+    new RegExp(
+      `<datalist id="${attribute(box, 'list')}">(.*?)</datalist>`,
+      'su',
+    ).exec(html) ?? [];
+  return [...offered.matchAll(/<option[^>]*>[^<]*/gu)].map(([one]) =>
+    plain(one),
+  );
+}
 /** What stands in a box or a menu when the form opens. */
 export function boxOf(html: string, ask: string): string {
-  const input = new RegExp(`<input[^>]* ?name="ask:${ask}"[^>]*>`, 'u').exec(
+  const input = new RegExp(
+    `<input[^>]* ?name="(?:ask|find):${ask}"[^>]*>`,
+    'u',
+  ).exec(
     html,
   )?.[0];
   if (input) return attribute(input, 'value');

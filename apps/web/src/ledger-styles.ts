@@ -478,10 +478,10 @@ body:has(.record-selector__input:checked) .bulk-ready{display:inline-flex}
 .form-field{display:grid;align-content:start;gap:5px}
 .form-fields label{display:grid;gap:5px}
 .form-field--wide{grid-column:1/-1}
-.form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,form[data-step-ask]{display:grid;gap:12px;max-width:720px;margin-top:12px}
+.form-fields input,.form-fields select,.list-controls input,.list-controls select,.list-page-jump input,.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
+form[data-step-ask]{display:grid;gap:12px;max-width:720px;margin-top:12px}
 form[data-step-ask]>.field{display:grid;gap:5px}
 form[data-step-ask]>button{justify-self:start}
-.composition-inputs input,.composition-inputs select,.reference-search input{width:100%;min-height:var(--ctl-h);padding:0 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body)}
 .draft-header textarea,.editor-create__fields textarea,.composition-inputs textarea{width:100%;padding:8px 10px;border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;font-size:var(--t-body);resize:vertical}
 /* Every text control reads the sheet and ink, whatever form it sits in. */
 input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not(.shell-search input),select,textarea{border:1px solid var(--field-border);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}

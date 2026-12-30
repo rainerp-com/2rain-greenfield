@@ -16,12 +16,20 @@ import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { EngineRow } from './engine-source-reads.js';
 import type { StepChoice } from './step-engines.js';
 
-/** A list longer than this is no help in a form. */
-export const MOST_CHOICES = 1_000;
+/** The most rows of a list the server looks through for one question. */
+export const MOST_CHOICES = 20_000;
+/** The most of them a form carries. Above it none is sent along: a person types
+ * letters, and the server finds what has them. */
+export const MOST_SENT = 500;
 
 /** The list; or that there is none for this person, or none that fits. */
 export type AskChoices =
-  | { readonly kind: 'offered'; readonly choices: readonly StepChoice[] }
+  | {
+      readonly kind: 'offered';
+      readonly choices: readonly StepChoice[];
+      /** What its engine says of it. */
+      readonly said: readonly string[];
+    }
   | { readonly kind: 'kept' }
   | { readonly kind: 'tooMany' };
 
@@ -155,5 +163,9 @@ export async function choicesFrom(
         })),
     });
   }
-  return { kind: 'offered', choices: [...choices.values()] };
+  return {
+    kind: 'offered',
+    choices: [...choices.values()],
+    said: found.said ?? [],
+  };
 }

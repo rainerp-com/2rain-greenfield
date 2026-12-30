@@ -417,6 +417,9 @@ export interface StepButton {
   /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
    * the arguments of. No page offers that act as a bare command. */
   readonly asksFor?: string;
+  /** BOOKS-EASE-1: the sources its engine works its offers out from, beside
+   * those its questions name (`StepAsk.from`). */
+  readonly offersFrom?: readonly string[];
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -3546,6 +3549,7 @@ function companyAct({
   asks,
   posts,
   undo,
+  offersFrom,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
@@ -3586,6 +3590,7 @@ function companyAct({
       ],
       anywhere: true,
       asksFor: capabilityId,
+      ...(offersFrom && { offersFrom }),
       offered: {
         byDesign: ({ part: rows }) => {
           const operation = rows('operations').find(

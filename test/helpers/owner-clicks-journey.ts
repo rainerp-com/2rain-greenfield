@@ -1,3 +1,4 @@
+import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { booksActCalled } from './books-act-press.js';
 import assert from 'node:assert/strict';
@@ -146,11 +147,21 @@ export async function reviewAct(
 ) {
   const { kind, labels } = booksActCalled(label)!;
   if (!opened) await o.press(buttonEntry(kind)!.button.label);
-  for (const [name, value] of Object.entries(values))
+  const { asks } = booksAct(kind)!;
+  for (const [name, value] of Object.entries(values)) {
+    const label = labels[name] ?? name;
+    // What the books know already is not asked (BOOKS-EASE-1).
+    const ask = asks.find((one) => one.label === label);
+    if (ask && (await o.isKnown(label))) continue;
     await o.fill(
-      labels[name] ?? name,
-      value === 'yes' ? 'Yes' : value === 'no' ? 'No' : value,
+      label,
+      value === 'yes'
+        ? 'Yes'
+        : value === 'no'
+          ? 'No'
+          : (ask?.options?.[value] ?? value),
     );
+  }
   await o.press('Review');
   return o.reviewed();
 }

@@ -24,9 +24,10 @@ import { active, rows, target } from './record-fact.js';
 
 export const ACCOUNTS_SOURCE = 'northstar.ledger:source.accounts';
 export const ACCOUNTS_PROVIDER = 'northstar.ledger.accounts';
-/** The ledger gives a chart of at most this many accounts as one answer. */
-export const MOST_ACCOUNTS = 500;
+/** More accounts than any chart has; it never hangs on what was posted. */
+export const MOST_ACCOUNTS = 20_000;
 const HOLDS = 'northstar.ledger:column.holds';
+const IN_USE = 'northstar.ledger:column.account_in_use';
 export const ACCOUNTS_COLUMNS = {
   code: BOOKS_COLUMNS.code,
   account: BOOKS_COLUMNS.account,
@@ -34,6 +35,7 @@ export const ACCOUNTS_COLUMNS = {
   group: BOOKS_COLUMNS.group,
   currency: BOOKS_COLUMNS.currency,
   holds: HOLDS,
+  inUse: IN_USE,
 } as const;
 
 /** An account as people know it: "1010 Bank, 23,522.31 CAD". */
@@ -44,12 +46,17 @@ const PICK: EngineSourcePick = {
 };
 export type AccountKind = keyof typeof ACCOUNT_KINDS;
 /** A question that is answered by the number of an account, of these kinds or of
- * any. */
+ * any. One that is switched off is not offered for anything new. */
 export const askedAccount = (...kinds: readonly AccountKind[]): AskList => ({
   sourceId: ACCOUNTS_SOURCE,
   ...PICK,
-  ...(kinds.length && { only: { [ACCOUNTS_COLUMNS.kind]: kinds } }),
+  only: {
+    [ACCOUNTS_COLUMNS.inUse]: ['true'],
+    ...(kinds.length && { [ACCOUNTS_COLUMNS.kind]: kinds }),
+  },
 });
+/** Any account there is, to change it or to switch it on again. */
+export const anyAccount: AskList = { sourceId: ACCOUNTS_SOURCE, ...PICK };
 
 /** The fields whose text is the number of an account: of what is posted as a
  * journal, and of the budget. */
@@ -127,6 +134,11 @@ export function accountsSources(
           value: choice(ACCOUNT_GROUPS),
         },
         {
+          columnId: ACCOUNTS_COLUMNS.inUse,
+          label: 'In use',
+          value: { kind: 'yesNo' },
+        },
+        {
           columnId: ACCOUNTS_COLUMNS.currency,
           label: 'Currency',
           empty: true,
@@ -157,7 +169,14 @@ export function accountsSources(
       ownStep: true,
       explains:
         'Money in the bank, what is owed to you and costs stand above zero; so do debts and income on their own side. Below zero is the other way round.',
-      ...(fieldIds.length && { fills: [{ fieldIds, pick: PICK }] }),
+      ...(fieldIds.length && {
+        fills: [
+          {
+            fieldIds,
+            pick: { ...PICK, only: { [ACCOUNTS_COLUMNS.inUse]: ['true'] } },
+          },
+        ],
+      }),
       order: [{ columnId: ACCOUNTS_COLUMNS.code, direction: 'ascending' }],
       limits: { rows: MOST_ACCOUNTS },
     },

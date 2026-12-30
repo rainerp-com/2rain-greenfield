@@ -9,7 +9,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { booksAct } from '../../packages/canonical-model/src/books-acts.js';
-import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
+import {
+  buttonEntry,
+  type StepEngineKind,
+} from '../../packages/canonical-model/src/step-catalog.js';
 import { shippedApplication } from './design-in-use.js';
 import {
   engineForm,
@@ -40,6 +43,10 @@ const actOf = (name: string): Named => {
 /** By the words on the Task's button; undefined for any other Task. */
 export const booksActCalled = (label: string): Named | undefined =>
   Object.values(ACTS).find((act) => act.label === label);
+
+/** What the button of an act of the books is called until a company renames it. */
+export const calledAct = (kind: StepEngineKind): string =>
+  buttonEntry(kind)!.button.label;
 
 /** The button on the company's own page. */
 export const booksButton = (name: string): string =>

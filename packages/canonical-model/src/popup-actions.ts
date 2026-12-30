@@ -383,10 +383,14 @@ export const askedSources = (
       : (popupActions as readonly PopupRevision[]).flatMap(
           ({ status, target }) =>
             status === 'active' && target.kind === 'engineAction'
-              ? flatAsks(buttonEntry(target.action)?.button.asks ?? []).flatMap(
-                  ({ ask }) =>
+              ? [
+                  ...(buttonEntry(target.action)?.button.offersFrom ?? []),
+                  ...flatAsks(
+                    buttonEntry(target.action)?.button.asks ?? [],
+                  ).flatMap(({ ask }) =>
                     ask.type !== 'lines' && ask.from ? [ask.from.sourceId] : [],
-                )
+                  ),
+                ]
               : [],
         ),
   );

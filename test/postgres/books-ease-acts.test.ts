@@ -20,7 +20,7 @@ import {
 } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
-import { boxOf, choiceOf, choicesIn, ticksIn } from '../helpers/ask-boxes.js';
+import { boxOf, pick, ticksIn, wordsOf } from '../helpers/ask-boxes.js';
 
 const KINDS = [
   'putAccount',
@@ -37,6 +37,7 @@ const KINDS = [
   'disposeOfAsset',
   'chooseBetweenAccounts',
   'postBetweenCompanies',
+  'reverseBetweenCompanies',
 ] as const satisfies readonly StepEngineKind[];
 type Kind = (typeof KINDS)[number];
 const chain: Parameters<typeof withMonthlyBooks>[1][number][] = [logType];
@@ -60,7 +61,31 @@ test(
       const f = await ledgerFileWorld(w);
       const record = await g.log('Low water');
       const other = await f.company('NEAP', 'Neap Tide');
-      await g.holds('manager', null);
+      // Things kept and used, and steps between companies, are given by name.
+      const COMPANY_TYPE = 'northstar.app:entity.legal_entity';
+      const ASSETS = 'northstar.ledger:capability.fixed_assets';
+      await g.holds(
+        'manager',
+        null,
+        [],
+        [],
+        [
+          ...['configure', 'depreciate', 'dispose'].flatMap(
+            (one) =>
+              [
+                [
+                  `northstar.app:permission.bookkeeping_fixed_asset_${one}`,
+                  COMPANY_TYPE,
+                ],
+                [`northstar.ledger:permission.assets_${one}`, ASSETS],
+              ] as const,
+          ),
+          [
+            'northstar.ledger:permission.intercompany_post',
+            'northstar.ledger:capability.journal',
+          ],
+        ],
+      );
       const at = (kind: Kind, more = {}) =>
         g.at(LOG, record, actionOf.get(kind)!, more);
       const first = firstOf(-1);
@@ -93,21 +118,21 @@ test(
         );
         await done(
           'putAccount',
-          await at('putAccount').review({
-            company: COMPANY,
-            code: '6150',
-            kind: choiceOf(form.html, 'kind', 'Costs'),
-            label: 'Moorings',
-            active: boxOf(form.html, 'active'),
+          await at('putAccount').send({
+            'ask:company': COMPANY,
+            'ask:code': '6150',
+            ...pick(form.html, 'kind', 'Costs'),
+            'ask:label': 'Moorings',
+            'ask:active': boxOf(form.html, 'active'),
           }),
         );
         // By a number that is there, it is that account that changes.
-        const again = await at('putAccount').review({
-          company: COMPANY,
-          code: '6150',
-          label: 'Mooring fees',
-          active: 'yes',
-          expectedActive: 'yes',
+        const again = await at('putAccount').send({
+          'ask:company': COMPANY,
+          'ask:code': '6150',
+          'ask:label': 'Mooring fees',
+          'ask:active': 'yes',
+          'ask:expectedActive': 'yes',
         });
         assert.match(again.text, /Moorings/u);
         await done('putAccount', again);
@@ -118,23 +143,25 @@ test(
         assert.equal(boxOf(start.html, 'periodStart'), first);
         assert.equal(boxOf(start.html, 'periodEnd'), last);
         assert.equal(boxOf(start.html, 'currency'), 'CAD');
-        const bank = choiceOf(start.html, 'bankAccountId', /Bank/u);
+        const bank = pick(start.html, 'bankAccountId', /Bank/u)[
+          'ask:bankAccountId'
+        ]!;
         // Only what holds money is offered.
-        assert.deepEqual(
-          choicesIn(start.html, 'bankAccountId').map(({ words }) => words),
-          ['1000 Till', '1010 Bank, 150.00 CAD'],
-        );
+        assert.deepEqual(wordsOf(start.html, 'bankAccountId'), [
+          '1000 Till',
+          '1010 Bank, 150.00 CAD',
+        ]);
         await done(
           'startReconciliation',
-          await at('startReconciliation').review({
-            company: COMPANY,
-            bankAccountId: bank,
-            currency: 'CAD',
-            periodStart: first,
-            periodEnd: last,
-            openingBalance: '1000.00',
-            closingBalance: '145.00',
-            statementCsv: `Date,Amount,Description\n${first},-850.00,Harbour rent\n${last},-5.00,Fee of the month\n`,
+          await at('startReconciliation').send({
+            'ask:company': COMPANY,
+            'ask:bankAccountId': bank,
+            'ask:currency': 'CAD',
+            'ask:periodStart': first,
+            'ask:periodEnd': last,
+            'ask:openingBalance': '1000.00',
+            'ask:closingBalance': '145.00',
+            'ask:statementCsv': `Date,Amount,Description\n${first},-850.00,Harbour rent\n${last},-5.00,Fee of the month\n`,
           }),
         );
 
@@ -149,35 +176,35 @@ test(
         assert.match(match.text, /Nothing in the books is .*Fee of the month/u);
         await done(
           'matchBankLines',
-          await at('matchBankLines').review({
-            company: COMPANY,
-            bankAccountId: bank,
-            pairs: ticks[0]!.id,
+          await at('matchBankLines').send({
+            'ask:company': COMPANY,
+            'ask:bankAccountId': bank,
+            'ask:pairs': ticks[0]!.id,
           }),
         );
 
         const fee = await open('postBankLine');
         await done(
           'postBankLine',
-          await at('postBankLine').review({
-            company: COMPANY,
-            bankAccountId: bank,
-            statementLine: choiceOf(fee.html, 'statementLine', /Fee of/u),
-            accountId: choiceOf(fee.html, 'accountId', /Bank fees/u),
+          await at('postBankLine').send({
+            'ask:company': COMPANY,
+            'ask:bankAccountId': bank,
+            ...pick(fee.html, 'statementLine', /Fee of/u),
+            ...pick(fee.html, 'accountId', /Bank fees/u),
           }),
         );
-        const nothing = await at('matchBankLines').review({
-          company: COMPANY,
-          bankAccountId: bank,
+        const nothing = await at('matchBankLines').send({
+          'ask:company': COMPANY,
+          'ask:bankAccountId': bank,
         });
         assert.match(nothing.text, /Tick at least one line/u);
 
         const finish = await open('completeReconciliation');
         const review = await done(
           'completeReconciliation',
-          await at('completeReconciliation').review({
-            company: COMPANY,
-            bankAccountId: boxOf(finish.html, 'bankAccountId'),
+          await at('completeReconciliation').send({
+            'ask:company': COMPANY,
+            'ask:bankAccountId': boxOf(finish.html, 'bankAccountId'),
           }),
         );
         assert.match(review.text, /No outstanding items/u);
@@ -189,15 +216,18 @@ test(
         assert.match(close.text, /No month is closed yet/u);
         await done(
           'closeBooks',
-          await at('closeBooks').review({ company: COMPANY, date: last }),
+          await at('closeBooks').send({
+            'ask:company': COMPANY,
+            'ask:date': last,
+          }),
         );
         const reopen = await open('reopenBooks');
         assert.equal(boxOf(reopen.html, 'date'), dayBefore(first));
         assert.match(reopen.text, /Closed up to and with/u);
-        const stale = await at('reopenBooks').review({
-          company: COMPANY,
-          date: dayBefore(first),
-          reason: 'A bill came late',
+        const stale = await at('reopenBooks').send({
+          'ask:company': COMPANY,
+          'ask:date': dayBefore(first),
+          'ask:reason': 'A bill came late',
         });
         await done('reopenBooks', stale);
         // The same yes under another form: the books moved since.
@@ -217,12 +247,12 @@ test(
             const form = await open('putAccount');
             await done(
               'putAccount',
-              await at('putAccount').review({
-                company,
-                code,
-                kind: choiceOf(form.html, 'kind', kind),
-                label: name,
-                active: 'yes',
+              await at('putAccount').send({
+                'ask:company': company,
+                'ask:code': code,
+                ...pick(form.html, 'kind', kind),
+                'ask:label': name,
+                'ask:active': 'yes',
               }),
             );
           }
@@ -230,43 +260,62 @@ test(
           [COMPANY, other],
           [other, COMPANY],
         ] as const) {
-          const form = await at('chooseBetweenAccounts').review({ company });
+          const form = await at('chooseBetweenAccounts').send({
+            'ask:company': company,
+          });
           await done(
             'chooseBetweenAccounts',
-            await at('chooseBetweenAccounts').review({
-              company,
-              counterpartyCode: choicesIn(form.html, 'counterpartyCode').find(
-                ({ id }) => id === partner,
-              )!.id,
-              dueFromCode: choiceOf(form.html, 'dueFromCode', /Lent/u),
-              dueToCode: choiceOf(form.html, 'dueToCode', /Owed/u),
+            await at('chooseBetweenAccounts').send({
+              'ask:company': company,
+              ...pick(
+                form.html,
+                'counterpartyCode',
+                partner === other ? /NEAP/u : /^(?!NEAP)/u,
+              ),
+              ...pick(form.html, 'dueFromCode', /Lent/u),
+              ...pick(form.html, 'dueToCode', /Owed/u),
             }),
           );
         }
         const partial = {
-          company: COMPANY,
-          counterpartyCode: other,
-          currency: 'CAD',
-          amount: '40.00',
-          date: first,
+          'ask:company': COMPANY,
+          'ask:counterpartyCode': other,
+          'ask:currency': 'CAD',
+          'ask:amount': '40.00',
+          'ask:date': first,
         };
-        const form = await at('postBetweenCompanies').review(partial);
+        const form = await at('postBetweenCompanies').send(partial);
         // The accounts of the other company are its own.
         assert.doesNotMatch(
-          choicesIn(form.html, 'toAccountCode')
-            .map(({ words }) => words)
-            .join(),
+          wordsOf(form.html, 'toAccountCode').join(),
           /150\.00|Mooring/u,
         );
         const review = await done(
           'postBetweenCompanies',
-          await at('postBetweenCompanies').review({
+          await at('postBetweenCompanies').send({
             ...partial,
-            fromAccountCode: choiceOf(form.html, 'fromAccountCode', /Bank,/u),
-            toAccountCode: choiceOf(form.html, 'toAccountCode', /Rent/u),
+            ...pick(form.html, 'fromAccountCode', /Bank,/u),
+            ...pick(form.html, 'toAccountCode', /Rent/u),
           }),
         );
-        assert.match(review.text, /Neap Tide/u);
+        assert.match(review.text, /NEAP/u);
+        const back = await open('reverseBetweenCompanies');
+        await done(
+          'reverseBetweenCompanies',
+          await at('reverseBetweenCompanies').send({
+            'ask:company': COMPANY,
+            ...pick(back.html, 'transactionId', /to NEAP, 40\.00 CAD/u),
+            'ask:date': first,
+          }),
+        );
+        // Taken back once, it is offered no more.
+        assert.deepEqual(
+          wordsOf(
+            (await open('reverseBetweenCompanies')).html,
+            'transactionId',
+          ),
+          [],
+        );
       });
 
       await t.test('things the company keeps', async () => {
@@ -277,34 +326,26 @@ test(
           const form = await open('putAccount');
           await done(
             'putAccount',
-            await at('putAccount').review({
-              company: COMPANY,
-              code,
-              kind: choiceOf(form.html, 'kind', kind),
-              label: name,
-              active: 'yes',
+            await at('putAccount').send({
+              'ask:company': COMPANY,
+              'ask:code': code,
+              ...pick(form.html, 'kind', kind),
+              'ask:label': name,
+              'ask:active': 'yes',
             }),
           );
         }
         const accounts = await open('chooseAssetAccounts');
         await done(
           'chooseAssetAccounts',
-          await at('chooseAssetAccounts').review({
-            company: COMPANY,
-            accumulatedAccountCode: boxOf(
+          await at('chooseAssetAccounts').send({
+            'ask:company': COMPANY,
+            'ask:accumulatedAccountCode': boxOf(
               accounts.html,
               'accumulatedAccountCode',
             ),
-            expenseAccountCode: choiceOf(
-              accounts.html,
-              'expenseAccountCode',
-              /Mooring/u,
-            ),
-            disposalAccountCode: choiceOf(
-              accounts.html,
-              'disposalAccountCode',
-              /Sales/u,
-            ),
+            ...pick(accounts.html, 'expenseAccountCode', /Mooring/u),
+            ...pick(accounts.html, 'disposalAccountCode', /Sales/u),
           }),
         );
         const id = (
@@ -321,30 +362,29 @@ test(
         const bought = await open('putAssetInService');
         await done(
           'putAssetInService',
-          await at('putAssetInService').review({
-            company: COMPANY,
-            description: 'Skiff',
-            entryNumber: choiceOf(
-              bought.html,
-              'entryNumber',
-              /Boats, 600\.00/u,
-            ),
-            inService: first,
-            lifeMonths: '60',
-            residual: '0.00',
+          await at('putAssetInService').send({
+            'ask:company': COMPANY,
+            'ask:description': 'Skiff',
+            ...pick(bought.html, 'entryNumber', /Boats, 600\.00/u),
+            'ask:inService': first,
+            'ask:lifeMonths': '60',
+            'ask:residual': '0.00',
           }),
         );
         const wear = await open('depreciateAssets');
         const month = boxOf(wear.html, 'month');
-        assert.equal(month, first.slice(0, 7));
+        assert.match(month, new RegExp(` ${first.slice(0, 4)}$`, 'u'));
         const review = await done(
           'depreciateAssets',
-          await at('depreciateAssets').review({ company: COMPANY, month }),
+          await at('depreciateAssets').send({
+            'ask:company': COMPANY,
+            'find:month': month,
+          }),
         );
         assert.match(review.text, /10\.00/u);
         const gone = await open('disposeOfAsset');
         assert.match(
-          choicesIn(gone.html, 'assetNumber')[0]!.words,
+          wordsOf(gone.html, 'assetNumber')[0]!,
           /1 Skiff, 590\.00 CAD, in service/u,
         );
       });
@@ -369,10 +409,10 @@ test(
           const names = await at('startReconciliation', {
             actor: 'buyer',
           }).open();
-          assert.deepEqual(
-            choicesIn(names.html, 'bankAccountId').map(({ words }) => words),
-            ['1000 Till', '1010 Bank'],
-          );
+          assert.deepEqual(wordsOf(names.html, 'bankAccountId'), [
+            '1000 Till',
+            '1010 Bank',
+          ]);
         },
       );
     });

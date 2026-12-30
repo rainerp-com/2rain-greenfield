@@ -72,7 +72,11 @@ const SOUTHERN = [row('9010', 'Hidden kiln', 'dry', '7.00')];
 const MANY = Array.from({ length: 30 }, (_, at) =>
   row(
     String(2_000 + at),
-    at === 7 ? 'Blue ash' : `Shelf ${String(at)}`,
+    at === 7
+      ? 'Blue ash'
+      : at < 2
+        ? `Red ${String(at)}`
+        : `Shelf ${String(at)}`,
     'dry',
     '1.00',
   ),
@@ -214,9 +218,16 @@ test('a long list is found by a few letters, and the yes is to that one', () =>
       'find:shelf': 'shelf 1',
     });
     assert.equal(many.answer.kind, 'ask');
-    assert.match(many.html, /11 have “shelf 1”/u);
-    assert.match(many.html, /<select name="ask:shelf"/u);
-    assert.doesNotMatch(many.html, /<select[^>]*>.*Blue ash.*<\/select>/u);
+    assert.match(many.html, /10 have “shelf 1”/u);
+    // Too many for a menu yet: more letters, among those that have them.
+    assert.match(many.html, /<input name="find:shelf"[^>]*value="shelf 1"/u);
+    assert.doesNotMatch(many.html, /Blue ash/u);
+    const few = await send(made, {
+      stepStage: 'review',
+      'find:shelf': 'red',
+    });
+    assert.match(few.html, /<select name="ask:shelf"/u);
+    assert.doesNotMatch(few.html, /Blue ash/u);
 
     const none = await send(made, {
       stepStage: 'review',

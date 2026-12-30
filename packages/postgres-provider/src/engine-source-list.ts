@@ -110,6 +110,8 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** BOOKS-EASE-1: what the engine says of these rows. */
+  readonly said?: readonly string[];
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
    * as far as it can, because they are of one record alone. */
   readonly reaches?: { readonly days: number; readonly since: string };
@@ -267,6 +269,7 @@ export function createSourceListReader(options: {
           : narrowsTo(source, asked.entityId);
       /** The engine itself could not tell a part of it. */
       let untold = false as boolean;
+      let said: readonly string[] | undefined;
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
         throw new SourceListRefusal('SOURCE_LIST_CHANGED');
@@ -338,6 +341,7 @@ export function createSourceListReader(options: {
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
             // The engine's own gate says no, or it keeps nothing here yet.
             if (relation.kind === 'refused') return null;
+            said = relation.said;
             untold =
               relation.kind === 'rows' &&
               (relation.partly === true || !!relation.unread?.length);
@@ -402,6 +406,7 @@ export function createSourceListReader(options: {
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
+        ...(said?.length && { said }),
         ...(reaches && { reaches }),
         ...(before?.kind === 'rows' &&
           before.workedOut && { workedOut: before.workedOut }),

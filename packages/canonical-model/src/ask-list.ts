@@ -14,8 +14,9 @@ export interface Pickable {
   readonly amount?: { readonly value: string; readonly currency: string };
 }
 
-/** More than this is not read through in a menu: a person types letters. */
-export const MENU_MOST = 12;
+/** More than this is not read through in a menu: a person types letters. One
+ * number for a question of a button and for a field of a record's form. */
+export const MENU_MOST = 5;
 
 const plain = (text: string) =>
   text

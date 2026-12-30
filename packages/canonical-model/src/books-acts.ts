@@ -4,7 +4,11 @@
  * puts a button of each on any page. The operations, their rights and what they
  * refuse are the ledger's own and are found by their capability, never by name.
  */
-import { askedAccount, type AccountKind } from './accounts-source.js';
+import {
+  anyAccount,
+  askedAccount,
+  type AccountKind,
+} from './accounts-source.js';
 import { BANK_CAPABILITY_IDS } from './ledger-bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { registerEnginePart } from './engine-parts.js';
@@ -13,6 +17,7 @@ import { ACCOUNT_KINDS } from './books-sources.js';
 import type { AskList } from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
+import { BANK_LEFT_SOURCE } from './standing-open-sources.js';
 
 export type BooksActKind =
   | 'setBooksStart'
@@ -71,6 +76,8 @@ export interface BooksAct {
   /** Its review comes in pages, one after the other, by this argument: all of
    * them are shown before the yes. */
   readonly pages?: string;
+  /** The sources its offers are worked out from, beside its questions' own. */
+  readonly offersFrom?: readonly string[];
   /** Of these questions, each optional by itself, one has to say something. */
   readonly oneOf?: readonly string[];
   /** What is ticked for `of` is added up as this argument. */
@@ -180,10 +187,10 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'putAccount',
     capabilityId: ledger('account_put'),
-    label: 'Add or change an account',
+    label: 'Add or change an account (put account)',
     does: 'It adds an account by a new code, or renames or switches off the account with that code; its kind is fixed.',
     asks: [
-      { ...text('code', 'Account number'), from: askedAccount() },
+      { ...text('code', 'Account number'), from: anyAccount },
       choice('kind', 'What it is for (kind)', { options: ACCOUNT_KINDS }),
       text('label', 'Name'),
       yesNo('active', 'In use (active)'),
@@ -245,7 +252,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'setUpStockBooks',
     capabilityId: ledger('stock_setup'),
-    label: 'Choose the accounts of stock (stock accounting)',
+    label: 'Choose the accounts of stock (set up stock accounting)',
     does: 'It chooses the accounts stock posts to and enables one published stock action. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
     asks: [
       { id: 'operationId', label: 'Stock action to enable', type: 'choice' },
@@ -270,7 +277,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'depositReceipts',
     capabilityId: BANK_CAPABILITY_IDS.deposit,
-    label: 'Bring money to the bank (deposit)',
+    label: 'Bring money to the bank (deposit receipts)',
     does: 'It moves received payments that wait in undeposited funds to a bank account as one deposit, dated on or after its latest receipt. Each receipt can be in one deposit only.',
     asks: [
       day('date', 'Day it went to the bank'),
@@ -340,6 +347,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     ],
     oneOf: ['pairs', 'unmatch'],
     posts: true,
+    offersFrom: [BANK_LEFT_SOURCE],
     undo: { entry: 'matchBankLines' },
   },
   {
@@ -360,6 +368,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       ]),
     ],
     posts: true,
+    offersFrom: [BANK_LEFT_SOURCE],
     undo: { entry: 'matchBankLines' },
   },
   {
@@ -382,6 +391,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       { id: 'expectedReview', label: 'What is confirmed' },
     ],
     pages: 'reviewPage',
+    offersFrom: [BANK_LEFT_SOURCE],
     undo: { entry: 'reopenReconciliation' },
   },
   {
@@ -398,12 +408,13 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     label: 'Throw an unfinished statement away (discard reconciliation)',
     does: 'It discards the unfinished reconciliation of an account (wrong statement). Fees and interest posted from its lines stay in the books: undo their matches first, which reverses them.',
     asks: [BANK, CURRENCY, REASON],
+    offersFrom: [BANK_LEFT_SOURCE],
     undo: { entry: 'startReconciliation' },
   },
   {
     kind: 'chooseAssetAccounts',
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.accounts,
-    label: 'Choose the accounts of things you keep (fixed assets)',
+    label: 'Choose the accounts of things you keep (fixed asset accounts)',
     does: 'It chooses the accounts that assets put in service from now on use.',
     asks: [
       account(
@@ -555,7 +566,10 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     capabilityId: ledger('intercompany_reverse'),
     label: 'Take back an amount between own companies (reverse)',
     does: 'It books the exact opposite of a step in both companies together, or in neither, on a day not before the step. A step is reversed once.',
-    asks: [text('transactionId', 'Step ID'), day('date', 'On which day')],
+    asks: [
+      choice('transactionId', 'Which amount'),
+      day('date', 'On which day'),
+    ],
     posts: true,
     undo: 'Post the step again: it is reversed once.',
   },
@@ -641,7 +655,7 @@ registerEnginePart({
   restsOnIt: (design) =>
     rows(design, 'documentTaxes').length
       ? [
-          'The page “Sales tax” and the tax report stay. Only the account of a tax cannot be chosen there while “Put account” stands on no page.',
+          'The page “Sales tax” and the tax report stay. Only the account of a tax cannot be chosen there while “Add or change an account (put account)” stands on no page.',
         ]
       : [],
   clock: {

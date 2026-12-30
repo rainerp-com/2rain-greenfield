@@ -63,6 +63,7 @@ const suiteDefinitions = [
       'test/unit/approve-by-amount.test.ts',
       'test/unit/approved-amount.test.ts',
       'test/unit/approved-linked-step.test.ts',
+      'test/unit/ask-from-list.test.ts',
       'test/unit/bank-completion-review.test.ts',
       'test/unit/bank-deposit-review.test.ts',
       'test/unit/bank-receipt-selection.test.ts',

@@ -97,6 +97,15 @@ export function booksGaps(w: MonthlyBooksWorld) {
       open: async () => answered(await http.open(path, actionId)),
       review: async (typed: Readonly<Record<string, string>>) =>
         answered(await http.review(path, actionId, typed)),
+      /** The review of a form as the browser sends it. */
+      send: async (form: Readonly<Record<string, string>>) =>
+        answered(
+          await http.post(path, {
+            stepButton: actionId,
+            stepStage: 'review',
+            ...form,
+          }),
+        ),
       /** The yes to that review, under its own key or the one given. */
       yes: async (review: Answered, stepKey?: string) =>
         answered(
@@ -141,6 +150,8 @@ export function booksGaps(w: MonthlyBooksWorld) {
     left: readonly string[] = [],
     /** Ticks of the role that no other role here has, by their mark. */
     ticks: readonly string[] = [],
+    /** Rights that nobody has until an owner names them: permission, resource. */
+    named: readonly (readonly [string, string])[] = [],
   ) => {
     const principal = await w.app.runtime.entry.run(
       { headers: { cookie: `northstar-demo-actor=${actor}` } },
@@ -169,12 +180,13 @@ export function booksGaps(w: MonthlyBooksWorld) {
     );
     await w.pool.query(
       `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
-       SELECT $1,$2,$3,g->>'p',g->>'r' FROM jsonb_array_elements($4::jsonb) g`,
+       SELECT $1,$2,$3,g->>'p',g->>'r' FROM jsonb_array_elements($4::jsonb) g ON CONFLICT DO NOTHING`,
       [
         ...scope,
         role,
         JSON.stringify([
           ...all.filter(({ p }) => !left.includes(p)),
+          ...named.map(([p, r]) => ({ p, r })),
           ...ticks.map((mark) => ({
             p: `northstar.roles:permission.${mark}`,
             r: `northstar.roles:scope.${mark}`,
