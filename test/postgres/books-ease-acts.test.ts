@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from '../../packages/postgres-provider/src/request-context.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
@@ -338,12 +340,15 @@ test(
           'northstar.ledger:permission.intercompany_post',
           'northstar.ledger:capability.journal',
         ] as const;
+        const address = new URL(w.databaseUrl);
+        address.username = 'north_star_runtime';
+        const runtime = new pg.Pool({ connectionString: address.href, max: 1 });
         const stepsFor = (actor: string) =>
           w.app.runtime.entry.run(
             { headers: { cookie: `northstar-demo-actor=${actor}` } },
             (view) =>
               withTrustedRequestRead(
-                w.pool,
+                runtime,
                 trustedContextForRequestRuntimeView(view),
                 async (client) =>
                   (
@@ -357,6 +362,7 @@ test(
         assert.equal((await stepsFor('manager'))?.steps.length, 1);
         await g.holds('buyer', COMPANY, [], [], [POST]);
         assert.deepEqual((await stepsFor('buyer'))?.steps, []);
+        await runtime.end();
         await g.holds('buyer', null, [
           'northstar.ledger:permission.journal_read',
         ]);

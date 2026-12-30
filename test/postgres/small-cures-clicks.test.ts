@@ -9,11 +9,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { calledAct } from '../helpers/books-act-press.js';
 import {
   companyTask,
   companyToday,
   reviewAct,
-  yesRefused,
+  sayYes,
 } from '../helpers/owner-clicks-journey.js';
 import { CODE, codesOnPages } from '../helpers/small-cures-walk.js';
 import { KETTLE_HAND, KETTLE_STEPS } from '../helpers/small-cures-design.js';
@@ -226,40 +227,46 @@ test('a made-up company reads in words', { timeout: 1_200_000 }, (t) =>
       });
       shop.mark('bill and fill');
 
-      await t.test('closed again with the day left empty', async () => {
-        const through = 'Close books through (YYYY-MM-DD)';
-        await companyPage(shop);
-        const first = { [through]: '2025-11-30' };
-        await companyTask(o, 'Close books through', first, first);
-        await companyPage(shop);
-        await reviewAct(o, 'Close books through', { [through]: '2025-12-31' });
-        assert.match(
-          await yesRefused(o, 'Close books through'),
-          /“Books closed through now” was left empty, but the books are closed through 2025-11-30\. Write 2025-11-30 there, then do it again\. Nothing was changed\./u,
-        );
-        // An account by its name now: one that is not there, one of another
-        // name, and a new one whose number is taken.
-        for (const [code, name, said] of [
-          ['9876', 'Old tin', /This company has no account 9876\. Nothing/u],
-          ['1010', 'Bonk', /is not what account 1010 has now/u],
-          ['1010', '', /This company has an account 1010 already\./u],
-        ] as const) {
+      await t.test(
+        'closed again, and nobody is asked what the books know',
+        async () => {
+          const through = 'Close books through (YYYY-MM-DD)';
+          await companyPage(shop);
+          const first = { [through]: '2025-11-30' };
+          await companyTask(o, 'Close books through', first, first);
+          await companyPage(shop);
+          await o.press(calledAct('closeBooks'));
+          assert.match(
+            await o.text(),
+            /Closed up to and with Nov 30, 2025 now\./u,
+          );
+          assert.ok(
+            await o.isKnown('Books closed through now (empty if never closed)'),
+            'the day the books are closed through is typed',
+          );
+          await reviewAct(
+            o,
+            'Close books through',
+            { [through]: '2025-12-31' },
+            true,
+          );
+          assert.match(await sayYes(o, 'Close books through'), /Done: /u);
+          // A number that is taken is that account: the review says so first.
           await o.home();
           await companyPage(shop);
           await reviewAct(o, 'Put account', {
-            'Account code': code,
+            'Account code': '1010',
             'Kind (a core role name, such as cash)': 'cash',
             Name: 'Tin',
             'Active (yes or no)': 'yes',
-            'Current name (empty for a new code)': name,
-            ...(name && {
-              'Currently active (yes or no; empty for a new code)': 'yes',
-            }),
           });
-          assert.match(await yesRefused(o, 'Put account'), said);
-        }
-        await o.home();
-      });
+          assert.match(
+            await o.text(),
+            /“1010 [^”]+” is there already\. This changes that account and adds no new one\./u,
+          );
+          await o.home();
+        },
+      );
       shop.mark('books');
 
       await t.test('a role is offered what it may do', async () => {
