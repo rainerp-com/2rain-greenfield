@@ -446,6 +446,7 @@ const suiteDefinitions = [
       'test/unit/pasted-rows.test.ts',
       'test/unit/pause-rent-amounts.test.ts',
       'test/unit/pause-rent-customize.test.ts',
+      'test/unit/payment-service.test.ts',
       'test/unit/pick-sheet.test.ts',
       'test/unit/picture.test.ts',
       'test/unit/plan-dates.test.ts',
