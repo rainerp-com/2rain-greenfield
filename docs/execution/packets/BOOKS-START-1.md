@@ -1,8 +1,8 @@
 # BOOKS-START-1: the first day of the books
 
-Status: DESIGN
+Status: DESIGN (mended after its read at c9369cb254: three musts, all rulings; slice 1 is being built)
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Provisional migration 0438. Design only; nothing was run, what is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Provisional migration 0438. What is said of the code was read in it.
 
 **A company adds this by** nothing: it is offered once, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
 
@@ -16,36 +16,46 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 ## For the owner: new functions and rights (none taken as given; all closed in the real sign-in)
 | Function | Login | Reads or writes | What it asks inside | In plain words |
 |---|---|---|---|---|
-| `ready_set_read` | north_star_runtime | reads | a person of that company who holds every right the set's acts need | What was answered, by whom, what is done |
+| `ready_set_read` | north_star_runtime | reads | a person of that company. With every right the set's acts need: all of it. With only some of them: which rights are missing and that somebody began, **no answers and no amounts**. With none: nothing | What was answered, by whom, what is done; or what you lack |
 | `ready_set_keep` | same | writes | the same, and the revision that was read | Keeps the answers, or "Not for me" for this person |
-| `ready_set_go` | same | writes | the same; never an AI, automation or robot | Keeps the one yes, and marks each step with its receipt |
+| `ready_set_go` | same | writes | every right; never an AI, automation or robot | Keeps the one yes, and lets a step through only for who gave it. A step counts as done by the receipt of its act, never by our word |
 | `published_start_rows` | same | reads | a signed-in person; holds no company's data | Accounts to start with and published tax rows of a place, each with address and day |
 
 **Said anew, same callers:** `ledger_set_books_start` (see Undo). **New place that hands the ledger a person's yes:** the runner of a set, for the steps that yes covered. No new role, right, login or kind of account.
 **Stored (0438):** `ready_sets` (company, set, answers, revision, state, digest of the yes, who, when) and `ready_set_steps` (step, what it was to do, receipt, outcome); append-only once agreed, row security forced, no table grant. `tax_starter_rates` gets the address of the official page and the day it was read; a row without both is never shown.
 
+**For the owner to say yes to, beside the table:** the runner hands the books one yes for several steps, only while a person who holds each right presses. The first day may be moved or taken off while nothing but openings and their exact opposites stands there, each day at 0.00, never once stock has moved. Papers issued before the books enter them at what is still open. Taking back leaves: entries with their opposites, the empty invoice type, customers and suppliers, confirmed rates, and the stock accounts with all that must stay with them.
+
 ## What a person sees
-1. **The offer.** One line on Today: "This company has no books yet. Set them up?" with "Start" and "Not for me". It is there while the company has no first day and nobody has begun. After "Not for me" the set still stands among the ready-made sets, where anybody looks for it.
+1. **The offer.** One line on Today, in the words of the set, with "Start" and "Not for me". WHEN a set is offered is data of the set: a source of the catalogue that has no row for this company. Today names no set, and a company's own is offered the same way. Who holds only some of the rights sees the line too, with the sentence which are missing. A company that has issued papers is not offered the start until `adopt` is built (must 1), and is told why. After "Not for me" the set still stands among the ready-made sets, where anybody looks for it.
 2. **Six questions, one form** (BUTTON-FORMS-1, with the lists, days and ticks of BOOKS-EASE-1). All can be left for later:
    country and province; first day (the first of this month stands there) and currency; bank accounts and cards, each a name and what it holds or owes; who owes us and whom we owe; stock, yes or no; "Do you charge sales tax?" with the number and its first day; old books: a file, or none.
 3. **By talking** the assistant fills the same answers with one general tool, "answer a set", and reads the same review back. It cannot say yes: it gives the link, a person reads and presses. The questions come in its second step, so its first call grows by nothing.
-4. **The proposal**, whole, on one page: parts and the page they go on; an invoice type if the company has none; every account with number, name and kind; taxes; opening papers, stock and balances with their sums; what cannot be undone. Each row can be changed or unticked. Unticking what something else needs is refused by name.
+4. **The proposal**, whole, on one page: parts and the page they go on; an invoice type if the company has none; every account with number, name and kind; taxes; opening papers, stock and balances with their sums; what cannot be undone. Each row can be changed or unticked. Unticking what something else needs is refused by name. What the assistant filled in is marked. "Your year begins in January" stands there, with whom to ask if that is wrong.
 5. **One yes.** It is bound to a digest of all of it. Then "Step 4 of 7: accounts", and what is left to do: "Confirm the taxes".
 
 **Accounts.** The rows of the starter for that place are shown and put in one by one by "Put account", so what is unticked never exists. A second bank gets the next free number. A card is an "Other current liability"; BANK-LINES-1 already lets such an account have statement lines. A country without rows: from the old file, or typed; none is made up.
 
 ## The steps after the yes
 1 the design change, by the ordinary way of a release (a company that wants a second person's approval waits for it here) · 2 first day · 3 accounts · 4 stock accounts · 5 opening stock · 6 open papers · 7 balances of the day before.
-- Each step is the act that is there, with its own right, review and single-use grant, in its own transaction (the ledger takes one opening entry in each). Before each write the engine's own review must say what the yes covered. If not, it stops there and shows both figures.
+- Each step is the act that is there, with its own right, review and single-use grant, in its own transaction (the ledger takes one opening entry in each). What each step will post is worked out before the yes, by account, side and amount, and stands in the digest. Before each write the engine's own review must say exactly that, with no line, account or warning more. If not, it stops and shows both; the person changes that step and says yes to what is left, or takes all of it back.
 - **Not one transaction, and said so.** Everything that can be known before is checked before the yes. Whoever may not do one of the steps is told before it, with the name of the right.
 - Cut off, a restart, two presses: a step's key comes from the set and its number; "Go on" does what is left. The right is asked again each time. A design that changes on the way: what is done stands; the rest is drawn up and asked anew.
-- **Two people:** one open set for a company. The second reads "Kim began this on 4 January" and can go on; a save over a newer revision is refused and shows what changed.
+- **Two people:** one open set for a company. The second reads "Kim began this on 4 January", reads the whole and gives an own yes to what is left: from then on the writes go by their name and rights; a save over a newer revision is refused and shows what changed.
 
 ## Tax: proposed, never charged by itself
 - A proposal is a row of the program: name, rate, share claimed back, from which day, the official page, "read on 4 January 2027", "confirm with your accountant". The program calls nobody outside. No row for a place: "We have no published page for this place. Enter what your accountant gives you."
 - The four rows in 0072 name a law but no page. The builder reads the official page for every province and writes address and day; a rate that is not found there gets no row.
 - The one yes does **not** put a rate in the tax catalogue. It turns tax on for the invoice type and names the code. The code is not in the catalogue, so the database refuses the invoice as it does today (`tax.codeUnavailable`): no new wall. The sentence is new: "Tax A 10 % is proposed, not confirmed. Ask your accountant, then somebody who sets up accounts for all your companies presses 'Confirm proposed taxes'. Nothing was issued."
 - **"Confirm proposed taxes"** is an act of the catalogue, and "Taxes not confirmed yet" a source; the set places both. The act goes through `tax_review` and `tax_confirm`, one tax after the other, with the account of each. Rates are shared by all companies of a customer: that is said, and one already confirmed there is shown with who and when. "No, we charge none": tax is not turned on, and no treatment is written anywhere.
+
+- "Confirm proposed taxes" also enters the tax number with its first day, by its own right. The share claimed back needs a page and day of its own, or stays empty. A code confirmed already for another own company at another rate is shown before the yes and never replaced. Not answered is not "no": "Your invoices carry no tax until you answer this." Open drafts that tax will stop are counted before the yes.
+
+## No amount twice, none missing (must 1)
+- **The file wins.** With a file every amount comes from it; what was typed is only compared, and a difference is shown before the yes.
+- **Without a file** I hand over the typed accounts, the sums of the papers and stock of this same proposal, and the rest on "Opening balance equity" as a row the person sees. BOOKS-IN-1 step 3 takes that form; it stands in both designs.
+- **Papers issued here before the books:** dated before the first day and still open, they come in as themselves (`open_item_carry_in`, mode `adopt`). Dated on or after it, they are named with their sum, and the first day is chosen so that there are none, or they are voided and issued anew first. Until that is built the set is not offered to such a company.
+- With opening amounts the first day is not later than tomorrow.
 
 ## Handed over to BOOKS-IN-1, and taken back
 | I hand over | I take |
@@ -56,7 +66,9 @@ I call its steps 1 to 3 and, if wished, 4 (history), each callable by itself. Ty
 
 ## Undo
 - **"Take back the start"**, one yes, last step first: balances and papers by their exact opposite, the opening count by its reversal, accounts out of use, parts off. Possible until the first entry that the start did not make; then: "Invoice INV-1 of 4 January is in the books. From now on each thing is changed by its own button."
-- **Found in the code:** the first day is locked as soon as any entry exists, so after an undo a wrong first day would stay for good. 0438 lets it move when every entry of the company is an opening one and its opposite. The company's row stays locked as today.
+- **First day and accounts go together (must 2).** The undo takes the first day off, and then the accounts go out of use: the company issues again as before. Once stock accounts are chosen the first day has to stay, and all accounts of the start stay in use with it; that is said before the first yes.
+- Each step of the undo asks again under the lock of the company's row. An entry of the company in between: it stops, says which, and offers to put back what it had taken back. It takes out only what the start made and nobody changed since; the rest stays, by name.
+- **The first day may move or go** when, under that lock, every entry is of the opening kind, every single day comes to 0.00 for each account and currency, nothing is closed and no bank statement is started. Never once a stock movement exists.
 - **What stays, said before the first yes:** the entries and their opposites, the invoice type (empty), confirmed rates, and the two stock accounts, which can never be changed. Stock is therefore not ticked by itself.
 
 ## Figures the tests are held to (invented rates: A 10 %, B 4 %)
@@ -70,10 +82,5 @@ I call its steps 1 to 3 and, if wished, 4 (history), each callable by itself. Ty
 **Controls:** a yes to other figures; a step twice; an AI that says yes; another company's set; a tax charged unconfirmed; an undo after the first own entry; a first day moved while an entry stands.
 
 ## Slices, and what each waits for
-1 the set that asks, is kept, acts and is taken back, on the made-up set (BOOKS-PARTS-1) · 2 "Start the books" without a file, and the taxes (BOOKS-EASE-1; FIRST-STOCK-1 with the owner's yes, else no stock question) · 3 old books and typed balances (BOOKS-IN-1 part 2) · 4 the talk (AI-JOIN-1).
+1 the set that asks, is kept, acts and is taken back, on the made-up set (BOOKS-PARTS-1); acts that may stand in a set say so themselves in the catalogue, with how they are taken back, and are the first day and the account · 2 "Start the books" without a file, and the taxes (BOOKS-EASE-1; FIRST-STOCK-1 with the owner's yes, else no stock question) · 3 old books and typed balances (BOOKS-IN-1 part 2) · 4 the talk (AI-JOIN-1).
 **Left out:** several currencies, filing tax, history before the year, a set across several companies.
-
-## Questions for the reader
-1. The design goes live before the money steps, so their own reviews run only after the yes. Is "stop and show both figures" enough? My advice: yes; a second yes in the middle is what the brief rules out.
-2. Moving the first day after an undo changes a rule of the ledger. Right here, or a packet of its own? My advice: here, with its control; a start that cannot be put right is worse.
-3. With opening stock taken back, may the first day move too? I would refuse it until a test shows the average cost starts clean.
