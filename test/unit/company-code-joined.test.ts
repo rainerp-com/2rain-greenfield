@@ -79,7 +79,7 @@ test('a part of a record page says why an engine gives no rows, and that a right
   const part = async (rowsOfRecord: () => Promise<never>) =>
     pagePartAnswers(
       {
-        view: { engines: { sources: [{ sourceId: SOURCE }] } },
+        view: { engines: { sources: [DECLARED] } },
         company: 'a',
         record: { entityId: 'kiln', recordId: 'one' },
         children: [],
