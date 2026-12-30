@@ -83,7 +83,7 @@ The last row is a fault that nobody was told of, so it has a control.
 
 **Limits**
 - **Between two jobs there is no order.** Receipts of 1 to 5 May are posted first; an issue of 2 May in a second job is then refused, and named.
-- **Two counts of one shelf in two jobs, or by hand, the later one first: the difference is booked twice, without a word, in a company that does not keep its stock in the books** (until COUNT-ORDER-1). For example Tuesday's count is posted, then Monday's, one piece missing in both: two pieces are taken off. Inside one job it cannot happen. In the books a count is posted on the day of the yes, not on the moment it was counted.
+- **Two counts of one shelf in two jobs, or by hand, the later one first:** cured on main by COUNT-ORDER-1. The earlier one is refused and names the later count, so the piece leaves once; `bulk-stock-days` proves it for two jobs (AI-JOIN-1, second step). In the books a count is posted on the day of the yes, not on the moment it was counted.
 - **Adjustments and counts of a company that keeps its stock in the books cannot be posted by a job**: each is refused with "Nobody has read yet what this would book", since a person reads its figures first. That was so before and is not a matter of order. Transfers can.
 
 ## For the owner: everything new in the database (migration `0411_bulk_jobs.sql`)
