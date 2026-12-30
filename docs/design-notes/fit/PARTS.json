@@ -757,7 +757,7 @@
   {"page": "menu, set", "words": "Sales orders", "part": "trade.lines-sold"},
   {"page": "menu, set", "words": "Supplier bills", "part": "owed.bills"},
   {"page": "menu, set", "words": "Supplier payment uses", "part": "gone"},
-  {"page": "menu, set", "words": "Supplier payments", "part": "owed.bills"},
+  {"page": "menu, set", "words": "Supplier payments", "part": "owed.bills+owed.payments"},
   {"page": "item", "words": "SKU", "part": "filled"},
   {"page": "item", "words": "Name", "part": "stock.items"},
   {"page": "item", "words": "Description", "part": "stock.items"},

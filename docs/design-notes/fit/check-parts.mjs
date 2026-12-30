@@ -217,11 +217,20 @@ line(
   'First page: lines that parts bring',
   each((set) => parts.filter(({ id }) => set.has(id)).flatMap((one) => one.today).length),
 );
-const areas = [...new Set(parts.map(({ engine }) => engine))];
+// As section B of WHOLE.md puts them before a person.
+const TOGETHER = {
+  billing: 'docgen',
+  records: 'workflow',
+  assistant: 'people',
+};
+const areaOf = ({ engine }) => TOGETHER[engine] ?? engine;
+const areas = [...new Set(parts.map(areaOf))];
 const fits = (set, area) =>
   parts.filter(
     (one) =>
-      one.engine === area && !set.has(one.id) && one.needs.every((id) => set.has(id)),
+      areaOf(one) === area &&
+      !set.has(one.id) &&
+      one.needs.every((id) => set.has(id)),
   ).length;
 line(
   'Most lines “Add a part” shows in one area',
