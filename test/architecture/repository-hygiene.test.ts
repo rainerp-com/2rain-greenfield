@@ -163,6 +163,7 @@ const suiteDefinitions = [
       'test/unit/cost-many.test.ts',
       'test/unit/cost-object-sources-followups.test.ts',
       'test/unit/cost-plan.test.ts',
+      'test/unit/cost-rate.test.ts',
       'test/unit/credit-ahead-customize.test.ts',
       'test/unit/credit-ahead.test.ts',
       'test/unit/credit-invoice-lines.test.ts',

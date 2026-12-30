@@ -1,4 +1,4 @@
-// postgres-suite: postgres-711 (estimate 120 s)
+// postgres-suite: postgres-859 (estimate 180 s)
 /**
  * COST-RATE-1 on PostgreSQL: a rate names any field of the hour's record or of
  * a record one link away; two rates that would be equally close are refused.
@@ -474,13 +474,13 @@ test('another company is untouched: its hours take no rate from here, and its ra
   await clocked(w, LOAD, there, 60, GLAZING);
   await newCompany(w);
   const here = await loadIn(w, large);
-  await rate(w, LOAD, here, '80', { [SIZE]: sized('large') });
+  await rate(w, LOAD, here, '80', { [WORK]: GLAZING });
   assert.deepEqual(
     await labour(w, LOAD, there, thereCompany),
     [[], 1],
     'a rate of one company counts in another',
   );
-  await rate(w, LOAD, there, '81', { [WORK]: GLAZING });
+  await rate(w, LOAD, there, '81', { [SIZE]: sized('large') });
   assert.deepEqual(await labour(w, LOAD, there, thereCompany), [['81.00'], 0]);
 });
 

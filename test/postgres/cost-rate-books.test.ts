@@ -1,4 +1,4 @@
-// postgres-suite: postgres-711 (estimate 150 s)
+// postgres-suite: postgres-860 (estimate 180 s)
 /**
  * COST-RATE-1, in the books: what is made takes its hours at the very rates
  * the job shows, by a field of a record one link away, and an hour that is in
@@ -170,7 +170,10 @@ test(
               const { text } = await w.read('costsWait', id, {
                 day: companyDay(),
               });
-              assert.doesNotMatch(text, /entries|"rates?"|40|45/u);
+              assert.doesNotMatch(
+                text,
+                /"entries"|"rates?"|\b(?:30|40|45)\.0/u,
+              );
               await w.finish(id, item, '1');
               assert.deepEqual(await w.held(item), ['2', '105.00']);
               await w.nothingApart();

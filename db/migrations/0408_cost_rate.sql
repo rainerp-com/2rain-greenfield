@@ -257,15 +257,18 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   -- What stands in the books keeps the rate and the currency it was put there with, whatever was changed since.
   kept AS MATERIALIZED (SELECT b.entry,(k.rates->(b.entry::text)->>0)::numeric AS rate,k.rates->(b.entry::text)->>1 AS currency
     FROM north_star_internal.cost_hours_booked(of_entity,of_record) b JOIN (SELECT DISTINCT ON (x.company_id) x.rates FROM platform.cost_hours x JOIN at ON (x.tenant_id,x.environment_id)=(at.t,at.e)
-      WHERE (x.entity_id,x.record_id)=(of_entity,of_record) ORDER BY x.company_id,x.sequence DESC) k ON k.rates ? b.entry::text WHERE b.waiting+b.goods>0)
-  SELECT v.entry_id,v.seconds,v.company_id,v.work_day,coalesce(k.rate,r.rate),coalesce(k.currency,r.currency),
-      k.entry IS NULL AND coalesce((SELECT l.names_person FROM platform.labour_rate_lines l WHERE (l.tenant_id,l.environment_id,l.line_id)=(it.t,it.e,r.line_id)),false) FROM it
+      WHERE (x.entity_id,x.record_id)=(of_entity,of_record) ORDER BY x.company_id,x.sequence DESC) k ON k.rates ? b.entry::text WHERE b.waiting+b.goods>0),
+  hours AS MATERIALIZED (SELECT v.entry_id,v.seconds,v.company_id,v.worker_entity_id,v.worker_record_id,v.work_day,north_star_internal.labour_rate_said(it.t,it.e,v.entry_id) AS said FROM it
     JOIN platform.time_entry_heads h ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(it.t,it.e,of_entity,of_record,it.block)
     JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
-    LEFT JOIN kept k ON k.entry=v.entry_id
-    LEFT JOIN LATERAL north_star_internal.labour_rate_for_hour(it.t,it.e,it.block,v.company_id,v.worker_entity_id,v.worker_record_id,v.work_day,
-      it.facts||north_star_internal.labour_rate_said(it.t,it.e,v.entry_id),of_work) r ON k.entry IS NULL
-    WHERE v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state<>'void' $$;
+    WHERE v.seconds IS NOT NULL AND v.ended_at IS NOT NULL AND v.state<>'void'),
+  -- Hours that say the same are asked once.
+  asked AS MATERIALIZED (SELECT a.*,r.rate,r.currency,(SELECT l.names_person FROM platform.labour_rate_lines l WHERE (l.tenant_id,l.environment_id,l.line_id)=(it.t,it.e,r.line_id)) AS own
+    FROM it CROSS JOIN (SELECT DISTINCT o.company_id,o.worker_entity_id,o.worker_record_id,o.work_day,o.said FROM hours o) a
+    CROSS JOIN LATERAL north_star_internal.labour_rate_for_hour(it.t,it.e,it.block,a.company_id,a.worker_entity_id,a.worker_record_id,a.work_day,it.facts||a.said,of_work) r)
+  SELECT o.entry_id,o.seconds,o.company_id,o.work_day,coalesce(k.rate,a.rate),coalesce(k.currency,a.currency),k.entry IS NULL AND coalesce(a.own,false) FROM hours o
+    LEFT JOIN kept k ON k.entry=o.entry_id
+    LEFT JOIN asked a ON (a.company_id,a.worker_entity_id,a.worker_record_id,a.work_day,a.said)=(o.company_id,o.worker_entity_id,o.worker_record_id,o.work_day,o.said) $$;
 REVOKE ALL ON FUNCTION north_star_internal.labour_hours_rated(uuid,text,uuid,boolean) FROM PUBLIC;
 
 -- 0406's cost of a record's hours, from there.
