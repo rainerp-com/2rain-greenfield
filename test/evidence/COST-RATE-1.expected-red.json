@@ -55,6 +55,11 @@
           "file": "test/postgres/cost-rate-books.test.ts",
           "name": "one of two pieces is finished and the rate corrected: the job shows for the rest what the next finish takes",
           "expected": "the job shows its booked hours at another rate than the books"
+        },
+        {
+          "file": "test/postgres/cost-rate-books.test.ts",
+          "name": "an hour that waits keeps its rate whatever is changed after it; a new hour takes the new one",
+          "expected": "an hour in the books is worth another amount at the next press"
         }
       ]
     },
