@@ -581,7 +581,20 @@
     ["raise.once","stage.plain","step.follows","record.codes","approval.values"],
     ["record.codes","books.bill","booking.tracked","price.booked","view.charge"],
     ["stage.plain","paper.template","paper.decideDays","record.codes","paper.email","paper.decide"],
-    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"]
+    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"],
+    ["list.oddRule","time.job","stage.plain","time.jobStages","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.clocksStopped","rule.linkedHere"],
+    ["list.oddRule","stock.bought","stage.locked","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.order","time.task","time.taskNamed","time.log","raise.once"],
+    ["books.overTime","list.oddRule","booking.scheduled","booking.set","stock.lines","raise.lines","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.ownCompanies","owed.days","owed.payment","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","paper.readDays","auto.created","calc.totalPlain"],
+    ["time.job","calc.totalTime","list.oddRule","stock.partBack","time.jobCorrect","time.day","time.dayStart","time.asks","raise.perLine","books.bill","raise.billTaken","raise.billTime","owed.credit","calc.amount","calc.total","calc.jobCount","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.timeline","view.report","view.measure","view.list"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","list.oddRule","rule.partsTaken","rule.partsBilled","approval.edits","stock.plannedLeft","books.order","books.orderEnds","auto.moved","stage.late","view.board","view.metric","view.changes","form.farDates","view.fileImport","record.codes","view.budget","view.books","view.arrange","step.unit","step.field","step.ownField","step.bills","step.takes","record.starts","record.links"],
+    ["stage.plain","paper.template","paper.email","list.oddRule","approval.values","books.lineAccount","role.new","approval.role","role.own"],
+    ["list.oddRule","cost.order","stock.cost","step.unitIfItCan"],
+    ["list.oddRule","booking.tracked","step.handOver","booking.stock","view.rows","step.return"],
+    ["stage.plain","stock.hold","list.oddRule","step.order","step.agree"],
+    ["list.oddRule","paper.template","paper.signature","paper.consent","paper.sign"],
+    ["stage.plain","paper.template","paper.decide","list.oddRule","paper.decideDays","step.opens"],
+    ["list.oddRule","stage.plain","raise.once","step.makes","step.follows"],
+    ["time.job","cost.job","cost.labour","list.oddRule","step.clock"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1811,7 +1824,18 @@
     ["rule.signed","record.codes"],
     ["step.makes","record.codes"],
     ["record.codes","rule.billsPaid"],
-    ["time.asks","record.codes"]
+    ["time.asks","record.codes"],
+    ["list.oddRule","view.plan"],
+    ["list.oddRule","calc.totalLinked"],
+    ["view.map","list.oddRule"],
+    ["list.oddRule","books.lineJob"],
+    ["due.use","list.oddRule"],
+    ["view.charge","list.oddRule"],
+    ["approval.lines","list.oddRule"],
+    ["list.oddRule","raise.credit"],
+    ["list.oddRule","paper.retired"],
+    ["price.booked","list.oddRule"],
+    ["rule.signed","list.oddRule"]
   ],
   "differs": [
     ["stage.plain","record.field"],
