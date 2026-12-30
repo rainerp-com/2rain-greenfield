@@ -213,6 +213,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "sold or used: costs that finished goods took over count once, the bill paid after",
           "expected": "not_explained"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "hours that wait, goods made of them, and a piece kept as own equipment count once",
+          "expected": "not_explained"
         }
       ]
     }
