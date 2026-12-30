@@ -360,6 +360,7 @@ export const reachabilityProducers = [
     'test/unit/small-picture.test.ts',
     'test/unit/line-stock-sets.test.ts',
     'test/unit/workflow-picture.test.ts',
+    'test/unit/declare-menu-count-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -490,6 +491,7 @@ export const reachabilityProducers = [
     'test/unit/outside-page-stored.test.ts',
     'test/unit/declare-taken-limit-customize.test.ts',
     'test/unit/formula-before-after.test.ts',
+    'test/unit/menu-count-memory.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

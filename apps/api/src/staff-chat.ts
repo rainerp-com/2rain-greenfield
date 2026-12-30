@@ -125,6 +125,7 @@ export function staffChat(
   return {
     mount: {
       handle: endpoint.handle,
+      presses: endpoint.presses,
       notice: NOTICE,
       /** The panel is drawn only where the chat is open, for whom it is. */
       offered: async (cookie: string | undefined) =>
