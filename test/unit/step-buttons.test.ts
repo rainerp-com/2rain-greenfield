@@ -2745,6 +2745,8 @@ test('a form is read by its own names, and nothing else is one', () => {
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
       linked: { 'lines.0.item': 'x' },
+      past: [],
+      asked: false,
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );
