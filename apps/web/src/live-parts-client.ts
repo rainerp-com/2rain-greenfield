@@ -340,7 +340,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     // The rest of a long list of reasons: said that it is there, one press away.
     if (event.more && event.more.length) {
       const more = card.appendChild(element('details'));
-      more.setAttribute('data-assistant-more', '');
+      more.setAttribute('data-live-more', '');
       more.appendChild(element('summary', 'And ' + event.more.length + ' more'));
       event.more.forEach((reason) => more.appendChild(element('p', reason, 'live-muted')));
     }
