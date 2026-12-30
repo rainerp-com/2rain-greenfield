@@ -16,6 +16,11 @@
           "file": "test/postgres/books-proof.test.ts",
           "name": "told only to who may read it today",
           "expected": "a figure was told to who may not read it"
+        },
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "a report by a linked record that is kept is not whole",
+          "expected": "a name was told to who may not read that record"
         }
       ]
     },
@@ -67,6 +72,11 @@
           "file": "test/postgres/books-proof.test.ts",
           "name": "told only to who may read it today",
           "expected": "a colleague was told of an answer"
+        },
+        {
+          "file": "test/postgres/books-proof.test.ts",
+          "name": "an act of any age is taken back",
+          "expected": "an ID alone told an answer to others"
         }
       ]
     },
