@@ -1,6 +1,6 @@
 # BOOKS-IN-1: entries with lines from a file, and moving over from other books
 
-Status: BUILDING (part 1 is CODE FINAL and waits for its read; part 2 is not begun)
+Status: BUILDING (part 1 is CODE FINAL AGAIN, after its read, and waits for the second; part 2 is not begun)
 CI tier: pull request
 Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d5630f7b merged. Critical: money. Provisional migration 0433.
 
@@ -9,24 +9,38 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 **RULE ZERO: which blocks make this, and can a company build it without us?** The one block "Records from a file" (`declareFileImport`), the step catalogue, the job engine and the writer of records with lines, all widened. Every page of moving over is a saved design of that block. No page, reader, job engine or second import is made. The proof is a type the test makes up.
 
 ## Where this stands (30 December 2026)
-**Part 1 is finished and tested; the lane stopped for its read.** Taken over at faabefa48 with PostgreSQL 16 and Node 22.22.2 in the cloud machine.
-- **Green:** types, lint, shared lists, boundaries, the database picture (412 migrations), the shipped release; the whole unit run (three parts and 481 files by themselves); architecture but for the six below; 34 PostgreSQL files: `books-in-*` (4; `books-in-many` took 868 s beside three others), `file-jobs*` (8), `file-import*` (4), `bulk-*` (5), `record-with-lines*` (5), `import-rows*` (3), `opening-bills`, `books-gaps-journals`, `-money`, `staff-file-import`, `document-stock-valued`. The assistant's first call keeps its size (`customization-two-stage-draft`). Four unit files ran out of time or memory beside others and are green alone.
-- **Controls, red and restored:** both of this packet, and the seven older ones that point at `0412_books_in.sql` (`bulk-undo-beside-a-piece`, `file-jobs-keep-the-order-of-posting`, the four `file-origin-*`, `import-door-without-press`). `books-in-undone-is-gone` names five cases now: the later ones start from the list it breaks.
-- **Red, by this machine only:** six cases of architecture. Four ask `docker ps`, which the stand-in for Docker does not have (`dependency-boundaries` 3, `repository-hygiene` 1); two need a file that cannot be written, and this machine works as root (`test-lock-observability`). None reads a file of this packet.
-- **Cured in the takeover:** the type of the asked currency; two lint reds; four steps ruled on in `design-writes`; the two new choices of the language decided on (`decisions/BOOKS-IN-1.json`); `bulk_job_records` on the list of `role-shared-tables` (the press itself is asked there already); the journal's Post on the list of doors that give a yes (`link-set-later`), and the new fields of a list answered in `staff-kind-fields` (they post nothing; `step` stays closed and the three kinds wait for a review of their own: **for the reader to confirm**); four pins of words of `company-rule` (only additions: compared as text with main b4d5630f7b); the unit test needs no database; test shards packed again.
+**Part 1 was read at 64ceaf644e (REVISE, three musts). All three are cured, and shoulds 1 to 7 are taken. The lane stopped for the second read.** The read: `claude/review-BOOKS-IN-1-code-1`.
+| Point | What is so now | Test (`test/postgres/`, or named) | Control |
+|---|---|---|---|
+| M1 | The page says the day before the yes and while it runs. Only what stayed because its own month was closed goes on that day, by a mark of its own (`stays`); all else is tried on its own day | `books-in-back` | `books-in-later-day-for-closed-only` |
+| M2 | Rows of one key that stand apart, or that are the same, are named and asked: one record, written twice, or left out; one answer for all and one for each. Without an answer the record stays out. For every type with lines | `books-in-twice`; a type the test made up in `file-jobs`; unit `file-rows` | `books-in-twice-is-asked` |
+| M3 | The card says what the step does, its sums and what is missing, and the step's own words for taking back. The kinds take in the step's own operation both ways, as ONE deed with its amount counted once | `books-in-chat` (seven calls of a scripted chat); unit `books-in-design` | `books-in-chat-money-limit` |
+| S1 | "Some of the new ones are in already with another Date: row 2, Entry number 17: ... here, ... there" | `books-in-told` | |
+| S2 | The approver reads "any number of them with one yes, after reading how many there are, what they come to and a few of them as examples" | unit `books-in-design` | |
+| S3 | A lost right, a changed application and a closed month each say so; all that stayed can be tried again | `books-in-told` | `books-in-back-needs-the-right` |
+| S4 | A line on the account of a sales tax is named by its row | `books-in-told` | |
+| S5 | An entry that ended on a day it had named itself counts as still in | `books-in-told` | |
+| S6 | Second press: `books-in-second-press`; right to take back: `books-in-back-needs-the-right`. Closed month passed: `books-in-entries` (last case). Another company's account: `books-in-papers` (last case) and `ledger_entry_doubts`, which knows the accounts of one company | | |
+| S7 | Comma decimals, a currency without decimals, accounts switched off (before and after the check) or written by stock only, a stopped posting taken up again | `books-in-told` | |
+
+**Two faults that S7 found, both cured.** Where a company's journals carry a mark (a job, a trip), no list could be posted at all: the page failed. And no such entry could be turned back, **also not by its own button on main** (BOOKS-GAPS-1): the yes was refused, because Post wants a review of its own there. The way back has one, whose digest the ledger compares; `issueTurnBackGrant` gives the yes for exactly that. **For the reader: this is a line in the door that gives yeses.**
+
+GATES_HERE
+- **Cured in the takeover before:** see 64ceaf644e. **For the reader to confirm** was answered YES by the read (`staff-kind-fields`).
 - **For whoever joins this:** main has no built-in orders any more, and three tests of BULK-1 and LINES-AT-ONCE-1 stood on them. They have the cures of AI-JOIN-1 (`bulk-agent`, `bulk-stock-days`, `barrel-orders`, `bulk-fixture`) and BATCH-290 (`record-with-lines-people`). Two cases there test cures that this branch does not have, and are left out here: two counts in two jobs, and rights that stand still during a press. **Take those branches' whole files at the join.**
-- **Next:** the read of part 1. Then part 2 in the order of the review (`claude/review-BOOKS-IN-1-design`): steps 1 to 3 with musts 3, 4 and 6, history last with musts 2, 5 and 7. The note of 23ec4ffbd (a balance typed AND in the file counts once, the file wins) is not in the design below yet.
+- **Next:** the second read of part 1. Then part 2 in the order of the review (`claude/review-BOOKS-IN-1-design`): steps 1 to 3 with musts 3, 4 and 6, history last with musts 2, 5 and 7. The note of 23ec4ffbd (a balance typed AND in the file counts once, the file wins) is not in the design below yet.
 - **Ideas for part 2, not checked:** open papers as a job through the writer of records with lines, with no lines (`checkWhole`); credits are kept out in `open-item-row-step.ts`, `apply/opening-bills.ts` and `open-item.ts`, not in the kernel (0155); the opposite of an Opening needs the link `reverses_entry_id`, whose check in 0154 allows only `reversal`.
 
 ## For the owner: new functions and rights (none is taken as given; everything stays closed in the real sign-in)
 | Function | Login | Reads or writes | What it asks inside | In plain words |
 |---|---|---|---|---|
-| `ledger_entry_doubts` (slice 1, NEW) | north_star_runtime | reads | the journal's own Post and the ledger's `journal_post`, in that company, on the live release | Says which lines of a journal that is about to be posted cannot be, and why: no such account, switched off, written by papers or stock only, no amount; and what debit and credit come to |
-| `bulk_job_undo` (slice 1, one argument more) | north_star_runtime, as today | writes, as today | as today | A person may name a later day for entries whose month was closed since |
+| `ledger_entry_doubts` (slice 1, NEW) | north_star_runtime | reads | the journal's own Post and the ledger's `journal_post`, in that company, on the live release | Says which lines of a journal that is about to be posted cannot be, and why: no such account, switched off, written by papers or stock only, the account of a sales tax that the line does not name, no amount; and what debit and credit come to |
+| `bulk_job_undo` (slice 1, one argument more) | north_star_runtime, as today | writes, as today | as today | A person may name a later day for entries whose month was closed since, and for no others. All else that stayed may be tried again on its own day |
+| `bulk_job_mark`, `bulk_job_rows`, `bulk_job_kept` (slice 1, said anew) | as today | as today | as today | They keep and tell one more word about a record that stayed: that its month was closed (new column `bulk_job_records.stays`) |
 | `record_file_import` (slice 1, said anew) | north_star_runtime, as today | writes, as today | as today, and that what was done with each record is what the file was checked with | An import remembers how its records are undone |
 | part 2 | | | | listed here before it is built (see "Part 2") |
 
-**No new role, right, login or table in slice 1.** Whoever may post a journal today may post one from a file, and nobody else. Migration `0412_books_in.sql`: the brief says 0433, but the program refuses a gap in the numbers, so it stands next in line; whoever joins this numbers it.
+**No new role, right, login or table in slice 1; one new column.** Whoever may post a journal today may post one from a file, and nobody else. Migration `0412_books_in.sql`: the brief says 0433, but the program refuses a gap in the numbers, so it stands next in line; whoever joins this numbers it.
 
 ## Slice 1, BUILT: entries with lines from a file
 | Done when | Test |
@@ -47,7 +61,7 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 7. **Taken back** each on its own day. What stays because its month was closed is named, with a button "Turn these back on this day" for a later day the person names.
 
 **Measured** (4 cores, other suites beside it): 1,000 entries checked in 197 s, posted in 179 s, taken back in 45 s. It goes on when the page is closed.
-**Limits.** 200 lines for one posted entry (the ledger's). An entry somebody turned back by hand still counts as "in" in the list of earlier imports, so that button stays there and then finds it done. A paper whose Issue waits for a second person has no page with that step.
+**Limits.** 200 lines for one posted entry (the ledger's). An entry somebody turned back by hand still counts as "in" in the list of earlier imports, so that button stays there and then finds it done. A paper whose Issue waits for a second person has no page with that step. A list has no column for a mark (a job, a shop) of a line: such entries come in without one. The books know CAD, EUR and USD only; another currency is refused by name. A currency without decimals is shown with two. Refusals of the books other than those of an account or its tax name the entry, not the line. A list that calls an entry by a number is compared by the start of its memo. A list of 10,000 is not measured: worked out from 1,000 it takes 33 minutes to check, 30 to post and 8 to take back.
 
 ## Part 2: moving over
 Four saved pages of the block, each callable by itself (BOOKS-START-1 calls the same four). The day before the books start is **day C**.
@@ -79,7 +93,7 @@ Four saved pages of the block, each callable by itself (BOOKS-START-1 calls the 
 The entry of a file differs from what was read; a second press posts again; a month's opposite left out; a history line that stays after day C; an account held by papers posted twice; a closed month passed; another company's account; taking back without the right; a posted record archived.
 
 ## Cost on 10,000 records
-From EXCEL-IN-1: a record of ten lines takes 0.29 s to check and 0.27 s to write. The step adds the review and one entry, guessed at 0.1 s; measured in slice 1. 1,000 journals: some seven minutes in all, while the person may close the page.
+From EXCEL-IN-1: a record of ten lines takes 0.29 s to check and 0.27 s to write. The step adds the review and one entry; measured in slice 1, an entry with its step takes 0.20 s to check and 0.18 s to post. 1,000 journals: some seven minutes in all, while the person may close the page.
 
 ## Left out, and why
 - **History before the financial year of day C.** The result of an earlier year would have to go to retained earnings inside that year, and its last month could then never equal the old list. Those years come in as the one balance.
