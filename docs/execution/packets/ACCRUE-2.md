@@ -38,7 +38,7 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (one must, 
 ## Checks
 - **PostgreSQL, on this code, all green (with each file's frame):** `no-bill-yet` 5, `-carry` 6, `-twice` 8, `-done` 15, `-hours` 8, `-lists` 3, `-merged` 4, `-taken-back` 17, `-corrected` 14, `-customize`.
 - **Controls:** of the 26 of ACCRUE-1 and the 10 here, the five whose tests changed in this push ran again, red as declared and restored: `ac2-asked-is-shown` (new), `ac2-pay-again`, `ac2-never-guess`, `ac1-paid-hours-again`, `ac1-paid-later`. The other 31 were red at 2986901b20.
-- **No database:** still running: the unit files, preflight and `check-expected-red.sh`.
+- **No database:** both type projects, eslint, prettier, `check-expected-red.sh`; the unit files of this piece and `step-buttons`. **Preflight** ran in parts (this machine is slow for it whole) and has two reds that are the same, word for word, at 2986901b20, so I left them and the joiner has to look: `declarations` (TS2742, `namedRecords` in `apps/api/src/assistant-endpoint.ts`, no file of this piece) and `general-block`: against `main` it counts `party_name` 17 times and `fulfillment` 4 times in `no-bill-yet-read`, `-action` and `-post`. Against 2986901b20 it is green. `test-lock-observability` fails on this machine ("cannot record its lease") and did not come to its end.
 - **At 2986901b20, not run again:** `books-gaps-journals`, `source-rights-everywhere`, language coverage, `part-pairs`, the 56 architecture files (five red for the machine: four want real Docker, one "cannot record its lease"). **Not tested:** clicks in a browser; the speed with 10,000 records. `main` is not merged in and nothing is renumbered: the joiner does it.
 
 ## Test it yourself
