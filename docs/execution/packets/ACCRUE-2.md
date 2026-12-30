@@ -1,6 +1,6 @@
 # ACCRUE-2: the last ways one cost could be offered twice
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 Base: `packet/ACCRUE-1` at f99393592c (accepted). No migration, database function, table, login or right of a person is new or changed.
@@ -30,7 +30,11 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). No migration, database functio
 - Two different jobs of one supplier on one day with one name cannot be told apart once one of them is archived.
 
 ## Checks
-Still running; this is filled in before CODE FINAL.
+- **PostgreSQL, on this code, all green:** `expected` 5, `-carry` 6, `-twice` 8, `-done` 12, `-hours` 6, `-lists` 3, `-merged` 4, `-taken-back` 16, `-corrected` 14 (each with its frame), `-customize`, `books-gaps-journals`, `source-rights-everywhere`.
+- **Controls:** all 26 of ACCRUE-1 and the 7 here, red as declared and restored. Two old ones redden a new test as well and now say so (`ac1-paid-hours-again`, `ac1-any-stage`).
+- **No database:** both type projects, exit 0; lint and format of the files touched; language coverage; `regen-shared --check`; `check-expected-red.sh`. The unit files beside it are green but `link-set-later` "only the listed doors", red in ACCRUE-1 already.
+- **Architecture:** 548 tests. `record-names` was red by this piece and is cured: its list admits one read more, the name of a bill. Eight are red here for the machine: four want real Docker, two "cannot record its lease" (both named by ACCRUE-1), two look for older commits this shallow copy does not have.
+- **Not tested:** clicks in a browser; the speed with 10,000 records was not measured again, and finished work reads one statement more. `main` is not merged in.
 
 ## Test it yourself
 Customize, "What is expected": add the finished work of a supplier. Finish a job of last month, post its bill of last month, call the job off and enter it again: the list "Expected and not here" asks for nothing. Enter it with another day: "Look first" names the bill.
