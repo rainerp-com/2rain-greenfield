@@ -5,15 +5,43 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  sourceReportChoices,
+  sourceReportEditor,
+} from '../../apps/web/src/customize-source-report.js';
 import type { EngineSourceDeclaration } from '../../packages/canonical-model/src/engine-sources.js';
 import {
+  askedCauses,
+  causesMeet,
+  changeWords,
   columnsToTry,
   explainLine,
   explainProblem,
+  linesOver,
+  meetingCauses,
   overLimit,
   type CausesFound,
   type ExplainLimit,
 } from '../../packages/canonical-model/src/source-explain.js';
+import type { SourceReportChoices } from '../../packages/canonical-model/src/source-report.js';
+import type { SourceReportHost } from '../../packages/customization/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { EXPLAIN_SURFACE_READER } from '../../packages/canonical-model/src/source-explain-schema.js';
+import { historyRelease } from '../helpers/change-history-fixture.js';
+import {
+  AUTHORED,
+  CARRIED,
+  field,
+  list as listOf,
+  PRESSED,
+  records,
+  TYPES,
+} from '../helpers/what-changed-design.js';
+import {
+  sentForm,
+  sourceReportPatch,
+} from '../helpers/source-report-designs.js';
 
 const c = (local: string) => `tide.pool:column.${local}`;
 const limit = (more: Partial<ExplainLimit>): ExplainLimit => ({
@@ -155,4 +183,189 @@ test('what does not hold together is said in words', () => {
     says({ limits: [limit({ percent: '1', show: 'in' })] })!,
     /a figure of this report/u,
   );
+});
+
+const THEIRS: EngineSourceDeclaration = {
+  ...SOURCE,
+  sourceId: 'tide.quay:source.sale',
+  label: 'Sales',
+  columns: SOURCE.columns.filter(({ columnId }) => columnId !== c('note')),
+};
+test('beside a second list a cause needs its fellow there', () => {
+  const met = meetingCauses(SOURCE, THEIRS, []);
+  assert.deepEqual(
+    met.map(({ columnId, on }) => [columnId, on.columnId]),
+    [
+      [c('boat'), c('boat')],
+      [c('how'), c('how')],
+    ],
+    'a column with no fellow was offered',
+  );
+  const explain = {
+    limits: [limit({ percent: '10' })],
+    try: [c('boat')],
+    most: 3,
+  };
+  const report = {
+    rows: [c('note')],
+    figures: [{ columnId: c('weight'), show: 'net' as const }],
+    twoColumns: true,
+    against: false,
+    theirs: THEIRS,
+  };
+  assert.equal(
+    explainProblem(
+      SOURCE,
+      { ...explain, on: [{ columnId: c('boat') }] },
+      report,
+    ),
+    null,
+  );
+  assert.ok(explainProblem(SOURCE, explain, report), 'no fellow was named');
+  assert.ok(
+    explainProblem(
+      SOURCE,
+      { ...explain, on: [{ columnId: c('day') }] },
+      report,
+    ),
+    'a name met a day',
+  );
+  assert.deepEqual(
+    causesMeet(
+      { explain: { ...explain, on: [{ columnId: c('boat') }] } },
+      SOURCE,
+      THEIRS,
+    ).map(({ ours, theirs }) => [new Set(ours), new Set(theirs)]),
+    [[new Set([c('boat')]), new Set([c('boat')])]],
+  );
+});
+
+const figure = (columnId: string, label: string) => ({
+  columnId,
+  show: 'net' as const,
+  label,
+});
+test('which lines are over, and what has no limit is said', () => {
+  const amounts = [
+    { per: 'KG', now: '1960.74', before: '1200.00' },
+    { per: 'LB', now: '9', before: '1' },
+  ];
+  const { over, said } = linesOver(
+    {
+      limits: [limit({ more: [{ per: 'KG', amount: '500' }] })],
+      try: [c('boat')],
+      most: 3,
+    },
+    [figure(c('weight'), 'Landed'), figure(c('other'), 'Sold')],
+    [
+      {
+        part: 0,
+        row: 4,
+        keys: ['x'],
+        turned: false,
+        figures: [
+          { amounts, unknown: 2 },
+          { amounts, unknown: 0 },
+        ],
+      },
+      // Nothing is told of a figure that is kept from the reader.
+      { part: 0, row: 5, keys: ['y'], turned: false, figures: [null, null] },
+    ],
+  );
+  assert.deepEqual(
+    over.map(({ row, figure: at, per, unknown }) => [row, at, per, unknown]),
+    [[4, 0, 'KG', 2]],
+  );
+  assert.equal(said.length, 2);
+  assert.match(said[0]!, /“Sold” has no limit/u);
+  assert.match(said[1]!, /“Landed” has no limit in LB/u);
+});
+
+test('of columns that go together one that is kept leaves nothing; of those to try the others stay', () => {
+  const limits = [limit({ percent: '1' })];
+  const two = [c('boat'), c('how')];
+  const kept = (id: string) => id === c('how');
+  assert.deepEqual(askedCauses({ limits, by: two, most: 3 }, kept), {
+    passedOver: true,
+    asked: [],
+  });
+  assert.deepEqual(askedCauses({ limits, try: two, most: 3 }, kept), {
+    passedOver: true,
+    asked: [0],
+  });
+});
+
+test('the sentence of a line', () => {
+  const says = { change: '-20.00', percent: '-10.0', per: 'KG', unknown: 1 };
+  assert.equal(
+    changeWords(says),
+    '20.00 KG less, 10.0 %; 1 row has no figure and is in no part',
+  );
+  assert.equal(
+    changeWords({ change: '5', percent: null, per: null, unknown: 0 }),
+    '5 more, nothing stood there before',
+  );
+});
+
+test('the form gives back what it was drawn with, and says what is missing', () => {
+  const target = {
+    label: 'Landings',
+    source: { listSurfaceId: 'tide.pool:surface.list' },
+  } as unknown as SourceReportHost;
+  const choices: SourceReportChoices = {
+    sourceId: SOURCE.sourceId,
+    rows: { kind: 'by', columns: [{ columnId: c('note') }] },
+    figures: [figure(c('weight'), 'Landed')],
+    compare: 'yearBefore',
+    explain: {
+      limits: [
+        limit({ more: [{ per: 'KG', amount: '500.50' }], percent: '2.5' }),
+      ],
+      try: [c('boat'), c('how')],
+      most: 4,
+    },
+  } as unknown as SourceReportChoices;
+  const drawn = sentForm(
+    sourceReportEditor(target, SOURCE, { label: 'Any', choices }),
+  );
+  const back = (more: Record<string, string> = {}) =>
+    sourceReportChoices(SOURCE, { ...drawn, ...more });
+  assert.deepEqual(back().explain, choices.explain);
+  assert.deepEqual(back({ causes: 'by' }).explain, {
+    limits: choices.explain!.limits,
+    by: [c('boat'), c('how')],
+    most: 4,
+  });
+  assert.throws(() => back({ 'limit0.more': '500' }), /as in 500 CAD/u);
+  assert.throws(
+    () => back({ 'limit0.more': '', 'limit0.percent': '' }),
+    /at least one figure how much/u,
+  );
+  assert.throws(
+    () => back({ 'cause0.column': '', 'cause1.column': '' }),
+    /at least one column/u,
+  );
+  const without = Object.entries(drawn).filter(([name]) => name !== 'explain');
+  assert.equal(
+    sourceReportChoices(SOURCE, Object.fromEntries(without)).explain,
+    undefined,
+  );
+});
+
+test('a release whose report says what changed asks for its own reader', () => {
+  const floor = (report: typeof PRESSED) =>
+    parseCompiledApplication(
+      historyRelease([...TYPES, report]),
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion;
+  const silent = sourceReportPatch(
+    AUTHORED,
+    listOf('pressing'),
+    { reads: records('pressing') },
+    { label: 'Pressed', 'by0.column': field('pressing_cellar') },
+  );
+  assert.equal(floor(PRESSED), EXPLAIN_SURFACE_READER);
+  assert.equal(floor(CARRIED), EXPLAIN_SURFACE_READER);
+  assert.ok(floor(silent) < EXPLAIN_SURFACE_READER);
 });

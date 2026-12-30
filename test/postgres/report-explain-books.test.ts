@@ -207,7 +207,7 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
         const { lines } = answer.explained;
         assert.equal(lines.length, 3);
         for (const { row, change, why } of lines) {
-          const name = answer.parts[0]!.rows[row]!.keys[0];
+          const name: unknown = answer.parts[0]!.rows[row]!.keys[0];
           const whole = sourceExact(change).units;
           assert.equal(
             whole,
