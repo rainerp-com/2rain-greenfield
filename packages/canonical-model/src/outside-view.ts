@@ -164,6 +164,14 @@ const evidenceOf = (def: unknown): readonly string[] =>
     ].filter((id) => typeof id === 'string'),
   );
 
+/** Where a price rule keeps what somebody last proposed: prices, and IDs of a
+ * customer and a price list, as stored text and in no words. */
+const priceProposalsOf = (def: unknown): readonly string[] =>
+  rows(def, 'billingPlans').flatMap(({ bindings }) => {
+    const { termsFieldId } = (bindings ?? {}) as Row;
+    return typeof termsFieldId === 'string' ? [termsFieldId] : [];
+  });
+
 /** Whether a value is money or a number with decimals, by its type; one that is
  * worked out by what it is worked out of. A count, hours and days are none. */
 function amounts(def: unknown): (fieldId: string) => boolean {
@@ -381,6 +389,7 @@ export function outsideTypes(
   const kept = new Set([
     ...costs,
     ...evidenceOf(def),
+    ...priceProposalsOf(def),
     ...recordNumberFieldIds(released),
     ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
   ]);
@@ -667,7 +676,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
           : [
               {
                 subject: part.fieldId,
-                rule: `${said} shows “${names.get(part.fieldId) ?? part.fieldId}” of the record that the link “${relationLinkLabel(def as Row, part.relationId)}” of ${of} names. The link, that field or its record type would not be there any more, or the field is an amount, tells what an item costs or holds the number of another record. Take it off there first.`,
+                rule: `${said} shows “${names.get(part.fieldId) ?? part.fieldId}” of the record that the link “${relationLinkLabel(def as Row, part.relationId)}” of ${of} names. The link, that field or its record type would not be there any more, or the field is an amount, tells what an item costs, holds the number of another record or is where a price rule keeps its prices. Take it off there first.`,
               },
             ],
       )[0];
@@ -684,7 +693,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
     if (lost !== undefined)
       return {
         subject: lost,
-        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, holds the number of another record, or is not on the record any more. Take it off there first.`,
+        rule: `${said} shows “${names.get(lost) ?? lost}” of “${label}”. That is a file and no field for one picture, tells what an item costs, holds the number of another record, is where a price rule keeps its prices, or is not on the record any more. Take it off there first.`,
       };
     if (!one.parts.some(({ kind }) => kind === 'field'))
       return {
@@ -712,7 +721,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
       if (gone !== undefined)
         return {
           subject: gone,
-          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, holds the number of another record, or is not on the lines any more. Take it off there first.`,
+          rule: `${said} shows “${names.get(gone) ?? gone}” of the lines “${table.label}”. That is a file, tells what an item costs, holds the number of another record, is where a price rule keeps its prices, or is not on the lines any more. Take it off there first.`,
         };
     }
     const { audience } = one;

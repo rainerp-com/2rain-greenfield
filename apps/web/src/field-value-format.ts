@@ -1,4 +1,7 @@
-import { SavedAddressSchema } from '@north-star/canonical-model';
+import {
+  SavedAddressSchema,
+  SavedDateTimeSchema,
+} from '@north-star/canonical-model';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
 import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
@@ -424,8 +427,12 @@ function unitOf(
 /**
  * OUTSIDE-1: a value that staff read, as the readers for people outside would
  * answer it: its kind, what it holds and in what that is counted. The preview
- * puts it into words by `outsideText`, as the public site does. A choice or a
+ * puts it into words by `outsideText`, as the public site does. It holds no
+ * words those readers do not have: of a date with a time only the moment, and
+ * a text as it is kept, also where a form offers it as a choice. A choice or a
  * stage that this release does not know has no value here, never its ID.
+ * `kept`: this person may not see it; `uncounted`: an amount whose currency is
+ * not in what a page of staff is given.
  */
 export function outsideAnswerOf(
   view: RequestRuntimeView,
@@ -434,17 +441,11 @@ export function outsideAnswerOf(
   value: ImmutableJsonValue,
   /** Of a line: the record it is a line of. */
   header?: SemanticRecordDto,
-): OutsideAnswer | 'kept' {
+): OutsideAnswer | 'kept' | 'uncounted' {
   if (value === null) return { value };
   const field = presentedField(view, fieldId);
-  const { payload } = view.projections.surface;
-  const rule = priceProposalFields(payload).get(fieldId);
-  const said =
-    recordZoneText(value) ??
-    (rule && typeof value === 'string' && value
-      ? priceProposalWords(rule, value, billedCustomer(payload, rule, record))
-      : choiceWords(view, fieldId, value));
-  if (said !== undefined) return { kind: 'text', value: said };
+  const moment = SavedDateTimeSchema.safeParse(value).data?.instant;
+  if (moment !== undefined) return { kind: 'dateTime', value: moment };
   if (field?.kind === 'addressFieldType')
     return {
       kind: 'address',
@@ -468,20 +469,10 @@ export function outsideAnswerOf(
     const unit = unitOf(logical, record, field ? header : record);
     return unit === 'kept' ? unit : { kind: logical.logicalType, value, unit };
   }
-  const plain = record.displayValues?.[fieldId] ?? text(value);
-  if (
-    field?.kind === 'dateTimeFieldType' &&
-    isDateOnlyField(view, fieldId) &&
-    Number.isFinite(Date.parse(plain))
-  )
-    return { kind: 'date', value: new Date(plain).toISOString().slice(0, 10) };
+  if (field?.kind === 'moneyFieldType') return 'uncounted';
   return {
-    // Its currency is not in what a page of staff is given: said without one.
-    kind:
-      field?.kind === 'moneyFieldType'
-        ? 'exactDecimal'
-        : (field?.kind.replace(/FieldType$/u, '') ?? 'text'),
-    value: plain,
+    kind: field?.kind.replace(/FieldType$/u, '') ?? 'text',
+    value: record.displayValues?.[fieldId] ?? text(value),
   };
 }
 

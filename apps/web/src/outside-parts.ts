@@ -27,10 +27,13 @@ import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 export interface OutsideValue {
   readonly label: string;
   readonly text: string | null;
-  /** This part is a picture: its address with us, or null when there is none. */
+  /** This part is a picture: its address with us, or null when none is shown. */
   readonly picture?: string | null;
   /** What the record is called leads to the record alone. */
   readonly href?: string;
+  /** It was chosen, and what it holds has no word here: neither it nor its
+   * label is shown, and no other value moves into its place. */
+  readonly leftOut?: true;
 }
 /** A part with what it shows, ready to be drawn. */
 export type OutsideShown =
@@ -116,10 +119,8 @@ export function outsideText(
     case 'dateTime': {
       const at = new Date(value);
       if (!Number.isFinite(at.getTime())) return value;
-      // Midnight is how a day alone is kept.
-      return at.getTime() % 86_400_000 === 0
-        ? day(at)
-        : `${new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC`;
+      // Midnight is a moment as every other: only a `date` is a day alone.
+      return `${new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC`;
     }
     default:
       return undefined;
@@ -225,27 +226,27 @@ const linked = (one: OutsideValue | undefined, empty: string) => {
 const picture = (src: string, name: string) =>
   `<img class="outside-picture" loading="lazy" alt="${h(name)}" src="${h(src)}">`;
 
-const noPicture = (why: string | null) =>
-  `<span class="outside-picture">${h(why ?? '')}</span>`;
+/** The gap where a card has no picture. */
+const NO_PICTURE = '<span class="outside-picture"></span>';
 
-/** A picture where there is one, or the words why it is not shown. */
+/** Each picture of a row, or the gap where it would be. */
 const pictures = (row: readonly OutsideValue[], say: OutsideWords) =>
   row
     .filter((one) => one.picture !== undefined)
     .map((one) =>
-      one.picture
-        ? picture(one.picture, nameOf(row, say))
-        : noPicture(one.text),
+      one.picture ? picture(one.picture, nameOf(row, say)) : NO_PICTURE,
     );
-const facts = (values: readonly OutsideValue[], say: OutsideWords) =>
-  values.length
+const facts = (all: readonly OutsideValue[], say: OutsideWords) => {
+  const values = all.filter(({ leftOut }) => !leftOut);
+  return values.length
     ? `<dl>${values.map(({ label, text }) => `<div><dt>${h(label)}</dt><dd>${h(text ?? say.empty)}</dd></div>`).join('')}</dl>`
     : '';
+};
 const quiet = (text: string) => `<p class="outside-quiet">${h(text)}</p>`;
 
 /** The columns of these rows, each by its label and by how many of the row
  * before it have the same one. A value that was left out leaves its place in
- * its row; a column nobody has a value for is not there at all. */
+ * its row; a column in which all were left out is not there at all. */
 function columnsOf(rows: readonly (readonly OutsideValue[])[]) {
   const order: string[] = [];
   const labels = new Map<string, string>();
@@ -266,7 +267,10 @@ function columnsOf(rows: readonly (readonly OutsideValue[])[]) {
     }
     return cells;
   });
-  return { labels: order.map((key) => labels.get(key)!), order, placed };
+  const shown = order.filter((key) =>
+    placed.some((cells) => cells.has(key) && !cells.get(key)!.leftOut),
+  );
+  return { labels: shown.map((key) => labels.get(key)!), order: shown, placed };
 }
 const table = (
   title: string,
@@ -276,11 +280,11 @@ const table = (
   const { labels, order, placed } = columnsOf(rows);
   if (!order.length) return cards(rows, say);
   const cell = (row: readonly OutsideValue[], one: OutsideValue | undefined) =>
-    one
-      ? one.picture
+    !one || (one.leftOut && !one.href)
+      ? ''
+      : one.picture
         ? picture(one.picture, nameOf(row, say))
-        : linked(one, say.empty)
-      : '';
+        : linked(one, one.leftOut ? say.nameless : say.empty);
   return `<div class="outside-table" tabindex="0" role="region" aria-label="${h(title)}"><table><thead><tr>${labels.map((label) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${rows
     .map(
       (row, at) =>
@@ -312,13 +316,9 @@ function record(
 ): string {
   const name = outsideName(values);
   // A picture there is none of is a gap on a card, and nothing here.
-  const seen = values
-    .filter((one) => one.picture || (one.picture === null && one.text))
-    .map((one) =>
-      one.picture
-        ? picture(one.picture, nameOf(values, say))
-        : noPicture(one.text),
-    );
+  const seen = values.flatMap((one) =>
+    one.picture ? [picture(one.picture, nameOf(values, say))] : [],
+  );
   const said = facts(
     values.filter((one) => one.picture === undefined && one !== name),
     say,

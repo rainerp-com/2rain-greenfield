@@ -19576,7 +19576,11 @@ async function outsideRecord(
   }
 }
 
-/** OUTSIDE-1: why a picture has no small copy, for staff. */
+/** OUTSIDE-1: why the preview leaves out what people outside may well read. */
+const NOT_YOURS = 'Not shown to you';
+const NO_CURRENCY =
+  'Not shown here, for this page cannot tell the currency; people outside may read it';
+/** Why a picture has no small copy, for staff. */
 const NO_SMALL_PICTURE = {
   waits: 'Not made yet',
   kind: 'This kind of picture cannot be made small. Use a JPEG or an ordinary PNG',
@@ -19899,31 +19903,38 @@ export async function renderOutsidePreview(
         !says(recordId).includes('gone'),
     );
   };
-  /** What people outside do not get, for this release has no word for it. */
-  const unknown = new Set<string>();
+  /** What the page does not show, by the reason: the band says it, for people
+   * outside read nothing of it. */
+  const leftOut = new Map<string, Set<string>>();
+  const leave = (why: string, label: string, where: string) =>
+    leftOut.set(
+      why,
+      (leftOut.get(why) ?? new Set()).add(`“${label}” in “${where}”`),
+    );
   /** A part as people read it, of the record itself or of one it names; of a
-   * line, with the record it is a line of. None where people outside get
-   * neither it nor its label. */
+   * line, with the record it is a line of. */
   const valueOf = (
     one: BoundOutsideView,
     record: SemanticRecordDto,
     part: OutsideRecordPart,
     linked: OutsideLinked,
     header?: SemanticRecordDto,
-  ): readonly OutsideValue[] => {
+  ): OutsideValue => {
     const { fieldId } = part;
     const label = one.labels[placeOf(part)] ?? fieldId;
-    const said = (answer: OutsideAnswer): readonly OutsideValue[] => {
+    const without = (why: string): OutsideValue => {
+      leave(why, label, (header && one.lines?.label) ?? one.title);
+      return { label, text: null, leftOut: true };
+    };
+    const said = (answer: OutsideAnswer): OutsideValue => {
       const text = outsideText(answer);
-      if (text !== undefined) return [{ label, text }];
-      unknown.add(
-        `“${label}” in “${(header && one.lines?.label) ?? one.title}”`,
-      );
-      return [];
+      return text === undefined
+        ? without('Not shown outside: this choice is not known')
+        : { label, text };
     };
     const keptBack = () => {
       kept = true;
-      return [{ label, text: 'Not shown to you' }];
+      return without(NOT_YOURS);
     };
     const from =
       part.kind === 'linked'
@@ -19938,6 +19949,7 @@ export async function renderOutsidePreview(
     if (value === undefined) return keptBack();
     const answer = outsideAnswerOf(view, from, fieldId, value, header);
     if (answer === 'kept') return keptBack();
+    if (answer === 'uncounted') return without(NO_CURRENCY);
     // An address goes out as its one line of text, by the same rule.
     if (
       LOOKS_LIKE_ID.test(
@@ -19947,7 +19959,7 @@ export async function renderOutsidePreview(
         String(presentedField(view, fieldId)?.kind),
       )
     )
-      return [{ label, text: ID_TEXT_LEFT_OUT }];
+      return without(ID_TEXT_LEFT_OUT);
     return said(answer);
   };
   /** What a view shows; `unread` when it failed or took too long. Of `only`
@@ -20039,27 +20051,24 @@ export async function renderOutsidePreview(
     );
     if (late()) return unread;
     const rows = read.map(({ record, pictures }) => {
-      const values = fields.flatMap((part): readonly OutsideValue[] => {
+      const values = fields.map((part): OutsideValue => {
         const { kind, fieldId } = part;
         if (kind === 'picture') {
           const label = one.labels[fieldId] ?? fieldId;
           const picture = pictures.get(fieldId)!;
           kept ||= picture === 'kept';
-          if (picture === 'kept')
-            return [{ label, text: 'Not shown to you', picture: null }];
+          const none = (why: string) => {
+            leave(why, label, one.title);
+            return { label, text: null, picture: null };
+          };
+          if (picture === 'kept') return none(NOT_YOURS);
           if (picture === 'several')
-            return [
-              {
-                label,
-                text: 'More than one is kept. Take one off.',
-                picture: null,
-              },
-            ];
+            return none(
+              'More than one is kept, so none is shown. Take one off',
+            );
           if (picture && 'why' in picture)
-            return [
-              { label, text: NO_SMALL_PICTURE[picture.why], picture: null },
-            ];
-          return [{ label, text: null, picture: picture?.address ?? null }];
+            return none(NO_SMALL_PICTURE[picture.why]);
+          return { label, text: null, picture: picture?.address ?? null };
         }
         return valueOf(one, record, part, linked);
       });
@@ -20151,7 +20160,7 @@ export async function renderOutsidePreview(
           title: lines.label,
           lines:
             read?.records.map((line) =>
-              lines.parts.flatMap((part) =>
+              lines.parts.map((part) =>
                 valueOf(alone, line, part, read.linked, first),
               ),
             ) ?? 'unread',
@@ -20234,7 +20243,10 @@ export async function renderOutsidePreview(
       company.label,
       shown,
       {
-        unknown: [...unknown],
+        leftOut: [...leftOut].map(([why, names]) => ({
+          why,
+          names: [...names],
+        })),
         note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience !== 'everyone' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
         choices: [
           ...(companies.length > 1

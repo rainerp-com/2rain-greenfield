@@ -62,6 +62,14 @@ import {
   technicianRole,
 } from '../helpers/role-reads-fixture.js';
 
+import {
+  AGREEMENT,
+  CUSTOMER as AGREEMENT_CUSTOMER,
+  HEADER_PLAN,
+  LINE_PLAN,
+  roleBindingAuthored,
+} from '../helpers/role-binding-fixture.js';
+
 type Json = Record<string, unknown>;
 const ITEM = 'northstar.app:entity.item';
 const NAME = field(`${MACHINE}_name`);
@@ -1801,6 +1809,55 @@ test('a cost that is copied on is offered nowhere, however often it is passed on
       })),
     }).includes(SPENT),
   );
+});
+
+test('where a price rule keeps its prices is offered nowhere, and a view that shows it is refused', () => {
+  const { authored } = roleBindingAuthored();
+  const kept = [HEADER_PLAN, LINE_PLAN].map((planId) => {
+    const { bindings } = (authored.billingPlans as Json[]).find(
+      (one) => one.id === planId,
+    ) as { bindings: { termsFieldId: string } };
+    return bindings.termsFieldId;
+  });
+  const offered = (def: Json) => {
+    const type = outsideTypes(def).find((t) => t.entityId === AGREEMENT)!;
+    return [...type.fields, ...type.lines.flatMap((l) => l.fields)].map(
+      ({ id }) => id,
+    );
+  };
+  // Nothing but the rule tells it: without the rules it is a text as any other.
+  const { billingPlans, ...without } = authored;
+  assert.ok(billingPlans);
+  const usual = offered(without);
+  assert.ok(
+    kept.some((id) => usual.includes(id)),
+    kept.join(),
+  );
+  assert.deepEqual(
+    offered(authored),
+    usual.filter((id) => !kept.includes(id)),
+  );
+  const shows = kept.find((id) => usual.includes(id))!;
+  const view = (def: Json) => ({
+    ...def,
+    outsideViews: [
+      {
+        schemaVersion: 'v6',
+        viewId: 'northstar.app:outside_view.hire',
+        title: 'Hire',
+        entityId: AGREEMENT,
+        audience: { kind: 'customer', relationId: AGREEMENT_CUSTOMER },
+        parts: [
+          { kind: 'field', fieldId: field('custom_agreement_name') },
+          { kind: 'field', fieldId: shows },
+        ],
+      },
+    ],
+  });
+  assert.equal(outsideViewProblem(view(without)), null);
+  const problem = outsideViewProblem(view(authored));
+  assert.equal(problem?.subject, shows);
+  assert.match(problem.rule, /is where a price rule keeps its prices/u);
 });
 
 test('a field that holds the number of another record is offered nowhere', () => {

@@ -57,9 +57,13 @@ export type OutsidePreviewed = OutsideShown & { readonly note?: string };
 
 export interface OutsidePreview {
   readonly note: string;
-  /** Values that people outside do not get, for this release has no word for
-   * them: what each is called, and where it stands. */
-  readonly unknown?: readonly string[];
+  /** Values that the page does not show, or not as people outside read them:
+   * why, and what each is called and where it stands. The page itself does not
+   * say it. */
+  readonly leftOut?: readonly {
+    readonly why: string;
+    readonly names: readonly string[];
+  }[];
   /** What the person can choose: the company, and whose page it is. */
   readonly choices: readonly {
     readonly label: string;
@@ -110,9 +114,12 @@ export function outsideDocument(
       ? `${section}<aside class="outside-quiet outside-beside" aria-label="For staff only">For staff only: ${h(note)}</aside>`
       : section;
   });
-  const unknown = preview.unknown?.length
-    ? `<p data-outside-unknown>Not shown outside: this choice is not known: ${h(preview.unknown.join(', '))}</p>`
-    : '';
+  const leftOut = (preview.leftOut ?? [])
+    .map(
+      ({ why, names }) =>
+        `<p data-outside-left-out>${h(`${why}: ${names.join(', ')}`)}</p>`,
+    )
+    .join('');
   const choices = preview.choices
     .map(
       ({ label, options }) =>
@@ -131,5 +138,5 @@ export function outsideDocument(
           : ''
       }</section>`
     : '';
-  return `<!doctype html><html ${drawn.attributes}><head>${drawn.head}<meta name="robots" content="noindex"><link rel="stylesheet" href="${PREVIEW_STYLESHEET_HREF}"></head><body class="outside"><aside class="outside-preview" aria-label="Preview" data-outside-preview><p>${h(preview.note)}</p>${unknown}${choices}<a href="${h(preview.back)}">Back to Customize</a>${door}</aside>${drawn.header}<main class="outside-main">${drawn.heading}${sections.join('')}</main></body></html>`;
+  return `<!doctype html><html ${drawn.attributes}><head>${drawn.head}<meta name="robots" content="noindex"><link rel="stylesheet" href="${PREVIEW_STYLESHEET_HREF}"></head><body class="outside"><aside class="outside-preview" aria-label="Preview" data-outside-preview><p>${h(preview.note)}</p>${leftOut}${choices}<a href="${h(preview.back)}">Back to Customize</a>${door}</aside>${drawn.header}<main class="outside-main">${drawn.heading}${sections.join('')}</main></body></html>`;
 }

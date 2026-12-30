@@ -12,13 +12,17 @@ import ts from 'typescript';
 
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import { outsideAnswerOf } from '../../apps/web/src/field-value-format.js';
-import { outsideDocument } from '../../apps/web/src/outside-page.js';
+import {
+  outsideDocument,
+  type OutsidePreview,
+} from '../../apps/web/src/outside-page.js';
 import {
   drawOutsidePage,
   OUTSIDE_STYLESHEET_HREF,
   outsideText,
   type OutsideAnswer,
   type OutsideShown,
+  type OutsideValue,
 } from '../../apps/web/src/outside-parts.js';
 import {
   OUTSIDE_LANGUAGES,
@@ -395,7 +399,7 @@ test('a picture stands above the name, and an address is only an address', () =>
             ],
             [
               { label: 'Name', text: 'Loader' },
-              { label: 'Picture', text: 'Not shown to you', picture: null },
+              { label: 'Picture', text: null, picture: null },
             ],
           ],
         },
@@ -407,9 +411,7 @@ test('a picture stands above the name, and an address is only an address', () =>
   const cards = page('cards');
   assert.ok(cards.includes(`<li>${image}<h3>Digger &lt;b&gt;</h3></li>`));
   assert.ok(
-    cards.includes(
-      '<span class="outside-picture">Not shown to you</span><h3>Loader</h3>',
-    ),
+    cards.includes('<span class="outside-picture"></span><h3>Loader</h3>'),
   );
   assert.ok(page('table').includes(`<td>${image}</td>`));
 });
@@ -451,7 +453,7 @@ test('a record alone is headed by its name, and its lines are a table', () => {
       ],
       [
         { label: evil, text: 'Second' },
-        { label: 'Hours', text: 'Not shown to you' },
+        { label: 'Hours', text: null, leftOut: true },
       ],
     ],
     true,
@@ -468,7 +470,7 @@ test('a record alone is headed by its name, and its lines are a table', () => {
   assert.ok(html.includes(`<h2>${said}</h2>`));
   assert.ok(
     html.includes(
-      `<thead><tr><th scope="col">${said}</th><th scope="col">Hours</th></tr></thead><tbody><tr><td>${said}</td><td>–</td></tr><tr><td>Second</td><td>Not shown to you</td></tr></tbody>`,
+      `<thead><tr><th scope="col">${said}</th><th scope="col">Hours</th></tr></thead><tbody><tr><td>${said}</td><td>–</td></tr><tr><td>Second</td><td></td></tr></tbody>`,
     ),
   );
   assert.match(html, /There are more\. Ask us\./u);
@@ -606,11 +608,13 @@ const site = (
   };
 };
 type Answer = OutsideAnswer & { readonly label: string };
-/** A row of answers in words, without what there is no word for. */
-const row = (answers: readonly Answer[]) =>
-  answers.flatMap(({ label, ...answer }) => {
+/** A row of answers in words; what there is no word for keeps its place. */
+const row = (answers: readonly Answer[]): OutsideValue[] =>
+  answers.map(({ label, ...answer }) => {
     const text = outsideText(answer);
-    return text === undefined ? [] : [{ label, text }];
+    return text === undefined
+      ? { label, text: null, leftOut: true }
+      : { label, text };
   });
 /** The same answers in every place where records stand. */
 const everywhere = (rows: readonly (readonly Answer[])[]) => {
@@ -640,7 +644,11 @@ test('every answer of the readers has its words, and what is not known has none'
     [{ kind: 'money', value: '9', unit: 'CAD' }, '9.00 CAD'],
     [{ kind: 'quantity', value: '12.0', unit: 'm2' }, '12 m2'],
     [{ kind: 'date', value: '2026-05-04' }, 'May 4, 2026'],
-    [{ kind: 'dateTime', value: '2026-05-04T00:00:00+00:00' }, 'May 4, 2026'],
+    // Midnight is a moment too: it is 17:00 of the day before in Edmonton.
+    [
+      { kind: 'dateTime', value: '2026-12-11T00:00:00+00:00' },
+      'Dec 11, 2026, 12:00 AM UTC',
+    ],
     [
       { kind: 'dateTime', value: '2026-05-04T09:30:00+00:00' },
       'May 4, 2026, 9:30 AM UTC',
@@ -736,8 +744,8 @@ test('a choice, a stage and a unit that are not known are left out with their la
           fieldId,
           values[fieldId]!,
         );
-        assert.notEqual(answer, 'kept');
-        return { label, ...(answer as OutsideAnswer) };
+        assert.ok(typeof answer !== 'string', fieldId);
+        return { label, ...answer };
       });
     const like = {
       [at('name')]: 'Mixer',
@@ -792,15 +800,62 @@ test('a choice, a stage and a unit that are not known are left out with their la
   );
 });
 
-test('only the band for staff says that something is left out', () => {
-  const page = (unknown: readonly string[]) =>
-    outsideDocument({ title: 'T' }, 'Us', [], { ...PREVIEW, unknown });
-  const said =
-    'Not shown outside: this choice is not known: “Size &lt;b&gt;” in “All”';
-  const html = page(['“Size <b>” in “All”']);
-  assert.ok(html.slice(0, html.indexOf('</aside>')).includes(said));
+test('a value that is left out gives its place to no other: not the name of a record, and not a column of the same label', () => {
+  const gone: Answer = { label: 'Size', kind: 'enum' };
+  const size: Answer = { label: 'Size', kind: 'text', value: 'Tall' };
+  const fee: Answer = { label: 'Fee', kind: 'money', value: '9', unit: 'CAD' };
+  // The first is what a record is called: the price beside it never is.
+  const { cards, table, 'one record': alone } = everywhere([[gone, fee]]);
+  assert.match(
+    cards,
+    /<h3>Without a name<\/h3><dl><div><dt>Fee<\/dt><dd>9\.00 CAD<\/dd>/u,
+  );
+  assert.match(alone, /<dl><div><dt>Fee<\/dt><dd>9\.00 CAD<\/dd>/u);
+  assert.ok(table.includes('<th scope="col">Fee</th></tr>'));
+  // And it still leads to its lines.
+  const led = { ...row([gone])[0]!, href: '/one' };
+  for (const as of ['cards', 'table'] as const)
+    assert.ok(
+      site([
+        {
+          kind: 'records',
+          as,
+          title: '3',
+          more: false,
+          records: [
+            [led, ...row([fee])],
+            [{ label: 'Size', text: 'Tall', href: '/two' }, ...row([fee])],
+          ],
+        },
+      ]).body.includes('<a href="/one">Without a name</a>'),
+      as,
+    );
+  // Two of one label: the second stays under the second.
+  assert.ok(
+    everywhere([
+      [gone, size],
+      [size, size],
+    ]).table.includes(
+      '<tbody><tr><td></td><td>Tall</td></tr><tr><td>Tall</td><td>Tall</td></tr>',
+    ),
+  );
+});
+
+test('only the band for staff says that something is left out, and why', () => {
+  const page = (leftOut: OutsidePreview['leftOut'] = []) =>
+    outsideDocument({ title: 'T' }, 'Us', [], { ...PREVIEW, leftOut });
+  const html = page([
+    { why: 'Not shown outside', names: ['“Size <b>” in “All”', '“B” in “C”'] },
+    { why: 'Not shown to you', names: ['“D” in “E”'] },
+  ]);
+  const band = html.slice(0, html.indexOf('</aside>'));
+  assert.ok(
+    band.includes(
+      '<p data-outside-left-out>Not shown outside: “Size &lt;b&gt;” in “All”, “B” in “C”</p><p data-outside-left-out>Not shown to you: “D” in “E”</p>',
+    ),
+  );
   assert.ok(!html.slice(html.indexOf('</aside>')).includes('Not shown'));
-  assert.doesNotMatch(page([]), /Not shown outside/u);
+  assert.doesNotMatch(page(), /data-outside-left-out/u);
 });
 
 test('the words of the platform stand in one list for each language, and none is missing', () => {

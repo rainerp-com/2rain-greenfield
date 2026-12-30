@@ -47,24 +47,91 @@ import {
   previewWorld,
 } from '../helpers/outside-preview-world.js';
 import { putPicture } from '../helpers/outside-pictures-world.js';
-import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
+import { jobStage, SITE, viewIdOf } from '../helpers/outside-fixture.js';
 import { photo } from '../helpers/made-pictures.js';
-import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
+import { shopWith } from '../helpers/outside-visitor-world.js';
+import { entity, installed } from '../helpers/role-reads-fixture.js';
 
-const release = roleReadsRelease(...CHANGES_OF_PARTS);
+/** A date with a time that the company made itself, a built-in one that is only
+ * a day, and a text that a form offers as a choice: what the reader gives of
+ * them is less than what staff read elsewhere. */
+const DUE = `northstar.app:field.${JOB}_due_back`;
+const COUNT = 'stock_count';
+const OF_COUNT = `northstar.app:relation.${JOB}_count`;
+const COUNTED = `northstar.app:field.${COUNT}_counted_at`;
+const REASON = `northstar.app:field.${COUNT}_reason_code`;
+const WHEN = 'When it is due';
+const CHANGES: Parameters<typeof shopWith> = [
+  ...CHANGES_OF_PARTS,
+  {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: entity(JOB) },
+    fieldId: DUE,
+    label: 'Due back',
+    required: false,
+    zoneSource: { kind: 'perRecordIana', version: 'v1' },
+  },
+  {
+    kind: 'addLink',
+    entity: entity(JOB),
+    label: 'Count',
+    target: entity(COUNT),
+    required: false,
+  },
+  (now: Json) => ({
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'everyone',
+    title: WHEN,
+    stages: [jobStage(now, 'Done')],
+    fields: [JOB_NAME, DUE, `${OF_COUNT}>${COUNTED}`, `${OF_COUNT}>${REASON}`],
+  }),
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'What is due',
+    parts: [`cards ${viewIdOf(now, WHEN)}`],
+  }),
+];
+const { design } = shopWith(...CHANGES);
+const release = installed((authored) => {
+  // Its form keeps this one as a day alone, as an order keeps its date.
+  const form = (authored.surfaces as Json[]).find(({ surfaceId }) =>
+    String(surfaceId).endsWith(`${COUNT}_form`),
+  )!;
+  const editor = form.documentEditor as { headerFields: Json[] };
+  return {
+    ...authored,
+    surfaces: (authored.surfaces as Json[]).map((one) =>
+      one === form
+        ? {
+            ...form,
+            documentEditor: {
+              ...editor,
+              headerFields: [
+                ...editor.headerFields,
+                { fieldId: COUNTED, label: 'Counted on', dateOnly: true },
+              ],
+            },
+          }
+        : one,
+    ),
+  };
+}, CHANGES);
 let w: Awaited<ReturnType<typeof previewWorld>>;
 before(async () => {
-  w = await previewWorld(
-    'outside-lines-preview',
-    release,
-    partShop.design,
-    'everyone',
-  );
+  w = await previewWorld('outside-lines-preview', release, design, 'everyone');
 });
 after(async () => {
   await w?.app.close();
   await w?.cleaner.end();
 });
+/** What the band says of values that the page does not show. */
+const bandOf = (html: string) =>
+  [...html.matchAll(/<p data-outside-left-out>(.*?)<\/p>/gu)].map(
+    ([, said]) => said!,
+  );
 const previewed = (record: string, view = VIEW) =>
   previewedAt(w.app.baseUrl, view, record);
 const visited = async (record: string, view = VIEW) => {
@@ -182,17 +249,16 @@ test('the preview shows staff what the reader gives, line by line and link by li
     );
     assert.equal(rowCount, 1);
   }
-  // The reader leaves such a text out, and the preview says so in its place.
+  // The reader leaves such a text out, and the band says so.
   const texts = await jobOf('Shed', like, [['shop.north:gate', {}]]);
   const beside = await previewed(texts);
   const visitors = await visited(texts);
-  assert.deepEqual(beside.values.at(-1), ['Machine · Remark', LIKE_ID]);
-  assert.deepEqual(beside.lines[0]![0], ['What', LIKE_ID]);
+  assert.deepEqual(bandOf(beside.html), [
+    `${LIKE_ID}: “Machine · Remark” in “What we have done”, “What” in “Tasks”`,
+  ]);
   assert.doesNotMatch(beside.html.replaceAll(LIKE_ID, ''), /shop\.north/u);
-  const told = (row: readonly unknown[][]) =>
-    row.filter(([, text]) => text !== LIKE_ID);
   assert.deepEqual(
-    [told(beside.values), beside.lines.map(told)],
+    [beside.values, beside.lines],
     [visitors.values, visitors.lines],
   );
   for (const [what, id] of Object.entries(cases)) {
@@ -277,8 +343,7 @@ test('a choice or a currency that this release does not know is told to nobody, 
     await put(TASK, line, CHARGE, '9.90');
   }
   await finish(job);
-  const band = (html: string) =>
-    /<p data-outside-unknown>(.*?)<\/p>/u.exec(html)?.[1];
+  const band = (html: string) => bandOf(html)[0];
   const page = (html: string) => html.slice(html.indexOf('<header'));
 
   // One record, what it links to and its lines, as the visitor reads them.
@@ -416,17 +481,55 @@ test('a picture, an address, lines and links of one view read the same for staff
     [told.Site, told['Machine · Stands at']],
     ['1 Test Street, Northtown', 'Yard 3, Northtown'],
   );
-  // The reader leaves such an address out, and the preview says so.
+  // The reader leaves such an address out, and the band says so.
   const said = await previewed(like, ALL_VIEW);
-  const kept = said.values.filter(([, text]) => text === LIKE_ID);
-  assert.deepEqual(
-    kept.map(([label]) => label),
-    ['Site', 'Machine · Stands at'],
+  assert.ok(
+    bandOf(said.html).includes(
+      `${LIKE_ID}: “Site” in “All of it”, “Machine · Stands at” in “All of it”`,
+    ),
+    bandOf(said.html).join(' | '),
   );
   assert.deepEqual(
-    said.values.filter(
-      ([label, text]) => text !== LIKE_ID && label !== 'Result',
-    ),
+    said.values.filter(([label]) => label !== 'Result'),
     (await visited(like, ALL_VIEW)).values,
   );
+});
+
+test('a date with a time, one that is only a day and a text offered as a choice read as the reader gives them, and no better', async () => {
+  const count = await w.made(COUNT, {
+    number: 'COUNT-1',
+    kind: 'northstar.app:option.stock_count_kind_cycle',
+    state: 'northstar.app:option.stock_count_state_draft',
+    location_id: randomUUID(),
+    counted_at: '2026-12-10T00:00:00.000Z',
+    reason_code: 'DAMAGE',
+  });
+  const job = await w.made(JOB, {
+    name: 'Hire',
+    value: '80',
+    // Midnight of the next day in UTC.
+    due_back: {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: '2026-12-10T17:00',
+      zone: 'America/Edmonton',
+    },
+  });
+  await put(JOB, job, OF_COUNT, count);
+  await finish(job);
+  const view = viewIdOf(design, WHEN);
+  const { html, ...preview } = await previewed(job, view);
+  const seen = await visited(job, view);
+  assert.deepEqual(preview.values, seen.values);
+  // In these words: UTC, and the value a choice is kept by.
+  const plain = (values: readonly unknown[][]) =>
+    values.map(([label, text]) => [
+      label,
+      String(text).replaceAll('\u202f', ' '),
+    ]);
+  assert.deepEqual(plain(preview.values), [
+    ['Due back', 'Dec 11, 2026, 12:00 AM UTC'],
+    ['Count · Counted at', 'Dec 10, 2026, 12:00 AM UTC'],
+    ['Count · Reason code', 'DAMAGE'],
+  ]);
+  assert.doesNotMatch(html, /Unrecorded damage|17:00|5:00/u);
 });
