@@ -10,9 +10,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
-import { CHOICES } from '../../packages/canonical-model/src/choice-source.js';
+import {
+  CHOICES,
+  CHOICES_PROVIDER,
+} from '../../packages/canonical-model/src/choice-source.js';
 import { CHOSEN } from '../../packages/canonical-model/src/starting-value.js';
 import { REMEMBERED_SOURCE } from '../../packages/canonical-model/src/starting-value-schema.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import type { StepPress } from '../../packages/postgres-provider/src/step-engines.js';
 import { engineGateway, partOf } from '../helpers/engine-press.js';
 import { oneListAway } from '../helpers/one-list-away.js';
@@ -396,6 +400,27 @@ test('a choice only the program wrote is no row, and one too far back says so', 
     ['Dust', 'false'],
     ['Wear', 'true'],
   ]);
+  // Whether the oil still counts is looked up only while the list has time;
+  // after it nothing is shown, not a part. So too for the words of the rows.
+  const reader = engineSourceReader(CHOICES_PROVIDER) as {
+    source: NonNullable<ReturnType<typeof engineSourceReader>['source']>;
+  };
+  const { source } = reader;
+  const late = { code: 'SOURCE_LIST_TOO_MANY' };
+  try {
+    reader.source = (at, ...rest) =>
+      source({ ...at, remaining: () => 1 }, ...rest);
+    await assert.rejects(rowsOf(w, w.ana), late, 'the rows took any time');
+    let left = 5_000;
+    reader.source = async (at, ...rest) => {
+      const found = await source({ ...at, remaining: () => left }, ...rest);
+      left = 1;
+      return found;
+    };
+    await assert.rejects(rowsOf(w, w.ana), late, 'the words took any time');
+  } finally {
+    reader.source = source;
+  }
   // More than 2,000 with the same machine, all from before changes were kept.
   await asAdmin(
     `INSERT INTO north_star_module.${table} (${columns})

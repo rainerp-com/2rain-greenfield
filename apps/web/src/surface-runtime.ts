@@ -14354,7 +14354,22 @@ function operationInput(
     const systemInput = createSystemInput(operation, legalEntitySelection);
     // LINK-START-1: blank is filled in; ticked "leave empty" is not.
     const leftEmpty = leftEmptyOf(submission);
-    const proposed = proposedOf(submission);
+    // CHOICE-MEMORY-1: read as the field's own value is, so that a yes of the
+    // form is the yes that is saved.
+    const proposed = Object.fromEntries(
+      Object.entries(proposedOf(submission)).map(([fieldId, value]) => {
+        const field = operation.inputFields?.find(
+          (one) => one.fieldId === fieldId,
+        );
+        const read = formFieldMutation(
+          field,
+          intent,
+          value,
+          field && !field.required ? 'nothing' : undefined,
+        );
+        return [fieldId, read.kind === 'set' ? read.value : value];
+      }),
+    );
     return {
       recordId: submission.recordId ?? '',
       ...(leftEmpty.length ? { [LEFT_EMPTY_INPUT]: leftEmpty } : {}),

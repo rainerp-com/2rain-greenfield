@@ -35,6 +35,7 @@ import {
   type MemoryAsked,
   type RememberedChoice,
 } from './choice-memory.js';
+import { SourceListRefusal } from './engine-read-common.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
@@ -77,6 +78,8 @@ export interface MayRead {
   readonly storage: StorageTargetPayloadV1;
   /** By record type. */
   readonly own: ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+  /** Of a list: the milliseconds that all its reads together still have. */
+  readonly remaining?: () => number;
 }
 /** The plans of several lists, by the type each is of. */
 export const byType = (
@@ -87,7 +90,7 @@ export const byType = (
 export const memoryOf = (
   client: PoolClient,
   view: RequestRuntimeView,
-  { storage, own }: MayRead,
+  { storage, own, remaining }: MayRead,
   asker: string,
   { entityId, rule }: RememberingField,
 ): MemoryAsked => ({
@@ -105,6 +108,11 @@ export const memoryOf = (
     : null,
   worksIn: asker,
   own,
+  ...(remaining && {
+    inTime: () => {
+      if (remaining() <= 1) throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
+    },
+  }),
 });
 
 /** A row: the field, by a short key, for the ID of a row is bounded and holds no
@@ -257,8 +265,15 @@ registerEngineSourceReader({
   source: async (at, _sourceId, partIds, only): Promise<EngineRelation> => {
     const { view, client, storage } = at;
     const company = at.companies[0]!.company;
-    const may: MayRead = { storage, own: byType(at.own) };
-    asked.set(view, may);
+    const { remaining } = at;
+    const may: MayRead = { storage, own: byType(at.own), remaining };
+    // A number of the same page has less time than its list has: the longer of
+    // the two holds for the rows that are shown.
+    const before = asked.get(view)?.remaining;
+    asked.set(
+      view,
+      before && before() > remaining() ? { ...may, remaining: before } : may,
+    );
     const rows: { rowId: string; values: EngineRow }[] = [];
     for (const [fieldId, field] of rememberingFields(view)) {
       if (!partIds.includes(choicePartId(fieldId))) continue;
