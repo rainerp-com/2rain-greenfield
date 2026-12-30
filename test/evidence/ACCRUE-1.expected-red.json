@@ -228,7 +228,18 @@
       "test": {
         "files": ["test/unit/expected-work.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "12 hours of finished work without a bill: 1,140.00, and what is left of a bill in part",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "work whose bill comes in March: January carries it too, and shows 0.00",
+          "expected": "strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "ac1-paid-hours-again",
@@ -239,7 +250,18 @@
       "test": {
         "files": ["test/postgres/expected-hours.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-hours.test.ts",
+          "name": "paid up to the 15th: only the second half is owed, 1,200.00 and not 2,400.00",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/expected-hours.test.ts",
+          "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
+          "expected": "strictly deep-equal"
+        }
+      ]
     },
     {
       "name": "ac1-paid-later",
@@ -250,7 +272,13 @@
       "test": {
         "files": ["test/postgres/expected-hours.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/expected-hours.test.ts",
+          "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
+          "expected": "did not match the regular expression"
+        }
+      ]
     }
   ]
 }
