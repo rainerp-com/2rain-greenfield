@@ -11,7 +11,6 @@ const data = workerData as {
   /** The width and height of a label, in points. */
   sheet: readonly [number, number] | null;
   outputLimit: number;
-  paperPages: number;
 };
 
 const { newQuickJSWASMModule, newVariant, RELEASE_SYNC }: typeof QuickJS =
@@ -121,7 +120,7 @@ function renderSource(
       let y;
       let pages = 0;
       pdf.on('pageAdded', () => {
-        if (++pages > ${sheet ? '50' : String(data.paperPages * (input.papers?.length ?? 1))}) throw new Error('PDF page limit');
+        if (++pages > ${sheet ? '50' : String(20 * (input.papers?.length ?? 1))}) throw new Error('PDF page limit');
       });
       function page() {
         pdf.addPage({ size: input.paper, margin: 46 });
