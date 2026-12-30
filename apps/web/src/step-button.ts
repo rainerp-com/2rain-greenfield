@@ -42,6 +42,7 @@ const SEARCH = 'find:';
 /** A tick of an ask for several, and a file as the page sent it. */
 const TICK = 'tick:';
 export const STEP_FILE = 'file:';
+export { STEP_FILE_BYTES } from '../../../packages/postgres-provider/src/step-engines.js';
 const hidden = (name: string, value: string) =>
   `<input type="hidden" name="${h(name)}" value="${h(value)}">`;
 

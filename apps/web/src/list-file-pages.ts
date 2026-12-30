@@ -22,6 +22,11 @@ import type {
   MadeFile,
   NotPostedOnes,
 } from '../../../packages/postgres-provider/src/list-files.js';
+/** The pages take these from here: they name no database package. */
+export {
+  digestOf,
+  type ListFilesGateway,
+} from '../../../packages/postgres-provider/src/list-files.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { escapeHtml as h } from './html.js';
 import {
