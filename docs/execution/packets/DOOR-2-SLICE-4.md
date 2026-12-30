@@ -1,6 +1,6 @@
 # DOOR-2, slice 4: Ask
 
-Status: BUILDING (all is written and tried; the controls run). Branch `packet/DOOR-1`, on slice 3. Migration `0404_program_door.sql`, section 9. Critical: rights, company separation, once only.
+Status: CODE FINAL. Branch `packet/DOOR-1`, on slice 3. Migration `0404_program_door.sql`, section 9. Critical: rights, company separation, once only.
 CI tier: pull request
 
 ## For the owner: every new right of this slice
@@ -57,4 +57,9 @@ The architecture tests had not been run whole since 1c. Six answers were missing
 Acting for a signed-in person (slice 7 of DOOR-1). Notices to apps (slice 3 of DOOR-1). **DOOR-LOCKS-1**, the named locks: a packet of its own before the door faces the internet.
 **Not tried:** a customer's real design; an app that asks for a button which makes a record from another one.
 
-## Gates
+## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
+- On PostgreSQL: `program-app-ask` 14 steps (new, by real go-lives, HTTP and the pages), `program-door` 24, `program-app-told` 4, `program-app-do` 13, `program-app-acts` 4, `program-app-rights` 8, `connection-core` 58 tests; beside it `workflow-proposals` 10, `-told` 10, `-kept` 4, `workflow-told-doors` 6, `workflow-words-kept` 3, `role-reads-approvals` 10, `change-history` 7: all pass.
+- **Eight controls, each red and restored:** an assistant says yes; an ask outlives its app; another act by now; a list it may not read; asks without end; other content under the same key; a question opens the table; a yes to what was not read. Run again because their lines moved: `door-1-every-table-refuses-it`, and of other packets `code-flow-told-by-right` and `daily-step-audited-writes-only`.
+- The architecture tests, whole, but for the four that need Docker and `test-lock-observability`, which does not end here. The 53 unit files that name what this branch touches; one of them held one more missing answer, of the Undo of slice 3.
+- A list with 100 questions: 1.8 s here, with three other test runs on the same four cores. Each row is asked for its reader, as a workflow's is.
+- Types, eslint, prettier, `regen-shared --check`, schema check, `check-expected-red`: green. The full run is GitHub's.
