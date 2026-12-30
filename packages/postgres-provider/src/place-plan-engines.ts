@@ -11,9 +11,11 @@
  * read; 4. the edits; 5. what stands then has to hold. Nobody waits.
  */
 import { setImmediate as others, setTimeout } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalize } from '@north-star/canonical-model';
+import { bookingStateLimit } from '../../canonical-model/src/booking.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { EngineRests } from '../../canonical-model/src/engine-sources.js';
 import { changeableLinks } from '../../canonical-model/src/link-set.js';
@@ -76,6 +78,7 @@ import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { fieldLabel } from './page-labels.js';
 import {
   momentWords,
   readStops,
@@ -112,8 +115,8 @@ const TRIED = 8;
 const TRIES = 4;
 /** The trips told of that it does not fit into. */
 const TOLD = 10;
-/** Stops looked at, over all trips and places, in one look: some half a second
- * (measured in the record). Then it says how many trips it looked at. */
+/** Stops looked at, over all trips and places, in one look: some six seconds
+ * (the record measured 0.6 for a tenth of it). Then it says how many trips it looked at. */
 export const FIT_BUDGET = 400_000;
 
 export interface PlacePlanEngineOptions {
@@ -182,9 +185,18 @@ type LinkRead = Extract<
   Awaited<ReturnType<LinkChangeGateway['preview']>>,
   { kind: 'preview' }
 >['confirmation'];
+/** A date of the trip itself that follows what is booked. */
+interface OwnDate {
+  readonly fieldId: string;
+  /** Null: empty; undefined: this person may not see it. */
+  readonly now: number | null | undefined;
+  readonly becomes: number | null | undefined;
+}
 interface Done {
   /** Everything that was read under the locks, canonical. */
   readonly facts: string;
+  /** Its own dates, now and then; none: they stay as they are. */
+  readonly dates: readonly OwnDate[];
   readonly link: LinkRead | null;
   readonly after: PlannedTrip;
 }
@@ -283,26 +295,40 @@ export function placePlanEngines(
       return { ...act, members };
     });
   };
-  /** The booking moves with these times: the ones that belong to its set as
-   * well. `only`: never shorter than it is. */
+  const named = (plan: BoundPlacePlan, { slotId }: TripBooking) =>
+    !!plan.books?.some((one) => one.slotId === slotId);
+  /** What the plan names of the bookings, and what was booked with it. */
+  const alongOf = (plan: BoundPlacePlan, { bookings }: TripRow) => {
+    const own = bookings.filter((one) => named(plan, one));
+    const groups = new Set(own.flatMap(({ groupId }) => groupId ?? []));
+    return bookings.filter(
+      (one) => own.includes(one) || groups.has(one.groupId ?? ''),
+    );
+  };
+  /** The booking moves with these times. `grows`: all that goes along, and
+   * never shorter than it is. Else what the plan names alone: whoever was
+   * booked with it for a whole shift keeps that, and a start that has passed
+   * stays. */
   const movesFor = (
     plan: BoundPlacePlan,
-    { bookings }: TripRow,
+    row: TripRow,
     begins: number,
     ends: number,
     grows: boolean,
   ): Move[] => {
-    const roles = new Set((plan.books ?? []).map(({ slotId }) => slotId));
-    const own = bookings.filter(({ slotId }) => roles.has(slotId));
-    const groups = new Set(own.flatMap(({ groupId }) => groupId ?? []));
     const [from, until] = [minute(begins, false), minute(ends, true)];
-    const all = bookings
-      .filter((one) => own.includes(one) || groups.has(one.groupId ?? ''))
-      .map((booking) => ({
-        booking,
-        from: grows ? Math.min(from, booking.from) : from,
-        until: grows ? Math.max(until, booking.until) : until,
-      }));
+    const past = row.trip.booked?.now ?? 0;
+    const all = alongOf(plan, row).map((booking): Move => {
+      if (grows)
+        return {
+          booking,
+          from: Math.min(from, booking.from),
+          until: Math.max(until, booking.until),
+        };
+      return named(plan, booking)
+        ? { booking, from: booking.from <= past ? booking.from : from, until }
+        : { booking, from: booking.from, until: booking.until };
+    });
     const moved = ({ booking, from: a, until: b }: Move) =>
       a !== booking.from || b !== booking.until;
     // A set moves as one: all its members are named, also one that stays.
@@ -317,8 +343,83 @@ export function placePlanEngines(
     );
   };
 
+  /** Why one more stop may not go into these trips, by trip: it has left, by
+   * the clock of the database, or it stands in a stage in which what it booked
+   * may not be moved, also where no booking would change. Asked for the list,
+   * for the place that was chosen, and once the trip is held. */
+  const closedTo = async (
+    view: RequestRuntimeView,
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    plan: BoundPlacePlan,
+    company: string,
+    trips: readonly TripRow[],
+  ): Promise<ReadonlyMap<string, 'left' | 'out'>> => {
+    const limits = new Map(
+      catalogOf(view).flatMap((op) =>
+        'booking' in op &&
+        op.booking?.bindingVersion === 'booking.commitment/v1' &&
+        op.booking.operation === 'changeInterval'
+          ? [[op.booking.slotId, bookingStateLimit(op.precondition)] as const]
+          : [],
+      ),
+    );
+    const at = dueStorage(storage, plan.tripEntityId);
+    const fields = [
+      ...new Set([...limits.values()].flatMap((one) => one?.fieldId ?? [])),
+    ].filter((id) =>
+      storage.entities.some(
+        ({ entityId, columns, derivedStateFields }) =>
+          entityId === plan.tripEntityId &&
+          (columns.some(({ canonicalFieldId }) => canonicalFieldId === id) ||
+            derivedStateFields.some(({ fieldId }) => fieldId === id)),
+      ),
+    );
+    const { rows } = await client.query<{
+      id: string;
+      now: string;
+      stages: (string | null)[];
+    }>(
+      `SELECT r.${at.id}::text AS id, floor(extract(epoch FROM clock_timestamp()))::bigint::text AS now,
+              ARRAY[${fields.map((id) => `r.${at.column(id)}::text`).join(', ')}]::text[] AS stages
+         FROM ${at.table} r WHERE ${at.live('r')} AND r.${at.id} = ANY($2::uuid[])`,
+      [company, trips.map(({ trip }) => trip.id)],
+    );
+    const stands = new Map(rows.map((one) => [one.id, one]));
+    return new Map(
+      trips.flatMap((row): (readonly [string, 'left' | 'out'])[] => {
+        const { id, leaves } = row.trip;
+        const now = stands.get(id);
+        if (!now || (leaves !== null && leaves <= Number(now.now)))
+          return [[id, 'left']];
+        const held = alongOf(plan, row).some(({ slotId }) => {
+          const limit = limits.get(slotId);
+          // None is no limit; one that cannot be read is no yes.
+          if (limit === undefined) return limits.has(slotId);
+          return (
+            limit !== null &&
+            !limit.states.includes(
+              now.stages[fields.indexOf(limit.fieldId)] ?? '',
+            )
+          );
+        });
+        return held ? [[id, 'out']] : [];
+      }),
+    );
+  };
+  const closedWords = (
+    plan: BoundPlacePlan,
+    row: TripRow,
+    why: 'left' | 'out',
+  ) =>
+    `“${titleOf(plan, row)}” ${
+      why === 'left'
+        ? 'has left already.'
+        : 'stands in a stage in which what it booked may not be moved.'
+    }`;
+
   /** The trip as this person's own read answers it. */
-  const valuesOf = async (
+  const recordOf = async (
     view: RequestRuntimeView,
     { readBackQueryId }: RegisteredOperationDefinition,
     recordId: string,
@@ -341,7 +442,7 @@ export function placePlanEngines(
     } as never);
     const record = records.find((one) => one.recordId === recordId);
     if (!record) throw new PlaceRefused('notFound');
-    return record.values;
+    return record;
   };
 
   /** All of it. Nobody waits for a row that somebody holds: then nothing of it
@@ -449,11 +550,13 @@ export function placePlanEngines(
         key,
         async () => {
           // 1. What is booked, each act through its own door.
+          const own = new Map<string, OwnDate>();
           for (const [n, { op, booking, members }] of acts.entries()) {
+            const record = await recordOf(view, op, tripId, company);
             const follows = datesFollow(
               view,
               plan.tripEntityId,
-              await valuesOf(view, op, tripId, company),
+              record.values,
               members.map((one) => ({
                 slotId: one.booking.slotId,
                 now: {
@@ -463,6 +566,26 @@ export function placePlanEngines(
                 next: { start: iso(one.from), end: iso(one.until) },
               })),
             );
+            // The rule of the writer: only an end that changes is written.
+            for (const { booking: was, from, until } of follows
+              ? members
+              : []) {
+              const declared = ownerDatesOf(view, was.slotId);
+              for (const [fieldId, before, then] of declared
+                ? ([
+                    [declared.start, was.from, from],
+                    [declared.end, was.until, until],
+                  ] as const)
+                : []) {
+                const known = own.get(fieldId);
+                const now = known ? known.now : ownDate(record, fieldId);
+                own.set(fieldId, {
+                  fieldId,
+                  now,
+                  becomes: before !== then ? then : known ? known.becomes : now,
+                });
+              }
+            }
             const times = ({ from, until }: Move) => {
               const [a, b] = [from, until].map((at) =>
                 dateTimeWriteAt(iso(at), zone),
@@ -472,8 +595,8 @@ export function placePlanEngines(
               ];
               return {
                 kind: 'time' as const,
-                start: a.civil.slice(0, 16),
-                end: b.civil.slice(0, 16),
+                start: a.civil.slice(0, 19),
+                end: b.civil.slice(0, 19),
                 startOffsetSeconds: a.offsetSeconds!,
                 endOffsetSeconds: b.offsetSeconds!,
               };
@@ -517,6 +640,9 @@ export function placePlanEngines(
               }),
             );
           }
+          const dates = [...own.values()];
+          if (read && !isDeepStrictEqual(read.dates, dates))
+            throw new PlaceRefused('changed');
           // 2. and 3. Held, read anew, compared.
           const facts = await step('locks', (child) =>
             within(child, async (client, day) => {
@@ -538,6 +664,16 @@ export function placePlanEngines(
                 rows.map(({ id }) => id),
               );
               const row = await tripNow(client, day);
+              const why =
+                work &&
+                (
+                  await closedTo(view, client, storage, plan, company, [row])
+                ).get(tripId);
+              if (why)
+                throw new PlaceRefused(
+                  'refused',
+                  `${closedWords(plan, row, why)} Nothing was changed.`,
+                );
               const added = work
                 ? await readStops(client, storage, plan, {
                     company,
@@ -591,7 +727,7 @@ export function placePlanEngines(
               'doesNotHold',
               `It would not hold: ${saidOf(after).join(' ')} Nothing was changed.`,
             );
-          return { facts, link, after };
+          return { facts, dates, link, after };
 
           async function changeLink(
             child: RequestRuntimeView,
@@ -666,15 +802,39 @@ export function placePlanEngines(
     now,
     becomes,
   });
+  /** The name of a role: the plan's, else the one its own Hold bears. */
+  const roleOf = (
+    view: RequestRuntimeView,
+    plan: BoundPlacePlan,
+    { slotId }: TripBooking,
+  ) =>
+    plan.books?.find((one) => one.slotId === slotId)?.label ??
+    catalogOf(view)
+      .find(
+        (op) =>
+          'booking' in op &&
+          op.booking?.bindingVersion === 'booking.commitment/v1' &&
+          op.booking.operation === 'hold' &&
+          op.booking.slotId === slotId,
+      )
+      ?.label?.replace(/^Hold\s+/u, '') ??
+    'what goes along';
   /** Old and new, stop by stop. */
   const planParts = (
+    view: RequestRuntimeView,
     plan: BoundPlacePlan,
     before: PlannedTrip,
-    after: PlannedTrip,
+    { after, dates }: Done,
     titles: ReadonlyMap<string, string>,
     clock: Clock,
     moves: readonly Move[],
   ): StepPart[] => {
+    const own = (second: number | null | undefined) =>
+      second === undefined
+        ? 'not shown to you'
+        : second === null
+          ? 'empty'
+          : clock(second);
     const at = (second: number | null) =>
       second === null ? 'not known' : clock(second);
     const was = new Map(before.stops.map((one) => [one.id, one]));
@@ -687,9 +847,16 @@ export function placePlanEngines(
           saidRow('Is back', at(before.back), at(after.back)),
           ...moves.map(({ booking, from, until }) =>
             saidRow(
-              `Booked: ${plan.books?.find(({ slotId }) => slotId === booking.slotId)?.label ?? 'what goes along'}`,
+              `Booked: ${roleOf(view, plan, booking)}`,
               `${clock(booking.from)} to ${clock(booking.until)}`,
               `${clock(from)} to ${clock(until)}`,
+            ),
+          ),
+          ...dates.map(({ fieldId, now, becomes }) =>
+            saidRow(
+              `${plan.tripLabel}: ${fieldLabel(view, fieldId) ?? 'its own date'}`,
+              own(now),
+              own(becomes),
             ),
           ),
         ],
@@ -724,6 +891,10 @@ export function placePlanEngines(
                 'What is booked changes with it, all of it or nothing. An invoice that was issued does not change.',
               ]
             : []),
+          dates.length
+            ? `The own dates of this ${plan.tripLabel} change with it.`
+            : `The own dates of this ${plan.tripLabel} stay as they are.`,
+          'Nobody is told of this by itself: tell whoever goes along.',
         ],
       },
     ];
@@ -882,24 +1053,31 @@ export function placePlanEngines(
       try {
         const [chosen, position] = (answers.place ?? '').split(' ');
         if (!filled || !chosen) return await places(plan, company, work);
-        const [row, zone] = await looking(
+        const [row, zone, closed] = await looking(
           view,
           company,
-          async (client, storage, day) =>
-            [
-              (
-                await readTripRows(client, storage, plan, {
-                  company: day,
-                  since: null,
-                  tripIds: [chosen],
-                })
-              )[0],
+          async (client, storage, day) => {
+            const found = await readTripRows(client, storage, plan, {
+              company: day,
+              since: null,
+              tripIds: [chosen],
+            });
+            return [
+              found[0],
               day.zone,
-            ] as const,
+              await closedTo(view, client, storage, plan, company, found),
+            ] as const;
+          },
         );
         const at = Number(position);
         if (!row || !Number.isInteger(at) || at < 0 || at > row.stops.length)
           return refused('changed');
+        const why = closed.get(row.trip.id);
+        if (why)
+          return refused(
+            'refused',
+            `${closedWords(plan, row, why)} Nothing was changed.`,
+          );
         const clock = momentWords(zone, row.trip.leaves);
         const before = planned(plan, row, clock);
         if (tripHolds(before) !== 'yes')
@@ -943,10 +1121,11 @@ export function placePlanEngines(
                 },
               ],
             },
-            ...planParts(plan, before, tried.after, titles, clock, found.moves),
+            ...planParts(view, plan, before, tried, titles, clock, found.moves),
           ],
           agreed: {
             facts: tried.facts,
+            dates: tried.dates.map(shownDate),
             at,
             orders: found.orders.map((one) => ({ ...one })),
             moves: found.moves.map(({ booking, from, until }) => ({
@@ -991,25 +1170,23 @@ export function placePlanEngines(
         at: string,
         stop: PlanStopRow,
       ): ReturnType<StepEngine['read']> {
-        const [rows, day, now] = await looking(
+        const [rows, day, closed] = await looking(
           view,
           at,
           async (client, storage, today) => {
-            const { rows: clockRow } = await client.query<{ now: string }>(
-              'SELECT floor(extract(epoch FROM now()))::bigint::text AS now',
-            );
+            const found = await readTripRows(client, storage, own, {
+              company: today,
+              since: today.day,
+            });
             return [
-              await readTripRows(client, storage, own, {
-                company: today,
-                since: today.day,
-              }),
+              found,
               today,
-              Number(clockRow[0]!.now),
+              await closedTo(view, client, storage, own, at, found),
             ] as const;
           },
         );
         const ahead = rows
-          .filter(({ trip }) => trip.leaves === null || trip.leaves > now)
+          .filter(({ trip }) => !closed.has(trip.id))
           .map((row) => ({
             row,
             way: leastDetour(own, row.trip, row.stops, stop),
@@ -1018,7 +1195,9 @@ export function placePlanEngines(
             (a, b) => a.way - b.way || (a.row.trip.id < b.row.trip.id ? -1 : 1),
           );
         const fits: Found[] = [];
-        const not: string[] = [];
+        const not = rows
+          .filter(({ trip }) => closed.get(trip.id) === 'out')
+          .map((row) => closedWords(own, row, 'out'));
         let [looked, spent] = [0, 0];
         for (const { row } of ahead) {
           spent += (row.stops.length + 1) * (row.stops.length + 2);
@@ -1201,11 +1380,16 @@ export function placePlanEngines(
             'missing',
             `When it is back is not known: ${saidOf(now).join(' ')}`,
           );
-        if (!row.bookings.length) return refused('notBooked');
+        if (!row.bookings.some((one) => named(plan, one)))
+          return refused('notBooked');
+        const stands = planTrip(plan, row.trip, row.stops, clock);
         if (!moves.length)
           return {
             kind: 'nothing',
-            says: 'It is booked for the time it needs. Nothing is to be done.',
+            says:
+              tripHolds(stands) === 'yes'
+                ? 'It is booked for the time it needs. Nothing is to be done.'
+                : `No booked time is to be changed. ${saidOf(stands).join(' ')}`,
           };
         const doing: Doing = {
           plan,
@@ -1215,15 +1399,28 @@ export function placePlanEngines(
           work: null,
         };
         const tried = await doAll(view, doing, crypto.randomUUID(), null);
-        const stands = planTrip(plan, row.trip, row.stops, clock);
-        const left = saidOf(tried.after);
+        const { leaves, back } = now;
+        const left = [
+          ...saidOf(tried.after),
+          // Nothing else says so: the plan does not look at that role.
+          ...moves
+            .filter(
+              ({ booking, from, until }) =>
+                !named(plan, booking) && (from > leaves || until < back),
+            )
+            .map(
+              ({ booking, from, until }) =>
+                `“${roleOf(view, plan, booking)}” is not named by the plan and stays booked from ${clock(from)} to ${clock(until)}: change that by itself.`,
+            ),
+        ];
         return {
           kind: 'review',
           parts: [
             ...planParts(
+              view,
               plan,
               stands,
-              tried.after,
+              tried,
               new Map(row.stops.map((one) => [one.id, one.title])),
               clock,
               moves,
@@ -1240,6 +1437,7 @@ export function placePlanEngines(
           ],
           agreed: {
             facts: tried.facts,
+            dates: tried.dates.map(shownDate),
             moves: moves.map(({ booking, from, until }) => ({
               bookingId: booking.bookingId,
               from,
@@ -1268,6 +1466,24 @@ export function placePlanEngines(
   return [fitIn, bookNewTimes];
 }
 
+/** A date-time of a record, as the person's own read answers it. */
+function ownDate(
+  {
+    values,
+    withheldFieldIds,
+  }: Awaited<ReturnType<SemanticQueryGateway['invoke']>>['records'][number],
+  fieldId: string,
+): number | null | undefined {
+  if (withheldFieldIds?.includes(fieldId) || !(fieldId in values))
+    return undefined;
+  const { instant } = (values[fieldId] ?? {}) as { readonly instant?: string };
+  return instant === undefined ? null : Date.parse(instant) / 1_000;
+}
+const shownDate = ({ fieldId, now, becomes }: OwnDate) => ({
+  fieldId,
+  now: now ?? null,
+  becomes: becomes ?? null,
+});
 /** Everything that stands against a trip, in words. */
 const saidOf = (one: PlannedTrip): string[] =>
   [one, ...one.stops].flatMap(({ times, load }) => [

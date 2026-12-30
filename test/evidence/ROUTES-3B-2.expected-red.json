@@ -55,6 +55,42 @@
           "expected": "no-bookings"
         }
       ]
+    },
+    {
+      "name": "pf-left-takes-none",
+      "claim": "Bookings: a trip that has left by the clock of the database takes no stop, however long ago its place was read. Without it the driver, who is gone, has a stop that nobody told of.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "leaves <= Number(now.now)",
+      "replacement": "leaves <= 0",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:it left between the look and the yes: nothing goes into it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "it left between the look and the yes: nothing goes into it",
+          "expected": "has left already"
+        }
+      ]
+    },
+    {
+      "name": "pf-out-asks-the-stage",
+      "claim": "Bookings: a trip in a stage in which what it booked may not be moved takes no stop, also where no booking would change. Without it a stop that fits the booked time goes into a trip that is marked as out.",
+      "file": "packages/postgres-provider/src/place-plan-engines.ts",
+      "original": "return held ? [[id, 'out']] : [];",
+      "replacement": "return held && !id ? [[id, 'out']] : [];",
+      "test": {
+        "files": ["test/postgres/place-plan-fit.test.ts"],
+        "namePattern": "^(?:marked as out before its time: no stop more, also where no booking would change)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/place-plan-fit.test.ts",
+          "name": "marked as out before its time: no stop more, also where no booking would change",
+          "expected": "stands in a stage"
+        }
+      ]
     }
   ]
 }

@@ -19,9 +19,14 @@ import {
   type Hours,
   type SetTimesWorld,
 } from '../helpers/booking-set-times-world.js';
-import { engineGateway } from '../helpers/engine-press.js';
+import { engineGateway, partOf } from '../helpers/engine-press.js';
 import { MADE_UP, names } from '../helpers/place-plan-fixture.js';
-import { datesFollow, fittedIn, SET } from '../helpers/place-plan-bookings.js';
+import {
+  datesFollow,
+  fittedIn,
+  onlyWhile,
+  SET,
+} from '../helpers/place-plan-bookings.js';
 import { COMPANY, moment, pinned } from '../helpers/place-plan-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
 
@@ -35,6 +40,8 @@ before(async () => {
     'place-plan-fit',
     datesFollow(QUAX),
     datesFollow(DRELL),
+    // Once it is out, what it booked in this role may not be moved.
+    onlyWhile(QUAX, 'Planned'),
     ...fittedIn,
   );
   gateway = engineGateway(w.world.runtime as never);
@@ -46,6 +53,20 @@ before(async () => {
   await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', probe);
 });
 const at = (clock: string) => moment(`${w.dayOf}T${clock}`);
+/** The company's own time so many seconds from now, by the database. */
+const inSeconds = async (seconds: number) =>
+  (
+    await w.admin.query<{ at: string }>(
+      `SELECT to_char((clock_timestamp() + $1 * interval '1 second') AT TIME ZONE $2, 'YYYY-MM-DD"T"HH24:MI:SS') AS at`,
+      [seconds, w.zone],
+    )
+  ).rows[0]!.at;
+/** Until the clock of the database says that this has passed. */
+const passed = (civil: string) =>
+  w.admin.query(
+    `SELECT pg_sleep(greatest(0, extract(epoch FROM ($1::timestamp AT TIME ZONE $2) - clock_timestamp())) + 1)`,
+    [civil, w.zone],
+  );
 
 /** A thing that can carry so much, and more than enough of all else. */
 const quax = (name: string, carries = '10') =>
@@ -207,6 +228,16 @@ const rowOf = async (trip: string) =>
     String(of).endsWith(trip),
   )!;
 
+/** The trip's own dates in a review: now, and then. */
+const ownDates = (seen: Awaited<ReturnType<typeof ask>>) => {
+  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+  return partOf(seen, 'changes').rows.flatMap(({ label, now, becomes }) =>
+    label.startsWith('Flims: ')
+      ? [[label.slice('Flims: '.length), now, becomes]]
+      : [],
+  );
+};
+
 let north: { id: string; thing: string };
 test('what is booked is compared with the trip, in words', async () => {
   // 50 and 100 km out, 15 minutes at each, 100 km back: 2:30 from 07:00.
@@ -305,6 +336,13 @@ test('one more stop: the best place, one yes for its order and all that is booke
   const { seen: review, yes } = await fit(b, places[0]!.id);
   const told = JSON.stringify(review);
   assert.match(told, /07:00 to 09:30.*07:00 to 09:45/u);
+  // Its own dates are written with the booking: said, old and new.
+  assert.deepEqual(ownDates(review), [
+    ['Leaves', '07:00', '07:00'],
+    ['Home by', '09:30', '09:45'],
+  ]);
+  assert.match(told, /The own dates of this Flims change with it\./u);
+  assert.match(told, /Nobody is told of this by itself/u);
   assert.deepEqual(await orderOf(north.id), ['A', 'C']);
   const done = await yes();
   assert.ok(done?.kind === 'done', JSON.stringify(done));
@@ -335,6 +373,58 @@ test('what changed since it was read is not written over', async () => {
   assert.deepEqual(await hoursOf(north.id), before);
   await w.edit('Zorbs', a.recordId, { takes: 15 });
   await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', d);
+});
+
+test('it left between the look and the yes: nothing goes into it', async () => {
+  const v = await zorb('Too late', 20);
+  const leaves = await inSeconds(20);
+  const gone = await w.make('Flims', {
+    name: 'Gone',
+    leaves: moment(leaves),
+    base: pinned(0),
+  });
+  const { places } = await offers(v);
+  const place = places.find(({ label }) => label.startsWith('Gone'))!.id;
+  const { seen, yes } = await fit(v, place);
+  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+  await passed(leaves);
+  // The yes to what was read, and the place chosen from the older list.
+  for (const late of [await yes(), (await fit(v, place)).seen]) {
+    assert.ok(late?.kind === 'refused', JSON.stringify(late));
+    assert.match(late.sentence, /“Gone” has left already/u);
+  }
+  assert.deepEqual(await orderOf(gone), []);
+  assert.doesNotMatch(JSON.stringify(await ask(v)), /Gone/u);
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', v);
+});
+
+test('marked as out before its time: no stop more, also where no booking would change', async () => {
+  const { id } = await flim('Out', ['01:00', '03:00'], {
+    who: await w.norp('Norp O'),
+  });
+  await zorb('Oa', 20, { trip: id, turn: 1 });
+  const v = await zorb('Fits in', 20, { shuts: '03:00' });
+  const { places } = await offers(v);
+  const place = places.find(({ label }) => label.startsWith('Out'))!.id;
+  const { seen, yes } = await fit(v, place);
+  // It fits into the booked time: no booking changes, and no date of it.
+  assert.deepEqual(ownDates(seen), []);
+  assert.doesNotMatch(JSON.stringify(seen), /Booked: /u);
+  assert.match(
+    JSON.stringify(seen),
+    /The own dates of this Flims stay as they are\./u,
+  );
+  await w.act(w.ana, 'custom_flims', 'action_flum', id);
+  for (const late of [await yes(), (await fit(v, place)).seen]) {
+    assert.ok(late?.kind === 'refused', JSON.stringify(late));
+    assert.match(late.sentence, /“Out” stands in a stage in which/u);
+  }
+  assert.deepEqual(await orderOf(id), ['Oa']);
+  // It is not offered, and the list says why.
+  const again = JSON.stringify(await ask(v));
+  assert.doesNotMatch(again, /Out: \d/u);
+  assert.match(again, /“Out” stands in a stage in which/u);
+  await w.act(w.ana, 'custom_zorbs', 'action_mark_moot', v);
 });
 
 test('two people, 5 and 4 into what has room for 5: one of them', async () => {
@@ -498,12 +588,21 @@ test('an ordinary edit makes it longer: it stands, says so, and one press books 
   const seen = await read();
   assert.ok(seen?.kind === 'review', JSON.stringify(seen));
   assert.match(JSON.stringify(seen), /12:00 to 13:00.*12:00 to 14:00/u);
+  assert.deepEqual(ownDates(seen), [
+    ['Leaves', '12:00', '12:00'],
+    ['Home by', '13:00', '14:00'],
+  ]);
+  // Whoever the plan does not name keeps their time, and that is said.
+  assert.match(
+    JSON.stringify(seen),
+    /“Norp” is not named by the plan and stays booked from 12:00 to 13:00/u,
+  );
   const done = await run(w.ana, (view) =>
     gateway.agree(view, pressBook(id), {}, seen),
   );
   assert.ok(done?.kind === 'done', JSON.stringify(done));
   assert.deepEqual(await hoursOf(id), {
-    norp: '12:00-14:00',
+    norp: '12:00-13:00',
     quax: '12:00-14:00',
   });
   assert.equal((await rowOf(id)).holds, 'northstar.routes:holds.yes');
@@ -513,7 +612,56 @@ test('an ordinary edit makes it longer: it stands, says so, and one press books 
   const back = await read();
   assert.ok(back?.kind === 'review', JSON.stringify(back));
   await run(w.ana, (view) => gateway.agree(view, pressBook(id), {}, back));
-  assert.equal((await hoursOf(id)).quax, '12:00-12:45');
+  // Shorter: whoever is booked for longer keeps that too.
+  assert.deepEqual(await hoursOf(id), {
+    norp: '12:00-13:00',
+    quax: '12:00-12:45',
+  });
+});
+
+test('what is booked has begun: its start stays, and only the end changes', async () => {
+  const thing = await quax('Quax begun');
+  const alone = async (id: string, role: string, unit: string, from: string) =>
+    w.invokeAs(w.ana, memberOp(role, 'hold').split(':operation.')[1]!, {
+      recordId: id,
+      expectedRevision: await w.revision(id),
+      arguments: {
+        resourceId: unit,
+        quantity: '1',
+        interval: {
+          kind: 'time',
+          start: from,
+          end: (await inSeconds(3_600)).slice(0, 16),
+        },
+      },
+    });
+  const leaves = (await inSeconds(1_800)).slice(0, 16);
+  const id = await w.make(
+    'Flims',
+    { name: 'Begun', leaves: moment(leaves), base: pinned(0) },
+    { quax: thing },
+  );
+  await zorb('Begun 1', 25, { trip: id, turn: 1, takes: 120 });
+  const read = () =>
+    run(w.ana, (view) => gateway.read(view, pressBook(id), {}));
+  // Only somebody whom the plan does not name is booked: that is not it.
+  const from = await inSeconds(10);
+  await alone(id, NORP, await w.norp('Norp begun'), from);
+  const none = await read();
+  assert.equal(
+    none?.kind === 'refused' ? none.reason : none?.kind,
+    'notBooked',
+  );
+  await alone(id, QUAX, thing, from);
+  await passed(from);
+  const seen = await read();
+  assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+  const done = await run(w.ana, (view) =>
+    gateway.agree(view, pressBook(id), {}, seen),
+  );
+  assert.ok(done?.kind === 'done', JSON.stringify(done));
+  const { quax: hours } = await hoursOf(id);
+  assert.equal(hours!.slice(0, 5), from.slice(11, 16));
 });
 
 test('somebody holds a stop at that moment: the booking goes back too', async () => {
