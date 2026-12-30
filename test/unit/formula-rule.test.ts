@@ -616,4 +616,39 @@ test('the assistant writes the same formula as text, and gets the same member', 
       message: 'Eight letters.',
     }),
   );
+
+  // BATCH-290: asked before one action it would hold at every save.
+  let told = '';
+  const model = answers(
+    {
+      kind: 'addValidation',
+      entity: target.entityId,
+      validation: {
+        check: 'formula',
+        action: 'Send',
+        formula: 'len([Code]) = 8',
+        message: 'Eight letters.',
+      },
+    },
+    'addValidation',
+  );
+  const one = await draftPatchFromRequest(
+    {
+      ...model,
+      next: (request) => {
+        told = JSON.stringify(request);
+        return model.next(request);
+      },
+    },
+    'Before it is sent a code has eight letters',
+    targets,
+  );
+  assert.ok(
+    !('status' in one && one.status === 'parsed'),
+    'the action was dropped without a word',
+  );
+  assert.match(
+    told,
+    /Only a number check or a comparison is asked at an action here/u,
+  );
 });

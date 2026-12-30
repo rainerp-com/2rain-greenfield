@@ -2,7 +2,7 @@
 
 Status: BUILDING (joined and green in the lane; one read of the join is owed, then the full run and the owner's yes to FIRST-STOCK-1)
 CI tier: pull request
-Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
+Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward, and batch 289 `5345c15e1d`, which lands first. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -11,6 +11,8 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 | COPY-RECORD-1 `4789962d65` | none | One button makes a new record from an old one with its lines, at today's prices or at the old ones, as you choose. |
 | SETS-1 `959ae6d992` | none | A line can sell a set: its parts are taken from stock, the customer sees and pays for the set. |
 | TOTALS-RULE-1 `b5c48e006b` | none | Nobody takes more from a record than it has, also when two people press at the same moment. |
+| TOTALS-LINE-1 `93acb9a57b` | none | Totals stand as columns beside each line, and a total opens the records it counted. |
+| TOTALS-ROOM-1 `58f299aeaa` | none | Larger totals fit; one that is too large is said and not cut. |
 | TOTALS-FREE-1 `25c1ab09b9` | none | A record may have any number of linked records; its total no longer stops the 1,001st. |
 | PAPERS-GAPS-1 `e26bbe785f` | none | A printed paper leaves out empty lines, sorts its lines as you choose and prints a choice by its words. |
 | EXCEL-OUT-1 `82ca02848` | none | A list or a report leaves as an Excel file with real numbers and dates. |
@@ -18,12 +20,16 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 | COUNT-ORDER-2 `8e63ba1aa1` | none | When goods moved after they were counted, the count says which lines and takes them out with one press. |
 | PARTNER-CODES-1 `80ca2b6ce8` | none | A thing is found and printed by the number that your customer or supplier uses for it. |
 | FORMULAS-1 `dd47225639` | 0415, its lock | You type a formula as in Excel, for a value or for a rule that must be true before a record is saved. |
+| BUTTON-FORMS-1 `274ca0cd1a` | none | Every button's form looks like a record's form, and a link can open it filled in; nothing happens before the person confirms. |
 | NEW-BESIDE-1 `336bf17437` | none | "+ New" beside a link in a form adds the missing record without leaving the form. |
 | FIRST-STOCK-1 `ef985929f0`, with FINISH-COST-1 `725747fea4` | 0413, 0414 | A new company gives its opening stock a cost on its first day; finished goods go on after a rollback. |
 
-**New functions and rights.** No role, login, table grant or EXECUTE grant is new. The inner functions of 0413 and 0414 are taken from everybody; only functions of the database itself call them. 0415 opens nothing: it closes.
-**NOT approved yet, the owner is being asked:** the one right of this batch, FIRST-STOCK-1. In one sentence: until the first record type brings goods in at a cost, the owner of a company types and reads what its goods cost, and may put its stock in the books for good; after a rollback of a type by which goods came in, in any of the own companies, also if that receipt was taken back, only who could read that type sees costs. Its merge commit is the last piece and alone, so the batch can land without it.
-**Closed until a review of their own:** every new kind of change (copy, limit, partner's codes, "+ New", sets) is refused in the real sign-in, and so is what is new in a formula.
+**New functions and rights.** No role, login, table grant or EXECUTE grant is new. Ten inner functions of 0413 and 0414 are new, none runs with its owner's rights and nobody may call them from outside; `stock_cost_source_gone` is gone. 0415 opens nothing: it closes.
+**NOT approved yet, the owner is being asked: FIRST-STOCK-1,** the only new right of the batch, which must not land with it before that yes. The whole text:
+> Once opening stock is switched on, whoever may set up stock accounting can put a company's stock in its books before any record type brings goods in at a cost; that choice and its two accounts are for good. Until such a type is live, only the owner (the owner's seat of that company, or every right to read there) types and reads what goods cost in counts, opening stock and corrections, and in moves between own companies once the design has a stock action; nobody, the owner included, is shown an average cost or a stock value. Once one is live, only who may read all such types sees costs. After a rollback of a type by which goods came in, in any of the own companies, also if that receipt was taken back, only who could also read that type sees them, until it is active again; a role made later cannot get that read, and cannot finish goods into stock. A type by which nothing ever came in takes nothing away when it is rolled back: averages show and goods are finished as before the trial, also for a role made later. Only while no such type is left at all, the owner who types and reads costs must be one who could read the type taken out, even if nothing came in by it.
+
+**To know, no new right (TOTALS-LINE-1):** who sees only their own records gets "See your own": the same total over the records they can open already, and the page says it is theirs alone.
+**Closed until a review of their own:** every new kind of change (copy, limit, partner's codes, "+ New", sets) is refused in the real sign-in, and so is what is new in a formula. Three new things come with kinds that may be open already: empty lines and order on a paper, a rule asked at an action, totals as columns.
 
 ## The join, by meaning
 - **A copy beside sets.** COPY-RECORD-1 copied the parts of a set and SETS-1 wrote them again: a copied order wanted everything twice. The parts stay behind now, and the page says that they are written anew from today's list. Found by the one company below.
@@ -41,7 +47,9 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 - **What is new in a formula was not closed in the real sign-in,** though its record said so: its two kinds of change may be opened to a signed-in owner, and everything new came along. 0415 closes exactly that (texts, days, yes or no, a rule with a formula) until its own review; a formula that could be made before stays as it was. Asked in the database in `formula-functions`.
 - **`days` reads as in Excel now** (FORMULAS-1): `days([End], [Start])`, the end first. A formula that stands keeps its meaning and is shown in the new order; nothing we ship was typed in the old one.
 - **What a set writes** (its parts, how many for one) stands on the one list of written fields, so a figure kept from somebody is followed there too.
-- **FIRST-STOCK-1** (without it, 0415 becomes 0413, and the shipped release and the four pins of `rows-pages-replay` go back): its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0413 or 0414.
+- **Batch 289, the pages for people outside.** Its migrations keep 0408 to 0412, ours are 0413 to 0415; no function is stated in both. Our readers of pages are 301 to 303: under 300 a program of batch 289 would have taken a design it cannot read. One `frame-src` in the page's policy holds the maps and our own frames (two were sent before, and a browser takes the first alone). A place on a paper is called by one text (`link-label.ts`), with the partner in it.
+- **A formula rule asked before one action** was drafted by the assistant as a rule at every save. It is refused in words now, like the other rules that no action can ask (`formula-rule`).
+- **FIRST-STOCK-1** (to take it out is more than its merge commit: later commits stand on it in 0413, the schema picture and `stock-setup-review.ts`; its part of `batch-290-one-company` and of `standing-authority`, the shipped release and the pins of `rows-pages-replay` go too, and 0415 becomes 0413): its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0413 or 0414.
 - **Who counts as the owner of what goods cost** (`stock_cost_owner`, 0413): a release that names no read at all made everybody one, because "every read" was then empty. It makes nobody one now. No real release was like that. Asked with a robot in `standing-authority`.
 
 ### What two pieces state in full, compared with each piece's own
@@ -76,5 +84,6 @@ Opening stock with a cost before the first receipt, goods bought, a set sold, th
 - COPY-RECORD-1, LINES-AT-ONCE-1: while 500 lines are reviewed or saved (up to about 9 s), new records of the same number series and changes of roles wait. A row of a file that meets such a lock is tried again before it counts as wrong.
 - SETS-1: who may not read the parts sees the stock of those lines as withheld, also without a set. The first cost plan (0315) still counts a priced line by its own item, not by its parts; it is a comparison, nothing is posted from it.
 - A copied record does not take along links between lines of the same record.
+- Not measured: a count of 2,000 lines in a company with its stock in the books. A copy reads each line of a set before it asks the limit of 500.
 - FORMULAS-1's change for many records at once waits for BULK-1, which is not in this batch.
 - The platform's own list of currencies has CAD and USD. The assistant refuses EUR, though a contact can have it as its currency.

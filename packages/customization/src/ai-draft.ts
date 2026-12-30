@@ -3412,7 +3412,10 @@ function validationMember(
   const fieldId = String(choice.fieldId ?? '');
   const message = String(choice.message ?? '');
   const action = typeof choice.action === 'string' ? choice.action : undefined;
-  if (action && ['whenThen', 'atLeastOne'].includes(String(choice.check)))
+  if (
+    action &&
+    ['whenThen', 'atLeastOne', 'formula'].includes(String(choice.check))
+  )
     throw new Error(
       'Only a number check or a comparison is asked at an action here; guardMove has the others.',
     );
