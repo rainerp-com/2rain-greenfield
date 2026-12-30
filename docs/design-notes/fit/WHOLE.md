@@ -372,6 +372,7 @@ I looked again for every place the fifteen lanes call "always there" as a menu, 
 Everything a lane marks `RAN` I took as run, except where this note says what I opened. Not run by me: the application, any test of the project, any branch. Not checked: movements left by the release check; how long the wider compile step takes; whether the 73 parts held by their own declaration all have one mark in the design by which the upgrade can place them (PARTS-1 lists them first, and a kind without a mark gets one); pages on a phone; the installation of a real customer.
 
 ## I. The check
+Eight faults put into a copy of `PARTS.json` one by one (a lane part missing, one twice, a circle, a pair that cannot stand together, a leak without a packet, a leak forgotten, a packet that waits for itself, two that write one file) each make it fail (RAN). `scripts/check-records.sh` did not run here: the packages are not installed.
 `node docs/design-notes/fit/check-parts.mjs`, on this commit (RAN):
 ```text
 154 parts from 317, 491 leaks, 38 doors, 38 packets (4 are branches that exist)
