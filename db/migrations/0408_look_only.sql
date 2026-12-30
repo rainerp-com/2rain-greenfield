@@ -5,7 +5,10 @@
 -- a tick on a role (`readBank`), off until a company sets it, and closed in the real sign-in until a
 -- yes of its own (`roleBankRead`). And a mark, `opens_own_company`, brought by `seeCompany` and closed by
 -- `roleCompanyPage`: it opens the read of that one record, by the evaluator alone, as the mark of who
--- prepares the month does (0378); no function here asks it. No function that writes asks it. No table, login or function is new.
+-- prepares the month does (0378); no function here asks it. No function that writes asks either of the two.
+-- Slice 2: a third, `closes_month`, brought by `closeMonth` and closed by `roleMonthClose`: closing the
+-- books of the company where the role is held, asked by the one function that lets a close through, and
+-- never opening them again. No table, login or function is new.
 -- Each function below is its last text with that one line more; owners and ACLs stay as they are.
 
 -- 0379's grants of the ticks (`roleChoiceGrants` is the twin).
@@ -36,6 +39,7 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     -- ROLE-SHARED-1: a role that may not see contacts whole adds none.
     UNION SELECT 'northstar.roles:permission.adds_parties','northstar.roles:scope.adds_parties' FROM ticks WHERE t ? 'addParties' AND t ? 'customers'
     UNION SELECT 'northstar.roles:permission.prepares_month','northstar.roles:scope.prepares_month' FROM ticks WHERE t ? 'prepareMonth'
+    UNION SELECT 'northstar.roles:permission.closes_month','northstar.roles:scope.closes_month' FROM ticks WHERE t ? 'closeMonth'
     UNION SELECT 'northstar.documents:permission.'||action,'northstar.documents:resource.attachments'
       FROM ticks CROSS JOIN (VALUES ('openFiles','view'),('openFiles','download'),('addFiles','upload')) d(tick,action) WHERE t ? tick
     UNION SELECT replace(read.id,':entity.',':permission.document_attach_'),read.id FROM read CROSS JOIN ticks WHERE t ? 'addFiles'
@@ -101,6 +105,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       -- LOOK-ONLY-1: and so does reading the bank lists.
       ('roleBankRead',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "readBank")')),
       ('roleCompanyPage',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "seeCompany")')),
+      ('roleMonthClose',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "closeMonth")')),
       -- ROLE-SEND-1: and so does sending them, also where papers are open.
       ('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "sendPapers")'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
@@ -195,3 +200,48 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             UNION ALL SELECT n.entry_id FROM platform.bank_line_posts p CROSS JOIN LATERAL (VALUES (p.entry_id), (p.reversal_entry_id)) n(entry_id)
               WHERE (p.tenant_id, p.environment_id, p.company_id) = (t, e, company) AND NOT p.live AND n.entry_id IS NOT NULL)
           AND north_star_internal.bank_entry_netted_as_of(company, l.entry_id, today)); END $$;
+
+-- 0378's and 0401's question whether a tick is held in this company: one tick more.
+CREATE OR REPLACE FUNCTION north_star_internal.role_press_held(tick text,company uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  p uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; mark text; BEGIN
+  mark:=CASE tick WHEN 'addParties' THEN 'adds_parties' WHEN 'prepareMonth' THEN 'prepares_month' WHEN 'closeMonth' THEN 'closes_month' END;
+  IF mark IS NULL OR company IS NULL OR p IS NULL OR platform.is_ai_employee(t,e,p)
+     OR EXISTS (SELECT FROM platform.standing_robots b WHERE (b.tenant_id,b.environment_id,b.principal_id)=(t,e,p)) THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT FROM platform.current_policy_memberships m
+      JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(t,e,p) AND m.legal_entity_id=company
+       AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+       AND (g.permission_id,g.resource_id)=('northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark))
+    AND north_star_internal.ledger_company_live(company,false) IS NOT NULL; END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.role_press_held(tick text,company uuid,operation text,design jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT north_star_internal.role_press_held(tick,company) AND EXISTS (SELECT FROM platform.current_policy_memberships m
+      JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
+      JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
+         nullif(current_setting('north_star.principal_id',true),'')::uuid) AND m.legal_entity_id=company
+       AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+       AND g.permission_id='northstar.roles:permission.'||CASE tick WHEN 'addParties' THEN 'adds_parties' WHEN 'prepareMonth' THEN 'prepares_month' WHEN 'closeMonth' THEN 'closes_month' END
+       AND NOT EXISTS (SELECT FROM jsonb_array_elements(coalesce(coalesce(design,platform.document_app(m.tenant_id,m.environment_id))->'operationRoleNarrowings','[]')) x
+          WHERE x->>'roleKey'=r.role_key AND NOT x ? 'own' AND operation IN (x->>'operationId',split_part(x->>'operationId',':operation.',2)))) $$;
+
+-- 0152's door of the acts that move the day the books are closed through.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_boundary_access(company uuid, released uuid, expected_fence bigint,
+  permission text, OUT policy_epoch text, OUT revision bigint)
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id(); BEGIN
+  PERFORM FROM platform.active_release_pointers p
+    WHERE (p.tenant_id, p.environment_id, p.release_id, p.fence) = (tenant, environment, released, expected_fence) FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  policy_epoch := platform.lock_current_policy_epoch(tenant, environment);
+  IF NOT north_star_internal.ledger_may(company, permission, 'northstar.ledger:capability.books')
+     -- LOOK-ONLY-1: the tick closes, and does nothing else that asks here.
+     AND NOT (permission = 'northstar.ledger:permission.books_close'
+       AND north_star_internal.role_press_held('closeMonth', company, 'bookkeeping_books_close', NULL))
+    THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  revision := north_star_internal.ledger_company_live(company, true);
+  IF revision IS NULL THEN RAISE EXCEPTION 'ledger.unavailable'; END IF; END $$;

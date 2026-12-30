@@ -17,6 +17,8 @@ import {
   roleChoiceGrants,
   type RoleChoice,
 } from '../../packages/canonical-model/src/role-choices.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
+import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
 import {
   composeStaffRole,
   fillReadyRole,
@@ -33,7 +35,7 @@ import {
   supplierTypes,
 } from '../helpers/monthly-books-designs.js';
 
-const [ready] = READY_ROLES as readonly ReadyRole[];
+const [ready, keeps] = READY_ROLES as readonly ReadyRole[];
 const type = (local: string) => `${NS}:entity.custom_${local}`;
 const right = (local: string) => `${NS}:permission.custom_${local}`;
 const made = (label: string, fields: readonly object[] = []) => ({
@@ -63,8 +65,9 @@ const fill = (
   held: ReadonlySet<string> = all,
   ticks: ReadonlySet<RoleChoice> = every,
   of: unknown = definition,
+  role: ReadyRole = ready!,
 ) => {
-  const filled = fillReadyRole(of as never, ready!, { held, ticks });
+  const filled = fillReadyRole(of as never, role, { held, ticks });
   assert.ok(filled);
   return filled;
 };
@@ -183,4 +186,107 @@ test('the box for the bank brings one right to read, and waits for its own yes',
       staffRoles: [composed.change.role],
     } as never).includes(ROLE_LOOKS_OPERATION_READER),
   );
+});
+
+/** The rights of the acts on the journals and their lines, in this design. */
+const journalActs = definition.operations
+  .filter(({ operationId }) =>
+    operationId.startsWith(`${NS}:operation.bookkeeping_draft_`),
+  )
+  .map((one): string => one.permission.targetId);
+const acts = new Set<string>(
+  definition.operations.map((one) => one.permission.targetId),
+);
+
+test('the second one presses the acts of the journals, and no other', () => {
+  const reads = fill();
+  const { permissionIds, ticks, reached } = fill(all, every, definition, keeps);
+  // It reads what the first one reads.
+  assert.deepEqual(
+    permissionIds.filter((id) => !acts.has(id)),
+    reads.permissionIds,
+  );
+  assert.deepEqual(reached, reads.reached);
+  const pressed = permissionIds.filter((id) => acts.has(id));
+  assert.ok(pressed.includes(`${NS}:permission.bookkeeping_draft_post`));
+  assert.ok(pressed.includes(`${NS}:permission.bookkeeping_draft_line_create`));
+  assert.deepEqual(pressed, [...new Set(journalActs)].sort());
+  assert.deepEqual(
+    ticks.filter((tick) => !ready!.choices.includes(tick)),
+    ['closeMonth'],
+  );
+  const composed = composeStaffRole(
+    definition,
+    all,
+    fill(all, every, definition, keeps),
+  );
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  assert.equal(composed.terms.idle, undefined, 'a right in it does nothing');
+  // The box waits by a name of its own.
+  const open = ['roleChoices', 'roleBankRead', 'roleCompanyPage'];
+  assert.equal(partWaits(composed.change, openedKinds(open)), true);
+  assert.equal(
+    partWaits(composed.change, openedKinds([...open, 'roleMonthClose'])),
+    false,
+  );
+  // Closed, it comes without closing, and says so.
+  const closed = fill(
+    all,
+    new Set(ROLE_CHOICES.filter((tick) => tick !== 'closeMonth')),
+    definition,
+    keeps,
+  );
+  assert.deepEqual(closed.leftOut, ['closeMonth']);
+});
+
+test('a right of the journals that another act asks as well is not in it', () => {
+  const post = `${NS}:permission.bookkeeping_draft_post`;
+  const shared = structuredClone(authored) as unknown as {
+    operations: { operationId: string; permission: { targetId: string } }[];
+  };
+  shared.operations.find(
+    ({ operationId }) =>
+      operationId === `${NS}:operation.custom_office_bill_create`,
+  )!.permission.targetId = post;
+  assert.ok(
+    !fill(all, every, shared, keeps).permissionIds.includes(post),
+    'the right to post an entry would make a bill too',
+  );
+  // Nor more than the author holds.
+  assert.ok(
+    !fill(
+      new Set([...all].filter((id) => id !== post)),
+      every,
+      definition,
+      keeps,
+    ).permissionIds.includes(post),
+  );
+});
+
+test('making the second one changes no role that is there', () => {
+  const morning = composeStaffRole(definition, all, {
+    ...fill(),
+    label: 'Made this morning',
+  });
+  assert.ok(morning.status === 'proposed');
+  const applied = applyCustomizationPatches(authored as never, [
+    CustomizationPatchSchema.parse(morning.change),
+  ]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const before = normalizeApplicationPackage(applied.authored);
+  const second = composeStaffRole(before, all, fill(all, every, before, keeps));
+  assert.ok(second.status === 'proposed', JSON.stringify(second));
+  assert.equal(second.terms.revises, undefined);
+  const both = applyCustomizationPatches(applied.authored, [
+    CustomizationPatchSchema.parse(second.change),
+  ]);
+  assert.ok(both.status === 'applied', JSON.stringify(both));
+  const roles = (of: unknown) =>
+    (of as { staffRoles: readonly { roleKey: string }[] }).staffRoles;
+  const after = roles(normalizeApplicationPackage(both.authored));
+  assert.deepEqual(
+    after.filter(({ roleKey }) => roleKey !== second.change.role.roleKey),
+    roles(before),
+  );
+  assert.equal(after.length, roles(before).length + 1);
 });

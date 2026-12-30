@@ -23,14 +23,17 @@ import {
   STOCK_BESIDE_SOURCE,
   UNPOSTED_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import {
   composeStaffRole,
   fillReadyRole,
   type ReadyRole,
 } from '../../packages/customization/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { READY_ROLES } from '../../packages/domain/src/starters/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from './books-gaps-world.js';
+import { labourCostChain } from './labour-cost-fixture.js';
 import { ledgerFileWorld } from './ledger-file-world.js';
 import {
   booksAuthored,
@@ -73,6 +76,16 @@ export function lookOnlyDesign(): readonly Json[] {
     { kind: 'saveLogicBlock', block: whoOwes() },
     ...(quoteTypes() as Json[]),
     quoteEmail(),
+    // An invoice to a customer, and hours of people with what an hour costs.
+    {
+      kind: 'changeSet',
+      patches: openDocument(
+        entity('sales_slip'),
+        'Sales slip',
+        `${NS}:entity.party`,
+        'SS',
+      ),
+    },
   ];
   for (const source of [
     BANK_LEFT_SOURCE,
@@ -81,16 +94,19 @@ export function lookOnlyDesign(): readonly Json[] {
     STOCK_BESIDE_SOURCE,
   ])
     chain.push(readyList(source)(booksAuthored(chain)) as Json);
+  chain.push(...(labourCostChain(booksAuthored(chain)) as unknown as Json[]));
   return chain;
 }
 
-/** The ready role as the form fills it in, with one more tick by hand. */
-export function lookOnlyRole(authored: Json) {
+/** A ready role as the form fills it in, with one more tick by hand. */
+export function lookOnlyRole(authored: Json, id = 'looks-at-the-books') {
   const definition = normalizeApplicationPackage(authored);
   const held = new Set<string>(
     definition.permissions.map(({ permissionId }) => permissionId),
   );
-  const [ready] = READY_ROLES as readonly ReadyRole[];
+  const ready = (READY_ROLES as readonly ReadyRole[]).find(
+    (one) => one.id === id,
+  );
   const filled = fillReadyRole(definition, ready!, {
     held,
     ticks: new Set<RoleChoice>(ROLE_CHOICES),
@@ -155,6 +171,37 @@ export async function lookOnlyWorld(
     );
     return roleId;
   };
+
+  /** A journal posted as its page does it: a line may name a job here, so the
+   * person first reads what is booked. */
+  const postJournal = (recordId: string, company: string, actor = 'manager') =>
+    w.app.runtime.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${actor}` } },
+      async (view) => {
+        const operationId = `${NS}:operation.bookkeeping_draft_post`;
+        const { operationGateway, operationMediation } = w.app.runtime;
+        const { review, grant } =
+          await operationGateway.prepareIssueConfirmation(
+            view,
+            operationId,
+            recordId,
+            company,
+          );
+        const { outcome } = await operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId,
+            input: review.input,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: grant,
+          },
+          operationMediation.issueInvocation(view, 'UI'),
+        );
+        assert.equal(outcome, 'succeeded');
+        return outcome as string;
+      },
+    );
 
   /** One record of a type in one company, by the act of that type. */
   const made = async (
@@ -230,10 +277,7 @@ export async function lookOnlyWorld(
       recordId: journal,
       expectedRevision: 1,
     });
-    await g.done('bookkeeping_draft_post', {
-      recordId: journal,
-      expectedRevision: 2,
-    });
+    await postJournal(journal, company);
     const journalType = `${NS}:entity.bookkeeping_draft`;
     return new Map<string, string>([
       [entity('crewmate'), crew],
@@ -294,6 +338,7 @@ export async function lookOnlyWorld(
     reader,
     readerId,
     giveRole,
+    postJournal,
     made,
     supplier,
     ours,

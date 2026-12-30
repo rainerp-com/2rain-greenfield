@@ -24,6 +24,7 @@ import {
 import {
   BANK_READ_GRANT,
   COMPANY_PAGE_GRANT,
+  PRESS_TICK_NAMES,
   SHARED_NAMES_PERMISSION_ID,
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
@@ -241,11 +242,21 @@ function tickAsked(
     isCompanyEntity(binding.resourceId)
   ) {
     const named = isRecord(input.arguments) ? input.arguments.recordId : null;
+    const { pressTick } = input;
+    const press = PRESS_TICK_NAMES.find((tick) => tick === pressTick);
     return typeof named === 'string' && uuid(named)
       ? {
           tick: 'prepareMonth',
-          // LOOK-ONLY-1: or by the tick that opens this page alone.
-          marks: [pressTickGrant('prepareMonth'), COMPANY_PAGE_GRANT],
+          // LOOK-ONLY-1: or by the ticks that close the books on this page, or
+          // open the page alone.
+          // Read back by a press, only by the tick of that press.
+          marks: press
+            ? [pressTickGrant(press)]
+            : [
+                pressTickGrant('prepareMonth'),
+                pressTickGrant('closeMonth'),
+                COMPANY_PAGE_GRANT,
+              ],
           companyId: named.toLowerCase(),
         }
       : null;

@@ -28,6 +28,9 @@ export interface ReadyRole {
   readonly about: string;
   /** The engines whose lists it reads, by their name in the catalogue. */
   readonly readsListsOf: readonly string[];
+  /** The engines whose own papers it makes, changes and posts, by the name of
+   * what posts them; none: it presses nothing. */
+  readonly writesFor?: readonly string[];
   readonly choices: readonly RoleChoice[];
 }
 /** The same, as the form is filled in for one design. */
@@ -55,6 +58,9 @@ const rows = (definition: unknown, key: string): readonly Row[] => {
 };
 const target = (value: unknown) =>
   String((value as { targetId?: unknown } | null | undefined)?.targetId ?? '');
+/** The engine whose act this is; '' for a plain one on a record. */
+const engineOf = (operation: Row) =>
+  target((operation.effect as Row | undefined)?.capability);
 
 export function fillReadyRole(
   definition: Parameters<typeof explicitOnlyPermissions>[0],
@@ -109,8 +115,32 @@ export function fillReadyRole(
       books.has(target(link.sourceEntity)) ? [target(link.targetEntity)] : [],
     ),
   ]);
-  // Never a right that an act asks, whatever it is called, nor one that is
-  // given by its name only.
+  // What it may press: the acts on the papers of the engines it writes for, and
+  // on their lines. Not an act of another engine that stands on such a paper,
+  // and no right that something else asks as well.
+  const own = new Set(
+    rows(definition, 'operations').flatMap((one) =>
+      ready.writesFor?.includes(engineOf(one))
+        ? [typeOfList.get(target(one.readBack)) ?? '']
+        : [],
+    ),
+  );
+  for (const link of relations)
+    if (
+      link.ownership === 'parentScopedChild' &&
+      own.has(target(link.targetEntity))
+    )
+      own.add(target(link.sourceEntity));
+  const writes = new Set<string>();
+  const others = new Set<string>();
+  for (const one of rows(definition, 'operations'))
+    (own.has(typeOfList.get(target(one.readBack)) ?? '') &&
+    (engineOf(one) === '' || ready.writesFor?.includes(engineOf(one)))
+      ? writes
+      : others
+    ).add(target(one.permission));
+  // Never a right to read that an act asks, whatever it is called, nor one that
+  // is given by its name only.
   const acts = new Set(
     rows(definition, 'operations').map((one) => target(one.permission)),
   );
@@ -126,6 +156,16 @@ export function fillReadyRole(
       ? [{ id, type }]
       : [];
   });
+  const pressed = rows(definition, 'permissions').flatMap((permission) => {
+    const id = String(permission.permissionId);
+    return permission.action !== 'read' &&
+      may.held.has(id) &&
+      writes.has(id) &&
+      !others.has(id) &&
+      !byName.has(id)
+      ? [{ id, type: target(permission.resource) }]
+      : [];
+  });
   const ticks = ROLE_CHOICES.filter(
     (choice) => ready.choices.includes(choice) && may.ticks.has(choice),
   );
@@ -138,7 +178,7 @@ export function fillReadyRole(
       choices: ticks,
     }),
   );
-  const chosen = readings.filter(({ id }) => !idle.has(id));
+  const chosen = [...readings.filter(({ id }) => !idle.has(id)), ...pressed];
   if (!chosen.length) return null;
   const company = new Set(
     sources.flatMap(({ narrowedBy = [], columns }) =>

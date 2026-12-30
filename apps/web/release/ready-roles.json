@@ -20,5 +20,29 @@
       "reportFigures",
       "seeCompany"
     ]
+  },
+  {
+    "id": "keeps-the-books",
+    "label": "Keeps the books",
+    "about": "Reads the same, makes and posts entries by hand, and closes a month, for the companies you give it in. Touches no sales, no stock and no people.",
+    "readsListsOf": [
+      "northstar.bank",
+      "northstar.journals",
+      "northstar.ledger",
+      "northstar.owed",
+      "northstar.stockworth",
+      "northstar.unposted"
+    ],
+    "writesFor": ["northstar.ledger:capability.general_ledger"],
+    "choices": [
+      "closeMonth",
+      "customers",
+      "items",
+      "locations",
+      "openFiles",
+      "readBank",
+      "reportFigures",
+      "seeCompany"
+    ]
   }
 ]

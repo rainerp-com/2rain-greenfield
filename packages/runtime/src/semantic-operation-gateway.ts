@@ -9208,6 +9208,10 @@ export class SemanticOperationGateway {
           Object.freeze({
             arguments: capabilityAuthorization.readBackArguments,
             kind: 'registeredSemanticQueryPolicyInput',
+            // LOOK-ONLY-1: a tick that only opens the page, or that is there for
+            // another press, never carries this one, whatever rights stand
+            // beside it.
+            ...(tickCompanyId && tick ? { pressTick: tick } : {}),
             queryId: readBackDefinition.queryId,
             requestId: view.requestId,
             schemaVersion: 'northstar.semantic-query-policy-input/v1',

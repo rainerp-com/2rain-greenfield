@@ -81,8 +81,10 @@ test('the owner gives a login that looks at the books', async (t) => {
           'roleChoices',
           'roleBankRead',
           'roleCompanyPage',
+          'roleMonthClose',
         ] as const)
           await setStaffPart(f, 'open-kinds', part);
+        assert.match(closed, /Fill in “Keeps the books”/u);
         const open = await ready();
         assert.doesNotMatch(open, /so it comes without them/u);
         assert.match(open, /Named by it, so it can be opened too/u);

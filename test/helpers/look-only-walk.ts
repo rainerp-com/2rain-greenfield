@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
+import { declaresJournalCostObject } from '../../packages/canonical-model/src/ledger-cost-object.js';
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
@@ -182,6 +183,17 @@ export async function lookOnlyWalk(w: LookOnlyWorld) {
     runtime.entry.run(as(actor), async (view) => {
       const input = pressOf(one, recordId, company) as never;
       try {
+        // Where the yes comes after reading what is booked, that reading is the
+        // first door: nobody gets a yes for the press without it.
+        if (declaresJournalCostObject(one as never)) {
+          await runtime.operationGateway.prepareIssueConfirmation(
+            view,
+            one.operationId,
+            recordId,
+            company,
+          );
+          return { code: 'read before the yes', words: '' };
+        }
         const done = await runtime.operationGateway.invoke(
           view,
           {

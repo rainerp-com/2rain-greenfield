@@ -3,21 +3,40 @@
  * customization fills in the form of a role with one; another ready role is
  * another entry here. Written to `apps/web/release/ready-roles.json`.
  */
+const LISTS = [
+  'northstar.bank',
+  'northstar.journals',
+  'northstar.ledger',
+  'northstar.owed',
+  'northstar.stockworth',
+  'northstar.unposted',
+] as const;
 export const READY_ROLES = [
   {
     id: 'looks-at-the-books',
     label: 'Looks at the books',
     about:
       'Reads every entry, paper, list and statement of the books, for the companies you give it in, and changes nothing.',
-    readsListsOf: [
-      'northstar.bank',
-      'northstar.journals',
-      'northstar.ledger',
-      'northstar.owed',
-      'northstar.stockworth',
-      'northstar.unposted',
-    ],
+    readsListsOf: LISTS,
     choices: [
+      'customers',
+      'items',
+      'locations',
+      'openFiles',
+      'readBank',
+      'reportFigures',
+      'seeCompany',
+    ],
+  },
+  {
+    id: 'keeps-the-books',
+    label: 'Keeps the books',
+    about:
+      'Reads the same, makes and posts entries by hand, and closes a month, for the companies you give it in. Touches no sales, no stock and no people.',
+    readsListsOf: LISTS,
+    writesFor: ['northstar.ledger:capability.general_ledger'],
+    choices: [
+      'closeMonth',
       'customers',
       'items',
       'locations',

@@ -1680,7 +1680,7 @@ export function tickCompanyOf(
   operationId: string,
 ): string | null {
   return isCompanyEntity(record.entityId) &&
-    pressTickOf({ operationId }) === 'prepareMonth'
+    pressTickOf({ operationId }) !== null
     ? record.recordId
     : null;
 }

@@ -6,6 +6,8 @@
  * query and address there is, so one that is added tomorrow is in it by itself.
  * She reads every entry and paper, presses nothing, and the other company is
  * nowhere: a refusal about its records says what it says of one that never was.
+ * Then she holds the other one, "Keeps the books": she posts a correction and
+ * closes a month, and presses nothing of all the rest.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { CAPABILITY_ENGINE_GRANTS } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -31,6 +34,7 @@ import {
 } from '../helpers/look-only-world.js';
 import {
   booksAuthored,
+  firstOf,
   NS,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
@@ -73,6 +77,7 @@ function doorsOfServer(): readonly string[] {
 test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
   const chain = lookOnlyDesign();
   const role = lookOnlyRole(booksAuthored(chain));
+  const keeps = lookOnlyRole(booksAuthored(chain), 'keeps-the-books');
   await withMonthlyBooks('look-only-walk', chain, async (books) => {
     const w = await lookOnlyWorld(books, role);
     const roleId = await w.giveRole(COMPANY);
@@ -494,5 +499,400 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
         [],
       );
     });
+
+    // Slice 2, the other ready role.
+    const JOURNAL = `${NS}:entity.bookkeeping_draft`;
+    const CLOSE = `${NS}:operation.bookkeeping_books_close`;
+    const closing = operations.find((one) => one.operationId === CLOSE)!;
+    const grantsOf = async (id: string) =>
+      (
+        await w.pool.query<{ said: string }>(
+          "SELECT permission_id || ' ' || resource_id AS said FROM platform.current_policy_permission_grants WHERE role_id=$1 AND revoked_at IS NULL ORDER BY 1",
+          [id],
+        )
+      ).rows.map(({ said }) => said);
+    const inBooks = {
+      month: firstOf(-1),
+      ends: new Date(Date.parse(firstOf(0)) - 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    };
+    const closedThrough = async (company: string) =>
+      (
+        await w.pool.query<{ day: string | null }>(
+          'SELECT closed_through::text AS day FROM platform.ledger_companies WHERE company_id=$1',
+          [company],
+        )
+      ).rows[0]!.day;
+    /** Closing, as the page of a company asks it, with its form and its yes. */
+    const close = async (company: string) => {
+      const at = w.recordUrl('legal_entity', company);
+      const task = {
+        compositionAction: `${NS}:action.bookkeeping_books_close`,
+      };
+      const post = async (body: Readonly<Record<string, string>>) =>
+        (
+          await fetch(at, {
+            method: 'POST',
+            headers: {
+              cookie: `northstar-demo-actor=${READER}`,
+              origin: w.app.baseUrl,
+            },
+            body: new URLSearchParams({ ...task, ...body }),
+          })
+        ).text();
+      const value = (html: string, name: string) =>
+        new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(html)?.[1] ?? '';
+      const taskToken = value(await post({}), 'taskToken');
+      const review = await post({
+        taskToken,
+        taskStage: 'prepare',
+        [`${NS}:input.bookkeeping_books_close_date`]: inBooks.ends,
+      });
+      return visibleText(
+        await post({
+          taskToken,
+          taskStage: 'confirm',
+          preparedId: value(review, 'preparedId'),
+        }),
+      );
+    };
+    /** A press on the page of a company as a box of a role opens it, straight at
+     * the gateway: for the company it is on, and for the one it names. */
+    const byBox = (
+      operationId: string,
+      company: string,
+      args: Readonly<Record<string, string>>,
+      tick = company,
+    ) =>
+      w.app.runtime.entry.run(w.reader, async (view) => {
+        const { rows } = await w.pool.query<{ revision: number }>(
+          `SELECT revision::integer AS revision FROM ${w.table(`${NS}:entity.legal_entity`).name} WHERE record_id=$1`,
+          [company],
+        );
+        const input = {
+          recordId: company,
+          expectedRevision: rows[0]!.revision,
+          arguments: args,
+        };
+        return w.app.runtime.operationGateway
+          .invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              idempotencyKey: randomUUID(),
+              confirmationGrant:
+                w.app.runtime.operationMediation.issueConfirmationGrant(
+                  view,
+                  operationId,
+                  input,
+                ),
+            },
+            w.app.runtime.operationMediation.issueTickPress(view, tick),
+          )
+          .then(
+            ({ outcome }) => outcome as string,
+            (error: Error & { code?: string }) => error.code ?? error.message,
+          );
+      });
+
+    const closeOf = (company: string, tick = company) =>
+      byBox(
+        CLOSE,
+        company,
+        {
+          date: inBooks.ends,
+          expectedPrior: '',
+          span: 'period',
+          acknowledged: '',
+        },
+        tick,
+      );
+
+    await t.test('a role made this morning keeps what it has', async () => {
+      // It has every right there is to have by name, and the older box beside.
+      const everyRight = operations.map(({ permissionId }) => permissionId);
+      const morningRole = (choices: readonly string[]) => ({
+        ...role.role,
+        roleKey: 'made-this-morning',
+        applicationPermissions: [
+          ...new Set([
+            ...(role.role.applicationPermissions as readonly string[]),
+            ...everyRight.filter((id) => id.startsWith(`${NS}:`)),
+          ]),
+        ].sort(),
+        choices,
+      });
+      // The page alone carries no press, whatever rights stand beside it.
+      await w.giveRole(COMPANY, morningRole(['seeCompany']) as never);
+      assert.equal(
+        await byBox(`${NS}:operation.bookkeeping_bank_statement`, COMPANY, {
+          bankAccountId: w.accounts.get(`${COMPANY} 1010`)!,
+          currency: 'CAD',
+          periodStart: inBooks.month,
+          periodEnd: inBooks.ends,
+          openingBalance: '0',
+          closingBalance: '5',
+          statementCsv: `Date,Amount,Description\n${inBooks.month},5.00,Berth`,
+        }),
+        DENIED,
+        'the box that opens the page brings in a bank statement',
+      );
+      const morning = await w.giveRole(
+        COMPANY,
+        morningRole(['prepareMonth', 'readBank', 'seeCompany']) as never,
+      );
+      const held = await grantsOf(morning);
+      assert.ok(
+        !held.some((one) => one.includes('closes_month')),
+        'a role that exists was given the new right',
+      );
+      assert.equal(
+        await closeOf(COMPANY),
+        DENIED,
+        'a role that exists closes a month it could not close before',
+      );
+      const page = await walk.page(
+        READER,
+        surfaces.find(({ surfaceId }) =>
+          surfaceId.endsWith(':surface.legal_entity_detail'),
+        )!,
+        COMPANY,
+        COMPANY,
+      );
+      assert.ok(!visibleText(page.html).includes('Close books through'));
+      await w.giveRole(COMPANY, keeps.role);
+      assert.deepEqual(await grantsOf(morning), held);
+      assert.equal(await closedThrough(COMPANY), null);
+    });
+
+    const made = async (local: string, input: Record<string, unknown>) =>
+      w.world.invoke(local, input as never, { actor: READER }).then(
+        ({ outcome }) => outcome as string,
+        (error: Error & { code?: string }) =>
+          `${error.code ?? ''} ${error.message}`,
+      );
+    /** An entry by hand, typed, marked ready and posted by her. */
+    const enters = async (
+      company: string,
+      memo: string,
+      lines: readonly (readonly [string, 'debit' | 'credit', string])[],
+    ) => {
+      const recordId = randomUUID();
+      const said = [
+        await made('bookkeeping_draft_create', {
+          recordId,
+          legalEntityId: company,
+          relations: {},
+          values: {
+            [`${NS}:field.bookkeeping_draft_kind`]: `${NS}:option.bookkeeping_draft_kind_manual`,
+            [`${NS}:field.bookkeeping_draft_currency`]: 'CAD',
+            [`${NS}:field.bookkeeping_draft_date`]: inBooks.month,
+            [`${NS}:field.bookkeeping_draft_memo`]: memo,
+          },
+        }),
+      ];
+      for (const [n, [account, side, amount]] of lines.entries())
+        said.push(
+          await made('bookkeeping_draft_line_create', {
+            recordId: randomUUID(),
+            legalEntityId: company,
+            relations: {
+              [`${NS}:relation.bookkeeping_draft_line_draft`]: recordId,
+            },
+            values: {
+              [`${NS}:field.bookkeeping_draft_line_number`]: String(n + 1),
+              [`${NS}:field.bookkeeping_draft_line_account_code`]: account,
+              [`${NS}:field.bookkeeping_draft_line_side`]: `${NS}:option.bookkeeping_draft_line_side_${side}`,
+              [`${NS}:field.bookkeeping_draft_line_amount`]: amount,
+            },
+          }),
+        );
+      said.push(
+        await made('bookkeeping_draft_ready', {
+          recordId,
+          expectedRevision: 1,
+        }),
+        await w
+          .postJournal(recordId, company, READER)
+          .catch((error: Error) => error.message),
+      );
+      return said;
+    };
+    const RIGHT = [
+      ['6100', 'debit', '31.25'],
+      ['6000', 'credit', '31.25'],
+    ] as const;
+
+    await t.test('the bookkeeper posts a correction', async () => {
+      await w.giveRole(COMPANY, keeps.role);
+      // The dues of 31.25 stood on rent, and were a fee of the bank.
+      const before = await w.g.entries();
+      assert.deepEqual(
+        await enters(COMPANY, 'Dues to bank fees', RIGHT),
+        Array.from({ length: 5 }, () => 'succeeded'),
+      );
+      const after = await w.g.entries();
+      assert.equal(after.length, before.length + 1);
+      assert.match(after.at(-1)!, /manual 6100D3125 6000C3125$/u);
+      // In the other company she makes none, and none is there.
+      const theirBooks = await w.g.entries(w.other);
+      for (const said of await enters(w.other, 'Not hers', RIGHT))
+        assert.notEqual(said, 'succeeded');
+      assert.deepEqual(await w.g.entries(w.other), theirBooks);
+    });
+
+    await t.test('and presses nothing of all the rest', async () => {
+      const journals = new Set([JOURNAL, `${JOURNAL}_line`]);
+      const rest = operations.filter(
+        (one) => !journals.has(walk.typeOf(one)) && one.operationId !== CLOSE,
+      );
+      // Sales, stock and people are among them, by name.
+      for (const local of [
+        'custom_sales_slip_create',
+        'custom_sales_slip_action_issue',
+        'custom_quote_create',
+        'inventory_transaction_create',
+        'inventory_transaction_post',
+        'stock_count_post',
+        'custom_repair_order_set_rate',
+        'custom_crewmate_update',
+        'party_create',
+        'bookkeeping_books_reopen',
+        'bookkeeping_account_put',
+      ])
+        assert.ok(
+          rest.some(
+            ({ operationId }) => operationId === `${NS}:operation.${local}`,
+          ),
+          local,
+        );
+      const stands = await walk.everything();
+      for (const one of rest) {
+        const said = await walk.press(
+          READER,
+          one,
+          oursOf(walk.typeOf(one)),
+          COMPANY,
+        );
+        assert.equal(said.code, DENIED, `${one.operationId}: ${said.words}`);
+        assert.equal(
+          await walk.may(READER, one, COMPANY),
+          false,
+          `${one.operationId} is offered`,
+        );
+      }
+      // Of the other company not even what she may press in her own.
+      for (const one of operations.filter((o) => !rest.includes(o))) {
+        const their = await walk.press(
+          READER,
+          one,
+          theirsOf(walk.typeOf(one)),
+          w.other,
+        );
+        const none = await walk.press(READER, one, nobodys, w.other);
+        assert.equal(their.code, DENIED, `${one.operationId}: ${their.words}`);
+        assert.equal(withoutIds(their.words), withoutIds(none.words));
+      }
+      assert.deepEqual(await walk.everything(), stands);
+      t.diagnostic(
+        `the bookkeeper: ${String(operations.length - rest.length)} acts of hers, ${String(rest.length)} refused`,
+      );
+    });
+
+    await t.test(
+      'she closes the month of her company, and no other',
+      async () => {
+        const detail = surfaces.find(({ surfaceId }) =>
+          surfaceId.endsWith(':surface.legal_entity_detail'),
+        )!;
+        const text = visibleText(
+          (await walk.page(READER, detail, COMPANY, COMPANY)).html,
+        );
+        assert.match(text, /Close books through/u);
+        for (const label of [
+          'Reopen books',
+          'Put account',
+          'Set books start',
+          'Recognize revenue',
+          'Match statement lines',
+          'Depreciate fixed assets',
+        ])
+          assert.ok(!text.includes(label), label);
+        assert.equal(await closeOf(w.other), DENIED);
+        assert.equal(await closeOf(w.other, COMPANY), DENIED);
+        // Only from that page: not where no page names the company, and not by
+        // the assistant in her name.
+        assert.equal(
+          (await walk.press(READER, closing, COMPANY, COMPANY)).code,
+          DENIED,
+        );
+        const assistant = walk.assistant(READER);
+        const plan = (
+          await assistant.call('erp_plan', {
+            intents: [
+              {
+                operationId: CLOSE,
+                target: COMPANY,
+                arguments: { date: inBooks.ends, expectedPrior: '' },
+              },
+            ],
+          })
+        ).content as { planId?: string };
+        if (plan.planId)
+          await assistant.call('erp_execute', {
+            planId: plan.planId,
+            executionIdempotencyKey: randomUUID(),
+          });
+        /** The database itself, whatever the program asked before. */
+        const door = (company: string, permission: string) =>
+          w
+            .asOwner(
+              `SELECT a.* FROM platform.active_release_pointers p, set_config('north_star.principal_id',$3,true),
+                    north_star_internal.ledger_boundary_access($1,p.release_id,p.fence,$2) a
+              WHERE p.tenant_id = north_star_internal.trusted_tenant_id()`,
+              [
+                company,
+                `northstar.ledger:permission.${permission}`,
+                w.readerId,
+              ],
+            )
+            .then(
+              () => 'open',
+              (error: Error) => error.message,
+            );
+        assert.equal(await door(COMPANY, 'books_close'), 'open');
+        for (const [company, permission] of [
+          [w.other, 'books_close'],
+          [COMPANY, 'books_reopen'],
+          [COMPANY, 'stock_setup'],
+          [COMPANY, 'recognition_run'],
+        ] as const)
+          assert.equal(
+            await door(company, permission),
+            'ledger.unavailable',
+            `the database opens ${permission} to who may only close`,
+          );
+        assert.equal(await closedThrough(COMPANY), null);
+        const said = await close(COMPANY);
+        assert.equal(await closedThrough(COMPANY), inBooks.ends, said);
+        assert.equal(await closedThrough(w.other), null);
+        // The month is closed for her as well, and stays so.
+        assert.match(
+          (await enters(COMPANY, 'Too late', RIGHT)).at(-1)!,
+          /ledger\.closedBooks|closed/u,
+        );
+        const reopen = operations.find(({ operationId }) =>
+          operationId.endsWith(':operation.bookkeeping_books_reopen'),
+        )!;
+        assert.equal(
+          (await walk.press(READER, reopen, COMPANY, COMPANY)).code,
+          DENIED,
+        );
+        assert.equal(await closedThrough(COMPANY), inBooks.ends);
+      },
+    );
   });
 });

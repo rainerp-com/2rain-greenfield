@@ -29,6 +29,7 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     seeCompany: 'Opens the page of its own company, and the statements there',
     addParties: 'May add customers and suppliers',
     prepareMonth: 'May book the month’s due costs and prepare the bank',
+    closeMonth: 'May close the books of its own company',
   });
 
 /** What is offered, in its order on the form and in every text. */
@@ -46,6 +47,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'readBank',
   'seeCompany',
   'prepareMonth',
+  'closeMonth',
   'addParties',
 ]);
 
@@ -247,6 +249,8 @@ export function roleChoiceOpens(
       'Opens the page of the company where the person holds the role, and of no other: its name, code and status. The statements that stand there (trial balance, ledger, income statement, balance sheet) are shown only to a role that may also read the posted books. What else your company wrote on that page stays hidden. It changes nothing and presses nothing there.',
     readBank:
       'Reads the lists the bank gives for the company where the person holds the role: which lines of a statement and which entries of a bank account are not matched yet, with their day, words and amount. Such a list also asks the view permission of the journals. It matches, books, completes, reopens and discards nothing, and brings in no statement.',
+    closeMonth:
+      'On the page of the company where the person holds the role, and of no other: closes the books through a day that is over, a month or a whole year, after reading what is still missing. After that nothing is posted into those days any more. The books check the same as for the owner. It never opens the books again: that stays with the owner. It writes no journal, books no cost, changes no account and matches nothing at the bank. The page opens with its name, code and status only; what is missing and the statements are shown only to a role that may also read the posted books, and without that right the box closes nothing.',
     addParties:
       'Adds a customer or supplier (contact) for the company where the person holds the role: number, name, contact text (phone and contact person stand there), an address, and that it is a customer or a supplier. All companies share this list, so the new contact stands on the list of your other companies too. Corrects the name, the contact text and the address only of a contact that no other company uses, because another company would see the new name at once. Never the credit limit, the hold, the currency, the payment terms, the tax code or a field your company added, and it archives and merges nothing. A name that is there already is shown before the person says yes. Items and locations stay with the owner.',
     prepareMonth:

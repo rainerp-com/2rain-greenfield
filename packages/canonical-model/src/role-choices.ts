@@ -27,6 +27,7 @@ type Json = unknown;
 export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
+  'closeMonth',
   'customers',
   'items',
   'locations',
@@ -227,6 +228,11 @@ const PRESS_TICKS = {
       'bookkeeping_bank_statement',
       'bookkeeping_bank_match',
     ],
+  },
+  // LOOK-ONLY-1: closing the books through a day, and never opening them again.
+  closeMonth: {
+    mark: 'closes_month',
+    presses: ['bookkeeping_books_close'],
   },
 } as const satisfies Partial<
   Record<
@@ -517,7 +523,9 @@ export function declaresLookTicks(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
     ({ choices }) =>
       Array.isArray(choices) &&
-      (choices.includes('readBank') || choices.includes('seeCompany')),
+      (choices.includes('readBank') ||
+        choices.includes('seeCompany') ||
+        choices.includes('closeMonth')),
   );
 }
 
