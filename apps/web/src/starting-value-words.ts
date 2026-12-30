@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   mayBeLeftEmpty,
   startingValues,
@@ -102,6 +104,49 @@ export const SUGGESTION_SEEN = 'suggested:';
  * what was proposed. A person who empties the field has seen it, and it stays
  * empty; one who keeps it checked it. */
 export const PROPOSAL_SEEN = 'proposed:';
+/** FIRST-GUESS-1, before the ID of a field a guess was asked for already; its
+ * value stands for the words it was asked with. */
+export const GUESS_ASKED = 'guessed:';
+/** Stands for the words a guess is asked with: all that is typed but what was
+ * proposed, so that a proposal that is kept or changed asks nothing again. */
+export const guessWordsPrint = (
+  typed: readonly (Readonly<Record<string, unknown>> | undefined)[],
+  proposed: ReadonlySet<string>,
+): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        typed.map((one) =>
+          Object.entries(one ?? {})
+            .filter(
+              ([id, value]) =>
+                !proposed.has(id) &&
+                value !== undefined &&
+                value !== null &&
+                value !== '',
+            )
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        ),
+      ),
+    )
+    .digest('hex');
+/** FIRST-GUESS-1: the fields and links a guess may be made for. */
+export const guessedFieldIds = (view: RequestRuntimeView): readonly string[] =>
+  [...rulesOf(view).values()].flatMap(({ fieldId, remembers }) =>
+    remembers?.guess ? [fieldId] : [],
+  );
+/** The IDs behind such a mark, with what it holds. */
+export const marked = (
+  submission: Readonly<Record<string, string | undefined>>,
+  mark: string,
+): ReadonlyMap<string, string> =>
+  new Map(
+    Object.entries(submission).flatMap(([key, value]) =>
+      key.startsWith(mark) && value
+        ? [[key.slice(mark.length), value] as const]
+        : [],
+    ),
+  );
 /** Under a link that is already chosen for the person. */
 export const suggestedFrom = (from: string): string =>
   `Suggested from “${from}”. Save to keep it, or choose another one.`;

@@ -192,8 +192,8 @@ export function limitedModel(
  * FIRST-GUESS-1: the model for guesses, counted as the chat is: the words of a
  * record leave the house, so the company's written agreement and its limit are
  * asked for at each call. That also means that only people who may change the
- * application get guesses. No server hands this to `guessWith` yet: before it
- * opens, guesses get a purpose and an agreement of their own.
+ * application get guesses. No server is given this yet: before it opens,
+ * guesses get a purpose and an agreement of their own.
  */
 export const countedGuesses =
   (model: LimitedModel): GuessModel =>

@@ -2647,6 +2647,14 @@ export function readsRollups(query: {
 /** ROLLUPS-S1 fix round 1: most lines one total of totals may visit per read. */
 export const NESTED_LINE_CEILING = 1_000_000;
 
+/** What the query says that finds a record by its name or number. */
+interface NamingQuery {
+  readonly sourceEntity?: { readonly targetId: string };
+  readonly resolveMatchKeys?: readonly {
+    readonly field: { readonly targetId: string };
+  }[];
+}
+
 export function bindLineTotals(
   revision: VersionedNormalizedApplicationPackage,
 ): LineTotalsBinding {
@@ -4088,6 +4096,18 @@ export function bindLineTotals(
     };
   };
 
+  /** FIRST-GUESS-1: what is restricted or confidential goes to no model. */
+  const open = (one: Pick<Field, 'classification'> | undefined) =>
+    one?.classification === 'public' || one?.classification === 'internal';
+  /** The same of what records of a type are called by. */
+  const openNames = (entityId: string) =>
+    (v6.queries as readonly NamingQuery[]).every(
+      ({ sourceEntity, resolveMatchKeys }) =>
+        sourceEntity?.targetId !== entityId ||
+        (resolveMatchKeys ?? []).every((key) =>
+          open(fields.get(key.field.targetId)),
+        ),
+    );
   /** FIRST-GUESS-1: what of a record, and of the one its lines stand on, may be
    * told for a guess: what its form asks and nothing that is restricted. */
   const toldFor = (
@@ -4111,7 +4131,8 @@ export function bindLineTotals(
                 one.lifecycle === 'active' &&
                 one.ownership === 'reference' &&
                 one.cardinality === 'manyToOne' &&
-                one.sourceEntity.targetId === on,
+                one.sourceEntity.targetId === on &&
+                openNames(one.targetEntity.targetId),
             )
             .map((one) => ({
               ...above,
@@ -4126,8 +4147,7 @@ export function bindLineTotals(
               (one) =>
                 one.lifecycle === 'active' &&
                 one.entity.targetId === on &&
-                (one.classification === 'public' ||
-                  one.classification === 'internal') &&
+                open(one) &&
                 !numbered(one),
             )
             .map((one) => ({
@@ -4279,6 +4299,14 @@ export function bindLineTotals(
         : false)
     )
       return `No guess is made for ${String(target!.label)}: only a link, a choice, a currency or one line of text has a list to guess from. An amount, a number, a day or a yes/no is never guessed.`;
+    const chosenLink = v6.relations.find((one) => one.relationId === fieldId);
+    if (
+      guess &&
+      !(target
+        ? open(target)
+        : chosenLink && openNames(chosenLink.targetEntity.targetId))
+    )
+      return `No guess is made for “${String(target?.label ?? entities.get(chosenLink?.targetEntity.targetId ?? '')?.label ?? 'this link')}”: it is restricted, and for a guess its values would be sent to the AI provider.`;
     const [onLine] = day?.via ?? [];
     const dayOn =
       onLine === undefined

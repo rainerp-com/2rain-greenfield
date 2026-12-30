@@ -914,6 +914,8 @@ export interface GuessCase {
   readonly above?: Readonly<Record<string, unknown>>;
   /** Fields that have a proposal already, or that a person left empty. */
   readonly not?: readonly string[];
+  /** The fields its form has: a guess for another one nobody would see. */
+  readonly shows?: readonly string[];
 }
 /** FIRST-GUESS-1: never a choice: it has no count, no day and nobody's name. */
 export interface GuessedChoice {
@@ -1030,6 +1032,7 @@ export interface SemanticOperationExecutor {
           readonly above?: Readonly<Record<string, unknown>>;
         };
         readonly not?: readonly string[];
+        readonly shows?: readonly string[];
       }[];
       readonly company: string | null;
     },
@@ -4280,6 +4283,7 @@ export class SemanticOperationGateway {
             ...(one.above && { above: one.above }),
           },
           ...(one.not && { not: one.not }),
+          ...(one.shows && { shows: one.shows }),
         });
       }
     }

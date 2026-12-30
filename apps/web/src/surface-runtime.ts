@@ -39,10 +39,15 @@ import {
   PROPOSED_INPUT,
 } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import {
+  GUESS_ASKED,
+  guessedFieldIds,
+  guessWordsPrint,
   leftEmptyOf,
+  marked,
   proposedOf,
   SUGGESTED_FIRST,
   proposalNote,
+  PROPOSAL_SEEN,
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import {
@@ -11766,7 +11771,9 @@ async function submitSurfaceRuntimeIntentInContext(
           submission,
         )
       : null;
-  if (suggested) return drawnAgain(suggested);
+  // However this form comes back, it says what a guess was asked for.
+  if (suggested) submission = { ...submission, ...suggested.guessed };
+  if (suggested?.again) return drawnAgain(suggested.again);
   // ROLE-SHARED-2: a record that is called the same, before a second one is made.
   if (
     selection.selected.surfaceRole === 'form' &&
@@ -14834,7 +14841,8 @@ async function linkedOption(
 }
 
 /** The form again, with what it suggests for the links left blank; null when
- * there is nothing to suggest, or the person has seen it already. */
+ * there is nothing to suggest, or the person has seen it already. And the marks
+ * that say for which fields a guess was asked, and with which words. */
 async function suggestionsFor(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -14843,7 +14851,10 @@ async function suggestionsFor(
   operation: CompiledSurfaceDataBinding['operations'][number],
   input: SurfaceOperationInput,
   submission: SurfaceRuntimeSubmission,
-): Promise<FormFieldRefusal | null> {
+): Promise<{
+  readonly again: FormFieldRefusal | null;
+  readonly guessed: Readonly<Record<string, string>>;
+}> {
   const relations = (input.relations ?? {}) as Readonly<Record<string, string>>;
   const company = operation.systemInputArgumentKey
     ? input[operation.systemInputArgumentKey]
@@ -14862,26 +14873,41 @@ async function suggestionsFor(
     { relations, values },
     inCompany,
   );
-  // FIRST-GUESS-1: asked once, for what is blank and was not seen yet.
-  const guesses = await gateways.operationGateway.guessStarts(
-    view,
-    [
-      {
-        operationId: operation.operationId,
-        relations,
-        values,
-        not: [
-          ...left,
-          ...known.map(({ fieldId }) => fieldId),
-          ...Object.keys(submission).flatMap((key) =>
-            key.startsWith(SUGGESTION_SEEN)
-              ? [key.slice(SUGGESTION_SEEN.length)]
-              : [],
-          ),
+  // FIRST-GUESS-1: asked once with the same words, for what this form shows,
+  // is blank and was not seen yet.
+  const seen = new Set([
+    ...marked(submission, SUGGESTION_SEEN).keys(),
+    ...marked(submission, PROPOSAL_SEEN).keys(),
+  ]);
+  const words = guessWordsPrint(
+    [relations, values, { company: inCompany }],
+    seen,
+  );
+  const askedWith = marked(submission, GUESS_ASKED);
+  const not = [...left, ...known.map(({ fieldId }) => fieldId), ...seen];
+  const shows = guessedFieldIds(view).filter(
+    (id) =>
+      (submission[`value:${id}`] ?? submission[`relation:${id}`]) === '' &&
+      !not.includes(id) &&
+      askedWith.get(id) !== words,
+  );
+  const guesses = shows.length
+    ? await gateways.operationGateway.guessStarts(
+        view,
+        [
+          {
+            operationId: operation.operationId,
+            relations,
+            values,
+            not,
+            shows,
+          },
         ],
-      },
-    ],
-    inCompany,
+        inCompany,
+      )
+    : [[]];
+  const guessed = Object.fromEntries(
+    shows.map((id) => [`${GUESS_ASKED}${id}`, words]),
   );
   const asked = [...known, ...guesses[0]!].filter(shown);
   // Only somebody the form can show already chosen is suggested.
@@ -14903,9 +14929,9 @@ async function suggestionsFor(
     );
     if (option) found.push({ ...one, option });
   }
-  if (!found.length) return null;
+  if (!found.length) return { again: null, guessed };
   const refusal = formFieldRefusal([], input);
-  return {
+  const again = {
     ...refusal,
     suggestedOptions: Object.fromEntries(
       found.flatMap(({ fieldId, option }) =>
@@ -14941,6 +14967,7 @@ async function suggestionsFor(
       ),
     },
   };
+  return { again, guessed };
 }
 
 /** LINK-START-1: a refused form comes back with its boxes as they were, and with
@@ -15082,6 +15109,7 @@ async function refusedForm(
     {
       validation: {
         ...validation,
+        guessed: marked(submission, GUESS_ASKED),
         ...(edited && {
           posted: {
             revision: expectedRevision,

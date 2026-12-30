@@ -11,6 +11,8 @@ import {
 } from '../../../packages/canonical-model/src/said-account.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 import {
+  guessedFieldIds,
+  guessWordsPrint,
   LEAVE_EMPTY,
   mayLeaveEmpty,
   SUGGESTED_FIRST,
@@ -121,6 +123,7 @@ import {
   controlId,
   decimalProblem,
   declaredDefault,
+  proposalId,
   referenceKey,
   referenceText,
   renderCreatePanel,
@@ -189,8 +192,8 @@ type DraftRow = {
   suggested?: Map<string, string>;
   /** CHOICE-MEMORY-1: what was proposed as chosen before, or guessed, by field. */
   remembered?: Map<string, ImmutableJsonValue>;
-  /** FIRST-GUESS-1: a guess was asked for with these words already. */
-  guessedFrom?: string;
+  /** FIRST-GUESS-1: the words a guess was asked with already, by field. */
+  guessedFrom?: Map<string, string>;
   /** LINES-FOLLOW-1: the item the saved line names, where it may be chosen
    * later; null while it names none. */
   item?: string | null;
@@ -2593,6 +2596,7 @@ async function editorResponse(
     };
     /** FIRST-GUESS-1: what is still blank, of every new row in one question. */
     const blank: [DraftRow, typeof headerFields, GuessCase][] = [];
+    const guessable = guessedFieldIds(view);
     for (const [draft, fields, surfaceId] of [
       [buffer.header, headerFields, definition.headerFormSurfaceId] as const,
       ...buffer.lines
@@ -2609,7 +2613,7 @@ async function editorResponse(
           : lineRelationFields
         ).map(({ fieldId }) => fieldId),
       );
-      const typed = () => ({
+      const typed = (): Omit<GuessCase, 'operationId'> => ({
         relations: Object.fromEntries(
           fields.flatMap(({ fieldId }) => {
             const value = draft.values[fieldId];
@@ -2634,16 +2638,33 @@ async function editorResponse(
         scope,
       ))
         await put(draft, fields, one);
-      const asks = {
-        operationId,
-        ...typed(),
-        not: [...(draft.leftEmpty ?? []), ...(draft.suggested?.keys() ?? [])],
-      };
+      const words = typed();
+      const not = [
+        ...(draft.leftEmpty ?? []),
+        ...(draft.suggested?.keys() ?? []),
+      ];
       // Asked again only when something else is typed.
-      const from = JSON.stringify(asks);
-      if (draft.guessedFrom === from) continue;
-      draft.guessedFrom = from;
-      blank.push([draft, fields, asks]);
+      const from = guessWordsPrint(
+        [words.relations, words.values, words.above],
+        new Set([
+          ...(draft.suggested?.keys() ?? []),
+          ...(buffer.header.suggested?.keys() ?? []),
+        ]),
+      );
+      const shows = guessable.filter(
+        (id) =>
+          fields.some(
+            ({ fieldId, presentation }) =>
+              fieldId === id && presentation?.kind !== 'derived',
+          ) &&
+          !draft.values[id] &&
+          !not.includes(id) &&
+          draft.guessedFrom?.get(id) !== from,
+      );
+      if (!shows.length) continue;
+      draft.guessedFrom ??= new Map();
+      for (const id of shows) draft.guessedFrom.set(id, from);
+      blank.push([draft, fields, { operationId, ...words, not, shows }]);
     }
     const guesses = blank.length
       ? await gateways.operationGateway.guessStarts(
@@ -3599,6 +3620,10 @@ async function editorResponse(
       accessibleName,
       focus,
       error: buffer.errors.get(controlId(draft.id, field.fieldId)) ?? null,
+      proposed:
+        !draft.record &&
+        Boolean(draft.values[field.fieldId]) &&
+        draft.suggested?.has(field.fieldId) === true,
       resolvedInput: dated.some((rule) => rule.fieldId === field.fieldId),
       lineSource:
         draft.id === buffer.header.id
@@ -4956,7 +4981,7 @@ async function editorResponse(
       const from = draft.values[field.fieldId]
         ? draft.suggested?.get(field.fieldId)
         : undefined;
-      return `${from ? ` <strong data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
+      return `${from ? ` <strong id="${h(proposalId(controlId(draft.id, field.fieldId)))}" data-suggested>${h(from)}</strong>` : ''}<input type="hidden" form="draft-editor-form" name="${h(name)}:asked" value="yes">${leaveEmptyBox(
         view,
         field.fieldId,
         field.label,

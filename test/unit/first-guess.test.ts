@@ -269,6 +269,8 @@ test('an answer is one known entry with one plain line', () => {
   assert.ok(say('a'.repeat(500))!.guess.length <= 120);
   for (const address of [
     'www.pay.example',
+    'pay.example',
+    'go to PAY.EXAMPLE now',
     'see https://a.example',
     'a@b.example',
   ])
@@ -290,4 +292,36 @@ test('a guess is told as one, and what was brought in as that', () => {
     chosenWords({ times: 3, brought: 2, last: '2026-05-02', by: 'A. Person' }),
     'chosen 3 times before, 2 of them in records that were brought in, last on 2026-05-02 by A. Person',
   );
+});
+
+test('what is restricted or confidential goes to no model, and is not guessed', () => {
+  const declared = () => {
+    const done = apply(nursery(), rule({ guess: 'yes' }));
+    assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 300));
+    return structuredClone(
+      (done as unknown as { authored: Json }).authored,
+    ) as { fields: { fieldId: string; classification: string }[] } & Json;
+  };
+  const set = (fieldId: string, classification: string) => {
+    const def = declared();
+    def.fields.find((one) => one.fieldId === fieldId)!.classification =
+      classification;
+    return def;
+  };
+  const told = (def: Json) =>
+    compiled(def, PLANTINGS).remembers!.guess!.map(({ name }) => name);
+  assert.ok(['Name', 'Party'].every((name) => told(declared()).includes(name)));
+  for (const kind of ['restricted', 'confidential']) {
+    assert.ok(!told(set(of('name'), kind)).includes('Name'), kind);
+    // The name of a linked record is a field too: of that record.
+    assert.ok(
+      !told(set('northstar.app:field.party_name', kind)).includes('Party'),
+      kind,
+    );
+    const bound = bindLineTotals(
+      normalizeApplicationPackage(set(of('bed'), kind) as never) as never,
+    );
+    assert.equal(bound.status, 'refused', kind);
+    assert.match(JSON.stringify(bound), /No guess is made for “Bed”/u);
+  }
 });

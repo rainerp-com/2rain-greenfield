@@ -968,12 +968,12 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
       const { day, guess } = rule.remembers;
       if (day)
         lines.push(
-          `  A record that was brought in from a file counts with its “${label(to, 'fields', day.fieldId)}”, not with the day it came: an old one never beats what was chosen here since. A date in the future counts as the day it came.`,
+          `  A record that was brought in from a file counts with its “${label(to, 'fields', day.fieldId)}”, not with the day it came: an old one never beats what was chosen here since. A proposal or a guess that people here only confirmed does not count as chosen, so an old record can come before it. A date in the future counts as the day it came.`,
         );
       if (guess)
         lines.push(
           `  Where nothing was chosen before, the form of a new record proposes a guess, says that it is one and why, and saves nothing by itself. A button, a step, an import and the assistant never fill in a guess. What a person saves is remembered as their choice; a field they empty, or tick “leave empty”, stays empty and is not guessed again for the same case. With more than 300 values to choose from there is no guess.`,
-          `  For a guess the words of that record, the names of the records it links to and the list of possible values, as far as that person may read them, are sent to the AI provider of this company. It is counted against the company’s monthly limit for the assistant. Without a provider, an agreement or a limit there are no guesses, and nothing else changes.`,
+          `  For a guess the words of that record, the names of the records it links to that this person may open, and the list of possible values, as far as that person may read them, are sent to the AI provider of this company. It is counted against the company’s monthly limit for the assistant. Without a provider, an agreement or a limit there are no guesses, and nothing else changes.`,
         );
       continue;
     }

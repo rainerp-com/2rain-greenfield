@@ -24,7 +24,14 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { choicePrint } from './choice-memory.js';
 import { fieldLabel, linkLabel } from './page-labels.js';
-import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import {
+  readRecordLabel,
+  recordLabelFields,
+  typeReadQuery,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
+import { withoutReadSnapshot } from './request-context.js';
 
 type View = Parameters<SemanticOperationGateway['guessStarts']>[0];
 
@@ -82,7 +89,7 @@ const line = (text: string, most: number): string => {
 /** What a model says is shown to a person: never an address to go to. */
 const reason = (why: string): string => {
   const one = line(why, REASON_LETTERS);
-  return !one || /:\/\/|www\.|@|\S\.\p{L}{2,}\//iu.test(one)
+  return !one || /:\/\/|www\.|@|[^\s.][.。．｡]\p{L}{2,}/iu.test(one)
     ? 'the words of the record fit it best'
     : one;
 };
@@ -156,7 +163,8 @@ export function guessesIn(text: string, question: Question): Guesses {
 
 export interface FirstGuess {
   model: GuessModel | null;
-  /** How long a person who saves may be kept waiting. */
+  /** How long a person who saves may be kept waiting for the model, however
+   * many questions there are. */
   waitMs: number;
   starts: SemanticOperationGateway['guessStarts'];
   choices: SemanticOperationGateway['guessChoices'];
@@ -172,14 +180,15 @@ export function firstGuess({
   >;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
 }): FirstGuess {
-  /** Never throws: without an answer there is no guess, and nothing waits. */
+  /** Never throws: null without an answer, and then nothing waits. */
   const ask = async (
     model: GuessModel,
     view: RequestRuntimeView,
     question: Question,
-  ): Promise<Guesses> => {
-    const signal = AbortSignal.timeout(engine.waitMs);
+    signal: AbortSignal,
+  ): Promise<Guesses | null> => {
     try {
+      signal.throwIfAborted();
       const { text } = await Promise.race([
         model(trustedContextForRequestRuntimeView(view)).next({
           system: GUESS_INSTRUCTIONS,
@@ -203,7 +212,7 @@ export function firstGuess({
       process.stderr.write(
         `FIRST_GUESS_NONE ${error instanceof Error ? error.name : 'unknown'}\n`,
       );
-      return new Map();
+      return null;
     }
   };
 
@@ -289,12 +298,23 @@ export function firstGuess({
       }
       questions.at(-1)!.push(one);
     }
-    for (const together of questions)
-      for (const [key, one] of await ask(model, view, {
-        lists: named,
-        cases: together,
-      }))
-        found.set(key, one);
+    if (!questions.length) return found;
+    // One clock for all of them, and no transaction waits for a model, also in
+    // a page that reads in one snapshot.
+    const signal = AbortSignal.timeout(engine.waitMs);
+    await withoutReadSnapshot(async () => {
+      for (const together of questions) {
+        const guesses = await ask(
+          model,
+          view,
+          { lists: named, cases: together },
+          signal,
+        );
+        // Who did not answer once is not asked again while a person waits.
+        if (!guesses) return;
+        for (const [key, one] of guesses) found.set(key, one);
+      }
+    });
     return found;
   };
 
@@ -304,20 +324,29 @@ export function firstGuess({
     async starts(view, cases, company) {
       const guarded = guardedFieldIds(view);
       const names = new Map<string, Promise<string | null>>();
-      /** By this person's own right, each record once. */
+      /** Of a record this person may open, each once: who may read names only
+       * sees the name, but it goes to no model for them. */
       const nameOf = (type: string, id: string) => {
         const key = `${type} ${id}`;
+        const read = typeReadQuery(view, type);
         const known =
           names.get(key) ??
-          readRecordLabels(queryGateway, view, type, [id], company ?? '').then(
-            (read) => {
-              const name = read.get(id);
-              return name === undefined || name === UNOPENABLE_RECORD
-                ? null
-                : name;
-            },
-            () => null,
-          );
+          (read
+            ? readRecordLabel(
+                queryGateway,
+                view,
+                read,
+                recordLabelFields(view, type),
+                id,
+                company ?? '',
+                false,
+                false,
+              ).then((name) =>
+                name === UNOPENABLE_RECORD || name === UNTITLED_RECORD
+                  ? null
+                  : name,
+              )
+            : Promise.resolve(null));
         names.set(key, known);
         return known;
       };
