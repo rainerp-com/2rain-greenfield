@@ -33,6 +33,11 @@
           "file": "test/postgres/home-currency.test.ts",
           "name": "a stored home amount that does not follow from its rate cannot commit",
           "expected": "homeAmountWrong"
+        },
+        {
+          "file": "test/postgres/home-currency.test.ts",
+          "name": "the balances keep both sums",
+          "expected": "- '0'"
         }
       ]
     },
@@ -139,7 +144,7 @@
         {
           "file": "test/postgres/home-currency.test.ts",
           "name": "a rate is of one company",
-          "expected": "admitted"
+          "expected": "homeAmountWrong"
         }
       ]
     },
