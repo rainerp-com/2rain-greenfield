@@ -363,6 +363,29 @@ test(
           },
         );
 
+        await t.test(
+          'an answer that was added later refuses, on the record and on a line',
+          async () => {
+            const slow = await zibbet([], {
+              pace: answer(ZIB, 'pace', 'dawdling'),
+            });
+            await assert.rejects(
+              press(slow),
+              /this record holds an answer that has none beside it/u,
+            );
+            const green = await zibbet([
+              ['Rope', '1', 'sell', { shade: answer(THINGS, 'shade', 'red') }],
+              ['Net', '1', 'sell', { shade: answer(THINGS, 'shade', 'green') }],
+            ]);
+            await assert.rejects(
+              press(green),
+              /Line 2 holds an answer that has none beside it/u,
+            );
+            for (const { recordId } of [slow, green])
+              assert.equal((await quillons(recordId)).length, 0);
+          },
+        );
+
         await t.test('two presses at once make one record', async () => {
           const before = await all();
           const from = await zibbet(things, { helpers: ['Cy'] });
@@ -461,7 +484,18 @@ test(
           },
         );
       },
-      quillonHouse(),
+      quillonHouse([
+        makeQuillon(),
+        // Added after the button was made, without a partner.
+        ...[
+          [field(ZIB, 'pace'), 'Dawdling'],
+          [field(THINGS, 'shade'), 'Green'],
+        ].map(([enumField, option]) => ({
+          kind: 'addChoice',
+          enumField,
+          option,
+        })),
+      ]),
     );
   },
 );

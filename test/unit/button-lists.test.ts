@@ -21,6 +21,7 @@ import {
   answerButtons,
   draftButtonAnswers,
 } from '../../packages/customization/src/button-answers-draft.js';
+import { changedAnswerSentences } from '../../packages/customization/src/created-lists-words.js';
 import {
   documentGenerationSentence,
   documentGenerationTargets,
@@ -57,6 +58,10 @@ const after = (before: Authored, patch: object) => {
   );
   return { authored, message: refused && JSON.stringify(refused) };
 };
+const buttonOf = (authored: Authored) =>
+  (
+    authored.documentGenerations as unknown as DocumentGenerationDeclaration[]
+  ).find((one) => one.operationId === MAKE);
 const refusedFor = (target: object): string =>
   after(plain.authored, makeQuillon(target)).message ?? 'nothing was refused';
 
@@ -192,6 +197,21 @@ void test('OUTSIDE-1-A5: an answer added later is named, and gets its partner', 
     option: 'Dawdling',
   });
   assert.equal(added.message, null, 'a company can add an answer first');
+  const standing = buttonOf(house.authored)!;
+  const fields = (authored: Authored) =>
+    authored.fields as unknown as Parameters<typeof changedAnswerSentences>[0];
+  assert.deepEqual(
+    changedAnswerSentences(
+      fields(house.authored),
+      fields(added.authored),
+      standing,
+      standing,
+    ),
+    [
+      '“Make a quillon” does not say what “Dawdling” of “Pace” becomes. Until it does, it refuses a record or line that holds it, and makes nothing.',
+    ],
+    'the approver of the answer reads it',
+  );
   const buttons = answerButtons(added.authored);
   const pace = buttons.find((one) => one.to === field(QUIL, 'speed'))!;
   assert.deepEqual(
@@ -227,10 +247,6 @@ void test('OUTSIDE-1-A5: an answer added later is named, and gets its partner', 
     }),
   );
   assert.equal(done.message, null);
-  const buttonOf = (authored: Authored) =>
-    (
-      authored.documentGenerations as unknown as DocumentGenerationDeclaration[]
-    ).find((one) => one.operationId === MAKE);
   const button = buttonOf(done.authored);
   assert.ok(button?.target.kind === 'create');
   assert.deepEqual(
