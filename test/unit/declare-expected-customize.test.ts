@@ -119,7 +119,10 @@ void test('without a rule no list is offered; with one it rests on everything it
   for (const { rests } of source.parts)
     assert.deepEqual(rests.wholeQueryIds, rests.queryIds);
   const [report, books] = source.parts;
+  // Each row says what was drafted for it: the journal and its lines.
   assert.deepEqual(report!.rests.queryIds, [
+    `${NS}:query.bookkeeping_draft_line_list`,
+    `${NS}:query.bookkeeping_draft_list`,
     `${NS}:query.custom_kiln_report_list`,
   ]);
   for (const local of [

@@ -57,6 +57,7 @@ import {
   costAccountOf,
   type Expected,
   type ExpectedAccount,
+  keptOf,
   type ExpectedReach,
   type ExpectedThing,
   type FoundRow,
@@ -542,10 +543,46 @@ export function expectedEngines({
     };
   };
 
+  /** What this very form did already, where its answer was lost. */
+  const keptBy = async (view: RequestRuntimeView, { company }: StepThing) => {
+    const rules = rulesOf(view);
+    if (!company || !rules.length) return null;
+    return keptOf(reachOfPage(pool, view), view, company, rules);
+  };
+  const saidBefore =
+    (wordOf: (requestKey: string) => string): NonNullable<StepEngine['did']> =>
+    async (view, thing, requestKey) =>
+      (await keptBy(view, thing))?.words.some(
+        ({ id, by }) => id === wordOf(requestKey) && by === view.principalId,
+      )
+        ? { kind: 'done', says: ['What you said is kept.'] }
+        : null;
+  const firstWord = (requestKey: string) =>
+    openedRecordKey(requestKey, 'word 0');
+
   return [
     {
       kind: 'draftExpected',
       may,
+      async did(view, thing, requestKey) {
+        const take = (await keptBy(view, thing))?.takes.find(
+          ({ form, by }) => form === requestKey && by === view.principalId,
+        );
+        const shape = take && journalShapeOf(view, await storageOf(pool, view));
+        return shape
+          ? {
+              kind: 'done',
+              says: ['The draft is made.'],
+              made: [
+                {
+                  entityId: shape.entityId,
+                  recordId: take.draft,
+                  label: 'The journal draft',
+                },
+              ],
+            }
+          : null;
+      },
       async read(view, thing, answers, { filled }) {
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);
@@ -680,7 +717,10 @@ export function expectedEngines({
           ],
           agreed: agreed(draft),
           locks: null,
-          run: async ({ stillAgreed }): Promise<StepDone | StepRefused> => {
+          run: async ({
+            stillAgreed,
+            requestKey,
+          }): Promise<StepDone | StepRefused> => {
             const company = thing.company!;
             try {
               const made = await writeTogether(
@@ -722,7 +762,7 @@ export function expectedEngines({
                       const { rows } = await client.query<{
                         earlier: string | null;
                       }>(
-                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric) AS earlier',
+                        'SELECT platform.expected_take($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12::numeric,$13) AS earlier',
                         [
                           view.release.releaseId,
                           company,
@@ -736,6 +776,7 @@ export function expectedEngines({
                           draft.of,
                           draft.currency,
                           draft.amount,
+                          requestKey,
                         ],
                       );
                       if (
@@ -801,6 +842,7 @@ export function expectedEngines({
     {
       kind: 'answerExpected',
       may,
+      did: saidBefore(firstWord),
       async read(view, thing, answers, { filled }) {
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);
@@ -903,7 +945,9 @@ export function expectedEngines({
                     client,
                     view,
                     thing.company!,
-                    openedRecordKey(yes.requestKey, `word ${String(i)}`),
+                    i === 0
+                      ? firstWord(yes.requestKey)
+                      : openedRecordKey(yes.requestKey, `word ${String(i)}`),
                     about.rule.id,
                     about.key,
                     what,
@@ -918,6 +962,7 @@ export function expectedEngines({
     {
       kind: 'sayExpected',
       may,
+      did: saidBefore((requestKey) => requestKey),
       async read(view, thing, answers, { filled }) {
         if (!(await may(view, thing))) return refused('notAllowed');
         const storage = await storageOf(pool, view);

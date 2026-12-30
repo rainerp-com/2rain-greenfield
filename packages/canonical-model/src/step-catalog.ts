@@ -583,6 +583,8 @@ const ANSWERED_BEFORE =
 export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
 /** ACCRUE-1: what is expected and not here, one thing at one month-end a row. */
 export const EXPECTED_ROWS = 'northstar.expected:source.not_here';
+const EXPECTED_BY =
+  'whoever may make journal drafts here, and may read everything the row is worked out from,';
 
 /** BULK-1: the source whose rows are the changes to many records that run in a
  * company. */
@@ -3509,7 +3511,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
       ],
-      rightsByRow: true,
+      whoMay: EXPECTED_BY,
       offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
       keys: 'form',
       reads: [
@@ -3548,7 +3550,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         },
         { ...REASON, required: false },
       ],
-      rightsByRow: true,
+      whoMay: EXPECTED_BY,
       offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
       keys: 'form',
       reads: ['what is expected and why', 'what follows from the answer'],
@@ -3621,7 +3623,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           starts: 'now',
         },
       ],
-      rightsByRow: true,
+      whoMay: EXPECTED_BY,
       offered: { byDesign: () => [answers(EXPECTED_ROWS)] },
       keys: 'form',
       reads: ['what counts now, and what will count', 'for what it counts'],

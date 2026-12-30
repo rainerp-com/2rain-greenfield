@@ -447,6 +447,8 @@ const WRITTEN = [
 const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
     'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
+  'the last day a paper says it is for: it is read there':
+    'expectedRules[].period.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
   'until when a day is worked':
     'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',

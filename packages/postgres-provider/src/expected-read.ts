@@ -111,6 +111,8 @@ export interface ExpectedAccount {
   readonly active: boolean;
 }
 export interface Word {
+  readonly id: string;
+  readonly by: string;
   readonly rule: string;
   readonly thing: string;
   readonly kind:
@@ -126,6 +128,9 @@ export interface Word {
   readonly on: string;
 }
 export interface Take {
+  /** The form it was pressed on, and by whom. */
+  readonly form: string;
+  readonly by: string;
   readonly rule: string;
   readonly thing: string;
   readonly month: string;
@@ -688,6 +693,28 @@ interface Building {
   readonly papers: Map<string, PaperRecord & CamePaper>;
 }
 
+/** What was said and drafted for these rules; null for a company without
+ * books. */
+export async function keptOf(
+  reach: ExpectedReach,
+  view: RequestRuntimeView,
+  company: string,
+  rules: readonly BoundExpected[],
+): Promise<Kept | null> {
+  const { rows } = await reach.login((client) =>
+    client.query<{ kept: Kept | null }>(
+      'SELECT platform.expected_read($1,$2,$3::text[],$4) AS kept',
+      [
+        view.release.releaseId,
+        company,
+        rules.map(({ id }) => id),
+        reach.locking,
+      ],
+    ),
+  );
+  return rows[0]!.kept;
+}
+
 /** Every row of the rules that are asked for, or null: more than one read may
  * tell. */
 export async function readExpected(
@@ -700,19 +727,7 @@ export async function readExpected(
   const rules = expectedOf(view.projections.surface.payload).filter(
     ({ id }) => ruleIds === undefined || ruleIds.includes(id),
   );
-  const { kept } = (
-    await reach.login((client) =>
-      client.query<{ kept: Kept | null }>(
-        'SELECT platform.expected_read($1,$2,$3::text[],$4) AS kept',
-        [
-          view.release.releaseId,
-          company,
-          rules.map(({ id }) => id),
-          reach.locking,
-        ],
-      ),
-    )
-  ).rows[0]!;
+  const kept = await keptOf(reach, view, company, rules);
   // A company without books has no month that ends.
   if (!kept) return null;
   const looked = Math.max(
@@ -1544,7 +1559,13 @@ registerEngineSourceReader({
       storage,
       company,
       asked,
-    );
+    ).catch((error: unknown) => {
+      if ((error as Error).message === 'ledger.unavailable')
+        return 'kept back' as const;
+      throw error;
+    });
+    // The database asks the right to the journal again, and says no more.
+    if (found === 'kept back') return { kind: 'rows', rows: [], partly: true };
     if (!found) return { kind: 'tooMany' };
     const journal = journalShapeOf(view, storage)?.entityId;
     const columns = new Set(declared?.columns.map(({ columnId }) => columnId));

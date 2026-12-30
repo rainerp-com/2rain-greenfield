@@ -327,6 +327,21 @@ DESIGNS.push(
     )!.ofSource!.ready![0]!.patches,
   ),
 );
+// ACCRUE-1: the books, with the list of what is expected and not here.
+{
+  const books = applied(writtenOff(), {
+    kind: 'declareExpected',
+    label: 'Monthly bills',
+  });
+  DESIGNS.push(
+    applied(
+      books,
+      ...customizationTargets(defOf(books) as never).lists.find(
+        ({ surfaceId }) => surfaceId === 'northstar.expected:source.not_here',
+      )!.ofSource!.ready![0]!.patches,
+    ),
+  );
+}
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 

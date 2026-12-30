@@ -311,6 +311,10 @@ export function boundExpected(
       : 'The books can be looked at once the design has an income statement, a journal, and a paper with a day that names its customer or supplier.';
   }
   const { entityId, dayFieldId, partyRelationId, amountFieldId } = rule.records;
+  // Each row says what was drafted for it, and the months are those of the books.
+  const journalListIds = journalLists(def);
+  if (journalListIds.length !== 2)
+    return 'What is expected goes by the months of the books: the design needs a journal first.';
   const type = typeOf(def, entityId);
   const listQueryId = companyList(def, entityId);
   if (!type || !listQueryId)
@@ -344,6 +348,7 @@ export function boundExpected(
         ...(amount && { amount }),
       },
     ],
+    alsoListIds: journalListIds,
   };
 }
 

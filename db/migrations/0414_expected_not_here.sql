@@ -31,6 +31,8 @@ CREATE TABLE platform.expected_takes (
   part text NOT NULL CHECK (part IN ('entry', 'opposite')),
   number integer NOT NULL CHECK (number BETWEEN 1 AND 1000),
   record_id uuid NOT NULL,
+  -- The form it was pressed on: sent again after a lost answer, it is told what it did.
+  form_id uuid NOT NULL,
   -- The entry an opposite takes out.
   of_record uuid CHECK ((of_record IS NOT NULL) = (part = 'opposite')),
   currency_code text NOT NULL REFERENCES platform.ledger_currencies (currency_code),
@@ -127,10 +129,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             SELECT DISTINCT ON (r.repeat_id) r.journal FROM platform.ledger_journal_repeats r
               WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) ORDER BY r.repeat_id, r.version DESC) r
           CROSS JOIN LATERAL jsonb_array_elements(r.journal->'lines') l WHERE r.journal IS NOT NULL), '[]'),
-      'words', coalesce((SELECT jsonb_agg(jsonb_build_object('rule', w.rule_id, 'thing', w.thing, 'kind', w.kind, 'words', w.words,
+      'words', coalesce((SELECT jsonb_agg(jsonb_build_object('id', w.word_id, 'rule', w.rule_id, 'thing', w.thing, 'kind', w.kind, 'words', w.words,
             'by', w.principal_id, 'on', to_char(north_star_internal.ledger_business_day(company, w.said_at), 'YYYY-MM-DD')) ORDER BY w.number)
           FROM platform.expected_words w WHERE (w.tenant_id, w.environment_id, w.company_id) = (t, e, company) AND w.rule_id = ANY (rules)), '[]'),
-      'takes', coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('rule', k.rule_id, 'thing', k.thing,
+      'takes', coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('rule', k.rule_id, 'thing', k.thing, 'form', k.form_id, 'by', k.principal_id,
             'month', to_char(k.month, 'YYYY-MM-DD'), 'end', to_char(k.month_end, 'YYYY-MM-DD'), 'part', k.part, 'number', k.number,
             'draft', k.record_id, 'of', k.of_record, 'currency', k.currency_code, 'amount', trim_scale(k.amount)::text,
             'entry', x.entry_number, 'posted', trim_scale(x.amount)::text,
@@ -188,12 +190,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- Takes one month of a thing at one month-end for the draft `made_as`, which the same transaction writes. Answers with the
 -- draft of whoever was first, or null: it is taken now.
 CREATE FUNCTION platform.expected_take(released uuid, company uuid, rule text, about text, for_month date, at_end date,
-  as_part text, as_number integer, made_as uuid, takes_out uuid, currency text, amount_of numeric) RETURNS uuid
+  as_part text, as_number integer, made_as uuid, takes_out uuid, currency text, amount_of numeric, form uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   person uuid; books platform.ledger_companies; latest platform.expected_takes; last_day date := (at_end + interval '1 month')::date - 1; BEGIN
   person := north_star_internal.ledger_repeat_access(released, company, true);
-  IF for_month IS NULL OR at_end IS NULL OR made_as IS NULL OR as_number IS NULL THEN RAISE EXCEPTION 'expected.invalid'; END IF;
+  IF for_month IS NULL OR at_end IS NULL OR made_as IS NULL OR as_number IS NULL OR form IS NULL THEN RAISE EXCEPTION 'expected.invalid'; END IF;
   PERFORM north_star_internal.expected_lock(company);
   SELECT * INTO latest FROM platform.expected_takes k WHERE (k.tenant_id, k.environment_id, k.company_id, k.thing, k.month, k.month_end, k.part) =
       (t, e, company, about, for_month, at_end, as_part) AND k.of_record IS NOT DISTINCT FROM takes_out ORDER BY k.number DESC, k.made_at DESC LIMIT 1;
@@ -212,8 +214,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF books.books_start IS NULL THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;
   IF last_day < books.books_start THEN RAISE EXCEPTION 'ledger.beforeBooksStart'; END IF;
   INSERT INTO platform.expected_takes (tenant_id, environment_id, company_id, rule_id, thing, month, month_end, part, number, record_id, of_record,
-      currency_code, amount, principal_id)
-    VALUES (t, e, company, rule, about, for_month, at_end, as_part, as_number, made_as, takes_out, currency, amount_of, person);
+      currency_code, amount, principal_id, form_id)
+    VALUES (t, e, company, rule, about, for_month, at_end, as_part, as_number, made_as, takes_out, currency, amount_of, person, form);
   RETURN NULL; END $$;
 
 -- Asked at every Post of a journal: was this draft made for something missing? Null for every other journal. The month it
@@ -229,6 +231,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 REVOKE ALL ON FUNCTION north_star_internal.expected_immutable(), north_star_internal.expected_lock(uuid), north_star_internal.expected_entry(uuid, uuid),
   north_star_internal.expected_gone(uuid, uuid, uuid), platform.expected_read(uuid, uuid, text[], boolean),
   platform.expected_say(uuid, uuid, uuid, text, text, text, jsonb),
-  platform.expected_take(uuid, uuid, text, text, date, date, text, integer, uuid, uuid, text, numeric), platform.expected_draft(uuid, uuid) FROM PUBLIC;
+  platform.expected_take(uuid, uuid, text, text, date, date, text, integer, uuid, uuid, text, numeric, uuid), platform.expected_draft(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.expected_read(uuid, uuid, text[], boolean), platform.expected_say(uuid, uuid, uuid, text, text, text, jsonb),
-  platform.expected_take(uuid, uuid, text, text, date, date, text, integer, uuid, uuid, text, numeric), platform.expected_draft(uuid, uuid) TO north_star_runtime;
+  platform.expected_take(uuid, uuid, text, text, date, date, text, integer, uuid, uuid, text, numeric, uuid), platform.expected_draft(uuid, uuid) TO north_star_runtime;

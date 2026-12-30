@@ -43,10 +43,19 @@ test(
           state: 'missing' | 'both' = 'missing',
         ) => {
           const { rowId } = await x.rowAt(company, state);
-          const done = await x
-            .press(company, rowId, 'draftExpected')
-            .done({ account: '2300' });
+          const form = x.press(company, rowId, 'draftExpected');
+          const seen = await form.read({ account: '2300' });
+          const done = await form.yes(seen, { account: '2300' });
           assert.equal(done.kind, 'done', JSON.stringify(done));
+          const again = await form.yes(seen, { account: '2300' });
+          assert.match(
+            JSON.stringify(again),
+            /This was done already by this very form/u,
+          );
+          assert.deepEqual(
+            (again as { made?: unknown }).made,
+            (done as { made?: unknown }).made,
+          );
           return (done as { made: readonly { recordId: string }[] }).made[0]!
             .recordId;
         };
@@ -57,9 +66,15 @@ test(
           reason = '',
         ) => {
           const { rowId } = await x.rowAt(company, state);
-          return x
-            .press(company, rowId, 'answerExpected')
-            .done({ answer, reason });
+          const form = x.press(company, rowId, 'answerExpected');
+          const seen = await form.read({ answer, reason });
+          const done = await form.yes(seen, { answer, reason });
+          // The answer was lost, and the same form is sent again.
+          assert.match(
+            JSON.stringify(await form.yes(seen, { answer, reason })),
+            /^\{"kind":"done".*This was done already by this very form/u,
+          );
+          return done;
         };
 
         await t.test(

@@ -21,6 +21,7 @@ import {
   withExpected,
 } from '../helpers/expected-world.js';
 import { firstOf } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -87,6 +88,26 @@ test(
               // The last month: 410.00 back, 410.00 again, and its own 410.00.
               [41_000, 82_000 - 41_000, -82_000],
             );
+          },
+        );
+
+        await t.test(
+          'without one list, each in turn: never another figure, and never a row gone without a word',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            assert.equal((await owed(company)).length, 1);
+            const { asked } = await oneListAway({
+              admin: w.pool,
+              gateway: w.app.queryGateway,
+              run: (work) =>
+                w.app.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) => work(view as never),
+                ),
+              company,
+            });
+            assert.ok(asked.includes('northstar.expected:source.not_here'));
           },
         );
 
