@@ -1,0 +1,799 @@
+{
+ "act": "change how much of a pool or class is booked",
+ "entry": [
+  "packages/postgres-provider/src/booking-capability-executor.ts#prepareAuthorization",
+  "packages/postgres-provider/src/booking-capability-executor.ts#execute"
+ ],
+ "fixed": {
+  "command": "changeQuantity",
+  "booking.operation": "changeQuantity",
+  "booking?.operation": "changeQuantity",
+  "booking!.operation": "changeQuantity",
+  "request.definition.booking?.operation": "changeQuantity",
+  "request.definition.booking!.operation": "changeQuantity",
+  "booking.bindingVersion": "booking.fulfilment/v1",
+  "booking?.bindingVersion": "booking.fulfilment/v1",
+  "request.definition.booking?.bindingVersion": "booking.fulfilment/v1",
+  "released_binding->>'bindingVersion'": "booking.fulfilment/v1",
+  "released_binding->>'bindingVersion'='booking.exactSet/v1'": false,
+  "unitStock": false,
+  "records(request.definition.booking) === 'losses'": false,
+  "declared": false,
+  "!declared": true
+ },
+ "stop": {
+  "booking-capability-executor\\.ts#(?:#moveUnitStock|#unitStock|#stockOf|#applyLoss|#settleExchange|#exchangeStage|#stageToTake|#settleCorrection|#askedCorrection|#settleDates|#settleGoingOut|#asksBeforeOut|refuseHandedOverStart|refuseAsking|refuseSecondPossession|refuseCancelledOwner)$": "answers nothing for this act: its first line asks for another command (READ)",
+  "packages/postgres-provider/src/(?:inventory-[\\w-]+|goods-receipt|line-stock-[\\w-]+|record-(?!writer-transaction)[\\w-]+|bills-paid[\\w-]*|billed-stands|linked-step-runner|document-stock(?!-custody)[\\w-]*|fulfillment|write-fence|open-item[\\w-]*)\\.ts#": "another act begins: the transfer of stock (Post), the edit or the move of a record (its own gateway), or the bills rule; what they are handed is in the table of booking.md",
+  "packages/postgres-provider/src/(?:document-stock|unit-stock)[\\w-]*\\.ts#": "stock of a booked unit: hand over, return, exchange and correction only",
+  "^sql:north_star_internal\\.(?:booking_start_after_handover|ledger_write_entry|workflow_\\w+|outside_\\w+|stock_\\w+|fixed_asset_\\w+|record_move_\\w+|move_approval\\w*|inventory_\\w+|own_equipment_\\w+|booking_import|booking_apply_class|booking_apply_kit)$": "another act or engine"
+ },
+ "sorted": [
+  {
+   "in": "platform\\.lock_current_policy_epoch",
+   "code": "current policy epoch scope must be the trusted session scope",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_endpoint",
+   "code": "booking\\.endpointUnavailable",
+   "guard": "live IS DISTINCT FROM true",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_endpoint",
+   "code": "booking\\.endpointUnavailable",
+   "guard": "company IS NOT NULL AND company IS DISTINCT FROM parent_company",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_endpoint",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_require_permission",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_entity_height",
+   "code": "booking\\.ownershipCycle",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_evidence",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_write_evidence",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_close_evidence",
+   "code": "booking\\.inconsistentTimeline",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_effective_instant",
+   "code": "booking\\.invalidEffectiveTime",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_effective_instant",
+   "code": "booking\\.effectiveTimeOutsideBound",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_effective_instant",
+   "code": "booking\\.backdateReasonRequired",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_lock_diaries",
+   "code": "booking\\.lockSetLimit",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_lock_diaries",
+   "code": "booking\\.endpointChanged",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_capacity",
+   "code": "booking\\.noLongerAvailable",
+   "kind": "set-up",
+   "value": "how many there are (capacity) of the pool"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_remaining",
+   "code": "booking\\.capacityTaken",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_expire_kit",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.engine_facts",
+   "code": "engine fact names a non-canonical ID",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.engine_facts",
+   "code": "engine fact names no scope, record, subject or change",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.engine_facts",
+   "code": "a claimed engine fact owner is not stored in this company",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_record_change",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_places",
+   "code": "booking\\.classPlaceInvalid",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_bind_class",
+   "code": "booking\\.classMemberTypeMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_class_check",
+   "code": "booking\\.classSearchLimit",
+   "guard": "NOT s\\.exact OR prior_answers->c::text='null'::jsonb",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_class_check",
+   "code": "booking\\.classSearchLimit",
+   "guard": "NOT s\\.exact OR prior_answers->c::text='null'::jsonb",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_class_check",
+   "code": "booking\\.classCapacityTaken",
+   "guard": "s\\.worse",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_class_check",
+   "code": "booking\\.classCapacityTaken",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_class_check",
+   "code": "booking\\.classCapacityTaken",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_use",
+   "code": "booking\\.capacityTaken",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_use",
+   "code": "booking\\.historicalOverlap",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_handover",
+   "code": "booking\\.capacityTaken",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_require_unblocked",
+   "code": "booking\\.invalidResourceBlock",
+   "guard": "blocked IS NULL",
+   "kind": "set-up",
+   "value": "the status of the thing"
+  },
+  {
+   "in": "north_star_internal\\.booking_require_unblocked",
+   "code": "booking\\.invalidResourceBlock",
+   "guard": "blocked IS NULL",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_require_unblocked",
+   "code": "booking\\.resourceBlocked",
+   "guard": "blocked",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_require_unblocked",
+   "code": "booking\\.resourceBlocked",
+   "guard": "blocked",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_check_eligibility",
+   "code": "booking\\.resourceIneligible",
+   "kind": "set-up",
+   "value": "the field that has to match, on the record and on the thing"
+  },
+  {
+   "in": "north_star_internal\\.require_grant_attempt",
+   "code": "import\\.grantAttemptMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.freeze_legacy_approval_switch",
+   "code": "The purchase order approval setting is frozen for the platform upgrade\\. After activation, change approval in Customize\\.",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_record_kit",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_possession_state",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_guard_handed_over_start",
+   "code": "booking\\.startHandedOver",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_owner_state_allowed",
+   "code": "booking\\.unsupportedBinding",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_owner_state_allowed",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.ai_change_attribution_guard",
+   "code": "ai_employee\\.attribution",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.seal_line_fill",
+   "code": "lineFill\\.claimMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_within_calendar",
+   "code": "booking\\.invalidResourcePlan",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.invalidResourcePlan",
+   "guard": "plan IS NOT NULL AND jsonb_typeof\\(plan\\) IS DISTINCT FROM 'object'",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.invalidResourcePlan",
+   "guard": "f->>'column' IS NULL OR lo->>'column' IS NULL OR hi->>'column' IS NULL",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.invalidResourcePlan",
+   "guard": "spec->>'column' IS NULL",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.outsideWorkingCalendar",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.invalidResourceTimeOff",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.resourceTimeOff",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_plan_refusal",
+   "code": "booking\\.noLongerAvailable",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_guard_plan",
+   "code": "booking\\.noLongerAvailable",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_guard_plan",
+   "code": "%",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_lock_endpoint_plans",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_lock_endpoint_plans",
+   "code": "booking\\.endpointChanged",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.standing_attribution_guard",
+   "code": "standing\\.attribution",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_attribution_guard",
+   "code": "standing\\.needsAPerson",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_attribution_guard",
+   "code": "standing\\.otherCompany",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_attribution_guard",
+   "code": "standing\\.notListed",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_attribution_guard",
+   "code": "standing\\.notOpen",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_change_attribution_guard",
+   "code": "standing\\.attribution",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.ai_attribution_guard",
+   "code": "ai_employee\\.attribution",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.ai_attribution_guard",
+   "code": "ai_employee\\.stopped",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_number_keep",
+   "code": "stock\\.numberHeldByBooking",
+   "kind": "not this act"
+  },
+  {
+   "in": "platform\\.booking_apply",
+   "code": "booking\\.unexpectedModuleWrite",
+   "kind": "guard"
+  },
+  {
+   "in": "platform\\.booking_apply",
+   "code": "booking\\.tryAgain",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_guard_fixed_unit",
+   "code": "booking\\.unitOutage",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_guard_fixed_unit",
+   "code": "booking\\.classUnitTaken",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_exchange_asks",
+   "code": "booking\\.exchangeReasonRequired",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_exchange_asks",
+   "code": "booking\\.exchangeOtherKind",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_exchange_asks",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_unit_occupancy",
+   "code": "booking\\.invalidResourceTimeOff",
+   "kind": "set-up",
+   "value": "the days off of each of the class"
+  },
+  {
+   "in": "north_star_internal\\.booking_member_arrivals",
+   "code": "booking\\.unsupportedBinding",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_kind_stock_keep",
+   "code": "stock\\.askedByKind",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_stock_left",
+   "code": "stock\\.bookingChanging",
+   "kind": "not this act"
+  },
+  {
+   "in": "platform\\.booking_kind_short",
+   "code": "booking\\.staleRelease",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_correct_moment",
+   "code": "booking\\.invalidCorrection",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_correct_moment",
+   "code": "booking\\.correctionNotLast",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_correct_moment",
+   "code": "booking\\.invalidEffectiveTime",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_correct_moment",
+   "code": "booking\\.momentOrder",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_late_moment",
+   "code": "booking\\.invalidCorrection",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_late_moment",
+   "code": "booking\\.staleEvidence",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_late_moment",
+   "code": "booking\\.momentOrder",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidStart",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.closed",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidQuantity",
+   "kind": "must",
+   "value": "how many (quantity)"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidQuantity",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.collectedAlready",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidSwap",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidPause",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.momentOrder",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.stopInvoiced",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidState",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidState",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.correctionReasonRequired",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.lossFirst",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.staleEvidence",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.effectiveTimeOutsideBound",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidCorrection",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.correctionBeforeRecord",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.correctionNotLast",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.capacityTaken",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.invalidEffectiveTime",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.inconsistentTimeline",
+   "guard": "EXISTS \\(WITH evidence AS \\(SELECT \\* FROM north_star_internal\\.booking_current_evidence\\(f\\) WHERE NOT voided\\) SELECT FROM evidence a JOIN evidence b ON a\\.evidence_id<b\\.evidence_id AND a\\.evidence_kind=b\\.evidence_kind AND a\\.evidence_kind IN \\('pause','use','assignment'\\) AND \\(a\\.evidence_kind<>'pause' OR a\\.reason=b\\.reason\\) AND tstzrange\\(a\\.effective_start,a\\.effective_end,'\\[\\)'\\) && tstzrange\\(b\\.effective_start,b\\.effective_end,'\\[\\)'\\) UNION ALL SELECT FROM evidence p WHERE p\\.evidence_kind='pause' AND NOT coalesce\\( \\(SELECT range_agg\\(tstzrange\\(u\\.effective_start,u\\.effective_end,'\\[\\)'\\)\\) @> tstzrange\\(p\\.effective_start,p\\.effective_end,'\\[\\)'\\) FROM evidence u WHERE u\\.evidence_kind='use'\\),false\\)\\)",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.inconsistentTimeline",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.inconsistentTimeline",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.unsupportedBinding",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_fulfil",
+   "code": "booking\\.evidenceMismatch",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_step_guard",
+   "code": "standing\\.onlyLists",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_step_guard",
+   "code": "standing\\.otherStep",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.standing_receipt_guard",
+   "code": "standing\\.otherRequest",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.requiresReadCommitted",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.endpointUnavailable",
+   "kind": "must",
+   "value": "which booking (bookingId)"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.endpointUnavailable",
+   "guard": "principal IS NULL OR \\(actor->'executionPrincipal'->>'principalId'\\)::uuid IS DISTINCT FROM principal OR \\(actor->>'requestId'\\)::uuid IS DISTINCT FROM nullif\\(current_setting\\('north_star\\.request_id',true\\),''\\)::uuid OR key IS NULL",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.endpointUnavailable",
+   "guard": "\\(diary\\.kind,diary\\.unit,diary\\.quantity_scale\\) IS DISTINCT FROM \\(released_binding->>'kind',released_binding->>'unit',\\(released_binding->>'scale'\\)::integer\\) OR target_company IS DISTINCT FROM diary\\.company_id OR \\(target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company\\)",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.endpointUnavailable",
+   "guard": "\\(locked_diary\\.kind,locked_diary\\.unit,locked_diary\\.quantity_scale\\) IS DISTINCT FROM \\(diary\\.kind,diary\\.unit,diary\\.quantity_scale\\) OR target_company IS DISTINCT FROM locked_diary\\.company_id OR \\(target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company\\)",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.staleRelease",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.unsupportedBinding",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.stockLinkedRole",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.stalePolicy",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.approvalRequired",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.requestKeyConflict",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.approvalSpent",
+   "kind": "guard"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.staleOwnerRevision",
+   "kind": "must",
+   "value": "the state of the record that was read (expectedRevision)"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.ownerStateNotAllowed",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.groupOperationRequired",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.classPlaceOperationRequired",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.invalidQuantity",
+   "kind": "must",
+   "value": "how many (quantity)"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.classPlacesAssigned",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.closed",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.staleRevision",
+   "kind": "must",
+   "value": "the booking as it was read (bookingRevision)"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.noLongerAvailable",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.capacityTaken",
+   "kind": "moment"
+  },
+  {
+   "in": "north_star_internal\\.booking_apply",
+   "code": "booking\\.slotOccupied",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_stock_paired",
+   "code": "booking\\.lossStockRequired",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_stock_paired",
+   "code": "booking\\.stockLinkRemoved",
+   "kind": "not this act"
+  },
+  {
+   "in": "north_star_internal\\.booking_stock_paired",
+   "code": "booking\\.stockTransferRequired",
+   "kind": "not this act"
+  },
+  {
+   "in": "prepareAuthorization",
+   "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+   "guard": "!booking \\|\\| !object\\(input\\) \\|\\| typeof input\\.recordId !== 'string' \\|\\| typeof input\\.expectedRevision !== 'number' \\|\\| !Number\\.isSafeInteger\\(input\\.expectedRevision\\) \\|\\| input\\.expectedRevision < 1 \\|\\| !object\\(input\\.arguments\\) \\|\\| request\\.readBackDefinition\\.sourceEntityId !== booking\\.ownerEntity \\|\\| request\\.readBackDefinition\\.queryType !== 'get' \\|\\| \\(booking\\.bindingVersion === 'booking\\.exactSet/v1' \\? !exactSetArguments\\(booking\\.operation, input\\.arguments\\)\\.success : Object\\.keys\\(input\\.arguments\\)\\.some\\( \\(key\\) => !\\( booking\\.bindingVersion === 'booking\\.kit/v1' \\? \\['members', 'groupId', 'reason'\\] : \\[ \\.\\.\\.\\(callKeys\\[booking\\.operation\\] as readonly string\\[\\]\\), \\.\\.\\.\\(movesStock\\(booking\\) \\? booking\\.operation === 'swap' \\? \\[\\.\\.\\.stockArgs, \\.\\.\\.stockOutArgs\\] : stockArgs : \\[\\]\\), \\.\\.\\.\\(booking\\.operation === 'changeInterval' \\? \\[datesArg\\] : \\[\\]\\), // GOING-OUT-1: the new end, once the booked one is over\\. \\.\\.\\.\\(booking\\.operation === 'start' && booking\\.lateEnd \\? \\['interval', datesArg\\] : \\[\\]\\), \\] \\)\\.includes\\(key\\), \\)\\)",
+   "kind": "must",
+   "value": "the record and its state as read (recordId, expectedRevision); and no value this act does not know"
+  },
+  {
+   "in": "prepareAuthorization",
+   "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+   "guard": "owner\\.rows\\[0\\]",
+   "kind": "moment"
+  },
+  {
+   "in": "prepareAuthorization",
+   "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+   "guard": "!entity \\|\\| !/\\^\\[a-z_\\]\\[a-z0-9_\\]\\{0,62\\}\\$/u\\.test\\(entity\\.physicalTableName\\)",
+   "kind": "guard"
+  },
+  {
+   "in": "prepareAuthorization",
+   "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+   "guard": "Boolean\\(scope\\.company\\) !== Boolean\\(queryScope\\)",
+   "kind": "guard"
+  },
+  {
+   "in": "execute",
+   "code": "SEMANTIC_OPERATION_INPUT_INVALID",
+   "kind": "guard"
+  },
+  {
+   "in": "execute",
+   "code": "booking\\.approvalRequired",
+   "kind": "guard"
+  },
+  {
+   "in": "press",
+   "kind": "guard"
+  },
+  {
+   "in": "execute",
+   "kind": "guard"
+  },
+  {
+   "in": "join",
+   "kind": "guard"
+  }
+ ]
+}
