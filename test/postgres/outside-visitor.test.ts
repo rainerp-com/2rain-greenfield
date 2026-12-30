@@ -23,7 +23,7 @@ import {
   outsideCounts,
   type OutsideDoorShown,
 } from '../../packages/postgres-provider/src/outside-door.js';
-import { LOGIN_RIGHTS } from '../helpers/login-rights.js';
+import { LOGIN_RIGHTS, rightsListed } from '../helpers/login-rights.js';
 import { outcomeOf, wider, without } from '../helpers/outside-door-world.js';
 import {
   columnOf,
@@ -863,12 +863,10 @@ test('the login for visitors may do what the closed list says and nothing else',
   const { rows } = await pool.query<{ one: string }>(LOGIN_RIGHTS, [
     'north_star_visitor',
   ]);
-  const list = (
-    await readFile('test/postgres/outside-visitor-rights.txt', 'utf8')
-  )
-    .split('\n')
-    .filter((line) => line && !line.startsWith('#'));
-  assert.deepEqual(rows.map(({ one }) => one).sort(), [...list].sort());
+  assert.deepEqual(
+    rows.map(({ one }) => one).sort(),
+    await rightsListed(pool, 'test/postgres/outside-visitor-rights.txt'),
+  );
   const { rows: role } = await pool.query<{
     most: number;
     password: string | null;
