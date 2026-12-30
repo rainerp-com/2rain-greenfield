@@ -1,6 +1,6 @@
 # LOOK-ONLY-1: a login that sees the books and changes nothing
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/LOOK-ONLY-1` from b4d5630f7b. Critical: rights, company separation. Design read: ACCEPT at ad2c165bf5 with three additions; all three are built.
 
@@ -35,10 +35,11 @@ Data in `packages/domain/src/starters/ready-roles.ts`, written to `apps/web/rele
 - **Controls**, run red and restored: look-only-box-gives-an-act, look-only-bank-gate, look-only-refusal-tells, look-only-page-of-any-company, look-only-ready-role-act, look-only-ready-role-by-name. 25 older ones point at 0408 now; `revoked-grant-treated-as-current` was repaired and run.
 
 ## Gates
-GATES_HERE
+Green on the last code: types (both projects), lint, formatting, `regen-shared --check`, controls validate, schema snapshot written again (0408). Architecture 493 of 497, the other four below; compiler 243, integration 503. Unit files that touch what changed: 183, with 2,670 passes; the three that failed (two pins that name the new boxes and button, one that needs a committed tree) were cured and pass.
+PostgreSQL, all green: look-only-walk, owner-clicks-look-only, books-gaps-month, batch-280-role-ticks, current-policy, engine-role-binding, module-runtime, open-items, price-lists, role-choices, role-choices-files, role-choices-role, role-reads, role-shared-form, role-shared-month, role-shared-parties, source-rights-everywhere, staff-field-preview, step-list. After the last change of the gateway (both refusals look the record up) these ran again: look-only-walk, owner-clicks-look-only, staff-field-preview, current-policy, module-runtime, open-items, step-list, role-reads and the three role-shared.
 
 ## Not checked here
-- The whole unit suite and all PostgreSQL files: the full run at the join. Four architecture tests need a real Docker (`matrix pre-lock guard` twice, `matrix refuses to start`, `matrix lock and legacy-process waits`); one needs the whole history (`a job whose tests name an older commit`).
+- The whole unit suite and all PostgreSQL files: the full run at the join. Four architecture tests need a real Docker (`matrix pre-lock guard` twice, `matrix refuses to start`, `matrix lock and legacy-process waits`).
 - Files of a record: the walk asks every file address and is refused each write, but holds no stored file. That a role opens the files of its own company alone is proven in `role-choices-files.test.ts`.
 - The time a refusal takes was not measured. The company of the record is looked up alike for both; what an act reads before that is its own.
 
