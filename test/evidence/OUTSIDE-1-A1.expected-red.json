@@ -124,6 +124,11 @@
           "file": "test/postgres/asked-when.test.ts",
           "name": "a file only of some",
           "expected": "OUTSIDE-1-A1 file"
+        },
+        {
+          "file": "test/postgres/asked-when.test.ts",
+          "name": "of many records at once, each by itself",
+          "expected": "OUTSIDE-1-A1 many"
         }
       ]
     },

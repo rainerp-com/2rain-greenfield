@@ -428,7 +428,11 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
           );
           const read = await page({ tickButton: 'File them', ...ticks });
           // Before the yes: who is left out, and why.
-          assert.match(read, /Left out[\s\S]*QB[\s\S]*“Photo” is empty/u);
+          assert.match(
+            read,
+            /Left out[\s\S]*QB[\s\S]*“Photo” is empty/u,
+            'OUTSIDE-1-A1 many',
+          );
           await page({ ...fieldsOf(read), tickStep: 'press' });
           const stages = await Promise.all(
             at.map(async (one) =>
