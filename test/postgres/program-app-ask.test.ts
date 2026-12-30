@@ -74,8 +74,15 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         path: 'do' | 'ask' | 'asks' | 'withdraw',
         asked: Record<string, unknown>,
       ) => {
-        await signed.forgetCalls();
-        const said = await signed.call(connection, again.key, asked, { path });
+        const once = async () => {
+          await signed.forgetCalls();
+          return signed.call(connection, again.key, asked, { path });
+        };
+        // “No answer now” is what an app reads on a busy machine; it sends the
+        // same again, as the page for its programmer says.
+        let said = await once();
+        for (let time = 1; said.status === 503 && time < 5; time += 1)
+          said = await once();
         return {
           status: said.status,
           body: said.body as unknown as {
@@ -355,13 +362,14 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         const first = await send('ask', asked);
         assert.equal(first.status, 200, JSON.stringify(first.body));
         try {
-          assert.deepEqual(await send('ask', asked), first);
+          const second = await send('ask', asked);
+          assert.deepEqual(second, first, JSON.stringify([first, second]));
           for (const more of [
             { says: 'Another word.' },
             { values: { [field('name')]: 'Twice' } },
           ]) {
             const other = await send('ask', { ...asked, ...more });
-            assert.equal(other.status, 409);
+            assert.equal(other.status, 409, JSON.stringify(other.body));
             assert.match(other.body.error!, /used for something else/u);
           }
         } finally {
