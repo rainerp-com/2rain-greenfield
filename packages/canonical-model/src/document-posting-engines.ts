@@ -266,7 +266,12 @@ import {
   hasClockStarts,
 } from './clock-starts.js';
 import { CLOCK_ASKS_OPERATION_READER, hasClockAsks } from './clock-asks.js';
-import { hasRateAsks, RATE_ASKS_OPERATION_READER } from './rate-asks.js';
+import {
+  hasRateAsks,
+  hasWideRateAsks,
+  RATE_ANY_FIELD_OPERATION_READER,
+  RATE_ASKS_OPERATION_READER,
+} from './rate-asks.js';
 import {
   GATHERED_COST_OPERATION_READER,
   hasGatheredCost,
@@ -642,6 +647,8 @@ export function postingOperationReaderFloors(
   if (hasLabourRates(revision)) declared.push(LABOUR_RATE_OPERATION_READER);
   // MADE-COST-1: an older runtime would drop what a rate is for.
   if (hasRateAsks(revision)) declared.push(RATE_ASKS_OPERATION_READER);
+  // COST-RATE-1: and refuse a field it does not know a rate can name.
+  if (hasWideRateAsks(revision)) declared.push(RATE_ANY_FIELD_OPERATION_READER);
   // WORK-LOG: a runtime below rung 105 would add an entry without its rules.
   if (hasWorkLog(revision)) declared.push(WORK_LOG_OPERATION_READER);
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.

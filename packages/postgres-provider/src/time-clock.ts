@@ -82,12 +82,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 function refused(
   reason = 'timeClock.endpointUnavailable',
   /** TIME-RULES-1: who approved the hours, and when; what is not answered. */
-  { said, missing }: Partial<Pick<WriterResult, 'said' | 'missing'>> = {},
+  {
+    said,
+    missing,
+    tied,
+  }: Partial<Pick<WriterResult, 'said' | 'missing' | 'tied'>> = {},
 ): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
     ...(said !== undefined && { said }),
     ...(missing !== undefined && { missing }),
+    ...(tied !== undefined && { tied }),
   });
 }
 
@@ -109,6 +114,8 @@ type WriterResult = TimeClockDecision & {
   readonly refused?: string;
   readonly said?: unknown;
   readonly missing?: readonly string[];
+  /** COST-RATE-1: the rate a new one would be as close as; never its amount. */
+  readonly tied?: unknown;
   readonly changeDocumentId: string;
   readonly domainEventId: string;
   readonly invocationId: string;
@@ -620,8 +627,9 @@ export interface PayRateRow {
   readonly workerEntityId: string;
   /** MADE-COST-1: null, whoever does the work. */
   readonly workerRecordId: string | null;
-  /** What it is for beside the person: a choice or a record, by its field. */
-  readonly matches?: Readonly<Record<string, string>>;
+  /** What it is for beside the person: a value or a record, by its field, or
+   * `link/field` one link away; null when this reader may not read it. */
+  readonly matches?: Readonly<Record<string, string | null>>;
   /** The person's linked sign-in name; null when they never had one. */
   readonly personName: string | null;
   readonly effectiveFrom: string;

@@ -785,7 +785,7 @@ export function companyActEngines(options: {
           agreed: { input, picked: words },
           // The ledger finds what it locks under its own first lock.
           locks: null,
-          run: async ({ requestKey, past }: StepYes) => {
+          run: async ({ requestKey, past = [] }: StepYes) => {
             try {
               const press =
                 way === 'tick'

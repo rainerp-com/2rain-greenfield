@@ -194,6 +194,7 @@ import type { Picture } from '../../canonical-model/src/picture.js';
 import { wordsOf } from './workflow-acts.js';
 import { workflowStartWords } from '../../customization/src/workflow-start-words.js';
 import { costSourceRollbackSentence } from '../../customization/src/cost-source-words.js';
+import { rateAskLossSentences } from '../../customization/src/time-clock.js';
 import {
   PROJECTION_FAMILY_IDS,
   SUPPORTED_COMPILER_SEMANTIC_PROFILE_VERSIONS,
@@ -2450,23 +2451,28 @@ export class PostgresCustomizationService {
     targetReleaseId: MintedUuid,
   ): Promise<string | null> {
     // Read from the stored designs, and only where the built-in receipts are not
-    // there to say what goods cost: this page is opened often.
+    // there to say what goods cost, or where hours have pay rates: this page is
+    // opened often.
     const designs = await withTrustedRequestTransaction(
       this.connection.runtimePool,
       context,
       async (client) =>
         (
-          await client.query<{ id: string; design: Buffer }>(
-            `SELECT release.release_id::text AS id, revision.desired_state AS design
-               FROM platform.tenant_releases AS release
-               JOIN platform.app_package_revisions AS revision
-                 ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
-              WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
-                AND position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0`,
+          await client.query<{ id: string; design: Buffer; costs: boolean }>(
+            `SELECT one.id, one.design, one.costs FROM (
+               SELECT release.release_id::text AS id, revision.desired_state AS design,
+                      position(convert_to(':entity.goods_receipt"', 'UTF8') IN revision.desired_state) = 0 AS costs,
+                      bool_or(release.release_id = $4 AND position(convert_to('"rateReadPermission"', 'UTF8') IN revision.desired_state) > 0) OVER () AS rates
+                 FROM platform.tenant_releases AS release
+                 JOIN platform.app_package_revisions AS revision
+                   ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+                WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = ANY($3::uuid[])
+             ) AS one WHERE one.costs OR one.rates`,
             [
               context.tenantId,
               context.environmentId,
               [liveReleaseId, targetReleaseId],
+              liveReleaseId,
             ],
           )
         ).rows,
@@ -2474,12 +2480,20 @@ export class PostgresCustomizationService {
     const [live, target] = [liveReleaseId, targetReleaseId].map((id) =>
       designs.find((one) => one.id === (id as string)),
     );
-    return live && target
-      ? costSourceRollbackSentence(
-          parseNormalizedApplicationPackageJson(live.design),
-          parseNormalizedApplicationPackageJson(target.design),
-        )
-      : null;
+    if (!live || !target) return null;
+    const from = parseNormalizedApplicationPackageJson(live.design);
+    const to = parseNormalizedApplicationPackageJson(target.design);
+    // COST-RATE-1: and what becomes of the hours a rate was for.
+    return (
+      [
+        live.costs && target.costs
+          ? costSourceRollbackSentence(from, to)
+          : null,
+        ...rateAskLossSentences(from, to),
+      ]
+        .filter(Boolean)
+        .join(' ') || null
+    );
   }
 
   async status(actor?: TrustedRequestContext): Promise<CustomizationStatus> {

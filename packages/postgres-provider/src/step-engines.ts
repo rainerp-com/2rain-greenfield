@@ -287,7 +287,7 @@ export interface StepYes {
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
   /** The lists this person goes past with this yes, and why. */
-  readonly past: readonly GonePast[];
+  readonly past?: readonly GonePast[];
 }
 export interface StepDone {
   readonly kind: 'done';
