@@ -2273,6 +2273,8 @@ export const CHOICES = {
     clock: ['record+auto'],
     // An email that came: it makes a record, and a file of it is read into one.
     mail: ['record+auto', 'paper+auto'],
+    // A file that somebody puts on a record, which is read into another one.
+    file: ['record+auto', 'paper+auto'],
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {

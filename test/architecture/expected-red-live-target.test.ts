@@ -811,11 +811,11 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2712;
+const CLASSIFIED = 2718;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1; recounted by HARDEN-1): 12 GRANT, 6 DO blocks (4 dynamic SQL,
+ * round 1; recounted by HARDEN-1): 12 GRANT, 7 DO blocks (5 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
@@ -830,6 +830,7 @@ const PINNED_UNCLASSIFIED = [
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
+  'file-list-to-its-readers', // DO-block text put into file_readings_read (0414; nothing later replaces that function)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)
   'g12-s2-company-account', // unnamed FOREIGN KEY (0090 ledger_account_bindings)
   'history-order-given-by-the-database', // ADD COLUMN identity (0298 stored_order; nothing later alters it)
