@@ -182,8 +182,9 @@ import {
   lockReceipt,
   assertReceiptBounds,
   writeReceivedProjection,
-  receivedLedger,
+  receivedLedgers,
   receiptRow,
+  receiptRows,
   receiptColumn,
   receiptLineColumn,
   receiptRelation,
@@ -7671,23 +7672,41 @@ async function assertReceiptCompensation(
     );
   const used = new Set<string>();
   const remainingByMovement = new Map<string, bigint>();
-  for (const original of originalMovements.rows) {
-    const compensated = await client.query<{ quantity: string }>(
-      `SELECT coalesce(sum(${quoted(receiptColumn(m, 'inventory_movement_quantity_delta'))}),0)::text AS quantity FROM ${receiptTable(m)} WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(m.legalEntity!.column)}=$3 AND ${quoted(receiptColumn(m, 'inventory_movement_reversal_of_movement_id'))}=$4 AND archived_at IS NULL`,
-      [
-        context.tenantId,
-        context.environmentId,
-        command.legalEntityId,
-        original.record_id,
-      ],
-    );
+  const reversalOf = quoted(
+    receiptColumn(m, 'inventory_movement_reversal_of_movement_id'),
+  );
+  const compensated = new Map(
+    (
+      await client.query<{ id: string; quantity: string }>(
+        `SELECT ${reversalOf} AS id, sum(${quoted(receiptColumn(m, 'inventory_movement_quantity_delta'))})::text AS quantity FROM ${receiptTable(m)} WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(m.legalEntity!.column)}=$3 AND ${reversalOf}=ANY($4::text[]) AND archived_at IS NULL GROUP BY 1`,
+        [
+          context.tenantId,
+          context.environmentId,
+          command.legalEntityId,
+          originalMovements.rows.map((original) => String(original.record_id)),
+        ],
+      )
+    ).rows.map((row) => [row.id, row.quantity]),
+  );
+  for (const original of originalMovements.rows)
     remainingByMovement.set(
       String(original.record_id),
       receiptQuantity(
         String(original[receiptColumn(m, 'inventory_movement_quantity_delta')]),
-      ) + receiptQuantity(compensated.rows[0]!.quantity),
+      ) + receiptQuantity(compensated.get(String(original.record_id)) ?? '0'),
     );
-  }
+  const originals = new Map(
+    originalMovements.rows.map((row) => [String(row.record_id), row]),
+  );
+  const originalLines = await receiptRows(
+    client,
+    binding.line,
+    context,
+    command.legalEntityId,
+    originalMovements.rows.map((row) =>
+      String(row[receiptColumn(m, 'inventory_movement_source_line')]),
+    ),
+  );
   for (const line of command.lines) {
     if (used.has(line.reversalOfMovementId!))
       throw postingError(
@@ -7695,21 +7714,22 @@ async function assertReceiptCompensation(
         'A correction must reference each original movement once',
       );
     used.add(line.reversalOfMovementId!);
-    const original = originalMovements.rows.find(
-      (row) => row.record_id === line.reversalOfMovementId,
-    );
+    const original = originals.get(line.reversalOfMovementId!);
     if (!original)
       throw postingError(
         'RECEIPT_CORRECTION_INVALID',
         'Compensated movement is not part of the named receipt',
       );
-    const originalLine = await receiptRow(
-      client,
-      binding.line,
-      context,
-      command.legalEntityId,
-      String(original[receiptColumn(m, 'inventory_movement_source_line')]),
+    const originalLineId = String(
+      original[receiptColumn(m, 'inventory_movement_source_line')],
     );
+    const originalLine = originalLines.get(originalLineId);
+    if (!originalLine)
+      throw postingError(
+        'INVENTORY_POSTING_INPUT_INVALID',
+        'Record is absent from the requested entity',
+        { recordId: originalLineId },
+      );
     if (
       originalLine[
         receiptRelation(binding, binding.line, 'goods_receipt_line_order_line')
@@ -9168,47 +9188,57 @@ async function verifyGoodsReceiptPosting(
   const receipt = binding.receipt!;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
     const result = await client.query(
-      `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=$4`,
-      [context.tenantId, context.environmentId, command.legalEntityId, id],
+      `SELECT row.*, (SELECT relname FROM pg_class WHERE oid=row.tableoid) AS "__relation" FROM ${table(binding, entity)} row WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(entity.legalEntityColumn!)}=$3 AND ${quoted(entity.recordIdColumn)}=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        command.legalEntityId,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (result.rows.length !== 1)
-      throw postingError(
+    const stored = new Map(
+      result.rows.map((row) => [String(row[entity.recordIdColumn]), row]),
+    );
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row)
+        throw postingError(
+          'RECEIPT_PROJECTION_DIVERGED',
+          'Receipt posting read-back row is missing',
+          { recordId: id },
+        );
+      const { __relation, ...actual } = row;
+      const equals = (value: unknown, wanted: unknown): boolean =>
+        value instanceof Date
+          ? value.toISOString() ===
+            (wanted instanceof Date ? wanted.toISOString() : wanted)
+          : value === wanted;
+      assertPersistedRowVerified(
+        `receipt posting ${id}`,
         'RECEIPT_PROJECTION_DIVERGED',
-        'Receipt posting read-back row is missing',
+        entity,
+        actual,
         { recordId: id },
-      );
-    const { __relation, ...actual } = result.rows[0]!;
-    const equals = (value: unknown, wanted: unknown): boolean =>
-      value instanceof Date
-        ? value.toISOString() ===
-          (wanted instanceof Date ? wanted.toISOString() : wanted)
-        : value === wanted;
-    assertPersistedRowVerified(
-      `receipt posting ${id}`,
-      'RECEIPT_PROJECTION_DIVERGED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected)
-        .filter(
-          ([column]) =>
-            column !== '__relation' &&
-            !entity.foldedColumns.some((folded) => folded.name === column),
-        )
-        .map(([column, value]) =>
-          verified(
-            column,
-            equals(actual[column], value),
-            'differs from the posted fact',
+        Object.entries(expected)
+          .filter(
+            ([column]) =>
+              column !== '__relation' &&
+              !entity.foldedColumns.some((folded) => folded.name === column),
+          )
+          .map(([column, value]) =>
+            verified(
+              column,
+              equals(actual[column], value),
+              'differs from the posted fact',
+            ),
           ),
-        ),
-    );
-    coverage.observed(verifyGoodsReceiptPosting, __relation);
+      );
+      coverage.observed(verifyGoodsReceiptPosting, __relation);
+    }
   };
   const base = (id: string) => ({
     tenant_id: context.tenantId,
@@ -9223,15 +9253,20 @@ async function verifyGoodsReceiptPosting(
     const abs = scaled < 0n ? -scaled : scaled;
     return `${scaled < 0n ? '-' : ''}${abs / 10n ** 18n}.${(abs % 10n ** 18n).toString().padStart(18, '0')}`;
   };
-  await verify(bindEntity(receipt.receipt), command.sourceId, {
-    ...locked.header,
-    revision: String(command.sourceRevision + 1),
-    [receiptColumn(receipt.receipt, 'goods_receipt_state')]: receiptOption(
-      receipt.receipt,
-      'goods_receipt_state',
-      'posted',
-    ),
-  });
+  await verify(bindEntity(receipt.receipt), [
+    [
+      command.sourceId,
+      {
+        ...locked.header,
+        revision: String(command.sourceRevision + 1),
+        [receiptColumn(receipt.receipt, 'goods_receipt_state')]: receiptOption(
+          receipt.receipt,
+          'goods_receipt_state',
+          'posted',
+        ),
+      },
+    ],
+  ]);
   await verifyQuantityCompanions(
     binding,
     posting,
@@ -9241,32 +9276,42 @@ async function verifyGoodsReceiptPosting(
     base,
     numeric,
   );
-  for (const [id] of locked.orderLines) {
-    // Independently recompute from persisted movements after the writer ran.
-    const ledger = await receivedLedger(
-      client,
-      receipt,
-      context,
-      command.legalEntityId,
-      id,
-    );
-    const rowId = receivedIdentity(context, command.legalEntityId, id);
-    await verify(bindEntity(receipt.received), rowId, {
-      ...base(rowId),
-      revision: String(Number(locked.priorProgress.get(id)?.revision ?? 0) + 1),
-      [receiptRelation(
-        receipt,
-        receipt.received,
-        'purchase_order_received_order_line',
-      )]: id,
-      [receiptColumn(
-        receipt.received,
-        'purchase_order_received_received_quantity',
-      )]: numeric(ledger.quantity),
-      [receiptColumn(receipt.received, 'purchase_order_received_unit_id')]:
-        ledger.unit,
-    });
-  }
+  // Independently recompute from persisted movements after the writer ran.
+  const ids = [...locked.orderLines.keys()];
+  const ledgerOf = await receivedLedgers(
+    client,
+    receipt,
+    context,
+    command.legalEntityId,
+    ids,
+  );
+  await verify(
+    bindEntity(receipt.received),
+    ids.map((id): ExpectedRow => {
+      const ledger = ledgerOf(id);
+      const rowId = receivedIdentity(context, command.legalEntityId, id);
+      return [
+        rowId,
+        {
+          ...base(rowId),
+          revision: String(
+            Number(locked.priorProgress.get(id)?.revision ?? 0) + 1,
+          ),
+          [receiptRelation(
+            receipt,
+            receipt.received,
+            'purchase_order_received_order_line',
+          )]: id,
+          [receiptColumn(
+            receipt.received,
+            'purchase_order_received_received_quantity',
+          )]: numeric(ledger.quantity),
+          [receiptColumn(receipt.received, 'purchase_order_received_unit_id')]:
+            ledger.unit,
+        },
+      ];
+    }),
+  );
 }
 
 /** A transfer's line names both locations; every other line names one side. */
@@ -9293,6 +9338,9 @@ function companionLineSides(
     : { from: null, to: location, quantity };
 }
 
+/** A row by its id, and what each of its columns must hold. */
+type ExpectedRow = readonly [id: string, columns: Record<string, unknown>];
+
 async function verifyQuantityCompanions(
   binding: PostingStorageBinding,
   posting:
@@ -9309,8 +9357,7 @@ async function verifyQuantityCompanions(
   actorId: string,
   verify: (
     entity: EntityBinding,
-    id: string,
-    expected: Record<string, unknown>,
+    rows: readonly ExpectedRow[],
   ) => Promise<void>,
   base: (id: string) => Record<string, unknown>,
   numeric: (value: string) => string,
@@ -9335,8 +9382,8 @@ async function verifyQuantityCompanions(
     header[
       requiredField(binding.transaction, `inventory_transaction_${name}`).name
     ] = value;
-  await verify(binding.transaction, command.transactionId, header);
-  for (const line of command.lines) {
+  await verify(binding.transaction, [[command.transactionId, header]]);
+  const lines = command.lines.map((line): ExpectedRow => {
     const { from, to, quantity } = companionLineSides(command, line);
     const expected: Record<string, unknown> = {
       ...base(line.transactionLineId),
@@ -9358,8 +9405,9 @@ async function verifyQuantityCompanions(
           `inventory_transaction_line_${name}`,
         ).name
       ] = value;
-    await verify(binding.transactionLine, line.transactionLineId, expected);
-  }
+    return [line.transactionLineId, expected];
+  });
+  await verify(binding.transactionLine, lines);
 }
 
 /**
@@ -9414,36 +9462,43 @@ async function verifyDocumentCompanions(
   const company = posting.command.legalEntityId;
   const verify = async (
     entity: EntityBinding,
-    id: string,
-    authoredExpected: Record<string, unknown>,
+    wanted: readonly ExpectedRow[],
   ) => {
-    const expected = withEmptyTracking(binding, entity, authoredExpected);
-    const {
-      rows: [row],
-    } = await client.query(
+    const { rows } = await client.query(
       `SELECT t.*,(SELECT relname FROM pg_class WHERE oid=t.tableoid) AS "__relation"
-      FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id,record_id)=($1,$2,$3,$4)`,
-      [context.tenantId, context.environmentId, company, id],
+      FROM ${table(binding, entity)} t WHERE (tenant_id,environment_id,legal_entity_id)=($1,$2,$3)
+        AND record_id=ANY($4::uuid[])`,
+      [
+        context.tenantId,
+        context.environmentId,
+        company,
+        wanted.map(([id]) => id),
+      ],
     );
-    if (!row) return stale();
-    const { __relation, ...actual } = row;
-    assertPersistedRowVerified(
-      'document stock companion',
-      'INVENTORY_POSTING_STORAGE_REJECTED',
-      entity,
-      actual,
-      { recordId: id },
-      Object.entries(expected).map(([key, value]) =>
-        verified(
-          key,
-          (actual[key] instanceof Date
-            ? actual[key].toISOString()
-            : actual[key]) === value,
-          'differs from reviewed stock document',
+    const stored = new Map(rows.map((row) => [String(row.record_id), row]));
+    for (const [id, authoredExpected] of wanted) {
+      const expected = withEmptyTracking(binding, entity, authoredExpected);
+      const row = stored.get(id);
+      if (!row) return stale();
+      const { __relation, ...actual } = row;
+      assertPersistedRowVerified(
+        'document stock companion',
+        'INVENTORY_POSTING_STORAGE_REJECTED',
+        entity,
+        actual,
+        { recordId: id },
+        Object.entries(expected).map(([key, value]) =>
+          verified(
+            key,
+            (actual[key] instanceof Date
+              ? actual[key].toISOString()
+              : actual[key]) === value,
+            'differs from reviewed stock document',
+          ),
         ),
-      ),
-    );
-    coverage.observed(verifyDocumentCompanions, __relation);
+      );
+      coverage.observed(verifyDocumentCompanions, __relation);
+    }
   };
   await verifyQuantityCompanions(
     binding,

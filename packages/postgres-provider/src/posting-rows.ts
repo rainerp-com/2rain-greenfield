@@ -21,6 +21,8 @@ export async function writeRows(
   table: string,
   shared: Values,
   rows: readonly Values[],
+  /** What an existing row becomes; it is called `stored`. */
+  onConflict = '',
 ): Promise<number> {
   const [first] = rows;
   if (!first) return 0;
@@ -38,14 +40,14 @@ export async function writeRows(
   )
     throw new Error('rows of one statement name the same columns');
   const written = await client.query(
-    `INSERT INTO ${table} (${[...all, ...own].map(quoted).join(', ')})
+    `INSERT INTO ${table} AS stored (${[...all, ...own].map(quoted).join(', ')})
      SELECT ${[
        ...all.map((column) => `every_row.${quoted(column)}`),
        ...own.map((column) => `asked.${quoted(column)}`),
      ].join(', ')}
        FROM jsonb_populate_record(NULL::${table}, $1::jsonb) AS every_row
       CROSS JOIN ${askedRows(table, 2)}
-      ORDER BY asked.ordinality`,
+      ORDER BY asked.ordinality ${onConflict}`,
     [JSON.stringify(shared), JSON.stringify(rows)],
   );
   return written.rowCount ?? 0;
