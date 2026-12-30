@@ -1,6 +1,6 @@
 # OUTSIDE-1-A6 — The button that makes a record takes the files along
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-A6` from `packet/OUTSIDE-1-A5` 9fd1701639 (accepted). Row A6 of `OUTSIDE-1-SITE.md`, sections 11 (point 2) and 16. **Critical**: files, rights, a migration.
 
@@ -35,7 +35,14 @@ The question "may open" and "may add" (`document_fields`), "fits here" (`documen
 - The two staff functions are changed in place, so that the join does not lose what others put in; it stops loudly if the text is another. `lastFunctionText` in the tests now reads such changes.
 
 ## Checked
-CHECKED_HERE
+- **PostgreSQL, on made-up types.** `button-files` (12 cases): each file to its own place, no byte twice, each side on its own, what does not go, no room in the place and in the store, three presses at once, the same press again, rights, an error between two files, 99 lines with a file each, a second company, and the function called for a record that stands. `button-files-on` (3): one press for each linked record, an action that presses the button, a press taken back, and not when a file was added since. `button-files-clicks` (2) in a real browser.
+- **30 neighbours green,** among them grants, migrations, trust-substrate, document-attachments, -form-staging and -templates, file-off, customer-link-uploads, contract-signatures, outside-pictures, start-undo (4), docgen-raise, staff-open-kinds, closed-parts-in-sets, and all of A5.
+- **216 unit files** that draft, show, replay or bind buttons: four red at first, cured or for want of an old commit in the sandbox, and green since. Before that two more in `staff-review-kinds`, cured.
+- **Controls:** all ten of this packet, and `a5-half-of-the-lines-stay` (its line changed), run red and restored.
+- Both type projects, the declaration build, lint of changed files, prettier, boundaries, document names, language coverage, shipped release, `regen-shared --check`, `check-expected-red.sh`; the schema picture differs only by what stands above.
+- **Architecture:** 542 green, six red for the sandbox alone, the same as A5's (a real Docker, or a user who is not root).
+- **How long a press takes:** 99 lines without a file 677 to 701 ms, with one file on each line 723 to 766 ms. A button without files asks the database nothing more than before; A5's 100 lines took 472 ms here, 337 to 426 in its own record, on another day.
+- Not checked: no live model wrote a draft; a button that makes one record for each line was not pressed with files, only read. The whole suites are the full run's.
 
 ## Limits
 - Papers made here (PDFs) do not go. A file of a line whose list does not go stays with it.
