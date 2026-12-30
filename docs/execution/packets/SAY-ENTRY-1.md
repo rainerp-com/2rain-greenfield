@@ -1,60 +1,56 @@
 # SAY-ENTRY-1: say it, and it is booked
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
-Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1` 7ad5e5501 (its cures are merged when they are there). Critical by content: money. **No migration, no grant, no new right.** 0432 is not used.
+Branch `packet/SAY-ENTRY-1` from `packet/BOOKS-HANDS-1`; its head 77ebf9473 (CODE FINAL AGAIN) is merged. Critical by content: money. **No migration, no grant, no new right.** 0432 is not used. Design read: `claude/review-SAY-ENTRY-1-design`, six musts and thirteen rulings, all built.
 
-**RULE ZERO.** Which blocks make this: two that every type can use, and one act more in the step catalogue. A company can build the same without us: the acts are buttons of Customize, and dividing works on any decimal field of any type. The proof runs on types made up in the test.
+## For the owner
+- One sentence is enough to divide an amount, to spread a cost over months, to take a journal back, or to repeat it every month. The entries equal a person's clicks to the cent.
+- **Stricter than today:** a journal by hand always waits for a yes, also in a chat that goes on by itself and for an AI employee whose owner lets it book. What a person says is no proof of its own. Drafts are still made without one.
+- **Closed behind the real sign-in** until your yes: dividing, and the two acts. Open in the local demo.
+- People get one more act for a button of their own: "Repeat this journal", where the company added journals that repeat.
 
-## What is there, what is missing
-| A person | The assistant today | Missing |
-|---|---|---|
-| types a journal, marks it ready, posts it | the same, since BOOKS-HANDS-1 | nothing |
-| spreads a bill's line over months (0294: "Cost from", "Number of months") | fills the same two fields | nothing: proven by a test |
-| divides an amount over lines or months in their head | would have to add up itself | fixed code that divides |
-| turns a journal back by a button (`turnBack`, 0402) | cannot | a way to do an act of the catalogue |
-| repeats a journal (0310, 0363) on a page of its own | cannot | the same way, and an entry `repeat` in the catalogue |
+**RULE ZERO.** Which blocks make this: two every type can use (dividing works on any decimal field, an act on any entry of the step catalogue) and one entry more, `repeat`. A company can build the same without us. The proof runs on types made up in the tests.
 
-## 1. An amount is divided by the host (`divide.ts`, pure)
-A plan may hold a group: `{"each": {...}, "steps": [...]}`. The host writes the steps out once for each part, before anything else looks at the plan. From there it is an ordinary plan: same checks, limits, card, yes, undo.
-- Over shares: `{"divide": "850.00", "currency": "CAD", "parts": [{"share": "60", "account": "6000"}, {"share": "40", "account": "6010"}]}`. A part says a share in percent or an `amount`; its other words are the company's own values.
-- Over months: `{"divide": "18000", "currency": "CAD", "months": 12, "from": "2027-04", "day": 31}`. The 31st is the last day of a shorter month; without a day it is the last one, as 0294 books.
-- In the steps stand `{"each": "amount"}`, `{"each": "day"}`, `{"each": "number"}`, `{"each": "account"}`; `{"inStep": 1}` is a step of the same part.
-- **The cents:** the floor of the running total (`spreadEqualPeriods` for months, the same rule for shares). 1,000.00 over three: 333.33, 333.33, 333.34. The parts add up to the whole by construction.
-- **Refused in words, nothing planned, all at once:** shares that are not 100 % ("60 % and 30 % are 90 %: 10 % is missing"); amounts that are not the whole (both sums and the difference); more decimals than the currency has; a part of 0.00; another currency on a record of the group; months 0 or above 120. A paper with sides whose sides differ is refused before it is written, with both sums (read from its posting binding, not from a name).
-- The card shows the division as one table: part, day, amount, and the whole under it.
+## What it does
+| Said | Done |
+|---|---|
+| "Spread 18,000 of insurance over 12 months from April" | 12 times 1,500.00; 1,000.00 over 3 ends 333.33, 333.33, 333.34. On a bill whose line has the two fields: those, and the bill books its months. Without: a journal for each month. Both together are refused, or the cost would count twice |
+| "Rent, 60 % shop, 40 % office" | 850.00 into 510.00 and 340.00 |
+| "Take back the one from Tuesday" | the opposite, once, on the journal's own day. Two of that day: it asks, with number, day, words and amount of each. A closed month: it says so and names the first open day |
+| "The same every month" | a repeat with its end; the last month is the one question |
 
-## 2. An act of the catalogue is done by the assistant (`{"act": "turnBack", "target": id, "answers": {...}}`)
-- **General:** the engine's own `may`, `read` and `run`, the ones a button uses. The session knows no act by name. A plan holds the act, the record, the answers and the digest of what was read; the engine reads again at the yes, and another reading is refused.
-- **Closed list:** an entry says `byAssistant` in the catalogue. This packet sets it on `turnBack` and `repeat` only. The other 46 acts stay closed until each has its own review; a test holds the list.
-- It is there where the design offers the act, for who may do it, also where the company placed no button. The assistant says so when it is not there, and names the way in Customize.
-- **The yes** is always a person's own. The card shows what the page shows: the lines with account number and name, the day, what follows.
-- **Once:** the engine's own guard (0154, 0310) and the receipt under the plan's key. After a restart the engine is asked first whether it was done.
+## How
+- **`divide.ts`:** a plan may hold a group (`each`, `steps`). It is written out before anything else looks at the plan; from there it is an ordinary plan. The floor of the running total, as 0294 books.
+- **`assistant-acts.ts`:** an act is done by the engine behind the button: its `may`, `read` and `run`. The reading is held to one digest; another reading at the yes is refused. The mark `byAssistant` in the catalogue is the closed list: `turnBack` and `repeat`. No act is named in the session.
+- **Limits:** an act tells every type it writes, its lines too, every operation it runs and its amount. "Never" and "ask first" are tried on the type, its lines, the step and the kind, in a kept chat and in the panel, also when they come between the card and the yes.
+- **History:** the turn back stands there as the assistant's (`AGENT`).
+- **Which one:** only the number, the amount or the whole memo decides. "Of that day" is dated or posted that day. Asked once in a chat, then their answer is taken, and the card names the others too.
+- **Marked on the card, also at the Post:** an amount that came from no words of the person, no record and no division; an account that nobody named. A record that the assistant wrote itself is no source.
+- **Refused before anything is written:** shares that are not 100 %, amounts that are not the whole, unequal sides, an account that is not there (with the nearest), another currency. All that is missing is named at once.
+- The Post of a journal is a plan of its own. Its card names each account by number and name, the day with its weekday, and whether it is still to come; an account number that was given to another account since is refused.
+- A long plan is told to the assistant in short: before, more than about 15 steps cut its own number off.
 
-**Turning back.** Without a day the answer is the day of the journal itself, so that both are in one month. Is that month closed, the refusal says so and offers the first open day: "The books are closed through 30 November 2026. The first open day is 1 December 2026." Nothing is booked until the person says that day. The button says the same sentence.
-**Which one.** "The one from Tuesday" is found by the ordinary list, by its day. Before the host takes a journal, it looks for others of the same day that can still be turned back. Is there one, and the person's words fit both, the plan is refused with number, words and amount of each: ask which. Words that tell them apart: the entry number, the amount or a word of the memo.
-**Repeating.** New entry `repeat` on a journal ("Repeat this journal"): first month (the one after it), last month, day (its own), and whether the draft is prepared by itself (no, unless said). The last month has no default: it is the one question. The engine is `repeatingJournals.put`, unchanged; so is its refusal of a second set-up. It is offered only where the company added journals that repeat. Its page stays as it is.
+## Tests ("done when")
+`say-entry` (the four sentences beside a person's entries, refusals, rights, another company), `say-entry-limits` (limits, history, marks, stopped on its way, the button), `say-entry-spread` (both ways on a bill type made up there), `staff-chat` (closed behind the sign-in: neither the tools nor the prompt say it, and both are refused), `divide-amount`, `said-entry`, `assistant-acts`.
 
-## 3. One question
-Everything that is missing in the whole plan is collected and named in one refusal, by the labels of the fields, each once however many lines lack it. The prompt says: ask it as one question.
-An account that does not exist is refused at planning with those whose name or number is nearest, for who may read the books. Who may not is told by the ledger at the review, before the yes. **No new read is made for it.**
+## Changed in tests of others
+- `books-hands`: an uneven journal is refused when it is planned; the refusal of the books is now tried on one written by hand.
+- `books-hands-answers` and its walk: 14 done, 15 a person's, 47 not yet, of 76 acts.
+- `company-rule-pins.json`: `targets` moved by the 19 bytes `"byAssistant":true,`. Both texts were printed; without the mark they are the same bytes. Prompt, schemas and words did not move.
 
-## 4. The yes
-- Asked today, asked tomorrow: every place stays.
-- **New, and stricter:** a chat that goes on by itself, or an AI employee whose owner lets it book, does not post a journal that rests on words alone. Two of the four points of exact proof (agreeing amount, agreeing name) need a second source, and words are only one. So the Post of a journal by hand, and every act above, waits for a yes there too. Drafts are still made without one.
-- The card of a journal's Post names each account by number and name, also in a design without marks, where it named only the journal until now. Where the names may not be read, the numbers stand alone.
+## Controls (`test/evidence/SAY-ENTRY-1.expected-red.json`)
+`se1-cent-lost`, `se1-share-not-whole`, `se1-two-on-a-day`, `se1-word-is-proof`, `se1-act-not-listed`, `se1-other-reading`, `se1-limit-not-told`, `se1-cost-twice`, `se1-own-sum-unmarked`: each red for its declared reason and restored.
 
-## Refusals, two people, undo, other companies
-- Two at once: turning back posts once, the second is told by which entry. A draft changed between the card and the yes: refused, read again.
-- Undo: a draft is archived; a journal is turned back; a journal turned back is written again; a repeat is stopped on its page.
-- The design changed since the card: the plan is made again, as today. Another company's journal is not found.
-- Cost: a plan is read in one pass. Same-day journals are looked for on one day only.
+## Limits
+- Not by the assistant: changing or stopping a repeat (its page does it), another rhythm than the month, the other 47 acts.
+- Who may not read the books is told of a wrong account by the ledger at the Post, and sees numbers without names. More than 500 accounts: the same.
+- Whether a journal rests on a bill is known where the bill is in the plan, was made in this chat, or is named (`paper`). Else the assistant has to look for it: it is told to.
+- After a restart in the middle of a group each step is told, but not summed up by month.
+- Of one day at most 50 journals are looked at.
 
-## Built red first; controls
-`se1-cent-lost` (rounding each part by itself), `se1-share-not-whole`, `se1-two-on-a-day`, `se1-word-is-proof` (posts without a yes), `se1-act-not-listed`, `se1-other-reading` (the digest is not compared).
+## Gates
+GATES_HERE
 
-## Left out
-A change or a stop of a repeat by the assistant; repeating by another rhythm than the month; the other acts of the catalogue; booking a prepared month by itself; accounts proposed from earlier choices (CHOICE-MEMORY-1, FIRST-GUESS-1).
-
-## Grants
-None.
+## Test it yourself
+In the demo, in a company with a bank account and accounts "Shop" and "Office", say: "Rent 850.00 from the bank, 60 % shop, 40 % office". Read 510.00 and 340.00 on the card, say yes, then "Post it". Post a second journal dated the same day and say "Take back the one from today": it names both. Say the amount of one, and read which one stays.
