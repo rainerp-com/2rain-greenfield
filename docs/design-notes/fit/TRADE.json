@@ -1,0 +1,1586 @@
+{
+ "lane": "TRADE",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "trade.core",
+   "name": "Customers, suppliers and lines that are sold",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Customers and suppliers",
+     "at": "packages/domain/src/app/builder.ts:190",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Number (typed by hand, must be filled)",
+     "at": "packages/domain/src/party/definition.ts:208",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Name",
+     "at": "packages/domain/src/party/definition.ts:217",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Contact summary",
+     "at": "packages/domain/src/party/definition.ts:227",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Is there from the first day.",
+   "takeOff": "Cannot be taken off.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.kinds",
+   "name": "Kinds of contact",
+   "core": false,
+   "needs": [
+    "trade.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Contact roles",
+     "at": "packages/domain/src/app/builder.ts:191",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Add role",
+     "at": "packages/domain/src/party/workspace.ts:301",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Add role",
+     "words": "Customer, Supplier, Salesperson, Worker",
+     "at": "packages/domain/src/party/definition.ts:244",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "list",
+     "page": "Customer",
+     "words": "Roles",
+     "at": "packages/domain/src/party/workspace.ts:216",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role",
+     "words": "5 rights: party_role create, read, update, archive, restore",
+     "at": "packages/domain/src/party/definition.ts:416",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "What the assistant is told",
+     "words": "The assistant's business map lists it: Party role",
+     "at": "packages/operations-agent/src/tools.ts:160",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "needs",
+   "H": "only some people",
+   "addLater": "Old contacts have no kind. Ask once: who sells to us, who buys? Propose it from the records that name them.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.addresses",
+   "name": "Several delivery addresses",
+   "core": false,
+   "needs": [
+    "trade.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Default ship to address",
+     "at": "packages/domain/src/party/definition.ts:305",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Add ship-to address",
+     "at": "packages/domain/src/party/workspace.ts:505",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Use as default ship-to",
+     "at": "packages/domain/src/party/workspace.ts:547",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Default ship-to",
+     "at": "packages/domain/src/party/workspace.ts:157",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "Customer",
+     "words": "Ship-to addresses",
+     "at": "packages/domain/src/party/workspace.ts:240",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role",
+     "words": "5 rights: party_address create, read, update, archive, restore",
+     "at": "packages/domain/src/party/definition.ts:418",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "What the assistant is told",
+     "words": "The assistant's business map lists it: Ship-to address",
+     "at": "packages/operations-agent/src/tools.ts:160",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "An empty column that may stay empty; nothing is counted again.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.salesperson",
+   "name": "Salesperson of a customer",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "trade.kinds"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Default salesperson party",
+     "at": "packages/domain/src/party/definition.ts:296",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Set default salesperson",
+     "at": "packages/domain/src/party/workspace.ts:384",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Default salesperson",
+     "at": "packages/domain/src/party/workspace.ts:151",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "An empty column that may stay empty; nothing is counted again.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.usual",
+   "name": "What a customer usually has: currency, days to pay, tax",
+   "core": false,
+   "needs": [
+    "trade.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Default currency",
+     "at": "packages/domain/src/party/definition.ts:270",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Payment terms",
+     "at": "packages/domain/src/party/definition.ts:284",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Default tax code",
+     "at": "packages/domain/src/party/definition.ts:315",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Set order defaults",
+     "at": "packages/domain/src/party/workspace.ts:334",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Set default tax code",
+     "at": "packages/domain/src/party/workspace.ts:423",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Default currency",
+     "at": "packages/domain/src/party/workspace.ts:139",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Payment terms",
+     "at": "packages/domain/src/party/workspace.ts:145",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Default tax code",
+     "at": "packages/domain/src/party/workspace.ts:165",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "An empty column that may stay empty; nothing is counted again. New records start from it, saved ones do not change.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.credit-limit",
+   "name": "Credit limit and hold",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "trade.lines-sold"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Credit limit",
+     "at": "packages/domain/src/party/definition.ts:339",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New customer",
+     "words": "Credit hold",
+     "at": "packages/domain/src/party/definition.ts:354",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Set credit limit",
+     "at": "packages/domain/src/party/workspace.ts:449",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Put on credit hold",
+     "at": "packages/domain/src/party/workspace.ts:487",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Customer",
+     "words": "Release credit hold",
+     "at": "packages/domain/src/party/workspace.ts:496",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Credit: No limit",
+     "at": "packages/domain/src/party/workspace.ts:200",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Customer",
+     "words": "Credit limit, Open balance, Confirmed, not invoiced, Available credit (under Show all fields)",
+     "at": "packages/domain/src/party/workspace.ts:177",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Set credit limit",
+     "words": "Nothing reads this yet. In Customize, \"Rule on an action\" makes a record type of your own stop at the credit limit.",
+     "at": "packages/canonical-model/src/credit-limit.ts:516",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Role tick for customers",
+     "words": "Credit limit and hold are shown to everybody who gets the customers",
+     "at": "packages/canonical-model/src/role-choices.ts:105",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    },
+    {
+     "kind": "confirm step",
+     "page": "Open an order",
+     "words": "Refused over the limit",
+     "at": "packages/domain/src/starters/trade-steps.ts:248",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Every 0 typed before becomes empty once, for good, and the approver reads how many. Records that are agreed already count from then on.",
+   "takeOff": "Today: the rule cannot be taken off by a change (tried 4 ways). Wanted: take it off, keep the limits, say how many customers are on hold and ask first.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.over-limit",
+   "name": "Let one through over the limit",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "trade.lines-sold"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Order",
+     "words": "Open over the limit",
+     "at": "packages/domain/src/starters/trade-steps.ts:222",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "never",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Has to be added BEFORE the credit limit; after it the step reads \"Left out\" for good. Wanted: may come later.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.own-price",
+   "name": "A price on the item",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Price (CAD)",
+     "at": "packages/domain/src/catalog/definition.ts:164",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Items",
+     "words": "Price (CAD)",
+     "at": "packages/domain/src/catalog/definition.ts:164",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Order line",
+     "words": "Starts at the list price",
+     "at": "packages/domain/src/starters/trade-steps.ts:157",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "later",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Saved lines keep their price. Only new lines start from it.",
+   "takeOff": "Can be taken off by the same change with \"remove\" (tried).",
+   "oneWay": false
+  },
+  {
+   "id": "trade.more-currencies",
+   "name": "Prices in more currencies",
+   "core": false,
+   "needs": [
+    "trade.own-price",
+    "companies.currencies"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Price (USD)",
+     "at": "packages/domain/src/catalog/definition.ts:165",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Price (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:166",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "An empty column that may stay empty; nothing is counted again. Only CAD, USD and EUR exist.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.price-lists",
+   "name": "Price lists",
+   "core": false,
+   "needs": [
+    "trade.own-price"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Price lists",
+     "at": "packages/domain/src/app/builder.ts:194",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New price list",
+     "words": "Code, Name, Currency, Priority, Status (4 must be filled)",
+     "at": "packages/domain/src/catalog/definition.ts:538",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Price list",
+     "words": "Add price, Remove price, Assign customer, Remove customer, Deactivate, Activate",
+     "at": "packages/domain/src/catalog/workspace.ts:241",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "setting",
+     "page": "Company",
+     "words": "Priced only from lists",
+     "at": "packages/domain/src/inventory/definition.ts:364",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Staff role",
+     "words": "15 rights: price_list, price_list_entry and price_list_assignment",
+     "at": "packages/domain/src/catalog/definition.ts:663",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "What the assistant is told",
+     "words": "The assistant's business map lists it: Price list, Price list price, Price list customer",
+     "at": "packages/operations-agent/src/tools.ts:160",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Saved lines keep their price. The own price of the item stays the last answer, so nothing must be filled in.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.supplier-prices",
+   "name": "Prices of suppliers",
+   "core": false,
+   "needs": [
+    "trade.orders"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Customize",
+     "words": "A line starts from the prices suppliers ask",
+     "at": "packages/customization/src/apply/starting-price.ts:17",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "The last price paid is used until a price is there.",
+   "takeOff": "Can be taken off by the same change with \"remove\" (tried on the list price).",
+   "oneWay": false
+  },
+  {
+   "id": "trade.reorder",
+   "name": "Say when to order more",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Reorder point",
+     "at": "packages/domain/src/catalog/definition.ts:170",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Reorder up to",
+     "at": "packages/domain/src/catalog/definition.ts:171",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Buying worklist",
+     "at": "packages/domain/src/app/builder.ts:182",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "list",
+     "page": "Today",
+     "words": "To reorder: Items at or below their reorder point",
+     "at": "packages/domain/src/app/today.ts:69",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock by item",
+     "words": "Projected",
+     "at": "packages/domain/src/app/list-declarations.ts:597",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock by item",
+     "words": "Reorder point",
+     "at": "packages/domain/src/app/list-declarations.ts:599",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "An empty column that may stay empty; nothing is counted again. An item without a level is never due.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.reorder-share",
+   "name": "One rule for all reorder points",
+   "core": false,
+   "needs": [
+    "trade.reorder"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New item",
+     "words": "Reorder rule: Manual, Company rule",
+     "at": "packages/domain/src/catalog/definition.ts:471",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "setting",
+     "page": "Company",
+     "words": "Reorder point % of reorder up to",
+     "at": "packages/domain/src/inventory/definition.ts:379",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "never",
+   "G": "later",
+   "H": "later",
+   "addLater": "Items keep their own level until somebody chooses the rule.",
+   "takeOff": "Today: cannot be taken off, it is in the shipped design. Wanted: leave it out of the design, keep what was typed, say how many records have something in it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.buying-facts",
+   "name": "Usual supplier and days to deliver",
+   "core": false,
+   "needs": [
+    "trade.reorder"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Nowhere",
+     "words": "Preferred supplier (the button \"Order\" reads it, no item page asks for it)",
+     "at": "packages/domain/src/catalog/definition.ts:428",
+     "keptAwayBy": "left out when we compile",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Nowhere",
+     "words": "Lead time (days)",
+     "at": "packages/domain/src/catalog/definition.ts:412",
+     "keptAwayBy": "left out when we compile",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "missing",
+   "F": "missing",
+   "G": "missing",
+   "H": "later",
+   "addLater": "An empty column that may stay empty; nothing is counted again.",
+   "takeOff": "Nothing to take off: no page has it.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.orders",
+   "name": "Orders to suppliers, On order",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Purchase orders",
+     "at": "packages/domain/src/starters/distribution.ts:19",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "Stock by item, Buying worklist",
+     "words": "On order",
+     "at": "packages/customization/src/apply/item-flow.ts:575",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Orders from before have to be typed as new records; the lines count from the stage \"Open\".",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself. The figure cannot be taken off the stock lists.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.arrivals",
+   "name": "Arrivals counted against an order, part deliveries",
+   "core": false,
+   "needs": [
+    "trade.orders"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Goods receipts",
+     "at": "packages/domain/src/starters/distribution.ts:35",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Received lines",
+     "words": "Lot or serial (also where no item has one)",
+     "at": "packages/customization/src/linked-document-draft.ts:830",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Goods receipts, Received lines",
+     "words": "Location, asked twice, must be filled",
+     "at": "packages/customization/src/linked-document-draft.ts:893",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Orders that are open can be received against from then on.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.arrival-alone",
+   "name": "Goods that arrive without an order",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Customize, New record with lines",
+     "words": "Receive stock without an order · Actual cost",
+     "at": "apps/web/src/component-registry.ts:5614",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "later",
+   "H": "never",
+   "addLater": "Starts empty.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.buying-list",
+   "name": "Make the orders from a list",
+   "core": false,
+   "needs": [
+    "trade.orders",
+    "trade.reorder"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "What to order",
+     "at": "packages/domain/src/starters/trade-steps.ts:182",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works at once on the open orders and the levels that are there.",
+   "takeOff": "Can be taken off: the same change says \"no\".",
+   "oneWay": false
+  },
+  {
+   "id": "trade.lines-sold",
+   "name": "Lines that take from stock",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Sales orders (locked until Goods receipts is live)",
+     "at": "packages/domain/src/starters/distribution.ts:70",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Order",
+     "words": "Take ... from stock",
+     "at": "packages/customization/src/apply/line-stock.ts:1695",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Slip lines",
+     "words": "Lot or serial (also where no item has one)",
+     "at": "packages/customization/src/apply/line-stock.ts:1444",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Order",
+     "words": "Location, must be filled, also with one place",
+     "at": "packages/customization/src/linked-document-draft.ts:795",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "field",
+     "page": "Order",
+     "words": "Currency, must be filled, also with one currency",
+     "at": "packages/customization/src/linked-document-draft.ts:787",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Lines without a link to an item get one, empty for old lines; then they can take from stock (tried).",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.committed",
+   "name": "Promised to customers, not yet out",
+   "core": false,
+   "needs": [
+    "trade.lines-sold"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "Stock by item, Buying worklist",
+     "words": "Committed",
+     "at": "packages/customization/src/apply/item-flow.ts:585",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Every open record counts from that day, by itself.",
+   "takeOff": "Today: cannot be taken off. Wanted: may be taken off when nothing open counts, or after a yes that names the number.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.at-cost",
+   "name": "Goods leave at their cost",
+   "core": false,
+   "needs": [
+    "trade.lines-sold",
+    "trade.arrivals",
+    "cost.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "refusal",
+     "page": "Starter app",
+     "words": "Sales orders: Opens once Goods receipts is live",
+     "at": "packages/customization/src/starter.ts:642",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, New record with lines",
+     "words": "Take at moving average cost",
+     "at": "apps/web/src/component-registry.ts:5642",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "MISSING. Lines that take by quantity can never take at cost; the refusal says a slip \"already exists\" (tried). A second record type has to be made and the history stays behind.",
+   "takeOff": "Missing as well.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.hold",
+   "name": "Hold goods for an order",
+   "core": false,
+   "needs": [
+    "trade.lines-sold"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Order",
+     "words": "Hold stock for open lines",
+     "at": "packages/domain/src/starters/trade-steps.ts:135",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Records past the step hold nothing until they pass it again; the page says so.",
+   "takeOff": "Refused today: at least one move has to go on holding.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.waits",
+   "name": "What arrives goes to who waits longest",
+   "core": false,
+   "needs": [
+    "trade.hold",
+    "trade.ordered-for"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Order",
+     "words": "What comes in later goes to the line that waits longest",
+     "at": "packages/domain/src/starters/trade-steps.ts:135",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Lines wait since the day they were made, so old lines take part.",
+   "takeOff": "Can be taken off: \"waits from\" may be empty.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.ordered-for",
+   "name": "Order what a customer order is short of",
+   "core": false,
+   "needs": [
+    "trade.lines-sold",
+    "trade.orders"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Order lines of the supplier order",
+     "words": "For Sales orders; Expected on",
+     "at": "packages/domain/src/starters/trade-steps.ts:135",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Old order lines are for nobody: empty link.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.direct",
+   "name": "The supplier delivers to the customer",
+   "core": false,
+   "needs": [
+    "trade.ordered-for",
+    "trade.arrivals",
+    "trade.at-cost",
+    "trade.goods-back"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Order line",
+     "words": "Supplier delivers it; Deliver to",
+     "at": "packages/customization/src/apply/line-stock.ts:1041",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only new lines can be marked.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.part-back",
+   "name": "Customers bring part of it back",
+   "core": false,
+   "needs": [
+    "trade.lines-sold"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Slip",
+     "words": "Put back",
+     "at": "packages/domain/src/starters/trade-steps.ts:307",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Slips from before can come back in part; returns from before stay whole.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.return-credit",
+   "name": "Draft the credit for what came back",
+   "core": false,
+   "needs": [
+    "trade.part-back",
+    "owed.credit-notes"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Order",
+     "words": "Draft a credit for what came back",
+     "at": "packages/domain/src/starters/trade-steps.ts:333",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Works for goods that came back before, too: what is not credited yet.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.goods-back",
+   "name": "Send goods back to the supplier",
+   "core": false,
+   "needs": [
+    "trade.arrivals"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Returned to supplier; Return taken back",
+     "at": "packages/domain/src/starters/trade-steps.ts:353",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Arrivals from before can go back at the cost they came with.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.match",
+   "name": "Compare a bill with order and arrival",
+   "core": false,
+   "needs": [
+    "trade.orders",
+    "trade.arrivals",
+    "owed.bills"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Customize",
+     "words": "Matches documents",
+     "at": "packages/customization/src/apply/document-match.ts:55",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "needs",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bills that are issued are not judged again.",
+   "takeOff": "Today: a rule can be neither changed nor taken off by a change: \"already declares a match rule\".",
+   "oneWay": true
+  },
+  {
+   "id": "trade.bill-first",
+   "name": "The supplier's paper comes first",
+   "core": false,
+   "needs": [
+    "trade.orders",
+    "trade.arrivals",
+    "trade.match"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Starter app",
+     "words": "another way of working: tick it if it is yours",
+     "at": "packages/domain/src/starters/bill-first-steps.ts:295",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Arrivals without an order; Bills without an order",
+     "at": "packages/domain/src/starters/bill-first-steps.ts:385",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "later",
+   "D": "later",
+   "E": "later",
+   "F": "later",
+   "G": "later",
+   "H": "never",
+   "addLater": "Both ways stand beside each other; old papers stay as they are.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.billed-open",
+   "name": "What is billed and what is open",
+   "core": false,
+   "needs": [
+    "trade.lines-sold",
+    "owed.invoices"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "column",
+     "page": "Orders",
+     "words": "Order total; Billed so far; Not billed",
+     "at": "packages/domain/src/starters/trade-steps.ts:274",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Worked out for old records too.",
+   "takeOff": "NOT CHECKED whether its three fields can be taken off again.",
+   "oneWay": false
+  },
+  {
+   "id": "trade.change-asks",
+   "name": "A change after opening needs a yes",
+   "core": false,
+   "needs": [
+    "trade.lines-sold",
+    "flow.approvals"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Order",
+     "words": "Change",
+     "at": "packages/domain/src/starters/trade-steps.ts:203",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Menu",
+     "words": "Approvals",
+     "at": "packages/domain/src/starters/trade-steps.ts:430",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Open orders fall under it at once.",
+   "takeOff": "Today: only by rolling back the latest change, and only when that is reversible. No change takes it off by itself.",
+   "oneWay": true
+  },
+  {
+   "id": "trade.sets",
+   "name": "One line that stands for a set",
+   "core": false,
+   "needs": [
+    "trade.lines-sold",
+    "records.structure"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "setting",
+     "page": "Customize, How it holds stock",
+     "words": "One line that stands for a set",
+     "at": "apps/web/src/customize-screen.ts:10171",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "later",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Lines already saved keep their goods.",
+   "takeOff": "Can be taken off (the form has \"none\").",
+   "oneWay": false
+  },
+  {
+   "id": "trade.ready-made",
+   "name": "The ready-made set",
+   "core": false,
+   "needs": [
+    "trade.core",
+    "stock.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "message",
+     "page": "Today",
+     "words": "Start with a ready-made app. Buy, stock and sell goods: 6 steps",
+     "at": "packages/domain/src/starters/distribution.ts:13",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "setting",
+     "page": "Customize of a place",
+     "words": "Not open here yet: 22 more steps",
+     "at": "apps/web/src/component-registry.ts:4242",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "setup step",
+     "page": "Customize page",
+     "words": "Every open step is ticked already",
+     "at": "apps/web/src/customize-starter.ts:79",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "Steps can be taken later; what is live is recognised.",
+   "takeOff": "Rolled back, the steps of one change go together.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 57,
+ "kinds": {
+  "declareLineStock": [
+   "trade.lines-sold",
+   "trade.at-cost",
+   "trade.hold",
+   "trade.ordered-for",
+   "trade.direct",
+   "trade.part-back"
+  ],
+  "declareItemFlow": [
+   "trade.orders",
+   "trade.committed"
+  ],
+  "declareBuyingOrders": [
+   "trade.buying-list"
+  ],
+  "declareDocumentMatch": [
+   "trade.match"
+  ]
+ },
+ "handedOver": [
+  {
+   "lane": "STOCK",
+   "what": "Lot or serial on every arrival line and slip line that the trade blocks make; the Tracking choice, Preferred location, Inventory policy and item aliases on the item; the columns Usable, Reserved and Available; the menu place Warehouse"
+  },
+  {
+   "lane": "COST",
+   "what": "Three standard costs on the item form; what stock on hand is worth on the day lines go from quantity to cost"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "Tax codes in the menu; Currency and company asked with one of each; one customer is shared by all own companies, so a part of one company shows in the others"
+  },
+  {
+   "lane": "OWED",
+   "what": "Payment terms and credit notes, refunds and supplier credits of the ready-made set; the payment and its \"uses\" are two menu places each"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "The Customize of the signed-in owner stands behind a Location; the role tick for customers shows the credit limit; Linked to: Not eligible on every customer"
+  },
+  {
+   "lane": "SCREENS",
+   "what": "The menu has no way to leave out a shipped place; ten steps to one saved sale"
+  },
+  {
+   "lane": "ASSIST",
+   "what": "The business map names every shipped record type"
+  },
+  {
+   "lane": "PAPER",
+   "what": "Four papers and the list Issued papers of the ready-made set"
+  }
+ ],
+ "notChecked": [
+  "Whether \"Priced only from lists\" and \"Reorder point %\" stand on the company form as drawn (read in the definition only)",
+  "Whether a place or currency is filled in by itself on the order form when there is only one (the boxes were starred; they were filled by the script)",
+  "What the button \"Take from stock\" does on an order still in Draft: it is offered there, it was not pressed to the end",
+  "Which columns the import of customers offers for each part",
+  "Whether the credit limit of one customer is shared by several own companies or counted in each",
+  "Speed of the lists with many items: only the fixed limits in the code were read",
+  "Closed built-in order code (fulfillment and receiving executors) was not taken apart: no page of main leads there"
+ ]
+}
