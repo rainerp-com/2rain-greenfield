@@ -1,0 +1,751 @@
+{
+ "lane": "COMPANIES",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "companies.core",
+   "name": "One company, its name, its day and its one currency",
+   "core": true,
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "page",
+     "page": "Every page",
+     "words": "Default legal entity",
+     "at": "packages/postgres-provider/src/module-storage-materializer.ts:3889",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "page",
+     "page": "Company page",
+     "words": "Default legal entity; Default entity Yes; Code DEFAULT",
+     "at": "packages/domain/src/app/builder.ts:219",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "setting",
+     "page": "Nowhere",
+     "words": "(the time zone America/Edmonton is given to every new company; no page shows or changes it)",
+     "at": "apps/api/src/composition-root.ts:170",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Any page without a chosen company",
+     "words": "Legal entity required / Choose a legal entity in the workspace context bar.",
+     "at": "apps/web/src/message-catalog.ts:546",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    }
+   ],
+   "A": "needs",
+   "B": "needs",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "needs",
+   "addLater": "There from the first day. Its name and place are asked once; currency and zone follow from the place and can be corrected before the first entry.",
+   "takeOff": "Cannot be taken off.",
+   "oneWay": true
+  },
+  {
+   "id": "companies.several",
+   "name": "Several own companies",
+   "core": false,
+   "needs": [
+    "companies.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page, Contacts",
+     "words": "Companies",
+     "at": "packages/domain/src/app/builder.ts:188",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "list",
+     "page": "Companies",
+     "words": "Companies ; Code ; Is default ; Lists only ; Name ; Reorder point percent ; Status ; Status",
+     "at": "packages/domain/src/app/builder.ts:188",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "New Legal entity",
+     "words": "Code, Is default, Name, Status (all four must be filled in)",
+     "at": "packages/domain/src/inventory/definition.ts:352",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "switcher",
+     "page": "Left column",
+     "words": "the name of each other company",
+     "at": "apps/web/src/surface-runtime.ts:23539",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, A new record type",
+     "words": "Ownership: Shared across companies / Each record belongs to one company",
+     "at": "apps/web/src/customize-screen.ts:4059",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, every field",
+     "words": "Unique value: Across all companies / Within each company",
+     "at": "apps/web/src/customize-screen.ts:3989",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "page",
+     "page": "Sales tax",
+     "words": "Places, taxes, tax codes and their rates are shared by all your companies.",
+     "at": "apps/web/src/tax-settings.ts:64",
+     "keptAwayBy": "right",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "choice",
+     "page": "Sales tax",
+     "words": "Company: Choose a company",
+     "at": "apps/web/src/component-registry.ts:7127",
+     "keptAwayBy": "only with data",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Open accounts, tax report",
+     "words": "Company",
+     "at": "apps/web/src/component-registry.ts:11463",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "later",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "The records from before stay with the first company. The new one cannot move stock, everybody whose right is for all companies sees it at once, and each person meets an error on the first page until they pick a company.",
+   "takeOff": "A company cannot be removed, only archived. Its books and papers stay.",
+   "oneWay": true
+  },
+  {
+   "id": "companies.own_clock",
+   "name": "A company with another time zone or book year",
+   "core": false,
+   "needs": [
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Has to be set before the first entry of that company: a calendar from the beginning is refused once its books or its stock settings exist. Later only from a coming day.",
+   "takeOff": "The company goes back to the calendar of all from a coming day.",
+   "oneWay": true,
+   "missingBecause": "The database can hold it (db/migrations/0073_business_calendar.sql:223), but no page, button or program calls that writer."
+  },
+  {
+   "id": "companies.steps",
+   "name": "Amounts booked in two companies at once",
+   "core": false,
+   "needs": [
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Company page, Books",
+     "words": "Set intercompany accounts",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:102",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Company page, Books",
+     "words": "Post intercompany step",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:113",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Company page, Books",
+     "words": "Reverse intercompany step",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:134",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "three rights: designate, post, reverse",
+     "at": "packages/domain/src/bookkeeping/intercompany.ts:29",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Accounts for the partner are set in each company. Nothing old is touched.",
+   "takeOff": "Steps stay booked. One cannot be turned back until the part is back.",
+   "oneWay": false
+  },
+  {
+   "id": "companies.moves",
+   "name": "Goods from one own company to another",
+   "core": false,
+   "needs": [
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Customize, Add a button",
+     "words": "Move to another company",
+     "at": "packages/canonical-model/src/step-catalog.ts:2355",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Customize, Add a button",
+     "words": "Take this move back",
+     "at": "packages/canonical-model/src/step-catalog.ts:2454",
+     "keptAwayBy": "always there",
+     "proof": "READ",
+     "leak": true
+    },
+    {
+     "kind": "form",
+     "page": "The button",
+     "words": "From company, From place, To company, To place, Goods",
+     "at": "packages/canonical-model/src/step-catalog.ts:2364",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "The button",
+     "words": "sales tax set up ... so they cannot be moved",
+     "at": "packages/postgres-provider/src/company-move-words.ts:106",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "later",
+   "addLater": "A company places the button. Nothing old changes.",
+   "takeOff": "The button goes; the moves stay and stay readable on their stock documents.",
+   "oneWay": false,
+   "missingBecause": "Refused as soon as one of the two companies has a sales tax number (db/migrations/0383_companies_taxed.sql:8)."
+  },
+  {
+   "id": "companies.bills",
+   "name": "An invoice becomes the bill in the other company",
+   "core": false,
+   "needs": [
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Issued invoice",
+     "words": "Make the bill at the other company",
+     "at": "packages/canonical-model/src/step-catalog.ts:2488",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Customer or supplier",
+     "words": "This is our own company",
+     "at": "packages/canonical-model/src/step-catalog.ts:2541",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "customize",
+     "page": "Customize",
+     "words": "Bills between your own companies",
+     "at": "packages/customization/src/change-kinds/declare-own-company-bills.ts:154",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Issued invoice",
+     "words": "This invoice was worked out for tax, or one of the two companies is registered for sales tax.",
+     "at": "packages/canonical-model/src/step-catalog.ts:2527",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Chosen for each invoice type (at most 16). Invoices from before can be used.",
+   "takeOff": "Bills that were made stay, and so does who is who.",
+   "oneWay": false,
+   "missingBecause": "Refused as soon as one of the two companies has a sales tax number (db/migrations/0383_companies_taxed.sql:8)."
+  },
+  {
+   "id": "companies.together",
+   "name": "Several companies as one figure",
+   "core": false,
+   "needs": [
+    "companies.several"
+   ],
+   "notBeside": [],
+   "shows": [],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "never",
+   "G": "missing",
+   "H": "later",
+   "addLater": "Reads what is booked already, also from before, as long as all are in one currency.",
+   "takeOff": "Nothing is stored, nothing is lost.",
+   "oneWay": false,
+   "missingBecause": "The engine adds up 2 to 50 companies (packages/postgres-provider/src/companies-together.ts:30), but nothing on a screen reads it."
+  },
+  {
+   "id": "money.other_currencies",
+   "name": "Other currencies",
+   "core": false,
+   "needs": [
+    "companies.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Price (USD), Price (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:165",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Item form",
+     "words": "Standard cost (CAD), Standard cost (USD), Standard cost (EUR)",
+     "at": "packages/domain/src/catalog/definition.ts:172",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Customer and supplier form",
+     "words": "Default currency: CAD, USD, EUR",
+     "at": "packages/domain/src/party/workspace.ts:139",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Customer page",
+     "words": "Set order defaults (currency)",
+     "at": "packages/domain/src/party/workspace.ts:334",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Every order, bill, invoice and payment of the ready-made set",
+     "words": "Currency * : (empty), CAD, USD, EUR",
+     "at": "packages/customization/src/linked-document-draft.ts:1497",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "New price list",
+     "words": "Currency *",
+     "at": "packages/domain/src/catalog/definition.ts:64",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "New journal",
+     "words": "Currency (CAD, USD, EUR) *",
+     "at": "packages/domain/src/app/order-entry.ts:422",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "choice",
+     "page": "Customize, every money field",
+     "words": "Currency for money: Always CAD / Always USD / The record’s own currency field",
+     "at": "apps/web/src/customize-screen.ts:4001",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "What is in the books stays in the home currency. Without the part another currency is refused; companies whose books hold several already cannot be worked out again, because nobody knows the old rates.",
+   "takeOff": "Open papers in another currency keep showing it and can be paid; nobody can start a new one.",
+   "oneWay": true
+  },
+  {
+   "id": "tax.sales",
+   "name": "Sales tax on what you sell",
+   "core": false,
+   "needs": [
+    "companies.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Every page, own menu",
+     "words": "Sales tax",
+     "at": "apps/web/src/surface-runtime.ts:23127",
+     "keptAwayBy": "right",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "page",
+     "page": "Sales tax",
+     "words": "Places; Tax codes and rates; Tax numbers; Accounts; Tax rules; Customers without a tax",
+     "at": "apps/web/src/component-registry.ts:6692",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    },
+    {
+     "kind": "menu",
+     "page": "Every page, Catalog",
+     "words": "Tax codes",
+     "at": "packages/domain/src/app/builder.ts:193",
+     "keptAwayBy": "only with data",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Customer and supplier form",
+     "words": "Default tax code",
+     "at": "packages/domain/src/party/workspace.ts:165",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "button",
+     "page": "Customer page",
+     "words": "Set default tax code",
+     "at": "packages/domain/src/party/workspace.ts:423",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Invoice line",
+     "words": "Tax code",
+     "at": "packages/canonical-model/src/document-tax.ts:119",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "kind of change",
+     "page": "Customize",
+     "words": "Sales tax on ... (declareDocumentTax)",
+     "at": "packages/customization/src/patch.ts:857",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "needs",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the day it is turned on. What is issued stays as it was; open drafts ask for a code on each line.",
+   "takeOff": "There is no way to take it off a type today; a code without a tax is the way round.",
+   "oneWay": true
+  },
+  {
+   "id": "tax.bought",
+   "name": "Tax on what you buy",
+   "core": false,
+   "needs": [
+    "tax.sales"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Supplier bill",
+     "words": "the tax printed on the bill may be typed",
+     "at": "apps/web/src/customize-sales-tax-form.ts:32",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "later",
+   "D": "needs",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Bills from before are not worked out again; what could be claimed on them is entered by hand.",
+   "takeOff": "As sales tax.",
+   "oneWay": true
+  },
+  {
+   "id": "tax.rules",
+   "name": "Tax code found by rule",
+   "core": false,
+   "needs": [
+    "tax.sales"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "section",
+     "page": "Sales tax",
+     "words": "Tax rules of Default legal entity: A rule says which tax code one kind of line gets in one place",
+     "at": "apps/web/src/component-registry.ts:6810",
+     "keptAwayBy": "right",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "later",
+   "F": "never",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Lines from before keep their code.",
+   "takeOff": "Lines ask for the code by hand again.",
+   "oneWay": false
+  },
+  {
+   "id": "tax.proofs",
+   "name": "Customers who are not charged a tax",
+   "core": false,
+   "needs": [
+    "tax.sales"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "section",
+     "page": "Sales tax",
+     "words": "Customers without a tax ... No proof yet: every customer is charged every tax.",
+     "at": "apps/web/src/component-registry.ts:6848",
+     "keptAwayBy": "right",
+     "proof": "RAN",
+     "leak": true
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "only some people",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts for bills from then on.",
+   "takeOff": "A bill needs the reason typed on the line again.",
+   "oneWay": false
+  },
+  {
+   "id": "tax.journal",
+   "name": "Tax on lines of a journal typed by hand",
+   "core": false,
+   "needs": [
+    "tax.sales"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Customize",
+     "words": "Tax on journal lines",
+     "at": "packages/customization/src/change-kinds/declare-journal-tax.ts:52",
+     "keptAwayBy": "always there",
+     "proof": "RAN",
+     "leak": true
+    },
+    {
+     "kind": "field",
+     "page": "Journal line",
+     "words": "Tax; Tax is: Claimed back / Payment",
+     "at": "packages/customization/src/apply/declare-journal-tax.ts:87",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Two fields that may stay empty. Old journals keep them empty.",
+   "takeOff": "No way to take it off today.",
+   "oneWay": true
+  },
+  {
+   "id": "tax.report",
+   "name": "What tax is owed for a period",
+   "core": false,
+   "needs": [
+    "tax.sales"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "report",
+     "page": "Own menu",
+     "words": "Tax report",
+     "at": "apps/web/src/surface-runtime.ts:23130",
+     "keptAwayBy": "right",
+     "proof": "READ"
+    }
+   ],
+   "A": "later",
+   "B": "later",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "only some people",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Reads what is booked. Papers from before tax was on are counted and named as without an answer.",
+   "takeOff": "Nothing is stored.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 28,
+ "handedOver": [
+  {
+   "what": "Fields “Lists only” (TRADE) and “Reorder point percent” (STOCK) on the form and list of companies; “Reorder rule: Company rule” on the item",
+   "at": "packages/domain/src/inventory/definition.ts:363",
+   "lane": "TRADE, STOCK"
+  },
+  {
+   "what": "The other 14 Books and bank buttons of the company page, and the tax accounts",
+   "at": "packages/domain/src/bookkeeping/workspace.ts:2",
+   "lane": "BOOKS"
+  },
+  {
+   "what": "Customer page buttons for credit, salesperson, ship-to and roles",
+   "at": "packages/domain/src/party/workspace.ts:333",
+   "lane": "TRADE"
+  },
+  {
+   "what": "Customize shows every block at once",
+   "at": "apps/web/src/customize-screen.ts:4059",
+   "lane": "PEOPLE"
+  },
+  {
+   "what": "What the assistant is told of acts that are of another part",
+   "at": "packages/canonical-model/src/step-catalog.ts:2355",
+   "lane": "ASSIST"
+  },
+  {
+   "what": "Diagnostics (tenant, release, fence) in the own menu; words like COMPOSITION_CHILD_EMPTY on a customer page",
+   "at": "apps/web/src/surface-runtime.ts:23539",
+   "lane": "SCREENS"
+  }
+ ],
+ "notChecked": [
+  "The real sign-in: every page here was opened in the local demo server",
+  "How a real customer company is set up for the first time (only the one constant was found in the code)",
+  "The size of what the assistant is told about moves between companies",
+  "Issuing an invoice while a tax number exists but tax is off for that type: whether anything warns",
+  "The menu of a person whose role may only do one job",
+  "The customer invoice page itself; its required currency was read from the applied design"
+ ]
+}
