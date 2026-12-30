@@ -286,40 +286,44 @@ test('the owner limits an app, reads what it did and takes it back', async (t) =
           }
           await pool.query('ANALYZE platform.connection_acts');
         };
-        await copies(30, '1 day');
-        const week = await read('did', 'All');
-        assert.equal(week.reaches?.days, 7);
-        assert.equal(week.leftOut, undefined);
-        const before = (await rows('did', 'All')).length;
-        assert.equal(week.total, before);
-        assert.ok(before < 20, `${String(before)}: the days before it too`);
-        await copies(60_000, '50 milliseconds');
-        const elm = await make('Elm');
-        assert.equal(elm.status, 200, JSON.stringify(elm.body));
-        const flood = await read('did', 'All');
-        assert.equal(flood.total, 50_000);
-        assert.match(
-          flood.leftOut!,
-          /Only the newest 50,000 are here.*the older ones are not shown/u,
-        );
-        const [first] = flood.rows;
-        assert.equal(first!.recordId, elm.body.record);
-        const page = await fetch(
-          new URL(
-            (await press('did', 'undoAppAct', first!.rowId)).path,
-            app.baseUrl,
-          ),
-          { headers: OWNER },
-        );
-        assert.match(await page.text(), /Only the newest 50,000 are here/u);
-        assert.equal((await nameOf(elm.body.record!)).gone, true);
-        // One that is not shown any more is still a change that can be taken back.
-        const late = await press('did', 'undoAppAct', old!.rowId);
-        assert.match(late.says, /It is undone/u);
-        assert.equal((await nameOf(alder.body.record!)).gone, true);
-        await pool.query(
-          "SET session_replication_role='replica'; DELETE FROM platform.connection_acts WHERE act_key=act_id; RESET session_replication_role",
-        );
+        try {
+          await copies(30, '1 day');
+          const week = await read('did', 'All');
+          assert.equal(week.reaches?.days, 7);
+          assert.equal(week.leftOut, undefined);
+          const before = (await rows('did', 'All')).length;
+          assert.equal(week.total, before);
+          assert.ok(before < 20, `${String(before)}: the days before it too`);
+          await copies(60_000, '50 milliseconds');
+          const elm = await make('Elm');
+          assert.equal(elm.status, 200, JSON.stringify(elm.body));
+          const flood = await read('did', 'All');
+          assert.equal(flood.total, 50_000);
+          assert.match(
+            flood.leftOut!,
+            /Only the newest 50,000 are here.*the older ones are not shown/u,
+          );
+          const [first] = flood.rows;
+          assert.equal(first!.recordId, elm.body.record);
+          const page = await fetch(
+            new URL(
+              (await press('did', 'undoAppAct', first!.rowId)).path,
+              app.baseUrl,
+            ),
+            { headers: OWNER },
+          );
+          assert.match(await page.text(), /Only the newest 50,000 are here/u);
+          assert.equal((await nameOf(elm.body.record!)).gone, true);
+          // One that is not shown any more is still a change that can be taken back.
+          const late = await press('did', 'undoAppAct', old!.rowId);
+          assert.match(late.says, /It is undone/u);
+          assert.equal((await nameOf(alder.body.record!)).gone, true);
+        } finally {
+          // The steps after this one do without them, however it went.
+          await pool.query(
+            "SET session_replication_role='replica'; DELETE FROM platform.connection_acts WHERE act_key=act_id; RESET session_replication_role",
+          );
+        }
       },
     );
 
