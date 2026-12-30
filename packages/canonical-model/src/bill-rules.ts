@@ -7,6 +7,7 @@
  * a name, an amount or a place in a list.
  */
 import { z } from 'zod';
+import { readMinor } from './money-text.js';
 
 export type BillWait =
   /** Something was booked, by the record or a line of it, and none of it is
@@ -200,6 +201,15 @@ export function differenceText(
         .trimEnd()}…, ${words}`
     : words.slice(0, length);
 }
+
+/** An agreed amount in cents. Empty is nothing agreed; what cannot be read in
+ * cents stops the press, for counted as nothing it would leave a deposit out. */
+export const agreedMinor = (value: string | null | undefined): bigint => {
+  if (value === null || value === undefined) return 0n;
+  const cents = readMinor(value.trim(), 2);
+  if (cents === null) throw new Error('bill rules: not an amount in cents');
+  return cents;
+};
 
 export interface DepositLine {
   readonly id: string;
