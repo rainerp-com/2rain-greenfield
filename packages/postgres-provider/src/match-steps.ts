@@ -54,6 +54,8 @@ interface Line {
   /** The largest difference the company allows, in minor units; -1: what it says
    * is an amount this currency does not have. */
   readonly most: string;
+  /** False by the tick of who prepares the month: it books nothing. */
+  readonly mayDiffer: boolean;
   readonly differenceAccount: string | null;
   readonly open: number;
   readonly entries: readonly {
@@ -315,8 +317,7 @@ export function matchEngines(options: {
     const money = (units: string | bigint) => shown(units, line.minorUnit);
     const most = BigInt(line.most) >= 0n ? line.most : '0';
     // The tick of who prepares the month books nothing: said before the yes.
-    const mayDiffer =
-      most !== '0' && (await wayIn(view, operation, thing.company)) === 'own';
+    const mayDiffer = most !== '0' && line.mayDiffer;
     const facts: StepPart = {
       kind: 'facts',
       rows: [

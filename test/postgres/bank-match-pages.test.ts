@@ -331,6 +331,24 @@ test(
         );
 
         await t.test(
+          'who has no right to it sees no match and matches nothing',
+          async () => {
+            // Everything but the right to match.
+            await g.holds('buyer', COMPANY, [
+              'northstar.ledger:permission.bank_reconcile',
+            ]);
+            await assert.rejects(read(MATCHES, 'buyer'));
+            const [line] = await lines([500], 'Not theirs');
+            const open = await http('buyer').open(
+              at[LINES]!,
+              tie.actionId,
+              line,
+            );
+            assert.doesNotMatch(open.html, /tick:entries/u);
+          },
+        );
+
+        await t.test(
           'who only prepares the month is told before the yes that their role books no difference',
           async () => {
             await g.holds(
@@ -348,24 +366,6 @@ test(
               short.text.slice(-1200),
             );
             assert.doesNotMatch(short.text, /is booked on 6000/u);
-          },
-        );
-
-        await t.test(
-          'who has no right to it sees no match and matches nothing',
-          async () => {
-            // Everything but the right to match.
-            await g.holds('buyer', COMPANY, [
-              'northstar.ledger:permission.bank_reconcile',
-            ]);
-            await assert.rejects(read(MATCHES, 'buyer'));
-            const [line] = await lines([500], 'Not theirs');
-            const open = await http('buyer').open(
-              at[LINES]!,
-              tie.actionId,
-              line,
-            );
-            assert.doesNotMatch(open.html, /tick:entries/u);
           },
         );
       },

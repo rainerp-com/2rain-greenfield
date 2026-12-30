@@ -1077,7 +1077,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, r.reconciliation_id)),
     'typed', (SELECT coalesce(jsonb_agg(jsonb_build_object('statementLine', x->'statementLine',
         'entry', (SELECT jsonb_build_object('entryNumber', v.entry_number, 'lineNumber', j.line_number,
-            'date', to_char(v.accounting_date, 'YYYY-MM-DD'), 'amount', north_star_internal.bank_entry_left(r.company_id, j.entry_id, j.line_number),
+            'date', to_char(v.accounting_date, 'YYYY-MM-DD'), 'amount',
+            -- What is left of it, and what this very line tells of it: that comes free when it is matched again.
+            north_star_internal.bank_entry_left(r.company_id, j.entry_id, j.line_number) + (SELECT coalesce(sum(m.amount), 0)::bigint
+              FROM platform.bank_reconciliation_matches m JOIN platform.bank_statement_lines h ON (h.tenant_id, h.environment_id, h.line_id)
+                = (m.tenant_id, m.environment_id, m.line_id) AND (h.reconciliation_id, h.line_number::text) = (r.reconciliation_id, x->>'statementLine')
+              WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id, m.entry_line) = (t, e, r.company_id, j.entry_id, j.line_number) AND m.live),
             'reference', north_star_internal.bank_entry_reference(r.company_id, j.entry_id),
             -- A voided deposit's entry that nets: the entry number of its pair,
             -- which the same step must match (ruling B i).
@@ -1252,6 +1257,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, l.account_id)),
     'finished', k.state IS NOT DISTINCT FROM 'completed',
     'most', north_star_internal.bank_match_most(rule, l.currency_code)::text,
+    -- By the tick of who prepares the month none is booked: the act asks the same.
+    'mayDiffer', NOT north_star_internal.role_press_only('prepareMonth', company, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank'),
     'differenceAccount', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)
       = (t, e, company, rule#>>'{difference,account}'))); END $$;
 
