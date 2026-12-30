@@ -1,4 +1,5 @@
 import { INVENTORY_DOCUMENT_POSTING_ENGINE } from './inventory-document-posting.js';
+import { WHOLE_ID } from './record-id.js';
 
 /**
  * COUNT-BOOKS-1: what a person said yes to, beside the count or stock
@@ -53,8 +54,6 @@ export const mayTakeLinesOut = (
 ): boolean =>
   operation.confirmation === 'none' &&
   postsStockDifference({ ...operation, confirmation: 'humanRequired' });
-
-const LINE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 export const STATED_COST = /^\d{1,12}(?:\.\d{1,6})?$/u;
 
 /** The input as the page writes it, or null when it is anything else. */
@@ -81,7 +80,7 @@ export function parseStockDifferenceInput(
       record(foundCosts) &&
       Object.entries(foundCosts).every(
         ([line, cost]) =>
-          LINE.test(line) &&
+          WHOLE_ID.test(line) &&
           record(cost) &&
           Object.keys(cost).length === 2 &&
           typeof cost.unitCost === 'string' &&
@@ -99,7 +98,7 @@ export function parseStockDifferenceInput(
 export const parseLinesTakenOut = (value: unknown): readonly string[] | null =>
   Array.isArray(value) &&
   value.length > 0 &&
-  value.every((id) => typeof id === 'string' && LINE.test(id)) &&
+  value.every((id) => typeof id === 'string' && WHOLE_ID.test(id)) &&
   new Set(value).size === value.length
     ? (value as readonly string[])
     : null;

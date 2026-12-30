@@ -42,6 +42,7 @@ import type { TrustedRequestContext } from '../../../packages/runtime/src/reques
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import { check } from './staff-protocol.js';
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 
 /**
  * SIGNIN-PAGE-1: the Customize page for a signed-in person, off unless the
@@ -521,9 +522,7 @@ export function staffCustomize(
       });
     /** The person's own saved change, and whether its kind is open now. */
     const saved = async (patchId: string) => {
-      const row = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(patchId)
-        ? (await own(patchId))[0]
-        : undefined;
+      const row = WHOLE_ID.test(patchId) ? (await own(patchId))[0] : undefined;
       if (!row) return null;
       const change: unknown = JSON.parse(row.payload.toString('utf8'));
       const parsed = parseCustomizationPatch(change);

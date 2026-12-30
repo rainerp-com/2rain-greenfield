@@ -523,6 +523,7 @@ const suiteDefinitions = [
       'test/unit/record-finish.test.ts',
       'test/unit/record-follows-press.test.ts',
       'test/unit/record-hold-model.test.ts',
+      'test/unit/record-id.test.ts',
       'test/unit/record-import-csv.test.ts',
       'test/unit/record-import-task.test.ts',
       'test/unit/record-invoiced-words.test.ts',

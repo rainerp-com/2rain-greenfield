@@ -25,6 +25,7 @@ import type {
   ScheduleOutcome,
   ScheduleScope,
 } from './schedule-work.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 export interface DueRecord {
   readonly recordId: string;
@@ -229,13 +230,11 @@ const WITHHELD: Readonly<Record<string, string>> = {
 const WITHHELD_OTHERWISE =
   'The permission for this work no longer stands. It is paused until an owner gives a new one.';
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 /** A page out of order would skip records silently when a run goes on. */
 function checkedPage(page: DuePage, after: string | null, limit: number) {
   let last = after ?? '';
   for (const { recordId, because } of page.due) {
-    if (!uuid.test(recordId) || recordId <= last)
+    if (!WHOLE_ID.test(recordId) || recordId <= last)
       throw new DailyWorkRefusal('daily.dueOutOfOrder');
     if (because.length < 1 || because.length > 200)
       throw new DailyWorkRefusal('daily.dueWithoutCause');
@@ -243,7 +242,7 @@ function checkedPage(page: DuePage, after: string | null, limit: number) {
   }
   if (
     page.due.length > limit ||
-    (page.next !== null && (!uuid.test(page.next) || page.next < last)) ||
+    (page.next !== null && (!WHOLE_ID.test(page.next) || page.next < last)) ||
     (page.next !== null && page.next === after)
   )
     throw new DailyWorkRefusal('daily.dueOutOfOrder');

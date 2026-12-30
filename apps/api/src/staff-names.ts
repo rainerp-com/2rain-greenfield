@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { check, digest, type StaffRealm } from './staff-protocol.js';
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 
 /**
  * STAFF-PICKERS-1. A contact or company the signed-in person chose by name.
@@ -19,13 +20,12 @@ export interface VouchedName {
 /** Names one ERP page offers, and so one request may have vouched for. */
 export const NAMES_PAGE = 50;
 export const NAME_SECONDS = 900;
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 export function vouchedName(value: unknown): VouchedName {
   check(typeof value === 'object' && value !== null);
   const { kind, id, name, detail } = value as Record<string, unknown>;
   check(kind === 'contact' || kind === 'company');
-  check(typeof id === 'string' && uuid.test(id));
+  check(typeof id === 'string' && WHOLE_ID.test(id));
   check(typeof name === 'string' && name.trim() && name.length <= 240);
   check(typeof detail === 'string' && detail.length <= 240);
   return { kind, id, name, detail };

@@ -32,6 +32,7 @@ import {
 import { withTrustedRequestTransaction } from './request-context.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { exactText } from './exact-quantity.js';
+import { VERSIONED_ID } from '../../canonical-model/src/record-id.js';
 
 /**
  * STOCK-COUNTS: the stock count's route on the posting capability. A count
@@ -1453,11 +1454,7 @@ function requiredText(value: unknown, name: string): string {
 
 function requiredUuid(value: unknown, name: string): string {
   const text = requiredText(value, name).toLowerCase();
-  if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-      text,
-    )
-  ) {
+  if (!VERSIONED_ID.test(text)) {
     throw inputError(`${name} must be a UUID`);
   }
   return text;

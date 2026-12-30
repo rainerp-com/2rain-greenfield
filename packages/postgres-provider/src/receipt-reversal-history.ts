@@ -9,6 +9,7 @@ import {
   type ReversalHistory,
   type SettlementRow,
 } from './receipt-issue-reversal.js';
+import { WHOLE_ID } from '../../canonical-model/src/record-id.js';
 
 // Private read of the stored history a bill void is planned from. The caller
 // owns authorization, the transaction and the record and receipt locks; this
@@ -98,8 +99,6 @@ SELECT current_setting('transaction_isolation') AS isolation,
      'currencyCode',r.currency_code,'clearingAccountId',r.clearing_account_id::text,
      'receiptEntryId',r.original_entry_id::text,'receiptLineNumber',r.original_line_number)
      ORDER BY r.movement_id),'[]'::jsonb) FROM entitlements r) AS entitlements`;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 function fail(code: string): never {
   throw new Error(`RECEIPT_REVERSAL_HISTORY_${code}`);
@@ -275,8 +274,8 @@ export async function planStoredReceiptReversal(
   expectedDigest?: string,
 ) {
   if (
-    !UUID.test(target.companyId) ||
-    !UUID.test(target.recordId) ||
+    !WHOLE_ID.test(target.companyId) ||
+    !WHOLE_ID.test(target.recordId) ||
     !target.entityId ||
     !target.currencyCode
   )
