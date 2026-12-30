@@ -603,8 +603,8 @@ void test('a paper that says its days and was entered again: what the old one le
 void test('what a person said at one month-end takes nothing off a month-end before it', () => {
   const rows = owedRows({
     today: '2027-02-01',
-    closedThrough: '2026-11-30',
-    booksStart: null,
+    closedThrough: null,
+    booksStart: '2026-12-01',
     from: 0n,
     monthAt: () => '2026-12-01',
     owedAt: () => 6_000n,
