@@ -462,6 +462,8 @@ export interface FileImportFile {
  * once: their rows do not stand together, or some of them are the same. */
 export interface FileRowsApart {
   readonly count: number;
+  /** Known by it: which records these are, and of which rows. */
+  readonly of?: string;
   readonly some: readonly {
     /** The first of its rows: what an answer about it alone goes by. */
     readonly row: number;
@@ -476,6 +478,9 @@ export interface FileRowsApart {
  * and comes in once. Without an answer it stays out. */
 export type FileRowsJoined = 'one' | 'twice';
 export interface FileJoined {
+  /** What was asked when these were answered (`FileRowsApart.of`); where it is
+   * no longer that, it is asked anew. */
+  readonly of?: string;
   readonly all?: FileRowsJoined;
   /** For one of them, by its first row; `out`: it stays out whatever `all`. */
   readonly rows?: Readonly<Record<string, FileRowsJoined | 'out'>>;

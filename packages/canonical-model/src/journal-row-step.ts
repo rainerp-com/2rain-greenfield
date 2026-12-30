@@ -70,7 +70,7 @@ function stepFrom(operationId: string, posting: Posting): RowStep {
     undoes:
       'The exact opposite of each is posted, on its own day, so that every month is as it was before. Both entries stay in the books and name each other. One whose month was closed since stays as it is and is named.',
     undoesLater:
-      'The exact opposite of each is posted on {day}, because the month of its own day is closed. That month stays as it is, and the amounts are gone from {day} on. Both entries stay in the books and name each other.',
+      'The exact opposite of each is posted on {day}, because the month of its own day was closed when it was last tried. That month stays as it is, and the amounts are gone from {day} on. Both entries stay in the books and name each other.',
     says: 'Each record is posted with its lines: debit and credit agree, or it stays out. Taking an import back posts the exact opposite of each on its own day; both stay in the books.',
   };
 }

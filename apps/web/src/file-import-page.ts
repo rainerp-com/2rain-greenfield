@@ -303,6 +303,7 @@ export function renderFileImportPage(page: FileImportPage): string {
         ? rowsApart(match.apart)
         : page.joined && match.job !== undefined
           ? hidden('joinedAsked', 'yes') +
+            (page.joined.of ? hidden('joinedOf', page.joined.of) : '') +
             (page.joined.all ? hidden('joined', page.joined.all) : '') +
             Object.entries(page.joined.rows ?? {})
               .map(([row, answer]) => hidden(`joined-${row}`, answer))

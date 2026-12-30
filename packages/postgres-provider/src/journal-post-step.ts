@@ -281,14 +281,17 @@ export function postJournalEngine(options: {
         const problem = problemOf(found);
         if (problem) return problem;
         // A journal whose lines carry marks (a job, a shop) is posted only with
-        // the grant of its own review. The caller's one yes covers it: the grant
-        // is used below, in this transaction, and leaves this step nowhere.
+        // the grant of its own review. The caller's one yes covers it: looking
+        // gives none and stores none, and the press below makes its own.
         const prepared = acts.reviewed
           ? await operationGateway.prepareIssueConfirmation(
               view as View,
               acts.post,
               recordId,
               thing.company!,
+              undefined,
+              undefined,
+              false,
             )
           : null;
         const input = prepared?.review.input ?? {
@@ -319,7 +322,13 @@ export function postJournalEngine(options: {
                 acts.post,
                 input as ImmutableJsonValue,
                 yes.requestKey,
-                prepared?.grant ?? true,
+                prepared
+                  ? mediation.issueJournalGrant(
+                      view as View,
+                      acts.post,
+                      input as ImmutableJsonValue,
+                    )
+                  : true,
               );
               return done.outcome === 'succeeded'
                 ? {

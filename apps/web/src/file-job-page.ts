@@ -80,10 +80,14 @@ const some = (rows: readonly number[]) =>
     : rows.map(n).join(', ');
 /** Records whose rows may be there twice. One answer for all of them, and one of
  * its own for each where that is not right; without any, they stay out. */
-export const rowsApart = ({ count, some: named }: FileRowsApart): string => {
+export const rowsApart = ({
+  count,
+  of,
+  some: named,
+}: FileRowsApart): string => {
   const answers = (name: string, label: string, open: string, out: boolean) =>
     `<select name="${h(name)}" aria-label="${h(label)}"><option value="">${h(open)}</option><option value="one">One record with all these rows</option><option value="twice">Written twice: take it once</option>${out ? '<option value="out">Leave it out</option>' : ''}</select>`;
-  return `<fieldset data-import-apart>${hidden('joinedAsked', 'yes')}<legend>${h(`${records(count)} may be there twice`)}</legend><p>Their rows do not stand together, or some of the rows are the same. That can be right, or two lists were put under each other. What nobody answers stays out, and is named.</p><label class="field">All of them ${answers('joined', 'All of them', 'Leave them out', false)}</label><table><caption>${h(count > named.length ? `The first ${n(named.length)} of ${n(count)}` : 'Each of them')}</caption><thead><tr><th scope="col">Record</th><th scope="col">Rows</th><th scope="col">What was found</th><th scope="col">This one</th></tr></thead><tbody>${named
+  return `<fieldset data-import-apart>${hidden('joinedAsked', 'yes')}${of ? hidden('joinedOf', of) : ''}<legend>${h(`${records(count)} may be there twice`)}</legend><p>Their rows do not stand together, or some of the rows are the same. That can be right, or two lists were put under each other. What nobody answers stays out, and is named.</p><label class="field">All of them ${answers('joined', 'All of them', 'Leave them out', false)}</label><table><caption>${h(count > named.length ? `The first ${n(named.length)} of ${n(count)}` : 'Each of them')}</caption><thead><tr><th scope="col">Record</th><th scope="col">Rows</th><th scope="col">What was found</th><th scope="col">This one</th></tr></thead><tbody>${named
     .map(
       ({ row, rows, name, same }) =>
         `<tr data-import-apart-row="${String(row)}"><th scope="row">${h(name)}</th><td>${h(some(rows))}</td><td>${same ? 'Some rows are the same' : 'The rows stand apart'}</td><td>${answers(`joined-${String(row)}`, `${name}, rows ${some(rows)}`, 'As all of them', true)}</td></tr>`,
@@ -348,7 +352,7 @@ function standing(
       : `Saved: ${n(job.done)}. Not saved: ${n(job.skipped + job.failed)}.`,
   )}</p>${job.laterDay ? `<p data-import-undo-day>${h(`What stayed before because its month was closed goes back on ${repeatDayWords(job.laterDay)}; that month stays as it is. All else goes back on its own day.`)}</p>` : ''}${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${
     state.anotherDay
-      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day; that month then stays as it is. Only this goes on that day: anything else that is left is tried on its own day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
+      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day; that month then stays as it is. Only this goes on that day: anything else that is left is tried on its own day. If that month is open again by now, take the import back from its own page instead: then each goes on its own day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
       : ''
   }${notSaved(state, parts)}`;
 }

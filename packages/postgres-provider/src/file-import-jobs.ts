@@ -818,19 +818,23 @@ export function fileImportJobs(parts: FileJobParts): {
         },
         async (head) => {
           const totals = typedTotals(t, choices!, file, head);
+          // An answer is for the records that were asked about, and for no
+          // others: another column of the key makes others.
+          const joined =
+            file.joined !== undefined &&
+            (file.joined.of === undefined || file.joined.of === head.apart.of);
           const stops = [...head.stops, ...totals.stops];
           if (
             head.asks.length ||
             stops.length ||
             (head.repeated.groups > 0 && !file.repeats) ||
-            (head.apart.count > 0 && !file.joined)
+            (head.apart.count > 0 && !joined)
           ) {
             stopped = {
               asks: head.asks,
               ...(head.repeated.groups > 0 &&
                 !file.repeats && { repeated: head.repeated }),
-              ...(head.apart.count > 0 &&
-                !file.joined && { apart: head.apart }),
+              ...(head.apart.count > 0 && !joined && { apart: head.apart }),
               ...(stops.length && { problem: stops.slice(0, 5).join(' ') }),
             };
             return;
@@ -3455,7 +3459,7 @@ const SAYS = {
   ownWayBack:
     'What was done with each record is undone by its own way back, under the right to that. One that something rests on stays and is named.',
   laterDay:
-    'What was done with each is undone on {day}, because the month of its own day is closed.',
+    'What was done with each is undone on {day}, because the month of its own day was closed when it was last tried.',
   monthClosed:
     'The books of its day are closed now, so nothing was done to it. Once that month is open again, take the import back again.',
   notNow:

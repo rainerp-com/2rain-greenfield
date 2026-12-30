@@ -96,6 +96,45 @@ test('an entry that stands twice in one file is asked about', async (t) => {
         /Rows 4, 7, 8 have the same .+? do not stand together/u,
       );
     });
+    await t.test('rows that count as one record are said', async () => {
+      const page = await answered({ 'joined-2': 'one' });
+      const text = words(page.html);
+      assert.match(
+        text,
+        /Rows 2, 3, 12 and 13 count as one record\./u,
+        'the page does not say which rows were joined',
+      );
+      // Entry 17 is 700.00 so, and Alone 7.00.
+      assert.match(text, /Debit 707\.00 CAD Credit 707\.00 CAD/u);
+    });
+    await t.test(
+      'an answer is for the records that were asked about',
+      async () => {
+        const page = await asked();
+        const said = { ...w.columnsOf(page.html), ...cad(page.html) };
+        const [first, account] = ['column-1', 'column-4'].map(
+          (at) => said[at]!,
+        );
+        // The account names the entry now, so other rows belong together.
+        const now = await w.settle(
+          JOURNAL,
+          await w.postForm(JOURNAL, {
+            ...said,
+            joined: 'one',
+            'column-1': account!,
+            'column-4': first!,
+            // It differs within an account, and would be a fault of its own.
+            'column-3': 'ignore',
+          }),
+        );
+        assert.match(
+          now.html,
+          /data-import-apart/u,
+          'an answer about other records was taken for these',
+        );
+        assert.match(words(now.html), /1010, \S+ 3, 6, 8, 11, 13/u);
+      },
+    );
     await t.test(
       'one answer for all, and another for two of them',
       async () => {

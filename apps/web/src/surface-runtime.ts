@@ -8402,6 +8402,9 @@ export async function renderFileImport(
       form?.joinedAsked === 'yes'
         ? {
             ...(all && { all }),
+            ...(/^[0-9a-f]{32}$/u.test(form.joinedOf ?? '') && {
+              of: form.joinedOf!,
+            }),
             rows: Object.fromEntries(
               Object.entries(form).flatMap(([key, value]) => {
                 const row = /^joined-(\d{1,7})$/u.exec(key)?.[1];

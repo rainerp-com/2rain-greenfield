@@ -232,6 +232,16 @@ export interface PlannedFile {
   readonly records: readonly PlannedRecord[];
 }
 const NAMED = 50;
+/** So many records that somebody called one are named by their rows. */
+const JOINED_NAMED = 12;
+const rowsInWords = (rows: readonly number[]): string =>
+  rows.length > 20
+    ? `${rows.slice(0, 20).join(', ')} and ${String(rows.length - 20)} more`
+    : `${rows.slice(0, -1).join(', ')} and ${String(rows.at(-1))}`;
+/** Which records were asked about, and of which rows: where a column goes
+ * elsewhere and they come out otherwise, the answers are for others. */
+const apartMark = (found: readonly (readonly (number | boolean)[])[]) =>
+  createHash('sha256').update(JSON.stringify(found)).digest('hex').slice(0, 32);
 
 /** Which rows are left when a record was written more than once: one part of a
  * list that is the same part several times over, else one of each. Two equal
@@ -464,6 +474,7 @@ export function plannedFile(
   // some of them are the same, two lists may be pasted under each other: then the
   // person says whether it is one record, and without a word it stays out.
   const apart: { rows: readonly number[]; same: boolean }[] = [];
+  const joined: string[] = [];
   const twice = new Map<number, number>();
   const staysOut = new Map<number, string>();
   if (request.lineFields) {
@@ -474,6 +485,7 @@ export function plannedFile(
           field ? (cellsOf.get(row)?.[column] ?? '').trim() : '',
         ),
       );
+    const found: { group: (typeof groups)[number]; says: string[] }[] = [];
     for (const group of groups) {
       const { rows: own } = group;
       if (own.length < 2 || own.some((row) => why.has(row))) continue;
@@ -485,12 +497,20 @@ export function plannedFile(
       );
       if (together && !same) continue;
       apart.push({ rows: own, same });
+      found.push({ group, says });
+    }
+    for (const [index, { group, says }] of found.entries()) {
+      const { rows: own } = group;
+      const { same } = apart[index]!;
       const answer =
         request.joined?.rows?.[String(placeOf(own[0]!))] ??
         request.joined?.all ??
         'out';
       const places = [...new Set(own.map(placeOf))].join(', ');
-      if (answer === 'one') continue;
+      if (answer === 'one') {
+        joined.push(rowsInWords([...new Set(own.map(placeOf))]));
+        continue;
+      }
       if (answer === 'twice' && same) {
         const once = new Set(onceOf(says));
         const first = new Map(
@@ -623,8 +643,24 @@ export function plannedFile(
         groups: alike.length,
         some: alike.slice(0, 20).map((group) => group.map(placeOf)),
       },
+      // Whoever says yes reads which rows somebody called one record: their
+      // amounts are all in it.
+      ...(joined.length && {
+        notes: [
+          ...empty.notes,
+          `${joined
+            .slice(0, JOINED_NAMED)
+            .map((rows) => `Rows ${rows} count as one record.`)
+            .join(
+              ' ',
+            )}${joined.length > JOINED_NAMED ? ` So do the rows of ${String(joined.length - JOINED_NAMED)} more records that were asked about.` : ''}`,
+        ],
+      }),
       apart: {
         count: apart.length,
+        of: apartMark(
+          apart.map(({ rows: own, same }) => [same, ...own.map(placeOf)]),
+        ),
         some: apart.slice(0, NAMED).map(({ rows: own, same }) => ({
           row: placeOf(own[0]!),
           rows: [...new Set(own.map(placeOf))],

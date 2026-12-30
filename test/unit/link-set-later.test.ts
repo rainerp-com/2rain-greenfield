@@ -269,6 +269,25 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
   ]);
+  // And the same for posting one whose lines carry marks, inside a press whose
+  // own yes covers it: for the digest of its lines, which the ledger compares.
+  assert.deepEqual(callers('issueJournalGrant'), [
+    'packages/postgres-provider/src/journal-post-step.ts',
+  ]);
+  // The review of an engine hands a grant out too, for whoever shows it. Where it
+  // is only looked at, the caller says so and none is made.
+  assert.deepEqual(callers('prepareIssueConfirmation'), [
+    'apps/web/src/surface-runtime.ts',
+    'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/bulk-jobs.ts',
+    'packages/postgres-provider/src/journal-post-step.ts',
+    'packages/postgres-provider/src/open-item-step-engines.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+    'packages/postgres-provider/src/settle-rows.ts',
+    'packages/postgres-provider/src/tick-run.ts',
+    'packages/postgres-provider/src/write-off-step.ts',
+  ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
     // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
