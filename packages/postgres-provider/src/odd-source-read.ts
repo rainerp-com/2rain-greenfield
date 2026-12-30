@@ -55,6 +55,11 @@ import { recordNameSql } from './record-name-sql.js';
 
 type Bind = (value: unknown) => string;
 const RULES_AT_ONCE = 7;
+/** A condition as the planner takes it for half of the rows. Of what an engine's
+ * function gives it knows nothing: by the conditions as they stand it expects
+ * five rows, goes over all of them for each, and 5,000 take eight seconds. */
+const where = (condition: string) =>
+  `WHERE CASE WHEN ${condition} THEN true ELSE false END`;
 const monthsBefore = (day: string, months: number): string => {
   const [year, month, date] = day.split('-').map(Number) as [
     number,
@@ -196,8 +201,8 @@ function statementOf(
           is.kind === 'month' ? `,${raw(is.other)}::date AS other_day` : ''
         }
       FROM odd_base r
-      WHERE ${raw(rule.figure)}<>0 AND ${raw(rule.day)}::date BETWEEN ${looksBack || source.takesBack ? `${before(`${from}::date`)}` : `${from}::date`} AND ${to}::date
-        AND ${filled}${all ? '' : ` AND (${back} OR (${keep}))`})`);
+      ${where(`${raw(rule.figure)}<>0 AND ${raw(rule.day)}::date BETWEEN ${looksBack || source.takesBack ? `${before(`${from}::date`)}` : `${from}::date`} AND ${to}::date
+        AND ${filled}${all ? '' : ` AND (${back} OR (${keep}))`}`)})`);
     if (hides !== 'false')
       shorts.push(
         `SELECT count(*)::int AS hidden FROM odd_all${n} WHERE hides AND (keeps OR back)`,
@@ -207,14 +212,14 @@ function statementOf(
     // leave out: the last before it, as brackets close.
     steps.push(
       source.takesBack
-        ? `odd_sized${n} AS MATERIALIZED (SELECT *,abs(figure) AS size,(sign(figure)*(CASE WHEN back THEN -1 ELSE 1 END))::int AS stands FROM odd_all${n} WHERE NOT hides),
+        ? `odd_sized${n} AS MATERIALIZED (SELECT *,abs(figure) AS size,(sign(figure)*(CASE WHEN back THEN -1 ELSE 1 END))::int AS stands FROM odd_all${n}${hides === 'false' ? '' : ` ${where('NOT hides')}`}),
           odd_back${n} AS (SELECT DISTINCT ${same} FROM odd_sized${n} WHERE back),
           odd_open${n} AS (SELECT *,sum(CASE WHEN back THEN -1 ELSE 1 END) OVER (PARTITION BY ${same} ORDER BY day,back,row_id) AS open
             FROM odd_sized${n} JOIN odd_back${n} USING (${same})),
-          odd_gone${n} AS (SELECT row_id FROM (SELECT row_id,back,open,min(open) OVER (PARTITION BY ${same} ORDER BY day,back,row_id
+          odd_gone${n} AS MATERIALIZED (SELECT row_id FROM (SELECT row_id,back,open,min(open) OVER (PARTITION BY ${same} ORDER BY day,back,row_id
               ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS low FROM odd_open${n}) o WHERE back OR coalesce(low<open,false)),
-          odd_live${n} AS (SELECT s.* FROM odd_sized${n} s WHERE keeps AND NOT back AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`
-        : `odd_live${n} AS (SELECT * FROM odd_all${n} WHERE NOT hides)`,
+          odd_live${n} AS MATERIALIZED (SELECT s.* FROM odd_sized${n} s ${where('keeps AND NOT back')} AND NOT EXISTS (SELECT FROM odd_gone${n} g WHERE g.row_id=s.row_id))`
+        : `odd_live${n} AS MATERIALIZED (SELECT * FROM odd_all${n}${hides === 'false' ? '' : ` ${where('NOT hides')}`})`,
     );
     let found: string;
     // What makes a finding of one entry; its lines on another day are another
@@ -312,13 +317,14 @@ function statementOf(
     text: `WITH odd_base AS MATERIALIZED (${typed.text}),
       ${steps.join(',\n      ')},
       odd_every AS MATERIALIZED (SELECT row_number() OVER () AS k,u.* FROM (${answers.join(' UNION ALL ')}) u),
-      odd_lines AS (SELECT e.k,jsonb_agg((${json('b')}) ORDER BY l.place) AS lines
-        FROM odd_every e CROSS JOIN LATERAL unnest(e.lines) WITH ORDINALITY l(row_id,place) JOIN odd_base b ON b.row_id=l.row_id GROUP BY e.k)
+      odd_lines AS MATERIALIZED (SELECT e.k,jsonb_agg((${json('b')}) ORDER BY l.place) AS lines
+        FROM odd_every e CROSS JOIN LATERAL unnest(e.lines) WITH ORDINALITY l(row_id,place) JOIN odd_base b ON b.row_id=l.row_id GROUP BY e.k),
+      odd_others AS MATERIALIZED (SELECT e.k,(${json('o')}) AS other FROM odd_every e JOIN odd_base o ON o.row_id=e.other_id)
       SELECT ${shorts.length ? `(SELECT coalesce(sum(hidden),0)::int FROM (${shorts.join(' UNION ALL ')}) s)` : '0'} AS hidden,
         (SELECT coalesce(jsonb_agg(to_jsonb(f) ORDER BY f.at,f.thing COLLATE "C",f.row_id COLLATE "C"),'[]') FROM (
           SELECT e.at,e.lines[1] AS row_id,e.thing,e.alike,e.n::text AS n,e.beside,l.lines,
-            CASE WHEN o.row_id IS NOT NULL THEN (${json('o')}) END AS other,o.row_id AS other_id
-          FROM odd_every e JOIN odd_lines l USING (k) LEFT JOIN odd_base o ON o.row_id=e.other_id) f) AS found`,
+            o.other,CASE WHEN o.k IS NOT NULL THEN e.other_id END AS other_id
+          FROM odd_every e JOIN odd_lines l USING (k) LEFT JOIN odd_others o USING (k)) f) AS found`,
   };
 }
 

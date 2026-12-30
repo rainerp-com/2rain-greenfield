@@ -3,13 +3,16 @@
  * EXPLAIN-1: the same rules over the posted lines of the books. An entry booked
  * twice is found once, however many lines it has; what was taken back and booked
  * again is not twice; a job on an account it never stood on is found, and only
- * what was before it counts. And the speed: twenty rules together over 100,000
+ * what was before it counts. An entry stands there once for each different
+ * finding, with every line of it, and a yes to one never hides another. An engine
+ * the test makes up shows what no window of days may change. And the speed: twenty rules together over 100,000
  * rows of a type without money, inside the time a list has.
  */
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
+import { bindCondition } from '../../packages/canonical-model/src/condition.js';
 import { BOOKS_COLUMNS as C } from '../../packages/canonical-model/src/books-sources.js';
 import type { ProvidedSource } from '../../packages/canonical-model/src/engine-sources.js';
 import type { OddRule } from '../../packages/canonical-model/src/odd-rules.js';
@@ -19,6 +22,10 @@ import {
   ODD_SOURCE,
   oddPartId,
 } from '../../packages/canonical-model/src/odd-source.js';
+import {
+  isOneOf,
+  sourceValues,
+} from '../../packages/canonical-model/src/source-condition.js';
 import {
   engineSourceReader,
   registerEngineSourceReader,
@@ -34,6 +41,7 @@ import {
   made,
   oddList,
   oddReaders,
+  RIGHT,
   withCasks,
 } from '../helpers/odd-entries-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
@@ -52,25 +60,33 @@ const books = (label: string, more: object) => ({
   figure: C.net,
   ...more,
 });
-/** Every rule there may be: three over the books, the others over the casks. */
+/** Every rule there may be: four over the books, the others over the casks. */
 const RULES = [
   books('Booked twice', {
     how: 'twice',
     by: [C.code, C.party, C.job],
     days: '0',
+    ...RIGHT,
+  }),
+  books('Round costs', {
+    how: 'round',
+    round: ['CAD 1000 from 5000'],
+    only: [`${C.group}=operating`],
+    ...RIGHT,
   }),
   books('A new account for a job', {
     how: 'together',
     first: C.job,
     second: C.code,
     least: '3',
+    ...RIGHT,
   }),
   books('A cost below zero', {
     how: 'side',
     must: 'above',
     only: [`${C.group}=operating`],
   }),
-  ...Array.from({ length: 17 }, (_, n) => {
+  ...Array.from({ length: 16 }, (_, n) => {
     const kinds = [
       { how: 'twice', by: [cask('name'), cask('cellar')], days: String(n % 4) },
       {
@@ -107,7 +123,7 @@ test(
       async (w) => {
         const company = await w.company();
         const app = await opened(w, 'odd-entries-books');
-        const { list } = oddReaders(app.runtime);
+        const { list, right } = oddReaders(app.runtime);
         const today = Date.now();
         const ago = (days: number) =>
           new Date(today - days * 86_400_000).toISOString().slice(0, 10);
@@ -208,56 +224,253 @@ test(
           },
         );
 
-        await t.test(
-          'a name that is hidden in a row is not compared',
-          async () => {
-            // A made-up engine that says "Behind a door" where it hides a name.
-            const fog = (local: string) => `fog.engine:column.${local}`;
-            const FOG = 'fog.engine:source.sightings';
-            const source: ProvidedSource = {
-              provider: 'fog.engine',
-              sourceId: FOG,
-              label: 'Sightings',
-              row: 'one sighting',
-              columns: [
-                { columnId: fog('day'), label: 'Day', value: { kind: 'date' } },
-                { columnId: fog('who'), label: 'Who', value: { kind: 'text' } },
-                {
-                  columnId: fog('how_many'),
-                  label: 'How many',
-                  value: { kind: 'count', unit: 'birds' },
-                },
+        await t.test('each different finding of an entry', async (tt) => {
+          const other = await w.company();
+          for (const [code, kind, label] of [
+            ['1010', 'cash', 'Bank'],
+            ['5100', 'expense', 'Rent'],
+            ['5200', 'expense', 'Phone'],
+            ['5300', 'expense', 'Steel'],
+            ['6400', 'expense', 'Repairs'],
+          ])
+            await w.pool.query(
+              'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$6)',
+              [
+                ...w.scope,
+                other,
+                code,
+                `northstar.ledger:role.${kind!}`,
+                label,
               ],
-              parts: [],
-              companies: 'one',
-              speaksOf: 'period',
-              order: [],
-              limits: { rows: 100 },
-            };
-            registerEngineSourceReader({
-              provider: 'fog.engine',
-              source: (at) =>
-                Promise.resolve({
-                  kind: 'statement',
-                  text: `SELECT * FROM (VALUES ('1',$1::date,'Heron',4),('2',$1::date,'Heron',4),
-                    ('3',$1::date,'Behind a door',7),('4',$1::date,'Behind a door',7)) v(row_id,day,who,many)`,
-                  values: [at.period!.to],
-                  columns: {
-                    day: fog('day'),
-                    who: fog('who'),
-                    many: fog('how_many'),
-                  },
-                  keptAs: ['Behind a door'],
-                }),
-            });
+            );
+          /** Costs by account, all paid from the bank. */
+          const spend = async (
+            days: number,
+            costs: readonly (readonly [string, number])[],
+            job?: string,
+          ) =>
+            (
+              await w.journal(
+                other,
+                [
+                  ...costs.map(
+                    ([code, amount]) =>
+                      [
+                        code,
+                        'debit',
+                        String(amount),
+                        job ? { [UNIT_LINK]: job } : {},
+                      ] as const,
+                  ),
+                  [
+                    '1010',
+                    'credit',
+                    String(costs.reduce((sum, [, one]) => sum + one, 0)),
+                  ],
+                ],
+                {},
+                { date: ago(days) },
+              )
+            ).post();
+          const found = async (label: string, view?: string) =>
+            (await list(other, view)).rows.filter(({ rule }) => rule === label);
+          /** The size of an amount as a list writes it: “1,500.00 CAD”. */
+          const sum = (of: { readonly amount?: string | null } | undefined) =>
+            Number(String(of?.amount).replace(/[^\d.]/gu, ''));
+          const amounts = (rows: Awaited<ReturnType<typeof found>>) =>
+            rows.map(sum).sort((x, y) => x - y);
+          const agree = async (rowId: string) => {
+            const button = await right(other, rowId);
+            const seen = await button.read({ why: 'It is' });
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            const done = await button.yes(seen, { why: 'It is' });
+            assert.equal(done?.kind, 'done', JSON.stringify(done));
+            return JSON.stringify(seen);
+          };
+
+          await tt.test('one entry in two pairs', async () => {
+            await spend(12, [
+              ['5100', 1500],
+              ['5200', 80],
+            ]);
+            await spend(12, [['5100', 1500]]);
+            await spend(12, [['5200', 80]]);
+            const both = await found('Booked twice');
+            assert.deepEqual(
+              amounts(both),
+              [80, 1500],
+              'a second pair of one entry is not told',
+            );
+            await agree(both.find((one) => sum(one) === 80)!.rowId);
+            assert.deepEqual(
+              amounts(await found('Booked twice')),
+              [1500],
+              'a yes to one pair hides the other',
+            );
+          });
+          await tt.test(
+            'a journal copied whole stands there once',
+            async () => {
+              for (let n = 0; n < 2; n += 1)
+                await spend(14, [
+                  ['5100', 1501],
+                  ['5200', 81],
+                ]);
+              const rows = (await found('Booked twice')).filter(
+                (one) => sum(one) === 1582,
+              );
+              assert.equal(rows.length, 1);
+              assert.equal((await found('Booked twice')).length, 2);
+              assert.match(
+                String(rows[0]!.about),
+                /; and 2 more lines of this entry$/u,
+              );
+              const read = await agree(rows[0]!.rowId);
+              for (const line of [
+                /Account number 1010[^;"]*: -1582(?:\.00)? CAD/u,
+                /Account number 5100[^;"]*: 1501(?:\.00)? CAD/u,
+                /Account number 5200[^;"]*: 81(?:\.00)? CAD/u,
+              ])
+                assert.match(read, line, 'a line is not read before the yes');
+            },
+          );
+          await tt.test('two odd lines of one entry are one row', async () => {
+            await spend(10, [
+              ['5100', 5000],
+              ['5200', 20000],
+              ['5300', 7],
+            ]);
+            const [row, ...more] = await found('Round costs');
+            assert.deepEqual(more, []);
+            assert.equal(sum(row), 20000, 'not by its largest line');
+            assert.equal(row!.about, 'and 1 more line of this entry');
+            const read = await agree(row!.rowId);
+            assert.match(
+              read,
+              /Account number 5200: 20000(?:\.00)? CAD; Account number 5100: 5000(?:\.00)? CAD/u,
+            );
+            assert.deepEqual(await found('Round costs'), []);
+          });
+          await tt.test(
+            'two entries on the first day of a new pair',
+            async () => {
+              const job = await w.job(other, 'Weir');
+              for (let n = 0; n < 5; n += 1)
+                await spend(40 - n, [['5300', 31 + n]], job);
+              await spend(8, [['6400', 120]], job);
+              await spend(8, [['6400', 9800]], job);
+              const both = await found('A new account for a job');
+              assert.deepEqual(amounts(both), [120, 9800]);
+              await agree(both.find((one) => sum(one) === 120)!.rowId);
+              assert.deepEqual(
+                amounts(await found('A new account for a job')),
+                [9800],
+              );
+            },
+          );
+        });
+
+        await t.test('of an engine that the test makes up', async (tt) => {
+          // It says "Behind a door" where it hides a name.
+          const fog = (local: string) => `fog.engine:column.${local}`;
+          const FOG = 'fog.engine:source.sightings';
+          const words = { kind: 'text' } as const;
+          const source: ProvidedSource = {
+            provider: 'fog.engine',
+            sourceId: FOG,
+            label: 'Sightings',
+            row: 'one sighting',
+            columns: [
+              { columnId: fog('day'), label: 'Day', value: { kind: 'date' } },
+              { columnId: fog('who'), label: 'Who', value: words },
+              { columnId: fog('where'), label: 'Where', value: words },
+              { columnId: fog('walk'), label: 'Walk', value: words },
+              {
+                columnId: fog('back'),
+                label: 'Undoes',
+                value: { kind: 'yesNo' },
+              },
+              {
+                columnId: fog('how_many'),
+                label: 'How many',
+                value: { kind: 'count', unit: 'birds' },
+              },
+            ],
+            parts: [],
+            companies: 'one',
+            speaksOf: 'period',
+            order: [],
+            limits: { rows: 100 },
+            together: { columnId: fog('walk') },
+            takesBack: { columnId: fog('back') },
+          };
+          /** Walk, days ago, who, where, how many, and if it undoes another. */
+          type Sighting = readonly [
+            walk: string,
+            days: number,
+            who: string,
+            where: string,
+            many: number,
+            back?: true,
+          ];
+          let sightings: readonly Sighting[] | null = [];
+          let since = '';
+          registerEngineSourceReader({
+            provider: 'fog.engine',
+            source: (at) => {
+              since = at.period!.from;
+              return Promise.resolve(
+                sightings === null
+                  ? { kind: 'refused' as const }
+                  : {
+                      kind: 'statement' as const,
+                      text: `SELECT walk||'/'||n AS row_id,walk,day::date AS day,who,"where",many::numeric AS many,back
+                        FROM jsonb_to_recordset($1::jsonb) AS s(n int,walk text,day text,who text,"where" text,many int,back text) WHERE day::date BETWEEN $2::date AND $3::date`,
+                      values: [
+                        JSON.stringify(
+                          sightings.map(
+                            ([walk, days, who, where, many, back], n) => ({
+                              n,
+                              walk,
+                              day: ago(days),
+                              who,
+                              where,
+                              many,
+                              back: back ? 'yes' : 'no',
+                            }),
+                          ),
+                        ),
+                        at.period!.from,
+                        at.period!.to,
+                      ],
+                      columns: {
+                        walk: fog('walk'),
+                        day: fog('day'),
+                        who: fog('who'),
+                        where: fog('where'),
+                        many: fog('how_many'),
+                        back: fog('back'),
+                      },
+                      keptAs: ['Behind a door'],
+                    },
+              );
+            },
+          });
+          const ask = async (
+            is: OddRule['is'],
+            rows: readonly Sighting[] | null,
+            { from = 10, ...more }: Partial<OddRule> & { from?: number } = {},
+          ) => {
+            sightings = rows;
             const rule: OddRule = {
-              id: 'fog.engine:odd.twice',
-              label: 'Seen twice',
+              id: 'fog.engine:odd.rule',
+              label: 'Seen',
               sourceId: FOG,
               day: fog('day'),
               figure: fog('how_many'),
               months: 1,
-              is: { kind: 'twice', same: [fog('who')], days: 0 },
+              is,
+              ...more,
             };
             const answer = await engineSourceReader(ODD_PROVIDER).source!(
               {
@@ -265,7 +478,7 @@ test(
                 view: {},
                 storage: { entities: [] },
                 companies: [{ company, day: ago(0) }],
-                period: { from: ago(10), to: ago(0) },
+                period: { from: ago(from), to: ago(0) },
                 declared: {
                   detail: {
                     rules: [rule],
@@ -278,14 +491,152 @@ test(
               [oddPartId(rule)],
             );
             assert.ok(answer.kind === 'rows');
-            assert.deepEqual(
-              answer.rows.map(({ values }) => values[ODD.about]),
-              ['Who: Heron'],
-              'two hidden names were taken for one',
-            );
-            assert.equal(answer.partly, true, 'nothing says what is missing');
-          },
-        );
+            return {
+              ...answer,
+              marks: answer.rows.map(({ rowId }) => rowId).sort(),
+              said: answer.rows
+                .map(
+                  ({ values }) =>
+                    `${values[ODD.about]!} ${values[ODD.quantity]!}`,
+                )
+                .sort(),
+            };
+          };
+          const twice = (days: number) =>
+            ({ kind: 'twice', same: [fog('who')], days }) as const;
+
+          await tt.test(
+            'a name that is hidden in a row is not compared',
+            async () => {
+              const { said, partly } = await ask(twice(0), [
+                ['1', 0, 'Heron', 'Pond', 4],
+                ['2', 0, 'Heron', 'Pond', 4],
+                ['3', 0, 'Behind a door', 'Pond', 7],
+                ['4', 0, 'Behind a door', 'Pond', 7],
+              ]);
+              assert.deepEqual(
+                said,
+                ['Who: Heron 4'],
+                'two hidden names were taken for one',
+              );
+              assert.equal(partly, true, 'nothing says what is missing');
+            },
+          );
+          await tt.test('more days between two than its months', async () => {
+            const { said } = await ask(twice(62), [
+              ['1', 58, 'Heron', 'Pond', 4],
+              ['2', 5, 'Heron', 'Pond', 4],
+            ]);
+            assert.deepEqual(said, ['Who: Heron 4']);
+            assert.equal(since, ago(72));
+          });
+          await tt.test(
+            'no mark goes by the days somebody looks at',
+            async () => {
+              const weekly = Array.from({ length: 20 }, (_, n): Sighting => [
+                String(n),
+                3 + n * 7,
+                'Heron',
+                'Pond',
+                4,
+              ]);
+              const [near, far] = [
+                await ask(twice(7), weekly),
+                await ask(twice(7), weekly, { from: 100 }),
+              ];
+              assert.equal(near.marks.length, 1);
+              assert.deepEqual(far.marks, near.marks);
+              const two: readonly Sighting[] = [
+                ['1', 20, 'Heron', 'Pond', 40],
+                ['1', 5, 'Heron', 'Pond', 30],
+              ];
+              const round = {
+                kind: 'round',
+                amounts: [{ per: 'Birds', step: '10', from: '10' }],
+              } as const;
+              const [short, long] = [
+                await ask(round, two),
+                await ask(round, two, { from: 30 }),
+              ];
+              assert.equal(short.marks.length, 1);
+              assert.equal(long.marks.length, 2);
+              assert.ok(long.marks.includes(short.marks[0]!));
+            },
+          );
+          await tt.test(
+            'all odd lines of an entry are in its mark',
+            async () => {
+              const round = {
+                kind: 'round',
+                amounts: [{ per: 'birds', step: '10', from: '10' }],
+              } as const;
+              const of = (small: number) =>
+                ask(round, [
+                  ['1', 5, 'Heron', 'Pond', 50],
+                  ['1', 5, 'Gull', 'Pond', small],
+                ]);
+              const [was, same, now] = [
+                await of(20),
+                await of(20),
+                await of(30),
+              ];
+              assert.deepEqual(was.said, ['and 1 more line of this entry 50']);
+              assert.deepEqual(same.marks, was.marks);
+              assert.notDeepEqual(
+                now.marks,
+                was.marks,
+                'a line nobody read was said to be right',
+              );
+            },
+          );
+          await tt.test(
+            'on the wrong side, each entry of that day',
+            async () => {
+              const { said, marks } = await ask(
+                { kind: 'side', by: [fog('who')], least: 3 },
+                [
+                  ...[20, 19, 18].map((days): Sighting => [
+                    String(days),
+                    days,
+                    'Heron',
+                    'Pond',
+                    4,
+                  ]),
+                  ['1', 5, 'Heron', 'Pond', -2],
+                  ['2', 5, 'Heron', 'Pond', -90],
+                ],
+              );
+              assert.deepEqual(said, ['Who: Heron -2', 'Who: Heron -90']);
+              assert.equal(new Set(marks).size, 2);
+            },
+          );
+          await tt.test(
+            'what takes back a row outside of “only” leaves those inside alone',
+            async () => {
+              const { said } = await ask(
+                twice(2),
+                [
+                  ['1', 5, 'Heron', 'Pond', 4],
+                  ['2', 5, 'Heron', 'Pond', 4],
+                  ['3', 4, 'Heron', 'Marsh', 4],
+                  ['4', 3, 'Heron', 'Marsh', -4, true],
+                ],
+                {
+                  keep: bindCondition(
+                    isOneOf(fog('where'), ['Pond']),
+                    sourceValues(source),
+                  ),
+                },
+              );
+              assert.deepEqual(said, ['Who: Heron 4']);
+            },
+          );
+          await tt.test('a source that refuses is named', async () => {
+            const { rows, unread } = await ask(twice(0), null);
+            assert.deepEqual(rows, []);
+            assert.deepEqual(unread, ['northstar.odd:part.odd.rule']);
+          });
+        });
 
         await t.test('twenty rules over 100,000 rows', async () => {
           const recordId = await made(w, company, CASK, {

@@ -95,7 +95,15 @@ test(
           );
         const vine = await grower(company, 'Vine Hill');
         const moor = await grower(company, 'Moor End');
-        await filled(company, 'C1', vine, 'upper', 50, '120.5', 10);
+        const first = await filled(
+          company,
+          'C1',
+          vine,
+          'upper',
+          50,
+          '120.5',
+          10,
+        );
         await filled(company, 'C2', vine, 'upper', 40, '80.25');
         await filled(company, 'C3', vine, 'upper', 30, '64');
         await filled(company, 'C4', vine, 'upper', 20, '99.5');
@@ -170,6 +178,11 @@ test(
             const round = await find('Round casks');
             const { seen, done } = await press(round.rowId, 'A big one');
             assert.match(JSON.stringify(seen), /a multiple of 100/u);
+            assert.match(
+              JSON.stringify(seen),
+              /"Figure","value":"600(?:\.00)? l"/u,
+              'the figure is not read before the yes',
+            );
             assert.equal(done!.kind, 'done', JSON.stringify(done));
             const left = await list(company);
             assert.deepEqual(by(left.rows, 'Round casks'), []);
@@ -330,6 +343,66 @@ test(
             ['C1'],
           );
         });
+
+        await t.test('a day that changed is worth a look again', async () => {
+          const label = 'Sealed in another month';
+          const { rowId } = await find(label);
+          assert.equal((await press(rowId, 'So it was')).done!.kind, 'done');
+          assert.equal((await find(label, 'Said to be right')).title, 'C1');
+          const done = await w.world.invoke('custom_cask_update', {
+            recordId: first,
+            expectedRevision: 1,
+            patch: { [cask('filled_on')]: ago(47) },
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          assert.equal(
+            (await find(label))?.title,
+            'C1',
+            'a day nobody read was said to be right',
+          );
+        });
+
+        await t.test(
+          'every entry of the first day of a new pair, each with its own yes',
+          async () => {
+            const weir = await grower(company, 'Weir');
+            for (let n = 0; n < 5; n += 1)
+              await filled(
+                company,
+                `W${String(n)}`,
+                weir,
+                'upper',
+                40 - n,
+                '31',
+              );
+            await filled(company, 'W small', weir, 'lower', 8, '120');
+            await filled(company, 'W large', weir, 'lower', 8, '9801');
+            const met = async (view?: string) =>
+              (await list(company, view)).rows.filter(({ title }) =>
+                /^W /u.test(String(title)),
+              );
+            const both = await met();
+            assert.deepEqual(
+              both.map(({ title }) => title).sort(),
+              ['W large', 'W small'],
+              'an entry of that day is not told',
+            );
+            const small = both.find(({ title }) => title === 'W small')!;
+            assert.equal(
+              (await press(small.rowId, 'A sample')).done!.kind,
+              'done',
+            );
+            assert.deepEqual(
+              (await met()).map(({ title }) => title),
+              ['W large'],
+              'a yes to one entry hides another',
+            );
+            assert.deepEqual(
+              (await met('Said to be right')).map(({ title }) => title),
+              ['W small'],
+            );
+          },
+        );
         await customize.close();
         await app.close();
       },

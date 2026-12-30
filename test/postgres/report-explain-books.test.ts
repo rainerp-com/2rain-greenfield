@@ -4,7 +4,8 @@
  * this year beside the last, over 100,000 posted entries with their 200,000
  * lines, and eight columns to try, read as a person through the gateway with
  * the time a report has. Every line over the limit is explained, and its causes
- * make the change to the cent.
+ * make the change to the cent. And the odd entries of the same books: how long
+ * the rules a company takes first, and as many as there may be, need of them.
  */
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -14,13 +15,14 @@ import {
   BOOKS_COLUMNS as C,
   markColumns,
 } from '../../packages/canonical-model/src/books-sources.js';
+import { ODD_SOURCE } from '../../packages/canonical-model/src/odd-source.js';
 import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
 import { sourceExact } from '../../packages/canonical-model/src/source-report-read.js';
 import { applied } from '../helpers/books-ask-design.js';
 import { opened } from '../helpers/books-proof-world.js';
 import { UNIT } from '../helpers/ledger-cost-object-fixture.js';
 import type { Json } from '../helpers/monthly-books-designs.js';
-import { oddReaders } from '../helpers/odd-entries-world.js';
+import { oddList, oddReaders } from '../helpers/odd-entries-world.js';
 import { SHOP, withResultMarks } from '../helpers/result-marks-world.js';
 import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { readReportPage } from '../helpers/source-report-pages.js';
@@ -70,8 +72,41 @@ const added = (authored: Json): Json => {
       ),
     },
   );
-  return applied(authored, [report]);
+  const reported = applied(authored, [report]);
+  const ruled = applied(reported, ODD_RULES);
+  return applied(ruled, [oddList(ruled)]);
 };
+const COSTS = [`${C.group}=operating`];
+/** The four kinds a company takes first, then the same again up to twenty. */
+const ODD_RULES: readonly Json[] = Array.from(
+  { length: Number(process.env.ODDN ?? 20) },
+  (_, n) => {
+    const kinds: readonly Json[] = [
+      { how: 'twice', by: [C.code, C.party, C.job], days: String(n % 3) },
+      {
+        how: 'together',
+        first: C.job,
+        second: C.code,
+        least: String(3 + n),
+        only: COSTS,
+      },
+      { how: 'side', by: [C.code], least: String(5 + n), only: COSTS },
+      {
+        how: 'round',
+        round: [`CAD ${String(1000 + n)} from 5000`],
+        only: COSTS,
+      },
+    ];
+    return {
+      kind: 'declareOddRule',
+      source: 'northstar.ledger:source.posted_lines',
+      label: `Rule ${String(n)}`,
+      day: C.day,
+      figure: C.net,
+      ...kinds[n % 4],
+    };
+  },
+);
 
 test('what changed in the books', { timeout: 900_000 }, async (t) => {
   await withResultMarks(
@@ -226,6 +261,29 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
             whole,
           );
         }
+      });
+      await t.test('the odd entries of the same books', async () => {
+        const took: number[] = [];
+        let rows = 0;
+        for (let n = 0; n < 4; n += 1) {
+          const start = performance.now();
+          const found = await as('manager', (view) =>
+            app.runtime.rowsOfRecord(view, {
+              sourceId: ODD_SOURCE,
+              company,
+              // Every entry there is, and those a rule compares it with.
+              days: 800,
+              most: 1_000,
+            }),
+          );
+          took.push(Math.round(performance.now() - start));
+          assert.ok(found, 'the odd entries are not told');
+          rows = found.rows.length;
+        }
+        assert.ok(rows > 0);
+        t.diagnostic(
+          `${String(ODD_RULES.length)} rules, 100,000 entries, 200,000 lines: ${took.join(', ')} ms`,
+        );
       });
       await app.close();
     },
