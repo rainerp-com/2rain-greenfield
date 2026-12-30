@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A8",
+  "entries": [
+    {
+      "name": "a8-charged-before-without-the-right",
+      "claim": "Who may not read the invoices, or not their lines, reads no amount when a record was billed before its price rules were changed.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  if (!o.invoicesSeen)\n",
+      "replacement": "  if (!o.invoicesSeen && found.charges.length === 0)\n",
+      "test": {
+        "files": ["test/postgres/billing-price-kind-replaced.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billing-price-kind-replaced.test.ts",
+          "name": "a week billed by the day, then a flat weekly price: refused in words, naming the charge; voided, the week is billed once",
+          "expected": "already billed CAD 210\\.00"
+        }
+      ]
+    }
+  ]
+}
