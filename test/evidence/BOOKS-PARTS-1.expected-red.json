@@ -38,6 +38,11 @@
           "file": "test/unit/placed-things.test.ts",
           "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
           "expected": "UNPLACED_THING_RELEASED"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "what a release retired is told by the release, and compared as declared",
+          "expected": "what is not placed is not seen"
         }
       ]
     },
@@ -123,6 +128,11 @@
           "file": "test/unit/placed-things.test.ts",
           "name": "what a release retired is told by the release, and compared as declared",
           "expected": "a.b:operation.kept"
+        },
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a part that is registered later closes no ordinary edit, and stops no release that is stored",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     }

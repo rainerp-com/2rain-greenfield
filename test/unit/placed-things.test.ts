@@ -202,7 +202,10 @@ test('what a release retired is told by the release, and compared as declared', 
   const closed = unplacedIn(design, [of('retired')]);
   assert.deepEqual([...closed], ['a.b:operation.kept']);
   assert.deepEqual(asWhole(family, of('retired'), closed), of('active'));
-  assert.ok(hasUnplaced(family, of('active'), closed));
+  assert.ok(
+    hasUnplaced(family, of('active'), closed),
+    'what is not placed is not seen',
+  );
   assert.ok(!hasUnplaced(family, of('retired'), closed));
   assert.equal(unplacedIn({ ...design, placedThings: undefined }, []).size, 0);
 });
