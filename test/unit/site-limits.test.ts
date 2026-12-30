@@ -398,6 +398,8 @@ test('a connection that says nothing, or says it slowly, ends, and so does an an
         for (const one of [silent, slow]) one.resume();
         assert.ok(await ended(silent, 5_000), 'silent');
         assert.ok(await ended(slow, 5_000), 'slow');
+        // Its time is over for certain: read before, it would get all of it.
+        await pause(1_500);
         let took = 0;
         reader.on('data', (chunk: Buffer) => (took += chunk.length));
         reader.resume();
