@@ -36,8 +36,9 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
-      // Its papers are offered only to who reads every one of them (`readsPapers`).
-      'match-papers.ts': 1,
+      // Its papers, and the names of all parties of the type, are read only for who may
+      // read every one of them (`readsPapers`).
+      'match-papers.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,
