@@ -1122,6 +1122,11 @@
         },
         {
           "file": "test/unit/app-alone.test.ts",
+          "name": "what lets a record of another type be saved is the answer of a person",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/app-alone.test.ts",
           "name": "nor what a total over the records that link to it adds up",
           "expected": "Expected values to be strictly deep-equal"
         }
