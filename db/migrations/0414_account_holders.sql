@@ -341,7 +341,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 -- A line that has a paper is not booked by something else as well. Whether it has one is asked first.
 CREATE FUNCTION north_star_internal.bank_match_beside_paper() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
 DECLARE released uuid; twice text; BEGIN
   SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id)
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());
@@ -355,12 +355,13 @@ CREATE TRIGGER bank_match_beside_paper AFTER INSERT ON platform.bank_reconciliat
 -- And a paper on a line that something else booked is not posted beside it, whoever posts it and
 -- whatever its type did when it was put there. No number is told: who posts may read no books.
 CREATE FUNCTION north_star_internal.bank_post_beside_line() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE released uuid; x record; part jsonb; BEGIN
-  FOR x IN SELECT DISTINCT y.tenant_id, y.environment_id, y.company_id, y.entry_id, y.source_type_id, y.record_id
-      FROM came j JOIN platform.ledger_entries y ON (y.tenant_id, y.environment_id, y.entry_id) = (j.tenant_id, j.environment_id, j.entry_id)
-      WHERE y.record_id IS NOT NULL AND EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id)
-        = (y.tenant_id, y.environment_id, y.source_type_id, y.record_id) AND p.removed_at IS NULL) LOOP
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
+DECLARE released uuid; made record; x platform.ledger_entries; part jsonb; BEGIN
+  -- Every entry of the books comes by here: each is read by its key, and nearly all end there.
+  FOR made IN SELECT DISTINCT j.tenant_id, j.environment_id, j.entry_id FROM came j LOOP
+    SELECT * INTO x FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id, y.entry_id) = (made.tenant_id, made.environment_id, made.entry_id);
+    CONTINUE WHEN x.record_id IS NULL OR NOT EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id)
+      = (x.tenant_id, x.environment_id, x.source_type_id, x.record_id) AND p.removed_at IS NULL);
     SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (x.tenant_id, x.environment_id);
     part := north_star_internal.bank_paper_part(released, x.company_id, x.source_type_id, x.record_id);
     -- One that turns back or makes void brings nothing in.

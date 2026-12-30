@@ -493,8 +493,7 @@ export function paperEngines(options: {
           view,
           editOf(view, thing.entityId)?.operationId,
           thing.company,
-        )) &&
-        (await told(view, thing.company!, { may: true })) !== null,
+        )) && (await told(view, thing.company!, { may: true })) !== null,
       did: did('paper'),
       read: onRecord(act),
     } satisfies StepEngine);

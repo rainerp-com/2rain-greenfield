@@ -155750,7 +155750,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.bank_match_beside_paper()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE released uuid; twice text; BEGIN\n  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());\n  SELECT north_star_internal.bank_counts_twice(c.company_id, c.line_id, north_star_internal.bank_paper_part(released, c.company_id, p.entity_id, p.record_id)) INTO twice\n    FROM (SELECT DISTINCT m.company_id, m.line_id FROM came m WHERE m.live) c\n    CROSS JOIN LATERAL north_star_internal.bank_papers(released, c.company_id, c.line_id, NULL) p ORDER BY 1 NULLS LAST LIMIT 1;\n  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.bank_match_beside_paper()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET jit TO 'off'\nAS $function$\nDECLARE released uuid; twice text; BEGIN\n  SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());\n  SELECT north_star_internal.bank_counts_twice(c.company_id, c.line_id, north_star_internal.bank_paper_part(released, c.company_id, p.entity_id, p.record_id)) INTO twice\n    FROM (SELECT DISTINCT m.company_id, m.line_id FROM came m WHERE m.live) c\n    CROSS JOIN LATERAL north_star_internal.bank_papers(released, c.company_id, c.line_id, NULL) p ORDER BY 1 NULLS LAST LIMIT 1;\n  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -155759,7 +155759,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
+      "configuration": ["jit=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -156263,7 +156263,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "trigger",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.bank_post_beside_line()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE released uuid; x record; part jsonb; BEGIN\n  FOR x IN SELECT DISTINCT y.tenant_id, y.environment_id, y.company_id, y.entry_id, y.source_type_id, y.record_id\n      FROM came j JOIN platform.ledger_entries y ON (y.tenant_id, y.environment_id, y.entry_id) = (j.tenant_id, j.environment_id, j.entry_id)\n      WHERE y.record_id IS NOT NULL AND EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id)\n        = (y.tenant_id, y.environment_id, y.source_type_id, y.record_id) AND p.removed_at IS NULL) LOOP\n    SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (x.tenant_id, x.environment_id);\n    part := north_star_internal.bank_paper_part(released, x.company_id, x.source_type_id, x.record_id);\n    -- One that turns back or makes void brings nothing in.\n    IF part->'entries' ? x.entry_id::text AND EXISTS (SELECT FROM north_star_internal.bank_papers(released, x.company_id, NULL, x.record_id) p\n        WHERE (p.entity_id, p.record_id) = (x.source_type_id, x.record_id)\n          AND north_star_internal.bank_counts_twice(x.company_id, p.line_id, part) IS NOT NULL) THEN\n      RAISE EXCEPTION 'bank.paperLineBooked'; END IF; END LOOP;\n  RETURN NULL; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.bank_post_beside_line()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET jit TO 'off'\nAS $function$\nDECLARE released uuid; made record; x platform.ledger_entries; part jsonb; BEGIN\n  -- Every entry of the books comes by here: each is read by its key, and nearly all end there.\n  FOR made IN SELECT DISTINCT j.tenant_id, j.environment_id, j.entry_id FROM came j LOOP\n    SELECT * INTO x FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id, y.entry_id) = (made.tenant_id, made.environment_id, made.entry_id);\n    CONTINUE WHEN x.record_id IS NULL OR NOT EXISTS (SELECT FROM platform.bank_line_papers p WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id)\n      = (x.tenant_id, x.environment_id, x.source_type_id, x.record_id) AND p.removed_at IS NULL);\n    SELECT p.release_id INTO released FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (x.tenant_id, x.environment_id);\n    part := north_star_internal.bank_paper_part(released, x.company_id, x.source_type_id, x.record_id);\n    -- One that turns back or makes void brings nothing in.\n    IF part->'entries' ? x.entry_id::text AND EXISTS (SELECT FROM north_star_internal.bank_papers(released, x.company_id, NULL, x.record_id) p\n        WHERE (p.entity_id, p.record_id) = (x.source_type_id, x.record_id)\n          AND north_star_internal.bank_counts_twice(x.company_id, p.line_id, part) IS NOT NULL) THEN\n      RAISE EXCEPTION 'bank.paperLineBooked'; END IF; END LOOP;\n  RETURN NULL; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -156272,7 +156272,7 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
+      "configuration": ["jit=off", "search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
