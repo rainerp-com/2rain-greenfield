@@ -33,6 +33,11 @@
           "file": "test/postgres/books-hands-choices.test.ts",
           "name": "an account under a new name is the same one; a closed one is none",
           "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account that nobody named waits for a yes in every chat",
+          "expected": "true !== false"
         }
       ]
     },
