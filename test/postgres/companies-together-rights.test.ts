@@ -205,6 +205,8 @@ test('INTERCO-REPORT-1: rights', { timeout: 900_000 }, async (t) => {
                   createCompaniesTogetherGateway({
                     pool: watched,
                     linkedOwed: () => Promise.resolve([]),
+                    readBetween: () =>
+                      Promise.resolve({ pairs: [], unread: [], costed: [] }),
                   }).read(view, {
                     companies: [north.id, east.id],
                     from: '2026-01-01',

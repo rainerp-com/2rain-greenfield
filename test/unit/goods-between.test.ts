@@ -10,6 +10,7 @@ import {
   goodsBetween,
   type GoodsAccount,
   type GoodsFacts,
+  type GoodsLeft,
   type GoodsMovement,
   type GoodsPaper,
   type GoodsStep,
@@ -28,7 +29,7 @@ const account = (
 const SALES = account('sales', 'income');
 const COST = account('cost', 'expense');
 const BOUGHT = account('bought', 'expense');
-const [OCT, NOV] = ['2026-10-10', '2026-11-10'];
+const [OCT, NOV, DEC] = ['2026-10-10', '2026-11-10', '2026-12-10'];
 
 /** A book of what happened, and the statements it makes together. */
 function world() {
@@ -130,9 +131,9 @@ function world() {
           slip: slip.line,
           quantity: String(quantity),
           amount: String(price),
-          credits: [],
         },
       ],
+      credits: [],
     });
     earns(price + service, day);
     post(billed, -(price + service), 0);
@@ -152,6 +153,28 @@ function world() {
       post(billed, put, put);
     }
     return { slip, arrival, paper: papers.at(-1)! };
+  };
+  /** A credit on the last paper: of a sale, or of a bill in its costs. */
+  const credits = (
+    side: 'seller' | 'buyer',
+    cents: number,
+    day = OCT,
+    used: number | null = null,
+  ) => {
+    const paper = papers.at(-1)!;
+    const of = side === 'seller' ? SALES : BOUGHT;
+    post(day, side === 'seller' ? -cents : cents, 0);
+    papers[papers.length - 1] = {
+      ...paper,
+      credits: [
+        ...paper.credits,
+        {
+          side,
+          used: used === null ? null : String(used),
+          lines: [{ ...of, day, amount: String(-cents) }],
+        },
+      ],
+    };
   };
   const facts = (): GoodsFacts => ({
     papers,
@@ -192,6 +215,7 @@ function world() {
     sells,
     moved,
     post,
+    credits,
     facts,
     together,
   };
@@ -411,22 +435,22 @@ test('the order in which two people type it', async (t) => {
   );
 });
 
-test('goods sent back between the two', async (t) => {
-  const sentBack = (both: boolean, day = OCT, credited = day) => {
-    const w = world();
-    w.buy('North', 10, 600_00);
-    const { slip, arrival, paper } = w.sells(PAIR, 10, [600_00, 1000_00]);
-    w.papers[0] = {
-      ...paper,
-      goods: [
-        {
-          ...paper.goods[0]!,
-          credits: [{ day: credited, amount: '40000', against: SALES }],
-        },
-      ],
-    };
-    // North credits 400.00 and has four back at 240.00.
-    w.post(day, -400_00 + 240_00, 240_00);
+/** Sold for 1,000.00 what cost 600.00; then four of the ten go back. */
+const sentBack = ({
+  home = OCT as string | null,
+  away = OCT as string | null,
+  credited = OCT,
+  booked = credited as string | null,
+  taken = 400_00,
+} = {}) => {
+  const w = world();
+  w.buy('North', 10, 600_00);
+  const { slip, arrival } = w.sells(PAIR, 10, [600_00, 1000_00]);
+  // North credits 400.00, and South takes as much off its costs.
+  w.credits('seller', 400_00, credited);
+  if (booked !== null) w.credits('buyer', taken, booked);
+  if (home !== null) {
+    w.post(home, 240_00, 240_00);
     w.moved({
       company: 'North',
       quantity: '4',
@@ -435,66 +459,357 @@ test('goods sent back between the two', async (t) => {
       line: slip.line,
       reverses: slip.movement,
       against: COST,
-      day,
+      day: home,
     });
-    if (both) {
-      // They leave South at the cents of their arrival, which had none.
+  }
+  if (away !== null)
+    // They leave South at the cents of their arrival, which had none.
+    w.moved({
+      company: 'South',
+      quantity: '-4',
+      amount: '0',
+      effect: 'receive',
+      reverses: arrival.movement,
+      day: away,
+    });
+  return w;
+};
+const whys = ({ left }: { left: readonly GoodsLeft[] }) =>
+  left.map(({ why, sold, bought }) => [why, sold, bought]);
+
+test('goods sent back between the two', async (t) => {
+  await t.test('on both sides: stock 600.00, and no result', () => {
+    const { answer, ...of } = sentBack().together(...TIME);
+    // Sales 1,000.00 - 400.00, costs 600.00 - 240.00 of North, -400.00 of South.
+    assert.deepEqual(of, {
+      income: -600_00,
+      cost: -360_00 + 400_00,
+      lost: 0,
+      result: 0,
+      stock: 600_00,
+    });
+    // 1,000.00 for six that cost North 360.00.
+    assert.deepEqual(answer.held, [{ company: 'South', amount: 640_00n }]);
+    assert.deepEqual(answer.left, []);
+    assert.deepEqual(
+      answer.back.map(({ number, sold }) => [number, sold]),
+      [['INV-1', 240_00n]],
+    );
+  });
+  await t.test('and the six that are left are sold: they cost 360.00', () => {
+    const w = sentBack();
+    w.use('South', 6, 1000_00);
+    w.earns(900_00);
+    const { result, stock, answer } = w.together(...TIME);
+    assert.deepEqual([result, stock], [540_00, 240_00]);
+    assert.deepEqual(answer.held, []);
+  });
+  await t.test('two were sold on before: the books and the goods agree', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    const { slip, arrival } = w.sells(PAIR, 10, [600_00, 1000_00]);
+    w.use('South', 2, 200_00);
+    // Three times two go back.
+    for (const n of [1, 2, 3]) {
+      w.post(OCT, 120_00, 120_00);
+      w.moved({
+        company: 'North',
+        quantity: '2',
+        amount: '12000',
+        effect: 'return',
+        line: slip.line,
+        reverses: slip.movement,
+        against: COST,
+        movement: `home${String(n)}`,
+      });
       w.moved({
         company: 'South',
-        quantity: '-4',
+        quantity: '-2',
         amount: '0',
         effect: 'receive',
         reverses: arrival.movement,
-        day,
       });
     }
-    return w;
-  };
-  await t.test('on both sides: out as well, and it is named', () => {
-    const { answer, income, cost } = sentBack(true).together(...TIME);
-    // 600.00 of sales and 360.00 of cost are what is left of the sale.
-    assert.deepEqual([income, cost], [-600_00, -360_00]);
-    assert.deepEqual(answer.held, [{ company: 'South', amount: 240_00n }]);
-    assert.deepEqual(
-      answer.back.map(({ number, sold }) => [number, sold]),
-      [['INV-1', 400_00n]],
-    );
-    assert.deepEqual(answer.left, []);
+    w.credits('seller', 600_00);
+    w.credits('buyer', 600_00);
+    const { result, stock } = w.together(...TIME);
+    // Two of them cost 120.00; the other eight are here for 480.00.
+    assert.deepEqual([result, stock], [-120_00, 480_00]);
+  });
+  await t.test('North had them from West at a gain: at what West paid', () => {
+    const w = world();
+    w.buy('West', 10, 500_00);
+    w.sells(['West', 'North'], 10, [500_00, 600_00]);
+    const { slip, arrival } = w.sells(PAIR, 10, [600_00, 1000_00]);
+    w.credits('seller', 400_00);
+    w.credits('buyer', 400_00);
+    w.post(OCT, 240_00, 240_00);
+    w.moved({
+      company: 'North',
+      quantity: '4',
+      amount: '24000',
+      effect: 'return',
+      line: slip.line,
+      reverses: slip.movement,
+      against: COST,
+    });
+    w.moved({
+      company: 'South',
+      quantity: '-4',
+      amount: '0',
+      effect: 'receive',
+      reverses: arrival.movement,
+    });
+    const { result, stock } = w.together(...TIME);
+    assert.deepEqual([result, stock], [0, 500_00]);
   });
   await t.test('sold in October, sent back in November: each its own', () => {
-    const w = sentBack(true, NOV);
+    const w = sentBack({ home: NOV, away: NOV, credited: NOV });
     const october = w.together('2026-10-01', '2026-10-31');
     assert.deepEqual(
       [october.income, october.cost, october.result, october.stock],
       [-1000_00, -600_00, 0, 600_00],
     );
     const november = w.together('2026-11-01', '2026-11-30');
-    // The credit of 400.00 and the 240.00 that came home, and nothing else.
-    assert.deepEqual([november.income, november.cost], [400_00, 240_00]);
-    assert.equal(november.result, 0);
+    // The credit of 400.00 on both sides and the 240.00 that came home.
+    assert.deepEqual([november.income, november.cost], [400_00, 640_00]);
+    assert.deepEqual([november.result, november.stock], [0, 600_00]);
+    assert.deepEqual(november.answer.left, []);
   });
-  await t.test('credited in one month, back in the next: named in both', () => {
-    const w = sentBack(true, '2026-12-10', NOV);
-    for (const [from, through, sold] of [
-      ['2026-11-01', '2026-11-30', 400_00n],
-      ['2026-12-01', '2026-12-31', 0n],
-    ] as const) {
-      const { answer } = w.together(from, through);
-      assert.deepEqual(answer.out, []);
-      assert.deepEqual(
-        answer.left.map((one) => [one.why, one.sold]),
-        [['returned', sold]],
+  await t.test('credited in one month, back in the next: both right', () => {
+    const w = sentBack({ home: DEC, away: DEC, credited: NOV });
+    for (const month of ['11', '12']) {
+      const { answer, result, stock } = w.together(
+        `2026-${month}-01`,
+        `2026-${month}-30`,
       );
+      assert.deepEqual([result, stock, whys(answer)], [0, 600_00, []], month);
     }
   });
+  await t.test('home in November, gone in December: said with 240.00', () => {
+    const w = sentBack({ home: NOV, away: DEC });
+    const november = w.together('2026-11-01', '2026-11-30');
+    assert.deepEqual([november.result, november.stock], [240_00, 840_00]);
+    assert.deepEqual(whys(november.answer), [['returned', 240_00n, 0n]]);
+    assert.deepEqual(
+      november.answer.standing.twice.map(({ amount }) => amount),
+      [240_00n],
+    );
+    const december = w.together('2026-12-01', '2026-12-31');
+    assert.deepEqual([december.result, december.stock], [0, 600_00]);
+    assert.deepEqual(december.answer.standing.twice, []);
+    assert.equal(w.together(...TIME).result, 0);
+  });
   await t.test('on one side only: the sale is out, the return is named', () => {
-    const { answer, income, cost, stock } = sentBack(false).together(...TIME);
+    const { answer, income, cost, stock, result } = sentBack({
+      away: null,
+      booked: null,
+    }).together(...TIME);
     assert.deepEqual([income, cost], [-1000_00, -600_00]);
     // 240.00 that came home, and what South still says it has.
     assert.equal(stock, 240_00 + 600_00);
+    assert.equal(result, -400_00 + 240_00);
+    assert.deepEqual(whys(answer), [
+      ['credited', 400_00n, 0n],
+      ['returned', 240_00n, 0n],
+    ]);
+  });
+  await t.test('what South was credited is not known: 400.00 is said', () => {
+    const { answer, result, stock } = sentBack({ booked: null }).together(
+      ...TIME,
+    );
+    assert.deepEqual([result, stock], [-400_00, 600_00]);
+    assert.deepEqual(whys(answer), [['credited', 400_00n, 0n]]);
+  });
+});
+
+test('credits are papers of their own', async (t) => {
+  /** Sales to outsiders of 5,000.00, and 1,000.00 of work between the two. */
+  const work = () => {
+    const w = world();
+    w.earns(5000_00);
+    w.sells(PAIR, 0.5 as number, [0, 0], { service: 1000_00, put: 0 });
+    return w;
+  };
+  const sales = 5000_00 + 1000_00;
+  await t.test('work, all of it credited on both sides', () => {
+    const w = work();
+    w.credits('seller', 1000_00);
+    w.credits('buyer', 1000_00);
+    const { answer, income, cost, result } = w.together(...TIME);
     assert.deepEqual(
-      answer.left.map(({ why, sold }) => [why, sold]),
-      [['returned', 400_00n]],
+      [sales - 1000_00 + income, 0 + cost, result],
+      [5000_00, 0, 5000_00],
+    );
+    assert.deepEqual(answer.left, []);
+  });
+  await t.test('booked by one side only, or for less: both amounts', () => {
+    for (const taken of [null, 300_00]) {
+      const w = work();
+      w.credits('seller', 1000_00);
+      if (taken !== null) w.credits('buyer', taken);
+      const { answer, income, cost } = w.together(...TIME);
+      assert.deepEqual([income, cost], [-1000_00, -1000_00]);
+      assert.deepEqual(whys(answer), [
+        ['credited', 1000_00n, BigInt(taken ?? 0)],
+      ]);
+    }
+  });
+  await t.test('in two months: each says its own, the year has both', () => {
+    const w = work();
+    w.credits('seller', 1000_00, NOV);
+    w.credits('buyer', 1000_00, DEC);
+    const said = (from: string, through: string) =>
+      whys(w.together(from, through).answer);
+    assert.deepEqual(said('2026-10-01', '2026-10-31'), []);
+    assert.deepEqual(said('2026-11-01', '2026-11-30'), [
+      ['credited', 1000_00n, 0n],
+    ]);
+    assert.deepEqual(said('2026-12-01', '2026-12-31'), [
+      ['credited', 0n, 1000_00n],
+    ]);
+    assert.deepEqual(said(...TIME), []);
+  });
+  await t.test('used on another bill too: this paper’s part goes', () => {
+    const w = work();
+    w.credits('seller', 300_00);
+    w.credits('buyer', 500_00, OCT, 300_00);
+    const { answer, income, cost } = w.together(...TIME);
+    assert.deepEqual([income, cost], [-1000_00 + 300_00, -1000_00 + 300_00]);
+    assert.deepEqual(answer.left, []);
+  });
+  await t.test('a lower price for goods that stay: stock 600.00', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    w.sells(PAIR, 10, [600_00, 1000_00]);
+    w.credits('seller', 100_00);
+    w.credits('buyer', 100_00);
+    const { result, stock, answer } = w.together(...TIME);
+    assert.deepEqual([result, stock, answer.left], [0, 600_00, []]);
+  });
+});
+
+test('all goods go back the ordinary way: the added cost first', async (t) => {
+  const undo = (day: string, home = true) => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    const { slip, arrival, paper } = w.sells(PAIR, 10, [600_00, 1000_00]);
+    const added = w.steps.at(-1) as Extract<GoodsStep, { kind: 'added' }>;
+    w.steps.push({ ...added, day, share: '-100000', stocked: '-100000' });
+    w.post(day, -1000_00, -1000_00);
+    if (home) {
+      w.moved({
+        company: 'South',
+        quantity: '-10',
+        amount: '0',
+        effect: 'receive',
+        reverses: arrival.movement,
+        day,
+      });
+      w.post(day, 600_00, 600_00);
+      w.moved({
+        company: 'North',
+        quantity: '10',
+        amount: '60000',
+        effect: 'return',
+        line: slip.line,
+        reverses: slip.movement,
+        against: COST,
+        day,
+      });
+    }
+    return { w, paper };
+  };
+  await t.test('in one month: nothing is left of it', () => {
+    const { w } = undo(OCT);
+    w.credits('seller', 1000_00);
+    w.credits('buyer', 1000_00);
+    const { answer, income, result, stock } = w.together(...TIME);
+    assert.deepEqual([income, result, stock], [0, 0, 600_00]);
+    assert.deepEqual(answer.left, []);
+  });
+  await t.test('a month later: both months are right', () => {
+    const { w } = undo(NOV);
+    w.credits('seller', 1000_00, NOV);
+    w.credits('buyer', 1000_00, NOV);
+    for (const month of ['10', '11']) {
+      const { answer, result, stock } = w.together(
+        `2026-${month}-01`,
+        `2026-${month}-30`,
+      );
+      assert.deepEqual([result, stock, answer.left], [0, 600_00, []], month);
+    }
+  });
+  await t.test('both papers voided a month later: 0.00 as well', () => {
+    const { w, paper } = undo(NOV);
+    w.papers[0] = {
+      ...paper,
+      standing: [false, false],
+      sold: [...paper.sold, { ...SALES, day: NOV, amount: '-100000' }],
+      bought: [...paper.bought, { ...BOUGHT, day: NOV, amount: '-100000' }],
+    };
+    w.post(NOV, -1000_00 + 1000_00, 0);
+    const { answer, income, cost, result, stock } = w.together(
+      '2026-11-01',
+      '2026-11-30',
+    );
+    assert.deepEqual([income, cost, result], [1000_00, 600_00, 0]);
+    assert.deepEqual([stock, answer.left], [600_00, []]);
+  });
+  await t.test('only the cost is taken out again: then it is a cost', () => {
+    const { w } = undo(NOV, false);
+    const { answer, result, stock } = w.together('2026-11-01', '2026-11-30');
+    assert.deepEqual([result, stock, answer.left], [-600_00, 0, []]);
+  });
+  await t.test('six stay, and 600.00 is added for them again', () => {
+    const w = sentBack();
+    const added = w.steps.find((one) => one.kind === 'added')!;
+    for (const cents of ['-100000', '60000']) {
+      w.steps.push({ ...added, share: cents, stocked: cents });
+      w.post(OCT, Number(cents), Number(cents));
+    }
+    const { answer, result, stock } = w.together(...TIME);
+    assert.deepEqual([result, stock, answer.left], [0, 600_00, []]);
+  });
+});
+
+test('a balance sheet holds what came before its time', async (t) => {
+  const JANUARY = ['2027-01-01', '2027-01-31'] as const;
+  await t.test('billed by hand, and the cost added to stock', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    const { paper } = w.sells(PAIR, 10, [600_00, 1000_00]);
+    w.papers[0] = { ...paper, goods: [] };
+    const { answer, stock } = w.together(...JANUARY);
+    assert.deepEqual([stock, answer.left], [1000_00, []]);
+    assert.deepEqual(
+      answer.standing.stocked.map(({ number, amount }) => [number, amount]),
+      [['INV-1', 1000_00n]],
+    );
+    // Once all of it is used up as a cost, no stock is too high.
+    w.use('South', 10, 1000_00, DEC);
+    assert.deepEqual(w.together(...JANUARY).answer.standing.stocked, []);
+  });
+  await t.test('made into something else: 400.00, in any time after', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    w.sells(PAIR, 10, [600_00, 1000_00]);
+    w.use('South', 10, 1000_00, OCT, { made: true });
+    const { answer, lost } = w.together(...JANUARY);
+    assert.equal(lost, 0);
+    assert.deepEqual([...answer.standing.lost], [['South', 400_00n]]);
+  });
+  await t.test('what the goods cost may not be read', () => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    w.sells(PAIR, 10, [600_00, 1000_00]);
+    const { answer } = w.together(...JANUARY, {
+      ...w.facts(),
+      hidden: ['North'],
+    });
+    assert.deepEqual(
+      answer.standing.stocked.map(({ amount }) => amount),
+      [1000_00n],
     );
   });
 });

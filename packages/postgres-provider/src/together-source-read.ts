@@ -288,6 +288,12 @@ const goodsRows = ({ goods, currency }: CompaniesTogether): SourceRow[] =>
 const GAIN_LOST = 'Gain between own companies that could not be taken out';
 const GAIN_HELD = 'Gain between own companies still in the goods';
 
+const BOTH_SAY: ReadonlySet<string> = new Set([
+  'halves',
+  'untied',
+  'cost',
+  'credited',
+]);
 const smaller = (one: string, other: string) =>
   sumOf(one, negated(other)).startsWith('-') ? one : other;
 
@@ -362,22 +368,54 @@ export function differenceRows(
           : []),
       ];
     }),
-    ...(answer.goods?.left ?? []).map((one) =>
-      row(one.seller, one.buyer, one.why, undefined, {
+    ...(answer.goods?.unread ?? []).flatMap(([seller, buyer]) =>
+      answer.linked.some(
+        (one) =>
+          one.seller === seller &&
+          one.buyer === buyer &&
+          !('owedToSeller' in one),
+      )
+        ? []
+        : [row(seller, buyer, 'unread')],
+    ),
+    ...(answer.goods?.left ?? []).map((one) => {
+      // Only of a sale and of a credit do both sides say something.
+      const both = BOTH_SAY.has(one.why);
+      return row(one.seller, one.buyer, one.why, undefined, {
         [C.currency]: currency,
         [C.firstPaper]: one.number,
         [C.secondPaper]: one.billNumber,
         [C.firstSays]: one.sold,
-        [C.secondSays]: one.bought,
-        [C.twice]: one.bought === null ? null : smaller(one.sold, one.bought),
-      }),
+        [C.secondSays]: both ? one.bought : null,
+        ...(one.why === 'credited'
+          ? { [C.difference]: sumOf(one.sold, negated(one.bought)) }
+          : { [C.twice]: both ? smaller(one.sold, one.bought) : null }),
+      });
+    }),
+    ...(['stocked', 'twice'] as const).flatMap((why) =>
+      (answer.goods?.standing[why] ?? []).map((one) =>
+        row(one.seller, one.buyer, why, undefined, {
+          [C.currency]: currency,
+          [C.firstPaper]: one.number,
+          [C.secondPaper]: one.billNumber,
+          [why === 'twice' ? C.twice : C.secondSays]: one.amount,
+        }),
+      ),
     ),
+    ...(answer.goods?.standing.lost ?? []).map((one) => ({
+      ...row(one.company, one.company, 'lost'),
+      [C.second]: 'Between them',
+      [C.currency]: currency,
+      [C.firstSays]: one.amount,
+    })),
     ...answer.unset.map(([one, other]) => row(one, other, 'unset')),
   ];
 }
 
 /** Sentences for whoever reads a statement: the first few, and where the rest is. */
 const MOST_SAID = 20;
+/** Papers named in one sentence. */
+const MOST_PAPERS = 5;
 function differenceWords(
   answer: CompaniesTogether,
   { names }: Members,
@@ -425,7 +463,8 @@ function differenceWords(
 }
 const LEFT_BECAUSE = {
   halves: 'the two do not come to the same in this time',
-  untied: 'the goods are not tied to both papers',
+  untied:
+    'the goods are not tied to both papers, each item for what it was billed',
   cost: 'what the goods cost may not be read',
 } as const;
 function goodsWords(
@@ -437,18 +476,51 @@ function goodsWords(
       'There is too much between these companies to be worked out here: what they billed each other still counts on both sides, and so does any gain in the goods.',
     ];
   const unit = currency === null ? '' : ` ${currency}`;
+  const { stocked, twice, lost } = goods.standing;
+  const total = (all: readonly { readonly amount: string }[]) =>
+    all.reduce((sum, { amount }) => sumOf(sum, amount), '0');
+  const papers = (all: readonly { readonly number: string }[]) =>
+    joinedWords([
+      ...all.slice(0, MOST_PAPERS).map(({ number }) => number),
+      ...(all.length > MOST_PAPERS
+        ? [`${String(all.length - MOST_PAPERS)} more`]
+        : []),
+    ]);
   return [
+    // What is too high in the balance sheet comes first: nothing else tells it.
+    ...(stocked.length
+      ? [
+          `On ${through} the goods of ${String(stocked.length)} ${stocked.length === 1 ? 'invoice' : 'invoices'} between own companies (${papers(stocked)}) may still be in stock for the ${total(stocked)}${unit} they were billed for. What of it is a gain is not known, so it is not taken out: stock and equity are too high by it.`,
+        ]
+      : []),
+    ...(twice.length
+      ? [
+          `On ${through} goods that went back and had cost ${total(twice)}${unit} stand in the stock of both companies (${papers(twice)}): stock and equity are too high by it.`,
+        ]
+      : []),
+    ...(lost.length && !isNothing(total(lost))
+      ? [
+          `Up to ${through}, ${total(lost)}${unit} of gain between own companies could not be taken out: as far as it is still in something made of the goods, or in an account that is neither a cost nor goods in stock, the balance sheet is too high by it.`,
+        ]
+      : []),
+    ...(goods.unread.length
+      ? [
+          `What some of these companies billed each other, and what was credited of it, could not be read whole: ${joinedWords(goods.unread.map(([seller, buyer]) => `${names.get(seller)!} to ${names.get(buyer)!}`))}. If there is any, it still counts as sales and as costs, and so does any gain in the goods.`,
+        ]
+      : []),
     ...goods.left.map((one) => {
       const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];
       switch (one.why) {
         case 'unbilled':
-          return `${first} billed ${second} ${one.sold}${unit} with ${one.number}, and no bill that stands was made from it there.`;
+          return `${first} billed ${second} ${one.sold}${unit} with ${one.number}, and no bill that stands was made from it there${isNothing(one.bought) ? '' : `; ${one.bought} of it was credited since`}.`;
         case 'back':
-          return `Of ${one.number}, goods for ${one.sold}${unit} went back from ${second} to ${first}: that is out as well. What ${second} was credited for them is not known here and stays as it is booked there.`;
+          return `Of ${one.number}, goods that had cost ${one.sold}${unit} went back from ${second} to ${first}: that is out as well.`;
         case 'returned':
-          return `Of ${one.number}, ${first} credited ${second} ${one.sold}${unit}, or goods went back, and the two do not say the same: the sale is out, what came back is not.`;
+          return `Of ${one.number}, goods went back from ${second} to ${first}, and by ${through} the books of the two do not both say so: ${one.sold}${unit} that they had cost is not taken out, so the costs of ${first} are too low by it.`;
+        case 'credited':
+          return `On ${one.number}, ${first} credited ${second} ${one.sold}${unit} from ${from} through ${through}, and ${second} took ${one.bought} off its bill: these credits are not taken out, so sales are too low by ${one.sold} and costs by ${one.bought}.`;
         default:
-          return `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought!} a cost of ${second}, credits not counted, because ${LEFT_BECAUSE[one.why]}.`;
+          return `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought} a cost of ${second}, credits not counted, because ${LEFT_BECAUSE[one.why]}.`;
       }
     }),
     ...(isNothing(goods.lost)

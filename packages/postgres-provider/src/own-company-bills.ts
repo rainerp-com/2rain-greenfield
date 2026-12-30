@@ -29,6 +29,7 @@ import {
   type OpenItemTypeBinding,
 } from '../../canonical-model/src/open-item.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { itemCostFieldIds } from '../../runtime/src/item-costs.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -48,7 +49,7 @@ import { storageOf } from './charge-so-far.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import type { LinkedPapers } from './companies-together.js';
+import type { LinkedPapers, ReadsBetween } from './companies-together.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import {
   commitConfirmedSteps,
@@ -695,14 +696,9 @@ export function ownCompanyBills(
   };
   /** What credits took off each of these papers; null when this person may not
    * see all of them. */
-  const creditedOf = async (
-    view: RequestRuntimeView,
-    company: string,
-    item: OpenItemTypeBinding,
-    recordIds: readonly string[],
-    target: StorageTargetPayloadV1,
-  ): Promise<ReadonlyMap<string, string> | null> => {
-    const storage = new LineStockStorage(target);
+  /** What takes something off a paper of this type, and all that is read of it:
+   * a credit that names the paper, and one that is used on it and is no money. */
+  const creditsOn = (view: RequestRuntimeView, item: OpenItemTypeBinding) => {
     const named = itemsOf(view).filter(
       (one) => one.credits?.invoice.entityId === item.entityId,
     );
@@ -720,23 +716,47 @@ export function ownCompanyBills(
         ? [{ application: binding.application, source: binding.source }]
         : [];
     });
-    if (!named.length && !used.length) return new Map();
-    const types = [
-      ...named.map((one) => one.entityId),
-      ...used.flatMap((one) => [one.application.entityId, one.source.entityId]),
-    ];
-    if (
-      !(await readsWhole(
+    return { named, used };
+  };
+  /** Whether this person sees all that was credited of such papers. */
+  const readsCredits = async (
+    view: RequestRuntimeView,
+    company: string,
+    item: OpenItemTypeBinding,
+  ) => {
+    const { named, used } = creditsOn(view, item);
+    return (
+      (!named.length && !used.length) ||
+      readsWhole(
         view,
         company,
-        [...new Set(types)],
+        [
+          ...new Set([
+            ...named.map((one) => one.entityId),
+            ...used.flatMap((one) => [
+              one.application.entityId,
+              one.source.entityId,
+            ]),
+          ]),
+        ],
         [
           ...named.flatMap((one) => [one.totalFieldId, one.stateFieldId]),
           ...used.map((one) => one.application.amountFieldId),
         ],
-      ))
-    )
-      return null;
+      )
+    );
+  };
+  const creditedOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    item: OpenItemTypeBinding,
+    recordIds: readonly string[],
+    target: StorageTargetPayloadV1,
+  ): Promise<ReadonlyMap<string, string> | null> => {
+    const storage = new LineStockStorage(target);
+    const { named, used } = creditsOn(view, item);
+    if (!named.length && !used.length) return new Map();
+    if (!(await readsCredits(view, company, item))) return null;
     const values: unknown[] = [recordIds, company];
     const sums = [
       // A credit note that names the invoice counts whole once it is issued,
@@ -1228,6 +1248,69 @@ export function ownCompanyBills(
           buyerBooks: books(payable, currency),
           papers: papersIn(currency),
         }));
+    },
+
+    /**
+     * TOGETHER-1: between which of these companies this person reads every
+     * invoice, every bill and every credit of either, none of it hidden, and
+     * where no cost of goods is hidden from them. Said by the rights alone,
+     * whether there is a paper or not: `unread` names the pairs that are not.
+     */
+    async readBetween(
+      view: RequestRuntimeView,
+      companies: readonly string[],
+    ): Promise<ReadsBetween> {
+      const pairs: ReadsBetween['pairs'][number][] = [];
+      const unread = new Map<string, readonly [string, string]>();
+      for (const { invoiceEntityId } of partsOf(view)) {
+        const shape = await shapeOf(view, invoiceEntityId);
+        const sells = new Set<string>();
+        const buys = new Set<string>();
+        for (const company of shape ? companies : []) {
+          const { invoice, bill } = shape!;
+          if (
+            (await readsInvoice(view, company, shape!)) &&
+            (await readsCredits(view, company, invoice))
+          )
+            sells.add(company);
+          if (
+            (await readsBill(view, company, shape!)) &&
+            (await readsCredits(view, company, bill))
+          )
+            buys.add(company);
+        }
+        for (const seller of companies)
+          for (const buyer of companies)
+            if (seller === buyer) continue;
+            else if (shape && sells.has(seller) && buys.has(buyer))
+              pairs.push({
+                seller,
+                invoice: shape.invoice.entityId,
+                buyer,
+                bill: shape.bill.entityId,
+              });
+            else unread.set(`${seller} ${buyer}`, [seller, buyer]);
+      }
+      const costs = [
+        ...itemCostFieldIds(view),
+        ...parsePinnedOperationCatalog(
+          view.projections.operation.payload,
+        ).flatMap((op) => {
+          const cost = (
+            op as {
+              documentPosting?: { roles?: { unitCost?: unknown } };
+            }
+          ).documentPosting?.roles?.unitCost;
+          return typeof cost === 'string' ? [cost] : [];
+        }),
+      ];
+      const costed: string[] = [];
+      for (const company of companies)
+        if (
+          !(await fieldsHiddenFromRoles(policy, view, costs, [company])).length
+        )
+          costed.push(company);
+      return { pairs, unread: [...unread.values()], costed };
     },
 
     /** Our other companies and the records that stand for them here. */

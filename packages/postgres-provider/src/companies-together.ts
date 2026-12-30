@@ -7,9 +7,12 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
+  creditParts,
   goodsBetween,
+  type GoodsCredit,
   type GoodsLeft,
   type GoodsOut,
+  type GoodsStocked,
 } from './goods-between.js';
 import { formatMinor, statementPage } from './ledger-statement-read.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
@@ -91,17 +94,16 @@ const goodsAccount = z.object({
   class: z.enum(['income', 'expense']),
 });
 const goodsPosted = goodsAccount.extend({ day, amount: minor });
+const goodsPaperOf = { seller: z.guid(), buyer: z.guid(), invoice: z.guid() };
 const goodsFacts = z.union([
   z.object({ kind: z.literal('narrow') }),
   z.object({
     kind: z.literal('goods'),
     papers: z.array(
       z.object({
-        invoice: z.guid(),
+        ...goodsPaperOf,
         number: z.string().default(''),
         billNumber: z.string().nullable().default(null),
-        seller: z.guid(),
-        buyer: z.guid(),
         bills: z.array(z.guid()),
         standing: z.tuple([z.boolean(), z.boolean()]),
         sold: z.array(goodsPosted),
@@ -114,21 +116,23 @@ const goodsFacts = z.union([
             quantity: z.string(),
             /** Hundredths, whatever the currency: as the bill keeps them. */
             amount: minor,
-            credits: z.array(
-              z.object({
-                day,
-                amount: minor,
-                against: goodsAccount.nullable(),
-              }),
-            ),
           }),
         ),
       }),
     ),
+    /** Of an invoice or a bill of these, by the record's ID. */
+    credits: z.array(
+      z.object({
+        company: z.guid(),
+        paper: z.guid(),
+        /** As the credit's own use says it, in the currency. */
+        used: z.string().nullable(),
+        lines: z.array(goodsPosted),
+      }),
+    ),
     unbilled: z.array(
       z.object({
-        seller: z.guid(),
-        buyer: z.guid(),
+        ...goodsPaperOf,
         number: z.string(),
         amount: z.string(),
         currency: z.string(),
@@ -284,11 +288,12 @@ export interface TogetherLeft {
   readonly number: string;
   readonly billNumber: string | null;
   /** `back`: sent back on both sides, and out on its own day. `unbilled`: an
-   * invoice from which no bill was made that stands. */
+   * invoice from which no bill was made that stands; `bought`: what of it was
+   * credited since. */
   readonly why: GoodsLeft['why'] | 'back' | 'unbilled';
   /** What still stands as income of the one and as cost of the other. */
   readonly sold: string;
-  readonly bought: string | null;
+  readonly bought: string;
 }
 /** What goods between them still hold of a gain at the end of the last day. */
 export interface TogetherGoods {
@@ -296,6 +301,34 @@ export interface TogetherGoods {
   /** A gain that could not follow the goods, in the time that was read. */
   readonly lost: string;
   readonly left: readonly TogetherLeft[];
+  /** Two companies between which this person may not read every paper whole:
+   * nothing is out, and nothing more is said of it. */
+  readonly unread: readonly (readonly [seller: string, buyer: string])[];
+  /** Of the balance sheet, whenever it came: what makes its stock too high. */
+  readonly standing: {
+    readonly lost: readonly {
+      readonly company: string;
+      readonly amount: string;
+    }[];
+    readonly stocked: readonly TogetherStocked[];
+    readonly twice: readonly TogetherStocked[];
+  };
+}
+export type TogetherStocked = Pick<
+  TogetherLeft,
+  'seller' | 'buyer' | 'number' | 'billNumber'
+> & { readonly amount: string };
+/** Between which companies a person reads every paper, by their rights alone. */
+export interface ReadsBetween {
+  readonly pairs: readonly {
+    readonly seller: string;
+    readonly invoice: string;
+    readonly buyer: string;
+    readonly bill: string;
+  }[];
+  readonly unread: readonly (readonly [seller: string, buyer: string])[];
+  /** Companies in which no cost of goods is a field hidden from them. */
+  readonly costed: readonly string[];
 }
 export interface TogetherStep {
   readonly day: string;
@@ -410,6 +443,7 @@ export function addTogether(
   facts: TogetherFacts,
   linkedOwed: readonly LinkedOwed[] = [],
   goods: TogetherGoodsFacts | null = null,
+  unread: ReadsBetween['unread'] = [],
 ): CompaniesTogether {
   const ids = facts.companies.map(({ company }) => company);
   const at = new Map(ids.map((id, n) => [id, n]));
@@ -598,6 +632,21 @@ export function addTogether(
   });
 
   // What one earned from the other, and the gain in goods that are still here.
+  const creditsOf = Map.groupBy(
+    goods?.credits ?? [],
+    ({ company, paper }) => `${company} ${paper}`,
+  );
+  const creditsOn = (
+    credited: 'seller' | 'buyer',
+    company: string,
+    paper: string,
+  ): GoodsCredit[] =>
+    (creditsOf.get(`${company} ${paper}`) ?? []).map(({ used, lines }) => ({
+      side: credited,
+      // One that is finer than a cent is told as not the same, never rounded.
+      used: used && (minorOf(used, unit?.minor_unit ?? 2)?.toString() ?? '0'),
+      lines,
+    }));
   const between =
     goods &&
     goodsBetween(
@@ -608,11 +657,13 @@ export function addTogether(
           goods: paper.goods.map((one) => ({
             ...one,
             amount: ofHundredths(one.amount, unit?.minor_unit ?? 2),
-            credits: one.credits.map((credit) => ({
-              ...credit,
-              amount: ofHundredths(credit.amount, unit?.minor_unit ?? 2),
-            })),
           })),
+          credits: [
+            ...creditsOn('seller', paper.seller, paper.invoice),
+            ...paper.bills.flatMap((bill) =>
+              creditsOn('buyer', paper.buyer, bill),
+            ),
+          ],
         })),
       },
       facts.from,
@@ -713,13 +764,25 @@ export function addTogether(
       lost: money(between.lost),
       left: [
         ...leftOf(between, money),
-        ...goods.unbilled.map(({ seller, buyer, number, amount }) => ({
+        ...goods.unbilled.map(({ seller, buyer, number, amount, invoice }) => ({
           ...{ seller, buyer, number, billNumber: null },
           why: 'unbilled' as const,
-          sold: money(minorOf(amount, unit?.minor_unit ?? 2) ?? 0n),
-          bought: null,
+          sold: inCents(amount),
+          bought: money(
+            creditsOn('seller', seller, invoice)
+              .flatMap(creditParts)
+              .reduce((all, { value }) => all + value, 0n),
+          ),
         })),
       ],
+      unread,
+      standing: {
+        lost: [...between.standing.lost]
+          .filter(([, amount]) => amount !== 0n)
+          .map(([company, amount]) => ({ company, amount: money(amount) })),
+        stocked: between.standing.stocked.map(stockedOf(money)),
+        twice: between.standing.twice.map(stockedOf(money)),
+      },
     },
     accounts: [...accounts.values()]
       .filter(({ amount, out }) => amount !== 0n || out !== 0n)
@@ -733,6 +796,12 @@ export function addTogether(
   };
 }
 
+const stockedOf =
+  (money: (value: bigint) => string) =>
+  ({ seller, buyer, number, billNumber, amount }: GoodsStocked) => ({
+    ...{ seller, buyer, number, billNumber },
+    amount: money(amount),
+  });
 /** Hundredths in the currency's own cents. */
 const ofHundredths = (amount: string, unit: number) =>
   ((BigInt(amount) * 10n ** BigInt(unit)) / 100n).toString();
@@ -752,8 +821,15 @@ const isDay = (value: string) =>
 export function createCompaniesTogetherGateway({
   pool,
   linkedOwed,
+  readBetween,
 }: {
   readonly pool: Pool;
+  /** Asked before any paper is read: who is kept to a part of them, or from a
+   * field of them, learns nothing of a single one. */
+  readonly readBetween: (
+    view: RequestRuntimeView,
+    companies: readonly string[],
+  ) => Promise<ReadsBetween>;
   /** What linked papers of these two still have open at the end of a day. */
   readonly linkedOwed: (
     view: RequestRuntimeView,
@@ -791,6 +867,7 @@ export function createCompaniesTogetherGateway({
     if (!isDay(from) || !isDay(through)) return { kind: 'badDate' };
     if (from > through) return { kind: 'wrongDays' };
     const context = trustedContextForRequestRuntimeView(view);
+    const reads = await readBetween(view, companies);
     const [raw, sold] = await withReportReadSnapshot(
       pool,
       context,
@@ -829,8 +906,8 @@ export function createCompaniesTogetherGateway({
             ? null
             : await goodsOrTooMany(() =>
                 ask(
-                  'SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,$5) AS answer',
-                  [through],
+                  'SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,$5,$6::jsonb,$7::uuid[]) AS answer',
+                  [through, JSON.stringify(reads.pairs), reads.costed],
                 ),
               ),
         ];
@@ -864,7 +941,9 @@ export function createCompaniesTogetherGateway({
       allowed(client, view, companies),
     );
     if (still.length !== companies.length) return { kind: 'unavailable' };
-    return said.success ? said.data : addTogether(facts!.data, linked, between);
+    return said.success
+      ? said.data
+      : addTogether(facts!.data, linked, between, reads.unread);
   };
   return {
     async offered(view, companies) {

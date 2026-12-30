@@ -1144,6 +1144,8 @@ export function composeServingGateways(
   // TOGETHER-1: the statements of several companies, for whatever lists them.
   const companiesTogether = createCompaniesTogetherGateway({
     pool: runtimePool,
+    readBetween: (view, companies) =>
+      ownCompanyBills.readBetween(view, companies),
     linkedOwed: (view, seller, buyer, ...days) =>
       ownCompanyBills.owedOnDay(view, openAccounts, seller, buyer, ...days),
   });

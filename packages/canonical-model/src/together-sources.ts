@@ -102,8 +102,14 @@ export const TOGETHER_WHY = {
   untied: 'Not taken out: the goods are not tied to both papers',
   cost: 'Not taken out: what the goods cost may not be read',
   returned:
-    'What came back is not taken out: sent back or credited on one side only',
-  back: 'Sent back on both sides: taken out, but for what was credited there',
+    'Goods that came back are not taken out: the books of the two do not both say so',
+  credited:
+    'A credit is not taken out: the two do not say the same in this time',
+  back: 'Goods sent back on both sides: taken out',
+  stocked:
+    'Its goods stand in stock with a gain that is not known, and not taken out',
+  twice: 'Goods that came back stand in the stock of both',
+  lost: 'A gain in goods from own companies that could not be taken out',
   unbilled: 'No bill that stands was made from this invoice',
   no_invoice: 'The invoice of this bill is not open any more',
   books: 'Nothing taken out: papers and books do not agree',

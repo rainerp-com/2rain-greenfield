@@ -14,6 +14,7 @@ import {
   deriveLineStockIds,
   draftLinkedDocument,
   draftLineBilling,
+  draftRecordAdditions,
   lineBillingKey,
   takenBillingTargets,
 } from '../../packages/customization/src/index.js';
@@ -40,6 +41,28 @@ const SELL = 'custom_quay_orders';
 const STOCK = deriveLineStockIds(`${NS}:entity.${SELL}_lines`);
 const RECEIVE = `${NS}:operation.${ARRIVAL}_action_receive_stock`;
 const BILL_TAKEN = 'Bill what was taken';
+const SENT = 'custom_sent_back';
+const SEND = `${NS}:operation.${SENT}_action_move_goods`;
+/** What a company adds so that goods of an arrival can go back, and part of what
+ * was taken for an order can come home. */
+export const goodsGoBack = (before: readonly Json[]): readonly Json[] =>
+  [
+    [
+      ARRIVAL,
+      { goodsBack: { label: 'Sent back', againLabel: 'Taken in again' } },
+    ],
+    [SELL, { partReturns: true }],
+  ].reduce<Json[]>(
+    (made, [type, choice]) => [
+      ...made,
+      draftRecordAdditions(
+        booksAuthored([...before, ...made] as never),
+        `${NS}:entity.${String(type)}`,
+        choice as never,
+      ) as unknown as Json,
+    ],
+    [],
+  );
 
 /** As a person chooses them on the forms: a bill's cost may join the goods, and
  * an order is billed by what was taken. */
@@ -84,6 +107,7 @@ export const goodsDesign = (before: readonly Json[]): readonly Json[] => {
 export async function goodsBooks(
   w: OwnBillsWorld,
   companies: readonly string[],
+  { goBack = false } = {},
 ) {
   const { pool, app } = w;
   const scoped = async <T>(run: (db: PoolClient) => Promise<T>): Promise<T> => {
@@ -156,7 +180,12 @@ export async function goodsBooks(
         at('2100'),
       );
       await operatorDesignatesCostOfSales(db, company, at('5000'));
-      for (const operation of [RECEIVE, STOCK.issueOperationId])
+      for (const operation of [
+        RECEIVE,
+        STOCK.issueOperationId,
+        STOCK.returnOperationId,
+        ...(goBack ? [SEND] : []),
+      ])
         await operatorEnablesStockBooksRoute(db, company, operation);
     });
   }
@@ -409,5 +438,101 @@ export async function goodsBooks(
         [w.releaseId, 'test:operation.add', ...of, plan.digest, randomUUID()],
       );
     });
-  return { item, arrive, sell, bill, addToStock };
+  /** The same taken out of stock again, by the way the bill's own page has. */
+  const undoCost = (company: string, paper: string) =>
+    scoped(async (db) => {
+      const { rows } = await db.query<{ id: string }>(
+        'SELECT a.addition_id::text AS id FROM platform.stock_cost_additions a WHERE a.source_record_id=$1 AND a.undoes IS NULL',
+        [paper],
+      );
+      const of = [company, `${NS}:entity.${BILL}`, paper, rows.at(-1)!.id];
+      const { plan } = (
+        await db.query<{ plan: { digest: string } }>(
+          'SELECT north_star_internal.stock_cost_undo_plan($1,$2,$3,$4) AS plan',
+          of,
+        )
+      ).rows[0]!;
+      await db.query(
+        'SELECT north_star_internal.stock_cost_undo($1,$2,$3,$4,$5,$6,$7,$8)',
+        [w.releaseId, 'test:operation.undo', ...of, plan.digest, randomUUID()],
+      );
+    });
+  const linesOf = async (type: string, link: string, recordId: string) => {
+    const lines = w.table(`${NS}:entity.${type}`);
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${lines.name} WHERE ${lines.column(`${NS}:relation.${type}_${link}`)}=$1 AND archived_at IS NULL`,
+      [recordId],
+    );
+    return rows.map(({ id }) => id);
+  };
+  /** Goods of an arrival go back to whoever sent them. */
+  const sendBack = async (
+    company: string,
+    arrival: string,
+    quantity: string,
+  ) => {
+    const [line] = await linesOf(`${ARRIVAL}_lines`, 'parent', arrival);
+    const { rows } = await pool.query<{ origin: string }>(
+      `SELECT ${w.table(`${NS}:entity.${ARRIVAL}_lines`).column(`${NS}:relation.${ARRIVAL}_lines_origin`)}::text AS origin
+         FROM ${w.table(`${NS}:entity.${ARRIVAL}_lines`).name} WHERE record_id=$1`,
+      [line],
+    );
+    const recordId = await create(
+      SENT,
+      company,
+      {
+        name: 'Return',
+        sent_back_at: {
+          schemaVersion: 'northstar.date-time-value/v1',
+          civil: new Date(Date.now() - 500).toISOString().slice(0, -1),
+        },
+      },
+      { arrival },
+    );
+    await create(
+      `${SENT}_lines`,
+      company,
+      { line_number: '1', description: 'Goods', quantity, unit: 'EA' },
+      { parent: recordId, arrival_line: line!, order_line: rows[0]!.origin },
+    );
+    await move(SENT, recordId, 'mark_ready');
+    await confirm(SEND, recordId, company);
+  };
+  /** What was taken for an order comes home, or a part of it. */
+  const comesHome = async (
+    company: string,
+    order: string,
+    quantity: string,
+  ) => {
+    const slips = w.table(STOCK.slipEntityId);
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT record_id::text AS id FROM ${slips.name} s WHERE to_jsonb(s)::text LIKE '%'||$1||'%'`,
+      [order],
+    );
+    const { rows: taken } = await pool.query<{ line: string }>(
+      'SELECT source_line_id::text AS line FROM platform.inventory_movement_facts WHERE source_record_id=$1',
+      [rows[0]!.id],
+    );
+    const drafted = await w.succeeded(
+      STOCK.putBackOperationId.split(':operation.')[1]!,
+      {
+        recordId: rows[0]!.id,
+        quantities: [{ lineId: taken[0]!.line, quantity }],
+        sendAgain: false,
+      },
+    );
+    const back = drafted.readBack!.recordId;
+    await confirm(STOCK.returnOperationId, back, company);
+  };
+  return {
+    item,
+    arrive,
+    sell,
+    bill,
+    addToStock,
+    undoCost,
+    sendBack,
+    comesHome,
+    linesOf,
+  };
 }
