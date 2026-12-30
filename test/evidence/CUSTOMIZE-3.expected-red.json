@@ -26,8 +26,8 @@
       "name": "today-sum-ignores-matching-records",
       "claim": "A Today sum reads the full filtered set before pagination.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "coalesce(sum(${qualified(sourceAlias, sumColumn.physicalName)}::numeric), 0)::text AS list_sum",
-      "replacement": "coalesce(sum(${qualified(sourceAlias, sumColumn.physicalName)}::numeric) FILTER (WHERE false), 0)::text AS list_sum",
+      "original": "coalesce(sum(${summed}), 0)::text AS list_sum",
+      "replacement": "coalesce(sum(${summed}) FILTER (WHERE false), 0)::text AS list_sum",
       "test": {
         "files": [
           "test/postgres/customization-governed-reads-today-card.test.ts"

@@ -4,6 +4,7 @@
  * its rows. Each lock class on its own; what the tripwire accepts and refuses;
  * and real presses beside it: a payment, a credit, Issue, a slip, a transfer.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

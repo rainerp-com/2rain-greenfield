@@ -5,6 +5,7 @@
  * the combined business publishes in three sets with the same final
  * application as the fifteen-step chain.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

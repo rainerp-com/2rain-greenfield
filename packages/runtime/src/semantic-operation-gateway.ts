@@ -126,6 +126,10 @@ import {
   StockCostBinding,
 } from '../../canonical-model/src/stock-cost.js';
 import {
+  GATHERED_COST_CAPABILITIES,
+  GatheredCostBinding,
+} from '../../canonical-model/src/gathered-cost.js';
+import {
   BOOKING_CAPABILITY,
   BookingOperationBinding,
 } from '@north-star/canonical-model';
@@ -451,6 +455,7 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly workLog?: WorkLogOperationBinding;
   /** FREIGHT-COST-1: add a bill's cost to stock, or undo it. */
   readonly stockCost?: StockCostBinding;
+  readonly gatheredCost?: GatheredCostBinding;
   /**
    * MARK-SENT-1: "Mark as sent" and its undo. Never in a release: derived
    * from the type's own Issue when the catalog is read.
@@ -1106,7 +1111,16 @@ export interface SemanticOperationExecutor {
     readonly given: Readonly<Record<string, ImmutableJsonValue>>;
     /** The moment the person read (`PressStepAnswer.moment`). */
     readonly moment?: string;
+    /** BILL-FIRST-1: the record the action is on, when a step made `recordId`. */
+    readonly pressedRecordId?: string;
   }): Promise<PressStepAnswer | null>;
+  /** BILL-FIRST-1: a record that a step posts and that no step made. */
+  standingRecord?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+  }): Promise<StepDraft>;
   /** LOST-SAYS-1: what this very press did when it was carried out before;
    * null when it was not. */
   carriedOut?(request: {
@@ -1663,7 +1677,7 @@ export interface StepPosting {
   readonly posted: readonly {
     /** DELIVER-UNIT-1: a unit handed over with its stock, or taken back; the
      * record is the one whose booking it is. */
-    readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
+    readonly kind: 'taken' | 'issued' | 'moved' | 'handedOver' | 'returned';
     readonly entityId: string;
     readonly recordId: string;
   }[];
@@ -6867,7 +6881,14 @@ export class SemanticOperationGateway {
                 view,
                 invocation,
                 { definition, request, step, operation, kind },
-                maker,
+                step.madeBy
+                  ? maker
+                  : await executor!.standingRecord?.({
+                      view,
+                      context,
+                      step,
+                      recordId: told.targetRecordId,
+                    }),
               );
               if (figures && steps.some(({ addLine }) => addLine))
                 refuseUnknownCost(step, figures);
@@ -6915,7 +6936,7 @@ export class SemanticOperationGateway {
               operationId: definition.operationId,
             };
             let own: PressStepAnswer | null | undefined;
-            if (step.acts && step.acts !== 'billTime') {
+            if (step.acts && WORKED_OUT.has(step.acts)) {
               const given =
                 isRecord(request.input) && isRecord(request.input.arguments)
                   ? (request.input.arguments as Record<
@@ -6932,6 +6953,7 @@ export class SemanticOperationGateway {
                   requestKey,
                   press,
                   given,
+                  pressedRecordId: told.targetRecordId,
                   ...(typeof told.value === 'string'
                     ? { moment: told.value }
                     : {}),
@@ -9950,6 +9972,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'timeClock') ? ['timeClock'] : []),
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'stockCost') ? ['stockCost'] : []),
+      ...(Object.hasOwn(value, 'gatheredCost') ? ['gatheredCost'] : []),
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
@@ -10239,6 +10262,20 @@ export function assertPinnedOperationDefinition(
       value.confirmation !== 'humanRequired'
     )
       throw invalid('a stock-cost binding rides its confirmed operation');
+  }
+  if (Object.hasOwn(value, 'gatheredCost')) {
+    // MADE-COST-1: only on its own act's capability, confirmed by a person.
+    const parsed = GatheredCostBinding.safeParse(value.gatheredCost);
+    if (
+      !parsed.success ||
+      value.effect.kind !== 'registeredCapabilityEffect' ||
+      !isRecord(value.effect.capability) ||
+      value.effect.capability.targetId !==
+        GATHERED_COST_CAPABILITIES[parsed.data.act] ||
+      value.tier !== 'o1' ||
+      value.confirmation !== 'humanRequired'
+    )
+      throw invalid('a gathered-cost binding rides its confirmed operation');
   }
   if (
     Object.hasOwn(value, 'workLog') ||
@@ -11833,6 +11870,15 @@ const nothingLeft = (error: unknown): boolean =>
       ) ||
       COVERED_SENTENCE.test(error.message) ||
       leftOutOf(error).length > 0);
+/** The steps whose input is worked out when their turn comes (`pressStep`). */
+const WORKED_OUT: ReadonlySet<string> = new Set([
+  'endLost',
+  'collect',
+  'moveBooked',
+  'addLine',
+  'copyDay',
+]);
+
 /** The invoice of the kind a step would have made that the charges of this
  * list stand on already. */
 function chargedBefore(

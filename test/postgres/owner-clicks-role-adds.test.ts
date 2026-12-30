@@ -30,6 +30,7 @@ import {
   inviteStaff,
   JOB_PLAIN,
 } from '../helpers/owner-clicks-repair.js';
+import { SUPPLY_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 import { boxesOpenedByName } from '../helpers/role-choices-journey.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -83,6 +84,11 @@ test('a clerk adds a customer with the company’s own form, once the owner tick
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, entry);
         };
+        // Goods come in at a cost first; only then can a job take them at one.
+        for (const design of SUPPLY_DESIGNS) {
+          assert.ok(design.kind === 'record');
+          await goLive(await clickRecordDesign(o, design), design.entry);
+        }
         await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
         clock.mark('job and role');
 

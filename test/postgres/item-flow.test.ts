@@ -141,21 +141,20 @@ test(
               },
             }),
           );
-          // Before any flow: the columns as REPLENISHMENT shipped them.
+          // Before any flow: nothing here orders or promises anything.
           const before = await row(BUYING);
-          assert.ok('Incoming' in before && 'Open demand' in before);
-          assert.ok(!('Committed' in before) && !('On order' in before));
+          for (const none of [
+            'Incoming',
+            'Open demand',
+            'Committed',
+            'On order',
+          ])
+            assert.ok(!(none in before), none);
 
           await w.ship(transferIn);
           const baseline = await row(BUYING);
-          assert.equal(
-            number(baseline.Committed),
-            number(baseline['Sales orders']),
-          );
-          assert.equal(
-            number(baseline['On order']),
-            number(baseline['Purchase orders']),
-          );
+          assert.equal(number(baseline.Committed), 0);
+          assert.equal(number(baseline['On order']), 0);
 
           const record = async (
             type: 'repair_order' | 'transfer_in',
@@ -574,10 +573,7 @@ test(
               );
               // It counts in its own company.
               const there = await row(BUYING, other);
-              assert.equal(
-                number(there.Committed) - number(there['Sales orders']),
-                13,
-              );
+              assert.equal(number(there.Committed), 13);
             },
           );
         } finally {

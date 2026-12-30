@@ -1,3 +1,4 @@
+import { exactQuantity, QUANTITY_SCALE } from './exact-quantity.js';
 import { quotedIdentifier, recordTable } from './record-table.js';
 import {
   bindStockLineFields,
@@ -525,32 +526,15 @@ export function fulfillmentError(
   return new InventoryPostingError(code, message, details);
 }
 
-const scale = 10n ** 18n;
-export function fulfillmentQuantity(value: string): bigint {
-  if (!/^-?(0|[1-9][0-9]*)(\.[0-9]{1,18})?$/u.test(value))
-    throw fulfillmentError(
-      'INVENTORY_POSTING_INPUT_INVALID',
-      'Quantity must be an exact decimal with at most 18 fractional digits',
-    );
-  const [whole, fraction = ''] = value.replace(/^-/, '').split('.');
-  const result =
-    (BigInt(whole!) * scale + BigInt(fraction.padEnd(18, '0'))) *
-    (value.startsWith('-') ? -1n : 1n);
-  if (result <= -(10n ** 38n) || result >= 10n ** 38n)
-    throw fulfillmentError(
-      'INVENTORY_POSTING_INPUT_INVALID',
-      'Quantity exceeds precision',
-    );
-  return result;
-}
+export const fulfillmentQuantity = exactQuantity;
 
 export function fulfillmentDecimal(value: bigint): string {
   const magnitude = value < 0n ? -value : value;
-  const fraction = (magnitude % scale)
+  const fraction = (magnitude % QUANTITY_SCALE)
     .toString()
     .padStart(18, '0')
     .replace(/0+$/, '');
-  return `${value < 0n ? '-' : ''}${magnitude / scale}${fraction ? `.${fraction}` : ''}`;
+  return `${value < 0n ? '-' : ''}${magnitude / QUANTITY_SCALE}${fraction ? `.${fraction}` : ''}`;
 }
 
 export function fulfillmentProjectionIdentity(

@@ -5,6 +5,7 @@
  * vanish from the list, which says that another one must be chosen. Its line
  * books a machine of its own and has no name: it is called by its first words.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

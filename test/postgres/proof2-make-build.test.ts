@@ -146,6 +146,8 @@ test('CANNOT BE SET UP 28, 22: what an hour on a task costs', () => {
   const at = (name: string) =>
     BUILD_STEPS.findIndex((step) => step.name === name);
   const steps = [
+    // What brings goods in at a cost, before a work order takes them at one.
+    ...BUILD_STEPS.slice(at('Purchase orders'), at('Goods receipts') + 1),
     ...BUILD_STEPS.slice(
       at('Work orders'),
       at('People clock in on a task') + 1,

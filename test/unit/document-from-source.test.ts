@@ -12,6 +12,7 @@
  *   the shortfall under its own reader rung.
  * - The binder refuses an incoherent shortfall in a plain sentence.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

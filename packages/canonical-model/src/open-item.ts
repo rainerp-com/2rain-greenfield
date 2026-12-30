@@ -7,7 +7,12 @@ import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
-import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
+import {
+  deliveryAccounts,
+  loneDeliveryPath,
+  postedDeliveryPath,
+  receiptOrderFields,
+} from './posted-delivery.js';
 import { dimensionLinks, postingCounterRole } from './open-item-schema.js';
 import { PAID_AHEAD_ROLES, SUPPLIER_PREPAYMENTS_ROLE } from './recognition.js';
 import { dueTermsProblem, dueTermsSchema } from './due-terms.js';
@@ -1310,13 +1315,21 @@ export function bindOpenItems(
     if (rule.receiptComparison) {
       const stock = role.stockLines;
       const receipt = stock && relations.get(stock.receiptLink);
+      const comparison = rule.receiptComparison;
+      const alone = 'arrivalAccountRelationId' in comparison;
       const path =
-        receipt && postedDeliveryPath(revision, receipt.targetEntity.targetId);
+        !alone && receipt
+          ? postedDeliveryPath(revision, receipt.targetEntity.targetId)
+          : null;
+      const lone =
+        alone && receipt
+          ? loneDeliveryPath(revision, receipt.targetEntity.targetId)
+          : null;
       const party = relations.get(item.counterpartyRelationId);
       if (
         !stock ||
         !receipt?.required ||
-        !path ||
+        (!path && !lone) ||
         !party ||
         !item.void ||
         item.direction !== 'payable' ||
@@ -1328,16 +1341,30 @@ export function bindOpenItems(
         return reject(
           'Choose a payable with a priced receipt for the comparison.',
         );
-      const { orderAccountRelationId, orderUnitPriceFieldId } =
-        rule.receiptComparison;
-      const { accounts, rates } = receiptOrderFields(revision, path);
+      if (lone && alone) {
+        if (
+          !deliveryAccounts(revision, lone.deliveryEntityId).some(
+            (r) =>
+              r.relationId === comparison.arrivalAccountRelationId &&
+              r.targetEntity.targetId === party.targetEntity.targetId,
+          )
+        )
+          return reject('Choose the supplier link of the arrival.');
+      }
+      const { accounts, rates } = path
+        ? receiptOrderFields(revision, path)
+        : { accounts: [], rates: [] };
+      const { orderAccountRelationId, orderUnitPriceFieldId } = alone
+        ? { orderAccountRelationId: '', orderUnitPriceFieldId: '' }
+        : comparison;
       if (
-        !accounts.some(
+        !alone &&
+        (!accounts.some(
           (r) =>
             r.relationId === orderAccountRelationId &&
             r.targetEntity.targetId === party.targetEntity.targetId,
         ) ||
-        !rates.some((f) => f.fieldId === orderUnitPriceFieldId)
+          !rates.some((f) => f.fieldId === orderUnitPriceFieldId))
       )
         return reject(
           'Choose the supplier link and stored unit price on the original request.',

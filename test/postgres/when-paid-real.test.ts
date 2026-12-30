@@ -17,6 +17,7 @@ import { COMPANY } from '../agent/agent-world.js';
 import { booksGaps } from '../helpers/books-gaps-world.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
+  baseAuthored,
   booksAuthored,
   NS,
   supplierTypes,
@@ -24,6 +25,7 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { ARRIVAL, supplyChanges } from '../helpers/part-for-record-designs.js';
 import {
   booksReportUrl,
   reportRows,
@@ -41,10 +43,8 @@ import {
 const LIST = `${NS}:surface.bookkeeping_draft_list`;
 /** What a person needs who may see what things cost, and one paper of ours. */
 const COST_READS = [
-  'vendor_bill_read',
-  'vendor_bill_line_read',
-  'goods_receipt_read',
-  'goods_receipt_line_read',
+  `${ARRIVAL}_read`,
+  `${ARRIVAL}_lines_read`,
   'custom_office_bill_read',
 ];
 const field = (type: string, local: string) => `${NS}:field.${type}_${local}`;
@@ -53,7 +53,7 @@ test(
   'income and costs when paid, by the real presses and the forms of Customize',
   { timeout: 900_000 },
   async (t) => {
-    const types: Json[] = [mooringInvoice()];
+    const types: Json[] = [...supplyChanges(baseAuthored()), mooringInvoice()];
     types.push(mooringPayment(types));
     types.push(neverPaid(types), supplierTypes());
     const made = booksAuthored(types);

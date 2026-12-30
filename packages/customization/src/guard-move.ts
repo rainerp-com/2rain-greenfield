@@ -81,6 +81,7 @@ import {
   LinkedActiveRequirement,
   LinkedHereRequirement,
   LinksAgreeRequirement,
+  NoOtherRequirement,
   NumberGivenRequirement,
   TextGivenRequirement,
   recordFactCondition,
@@ -189,6 +190,8 @@ export const GuardMovePatch = z.strictObject({
     /** JOB-GAPS-276: a number such as a price, a line in a named list. */
     NumberGivenRequirement,
     HasLineRequirement,
+    /** BILL-FIRST-1: no other record of the type says the same. */
+    NoOtherRequirement,
     filesRequirement,
     /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
     WhenThen.extend({ kind: z.literal('whenThen') }),
@@ -1058,6 +1061,7 @@ function ownCondition(
     case 'linksAgree':
     case 'numberGiven':
     case 'hasLine':
+    case 'noOther':
       return recordFactCondition(
         source,
         entityId,
@@ -1366,7 +1370,8 @@ export function moveConditionSentence(
     condition.kind === 'textGiven' ||
     condition.kind === 'linkedActive' ||
     condition.kind === 'linksAgree' ||
-    condition.kind === 'hasLine'
+    condition.kind === 'hasLine' ||
+    condition.kind === 'noOther'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked') {

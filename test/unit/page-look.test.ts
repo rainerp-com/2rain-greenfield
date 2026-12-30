@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -27,19 +26,30 @@ import {
   presentationTargets,
   type PresentationTarget,
 } from '../../packages/customization/src/presentation-revision.js';
+import { billPriceDesign, JOBS } from '../helpers/bill-price-design.js';
+import { changed } from '../helpers/part-for-record-designs.js';
 
 type Json = Record<string, unknown>;
+/** A company's own sales orders, with a day and a word of its own. */
 const definition = normalizeApplicationPackage(
-  JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
+  ['Promised day', 'Remark'].reduce(
+    (made, label) =>
+      changed(made, {
+        kind: 'addField',
+        entity: JOBS,
+        field: { label, type: label === 'Remark' ? 'text' : 'date' },
+      }),
+    billPriceDesign(),
+  ) as never,
 ) as unknown as { surfaces: Json[] };
 const targets = presentationTargets(definition as never);
 const pageOf = (label: string) =>
   targets.find((one) => one.page && one.label === label)!;
-const order = pageOf('Sales order detail');
+const order = pageOf('Sales orders detail');
 const parts = order.page!;
 const button = (label: string, on: PresentationTarget = order) =>
   on.page!.buttons.find((one) => one.label === label)!.id;
-const pay = button('Record payment');
+const pay = button('Bill lines');
 const lines = parts.tables[0]!;
 const draft = (input: Json) =>
   presentationMember(targets, {
@@ -88,26 +98,26 @@ test('several buttons stand under one name, each with its own look, in the order
       buttons: [
         { button: pay, at: 'menu', menu: 'Money', icon: 'check' },
         {
-          button: button('Invoice'),
+          button: button('Cancel'),
           at: 'menu',
           menu: 'money',
           purpose: 'danger',
         },
-        { button: button('Ship'), at: 'menu' },
+        { button: button('Close'), at: 'menu' },
       ],
     }),
     values({}),
   )!;
   look.startBar();
-  for (const label of ['Ship', 'Invoice', 'Record payment'])
+  for (const label of ['Close', 'Cancel', 'Bill lines'])
     assert.equal(look.offer(button(label), plain(label)), '');
   assert.match(
     look.front,
-    /<summary data-purpose="main">.*Money.*Record payment.*data-purpose="danger">Invoice/su,
+    /<summary data-purpose="main">.*Money.*Bill lines.*data-purpose="danger">Cancel/su,
   );
   assert.equal(look.front.match(/<details/gu)?.length, 1);
-  assert.doesNotMatch(look.front, /Ship/u);
-  assert.match(look.menu, /Ship/u);
+  assert.doesNotMatch(look.front, /Close/u);
+  assert.match(look.menu, /Close/u);
 });
 
 test('an empty drop-down is not drawn, and one put on a part the page does not show falls back to the bar', () => {
@@ -119,12 +129,12 @@ test('an empty drop-down is not drawn, and one put on a part the page does not s
   const drawn = pageLook(surface as never, values({}))!;
   drawn.startBar();
   assert.equal(drawn.front + drawn.beside('field', field), '');
-  drawn.offer(pay, plain('Record payment'));
-  assert.match(drawn.beside('field', field), /Record payment/u);
+  drawn.offer(pay, plain('Bill lines'));
+  assert.match(drawn.beside('field', field), /Bill lines/u);
   const without = pageLook({ ...surface, fieldIds: [] } as never, values({}))!;
   without.startBar();
-  without.offer(pay, plain('Record payment'));
-  assert.match(without.front, /Money.*Record payment/su);
+  without.offer(pay, plain('Bill lines'));
+  assert.match(without.front, /Money.*Bill lines/su);
 });
 
 test('a field opens the pop-up behind it, and a value that is pressed already keeps its own press', () => {
@@ -136,10 +146,10 @@ test('a field opens the pop-up behind it, and a value that is pressed already ke
     values({}),
   )!;
   look.startBar();
-  assert.equal(look.offer(pay, plain('Record payment')), '');
+  assert.equal(look.offer(pay, plain('Bill lines')), '');
   assert.match(
     look.fieldValue(field, '120.00'),
-    /<button class="x"><span class="field-opens__value">120\.00<\/span><span class="field-opens__does">Record payment<\/span><\/button>/u,
+    /<button class="x"><span class="field-opens__value">120\.00<\/span><span class="field-opens__does">Bill lines<\/span><\/button>/u,
   );
   assert.match(
     look.fieldValue(field, '<a href="/x">Acme</a>'),
@@ -149,7 +159,7 @@ test('a field opens the pop-up behind it, and a value that is pressed already ke
 });
 
 test('a row shows two buttons and folds the others, unless the company says which', () => {
-  const names = ['Record payment', 'Ship', 'Invoice'];
+  const names = ['Bill lines', 'Close', 'Cancel'];
   const buttons = (as?: RowButton['as']): RowButton[] =>
     names.map((label) => ({
       buttonId: button(label),
@@ -163,7 +173,7 @@ test('a row shows two buttons and folds the others, unless the company says whic
   const folded = draw(buttons());
   const [before, after] = folded.split('<details');
   assert.equal(before!.match(/<form/gu)?.length, 2);
-  assert.match(after!, /aria-label="More for SO-1".*Invoice/su);
+  assert.match(after!, /aria-label="More for SO-1".*Cancel/su);
   assert.doesNotMatch(draw(buttons('button')), /<details/u);
   assert.match(draw(buttons('menu')), /^<details/u);
   // A long name waits in the menu, and a short one after it still shows.
@@ -188,7 +198,7 @@ test('a company’s button that starts an engine’s act shares the row with the
     html: `<form method="post">${plain(label)}</form>`,
   });
   const page = shown({
-    buttons: [{ button: button('Invoice'), purpose: 'danger' }],
+    buttons: [{ button: button('Cancel'), purpose: 'danger' }],
   });
   const drawn = rowButtonsHtml(
     page,
@@ -196,18 +206,18 @@ test('a company’s button that starts an engine’s act shares the row with the
     [
       {
         buttonId: pay,
-        label: 'Record payment',
+        label: 'Bill lines',
         refusedBy: () => false,
       },
     ],
     '/r',
     null,
     'SO-1',
-    [act('Ship'), act('Invoice')],
+    [act('Close'), act('Cancel')],
   );
   const [before, after] = drawn.split('<details');
-  assert.match(before!, /Record payment[^]*Ship/u);
-  assert.match(after!, /More for SO-1[^]*data-purpose="danger">Invoice/u);
+  assert.match(before!, /Bill lines[^]*Close/u);
+  assert.match(after!, /More for SO-1[^]*data-purpose="danger">Cancel/u);
   assert.equal(drawn.match(/<details/gu)?.length, 1);
 });
 
@@ -220,18 +230,18 @@ test('a greyed-out button says why, a hidden one is not drawn, and a coloured on
     ...extra,
   });
   const dressed = (input: Json, held: Json) =>
-    pageLook(shown(input), values(held))!.dress(pay, plain('Record payment'));
+    pageLook(shown(input), values(held))!.dress(pay, plain('Bill lines'));
   const blank = { [field.fieldId]: null };
   const filled = { [field.fieldId]: 'x' };
   const off = { rules: [rule({ effect: 'disable', reason: 'Not yet' })] };
   assert.match(
     dressed(off, blank),
-    /<button type="button" disabled>Record payment<\/button><small class="button-off__why">Not yet/u,
+    /<button type="button" disabled>Bill lines<\/button><small class="button-off__why">Not yet/u,
   );
-  assert.equal(dressed(off, filled), plain('Record payment'));
+  assert.equal(dressed(off, filled), plain('Bill lines'));
   const gone = { rules: [rule({ effect: 'hide', reason: 'Later' })] };
   assert.equal(dressed(gone, blank), '');
-  assert.equal(dressed(gone, filled), plain('Record payment'));
+  assert.equal(dressed(gone, filled), plain('Bill lines'));
   const red = { tones: [rule({ tone: 'blocked', reason: 'Overdue' })] };
   assert.match(dressed(red, blank), /data-part-tone="blocked".*Overdue/su);
   assert.equal(
@@ -252,7 +262,7 @@ test('what cannot stand is refused in plain words', () => {
     {
       buttons: [
         { button: pay, purpose: 'main' },
-        { button: button('Ship'), purpose: 'main' },
+        { button: button('Close'), purpose: 'main' },
       ],
     },
     /main/u,
@@ -266,13 +276,19 @@ test('what cannot stand is refused in plain words', () => {
     {
       buttons: [
         { button: pay, at: 'field', beside, opens: true },
-        { button: button('Invoice'), at: 'field', beside, opens: true },
+        {
+          button: button('Take order lines from stock'),
+          at: 'field',
+          beside,
+          opens: true,
+        },
       ],
     },
     /One field opens one/u,
   );
-  const naming = lines.columns.find((one) => one.names)!.id;
-  refused({ lineTables: [{ table: lines.id, hidden: [naming] }] }, /./u);
+  const slips = parts.tables.find((one) => one.columns.some((c) => c.names))!;
+  const naming = slips.columns.find((one) => one.names)!.id;
+  refused({ lineTables: [{ table: slips.id, hidden: [naming] }] }, /./u);
 });
 
 test('a drop-down leaves with its last button, and the rules stay when only sizes are drafted', () => {
@@ -461,7 +477,7 @@ test('a rule is said in the rows every condition is said in, and never tells a v
   const text = order.operands.find((one) => one.type.kind === 'text')!;
   const surface = shown({ rules: [{ ...rule, when: empty(text.fieldId) }] });
   const drawn = (held: Json) =>
-    pageLook(surface, values(held))!.dress(pay, plain('Record payment'));
+    pageLook(surface, values(held))!.dress(pay, plain('Bill lines'));
   assert.equal(drawn({ [text.fieldId]: null }), '');
-  assert.equal(drawn({}), plain('Record payment'));
+  assert.equal(drawn({}), plain('Bill lines'));
 });

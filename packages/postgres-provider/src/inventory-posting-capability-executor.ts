@@ -59,6 +59,7 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   InventoryPostingError,
   PostgresInventoryPostingService,
+  postedCountsOf,
   translateInventoryPostingError,
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
@@ -71,6 +72,12 @@ import {
   deadlockRetryNotice,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import {
+  countedLaterError,
+  countedLaterRefusal,
+  countedLaterWords,
+  settledLater,
+} from './later-count.js';
 import {
   givingWayWords,
   leavingOf,
@@ -218,6 +225,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           )
         : null;
     const figures = books?.kind === 'preview' ? books : null;
+    const later = await this.#countedLater(request.view, draft);
     return {
       input: {
         ...figures?.carries,
@@ -232,7 +240,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           ).contentHash,
         },
       },
-      summary: draft.kind === 'transfer' ? 'Transfer stock' : 'Adjust stock',
+      summary:
+        (draft.kind === 'transfer' ? 'Transfer stock' : 'Adjust stock') +
+        (later && '.' + later),
       columns: ['Line', 'Item', 'From', 'To', 'Quantity', 'Unit'],
       rows: draft.lines.map((l) => [
         l.lineNumber,
@@ -249,7 +259,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           : books.message,
       }),
       ...(figures && {
-        summary: figures.summary,
+        summary: figures.summary + later,
         columns: figures.columns,
         rows: figures.rows,
       }),
@@ -637,12 +647,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     return {
       company: draft.legalEntityId,
       entityId: this.#binding.transaction.entityId,
-      effectiveAt: requiredInstant(
-        draft.values[
-          fieldId(draft.values, 'inventory_transaction_effective_at')
-        ],
-        'effectiveAt',
-      ),
+      effectiveAt: momentOf(draft),
       lines: transferLines(draft),
     };
   }
@@ -656,12 +661,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       company: draft.legalEntityId,
       effect: 'adjustment',
       entityId: this.#binding.transaction.entityId,
-      effectiveAt: requiredInstant(
-        draft.values[
-          fieldId(draft.values, 'inventory_transaction_effective_at')
-        ],
-        'effectiveAt',
-      ),
+      effectiveAt: momentOf(draft),
       reversal: false,
       opening: isOpening(draft),
       lines: adjustmentLines(draft).map((line) => ({
@@ -699,6 +699,94 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
+  /** COUNT-ORDER-1: the words of Post's own refusal, before the yes. */
+  async #settledLater(
+    request: Pick<TaskStepPreviewRequest, 'context' | 'view'>,
+    document: DifferenceDocument,
+    count: HydratedStockCount,
+  ): Promise<InventoryPostingError | null> {
+    const found = await withTrustedRequestTransaction(
+      this.context.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          settledLater(client, postedCountsOf(this.storage), request.context, {
+            company: document.company,
+            locationId: count.locationId,
+            countedAt: count.countedAt,
+            takesBack: document.reversal ? count.supersedesStockCountId : null,
+            lines: document.lines.map((line) => ({
+              line: line.number,
+              itemId: line.itemId,
+              trackingNumber: line.trackingNumber,
+              difference: line.quantity,
+            })),
+          }),
+        ),
+    );
+    if (!found.length) return null;
+    return countedLaterRefusal(
+      countedLaterError(found, document.reversal),
+      this.context,
+      request.view,
+      postedCountsOf(this.storage),
+      document.company,
+    );
+  }
+
+  /** COUNT-ORDER-1: what this document moves that was counted since. */
+  #countedLater(
+    view: TaskStepPreviewRequest['view'],
+    draft: HydratedAdjustmentDraft,
+  ): Promise<string> {
+    return countedLaterWords(
+      this.context,
+      view,
+      postedCountsOf(this.storage),
+      draft.legalEntityId,
+      momentOf(draft),
+      draft.lines.flatMap(
+        ({ itemId, trackingNumber, fromLocationId, toLocationId }) =>
+          [fromLocationId, toLocationId].flatMap((locationId) =>
+            locationId ? [{ itemId, trackingNumber, locationId }] : [],
+          ),
+      ),
+    );
+  }
+
+  /** The same outside the books, where Post asks for no figures: a review only
+   * when there is something to say. Lines that are wrong are Post's to name. */
+  async #movedBefore(
+    request: TaskStepPreviewRequest,
+    draft: HydratedAdjustmentDraft,
+    later: string,
+  ): Promise<TaskStepPreview | null> {
+    if (!later) return null;
+    try {
+      assertDocumentLines(draft);
+    } catch (error) {
+      if (error instanceof InventoryPostingError) return null;
+      throw error;
+    }
+    const nameOf = productNames(
+      this.context,
+      request.view,
+      this.#binding.transaction.entityId,
+    );
+    return {
+      kind: 'preview',
+      summary: later.trim(),
+      columns: ['Line', 'Product', 'Quantity'],
+      rows: await Promise.all(
+        draft.lines.map(async (line) => [
+          line.lineNumber,
+          await nameOf(line.itemId),
+          `${line.quantity} ${line.unitId}`,
+        ]),
+      ),
+    };
+  }
+
   /** COUNT-BOOKS-1: what Post of a count or adjustment would book; null
    * outside the books and for every other command. */
   async previewTaskStep(
@@ -707,6 +795,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     const route = postingRoute(request, this.#binding, this.#count);
     let document: DifferenceDocument;
     let revision: number;
+    let later = '';
     if (route === 'post') {
       const count = await hydrateStockCount(
         this.context,
@@ -717,12 +806,21 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       if (count.state !== this.#count!.states.reviewed) return null;
       revision = count.currentRevision;
       document = await this.#counted(request, count);
+      const refused =
+        document.company === request.company &&
+        revision === request.expectedRevision
+          ? await this.#settledLater(request, document, count)
+          : null;
+      if (refused)
+        return { kind: 'refused', message: refused.details.sentence! };
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,
         request.recordId,
         request.company,
       );
+      if (draft.currentRevision === request.expectedRevision)
+        later = await this.#countedLater(request.view, draft);
       if (draft.kind === 'transfer') {
         if (
           draft.currentRevision !== request.expectedRevision ||
@@ -732,7 +830,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             draft.legalEntityId,
           ))
         )
-          return null;
+          return this.#movedBefore(request, draft, later);
         const { entityId } = this.#binding.transaction;
         // Lines a person has still to put right are named by Post itself.
         try {
@@ -741,13 +839,16 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           if (error instanceof InventoryPostingError) return null;
           throw error;
         }
-        return previewTransfer(
-          this.context,
-          request,
-          this.#transferred(draft),
-          productNames(this.context, request.view, entityId),
-          placeNames(this.context, request.view, entityId),
-          translateInventoryPostingError,
+        return alsoSaid(
+          await previewTransfer(
+            this.context,
+            request,
+            this.#transferred(draft),
+            productNames(this.context, request.view, entityId),
+            placeNames(this.context, request.view, entityId),
+            translateInventoryPostingError,
+          ),
+          later,
         );
       }
       if (draft.kind !== 'adjustment') return null;
@@ -760,7 +861,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           draft.legalEntityId,
         ))
       )
-        return null;
+        return this.#movedBefore(request, draft, later);
       try {
         assertDocumentLines(draft);
       } catch (error) {
@@ -780,7 +881,8 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     )
       return null;
     const preview = await this.#previewed(request, document);
-    if (route !== 'post' || preview?.kind === 'refused') return preview;
+    if (route !== 'post' || preview?.kind === 'refused')
+      return alsoSaid(preview, later);
     // WAITING-STOCK-1: whose hold of free stock gives way to what is missing.
     // MOVE-IN-1: and who gets what opening stock brings.
     const leaving = leavingOf(document.lines);
@@ -865,6 +967,46 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.view.pointer,
         await this.#approval(request, document),
       );
+    // COUNT-ORDER-1: the later count by name, to a person who may read it.
+    const named = async (error: unknown): Promise<never> => {
+      throw (
+        (await countedLaterRefusal(
+          error,
+          this.context,
+          request.view,
+          postedCountsOf(this.storage),
+          count.hydrated.legalEntityId,
+        )) ?? error
+      );
+    };
+    // Its lines are the ones of the count it takes back, which Review derives:
+    // told here already, and asked again by Post under the stock locks.
+    const { hydrated } = count;
+    if (
+      count.command === 'review' &&
+      document.reversal &&
+      hydrated.supersedesStockCountId !== null &&
+      hydrated.currentRevision === input.expectedRevision
+    ) {
+      const original = await hydrateStockCount(
+        this.context,
+        this.#count!,
+        request.context,
+        hydrated.supersedesStockCountId,
+      );
+      const refused =
+        original.legalEntityId === document.company
+          ? await this.#settledLater(
+              request,
+              {
+                ...document,
+                lines: (await this.#counted(request, original)).lines,
+              },
+              hydrated,
+            )
+          : null;
+      if (refused) throw refused;
+    }
     const trust =
       count.command === 'post'
         ? (
@@ -880,6 +1022,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
                 deadlockRetryNotice.getStore()?.(error);
                 return post();
               })
+              .catch(named)
               .catch(this.#refusedDifference(request, document))
           ).trust
         : await executeStockCountChange(
@@ -912,6 +1055,15 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     return postingResult(request, { trust }, record);
   }
 }
+
+/** One more sentence on what a review says; a refusal stays what it is. */
+const alsoSaid = (
+  preview: TaskStepPreview | null,
+  more: string,
+): TaskStepPreview | null =>
+  preview?.kind === 'preview' && more
+    ? { ...preview, summary: preview.summary + more }
+    : preview;
 
 function postingResult(
   request: RegisteredCapabilityOperationExecutionRequest,
@@ -1074,10 +1226,7 @@ function commandEnvelope(
       policyVersion: request.policyVersion,
     }),
     channel: request.channel,
-    effectiveAt: requiredInstant(
-      draft.values[fieldId(draft.values, 'inventory_transaction_effective_at')],
-      'effectiveAt',
-    ),
+    effectiveAt: momentOf(draft),
     idempotencyKey: request.idempotencyKey,
     legalEntityId: draft.legalEntityId,
     reason: Object.freeze({
@@ -1172,6 +1321,14 @@ function trackingOf(line: { readonly trackingNumber: string | null }) {
 function reasonCode(draft: HydratedAdjustmentDraft): string | null {
   return nullableText(
     draft.values[fieldId(draft.values, 'inventory_transaction_reason_code')],
+  );
+}
+
+/** The moment the document states its stock moved. */
+function momentOf(draft: HydratedAdjustmentDraft): string {
+  return requiredInstant(
+    draft.values[fieldId(draft.values, 'inventory_transaction_effective_at')],
+    'effectiveAt',
   );
 }
 

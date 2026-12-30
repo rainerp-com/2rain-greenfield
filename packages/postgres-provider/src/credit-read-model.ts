@@ -1,4 +1,4 @@
-import type { CREDIT_READ_MODEL_OUTPUTS } from '../../domain/src/sales/workspace.js';
+import type { CREDIT_READ_MODEL_OUTPUTS } from '../../domain/src/party/credit.js';
 import { companyCreditLimit, ownLimitCents } from './credit-exposure.js';
 import {
   creditLimitCents,

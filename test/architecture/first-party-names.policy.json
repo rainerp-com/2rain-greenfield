@@ -1,7 +1,10 @@
 {
   "version": 1,
   "about": "GUARD-WIDEN name law: generic code never names a declared application's vocabulary. Read by packages/dev-tooling/src/module-press-law.ts (PRESS010-PRESS015). Every packages/*/src and apps/*/src must be in scope or excluded (PRESS010 otherwise). A Critical pathspec (AGENTS.md).",
-  "vocabularySources": ["apps/web/release/app.authored.json"],
+  "vocabularySources": [
+    "apps/web/release/app.authored.json",
+    "test/fixtures/orders-design/app.authored.json"
+  ],
   "requiredNames": [
     "purchase_order",
     "sales_order",

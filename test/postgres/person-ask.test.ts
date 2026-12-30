@@ -49,6 +49,11 @@ import {
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
+import {
+  barrelOrders,
+  LINE_TYPE,
+  ORDER_TYPE,
+} from '../helpers/barrel-orders.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import {
   booksAuthored,
@@ -66,7 +71,7 @@ const cookie = (actor: Actor) => `northstar-demo-actor=${actor}`;
 const LONG_AGO: RunClock = (database) =>
   database - 2 * RUN_LIMITS.silentMilliseconds;
 const PARTIES = 'northstar.app:query.party_list';
-const ORDERS = 'northstar.app:query.purchase_order_list';
+const ORDERS = `northstar.app:query.${ORDER_TYPE}_list`;
 
 // ------------------------------------------------------------ the made-up model
 interface Asked {
@@ -75,7 +80,7 @@ interface Asked {
 }
 /**
  * "ask <json>": asks what stands there. "look, ask <json>": reads the business
- * partners first; "orders, ask <json>" the purchase orders. When something came of a question it says so. Else "heard".
+ * partners first; "orders, ask <json>" the orders of a type the company made. When something came of a question it says so. Else "heard".
  */
 /** Reads the business partners, and gives the first another name. */
 function renames(results: readonly string[]): Asked[] | string {
@@ -265,7 +270,7 @@ test(
     const chain = questionList(booksAuthored([]));
     await withMonthlyBooks(
       'person-ask',
-      chain.patches,
+      [...chain.patches, ...(barrelOrders as unknown as typeof chain.patches)],
       async (w) => {
         const { runtime } = w.app;
         const { scope } = runtime.agentRuns!;
@@ -1613,8 +1618,7 @@ test(
             'nobody learns from a question what they may not see',
             async () => {
               const app = process();
-              const PRICE =
-                'northstar.app:field.purchase_order_line_unit_price';
+              const PRICE = `northstar.app:field.${LINE_TYPE}_unit_price`;
               const ana = await principalOf('buyer');
               try {
                 // Ana loses the right to read business partners and orders.
@@ -1622,7 +1626,7 @@ test(
                   `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
                    FROM platform.current_policy_memberships m
                   WHERE m.principal_id=$1 AND m.role_id=g.role_id AND g.revoked_at IS NULL
-                    AND (g.permission_id LIKE '%party%' OR g.permission_id LIKE '%purchase_order%')
+                    AND (g.permission_id LIKE '%party%' OR g.permission_id LIKE '%${ORDER_TYPE}%')
                   RETURNING g.permission_id AS id`,
                   [ana],
                 );
@@ -1660,7 +1664,7 @@ test(
                 const once = JSON.stringify([{ ...COUNT, who: ANA }]);
                 assert.match(
                   await asksAgain(`orders, ask ${once}`),
-                  /not asked yet\. Ana Birch may not see these things, which you have looked at: Purchase order\./u,
+                  /not asked yet\. Ana Birch may not see these things, which you have looked at: Barrel order\./u,
                 );
                 assert.equal((await rows(looked)).length, 2);
                 assert.doesNotMatch(
@@ -1713,7 +1717,7 @@ test(
                     callId: 'x',
                     isError: false,
                     content: JSON.stringify({
-                      queryId: 'northstar.app:query.purchase_order_line_list',
+                      queryId: `northstar.app:query.${LINE_TYPE}_list`,
                       records: [
                         {
                           recordId: 'r',

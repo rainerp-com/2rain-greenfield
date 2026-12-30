@@ -625,25 +625,11 @@ test('stock-count expected: a movement dated after the count does not make it st
   await withCompanionEnvironment(
     'count-expected-as-of',
     async ({ actor, binding, context, runtimePool, service }) => {
-      // Counted at 12:30: 4 found where the ledger held nothing.
-      const later = {
-        ...countCommand({
-          countedQuantity: '4',
-          expectedQuantity: '0',
-          kind: 'initial',
-          sequence: 41,
-          supersedesStockCountId: null,
-          varianceQuantity: '4',
-        }),
+      // Four came in at 12:30, written down on a stock document.
+      await postFound(service, context, actor, runtimePool, binding, {
         effectiveAt: '2026-07-30T12:30:00.000Z',
-      };
-      await seedReviewedCount(runtimePool, context, binding, later);
-      await service.postStockCount(
-        context,
-        actor,
-        later,
-        await liveAdmission(service, context),
-      );
+        quantityDelta: '4',
+      });
 
       // Counted at 12:00, before those 4 were: its expected is still 0.
       const earlier = countCommand({
@@ -691,6 +677,54 @@ test('stock-count expected: a movement dated after the count does not make it st
       assert.equal(
         await readPostedStockQuantity(runtimePool, context, binding),
         '6.000000000000000000',
+      );
+    },
+  );
+});
+
+// COUNT-ORDER-1. This count's own expected is right as of its moment, and still
+// it books nothing: a later count of the same stock is posted and stands.
+test('stock-count order: a count behind a later posted one is refused and posts nothing', async () => {
+  await withCompanionEnvironment(
+    'count-order',
+    async ({ actor, binding, context, runtimePool, service }) => {
+      await postFound(service, context, actor, runtimePool, binding, {
+        effectiveAt: '2026-07-30T11:00:00.000Z',
+        quantityDelta: '20',
+      });
+      const counted = (sequence: number, at: string) => ({
+        ...countCommand({
+          countedQuantity: '19',
+          expectedQuantity: '20',
+          kind: 'initial',
+          sequence,
+          supersedesStockCountId: null,
+          varianceQuantity: '-1',
+        }),
+        effectiveAt: at,
+      });
+      const monday = counted(44, '2026-07-30T12:00:00.000Z');
+      const tuesday = counted(45, '2026-07-30T12:30:00.000Z');
+      for (const count of [monday, tuesday])
+        await seedReviewedCount(runtimePool, context, binding, count);
+      await service.postStockCount(
+        context,
+        actor,
+        tuesday,
+        await liveAdmission(service, context),
+      );
+      await assertCountPostingRejected(
+        () =>
+          liveAdmission(service, context).then((admission) =>
+            service.postStockCount(context, actor, monday, admission),
+          ),
+        'INVENTORY_COUNTED_LATER',
+        /a later posted count of the same stock stands/u,
+        'without the later-count check the same piece leaves twice',
+      );
+      assert.equal(
+        await readPostedStockQuantity(runtimePool, context, binding),
+        '19.000000000000000000',
       );
     },
   );
@@ -3451,6 +3485,96 @@ async function seedFoundation(
       {},
     );
   });
+}
+
+/** Goods written down on a stock document of one line. */
+async function postFound(
+  service: PostgresInventoryPostingService,
+  context: TrustedRequestContext,
+  actor: CompanionEnvironment['actor'],
+  pool: Pool,
+  binding: StorageBinding,
+  input: { readonly effectiveAt: string; readonly quantityDelta: string },
+): Promise<void> {
+  const [transactionId, transactionLineId] = [randomUUID(), randomUUID()];
+  const reason = { code: 'FOUND', narrative: 'Written down by hand' };
+  await withModuleRole(pool, context, async (client) => {
+    await insertEntity(
+      client,
+      binding,
+      binding.transaction,
+      {
+        inventory_transaction_actor_id: principalId,
+        inventory_transaction_effective_at: input.effectiveAt,
+        inventory_transaction_number: `FOUND-${transactionId.slice(0, 8)}`,
+        inventory_transaction_reason_code: reason.code,
+        inventory_transaction_reason_narrative: reason.narrative,
+        inventory_transaction_recorded_at: recordedAt,
+        inventory_transaction_source_id: transactionId,
+        inventory_transaction_source_type: 'adjustment',
+        inventory_transaction_state: enumOption(
+          field(binding.transaction, 'inventory_transaction_state'),
+          'draft',
+        ),
+        inventory_transaction_type: enumOption(
+          field(binding.transaction, 'inventory_transaction_type'),
+          'adjustment',
+        ),
+      },
+      transactionId,
+      legalEntityId,
+      {},
+    );
+    await insertEntity(
+      client,
+      binding,
+      binding.transactionLine,
+      {
+        inventory_transaction_line_from_location_id: null,
+        inventory_transaction_line_item_id: itemId,
+        inventory_transaction_line_line_number: 1,
+        inventory_transaction_line_quantity: input.quantityDelta,
+        inventory_transaction_line_to_location_id: locationId,
+        inventory_transaction_line_unit_id: 'EA',
+      },
+      transactionLineId,
+      legalEntityId,
+      { [binding.transaction.entity.entityId]: transactionId },
+    );
+  });
+  const posted = await service.postAdjustment(
+    context,
+    actor,
+    {
+      authorization: {
+        decision: 'ALLOW',
+        evaluatorVersion: 'stock-count-policy/v1',
+        policyVersion: 'stock-count-policy/v1',
+      },
+      channel: 'API',
+      effectiveAt: input.effectiveAt,
+      idempotencyKey: randomUUID(),
+      legalEntityId,
+      lines: [
+        {
+          itemId,
+          locationId,
+          quantityDelta: input.quantityDelta,
+          sourceLine: '1',
+          transactionLineId,
+          unitId: 'EA',
+        },
+      ],
+      reason,
+      sourceId: transactionId,
+      sourceRevision: 1,
+      sourceType: 'adjustment',
+      stockDimensionSetVersion: 'v1',
+      transactionId,
+    },
+    await liveAdmission(service, context),
+  );
+  assert.equal(posted.movements.length, 1);
 }
 
 async function seedReviewedCount(

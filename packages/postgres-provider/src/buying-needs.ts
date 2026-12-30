@@ -46,6 +46,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  LIST_PORTION,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
@@ -146,84 +147,88 @@ const knownSuppliers = (facts: BuyingFacts) => [
 /** Once for one page: its rows, its boxes and what they start with. */
 const kept = new WeakMap<RequestRuntimeView, Map<string, Promise<NeedsRead>>>();
 
+/** Every row a stock list's view keeps, with that list's own figures. */
+export async function stockListRows(
+  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  view: RequestRuntimeView,
+  local: string,
+  viewLocal: string,
+  company: string,
+  portion = LIST_PORTION,
+): Promise<
+  | {
+      readonly namespace: string;
+      readonly rows: readonly SemanticRecordDto[];
+      readonly total: number;
+    }
+  | undefined
+> {
+  const surface = (
+    view.projections.surface.payload as unknown as {
+      readonly surfaces: readonly {
+        readonly surfaceId: string;
+        readonly dataSourceQueryId?: string;
+        readonly list?: SurfaceList;
+      }[];
+    }
+  ).surfaces.find(({ surfaceId }) => surfaceId.endsWith(`:surface.${local}`));
+  const kept = surface?.list?.views.find(({ viewId }) =>
+    viewId.endsWith(viewLocal),
+  );
+  const query =
+    surface?.dataSourceQueryId === undefined
+      ? undefined
+      : registeredSemanticQueryFromPinnedView(view, surface.dataSourceQueryId);
+  if (!surface?.list || !kept || !query) return undefined;
+  const figures = figuresArgument(surface.list, kept.band);
+  const scope = query.legalEntityScope;
+  const rows: SemanticRecordDto[] = [];
+  // LIST-SPEED-1: which rows a view keeps is the dear part of a read, so the
+  // whole list comes in portions, not page by page.
+  for (let cursor: string | null = null; ;) {
+    const read: ReturnType<typeof requireSharedListResult<SemanticRecordDto>> =
+      requireSharedListResult(
+        await queries.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              includeArchived: false,
+              list: {
+                cursor,
+                ...(figures && { figures }),
+                matchMode: 'substring',
+                pageSize: portion,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+              },
+              ...(scope && { [scope.operand.parameterId]: company }),
+            } as never,
+          },
+          { listPortions: true },
+        ),
+      );
+    rows.push(...read.records);
+    const { totalCount, nextCursor } = read.listCoverage;
+    if (!nextCursor || !read.records.length)
+      return {
+        namespace: surface.surfaceId.split(':')[0]!,
+        rows,
+        total: totalCount,
+      };
+    cursor = nextCursor;
+  }
+}
+
 export function buyingNeeds(
   pool: Pool,
   orders: Orders,
   queries: SemanticQueryGateway,
   operations: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
 ) {
-  /** Every row a stock list's view keeps, with that list's own figures. */
-  const listRows = async (
-    view: RequestRuntimeView,
-    local: string,
-    viewLocal: string,
-    company: string,
-  ): Promise<
-    | {
-        readonly namespace: string;
-        readonly rows: readonly SemanticRecordDto[];
-        readonly total: number;
-      }
-    | undefined
-  > => {
-    const surface = (
-      view.projections.surface.payload as unknown as {
-        readonly surfaces: readonly {
-          readonly surfaceId: string;
-          readonly dataSourceQueryId?: string;
-          readonly list?: SurfaceList;
-        }[];
-      }
-    ).surfaces.find(({ surfaceId }) => surfaceId.endsWith(`:surface.${local}`));
-    const kept = surface?.list?.views.find(({ viewId }) =>
-      viewId.endsWith(viewLocal),
-    );
-    const query =
-      surface?.dataSourceQueryId === undefined
-        ? undefined
-        : registeredSemanticQueryFromPinnedView(
-            view,
-            surface.dataSourceQueryId,
-          );
-    if (!surface?.list || !kept || !query) return undefined;
-    const figures = figuresArgument(surface.list, kept.band);
-    const scope = query.legalEntityScope;
-    const rows: SemanticRecordDto[] = [];
-    for (let cursor: string | null = null; ;) {
-      const read: ReturnType<
-        typeof requireSharedListResult<SemanticRecordDto>
-      > = requireSharedListResult(
-        await queries.invoke(view, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: query.queryId,
-          arguments: {
-            includeArchived: false,
-            list: {
-              cursor,
-              ...(figures && { figures }),
-              matchMode: 'substring',
-              pageSize: Math.min(100, query.maximumResultCount),
-              relationLabels: [],
-              schemaVersion: SHARED_LIST_QUERY_VERSION,
-              search: '',
-              sort: [],
-            },
-            ...(scope && { [scope.operand.parameterId]: company }),
-          } as never,
-        }),
-      );
-      rows.push(...read.records);
-      const { totalCount, nextCursor } = read.listCoverage;
-      if (totalCount > MOST_ITEMS || !nextCursor || !read.records.length)
-        return {
-          namespace: surface.surfaceId.split(':')[0]!,
-          rows,
-          total: totalCount,
-        };
-      cursor = nextCursor;
-    }
-  };
-
   const read = async (
     view: RequestRuntimeView,
     company: string,
@@ -241,7 +246,13 @@ export function buyingNeeds(
           [BUYING_ORDER_LIST, '_to_buy'],
           [SHORT_ITEM_LIST, '_shortage'],
         ] as const)) {
-      const found = await listRows(view, local, viewLocal, company);
+      const found = await stockListRows(
+        queries,
+        view,
+        local,
+        viewLocal,
+        company,
+      );
       if (!found) continue;
       if (found.rows.length < found.total || found.total > MOST_ITEMS)
         return { tooMany: found.total };

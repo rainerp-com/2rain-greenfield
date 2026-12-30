@@ -5,6 +5,7 @@
  * back. They land on the old part exactly as every return does, and in the
  * same transaction go on to the part that stayed, with exactly what they cost.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';

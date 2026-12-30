@@ -1,4 +1,6 @@
 // postgres-suite: postgres-83 (estimate 589 s)
+import '../helpers/use-orders-design.js';
+import { requireOrderApproval } from '../helpers/require-order-approval.js';
 import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
@@ -37,9 +39,9 @@ test(
         };
         const app = await startComposedApplication({
           ...options,
-          purchaseOrdersRequireApproval: true,
           port: 0,
         });
+        await requireOrderApproval(options);
         const opened = await openCustomizeService(options);
         try {
           const surface = 'northstar.app:surface.item_detail',

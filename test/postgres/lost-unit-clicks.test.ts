@@ -4,6 +4,7 @@
  * Customize, then a person hires a unit out, reports it lost, reads every
  * figure, finds the invoice, and takes it all back.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';

@@ -464,12 +464,19 @@ export interface SharedListResultLike<RecordValue = unknown> {
   readonly listCoverage?: SharedListCoverage;
 }
 
+/** Rows of one portion of a list the server reads whole for itself. A size, no
+ * bound: the next portion has the rows after these. */
+export const LIST_PORTION = 2_000;
+
 export function parseSharedListArguments(
   argumentsValue: ImmutableJsonValue,
   input: {
     readonly declaredParameterIds: readonly string[];
     readonly exportMaximumResultCount?: number;
     readonly maximumResultCount: number;
+    /** The server's own reader takes a list in portions, not in pages: said by
+     * whoever calls this, never by the arguments. */
+    readonly portions?: true;
     readonly queryId: string;
   },
 ): SharedListQueryRequest | null {
@@ -529,11 +536,13 @@ export function parseSharedListArguments(
   const parentScope = parseParentScope(parentScopeValue);
   const referenceScope = parseParentScope(referenceScopeValue);
   const recordIds =
-    recordIdsValue === undefined ? undefined : parseRecordIds(recordIdsValue);
+    recordIdsValue === undefined
+      ? undefined
+      : parseRecordIds(recordIdsValue, input.portions ? LIST_PORTION : 100);
   const afterRecordId =
     afterRecordIdValue === undefined
       ? undefined
-      : parseRecordIds([afterRecordIdValue])[0]!;
+      : parseRecordIds([afterRecordIdValue], 1)[0]!;
   const fieldFilters =
     fieldFiltersValue === undefined
       ? undefined
@@ -716,7 +725,9 @@ export function parseSharedListArguments(
     requestedPageSize,
     exporting
       ? (input.exportMaximumResultCount ?? 0)
-      : input.maximumResultCount,
+      : input.portions
+        ? Math.max(LIST_PORTION, input.maximumResultCount)
+        : input.maximumResultCount,
   );
   const bindingDigest = sharedListBindingDigest(input.queryId, {
     includeArchived,
@@ -1483,17 +1494,22 @@ function assertCanonicalId(
   }
 }
 
-function parseRecordIds(value: ImmutableJsonValue): readonly string[] {
+function parseRecordIds(
+  value: ImmutableJsonValue,
+  most: number,
+): readonly string[] {
   if (
     !Array.isArray(value) ||
     value.length < 1 ||
-    value.length > 100 ||
+    value.length > most ||
     value.some(
       (id) => typeof id !== 'string' || !canonicalRecordIdPattern.test(id),
     ) ||
     new Set(value).size !== value.length
   )
-    throw malformed('list recordIds are one to a hundred distinct record ids');
+    throw malformed(
+      `list recordIds are one to ${most === 100 ? 'a hundred' : String(most)} distinct record ids`,
+    );
   return Object.freeze([...(value as readonly string[])]);
 }
 

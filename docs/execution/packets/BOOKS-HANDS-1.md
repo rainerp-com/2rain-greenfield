@@ -2,12 +2,12 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: ACCEPT at 1163bc5045 with two additions, both built. A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
+Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f08017a (on main b4d5630f7b) is merged. Design read: ACCEPT at 1163bc5045 with two additions, both built. A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
 
 ## For the owner
 - The assistant now books a bill, a journal, a payment from a named bank account, and that payment on several bills, equal to the cent to a person's clicks. Your yes is asked where it was asked before.
 - **Of the 42 operations on papers that post: 38 it does, 4 stay with a person** (three voids and "bill it again": their page shows what becomes due), **0 are missing.**
-- **Of the 67 acts a button or a step can have: 10 it does, 15 stay with a person** (an answer they are asked for, what an owner alone may do, access for somebody, what opens on their own screen), **42 it cannot yet.**
+- **Of the 75 acts a button or a step can have: 12 it does, 15 stay with a person** (an answer they are asked for, what an owner alone may do, access for somebody, what opens on their own screen), **48 it cannot yet.**
 
 **RULE ZERO.** Which blocks make this: none is new. The five tools read what kind of act an operation is, never a type, page or trade. The proof runs on types made up in the test.
 
@@ -38,9 +38,9 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. Design read: A
 | Bill at the other company, own company | TOGETHER-1 |
 | Prepare what is due | BOOKS-RUN-1 |
 | Send a paper or a reminder | AI-SEND-1 |
-| The other 33: stock, bookings, time, codes, billing from work | **no piece has them**: the assistant pressing a company's own button (BUTTON-FORMS-1 left that open) |
+| The other 39: stock, bookings, time, codes, billing from work, costs that wait, own equipment | **no piece has them**: the assistant pressing a company's own button (BUTTON-FORMS-1 left that open) |
 
-**A question for the plan:** should those 33 get a piece of their own?
+**A question for the plan:** should those 39 get a piece of their own?
 
 ## Limits
 - Whether what a credit takes back whole is billed again stays on its page, as with a void. The assistant issues such a credit as before: the lines stay billed, and the card says so.

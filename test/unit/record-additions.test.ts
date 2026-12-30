@@ -6,9 +6,10 @@
  * example only.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+
+import { baseWithArrivals } from '../helpers/line-stock-fixture.js';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
@@ -47,7 +48,8 @@ const ns = 'northstar.app:';
 const rows = (source: Row, key: string) => (source[key] ?? []) as Row[];
 const JOBS = ns + 'entity.custom_jobs';
 const authoredPath = resolve('apps/web/release/app.authored.json');
-const base = JSON.parse(readFileSync(authoredPath, 'utf8')) as Row;
+/** With the company's own deliveries: stock is taken at cost here. */
+const base = baseWithArrivals() as Row;
 const parsed = (change: unknown) => {
   const result = parseCustomizationPatch(change);
   assert.equal(result.status, 'parsed', JSON.stringify(result));

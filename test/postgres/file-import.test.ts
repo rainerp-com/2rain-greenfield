@@ -5,6 +5,7 @@
  * as a file, and nothing is ever added twice; an import is taken back in one
  * press, and what is used stays.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

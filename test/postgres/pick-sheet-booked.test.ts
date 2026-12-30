@@ -5,6 +5,7 @@
  * with two links to a place and one the reader may not see stand on every
  * shop's list, under "No place known". A hire firm's trailers and cranes.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

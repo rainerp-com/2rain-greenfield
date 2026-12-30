@@ -78,8 +78,8 @@
       "name": "lu2-costs-are-the-reason-only-alone",
       "claim": "Permissions: that costs are the reason is said only where nothing else is missing; any other missing read tells nothing.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "    missing.rows.every(\n      ({ resource }) => resource !== null && isStockCostSource(resource),\n    )",
-      "replacement": "    missing.rows.every(({ resource }) => resource === null)",
+      "original": "missing.rows.every(({ resource }) => costs.has(resource))",
+      "replacement": "missing.rows.every(({ resource }) => resource === null)",
       "test": {
         "files": ["test/postgres/lost-unit-pages.test.ts"],
         "namePattern": "^(?:who may not see costs reads that costs are the reason and which role can confirm, and no figure; so of any missing right)$"

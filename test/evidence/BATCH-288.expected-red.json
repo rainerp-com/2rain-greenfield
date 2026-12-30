@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "packet": "BATCH-288",
+  "entries": [
+    {
+      "name": "b288-waiting-wage-counts-twice",
+      "claim": "A wage that waits as an asset, and goes into goods, counts once: when it is paid, where goods count when they are paid for. The mutant counts it back on the day it waits, and again with the goods.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "      WHEN asked = 'paid' AND n.reason IN ('stock.costWaits', 'stock.costWaitsBack', 'stock.finished', 'stock.finishUndone') THEN 'left'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "hours that wait, goods made of them, and a piece kept as own equipment count once",
+          "expected": "a wage that waits counts twice"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
+        }
+      ]
+    },
+    {
+      "name": "b288-last-cent-forgotten",
+      "claim": "The check of the books that MADE-COST-1 states last keeps the clause of TAX-IN-COST-1: the last goods of an item may go back at what stock holds, a cent off their bill. The mutant calls such books wrong.",
+      "file": "db/migrations/0406_made_cost.sql",
+      "original": "      THEN sum(f.quantity_delta)<>-r.quantity_delta OR NOT north_star_internal.stock_return_rounded(c,coalesce(o.reverses,o.movement_id),sum(f.minor)+worth.minor) ELSE false END),",
+      "replacement": "      THEN true ELSE false END),",
+      "test": {
+        "files": ["test/postgres/batch-288-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-288-check.test.ts",
+          "name": "the last goods go back at what stock holds, a cent less than their bill",
+          "expected": "right books are called wrong"
+        },
+        {
+          "file": "test/postgres/batch-288-check.test.ts",
+          "name": "a piece becomes equipment beside it, and comes back",
+          "expected": "right books are called wrong"
+        }
+      ]
+    }
+  ]
+}

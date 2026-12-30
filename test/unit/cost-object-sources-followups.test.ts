@@ -26,8 +26,8 @@ import {
 import {
   NS,
   acknowledgement,
-  applyChain,
-  base,
+  applyChainWithArrivals as applyChain,
+  baseWithArrivals as base,
   ent,
   hostChange,
   lineStockMember,

@@ -246,7 +246,10 @@ function stepped(
   const to = writer(found, named('the step', label), {
     on: writtenBy(def, operationId),
   });
-  if (setField) to.value(setField.fieldId, setField.value);
+  // A day of the pressed record goes into the one that is made (BILL-FIRST-1).
+  if (setField?.value.kind === 'field')
+    to.copy(setField.fieldId, setField.value.fieldId);
+  else if (setField) to.value(setField.fieldId, setField.value);
   to.value(addLine?.parentRelationId, RECORD);
   to.value(addLine?.numberFieldId, NEXT_NUMBER);
   for (const [id, value] of [

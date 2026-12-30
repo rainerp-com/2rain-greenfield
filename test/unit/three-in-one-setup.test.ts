@@ -99,13 +99,22 @@ const heldBy = (name: string) => {
   return role.applicationPermissions as string[];
 };
 
-test('the technician reads supplier bills for the cost of a part, and holds nothing on customer money, prices or approvals', () => {
+test('the technician reads the company’s own goods receipts for the cost of a part, and holds nothing on bills, customer money, prices or approvals', () => {
   const held = heldBy(TECHNICIAN_ROLE.name);
-  assert.equal(held.length, TECHNICIAN_ROLE.permissions.length);
+  // The six built-in reads it once named (receipts, orders, bills and their
+  // lines) became the company's own two: goods receipts and their lines.
+  assert.equal(held.length, TECHNICIAN_ROLE.permissions.length - 6 + 2);
   assert.ok(held.some((id) => id.includes('custom_jobs_clock')));
   // Confirming a slip at cost checks these inputs, so the role reads them.
-  assert.ok(held.some((id) => id.endsWith('vendor_bill_read')));
+  assert.deepEqual(
+    held.filter((id) => id.includes('goods_receipt')),
+    [
+      `${NS}:permission.custom_goods_receipts_lines_read`,
+      `${NS}:permission.custom_goods_receipts_read`,
+    ],
+  );
   for (const word of [
+    'bill',
     'invoices',
     'payments',
     'refunds',

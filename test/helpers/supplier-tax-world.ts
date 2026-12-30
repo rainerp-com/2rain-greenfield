@@ -48,6 +48,8 @@ export async function supplierTaxes(
     taxes: readonly (keyof typeof TAXES)[],
     from = '2020-01-01',
     rates: Partial<Record<keyof typeof TAXES, string>> = {},
+    /** TAX-IN-COST-1: another claimed share than the tax's usual one. */
+    claimed: Partial<Record<keyof typeof TAXES, string>> = {},
   ) =>
     pool.query('SELECT north_star_internal.tax_put_code($1,$2,$3,$4)', [
       tenant,
@@ -63,7 +65,7 @@ export async function supplierTaxes(
             label: TAXES[id][0],
             jurisdictionId: TAXES[id][1],
             ratePercent: rates[id] ?? TAXES[id][2],
-            recoverablePercent: TAXES[id][3],
+            recoverablePercent: claimed[id] ?? TAXES[id][3],
           })),
         },
       }),

@@ -540,7 +540,7 @@ function addMeter(authored: Authored) {
   const unit = fieldOf(METER_READINGS[0]!.readingFieldId).fieldType.baseUnit
     .targetId as string;
   // The moment of a reading is a stored instant, which no Customize field is.
-  const instant = fieldOf(`${NS}:field.sales_order_order_date`);
+  const instant = fieldOf(`${NS}:field.inventory_movement_effective_at`);
   for (const { instantFieldId } of METER_READINGS)
     fieldOf(instantFieldId).fieldType = structuredClone(instant.fieldType);
   plan.slots.push(

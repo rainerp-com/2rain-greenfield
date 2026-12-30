@@ -203,6 +203,10 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // COUNT-BOOKS-1 (0299): mirrors a count, scrap or damage, whose lines are
     // on Inventory and Stock differences only (asserted below).
     'stock.differenceMirror',
+    // MADE-COST-1 (0406): mirrors a piece that became own equipment. That entry
+    // IS the cost of an asset, so the act withdraws the asset first, in the same
+    // transaction, and the guard refuses it while the asset stands.
+    'stock.ownUseMirror',
     'stock.receiptMirror',
     'stock.shipmentMirror',
     // STOCK-ACCOUNTING: stock-owned accounts only, as the stock mirrors.
@@ -266,12 +270,34 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       guard.includes('OR x.entry_id = stepped)'),
     'the register functions do not know the intercompany reversal',
   );
+  // MADE-COST-1 states `fixed_asset_entry_stands` again, with every clause, and
+  // admits one stock entry: that of a piece that became own equipment.
+  const own = readFileSync('db/migrations/0406_made_cost.sql', 'utf8');
+  const again = own.slice(
+    own.indexOf(
+      'FUNCTION north_star_internal.fixed_asset_entry_stands(company uuid',
+    ),
+  );
+  const body = again.slice(0, again.indexOf('END $$;'));
+  for (const clause of [
+    "x.entry_kind = 'reversal' OR x.reverses_entry_id IS NOT NULL",
+    "IN ('openItem.void','openItem.carryInVoid')",
+    "(coalesce(x.reason_code, '') LIKE 'stock.%'",
+    "AND NOT (x.reason_code='stock.ownUse' AND EXISTS (SELECT FROM platform.own_equipment_moves w",
+    'OR north_star_internal.posting_rule_entry_undone(x)',
+    'OR north_star_internal.intercompany_entry_undone(x)',
+  ])
+    assert.ok(body.includes(clause), clause);
+  assert.ok(
+    !own.includes('FUNCTION north_star_internal.fixed_asset_source_guard'),
+  );
   // No later migration re-creates either function without these clauses.
   for (const file of readdirSync('db/migrations').filter(
     (name) =>
       name.endsWith('.sql') &&
       name > '0212_intercompany_reversal_asset.sql' &&
-      name !== '0344_asset_void_guard.sql',
+      name !== '0344_asset_void_guard.sql' &&
+      name !== '0406_made_cost.sql',
   )) {
     const later = readFileSync(join('db/migrations', file), 'utf8');
     assert.ok(

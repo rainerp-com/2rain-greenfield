@@ -14,6 +14,7 @@
  * cancellation releases the hold; a release frees only its own record's
  * hold, once; another company's stock is never held.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

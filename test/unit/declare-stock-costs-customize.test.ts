@@ -6,6 +6,7 @@
  * or under a permission every "all" role would hold; the Builder's box, its
  * saved form and the scripted AI drafter give the same member.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -350,6 +351,8 @@ test('every refusal of the ledger is a sentence', () => {
     ),
   );
   codes.delete('stockCost.reviewChanged');
+  // TAX-IN-COST-1 (0405) took this refusal out: no live function raises it.
+  codes.delete('stockCost.taxed');
   assert.ok(codes.size > 20);
   for (const code of codes)
     assert.match(stockCostSentence(`${code}: 1 2`) ?? '', /\.$/u, code);

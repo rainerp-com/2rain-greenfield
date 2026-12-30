@@ -33,8 +33,9 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
     return `This credit would give back more “${detail}” than the bill of these goods has left. Lower the amounts, or look at the other credits for them. Nothing was issued.`;
   if (key === 'taxAccountRetired')
     return `The tax of these goods was booked on ${detail}, and that account is switched off. Switch it on before crediting these goods. Nothing was issued.`;
-  if (key === 'taxNotClaimed')
-    return `“${detail}” on the bill of these goods was not claimed back in full, so it cannot be given back here. Nothing was issued.`;
+  // TAX-IN-COST-1: an arrival billed on two bills, one of them with tax.
+  if (key === 'returnTwoBills')
+    return `These goods were billed on two bills with sales tax, and one line can only stand on one of them. Send back at most ${detail} on this line, and the rest on another return after it.`;
   return key === undefined ? undefined : (REFUSALS[key] ?? REFUSALS.fallback);
 }
 const REFUSALS: Readonly<Record<string, string>> = {

@@ -55,7 +55,7 @@ export function platformLabelVariant(
     const changed = applyCustomizationPatches(authored, [
       {
         kind: 'addField',
-        entity: 'northstar.app:entity.purchase_order',
+        entity: 'northstar.app:entity.party',
         screens: 'record',
         field: { type: 'text', label: 'Dock note' },
       },

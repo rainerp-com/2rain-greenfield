@@ -41,22 +41,26 @@ export async function rowsTold(
       const url = new URL('http://list.local/');
       url.searchParams.set('view', tab);
       const { records } = await gateway
-        .invoke(view as never, {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId,
-          arguments: declaredListArguments(
-            list,
-            // In no order: a column that is kept from the person ends no read.
-            { ...readDeclaredListState(list, url), sort: [] },
-            {
-              mode: 'export',
-              exportMaximumResultCount: SOURCE_LIST_EXPORT,
-              now: new Date(),
-              queryId,
-              scopeArguments: { [scope]: company },
-            },
-          ),
-        })
+        .invoke(
+          view as never,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId,
+            arguments: declaredListArguments(
+              list,
+              // In no order: a column that is kept from the person ends no read.
+              { ...readDeclaredListState(list, url), sort: [] },
+              {
+                mode: 'export',
+                exportMaximumResultCount: SOURCE_LIST_EXPORT,
+                now: new Date(),
+                queryId,
+                scopeArguments: { [scope]: company },
+              },
+            ),
+          },
+          { rowsAlone: true },
+        )
         // What a list does not tell stays where it was.
         .catch(() => ({ records: [] }));
       for (const { recordId } of records) told.add(recordId);

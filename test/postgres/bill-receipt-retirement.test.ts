@@ -1,4 +1,5 @@
 // postgres-suite: postgres-253 (estimate 86 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';

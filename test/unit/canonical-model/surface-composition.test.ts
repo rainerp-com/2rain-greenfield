@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -7,11 +8,10 @@ import {
   SurfaceCompositionSchema,
 } from '../../../packages/canonical-model/src/index.js';
 import { validateSurfaceCompositions } from '../../../packages/canonical-model/src/surface-composition.js';
-import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 
 // ORDER-PARITY increment B: record alerts and progression, multi-row Tasks
 // (`rows`, `perRow`, `each`) and record columns and links naming a relation of
-// their record. The composed application is normalized once; each refusal
+// their record. The frozen design is normalized once; each refusal
 // mutates a copy of one composition and asks the composition validator alone,
 // so every rule is judged by name without normalizing the application again.
 
@@ -195,7 +195,7 @@ test('APPROVAL-PO stays inside the composition action bound', () => {
   assert.equal(SurfaceCompositionSchema.safeParse(padded).success, false);
 });
 
-test('the composed pages declare alerts, progression, multi-row Tasks and a related order, and validate', () => {
+test('the pages of the frozen design declare alerts, progression, multi-row Tasks and a related order, and validate', () => {
   validateSurfaceCompositions(structuredClone(normalized) as never);
   const sales = composition(normalized, 'sales_order_detail');
   assert.deepEqual(

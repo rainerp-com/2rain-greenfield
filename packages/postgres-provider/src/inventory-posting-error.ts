@@ -47,6 +47,7 @@ export type InventoryPostingErrorCode =
   | 'INVENTORY_COUNT_EVIDENCE_CONFLICT'
   | 'INVENTORY_COUNT_EXPECTED_STALE'
   | 'INVENTORY_COUNT_REASON_REQUIRED'
+  | 'INVENTORY_COUNTED_LATER'
   | 'INVENTORY_DELIVERY_REFUSED'
   | 'INVENTORY_DOCUMENT_UNAVAILABLE'
   | 'INVENTORY_DOCUMENT_RETURN_PLACE'
@@ -126,3 +127,6 @@ export const itemMergedSentence = (inBooks: boolean, sendsBack = false) =>
       ? 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be sent back here.'
       : 'This company keeps its stock in the books, which accept no stock adjustment, so these goods cannot be recorded in stock again here.'
     : 'Open the old item to see which one stayed, and record these goods on that one with a stock adjustment. What they cost before is not restored.');
+
+/** The refusal of goods that are held for somebody else's line, by what it says. */
+export const HELD_FOR_SOMEBODY = 'FULFILLMENT_RESERVATION_SHORTAGE' as const;

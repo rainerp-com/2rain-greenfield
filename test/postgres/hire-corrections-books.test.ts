@@ -3,6 +3,7 @@
  * HIRE-CORRECT-1 where a company keeps its stock in the books: a hand-over put
  * right or taken back moves the unit between its two places and no value.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

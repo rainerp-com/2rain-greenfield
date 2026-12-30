@@ -64,7 +64,9 @@ const THEIR_ANSWER = { person: 'It is the answer that a person is asked for' };
 export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   // By the ordinary operations of the records themselves.
   move: { does: ['transitionStateEffect'] },
+  moveMade: { does: ['transitionStateEffect'] },
   setField: { does: ['updateRecordEffect'] },
+  copyDay: { does: ['updateRecordEffect'] },
   makeRecord: { does: ['createRecordEffect'] },
   addLine: { does: ['createRecordEffect'] },
   issueBill: { does: ['openItem.issue/v2'] },
@@ -137,4 +139,10 @@ export const STEP_ANSWERS: Readonly<Record<StepKind, Answer>> = {
   makeCode: { cannot: BUTTON },
   takeOffCode: { cannot: BUTTON },
   moveCode: { cannot: BUTTON },
+  moveGoods: { cannot: BUTTON },
+  chooseCosts: { cannot: BUTTON },
+  costsWait: { cannot: BUTTON },
+  costsBack: { cannot: BUTTON },
+  becomeEquipment: { cannot: BUTTON },
+  backToStock: { cannot: BUTTON },
 };

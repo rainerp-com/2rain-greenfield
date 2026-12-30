@@ -4,6 +4,7 @@
  * stock. By place, of a day or of ticked records, with what is short; read
  * only; by the reader's own rights. Booked units: shop-stock-pick-units.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -4,6 +4,7 @@
  * chooses. The posting itself is on PostgreSQL
  * (test/postgres/document-stock-part-return*.test.ts).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { STOCK_PART_RETURN_OPERATION_READER } from '../../packages/canonical-model/src/inventory-document-posting.js';

@@ -10,6 +10,7 @@
  * database only; every other deferred check runs. Issue, apply and void go
  * through the real executors. Books start 2026-01-15, so C = 2026-01-14.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

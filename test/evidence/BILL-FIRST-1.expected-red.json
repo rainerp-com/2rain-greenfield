@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "BILL-FIRST-1",
+  "entries": [
+    {
+      "name": "bill-first-days-of-the-type",
+      "claim": "Goods are never dated further back than the limit their record type has of its own, however long the one for all is.",
+      "file": "packages/canonical-model/src/far-dates.ts",
+      "original": "    all.find((one) => one.entityId === entityId) ??\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-first-days-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-days-back.test.ts",
+          "name": "the limit of one type counts before it",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-first-supplier-of-the-arrival",
+      "claim": "A bill that is compared with its arrival alone is never booked for another supplier than the one who brought the goods.",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "supplier IS NULL OR hit->>'arrivalSupplier' IS DISTINCT FROM supplier",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/bill-first-arrival-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-arrival-alone.test.ts",
+          "name": "another supplier, none, or another unit",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bill-first-only-its-own-goods",
+      "claim": "A supplier's bill is booked in one press with the goods it is for, and never beside goods that came in without being on it.",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "AND (m.effect<>'receive' OR m.quantity_delta<=0 OR m.reversal_of_movement_id IS NOT NULL",
+      "replacement": "AND false AND (m.effect<>'receive' OR m.quantity_delta<=0 OR m.reversal_of_movement_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/bill-first-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-beside.test.ts",
+          "name": "goods that are not on the bill come in too",
+          "expected": "a yes was offered"
+        },
+        {
+          "file": "test/postgres/bill-first-beside.test.ts",
+          "name": "each clause of the check at the end",
+          "expected": "a line with a cost is not on the bill"
+        }
+      ]
+    },
+    {
+      "name": "bill-first-no-held-arrival-in-a-list",
+      "claim": "In a list an arrival whose entry would wait for the books is refused, so no bill is booked beside goods the books do not have.",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "IF held IS NOT NULL AND incoming AND current_setting('north_star.goods_in_list',true)='yes' THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/bill-first-chain.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-chain.test.ts",
+          "name": "too far back, a closed month, a missing account",
+          "expected": "a yes was offered"
+        }
+      ]
+    },
+    {
+      "name": "bill-first-one-paper-at-one-moment",
+      "claim": "Two people who deal with the same supplier's paper at one moment never both get through, so its goods and its bill stand once.",
+      "file": "packages/postgres-provider/src/same-record.ts",
+      "original": "  if (!held[0]!.mine) throw busy(given.subject);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bill-first-same-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bill-first-same-paper.test.ts",
+          "name": "two done by hand at the same moment",
+          "expected": "both were taken"
+        }
+      ]
+    }
+  ]
+}

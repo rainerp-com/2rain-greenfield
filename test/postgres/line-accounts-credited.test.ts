@@ -215,15 +215,23 @@ test('a credit goes back to the account its line said, with tax and after a new 
         '6050 C 5000',
       ]);
 
-      // Tax that was not claimed back in full is never given back here, on one
-      // account or on two: refused in words, and nothing is posted.
-      await w.supplierRefused(
-        await w.supplierCredit(cost, [
-          [cost.lines[0]!, '50'],
-          [cost.lines[1]!, '20'],
-        ]),
-        /was not claimed back in full, so it cannot be given back here/u,
-        'a credit gave back a tax that was not claimed',
+      // TAX-IN-COST-1: of a tax claimed by half the credit gives back the
+      // claimed half on its account and the other half on the line's own.
+      const both = await w.supplierCredit(cost, [
+        [cost.lines[0]!, '50'],
+        [cost.lines[1]!, '20'],
+      ]);
+      await b.issue(SUPPLIER_CREDIT, both);
+      assert.deepEqual(
+        await accounts(both),
+        [
+          '1300 C 200',
+          '1300 C 250',
+          '2000 D 7700',
+          '6000 C 2000',
+          '6050 C 5250',
+        ],
+        'a credit gave back another tax than was claimed',
       );
 
       // ---- the usual account of a supplier fills the line in
