@@ -19,6 +19,8 @@ import {
   type Json,
 } from './record-fact.js';
 import { companyListOf, titlesOf } from './company-lists.js';
+import { inspectPredicateForExecution } from './predicate-kernel.js';
+import type { PredicateExpression } from './schemas.js';
 
 export * from './place-plan-schema.js';
 
@@ -132,15 +134,15 @@ export const isMomentField = (def: unknown, fieldId: string): boolean =>
  * this file is read by the schemas, before it.) */
 function linesList(def: unknown, entityId: string, fieldId?: string) {
   const found = rows(def, 'queries').find((one) => {
-    const filter = one.filter as Json | undefined;
     return (
       active(one) &&
       one.queryType === 'list' &&
       one.tier === 'q0' &&
       !one.readModel &&
       target(one.sourceEntity) === entityId &&
-      (!filter ||
-        (filter.kind === 'booleanPredicate' && filter.value === true)) &&
+      (!one.filter ||
+        inspectPredicateForExecution(one.filter as PredicateExpression)
+          .outcome === 'accepted') &&
       (fieldId === undefined ||
         rows(one, 'selections').some(({ field }) => target(field) === fieldId))
     );

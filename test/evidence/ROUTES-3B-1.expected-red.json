@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/booking-set-times-page.test.ts",
           "name": "working hours published after the hold: still confirmed, and still moved",
-          "expected": "booking.evidenceMismatch"
+          "expected": "'10:00-11:00'"
         }
       ]
     },
@@ -123,7 +123,7 @@
         {
           "file": "test/postgres/booking-set-times-page.test.ts",
           "name": "working hours published after the hold: still confirmed, and still moved",
-          "expected": "booking.evidenceMismatch"
+          "expected": "'hold'"
         }
       ]
     }

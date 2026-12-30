@@ -229,18 +229,10 @@ test('working hours published after the hold: still confirmed, and still moved',
       await act('Booked', confirm!);
       await works('07:00', '18:00');
       // What was held before is confirmed, and what was booked is moved.
-      const confirmed = await act('Held', confirm!);
-      assert.deepEqual(
-        await states('Held'),
-        ['confirmed', 'confirmed'],
-        confirmed.slice(-1600),
-      );
-      const moved = await act('Booked', changeInterval!, all('15:00', '17:00'));
-      assert.deepEqual(
-        await hoursOf('Booked'),
-        ['15:00-17:00'],
-        moved.slice(-1600),
-      );
+      await act('Held', confirm!);
+      assert.deepEqual(await states('Held'), ['confirmed', 'confirmed']);
+      await act('Booked', changeInterval!, all('15:00', '17:00'));
+      assert.deepEqual(await hoursOf('Booked'), ['15:00-17:00']);
       // The new hours count: outside them it is refused, and nothing moves.
       const late = await act('Booked', changeInterval!, all('17:00', '19:00'));
       assert.match(late, /role="alert"/u);
