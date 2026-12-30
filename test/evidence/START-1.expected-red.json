@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "its person leaves: the clock stops and says so",
-          "expected": "strictly deep-equal"
+          "expected": "\\+ +state: 'done'"
         }
       ]
     },

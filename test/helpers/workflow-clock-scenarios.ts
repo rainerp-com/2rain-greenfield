@@ -206,7 +206,11 @@ export async function clockScenarios(t: Steps, desk: ClockDesk) {
         state: 'suspended',
         suspended_reason: 'holder',
       });
-      assert.equal((await desk.days(clock)).at(-1)!.reason, 'holder');
+      assert.deepEqual((await desk.days(clock)).at(-1), {
+        day: '2026-03-22',
+        state: 'withheld',
+        reason: 'holder',
+      });
       assert.deepEqual(await fresh(), []);
     } finally {
       await desk.pool.query(
