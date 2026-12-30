@@ -520,7 +520,11 @@ test('what changed, taken apart by the database', async (t) => {
           remaining: plenty,
           read: () => Promise.reject(new Error('it was asked')),
         });
-        assert.deepEqual([many!.lines.length, many!.passedOver], [0, true]);
+        assert.deepEqual(
+          [many!.lines.length, many!.passedOver],
+          [0, true],
+          'a column that is kept is named',
+        );
         left = 100;
         const never = await times(
           client,

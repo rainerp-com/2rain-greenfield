@@ -160,6 +160,11 @@
           "file": "test/postgres/report-explain-sql.test.ts",
           "name": "a column that is kept is passed over, and said",
           "expected": "a cause was told without its right"
+        },
+        {
+          "file": "test/postgres/report-explain-sql.test.ts",
+          "name": "it never costs the report",
+          "expected": "a column that is kept is named"
         }
       ]
     },
