@@ -56,7 +56,7 @@ export async function clicksAt(baseUrl: string, actor = 'manager') {
       assert.ok((await buttons(at)).includes(label), `no button “${label}”`);
       await main.getByRole('button', { name: label, exact: true }).click();
       await page
-        .locator(`[name^="search:${ask}"], [type="search"]`)
+        .locator(`[name^="search:${ask}"], [name="find:${ask}"]`)
         .fill(search);
       await main.getByRole('button', { name: 'Search', exact: true }).click();
       const field = page.locator(`select[name="ask:${ask}"]`);
