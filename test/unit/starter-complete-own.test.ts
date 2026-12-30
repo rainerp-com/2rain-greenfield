@@ -306,9 +306,14 @@ test('the books of a small shop: parts on its company page, each a step, which i
       .filter(({ status }) => status === 'active')
       .map(({ label }) => label.text);
   const whole = company(set);
-  assert.equal(takeAll(whole).length, 1, 'both go into one change');
+  assert.equal(
+    takeAll(whole).length,
+    2,
+    'the books and the bank go into one change, the old books after them',
+  );
   assert.deepEqual(whole.states(), {
     books: 'live',
+    old_books: 'live',
     bank: 'live',
   });
   assert.equal(labels(whole).length, 14);
@@ -319,6 +324,7 @@ test('the books of a small shop: parts on its company page, each a step, which i
   take(bank, set, 'bank');
   assert.deepEqual(bank.states(), {
     books: 'open',
+    old_books: 'closed',
     bank: 'live',
   });
   assert.equal(labels(bank).length, 10);
@@ -334,6 +340,7 @@ test('the books of a small shop: parts on its company page, each a step, which i
   take(bank, set, 'books');
   assert.deepEqual(bank.states(), {
     books: 'live',
+    old_books: 'open',
     bank: 'live',
   });
 });

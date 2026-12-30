@@ -22,6 +22,7 @@
     "authoredLanguage:$.readySets[].steps[].answers[].row.$presence",
     "authoredLanguage:$.readySets[].steps[].answers[].says.$presence",
     "authoredLanguage:$.readySets[].steps[].each.$presence",
+    "authoredLanguage:$.readySets[].steps[].lists",
     "authoredLanguage:$.readySets[].steps[].lists.$presence",
     "authoredLanguage:$.readySets[].steps[].typed.$presence",
     "authoredLanguage:$.readySets[].steps[].when.$presence"
