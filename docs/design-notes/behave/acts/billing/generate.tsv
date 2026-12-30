@@ -1,0 +1,373 @@
+kind	value	sorted by	at	in	code
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:45	record_creations	record creation outside a governed write
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:47	record_creations	record creation after its command was sealed
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:49	record_creations	record creation type is not a canonical ID
+guard		hand	db/migrations/0070_record_creation_occurrences.sql:51	record_creations	record creation names no company or record
+guard		script, a hand agrees	db/migrations/0070_record_creation_occurrences.sql:68	record_creations	a claimed record creation is not stored in this scope
+guard		hand	db/migrations/0071_ledger_journal_core.sql:303	ledger_civil_date	ledger.invalidEntry
+set-up	the business calendar of the company	hand	db/migrations/0073_business_calendar.sql:170	business_day	calendar.undeclared
+guard		script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope
+set-up	the right to read the prices and the company	hand	db/migrations/0227_billing_charges_page.sql:62	billing_charges_page	insufficient_privilege
+guard		hand	db/migrations/0227_billing_charges_page.sql:63	billing_charges_page	BILLING_CHARGES_PAGE_INVALID
+guard		hand	db/migrations/0239_billing_line_covers.sql:51	billing_record_charge_set	billing.generateUnbound
+moment		hand	db/migrations/0239_billing_line_covers.sql:58	billing_record_charge_set	billing.coverageChanged
+set-up	the right to read the prices and the company	hand	db/migrations/0253_billing_page_facts.sql:17	billing_page_facts	insufficient_privilege
+guard		hand	db/migrations/0253_billing_page_facts.sql:18	billing_page_facts	BILLING_PAGE_FACTS_INVALID
+set-up	what the price goes by, linked on the record	hand	db/migrations/0290_priced_by.sql:31	billing_link_target	BILLING_PRICED_ITEM_INVALID
+set-up	what the price goes by, linked on the record	hand	db/migrations/0290_priced_by.sql:52	billing_link_at	BILLING_PRICED_ITEM_INVALID
+set-up	the right to read the prices and the company	hand	db/migrations/0291_prepared_bills.sql:161	billing_draft_day	insufficient_privilege
+set-up	the business calendar of the company	hand	db/migrations/0291_prepared_bills.sql:165	billing_draft_day	calendar.undeclared
+set-up	the right to read the prices and the company	hand	db/migrations/0291_prepared_bills.sql:191	billing_prepared_lines	insufficient_privilege
+guard		hand	db/migrations/0291_prepared_bills.sql:192	billing_prepared_lines	BILLING_PREPARED_INVALID
+guard		hand	db/migrations/0323_void_asks.sql:262	open_item_supply_lines	openItem.supplyUnbound
+moment		hand	db/migrations/0323_void_asks.sql:275	open_item_supply_lines	openItem.supplyWithdrawRefused
+guard		hand, against the script	db/migrations/0323_void_asks.sql:293	open_item_supply_lines	openItem.supplyDuplicate
+guard		hand	db/migrations/0323_void_asks.sql:308	open_item_supply_lines	openItem.supplyBilledOtherWay
+guard		hand	db/migrations/0323_void_asks.sql:316	open_item_supply_lines	openItem.supplyBilledElsewhere
+guard		hand, against the script	db/migrations/0323_void_asks.sql:323	open_item_supply_lines	openItem.supplyOverTaken
+guard		hand	db/migrations/0323_void_asks.sql:335	open_item_supply_lines	openItem.supplyReturnedUnsettled
+guard		hand	db/migrations/0323_void_asks.sql:345	open_item_supply_lines	openItem.supplyBilledOtherWay
+guard		hand	db/migrations/0323_void_asks.sql:358	open_item_supply_lines	openItem.supplyShareMoved
+guard		hand	db/migrations/0323_void_asks.sql:368	open_item_supply_lines	openItem.supplyOtherParty
+guard		hand	db/migrations/0323_void_asks.sql:380	open_item_supply_lines	openItem.supplyOverAgreed
+set-up	the right to read the prices and the company	hand	db/migrations/0325_several_units.sql:19	billing_used_units	insufficient_privilege
+guard		hand	db/migrations/0325_several_units.sql:20	billing_used_units	BILLING_UNITS_INVALID
+set-up	how often it is billed, on the record or its customer	hand	db/migrations/0329_billing_rhythm.sql:30	billing_value_at	BILLING_RHYTHM_UNREADABLE
+set-up	how often it is billed, on the record or its customer	hand	db/migrations/0329_billing_rhythm.sql:41	billing_value_at	BILLING_RHYTHM_UNREADABLE
+set-up	the right to read the prices and the company	hand	db/migrations/0329_billing_rhythm.sql:63	billing_rhythm_said	insufficient_privilege
+guard		hand	db/migrations/0329_billing_rhythm.sql:65	billing_rhythm_said	BILLING_TERMS_PAGE_INVALID
+guard		script, a hand agrees	db/migrations/0333_credit_frees.sql:79	open_item_supplied_forward	openItem.suppliedImmutable
+guard		hand, against the script	db/migrations/0333_credit_frees.sql:392	open_item_time_taken_back	openItem.supplyDuplicate
+set-up	the right to read the prices and the company	hand	db/migrations/0336_booking_owner_page.sql:82	billing_quote_terms	insufficient_privilege
+guard		hand	db/migrations/0336_booking_owner_page.sql:85	billing_quote_terms	BILLING_TERMS_PRICED_BY
+set-up	the right to read the prices and the company	hand	db/migrations/0336_booking_owner_page.sql:116	billing_quote_terms_page	insufficient_privilege
+guard		hand	db/migrations/0336_booking_owner_page.sql:117	billing_quote_terms_page	BILLING_TERMS_PAGE_INVALID
+guard		hand	db/migrations/0336_booking_owner_page.sql:120	billing_quote_terms_page	BILLING_TERMS_PRICED_BY
+set-up	the right to read the prices and the company	hand	db/migrations/0336_booking_owner_page.sql:156	billing_quote_terms_for	insufficient_privilege
+guard		hand	db/migrations/0336_booking_owner_page.sql:159	billing_quote_terms_for	BILLING_TERMS_PAGE_INVALID
+moment		hand, against the script	packages/canonical-model/src/billing-charge-set.ts:391	coverageEvidence	billing.customerChanged
+guard		hand, against the script	packages/canonical-model/src/billing-selection.ts:21	instant	Billing requires UTC instants at millisecond precision
+guard		hand, against the script	packages/canonical-model/src/billing-selection.ts:27	instant	Invalid billing instant
+set-up	a price that counts on the day it is needed	hand, against the script	packages/canonical-model/src/billing-selection.ts:472	selectTable	Missing effective rate table
+set-up	one price that is closest	hand	packages/canonical-model/src/billing-selection.ts:473	selectTable	new AmbiguousPrices(best.map((b) => b.table))
+set-up	a price agreed for what is on the record now	hand	packages/canonical-model/src/billing-selection.ts:477	selectTable	The agreed price was for something else than the record has
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:225	appendCanonical	CANON_NUMBER_NOT_SAFE_INTEGER
+guard		script, a hand agrees	packages/canonical-model/src/canonicalize.ts:257	appendCanonical	CANON_VALUE_UNSUPPORTED
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:291	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+guard		hand	packages/canonical-model/src/canonicalize.ts:304	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+guard		hand	packages/canonical-model/src/civil-calendar.ts:90	resolveBoundary	new Error(this.unresolvedDayMessage)
+guard		hand, against the script	packages/customization/src/pause-words.ts:26	wall	zoneOffsetSeconds(zone, at)
+guard		hand, against the script	packages/customization/src/rate-price-words.ts:369	wallDay	zoneOffsetSeconds(zone, Date.parse(instant))
+guard		hand, against the script	packages/customization/src/rate-price-words.ts:688	dayIn	zoneOffsetSeconds(zone, at)
+must	start and end that fit	script, a hand agrees	packages/domain/src/billing/arrears.ts:130	dueArrearsCycle	billing.invalidServicePeriod
+moment		hand, against the script	packages/domain/src/billing/arrears.ts:141	dueArrearsCycle	billing.checkpointRequiresCutoverEvidence
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:331	running	rate(ahead.slice(at, past))
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:334	running	rate(ahead.slice(Math.max(at, past)))
+guard		hand	packages/domain/src/billing/arrears.ts:361	reachedPeriod	said(error)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:432	reviewArrearsCharges	Early return requires calculation v4
+moment		hand, against the script	packages/domain/src/billing/arrears.ts:459	reviewArrearsCharges	billing.returnedBeforeStart
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:711	fractionOf	decimal(text)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:730	withoutLeast	decimal(discountRate)
+guard		hand	packages/domain/src/billing/arrears.ts:807	overBilledOf	said(error)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:904	reviewCharges	rate(cycle?.end ?? evidence.periodStart)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:926	reviewCharges	rate(cycle.end)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:947	reviewCharges	rate(cycle.end)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:970	reviewCharges	rate(cycle.end)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:1002	withItsTime	rate(cycle.end)
+guard		hand	packages/domain/src/billing/arrears.ts:1017	reviewCharges	said(error)
+guard		hand, against the script	packages/domain/src/billing/arrears.ts:1041	adds	rate(iso(o.end), of)
+guard		hand	packages/domain/src/billing/calendar.ts:52	constructor	Incompatible pinned calendar
+guard		hand, against the script	packages/domain/src/billing/calendar.ts:60	constructor	Billing replay lacks the original anchor
+guard		hand	packages/domain/src/billing/calendar.ts:68	resolve	Billing replay lacks a pinned boundary
+guard		hand	packages/domain/src/billing/calendar.ts:70	resolve	Billing calendar boundary limit exceeded
+guard		hand, against the script	packages/domain/src/billing/cover.ts:232	offersOf	decimal(values[ref]!)
+guard		hand, against the script	packages/domain/src/billing/cover.ts:276	capValue	decimal(values[cap]!)
+guard		hand, against the script	packages/domain/src/billing/cover.ts:277	capValue	decimal(values[component.rates[cap.rate]!]!)
+moment		hand, against the script	packages/domain/src/billing/cover.ts:344	tier	fill(segments, end, component, offer, last, pos, last, budget)
+moment		hand, against the script	packages/domain/src/billing/cover.ts:391	prorateCover	fill(segments, end, component, reached, reached === offers.at(-1), zero, tr)
+moment		hand	packages/domain/src/billing/cover.ts:427	solve	Billing cover state limit exceeded
+guard		hand, against the script	packages/domain/src/billing/cover.ts:488	mostHours	decimal(values[hour]!)
+guard		hand, against the script	packages/domain/src/billing/cover.ts:488	mostHours	decimal(values[day]!)
+moment		hand	packages/domain/src/billing/cover.ts:544	continuousCover	Billing cover state limit exceeded
+guard		hand	packages/domain/src/billing/fraction.ts:9	constructor	Billing denominator must be positive
+guard		hand	packages/domain/src/billing/fraction.ts:21	constructor	Billing rational precision limit exceeded
+guard		hand	packages/domain/src/billing/fraction.ts:51	cents	Entitlement must be nonnegative
+guard		hand, against the script	packages/domain/src/billing/meter-readings.ts:12	readingSegments	decimal(r.reading)
+must	a reading time that is not in the future	hand	packages/domain/src/billing/meter-readings.ts:15	readingSegments	Billing meter reading is not yet taken
+must	reading times that differ	hand	packages/domain/src/billing/meter-readings.ts:18	readingSegments	Conflicting billing meter readings
+must	a reading not below the one before	hand	packages/domain/src/billing/meter-readings.ts:20	readingSegments	Billing meter reading decreased
+moment		hand	packages/domain/src/billing/moved-start.ts:200	movedTermPins	billing.movedAcrossPrices
+moment		hand	packages/domain/src/billing/moved-start.ts:227	movedTermPins	billing.movedAcrossPrices
+moment		hand	packages/domain/src/billing/occurrences.ts:46	calendarMonths	Billing service exceeds the calendar horizon
+guard		hand	packages/domain/src/billing/occurrences.ts:47	calendarMonths	Empty pricing window
+moment		hand	packages/domain/src/billing/occurrences.ts:80	pricingWindows	Billing service exceeds the calendar horizon
+guard		hand	packages/domain/src/billing/occurrences.ts:84	pricingWindows	Empty pricing window
+moment		hand	packages/domain/src/billing/occurrences.ts:175	occurrences	Billing schedule horizon exceeded
+guard		hand	packages/domain/src/billing/occurrences.ts:178	occurrences	Empty billing cycle
+guard		hand	packages/domain/src/billing/quote.ts:107	span	Reversed billing interval
+guard		hand, against the script	packages/domain/src/billing/quote.ts:110	deriveCoverage	distinct(e.bands.map((b) => b.id), 'quantity band')
+guard		hand, against the script	packages/domain/src/billing/quote.ts:114	deriveCoverage	distinct(e.bands.flatMap((b) => b.intervals.map((s) => s.id)), 'source interval)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:118	deriveCoverage	distinct(e.pauses.map((p) => p.id), 'pause')
+guard		hand	packages/domain/src/billing/quote.ts:125	deriveCoverage	Missing commercial quantity allocation
+guard		hand	packages/domain/src/billing/quote.ts:127	deriveCoverage	Unexpected quantity band on usage-only service
+guard		hand, against the script	packages/domain/src/billing/quote.ts:134	deriveCoverage	Ambiguous overlapping quantity legs
+guard		hand, against the script	packages/domain/src/billing/quote.ts:135	deriveCoverage	decimal(b.quantity)
+must	quantity	script, a hand agrees	packages/domain/src/billing/quote.ts:135	deriveCoverage	Empty billing quantity
+guard		hand, against the script	packages/domain/src/billing/quote.ts:141	deriveCoverage	decimal(b.quantity)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:366	otherQuantities	decimal(band.quantity)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:366	otherQuantities	decimal(quantity)
+guard		hand	packages/domain/src/billing/quote.ts:606	calculate	Incompatible service currency or unit
+guard		hand, against the script	packages/domain/src/billing/quote.ts:607	calculate	distinct(e.tables.map((t) => t.version), 'rate version')
+guard		hand, against the script	packages/domain/src/billing/quote.ts:619	calculate	distinct(e.usage.map((u) => occurrenceId(u.streamId, u.id)), 'usage event')
+guard		hand	packages/domain/src/billing/quote.ts:625	calculate	Empty assignment interval
+guard		hand	packages/domain/src/billing/quote.ts:638	calculate	Billing cycle requires its coverage boundary
+guard		hand	packages/domain/src/billing/quote.ts:643	calculate	Billing timing requires calculation v5
+guard		hand, against the script	packages/domain/src/billing/quote.ts:648	calculate	Billing rate rules require calculation v4
+guard		hand, against the script	packages/domain/src/billing/quote.ts:654	calculate	Advance billing requires a cycle review and its agreed end
+guard		hand	packages/domain/src/billing/quote.ts:661	calculate	Billing before the end requires a reached price
+guard		hand, against the script	packages/domain/src/billing/quote.ts:665	calculate	Billing with the time requires a fee that goes with it
+guard		hand, against the script	packages/domain/src/billing/quote.ts:668	calculate	Billing coverage is not delivered
+moment		hand	packages/domain/src/billing/quote.ts:675	calculate	Billing service exceeds the calendar horizon
+guard		hand	packages/domain/src/billing/quote.ts:684	calculate	Invalid billing prefix
+guard		hand	packages/domain/src/billing/quote.ts:703	calculate	Duplicate billing term pin
+guard		hand, against the script	packages/domain/src/billing/quote.ts:713	calculate	Prior allocation requires pinned billing terms
+guard		hand, against the script	packages/domain/src/billing/quote.ts:731	calculate	Billing requires complete boundary readings for one unpaused meter cycle
+guard		hand, against the script	packages/domain/src/billing/quote.ts:738	calculate	distinct(e.meterReadings.map((r) => occurrenceId(r.streamId, r.id)), 'meter rea)
+guard		hand	packages/domain/src/billing/quote.ts:755	calculate	Billing meter readings require their own meter
+guard		hand, against the script	packages/domain/src/billing/quote.ts:811	timeOf	timeline(rating, day, next, spans)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:841	calculate	Only a plan priced by something names what it prices
+guard		hand, against the script	packages/domain/src/billing/quote.ts:883	floorOf	durationFloor(...at, c, values, budget)
+guard		hand	packages/domain/src/billing/quote.ts:888	calculate	Only a continuous pricing window keeps billed prices
+guard		hand	packages/domain/src/billing/quote.ts:891	calculate	Billed prices require their pinned billing terms
+moment		hand, against the script	packages/domain/src/billing/quote.ts:925	terms	Pinned billing terms are no longer published
+moment		hand	packages/domain/src/billing/quote.ts:950	terms	Pinned billing terms disagree
+guard		hand	packages/domain/src/billing/quote.ts:987	calculate	Duplicate prior allocation
+guard		hand, against the script	packages/domain/src/billing/quote.ts:1000	calculate	decimal(days.quantity)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:1053	kept	decimal(values[c.discount.rate]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:1082	line	Amount discount on a window-discounted billing line
+guard		hand, against the script	packages/domain/src/billing/quote.ts:1088	line	decimal(priced.table!.values[off.amount]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:1454	at	decimal(of.values[slot])
+guard		hand	packages/domain/src/billing/quote.ts:1723	calculate	Time component requires service intervals
+must	quantity (one, or one for the whole record)	hand	packages/domain/src/billing/quote.ts:1728	calculate	Advance time requires one commercial quantity
+moment		hand, against the script	packages/domain/src/billing/quote.ts:1891	calculate	new PriceNotReached(null)
+moment		hand	packages/domain/src/billing/quote.ts:1957	calculate	billing.quantityAdded
+moment		hand	packages/domain/src/billing/quote.ts:2016	calculate	new PriceNotReached(waiting.sort().at(-1)!)
+must	quantity (one, or one for the whole record)	hand	packages/domain/src/billing/quote.ts:2043	calculate	Billing meter readings require one commercial unit
+must	quantity (one, or one for the whole record)	hand	packages/domain/src/billing/quote.ts:2104	calculate	A per-quantity fee requires one commercial quantity
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2124	calculate	decimal(t.values[c.amount]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2183	calculate	decimal(t.values[c.amount]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2232	calculate	decimal(t.values[c.amount]!)
+must	quantity (one, or one for the whole record)	hand	packages/domain/src/billing/quote.ts:2260	calculate	Billing meter readings require one commercial unit
+guard		hand	packages/domain/src/billing/quote.ts:2290	calculate	Incompatible meter unit
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2305	calculate	Ambiguous meter pause allocation
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2359	calculate	decimal(t.values[basis.quantities[b.period]!]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2363	calculate	decimal(t.values[basis.quantity]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2370	calculate	decimal(u.quantity)
+must	reading times that are the start and the end of the period	hand	packages/domain/src/billing/quote.ts:2376	calculate	Billing requires readings for every meter cycle
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2377	calculate	decimal(e.periodMeter.closing.reading)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2378	calculate	decimal(e.periodMeter.opening.reading)
+must	a closing reading not below the opening one	hand	packages/domain/src/billing/quote.ts:2380	calculate	Billing meter reading decreased
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2383	calculate	decimal(t.values[c.overageRate]!)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2435	calculate	decimal(rate)
+guard		hand, against the script	packages/domain/src/billing/quote.ts:2438	calculate	decimal(t.values[c.rate]!)
+must	a meter reading at the start and end of a pause	hand	packages/domain/src/billing/quote.ts:2471	calculate	billing.pauseNeedsReadings
+moment		hand	packages/domain/src/billing/quote.ts:2472	calculate	billing.issuedChargesUnmatched
+moment		hand	packages/domain/src/billing/reached-periods.ts:43	reachedPeriods	Billing schedule horizon exceeded
+guard		hand, against the script	packages/domain/src/billing/reached-periods.ts:48	reachedPeriods	timeline(pricing, 0, endDay, charged)
+guard		hand	packages/domain/src/billing/reached-periods.ts:78	reachedPeriods	Empty billing cycle
+moment		hand	packages/domain/src/billing/service-use.ts:134	serviceUseRefusal	billing.oneBookingPerRecord
+must	a start not after the hand-over	hand	packages/domain/src/billing/service-use.ts:148	serviceUseRefusal	billing.possessionBeforeStart
+must	an end that is that of the booking	hand	packages/domain/src/billing/service-use.ts:170	serviceUseRefusal	billing.agreedEndDiffersFromBooking
+guard		hand	packages/domain/src/billing/service-use.ts:228	serviceUseCoverage	Billing service-use owner or company disagrees
+guard		hand, against the script	packages/domain/src/billing/service-use.ts:230	serviceUseCoverage	Incomplete service-use snapshot
+set-up	a hand-over on the booking of the record	hand, against the script	packages/domain/src/billing/service-use.ts:234	serviceUseCoverage	Billing requires one identifiable actual engagement in its subject: none has use
+guard		hand	packages/domain/src/billing/service-use.ts:242	serviceUseCoverage	Billing requires one identifiable actual engagement in its subject
+guard		hand, against the script	packages/domain/src/billing/service-use.ts:253	serviceUseCoverage	decimal(r.quantity)
+guard		hand, against the script	packages/domain/src/billing/service-use.ts:253	serviceUseCoverage	decimal(bandQuantity)
+must	one quantity in all hand-overs	script, a hand agrees	packages/domain/src/billing/service-use.ts:256	serviceUseCoverage	Billing requires actual use with an unambiguous commercial quantity
+guard		hand	packages/domain/src/billing/service-use.ts:271	serviceUseCoverage	Billing service-use leg uses a reserved identity
+guard		hand	packages/domain/src/billing/terms.ts:58	publishRateTable	Rate table plan version or currency mismatch
+guard		hand	packages/domain/src/billing/terms.ts:60	publishRateTable	Empty rate validity
+guard		hand, against the script	packages/domain/src/billing/terms.ts:62	publishRateTable	selectorFits(plan, t.selector)
+guard		hand	packages/domain/src/billing/terms.ts:68	publishRateTable	A set of prices this rule cannot hold
+guard		hand	packages/domain/src/billing/terms.ts:70	publishRateTable	Only a record’s own price is agreed for something
+guard		hand	packages/domain/src/billing/terms.ts:76	publishRateTable	Rate table requires exactly the declared slots
+guard		hand, against the script	packages/domain/src/billing/terms.ts:82	publishRateTable	A set of prices needs at least one price for time
+guard		hand, against the script	packages/domain/src/billing/terms.ts:87	publishRateTable	Missing or unrepresentable price slot 
+guard		hand, against the script	packages/domain/src/billing/terms.ts:88	publishRateTable	decimal(value)
+guard		hand, against the script	packages/domain/src/billing/terms.ts:91	publishRateTable	decimal(value)
+guard		hand	packages/domain/src/billing/terms.ts:92	publishRateTable	A percentage above 100 in slot 
+guard		hand, against the script	packages/domain/src/billing/terms.ts:99	publishRateTable	decimal(t.values[c.minimumMoney]!)
+guard		hand	packages/domain/src/billing/terms.ts:101	publishRateTable	Billing minimum exceeds cap
+guard		hand, against the script	packages/domain/src/billing/terms.ts:102	publishRateTable	percentageAgrees(plan, t, t.agreed)
+guard		hand, against the script	packages/postgres-provider/src/billed-stands.ts:195	stageBook	entityOf(storage, entityId)
+guard		hand, against the script	packages/postgres-provider/src/billing-credited.ts:66	entity	A credit note has no storage
+guard		hand, against the script	packages/postgres-provider/src/billing-credited.ts:70	column	entity(id)
+guard		hand, against the script	packages/postgres-provider/src/billing-credited.ts:71	column	A credit note has no storage
+guard		hand, against the script	packages/postgres-provider/src/billing-credited.ts:76	link	A credit note has no storage
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:91	creditLinesOn	column(one.entityId, one.numberFieldId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:91	creditLinesOn	link(one.lineRelationId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:92	creditLinesOn	column(one.lines.entityId, one.lines.amountFieldId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:93	creditLinesOn	entity(one.entityId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:93	creditLinesOn	entity(one.lines.entityId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:94	creditLinesOn	link(one.lines.relationId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:95	creditLinesOn	entity(one.entityId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:96	creditLinesOn	link(one.lineRelationId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-credited.ts:96	creditLinesOn	column(one.entityId, one.stateFieldId)
+guard		hand	packages/postgres-provider/src/billing-credited.ts:174	entity	missingEntity()
+guard		hand	packages/postgres-provider/src/billing-credited.ts:176	missingEntity	A credit note has no storage
+guard		hand	packages/postgres-provider/src/billing-credited.ts:182	column	missingEntity()
+guard		hand	packages/postgres-provider/src/billing-credited.ts:187	link	missingEntity()
+guard		hand	packages/postgres-provider/src/billing-credited.ts:197	looseCreditsOn	missingEntity()
+moment		hand	packages/postgres-provider/src/billing-generate.ts:454	refuseChargedBefore	billing.coverageUnknown
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:651	draftLineClassifications	BILLING_DRAFT_TARGET_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:663	draftLineClassifications	billing.sourceChanged
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:746	chargeGroup	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:747	chargeGroup	BILLING_DRAFT_TARGET_INVALID
+guard		hand	packages/postgres-provider/src/billing-generate.ts:800	chargeFamily	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:819	chargeFamily	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:820	chargeFamily	BILLING_DRAFT_TARGET_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1035	refuseStoppedCharge	error
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1128	reviewChargeBinding	billing.neverHandedOver
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1176	reviewChargeBinding	billing.coverageUnknown
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1229	reviewChargeBinding	billing.sourceChanged
+guard		hand	packages/postgres-provider/src/billing-generate.ts:1240	fenceOf	BILLING_DRAFT_TARGET_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1255	reviewChargeBinding	billingServiceReview(o.pool, reviewRequest, undefined, issuedFrom)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1261	reviewChargeBinding	BILLING_DRAFT_TARGET_INVALID
+guard		hand	packages/postgres-provider/src/billing-generate.ts:1262	reviewChargeBinding	BILLING_DRAFT_TARGET_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1414	reviewChargeBinding	billingServiceReview(o.pool, reviewRequest, coverageEvidence(pinned, current, first.evidenc)
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1440	reviewChargeBinding	billing.coverageUnknown
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1594	against	billingServiceReview(o.pool, reviewRequest, prior, issuedFrom)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1602	against	BILLING_DRAFT_TARGET_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:1605	against	billing.sourceChanged
+must	the four meter boxes: opening and closing reading, each with its date and time	hand	packages/postgres-provider/src/billing-generate.ts:1608	against	billing.pendingReadings
+must	a meter reading at the start and end of a pause	hand, against the script	packages/postgres-provider/src/billing-generate.ts:1610	against	billing.pauseNeedsReadings
+moment		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:1703	against	billing.negativeDifference
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2680	entityOf	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2783	prepareAuthorization	BILLING_DRAFT_TARGET_INVALID
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2820	prepareAuthorization	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2850	execute	BILLING_DRAFT_TARGET_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:2853	execute	BILLING_DRAFT_TARGET_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:2868	execute	BILLING_DRAFT_TARGET_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2918	execute	BILLING_DRAFT_TARGET_INVALID
+guard		hand	packages/postgres-provider/src/billing-generate.ts:2932	lockCoverage	BILLING_DRAFT_TARGET_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:2975	execute	BILLING_DRAFT_TARGET_INVALID
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:2989	execute	refused(tooManyLines())
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3170	refuseHeld	BILLING_DRAFT_TARGET_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3171	refuseHeld	refused(fact.hold)
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3174	refuseHeld	refused(fact.touched)
+guard		hand	packages/postgres-provider/src/billing-generate.ts:3240	reviewMember	m.line !== undefined && leftOutWhy(error, null, standsIssued(allLines)) !== null ? error :
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3256	reviewMember	billing.sourceChanged
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3284	reviewMember	`More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3288	reviewMember	`More than ${String(MOST_PERIODS_TOGETHER)} billing periods of this record and its lines are not billed yet. Open it and press Generate charges there: each press bills the next period of every line.`
+guard		script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:3301	reviewMember	preparedPeriods(periods)
+guard		hand	packages/postgres-provider/src/billing-generate.ts:3313	reviewMember	named(error, charge.plan.id)
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3386	execute	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand	packages/postgres-provider/src/billing-generate.ts:3404	execute	SEMANTIC_OPERATION_INPUT_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3413	execute	billing.sourceChanged
+guard		hand	packages/postgres-provider/src/billing-generate.ts:3427	execute	new ChargesPreviewed( inReadingOrder(reviews).flatMap(({ m, charges }) => charges.map((cha
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3450	execute	`The amount is ${currency} ${amount} now, not ${currency} ${press.amount}. Look at it again.`
+must	the tax code	script, a hand agrees	packages/postgres-provider/src/billing-generate.ts:3602	suppliedOf	m.line !== undefined ? lineRefused( bindingRefused(blank, plan.id), names.get(m.recordId)!
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3771	execute	billing.sourceChanged
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3792	execute	billing.sourceChanged
+moment		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3799	execute	billing.sourceChanged
+guard		hand, against the script	packages/postgres-provider/src/billing-generate.ts:3802	execute	BILLING_DRAFT_TARGET_INVALID
+moment		hand	packages/postgres-provider/src/billing-generate.ts:3811	execute	billing.sourceChanged
+guard		hand	packages/postgres-provider/src/billing-generate.ts:4062	execute	refused(error.sentence ? error.message : error.code)
+guard		hand	packages/postgres-provider/src/billing-generate.ts:4063	execute	error
+moment		hand	packages/postgres-provider/src/billing-generate.ts:4348	refuseAnothersDraft	Nothing was drafted. A person made the draft invoice that stands, and the record changed since. Open the record and generate its charges there.
+guard		hand	packages/postgres-provider/src/billing-quote.ts:366	review	`${error.sentence} ${ names.length ? `It cannot be edited in its present stage: press ${quotedNames(names)} first.` : 'It cannot be edited in its present stage, and no action takes it back to one where it can.' }`
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:467	billingPlannedPrice	Unbound billing quote
+guard		hand	packages/postgres-provider/src/billing-quote.ts:514	reviewService	Unbound billing quote
+guard		hand	packages/postgres-provider/src/billing-quote.ts:541	reviewService	Unbound billing quote
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:559	reviewService	Billing evidence requires a scoped exact get
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:564	reviewService	Billing requires one company
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:571	reviewService	BILLING_SOURCE_FIELDS_REQUIRED
+guard		hand	packages/postgres-provider/src/billing-quote.ts:583	reviewService	Unbound billing quote
+moment		hand	packages/postgres-provider/src/billing-quote.ts:598	reviewService	Incomplete or stale service evidence
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:601	role	BILLING_SOURCE_FIELDS_REQUIRED
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:615	dated	BILLING_SOURCE_FIELDS_REQUIRED
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:617	reviewService	BILLING_SOURCE_FIELDS_REQUIRED
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:618	reviewService	BILLING_SOURCE_FIELDS_REQUIRED
+moment		hand, against the script	packages/postgres-provider/src/billing-quote.ts:638	reviewService	billing.startNotAgreed
+must	the start of the record	script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:646	reviewService	billing.startNotAgreed
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:658	reviewService	BILLING_SOURCE_FIELDS_REQUIRED
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:659	reviewService	BILLING_SOURCE_FIELDS_REQUIRED
+must	start, end and reading times in the time zone of the rule	hand, against the script	packages/postgres-provider/src/billing-quote.ts:665	reviewService	BILLING_SOURCE_ZONE_MISMATCH
+must	customer; currency as the rule has it; start; end; quantity	script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:686	reviewService	Billing source identity, currency or interval disagrees
+must	quantity	script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:689	reviewService	Billing quantity is not a number above zero
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:740	reviewService	trustedContextForRequestRuntimeView(view)
+set-up	something booked on the record	hand, against the script	packages/postgres-provider/src/billing-quote.ts:762	reviewService	billing.pricedItemMissing
+set-up	a price for the rule	hand, against the script	packages/postgres-provider/src/billing-quote.ts:765	reviewService	No published rate table
+guard		hand	packages/postgres-provider/src/billing-quote.ts:776	reviewService	Missing assignment publication
+guard		hand	packages/postgres-provider/src/billing-quote.ts:780	reviewService	Assignment owner mismatch
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:839	evidenceAt	meterReadingsOf(b.meterReadings, row.values, revision)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:881	reviewService	trustedContextForRequestRuntimeView(view)
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:968	reviewService	Missing quote explanation binding
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1025	reviewService	error
+guard		hand	packages/postgres-provider/src/billing-quote.ts:1033	reviewService	billing.possessionBeforeStart
+moment		hand	packages/postgres-provider/src/billing-quote.ts:1094	reviewService	billing.startNotAgreed
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:1179	readPricedTerms	trustedContextForRequestRuntimeView(view)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:1229	readQuoteTermsPage	trustedContextForRequestRuntimeView(view)
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1390	reading	Incomplete billing meter source
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1399	readArrearsCycle	reading(arrears.openingInstantFieldId)
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1400	readArrearsCycle	reading(arrears.openingReadingFieldId)
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1403	readArrearsCycle	reading(arrears.closingInstantFieldId)
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1404	readArrearsCycle	reading(arrears.closingReadingFieldId)
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:1424	billedCoverageOf	trustedContextForRequestRuntimeView(view)
+guard		hand	packages/postgres-provider/src/billing-quote.ts:1552	readServiceUse	Billing requires scoped service-use evidence
+moment		hand	packages/postgres-provider/src/billing-quote.ts:1580	readServiceUse	Incomplete or stale service-use owner
+guard		hand	packages/postgres-provider/src/billing-quote.ts:1674	plannedPrice	A history that is not of this record, or holds use
+must	the end of the record	script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:1693	plannedPrice	billing.endNotAgreed
+guard		hand, against the script	packages/postgres-provider/src/billing-quote.ts:1818	plannedPrice	Unbound billing quote
+guard		script, a hand agrees	packages/postgres-provider/src/billing-quote.ts:1926	readServiceUseArrearsCycle	trustedContextForRequestRuntimeView(view)
+guard		hand	packages/postgres-provider/src/billing-rhythm.ts:59	firstToSay	A rhythm was not read of everybody asked
+must	how often it is billed (one answer, not two)	hand	packages/postgres-provider/src/billing-rhythm.ts:63	firstToSay	billing.rhythmUnclear
+guard		script, a hand agrees	packages/postgres-provider/src/billing-rhythm.ts:93	read	trustedContextForRequestRuntimeView(view)
+guard		script, a hand agrees	packages/postgres-provider/src/called-off-times.ts:222	stagesOf	quotedIdentifier(column.physicalName)
+guard		script, a hand agrees	packages/postgres-provider/src/called-off-times.ts:230	stagesOf	quotedIdentifier(link)
+guard		script, a hand agrees	packages/postgres-provider/src/called-off-times.ts:318	movesOf	entityOf(storage, entityId)
+guard		script, a hand agrees	packages/postgres-provider/src/called-off-times.ts:340	movesOf	entityOf(storage, parent.entityId)
+guard		hand, against the script	packages/postgres-provider/src/called-off-times.ts:406	read	trustedContextForRequestRuntimeView(view)
+guard		hand	packages/postgres-provider/src/engine-role-reader.ts:67	readOne	An engine role is read through a company-scoped exact get
+moment		hand	packages/postgres-provider/src/engine-role-reader.ts:89	readOne	An engine role source is incomplete
+guard		hand	packages/postgres-provider/src/engine-role-reader.ts:102	engineRoleValue	An engine role field is not in its read
+guard		hand, against the script	packages/postgres-provider/src/engine-role-reader.ts:109	engineRoleValue	A logical dateTime role is malformed
+guard		hand	packages/postgres-provider/src/engine-role-reader.ts:135	readEngineRoles	An engine reads one parent
+must	the record a line belongs to	script, a hand agrees	packages/postgres-provider/src/engine-role-reader.ts:160	readEngineRoles	An engine role names no parent
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:786	entity	`open-item storage is missing ${entityId}`
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:804	relation	`open-item storage is missing ${relationId}`
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:805	relation	quote(found.relationColumn.physicalName)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:819	cell	`open-item storage is missing ${key}`
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:820	cell	quote(column)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:831	item	quote(entity.physicalTableName)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:832	item	quote(entity.legalEntity!.column)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:833	item	column(entity, fieldId)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:838	item	quote(lineEntity.physicalTableName)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:840	item	column(lineEntity, binding.lines.amountFieldId)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6043	suppliedLineCells	openItem.supplyRoleInvalid
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6046	suppliedLineCells	openItem.supplyRoleUnbound
+must	the tax code	script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6051	suppliedLineCells	openItem.supplyTaxCodeMissing
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6061	suppliedLineCells	openItem.supplyTaxCodeUnbound
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6074	suppliedLineCells	openItem.supplyTaxCodeUnbound
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6197	keepTypedWords	column(lineEntity, fieldId)
+guard		hand	packages/postgres-provider/src/open-item-capability-executor.ts:6443	writeSuppliedDraft	openItem.supplyUnbound
+guard		hand	packages/postgres-provider/src/open-item-capability-executor.ts:6466	writeSuppliedDraft	openItem.supplyUnbound
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6470	writeSuppliedDraft	column(lineEntity, fieldId)
+moment		hand	packages/postgres-provider/src/open-item-capability-executor.ts:6534	writeSuppliedDraft	openItem.supplyTargetChanged
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6541	writeSuppliedDraft	quote(lineEntity.legalEntity!.column)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6592	requireLiveNames	openItem.supplyUnbound
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6593	requireLiveNames	quote(entity.recordIdentity.column)
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6595	requireLiveNames	quote(entity.physicalTableName)
+guard		script, a hand agrees	packages/postgres-provider/src/open-item-capability-executor.ts:6597	requireLiveNames	quote(entity.archive.archivedAtColumn)
+moment		hand	packages/postgres-provider/src/open-item-capability-executor.ts:6602	requireLiveNames	SEMANTIC_OPERATION_INPUT_INVALID
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6760	suppliedLineStates	openItem.supplyUnbound
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6765	lineText	column(lineEntity, fieldId)
+guard		hand, against the script	packages/postgres-provider/src/open-item-capability-executor.ts:6862	draftDocumentStates	openItem.supplyUnbound
+guard		hand, against the script	packages/postgres-provider/src/record-table.ts:8	recordTable	quotedIdentifier(entity.physicalTableName)
+guard		hand, against the script	packages/postgres-provider/src/record-writer-transaction.ts:256	join	Record writer transaction belongs to a different request
+guard		hand	packages/postgres-provider/src/record-writer-transaction.ts:258	join	Record writer children must run in order
+guard		hand, against the script	packages/postgres-provider/src/release-payload.ts:21	storageOf	The release has no single storage plan
+guard		script, a hand agrees	packages/postgres-provider/src/release-payload.ts:36	payloadOf	trustedContextForRequestRuntimeView(view)
+guard		hand	packages/postgres-provider/src/release-payload.ts:48	payloadOf	The release has more than one 
+guard		hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer

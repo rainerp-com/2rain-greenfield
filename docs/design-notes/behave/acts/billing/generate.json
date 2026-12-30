@@ -1,0 +1,668 @@
+{
+  "act": "make the bill that is due (billing, generate)",
+  "entry": [
+    "packages/postgres-provider/src/billing-generate.ts#prepareAuthorization",
+    "packages/postgres-provider/src/billing-generate.ts#execute"
+  ],
+  "fixed": {},
+  "stop": {
+    "^sql:north_star_internal\\.reservation_stock_keep$": "looks only at a reservation with the ID of the record made (0352_kind_count.sql:1411); an invoice or its line is none",
+    "^sql:north_star_internal\\.move_approval_passage_over$": "runs only when a record changes its stage (0419_approval_steps.sql:92); drafting changes none"
+  },
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: what is made is recorded in the same press"
+    },
+    {
+      "in": "appendCanonical|assertUnicodeScalarString",
+      "kind": "guard",
+      "why": "the stored text of a figure, a name or a document is well formed"
+    },
+    {
+      "in": ".*hold_business_write_fence|holdBusinessWriteFence",
+      "kind": "guard",
+      "why": "the release may not change while it is written"
+    },
+    {
+      "code": "calendar\\.undeclared",
+      "kind": "set-up",
+      "value": "the business calendar of the company",
+      "why": "also on an ordinary press: the last earned day of each line is a day of the company (0323:283)"
+    },
+    {
+      "code": "ledger\\.invalidEntry",
+      "kind": "guard",
+      "why": "called with a day the server gives"
+    },
+    {
+      "code": "insufficient_privilege",
+      "kind": "set-up",
+      "value": "the right to read the prices and the company",
+      "why": "also: reading companies, and reading the record and its quote"
+    },
+    {
+      "code": "BILLING_RHYTHM_UNREADABLE",
+      "kind": "set-up",
+      "value": "how often it is billed, on the record or its customer",
+      "why": "the customer or record that says how often is there and readable"
+    },
+    {
+      "code": "BILLING_PRICED_ITEM_INVALID",
+      "kind": "set-up",
+      "value": "what the price goes by, linked on the record",
+      "why": "the item or group the price goes by is on the record"
+    },
+    {
+      "code": "BILLING_(?:TERMS_PAGE|CHARGES_PAGE|PAGE_FACTS|UNITS|PREPARED)_INVALID|BILLING_TERMS_PRICED_BY",
+      "kind": "guard",
+      "why": "called with what the server fills in, within its limits"
+    },
+    {
+      "code": "billing\\.coverageChanged",
+      "kind": "moment",
+      "why": "another press was first"
+    },
+    {
+      "code": "billing\\.generateUnbound|openItem\\.(?:supplyUnbound|suppliedImmutable)",
+      "kind": "guard",
+      "why": "only inside its own accepted press"
+    },
+    {
+      "code": "openItem\\.supply(?:Duplicate|BilledOtherWay|BilledElsewhere|OverTaken|ReturnedUnsettled|OverAgreed|OtherParty|ShareMoved)",
+      "kind": "guard",
+      "why": "nothing is billed twice"
+    },
+    {
+      "code": "openItem\\.supplyWithdrawRefused",
+      "kind": "moment",
+      "why": "a line to be taken off a draft was issued meanwhile"
+    },
+    {
+      "code": "openItem\\.supplyTargetChanged",
+      "kind": "moment",
+      "why": "the draft was issued, archived or sent to another customer meanwhile"
+    },
+    {
+      "code": "openItem\\.supplyTaxCodeMissing",
+      "kind": "must",
+      "value": "the tax code",
+      "why": "on the record (or a set text of the rule); capital letters, digits, _ and - only, so a code in small letters is refused too"
+    },
+    {
+      "code": "openItem\\.supply(?:RoleInvalid|RoleUnbound|TaxCodeUnbound)",
+      "kind": "guard",
+      "why": "the design ties each charge to a role and a tax box of the invoice"
+    },
+    {
+      "in": "requireLiveNames",
+      "says": "archived or merged",
+      "kind": "moment",
+      "why": "the customer, or a record a line names, is archived or merged"
+    },
+    {
+      "in": "(?:entity|relation|cell|item|column|lineText|keepTypedWords|writeSuppliedDraft|requireLiveNames|link|missingEntity|creditLinesOn|looseCreditsOn|stagesOf|movesOf|recordTable|stageBook|storageOf|payloadOf)",
+      "code": "",
+      "kind": "guard",
+      "why": "the design has the fields, links and tables this names"
+    },
+    {
+      "in": "refuseChargedBefore",
+      "kind": "moment",
+      "why": "something it bills now was billed before under other rules; the sentence gives the way out"
+    },
+    {
+      "in": "draftLineClassifications",
+      "code": "BILLING_DRAFT_TARGET_INVALID",
+      "kind": "guard",
+      "why": "the design has the field"
+    },
+    {
+      "code": "billing\\.sourceChanged",
+      "kind": "moment",
+      "why": "the record, its parent, its use or its customer changed while it was worked out"
+    },
+    {
+      "in": "refuseStoppedCharge",
+      "kind": "moment",
+      "why": "the stage of the record is not one that is billed, or it has an agreed total"
+    },
+    {
+      "in": "reviewChargeBinding",
+      "code": "billing\\.neverHandedOver",
+      "kind": "moment",
+      "why": "the only hand-over was taken back"
+    },
+    {
+      "in": "reviewChargeBinding",
+      "code": "billing\\.coverageUnknown",
+      "kind": "moment",
+      "why": "invoiced time was billed under an earlier form of the rule"
+    },
+    {
+      "code": "billing\\.pendingReadings",
+      "kind": "must",
+      "value": "the four meter boxes: opening and closing reading, each with its date and time",
+      "why": "the opening or closing reading, or its time, is empty"
+    },
+    {
+      "code": "billing\\.pauseNeedsReadings",
+      "kind": "must",
+      "value": "a meter reading at the start and end of a pause",
+      "why": "a reading at each end of the time that is not charged"
+    },
+    {
+      "code": "billing\\.negativeDifference",
+      "kind": "moment",
+      "why": "more is invoiced than is owed now"
+    },
+    {
+      "in": "reviewChargeBinding|against",
+      "says": "^billingServiceReview",
+      "kind": "guard",
+      "why": "passes on what the review of the charges says; opened there"
+    },
+    {
+      "in": "(?:chargeGroup|chargeFamily|fenceOf|reviewChargeBinding|against|entityOf|lockCoverage|refuseHeld)",
+      "code": "BILLING_DRAFT_TARGET_INVALID",
+      "says": "^(?!Billing requires a bound plan)|^Billing requires",
+      "kind": "guard",
+      "why": "the design ties the button to the rule, the record type and an invoice type"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "typeof i",
+      "kind": "guard",
+      "why": "the button sends the record and its revision"
+    },
+    {
+      "in": "prepareAuthorization",
+      "kind": "moment",
+      "why": "the record is gone or archived; the same words hide one of another company"
+    },
+    {
+      "in": "execute",
+      "code": "BILLING_DRAFT_TARGET_INVALID",
+      "kind": "guard",
+      "why": "the gateway hands over what was asked; the design has the invoice type and the quote"
+    },
+    {
+      "in": "execute",
+      "says": "tooManyLines|billed together",
+      "kind": "moment",
+      "why": "more lines than are billed together"
+    },
+    {
+      "in": "refuseHeld|refuseAnothersDraft",
+      "kind": "moment",
+      "why": "a draft a person made or changed stands in the way of a daily run"
+    },
+    {
+      "in": "reviewMember|execute",
+      "says": "^(?:error|named\\(|lineRefused\\(|error instanceof)",
+      "kind": "guard",
+      "why": "passes on the refusal with the name of the rule or the line"
+    },
+    {
+      "in": "reviewMember",
+      "code": "",
+      "says": "More than|\\$\\{String",
+      "kind": "moment",
+      "why": "more periods than one press bills"
+    },
+    {
+      "in": "execute",
+      "says": "ChargesPreviewed|charges previewed",
+      "kind": "guard",
+      "why": "passes the charges to the review page, writes nothing"
+    },
+    {
+      "in": "execute",
+      "says": "The amount is",
+      "kind": "moment",
+      "why": "the amount is another one than was looked at"
+    },
+    {
+      "in": "suppliedOf",
+      "kind": "must",
+      "value": "the tax code",
+      "why": "the box on the record that the rule reads the tax code from is empty"
+    },
+    {
+      "in": "execute",
+      "code": "SEMANTIC_OPERATION_INPUT_INVALID|",
+      "kind": "guard",
+      "why": "passes on the refusal in the gateway's form"
+    },
+    {
+      "in": "reviewMember",
+      "kind": "guard",
+      "why": "one period after another"
+    },
+    {
+      "in": "review",
+      "kind": "guard",
+      "why": "passes on the refusal, with the button that makes the record editable"
+    },
+    {
+      "in": "reviewService|billingPlannedPrice|plannedPrice",
+      "says": "Unbound billing quote|scoped exact get|requires one company|explanation binding|not of this record",
+      "kind": "guard",
+      "why": "the read of the prices and of the record answers for one record of one company, as the design ties it"
+    },
+    {
+      "code": "BILLING_SOURCE_FIELDS_REQUIRED",
+      "kind": "guard",
+      "why": "the design names the four fields; the read always returns them, also empty"
+    },
+    {
+      "in": "reviewService|readServiceUse",
+      "says": "stale",
+      "kind": "moment",
+      "why": "the record changed meanwhile"
+    },
+    {
+      "in": "reviewService",
+      "code": "billing\\.startNotAgreed",
+      "says": "lost before|lost",
+      "kind": "moment",
+      "why": "what is booked was lost before the start"
+    },
+    {
+      "in": "reviewService",
+      "guard": "anchor === null",
+      "kind": "must",
+      "value": "the start of the record",
+      "why": "no box says it is needed: Customize takes an optional box for it"
+    },
+    {
+      "in": "reviewService",
+      "code": "billing\\.startNotAgreed",
+      "kind": "moment",
+      "why": "cancelled before its start"
+    },
+    {
+      "code": "BILLING_SOURCE_ZONE_MISMATCH",
+      "kind": "must",
+      "value": "start, end and reading times in the time zone of the rule",
+      "why": "the time zone beside a date is that of the rule"
+    },
+    {
+      "in": "reviewService",
+      "says": "identity, currency or interval",
+      "kind": "must",
+      "value": "customer; currency as the rule has it; start; end; quantity",
+      "why": "one refusal for four things: no customer, another currency than the rule, no date, no quantity; and an empty end where the rule needs one"
+    },
+    {
+      "in": "reviewService",
+      "says": "QUANTITY_INVALID|quantity is not",
+      "kind": "must",
+      "value": "quantity",
+      "why": "above zero, at most nine decimals"
+    },
+    {
+      "in": "reviewService",
+      "code": "billing\\.pricedItemMissing",
+      "kind": "set-up",
+      "value": "something booked on the record",
+      "why": "booked on the record; a rule that prices by what is booked"
+    },
+    {
+      "in": "reviewService",
+      "says": "No published rate table",
+      "kind": "set-up",
+      "value": "a price for the rule",
+      "why": "published with the button for prices"
+    },
+    {
+      "in": "reviewService",
+      "says": "assignment|Assignment",
+      "kind": "guard",
+      "why": "what was published is whole and of this customer"
+    },
+    {
+      "in": "reviewService",
+      "says": "^error|^issuedFrom|withIssuedStart",
+      "kind": "guard",
+      "why": "passes on the refusal"
+    },
+    {
+      "in": "plannedPrice",
+      "code": "billing\\.endNotAgreed",
+      "kind": "must",
+      "value": "the end of the record",
+      "why": "only where a whole price is worked out beforehand"
+    },
+    {
+      "in": "reading|readArrearsCycle|evidenceAt",
+      "kind": "guard",
+      "why": "only text comes out of these four boxes; an empty one is asked for before (pending readings)"
+    },
+    {
+      "says": "^trustedContextForRequestRuntimeView",
+      "kind": "guard",
+      "why": "the request is the server's own"
+    },
+    {
+      "in": "readServiceUse",
+      "kind": "guard",
+      "why": "the design ties the rule to a booking role that tells its use"
+    },
+    {
+      "in": "readOne",
+      "guard": "queryType",
+      "kind": "guard",
+      "why": "the design ties each role to a readable field"
+    },
+    {
+      "in": "readOne",
+      "kind": "moment",
+      "why": "the record or its parent is gone or archived"
+    },
+    {
+      "in": "readEngineRoles",
+      "guard": "parentId",
+      "kind": "must",
+      "value": "the record a line belongs to",
+      "why": "a line that names no record it belongs to"
+    },
+    {
+      "in": "readEngineRoles|engineRoleValue",
+      "kind": "guard",
+      "why": "the design ties each role to a readable field"
+    },
+    {
+      "in": "firstToSay",
+      "code": "billing\\.rhythmUnclear",
+      "kind": "must",
+      "value": "how often it is billed (one answer, not two)",
+      "why": "on the billed record, the one above it or the customer: one of days, day of the month, once at the end; \"ahead\" only beside the first two"
+    },
+    {
+      "in": "firstToSay",
+      "kind": "guard",
+      "why": "asked of everybody the design names"
+    },
+    {
+      "code": "billing\\.customerChanged",
+      "kind": "moment",
+      "why": "issued charges went to another customer"
+    },
+    {
+      "in": "dueArrearsCycle",
+      "code": "billing\\.invalidServicePeriod",
+      "kind": "must",
+      "value": "start and end that fit",
+      "why": "the end is after the start; or the start moved past days that are billed"
+    },
+    {
+      "in": "dueArrearsCycle",
+      "kind": "moment",
+      "why": "the dates moved off the periods billed so far"
+    },
+    {
+      "in": "running|reachedPeriod|overBilledOf|reviewCharges|withItsTime|adds",
+      "kind": "guard",
+      "why": "passes on the refusal of the calculation"
+    },
+    {
+      "in": "reviewArrearsCharges",
+      "says": "calculation v4",
+      "kind": "guard",
+      "why": "the rule was checked when it was made"
+    },
+    {
+      "in": "reviewArrearsCharges",
+      "kind": "moment",
+      "why": "it came back before the agreed start"
+    },
+    {
+      "code": "billing\\.oneBookingPerRecord",
+      "kind": "moment",
+      "why": "handed over on more than one booking"
+    },
+    {
+      "in": "serviceUseRefusal",
+      "code": "billing\\.possessionBeforeStart",
+      "kind": "must",
+      "value": "a start not after the hand-over",
+      "why": "the hand-over is not before the start of the record, where the rule does not say what then"
+    },
+    {
+      "code": "billing\\.agreedEndDiffersFromBooking",
+      "kind": "must",
+      "value": "an end that is that of the booking",
+      "why": "the end of the record is the end of its booking, once it came back early"
+    },
+    {
+      "in": "serviceUseCoverage",
+      "says": "none has use",
+      "kind": "set-up",
+      "value": "a hand-over on the booking of the record",
+      "why": "nothing is due before; the hand-over is made on the booking of the record"
+    },
+    {
+      "in": "serviceUseCoverage",
+      "says": "unambiguous",
+      "kind": "must",
+      "value": "one quantity in all hand-overs",
+      "why": "the hand-overs of one booking have one quantity and unit"
+    },
+    {
+      "in": "serviceUseCoverage",
+      "kind": "guard",
+      "why": "the booking tells its use in this form"
+    },
+    {
+      "in": "readingSegments",
+      "says": "not yet taken",
+      "kind": "must",
+      "value": "a reading time that is not in the future",
+      "why": "dates entered in a form are given as moments by the server; only a reading of the future is a person's"
+    },
+    {
+      "in": "readingSegments",
+      "says": "Conflicting",
+      "kind": "must",
+      "value": "reading times that differ",
+      "why": "two readings at one moment"
+    },
+    {
+      "in": "readingSegments",
+      "says": "decreased",
+      "kind": "must",
+      "value": "a reading not below the one before",
+      "why": "a counter does not run back"
+    },
+    {
+      "in": "readingSegments",
+      "kind": "guard",
+      "why": "a stored reading is a number not below zero (the box takes no other)"
+    },
+    {
+      "in": "instant",
+      "kind": "guard",
+      "why": "the server gives moments"
+    },
+    {
+      "in": "selectTable",
+      "guard": "!best\\.length",
+      "kind": "set-up",
+      "value": "a price that counts on the day it is needed",
+      "why": "published, but none counts on the day it is needed"
+    },
+    {
+      "in": "selectTable",
+      "guard": "best\\.length > 1",
+      "kind": "set-up",
+      "value": "one price that is closest",
+      "why": "two published prices are equally close: the way out is a new one or another order of the lists"
+    },
+    {
+      "in": "selectTable",
+      "kind": "set-up",
+      "value": "a price agreed for what is on the record now",
+      "why": "agreed on this record for something else than is on it now"
+    },
+    {
+      "in": "publishRateTable|capValue|offersOf|mostHours|at|kept|line",
+      "kind": "guard",
+      "why": "checked when the price was published; asked again on every reading"
+    },
+    {
+      "in": "deriveCoverage",
+      "says": "Empty billing quantity",
+      "kind": "must",
+      "value": "quantity",
+      "why": "a zero is a quantity the box takes"
+    },
+    {
+      "in": "deriveCoverage|span|otherQuantities",
+      "kind": "guard",
+      "why": "what the server put together fits"
+    },
+    {
+      "in": "terms",
+      "kind": "moment",
+      "why": "invoiced time was billed at prices whose rule changed since"
+    },
+    {
+      "in": "calculate",
+      "code": ".*",
+      "says": "quantityAdded|Units were added|Its price depends",
+      "kind": "moment",
+      "why": "units were added under a price that counts from the first day"
+    },
+    {
+      "in": "calculate|calendarMonths|pricingWindows|occurrences|reachedPeriods",
+      "says": "horizon",
+      "kind": "moment",
+      "why": "more than about ten years"
+    },
+    {
+      "in": "calculate",
+      "says": "one commercial (?:unit|quantity)",
+      "kind": "must",
+      "value": "quantity (one, or one for the whole record)",
+      "why": "a rule by meter readings, or one that bills ahead or a fee each, bills one quantity (for meters: one)"
+    },
+    {
+      "in": "calculate",
+      "says": "decreased",
+      "kind": "must",
+      "value": "a closing reading not below the opening one",
+      "why": "a counter does not run back"
+    },
+    {
+      "in": "calculate",
+      "says": "every meter cycle",
+      "kind": "must",
+      "value": "reading times that are the start and the end of the period",
+      "why": "the reading times are the start and the end of the period"
+    },
+    {
+      "in": "calculate",
+      "says": "pauseNeedsReadings|unread",
+      "kind": "must",
+      "value": "a meter reading at the start and end of a pause",
+      "why": "a reading at each end of the time that is not charged"
+    },
+    {
+      "in": "calculate",
+      "code": ".*",
+      "says": "issuedChargesUnmatched|Prior allocation has no|Charges already",
+      "kind": "moment",
+      "why": "invoiced charges fit no period of now: start or quantity changed"
+    },
+    {
+      "in": "calculate",
+      "says": "PriceNotReached|waiting",
+      "kind": "moment",
+      "why": "its price is not reached yet: nothing due"
+    },
+    {
+      "in": "movedTermPins",
+      "kind": "moment",
+      "why": "a start moved so far that billed days fall under two prices"
+    },
+    {
+      "guard": "state limit",
+      "kind": "moment",
+      "why": "too many ways to work out the cheapest price"
+    },
+    {
+      "says": "state limit",
+      "kind": "moment",
+      "why": "too many ways to work out the cheapest price: a very long time under many rates"
+    },
+    {
+      "in": "calculate|timeOf|floorOf|reachedPeriods|calendarMonths|pricingWindows|occurrences|constructor|resolve\\w*|cents|fractionOf|withoutLeast|tier|prorateCover|solve|continuousCover",
+      "kind": "guard",
+      "why": "the rule was checked when it was made, the figures come from the server"
+    },
+    {
+      "in": "wall|wallDay|dayIn",
+      "kind": "guard",
+      "why": "the time zone of the rule is a real one"
+    },
+    {
+      "in": "join",
+      "kind": "guard",
+      "why": "one write after another"
+    }
+  ],
+  "unseen": [
+    {
+      "at": "packages/canonical-model/src/billing-evidence.ts:155",
+      "code": "a Zod error, no code",
+      "kind": "guard",
+      "why": "more than 256 price sheets, 128 price lists of the customer, 256 pauses, 2048 meter entries or 32 quantities: nothing of the rule can be billed. RAN for the prices: a dead end, see the faults"
+    },
+    {
+      "at": "packages/domain/src/billing/quote.ts:604",
+      "code": "a Zod error, no code",
+      "kind": "guard",
+      "why": "the shape of what the server put together"
+    },
+    {
+      "at": "packages/canonical-model/src/billing-refusals.ts:billingAnswer",
+      "code": "billing.quantityInvalid | quantitiesDisagree | readingsInvalid | periodTooLong | pricedItemMissing | pricesReplaced",
+      "kind": "as the raw words in the list",
+      "why": "the raw words of the calculation get these codes on the way out (billing-quote.ts:366)"
+    },
+    {
+      "at": "packages/postgres-provider/src/service-use-fence.ts:14 (booking-owner-usage.ts:211, agreed-price-fence.ts:15)",
+      "code": "booking.staleRelease | booking.endpointUnavailable | booking.usageLimit | Stale service-use cursor",
+      "kind": "moment",
+      "why": "called through a register by name; every error of it becomes billing.sourceChanged (billing-generate.ts:3811)"
+    },
+    {
+      "at": "db/migrations/0336_booking_owner_page.sql:198-294, :434",
+      "code": "booking.endpointUnavailable",
+      "kind": "set-up",
+      "value": "the right to read the bookings and their use",
+      "why": "a rule that bills by the hand-over reads the use through a query of the booking engine"
+    },
+    {
+      "at": "db/migrations/0336_booking_owner_page.sql:275, :294, :434",
+      "code": "booking.usageLimit",
+      "kind": "moment",
+      "why": "more than 512 bookings or 4096 entries on one record"
+    },
+    {
+      "at": "the queries read by the act (semantic-query-gateway.ts)",
+      "code": "SEMANTIC_QUERY_POLICY_DENIED",
+      "kind": "set-up",
+      "value": "the right to read the record and its charges",
+      "why": "the platform, not walked"
+    },
+    {
+      "at": "the invoice type of the company",
+      "code": "NOT NULL or CHECK of PostgreSQL",
+      "kind": "guard",
+      "why": "Customize refuses an invoice type with a must that Generate does not fill (customization/src/apply/billing-binding.ts:1100)"
+    }
+  ]
+}

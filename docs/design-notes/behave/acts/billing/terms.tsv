@@ -1,0 +1,46 @@
+kind	value	sorted by	at	in	code
+guard		script, a hand agrees	db/migrations/0111_business_write_fence.sql:21	hold_business_write_fence	business write fence requires the trusted session scope
+guard		hand	db/migrations/0291_prepared_bills.sql:65	billing_publish	standing.needsAPerson
+guard		hand	db/migrations/0291_prepared_bills.sql:84	billing_publish	insufficient_privilege
+guard		hand	db/migrations/0291_prepared_bills.sql:92	billing_publish	BILLING_TERMS_INVALID
+set-up	the customer, item or group the price is for	hand	db/migrations/0291_prepared_bills.sql:95	billing_publish	BILLING_TERMS_INVALID
+guard		hand	db/migrations/0291_prepared_bills.sql:99	billing_publish	BILLING_TERMS_INVALID
+moment	from when the price counts	hand, against the script	db/migrations/0291_prepared_bills.sql:103	billing_publish	BILLING_PRICE_ALREADY_BILLED
+guard		hand	db/migrations/0291_prepared_bills.sql:115	billing_publish	BILLING_TERMS_INVALID
+must	from when (and until when) the price counts	script, a hand agrees	packages/canonical-model/src/billing-selection.ts:21	instant	Billing requires UTC instants at millisecond precision
+must	from when (and until when) the price counts	script, a hand agrees	packages/canonical-model/src/billing-selection.ts:27	instant	Invalid billing instant
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:225	appendCanonical	CANON_NUMBER_NOT_SAFE_INTEGER
+guard		script, a hand agrees	packages/canonical-model/src/canonicalize.ts:257	appendCanonical	CANON_VALUE_UNSUPPORTED
+guard		hand, against the script	packages/canonical-model/src/canonicalize.ts:291	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+guard		hand	packages/canonical-model/src/canonicalize.ts:304	assertUnicodeScalarString	CANON_UNICODE_LONE_SURROGATE
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/cover.ts:276	capValue	decimal(values[cap]!)
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/cover.ts:277	capValue	decimal(values[component.rates[cap.rate]!]!)
+guard		hand	packages/domain/src/billing/fraction.ts:9	constructor	Billing denominator must be positive
+guard		hand	packages/domain/src/billing/fraction.ts:21	constructor	Billing rational precision limit exceeded
+guard		hand	packages/domain/src/billing/terms.ts:58	publishRateTable	Rate table plan version or currency mismatch
+must	until when the price counts	hand	packages/domain/src/billing/terms.ts:60	publishRateTable	Empty rate validity
+must	what the price is for	script, a hand agrees	packages/domain/src/billing/terms.ts:62	publishRateTable	selectorFits(plan, t.selector)
+guard		hand	packages/domain/src/billing/terms.ts:68	publishRateTable	A set of prices this rule cannot hold
+guard		hand	packages/domain/src/billing/terms.ts:70	publishRateTable	Only a record’s own price is agreed for something
+must	each price of the rule	hand	packages/domain/src/billing/terms.ts:76	publishRateTable	Rate table requires exactly the declared slots
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/terms.ts:82	publishRateTable	A set of prices needs at least one price for time
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/terms.ts:87	publishRateTable	Missing or unrepresentable price slot 
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/terms.ts:88	publishRateTable	decimal(value)
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/terms.ts:91	publishRateTable	decimal(value)
+must	a percentage	hand	packages/domain/src/billing/terms.ts:92	publishRateTable	A percentage above 100 in slot 
+must	each price of the rule	script, a hand agrees	packages/domain/src/billing/terms.ts:99	publishRateTable	decimal(t.values[c.minimumMoney]!)
+must	least amount and most amount	hand	packages/domain/src/billing/terms.ts:101	publishRateTable	Billing minimum exceeds cap
+must	percentage off	script, a hand agrees	packages/domain/src/billing/terms.ts:102	publishRateTable	percentageAgrees(plan, t, t.agreed)
+guard		hand, against the script	packages/postgres-provider/src/billing-terms.ts:113	prepareAuthorization	BILLING_TERMS_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-terms.ts:114	prepareAuthorization	BILLING_TERMS_INVALID
+moment		hand, against the script	packages/postgres-provider/src/billing-terms.ts:149	prepareAuthorization	BILLING_TERMS_INVALID
+guard		script, a hand agrees	packages/postgres-provider/src/billing-terms.ts:162	execute	BILLING_TERMS_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-terms.ts:177	execute	BILLING_TERMS_INVALID
+moment		hand	packages/postgres-provider/src/billing-terms.ts:209	execute	BILLING_TERMS_INVALID
+must	the price sheet	script, a hand agrees	packages/postgres-provider/src/billing-terms.ts:212	execute	BILLING_TERMS_INVALID
+guard		hand, against the script	packages/postgres-provider/src/billing-terms.ts:225	execute	BILLING_TERMS_INVALID
+moment		hand	packages/postgres-provider/src/billing-terms.ts:232	execute	BILLING_TERMS_INVALID
+must	what the price is for	hand	packages/postgres-provider/src/billing-terms.ts:242	execute	BILLING_TERMS_INVALID
+must	what the price is for	hand	packages/postgres-provider/src/billing-terms.ts:249	execute	BILLING_TERMS_INVALID
+moment	from when the price counts	hand, against the script	packages/postgres-provider/src/billing-terms.ts:269	execute	BILLING_PRICE_ALREADY_BILLED
+guard		hand, against the script	packages/postgres-provider/src/write-fence.ts:59	holdBusinessWriteFence	write fence must be a non-negative safe integer

@@ -1,0 +1,215 @@
+{
+  "act": "publish a price (billing, terms): for everybody, for one, or a price list for a customer",
+  "entry": [
+    "packages/postgres-provider/src/billing-terms.ts#prepareAuthorization",
+    "packages/postgres-provider/src/billing-terms.ts#execute"
+  ],
+  "fixed": {},
+  "stop": {},
+  "sorted": [
+    {
+      "in": ".*record_creations",
+      "kind": "guard",
+      "why": "history: what is made is recorded in the same press"
+    },
+    {
+      "in": "appendCanonical|assertUnicodeScalarString",
+      "kind": "guard",
+      "why": "the stored text of a figure, a name or a document is well formed"
+    },
+    {
+      "in": ".*hold_business_write_fence|holdBusinessWriteFence",
+      "kind": "guard",
+      "why": "the release may not change while it is written"
+    },
+    {
+      "code": "standing\\.needsAPerson",
+      "kind": "guard",
+      "why": "a price is a person's to enter: a run is refused"
+    },
+    {
+      "code": "insufficient_privilege",
+      "kind": "guard",
+      "why": "rights: the action's own permission in this company"
+    },
+    {
+      "code": "BILLING_PRICE_ALREADY_BILLED",
+      "kind": "moment",
+      "value": "from when the price counts",
+      "why": "time billed already keeps its price"
+    },
+    {
+      "in": ".*billing_publish",
+      "guard": "billing_selector_fits",
+      "kind": "set-up",
+      "value": "the customer, item or group the price is for",
+      "why": "a price for a customer, an item or a group: that record is of this company and still there"
+    },
+    {
+      "in": ".*billing_publish",
+      "kind": "guard",
+      "why": "what is stored is what was confirmed"
+    },
+    {
+      "in": "instant",
+      "kind": "must",
+      "value": "from when (and until when) the price counts",
+      "why": "the price form fills it; typed by hand it may be wrong"
+    },
+    {
+      "says": "^decimal\\(",
+      "kind": "must",
+      "value": "each price of the rule",
+      "why": "the price form gives numbers; none below nothing, at most nine decimals"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "exactly the declared|Missing or unrepresentable|at least one price",
+      "kind": "must",
+      "value": "each price of the rule",
+      "why": "every price of the rule is there; only a rule that prices by a thing may leave some out"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "above 100",
+      "kind": "must",
+      "value": "a percentage",
+      "why": "at most 100"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "minimum exceeds cap",
+      "kind": "must",
+      "value": "least amount and most amount",
+      "why": "the least amount is not above the most"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "Empty rate validity",
+      "kind": "must",
+      "value": "until when the price counts",
+      "why": "the end is after the start"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "percentageAgrees",
+      "kind": "must",
+      "value": "percentage off",
+      "why": "the prices are exactly the old ones less the percentage; the form works them out"
+    },
+    {
+      "in": "publishRateTable",
+      "says": "selectorFits",
+      "kind": "must",
+      "value": "what the price is for",
+      "why": "the kind of price fits what the rule prices by"
+    },
+    {
+      "in": "publishRateTable",
+      "kind": "guard",
+      "why": "the form fills these in: which version of the rule, its currency, only on one record"
+    },
+    {
+      "in": "constructor",
+      "kind": "guard",
+      "why": "exact figures"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "typeof i|q\\.queryType|expectedRevision",
+      "kind": "guard",
+      "why": "the button sends the record and its revision"
+    },
+    {
+      "in": "prepareAuthorization",
+      "guard": "^!company",
+      "kind": "moment",
+      "why": "the record is gone or archived; the same words hide one of another company"
+    },
+    {
+      "says": "^bind\\(",
+      "kind": "guard",
+      "why": "the button belongs to a rule of this design"
+    },
+    {
+      "in": "execute",
+      "guard": "typeof i\\.recordId",
+      "kind": "guard",
+      "why": "the gateway hands over what was asked"
+    },
+    {
+      "in": "execute",
+      "guard": "proposal\\?\\.recordId|locked\\.rowCount",
+      "kind": "moment",
+      "why": "the record changed since it was looked at, or may not be read"
+    },
+    {
+      "in": "execute",
+      "guard": "typeof text",
+      "kind": "must",
+      "value": "the price sheet",
+      "why": "the box that holds the price sheet is filled in; the price form writes it"
+    },
+    {
+      "in": "execute",
+      "guard": "isForEveryone",
+      "kind": "must",
+      "value": "what the price is for",
+      "why": "prices for everybody have one button, those of one customer, list or record another"
+    },
+    {
+      "in": "execute",
+      "guard": "kind === 'record'",
+      "kind": "must",
+      "value": "what the price is for",
+      "why": "a price agreed on a record is published from that record"
+    },
+    {
+      "in": "execute",
+      "guard": "BILLING_PRICE_ALREADY_BILLED",
+      "kind": "moment",
+      "why": "time billed already keeps its price"
+    },
+    {
+      "in": "execute",
+      "guard": "holdBusinessWriteFence",
+      "kind": "guard",
+      "why": "the release changed"
+    }
+  ],
+  "unseen": [
+    {
+      "at": "packages/canonical-model/src/billing.ts:1048",
+      "code": "a Zod error, no code",
+      "kind": "must",
+      "value": "the price sheet: version, rule, currency, from when, for whom, prices",
+      "why": "the price form writes it whole; typed by hand it fails here without words (RAN)"
+    },
+    {
+      "at": "packages/canonical-model/src/billing.ts:1093",
+      "code": "a Zod error, no code",
+      "kind": "must",
+      "value": "for a price list: customer, list, version, order, from when",
+      "why": "the same, for the third button"
+    },
+    {
+      "at": "packages/postgres-provider/src/billing-terms.ts:215",
+      "code": "JSON.parse, no code",
+      "kind": "must",
+      "value": "the price sheet",
+      "why": "text that is no price sheet"
+    },
+    {
+      "at": "db/migrations/0051_billing_rate_tables.sql:14",
+      "code": "PostgreSQL 23505",
+      "kind": "guard",
+      "why": "a version of a price is published once; the form gives each a new one"
+    },
+    {
+      "at": "db/migrations/0291_prepared_bills.sql:66-90",
+      "code": "PostgreSQL P0002 (INTO STRICT)",
+      "kind": "guard",
+      "why": "only inside its own accepted press and for a rule of the live design"
+    }
+  ]
+}
