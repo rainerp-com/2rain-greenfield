@@ -331,7 +331,7 @@ function papersPart(
         ] as const,
     ),
     String(papers?.least?.figure ?? 0),
-  )}${text('papersLeast', 'is below (empty: every row gets one)', papers?.least?.amount ?? '')}<small class="form-hint">${h(
+  )}${text('papersLeast', 'is below (empty: every row gets one)', papers?.least?.amount ?? '')}${text('papersCurrency', 'in the currency (for money that can be in several)', papers?.least?.currency ?? '')}<small class="form-hint">${h(
     `The first column then names a record, such as “… the record itself”. Whoever may add files makes the papers with a button on the report.${
       offered.length
         ? ''
@@ -498,6 +498,9 @@ export function sourceReportChoices(
           least: {
             figure: Number(form.papersFigure ?? 0),
             amount: form.papersLeast.trim(),
+            ...(form.papersCurrency?.trim() && {
+              currency: form.papersCurrency.trim().toUpperCase(),
+            }),
           },
         }),
       },
@@ -509,7 +512,7 @@ export function sourceReportChoices(
     parsed.error.issues.some(({ path }) => path[0] === 'papers')
   )
     throw new Error(
-      'A paper for each row: write the amount below which none is made as a number, such as 500.00.',
+      'A paper for each row: write the amount below which none is made as a number, such as 500.00, and its currency by three letters, such as CAD.',
     );
   if (!parsed.success)
     throw new Error(

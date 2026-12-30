@@ -155,7 +155,7 @@ export function sourceReportWords(
       ? [
           `Makes a paper for each ${sourceColumnLabel(source, rows.kind === 'by' ? rows.columns[0]!.columnId : '')} when somebody who may add files presses for it and says yes. A paper keeps the figures it was made with; made again after a change it is a second version that says so.${
             choices.papers.least
-              ? ` No paper is made where ${quoted(figures[choices.papers.least.figure]?.label ?? '')} is below ${choices.papers.least.amount}; how many, and their sum, is said each time.`
+              ? ` No paper is made where ${quoted(figures[choices.papers.least.figure]?.label ?? '')} over the whole time is smaller than ${choices.papers.least.amount}${choices.papers.least.currency ? ` ${choices.papers.least.currency}` : ''}, money paid back counted by its size; how many, and their sums, is said each time.`
               : ''
           }`,
         ]

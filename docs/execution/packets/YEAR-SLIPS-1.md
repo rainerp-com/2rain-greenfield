@@ -1,49 +1,47 @@
 # YEAR-SLIPS-1: a paper for each row of a report
 
-Status: DESIGN
+Status: DESIGN (parts A and B are built; part C waits for a yes on the answers below)
 CI tier: pull request
 Branch `packet/YEAR-SLIPS-1` from main b4d5630f7b. A company adds this by choosing, in Customize, "A paper for each row" on a report of its own and a layout; it sees then a button that makes the papers; without it no report shows such a button.
 
-**RULE ZERO.** Which blocks make this? The report over a source and the paper layout, both widened. Can a company build the same without us? Yes, both on their forms or by the assistant. No code names a slip, a form number, a year or a country.
+**RULE ZERO.** Which blocks make this? The report over a source, the paper layout and the catalogue of sources, all three widened. Can a company build the same without us? Yes, on their forms or by the assistant. No code names a slip, a form number, a year or a country.
 
-## New rights in the database, for the owner (none is open today)
-| Function (migration 0437), login `north_star_runtime` | | What it asks inside | In a sentence |
+## New rights in the database, for the owner (part C; none is open today)
+| Function, login `north_star_runtime` | | What it asks | In a sentence |
 |---|---|---|---|
-| `platform.report_papers_make(company, papers)` | writes | the signed-in person of this tenant; in that company the right to see and add files, or the tick for papers of the type; every list the figures and fields rest on; the running release; the last set that person saw | Keeps one set of papers, whole or not at all |
-| `platform.report_papers_list(company, report, time, ...)` | reads | the same, without adding | Which papers there are, by name and version |
-| `platform.report_papers_read(company, ids)` | reads | the same, by the lists each paper was made from | What stands on a paper |
-Two tables, `report_paper_sets` and `report_papers`, row security forced, no login reads or writes them directly, no change and no delete.
+| `report_papers_make` | writes | the signed-in person of this tenant; that company, and the right to see and add files in it; everything the figures and the printed fields rest on; the running design and the state of rights; the last set that person saw | Keeps one set of papers, whole or not at all |
+| the reading half of the source "Papers made by reports" | reads | the same, as of today, with the right to open files in place of adding them | Which papers there are, told only to who may open them |
+| `report_papers_read` | reads | the same, as of today | The words of the papers asked for, to draw them |
+
+Two tables, `report_paper_sets` and `report_papers`: no login reads or writes them directly, nothing in them is changed or deleted. Names, addresses and amounts printed on such a paper stay kept as they were, also after the record changes. No new login, no role; no right is on by default.
 
 ## Looked first
-- **There:** a report over a source sorts rows by a record and knows which (`opens`); `rows by` columns, sums, period, exact decimals. The layout prints fields of a record and of what it links to. A customer statement keeps editions, but only of open items, one account at a time, 100 lines.
-- **Missing:** (1) a list a company made offers the *name* of a linked record, not the record: two suppliers of one name become one row. (2) a place on a layout for the figures of a row. (3) many papers kept at once.
-- **Why not "Generate PDF" 2,000 times:** each is scanned, stored as a file and tied to one record; it takes the better part of an hour, stops half way, and the figures would come from 2,000 readings.
+- **There:** a report over a source sorts rows by a record and knows which, with period, sums and exact decimals. The layout prints fields of a record and of what it links to. A customer statement keeps editions, but only of open items, one account at a time, 100 lines.
+- **Missing:** (A) a list a company made offers the *name* of a linked record, not the record: two suppliers of one name become one row. (B) a place on a layout for the figures of a row. (C) many papers made and kept at once, from one reading.
 
 ## What is widened
-1. `record-sources.ts`: each link of a list, and the record itself, is a column of kind `record`, with the right to that link and list. Every report, not only this one, can then have rows by it.
-2. Report choices: `papers: { layout, least? }`. Only with rows whose first column is a record. Further columns (a mark, a month) become a table on that record's paper, with a sum. Not beside a second period.
-3. Layout: one more kind, "For a row of a report", which needs no number; one more block, `row`: the figures by the names the report gives them, and that table; and one more block, `company`: a field of the company itself. "Generate PDF" refuses such a layout in words. Fields of the record and of its links as today. Its own lines and linked tables stay off this kind: rows come from the report.
+- **A.** Each link of a list, the record itself, and the customer or supplier of a line of the books is a column of kind `record`, beside the column with its name, which keeps its ID. It asks the right to that link and every list on the way.
+- **B.** A layout kind "For a row of a report" (reader 293), with two blocks: `row`, the figures by the names the report gives them with its further columns as a table under them, and `company`, a field of the company itself. It needs no number. Its own lines, linked tables and codes stay off it: rows come from the report. "Generate PDF", links to customers, signatures and email refuse it. The report names the layout (`papers`); a layout in use cannot be taken off, by the name of the report.
+- **C.** On the report: "Make papers", a look that has made nothing, one yes. Then the papers are rows of a source.
 
-## What a person reads and presses
-On the report: "Make papers" (or "Make them again"). It opens a page that has made nothing yet:
-"40 papers, together 61,250.00 CAD. 3 rows below 500.00 are left out, together 410.00. 1 row names no record: 75.00. All of it is 61,735.00, the total of the report." Then by name what is missing: "Address is empty: Supplier 7, Supplier 19." Then "38 are as they were made on 12 January, 2 have changed", and one button.
-After it: the papers, 50 to a page, found by name, each opens; "Print these" gives one file of the 50. Older versions stand under the newest and open too.
+## Answers to the six musts of the design read (fe644aaa26)
+1. **No page limits.** The run takes its limits from whoever asks. The page keeps 2,000 lines, 5,000 groups, 2 MB and 5 seconds. Papers use the same run and the same SQL without the first three, with 25 seconds for the look and 25 for the yes; past that it is refused in words and nothing is made. The step that puts groups into rows looks each up once, so that 2,000 by twelve months and two figures (48,000 groups) stay in that time. An engine's own limit stays.
+2. **Everything it rests on, at making, listing, opening and printing, as of today, whole or nothing.** The program works out one `EngineRests` with `restsTogether`: the parts of the source, every column used, the fields and links of the layout with their lists, the fields of the company. It is kept with the set. Which half asks what: **the database** asks the person, the company, the right to files and the read right of every list and permission in it, before it tells or keeps a word; **the program** asks the rest of it (fields, links, names, acts, own records only) with `restsAsker`, before anything is listed or drawn. Who is kept to their own records gets nothing. What is no longer in the design cannot be asked: "This paper shows something that is no longer in your design", and it opens again when that is put back. A column that the report itself shows this person as "Not shown to you" is named; for anything else: "Something on this paper is not shown to you. Nothing was made."
+3. **A source, not a page.** "Papers made by reports" in `engine-sources.ts`: record, its name, report, first and last day, version, made on, by whom, newest or replaced, and one row for each figure with its currency or unit. The ordinary list shows, finds and sorts them, and the page of the record has them as a part. Who may not open a paper is told neither its name nor a count. Of our own there is only the look between the button and the yes. The same layout blocks and renderer draw it. Sending or filing one goes later through `document_versions`.
+4. **`least`** names one figure and, for money, its currency. It is asked of the record's sum over the whole time, by size: 900.00 paid back is not below 500.00. A record that has an amount in another currency gets its paper. What is left out is counted and added up for every figure and currency. A row whose record is of another type than the layout's is a kind of its own, and one without a record another, each with count and sum.
+5. **One moment.** The run opens one report snapshot, and the fields of the records, their links and the company are read inside it, with the gateway's own rights. Papers, what is left out and the total come out of one answer; what an engine prepared is asked once. The digest of the yes covers every printed word, the layout and all that is left out. Tests: an address changed between look and yes, and one changed while 2,000 are read.
+6. **The key** is company, report, first and last day, "within days", the answers to what the source asks, and the record. The look says before the button, each with its count and the last with names: new; changed in figures; changed only in words; as they were; "would now say that nothing is reported". When what the report counts has changed since the last set, it says that first.
 
-## How it holds
-- **One reading.** Figures, groups and total come from one run of the report in one snapshot. The database adds up the papers and what was left out and refuses the set unless they make the total, for each figure and currency, to the last decimal.
-- **Kept, not remade.** What is kept is every printed word and number, not a link to them. Opening draws the PDF from that. A later change of the report, layout, name or books changes no paper.
-- **Second version.** A row that is as it was gives nothing new. A changed one gives version 2, which says on the paper "Version 2, made on ... It takes the place of version 1 of ...". A record that has no row any more, or fell below the amount, gets a version that says nothing is reported here any more. Version 1 stays and still opens.
-- **Once.** The yes carries the digest of what was read. Something else by now: "The figures changed since you looked. Nothing was made." Pressed twice: the second finds nothing changed. Two people at once: one lock for a report and time, and the second is told to look again.
-- **Which paper it is:** company, report, first and last day, answers the reader gave the source, record. A report of what is there now has one series, whose versions follow each other.
-- **What the maker may not see.** A figure, field, link or part of the source kept from them, or only their own records: nothing is made, and it is named. An amount that is "not known" is never printed as the whole. Who opens a paper is asked the same again.
-- **"Only some"** chosen by the reader does not count here: papers are always of the whole report.
-- **Design changes.** Taking "a paper for each row" off takes the button and the list away; added again to the same report, the old papers are there. A layout in use cannot be taken off first: it is refused by the name of the report. A changed design between look and yes: look again.
-- **Undo:** none; a paper given out cannot be called back. Put the figures right and make them again.
+**The shoulds.** Kept with a set: its layout, the way it writes dates and amounts, language, zone, name and colours of the company. The lock takes the release and the rights, then the key. The papers of a report that is taken away stay in the source under its last name. Printing goes in parts, each a file, one after the other until all are done. One act with one look and yes; the button is the first to use it. Who made a set and when are columns of the source and stand in the audit trail. Break-it controls: the five you name. The proof against the bank adds up the lines of the bank account itself.
 
-## Cost, and what is left out
-Fields are read a hundred records at a time; kept in one write. Aim, measured in the record: 2,000 rows made in under 20 seconds. A PDF is drawn only when opened. No limit of ours on rows; an engine's own limit stays and refuses in words.
-Closed: a report over a source and the new layout kind both wait for a review of their own (`STAFF_PARTS_CLOSED` and the same in the database).
-Left out: sending them; papers on the record's own page; a figure in a chosen spot of an official form; the older reports without a source (the same list is offered as a source); boxes as a file for an authority.
+## How it holds otherwise
+- **Second version.** A record that is as it was gives nothing new. A changed one gives version 2, which says "Version 2, made on ... It takes the place of version 1 of ...". One with nothing to report any more gets a version that says so. Version 1 stays and opens.
+- **Once.** Pressed twice: the second finds nothing changed. Something else by now: "Something changed since you looked. Nothing was made." Two at once: the second is told to look again.
+- **Never a gap.** Nothing is made while a figure is not known or something is kept from the maker. An empty field is named with its records in the look; the maker decides.
+- **"Only some"** does not count, and the look says so. No papers beside a second period.
+- **Undo:** none. Put it right and make them again.
+- **Closed** in the program and in the database: a report over a source, and the layout with its two blocks (migration 0408 here, 0437 in the brief).
+- **Left out:** sending; a chosen spot on an official form; a file for an authority; the older reports without a source, whose lists are offered as sources.
 
 ## Done when (made-up types, no name in code)
-`report-papers-paid.test.ts`: 40 suppliers paid over two years; each payment in the year it was made; papers + left out = the bank. `report-papers-own-type.test.ts`: hours of wardens by a made-up type, no money. A second company sees nothing; clicks and the assistant set it up, change it, take it off; 2,000 rows.
+40 suppliers paid over two years, each payment in the year it was made, papers and left out together the lines of the bank account. A made-up type without money, by the same block. A second company sees nothing. Set up, changed and taken off by clicks and by the assistant. 2,000 records by twelve months and two figures, with the time it took in this record.

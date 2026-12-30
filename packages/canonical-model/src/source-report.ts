@@ -126,11 +126,18 @@ export const SourceReportChoicesSchema = z.strictObject({
   papers: z
     .strictObject({
       layout: canonicalId,
-      /** No paper where this figure is below the amount. */
+      /** No paper where this figure of the record, over the whole time, is
+       * smaller than the amount: by size, so money paid back counts too. For
+       * money with several currencies it says which; a record that has any
+       * other one is not left out. */
       least: z
         .strictObject({
           figure: z.number().int().min(0).max(5),
-          amount: z.string().regex(/^-?\d{1,20}(?:\.\d{1,6})?$/u),
+          amount: z.string().regex(/^\d{1,20}(?:\.\d{1,6})?$/u),
+          currency: z
+            .string()
+            .regex(/^[A-Z]{3}$/u)
+            .optional(),
         })
         .optional(),
     })
@@ -315,8 +322,22 @@ export function sourceReportMisfit(
       return 'A paper for each row needs a list whose first column is a record: a customer, an item, any record of your own.';
     if (choices.compare)
       return 'A paper is made of one period. Take the other period away from this report, or make a second report for the papers.';
-    if (choices.papers.least && !choices.figures[choices.papers.least.figure])
-      return 'Say of which figure of this report a paper is left out when it is small.';
+    const { least } = choices.papers;
+    if (least) {
+      const figure = choices.figures[least.figure];
+      if (!figure)
+        return 'Say of which figure of this report a paper is left out when it is small.';
+      const { value } = columns.get(figure.columnId)!;
+      const fixed =
+        value.kind === 'money' && typeof value.currency === 'string';
+      if (value.kind === 'money' && !fixed && !least.currency)
+        return `“${figure.label}” can be in several currencies: say in which one the amount is, such as CAD.`;
+      if (
+        least.currency &&
+        (value.kind !== 'money' || (fixed && value.currency !== least.currency))
+      )
+        return `“${figure.label}” is not in ${least.currency}, so no paper can be left out by it.`;
+    }
   }
   if (choices.balance) {
     const stood =
