@@ -1353,23 +1353,33 @@ registerConfigBlock({
   },
 });
 
+/** That walk compiles every condition, so it cannot be asked of a design with
+ * one it does not know; such a one is told as "not known" by itself. */
+const knownConditions = (design: unknown): boolean =>
+  live(design, 'stateMachines').every((machine) =>
+    rows(machine, 'transitions').every((t) =>
+      rows(t, 'conditions').every((c) => String(c.kind) in CONDITION_ASKS),
+    ),
+  );
 /** Records of two types that wait for each other: the walk there is already. */
 registerConfigBlock({
   block: 'waits for each other',
   reads: ['stateMachines.transitions.conditions'],
   states: (design): Statement => ({
-    open: mutualWaitUnchecked(design)
-      ? [
-          {
-            block: 'waits for each other',
-            subject: 'stateMachines',
-            why: 'The design has more rules and steps between its record types than are followed.',
-          },
-        ]
-      : [],
+    open:
+      knownConditions(design) && mutualWaitUnchecked(design)
+        ? [
+            {
+              block: 'waits for each other',
+              subject: 'stateMachines',
+              why: 'The design has more rules and steps between its record types than are followed.',
+            },
+          ]
+        : [],
   }),
 });
-export const waitsFound = (design: unknown) => mutualWaits(design);
+export const waitsFound = (design: unknown) =>
+  knownConditions(design) ? mutualWaits(design) : [];
 
 /** Rights and roles are read by the walk itself (WHO). */
 registerConfigBlock({

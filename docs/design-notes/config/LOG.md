@@ -13,3 +13,5 @@
 - 2026-12-30 16:55 section 6.3 goes on with ten designs the repository has itself
 - 2026-12-30 17:02 ten real designs, first run: 664 presses, 64 refused. Four errors of the check found by the application: a role works in one company, so it cannot write a record all companies share; a credit limit needs its customer link; an action's condition and the checks at every save have to hold together; an engine's act without a key was not told as not known
 - 2026-12-30 17:15 section 6.3 done: ten designs of the repository and ten small ones, no press refused
+- 2026-12-30 17:17 section 3 begins: which kinds state themselves (190 parts of part-pairs-parts.ts, each added to a company)
+- 2026-12-30 17:20 section 3 done: 115 kinds, 56 state themselves, 8 but for their engine's inside, 40 by hand, 11 not tried. Section 6.4 and 6.5 begin

@@ -135,9 +135,7 @@ function together(design: unknown): Whole {
   const runs: Runs[] = [];
   const open: NonNullable<Statement['open']>[number][] = [];
   const more = new Map<string, Need[]>();
-  const claimed = new Set<string>();
   for (const block of configBlocks()) {
-    for (const place of block.reads) claimed.add(place);
     const said = block.states(design);
     for (const act of said.acts ?? []) acts.set(act.actId, act);
     for (const one of said.stages ?? []) stages.set(one.entityId, one);
@@ -151,7 +149,7 @@ function together(design: unknown): Whole {
     runs.push(...(said.runs ?? []));
     open.push(...(said.open ?? []));
   }
-  open.push(...unstated(design, claimed));
+  open.push(...unstated(design));
   const also = alsoOf(design);
   for (const [actId, act] of acts)
     acts.set(actId, {
@@ -180,29 +178,90 @@ function together(design: unknown): Whole {
   return { acts, of, stages, keeps, answers, runs, open };
 }
 
+/**
+ * Keys that ask nobody for anything, by the place they stand in, and those the
+ * statements read. A key that is not here was added after the statements were
+ * written: it is told as "not known" until a block states it.
+ */
+const node = ['kind', 'schemaVersion', 'label', 'orderKey', 'lifecycle'];
+const READ_KEYS: Readonly<Record<string, readonly string[]>> = {
+  entities: [
+    ...['entityId', 'module', 'storage', 'companyOwnership', 'reportSource'],
+    ...['accountLinkTarget', 'companyAccessIndex'],
+  ],
+  fields: [
+    ...['fieldId', 'entity', 'fieldType', 'presence', 'numbering'],
+    ...['defaultValue', 'defaultSemantics', 'businessKey', 'classification'],
+    ...['collation', 'reportable', 'searchable'],
+    'requiresAssistantConfirmation',
+  ],
+  relations: [
+    ...['relationId', 'sourceEntity', 'targetEntity', 'required'],
+    ...['ownership', 'cardinality', 'archiveBehavior', 'foreignKeyActions'],
+    ...['joinEligibility', 'recipientScope'],
+  ],
+  operations: [
+    ...['operationId', 'module', 'tier', 'permission', 'readBack'],
+    ...['confirmation', 'effect', 'precondition', 'stagedChangeWriter'],
+  ],
+  stateMachines: [
+    ...['machineId', 'entity', 'initialState', 'stateField', 'states'],
+    'transitions',
+  ],
+  formulaRules: [
+    ...['ruleId', 'targetId', 'boundOperationIds', 'trigger', 'absence'],
+    ...['effect', 'existingRecords', 'message', 'fieldAnchors', 'predicate'],
+  ],
+  documentGenerations: [
+    ...['operationId', 'sourceEntityId', 'gateStateIds', 'gateWhen'],
+    ...['readyStateIds', 'target'],
+  ],
+  logicBlocks: [
+    ...['logicBlockId', 'description', 'inputs', 'outputs', 'body'],
+    ...['examples', 'uses', 'compiled', 'draws', 'looksUp'],
+  ],
+  workflows: ['workflowId', 'trigger', 'bodyDigest', 'grants'],
+  documentEmails: [
+    ...['entityId', 'templateId', 'customerRelationId', 'final', 'subject'],
+    'words',
+  ],
+  staffRoles: [
+    ...['roleKey', 'applicationPermissions', 'manageStaff', 'sharedNames'],
+    'choices',
+  ],
+  operationRoleNarrowings: ['operationId', 'roleKey', 'own'],
+  permissions: ['permissionId', 'action', 'resource', 'byNameOnly'],
+};
+const MOVE_KEYS = [
+  'transitionId',
+  'permission',
+  'fromState',
+  'toState',
+  'meaning',
+];
+
 /** Parts of a design that no block has spoken for: never passed over. */
-function unstated(design: unknown, claimed: ReadonlySet<string>) {
+export function unstated(design: unknown): NonNullable<Statement['open']> {
+  const known = new Set([
+    ...configBlocks().flatMap(({ reads }) => reads),
+    ...Object.keys(ASKS_NOTHING),
+  ]);
   const places = new Set<string>();
-  for (const [section, value] of Object.entries(design as Json))
+  for (const [section, value] of Object.entries(design as Json)) {
     if (Array.isArray(value) ? value.length : value !== undefined)
       places.add(section);
-  const known = new Set([...claimed, ...Object.keys(ASKS_NOTHING)]);
-  const PLAIN = new Set([
-    ...['operationId', 'kind', 'label', 'module', 'schemaVersion', 'tier'],
-    ...['permission', 'readBack', 'confirmation', 'lifecycle', 'effect'],
-    ...['precondition', 'stagedChangeWriter'],
-  ]);
-  for (const op of rows(design, 'operations').filter(active))
-    for (const key of Object.keys(op))
-      if (!PLAIN.has(key)) places.add(`operations.${key}`);
-  const MOVE = new Set([
-    ...['transitionId', 'kind', 'label', 'schemaVersion', 'orderKey'],
-    ...['permission', 'fromState', 'toState', 'meaning'],
-  ]);
+    const plain = READ_KEYS[section];
+    if (!plain || !Array.isArray(value)) continue;
+    for (const row of (value as Json[]).filter(active))
+      for (const key of Object.keys(row))
+        if (!node.includes(key) && !plain.includes(key))
+          places.add(`${section}.${key}`);
+  }
   for (const machine of rows(design, 'stateMachines').filter(active))
     for (const t of rows(machine, 'transitions')) {
       for (const key of Object.keys(t))
-        if (!MOVE.has(key)) places.add(`stateMachines.transitions.${key}`);
+        if (!node.includes(key) && !MOVE_KEYS.includes(key))
+          places.add(`stateMachines.transitions.${key}`);
       for (const c of rows(t, 'conditions'))
         places.add(`stateMachines.transitions.conditions.${String(c.kind)}`);
     }
