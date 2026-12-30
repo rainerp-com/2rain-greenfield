@@ -696,7 +696,8 @@
     ["books.matching","stage.plain","step.agree","approval.values","role.new","approval.role","step.order"],
     ["booking.tracked","booking.stock","books.matching","view.rows","step.handOver","step.return"],
     ["stage.plain","paper.template","paper.decide","books.matching","paper.decideDays","step.opens"],
-    ["raise.once","stage.plain","step.follows","books.matching","step.makes"]
+    ["raise.once","stage.plain","step.follows","books.matching","step.makes"],
+    ["books.matching","stage.plain","role.outside","page.outsideJobs","line.copy","stock.expected","page.outside","menu.count","record.partnerCodes","record.newBeside"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2060,7 +2061,8 @@
     ["books.matching","stock.cost"],
     ["books.matching","price.booked"],
     ["paper.retired","books.matching"],
-    ["time.jobStages","books.matching"]
+    ["time.jobStages","books.matching"],
+    ["books.matching","rule.taken"]
   ],
   "differs": [
     ["stage.plain","record.field"],
