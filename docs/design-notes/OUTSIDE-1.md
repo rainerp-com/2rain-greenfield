@@ -133,7 +133,7 @@ answer says how much is left; outside only yes or no may leave. "What does this 
 query of that form on the thing that is asked for. Two calculations stand and must be the ones used: the
 engine that bills real time, already run on invented time (`quoteInventedTime`), and the one ranking of price
 lists (`rankedPriceSql`). `quoteInventedTime` counts from a fixed month without clock changes, so for real
-dates the engine must be given the real start, end and zone. 
+dates the engine must be given the real start, end and zone.
 
 **Why the outside page is a block of its own.** It was measured against today's pages. A role's first page
 (`declareFirstPage`) holds staff lists, reports and Late, read with the rights of a member of staff, and has
