@@ -304,7 +304,7 @@
     },
     {
       "name": "moving-over-own-accounts",
-      "claim": "An account number of a list is one of that company alone.",
+      "claim": "An account number of a list is one of that company alone. A list of the first company falls with it, once the other one has accounts of the same numbers.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, g.code)\n",
       "replacement": "    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.account_code) = (t, e, g.code)\n",
@@ -315,6 +315,11 @@
         {
           "file": "test/postgres/moving-over-edges.test.ts",
           "name": "another company has its own accounts and balances",
+          "expected": "account unavailable"
+        },
+        {
+          "file": "test/postgres/moving-over-edges.test.ts",
+          "name": "typed without a list: one row takes the rest",
           "expected": "account unavailable"
         }
       ]
