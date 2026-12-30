@@ -10,7 +10,7 @@ Setup: `git fetch origin '+refs/heads/claude/*:refs/remotes/origin/claude/*'; gi
 2. **Presses are not all roads.** The proofs name what they did not press (engines' acts, workflows, papers, files, changing links, the booking executor above its SQL door). Take the three with the most risk and press them.
 3. **The refusal list.** Draw 60 refusals at random from the two `.tsv` files, with a fixed seed, and open each. How many are of the wrong kind? Is a wrong one able to make the check lie?
 4. **The ring around own code.** Get a program past it: something stored, asked for or left stuck that it did not state.
-5. **The cure.** Can a cure drop a guard, give a right without a yes, lose something stored, or make a new fault that is not told? Does every cure use ordinary Customize changes?
+5. **The cure** (`DONE CONFIG-2`, 23fd884a02). Can a cure drop a guard, give a right, touch money or stock, or show somebody what they could not see, and still go in "alone"? Can it lose something stored, or make a new fault that is not told? Its rules for "alone" are in `config-cure-changes.ts`: read each for what it would miss when a block is added next month. Does every cure use ordinary Customize changes? 27 of 50 live findings get no cure: which few new general changes in Customize would cure most of them, and what does each cost?
 6. **General?** Search the shared files for any name of a trade, document type, engine or field, and for a rule that works for one shape alone.
 7. **The two contracts become one.** Write the joined form in at most 40 lines and carry ONE act through it from end to end in a probe (correct stock inside a design with a role, a stage and a workflow). What does not fit?
 
