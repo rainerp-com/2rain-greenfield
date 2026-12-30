@@ -51,7 +51,9 @@ export async function depositPage(o: OwnerClicks, page: Page) {
   await o.press(calledAct('depositReceipts'));
   await o.heading();
   return {
-    says: (await page.locator('[data-step-ask] .form-hint').innerText()).trim(),
+    says: (
+      await page.locator('[data-step-ask] .form-field__hint').innerText()
+    ).trim(),
     offers: (
       await page
         .locator('[data-step-ticks] input[type=checkbox]')
