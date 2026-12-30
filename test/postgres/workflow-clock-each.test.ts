@@ -4,10 +4,13 @@
  * company and starts one run for each record it finds, once; and the lists that
  * Customize offers show the clocks, what failed, and tell a person of it once.
  */
+import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { oneListAway } from '../helpers/one-list-away.js';
 import {
   clockDesk,
+  COMPANY,
   notReported,
   readyClockLists,
 } from '../helpers/workflow-clock-desk.js';
@@ -30,6 +33,20 @@ test(
           await desk.automate(notReported());
           await desk.publish(readyClockLists([notReported()]));
           await clockEachScenarios(t, desk);
+          await t.test(
+            'the clocks rest on no list: without one, each in turn, they say the same',
+            async () => {
+              const ada = await desk.approver();
+              const { asked } = await oneListAway({
+                admin: pool,
+                gateway: desk.queryGateway,
+                run: async (work) => work(await desk.gateway.loadView(ada)),
+                company: COMPANY,
+                sources: ['northstar.clocks:source.clocks'],
+              });
+              assert.deepEqual(asked, ['northstar.clocks:source.clocks']);
+            },
+          );
           await clockTellScenarios(t, desk);
         } finally {
           await desk.close();
