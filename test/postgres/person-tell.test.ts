@@ -537,13 +537,13 @@ test(
                 const row = (id: string, rows = hers) =>
                   rows.find(({ rowId }) => rowId === id);
                 const said = (id: string) => {
-                  const {
-                    what,
-                    record_name: record,
-                    under_what: under,
-                    taking_back: back,
-                  } = row(id) ?? {};
-                  return [what, record, under, back];
+                  const one = row(id);
+                  return [
+                    one?.what,
+                    one?.record_name,
+                    one?.under_what,
+                    one?.taking_back,
+                  ];
                 };
                 const never = 'No press takes this back';
                 const alone = 'By itself: no limit asked first';
