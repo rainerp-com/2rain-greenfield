@@ -1,6 +1,6 @@
 # BATCH-291 — planning, tracing, starts by the clock, approvals in steps, a room for company code
 
-Status: IN PROGRESS (joined in the lane but for batch 290 and the last step of DEMAND-1; gates below)
+Status: PAUSED (all pieces and batch 290 at 9da94bb35d are joined and green in the lane; JOINED was not said yet, the read of the join has not begun)
 CI tier: pull request
 Branch `packet/BATCH-291` from `packet/BATCH-288` at ddb98f5aaf, on main b4d5630f7b, with batch 290 at 9da94bb35d (its migrations 0408 to 0410 stand before these; what it opens is in its own record). Integrator lane: no new feature. Critical: stock, rights, company separation, migrations. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
@@ -68,7 +68,14 @@ Paint: 10 on the shelf in two lots of 5, 12 promised. Nothing held: 2 are missin
 ## Checked in the lane (no GitHub run was started)
 - On the tree with batch 290: both type projects, eslint, prettier, boundaries, the shipped release and the demo as compiled, the lineage, `new-document-names` against main, `check-expected-red`, regen and shards, the database picture of 414 migrations. Against batch 290's picture the logins gained the listed functions and nothing else.
 - Every PostgreSQL file of the pieces and some 100 neighbours (approvals, workflows, reports, stock with numbers, finished goods, company code, Customize by clicks), and all unit, compiler, integration and architecture files.
-- Controls run red and restored: the two of the join (`b291-…`).
+- Controls run red and restored: the two of the join (`b291-…`), and `sb-closed-in-sql` and `aba-one-person-one-step`, whose functions LOT and STEPS state anew.
 - **Time limits.** `pick-sheet-units` (88 percent) and `workflow-consumer` (85 percent) were near theirs beside four other files; alone 416 s of 900 and 469 s of 1,200. The program did not get slower, no limit was changed.
 - Red here for want of a real Docker, of a user who is not root or of a quiet machine, and left to the required checks: `repository-hygiene`, `dependency-boundaries`, `test-lock-observability`, `performance-budget`.
 - **Not tried here:** the profile of the code room under AppArmor. Its first GitHub run is its first trial.
+
+## Handover (paused on the owner's order, 30 December)
+- **Done and tested:** the seven pieces, DEMAND-1's last step, batch 290 at 9da94bb35d, main b4d5630f7b. Everything under "Checked in the lane".
+- **Tested on a rehearsal, not run again on this very head:** most database and unit files ran on a tree that lacked only batch 290's last commits (0410, which closes the wider formulas, and tests).
+- **Written and not tested:** nothing.
+- **Red:** nothing known, but for the files that want Docker, a user who is not root, or a quiet machine.
+- **Next:** 1. push JOINED BATCH-291 (nothing is missing for it); one read of the join follows. 2. Merge the newer head of batch 290 (ae2ba1fa43, it has batch 289 in it) or main once they landed; 11 files conflict, `staff-review-kinds.ts`, `part-pairs.json` and the times of the unit files by hand, the rest is derived. 3. `node scripts/regen-shared.mjs --after-merge <that head>`: LOT must stay before STEPS. 4. Make again: shards, pairs, the database picture, golden pages, the pins of `company-rule`. 5. The points of the read, then BUILT BATCH-291.
