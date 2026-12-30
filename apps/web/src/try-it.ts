@@ -13,6 +13,7 @@ import type {
   QuestionShown,
   QuestionTyped,
 } from '../../../packages/postgres-provider/src/engine-questions.js';
+export type { EngineQuestionsGateway } from '../../../packages/postgres-provider/src/engine-questions.js';
 import type { StepAskShown } from '../../../packages/postgres-provider/src/step-engines.js';
 import { wallTime } from '../../../packages/runtime/src/time-words.js';
 import { askError, askField, askFields, askHint } from './ask-fields.js';

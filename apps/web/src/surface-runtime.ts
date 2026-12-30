@@ -273,8 +273,12 @@ import {
   whyBarsStandApart,
   type OwnPart,
 } from './own-page.js';
-import type { EngineQuestionsGateway } from '../../../packages/postgres-provider/src/engine-questions.js';
-import { questionTyped, tryItPart, typedState } from './try-it.js';
+import {
+  questionTyped,
+  tryItPart,
+  typedState,
+  type EngineQuestionsGateway,
+} from './try-it.js';
 import { OWN_PAGE_SCRIPT } from './own-page-client.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
