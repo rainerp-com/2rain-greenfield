@@ -118,7 +118,7 @@ test('a paper with lines is issued from a list, but not one that waits for a sec
 });
 
 test('the card of taking back tells the entries of a closed month from the others', () => {
-  const said = (undo: FileJobState['undo']) =>
+  const said = (undo: NonNullable<FileJobState['undo']>) =>
     fileCard(
       {
         stage: 'job',
