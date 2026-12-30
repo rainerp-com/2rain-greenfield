@@ -377,13 +377,15 @@ test('what a list of entries is told, and what the press asks again', async (t) 
           await g.holds('buyer', COMPANY, [
             `${NS}:permission.bookkeeping_draft_post`,
           ]);
-          const undo = await back();
-          assert.doesNotMatch(
-            undo.html,
-            /name="press" value="begin"/u,
+          assert.equal((await back()).status, 404);
+          await assert.rejects(
+            w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=buyer' } },
+              (view) => w.app.runtime.bulkJobs!.undo(view, COMPANY, jobId),
+            ),
+            /You may not take this back/u,
             'who may not post is asked for a yes to taking it back',
           );
-          assert.match(words(undo.html), /You may not take this back/u);
           assert.equal(await w.entryCount(), was);
           // With both again it goes back.
           await g.holds('buyer', COMPANY);

@@ -22,6 +22,8 @@ import {
   sideFields,
   twoSided,
 } from '../../packages/postgres-provider/src/two-sided-amount.js';
+import { fileCard } from '../../packages/operations-agent/src/file-plan.js';
+import type { FileJobState } from '../../packages/runtime/src/record-file-import.js';
 import { entriesPage } from '../helpers/books-in-designs.js';
 import {
   BILL_TYPE,
@@ -80,8 +82,10 @@ test('journals take a list only with their lines and their step', () => {
     /“Debit” and “Credit”, or in one column where a minus says the second/u,
     /Then each record does “Post it with its lines”/u,
     /posts the exact opposite of each on its own day/u,
+    /can bring in any number of them with one yes, after reading how many there are, what they come to and a few of them as examples/u,
   ])
     assert.match(sentences, one);
+  assert.doesNotMatch(sentences, /up to 100 at once|after reading every row/u);
   const floors = (source: Record<string, unknown>) =>
     postingOperationReaderFloors(
       normalizeApplicationPackage(structuredClone(source) as never) as never,
@@ -111,6 +115,40 @@ test('a paper with lines is issued from a list, but not one that waits for a sec
     ]),
     'one yes over a list would pass the second person by',
   );
+});
+
+test('the card of taking back tells the entries of a closed month from the others', () => {
+  const said = (undo: FileJobState['undo']) =>
+    fileCard(
+      {
+        stage: 'job',
+        job: {
+          jobId: 'j',
+          name: 'may.xlsx',
+          state: 'shown',
+          undo: true,
+          total: 7,
+          done: 0,
+          skipped: 0,
+          failed: 0,
+          rest: 0,
+          madeAt: '',
+        },
+        undo,
+      },
+      'journals',
+    )!.sentence;
+  assert.match(
+    said({
+      records: 7,
+      how: 'Each on its own day.',
+      later: { records: 2, day: '2026-06-01', how: 'Posted on 1 June 2026.' },
+      moves: [{ currency: 'CAD', total: '70' }],
+    }),
+    /back: 7 records\. 5 of them: Each on its own day\. 2 of them stayed because the month was closed: Posted on 1 June 2026\. Together 70 CAD is undone$/u,
+  );
+  // Without a step the records are archived, as before.
+  assert.match(said({ records: 7 }), /What the file made is archived/u);
 });
 
 const SIDES = { amount: 'amount', side: 'side' };
