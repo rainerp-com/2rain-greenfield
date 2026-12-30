@@ -226,6 +226,14 @@ export interface EngineRecordAt {
   };
 }
 
+export interface EngineTold {
+  /** The same for the same row in every read. */
+  readonly rowId: string;
+  readonly title: string;
+  readonly words: string;
+  /** Since when, ISO. */
+  readonly since: string;
+}
 export interface EngineSourceReader {
   readonly provider: string;
   /** The sources `record` answers for. */
@@ -284,6 +292,12 @@ export interface EngineSourceReader {
     ask: EngineShownAt & { readonly sourceId: string },
     partId: string,
   ): Promise<number | null>;
+  /** BANK-LINK-1: the rows of a source that this person is told of now, for one that
+   * says so (`registerTellingSource`), asked as this person. Null: not theirs. */
+  tells?(
+    at: EngineShownAt,
+    sourceId: string,
+  ): Promise<readonly EngineTold[] | null>;
   /** The columns that are known for one page only, for the rows of a page. It
    * is asked after the snapshot is closed, and reads as this person. */
   shown?(
@@ -301,6 +315,7 @@ const HALVES = [
   'source',
   'prepare',
   'count',
+  'tells',
   'shown',
   'record',
 ] as const;

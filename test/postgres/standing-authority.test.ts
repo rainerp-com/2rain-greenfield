@@ -1142,6 +1142,23 @@ test('every place that asks whether somebody is a person answers no for a robot'
         'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10,false)),false)',
         [],
       ],
+      // BANK-LINK-1: who makes, ends or reads a connection that brings rows.
+      'north_star_internal.outside_person': [
+        "north_star_internal.outside_person($1,'northstar.outside:source.rows',north_star_internal.connection_principal())",
+        [some],
+      ],
+      'north_star_internal.outside_mine': [
+        '(north_star_internal.outside_mine($1,$1)).connection_id',
+        [some],
+      ],
+      'platform.outside_review': [
+        'platform.outside_review($1,NULL) IS NOT NULL',
+        [some],
+      ],
+      'north_star_internal.connection_staff_authority': [
+        "north_star_internal.connection_staff_authority($1,$2,north_star_internal.connection_principal(),$3,'connectionActivate','activate',ARRAY[$3]::uuid[])",
+        [tenantId, environmentId, some],
+      ],
       'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
       'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
       // START-1: who has a clock that starts a workflow, looks after one, or
@@ -1198,7 +1215,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
       assert.ok(
         answer === false ||
           (typeof answer === 'string' &&
-            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson/u.test(
+            /refused|ownerOnly|issuanceRefused|unavailable|repeatRunPerson|denied/u.test(
               answer,
             )),
         `${name} took a robot for a person: ${String(answer)}`,
@@ -1209,6 +1226,7 @@ test('every place that asks whether somebody is a person answers no for a robot'
     const others = new Set([
       // Guards on rows, tested by the rows they refuse.
       'north_star_internal.ai_accounts_disjoint',
+      'north_star_internal.connection_kind_guard',
       'north_star_internal.ai_attribution_guard',
       'north_star_internal.ai_change_attribution_guard',
       'north_star_internal.ai_refuse_ai_decider',

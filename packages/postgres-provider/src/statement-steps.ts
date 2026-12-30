@@ -178,6 +178,30 @@ function sentenceOf(
         'refused',
         'These lines were typed for a reconciliation. Discard that one, and they go with it.',
       );
+    case 'bank.importOfConnection':
+      return refused(
+        'refused',
+        'A connection brought these lines, and would bring them again. End it first.',
+      );
+    case 'bank.importConnectionFirst':
+      return refused(
+        'refused',
+        `The connection “${detail ?? ''}” changed lines of this one, or brought them again. End that connection first, then take back what it brought, and then this.`,
+      );
+    case 'bank.rowsChanged':
+      return refused('changed');
+    case 'bank.rowUnavailable':
+      return refused('notFound');
+    case 'bank.rowAnswer':
+      return refused(
+        'refused',
+        'This is no answer for this row. Read it again. Nothing was changed.',
+      );
+    case 'bank.dayClosed':
+      return refused(
+        'refused',
+        'The days of this line are closed: they lie in a finished reconciliation, or in closed books. Nothing was changed.',
+      );
     case 'bank.notYourImport':
       return refused(
         'refused',
@@ -260,6 +284,36 @@ const UNSURE = [
       'Some lines are here, and the file shows their days without them. Say what becomes of them.',
   },
 ] as const;
+/** What a person may say of a row that waits for this reason (0433). */
+const rowAnswers = (why: string): readonly StepChoice[] => {
+  const leave = { id: 'leave', label: 'Leave the lines here as they are' };
+  const other = { id: 'other', label: 'It is a line of its own: it comes in' };
+  switch (why) {
+    case 'alike':
+      return [
+        { id: 'same', label: 'It is the line that is here: it stands once' },
+        other,
+        leave,
+      ];
+    case 'changed':
+      return [
+        {
+          id: 'same',
+          label:
+            'It is the line that is here, changed: the new form stands for it',
+        },
+        other,
+        leave,
+      ];
+    case 'gone':
+    case 'ahead':
+      return [other, leave];
+    default:
+      return [{ id: 'take', label: 'What the service says now counts' }, leave];
+  }
+};
+const ticksOf = (said: string | undefined): ReadonlySet<string> =>
+  new Set((said ?? '').split(',').filter(Boolean));
 const COLUMNS = 'day days amount sign out in numbers words words2 number'.split(
   ' ',
 );
@@ -1122,6 +1176,8 @@ export function statementEngines(options: {
       firstDay: string | null;
       lastDay: string | null;
       ofReconciliation: boolean;
+      ofConnection: boolean;
+      connectionFirst: string | null;
       lines: number;
       total: string;
       bound: number;
@@ -1135,7 +1191,11 @@ export function statementEngines(options: {
       return sentenceOf('bank.importTakenBack', undefined, 0);
     if (seen.ofReconciliation)
       return sentenceOf('bank.importOfReconciliation', undefined, 0);
+    if (seen.ofConnection)
+      return sentenceOf('bank.importOfConnection', undefined, 0);
     if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
+    if (seen.connectionFirst)
+      return sentenceOf('bank.importConnectionFirst', seen.connectionFirst, 0);
     if (seen.cameAgain)
       return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
     return reviewed(
@@ -1180,6 +1240,107 @@ export function statementEngines(options: {
       ],
       { importId: thing.rowId, seen },
       [`${String(seen.lines)} lines were taken back.`],
+    );
+  };
+
+  /** BANK-LINK-1: a row of a connection that waits for a person. */
+  const answerRow: StepEngine['read'] = async (
+    view,
+    thing,
+    answers,
+    { filled },
+  ) => {
+    const operation = operationOf(view);
+    if (!operation || !thing.company || !thing.rowId)
+      return refused('unavailable');
+    const seen = await told<{
+      account: string;
+      currency: string;
+      minorUnit: number;
+      why: string | null;
+      stand: string;
+      rows: readonly {
+        readonly rowId: string;
+        readonly version: number;
+        readonly day: string;
+        readonly amount: string;
+        readonly words: string;
+        readonly goes: boolean;
+        readonly here: null | {
+          readonly day: string;
+          readonly amount: string;
+          readonly words: string;
+        };
+      }[];
+    }>(view, thing.company, { outsideRow: thing.rowId });
+    if (!seen) return refused('notFound');
+    const [row, ...others] = seen.rows;
+    if (seen.stand !== 'waits' || seen.why === 'new' || !row)
+      return { kind: 'nothing', says: 'This row waits for no answer.' };
+    const offered = rowAnswers(seen.why!);
+    const one = (line: { day: string; amount: string; words: string }) =>
+      `${line.day}, ${shown(line.amount, seen.minorUnit)}, ${line.words || 'no words'}`;
+    const chosen = [
+      row,
+      ...others.filter(({ rowId }) => ticksOf(answers.more).has(rowId)),
+    ];
+    const table: StepPart = {
+      kind: 'table',
+      columns: [
+        { label: `What the service says now, ${seen.currency}` },
+        { label: 'The line here' },
+      ],
+      rows: (filled ? chosen : [row]).map((line) => [
+        `${line.goes ? 'Taken back: ' : ''}${one(line)}`,
+        line.here ? one(line.here) : 'None',
+      ]),
+    };
+    if (!filled || !offered.some(({ id }) => id === answers.answer))
+      return {
+        kind: 'ask',
+        parts: [table],
+        starts: {},
+        choices: {
+          answer: offered,
+          more: others.map((line) => ({
+            id: line.rowId,
+            label: one(line),
+            ...(line.here && { detail: `Here: ${one(line.here)}` }),
+          })),
+        },
+        problem: filled ? 'Say what it is.' : null,
+      };
+    const args = {
+      act: 'answerRows',
+      answer: answers.answer,
+      rows: chosen.map(({ rowId, version }) => ({
+        rowId,
+        version: String(version),
+      })),
+    };
+    return reviewed(
+      view,
+      operation,
+      thing.company,
+      seen.minorUnit,
+      args,
+      [
+        { kind: 'facts', rows: [{ label: 'Account', value: seen.account }] },
+        table,
+        {
+          kind: 'follows',
+          sentences: [
+            offered.find(({ id }) => id === answers.answer)!.label + '.',
+            'Nothing is posted to the books.',
+          ],
+        },
+      ],
+      { args, chosen },
+      [
+        chosen.length === 1
+          ? 'The row is answered.'
+          : `${String(chosen.length)} rows are answered.`,
+      ],
     );
   };
 
@@ -1362,5 +1523,6 @@ export function statementEngines(options: {
     },
     engineOf('takeStatementBack', takeBack),
     engineOf('startFromLines', start),
+    engineOf('answerRow', answerRow),
   ];
 }

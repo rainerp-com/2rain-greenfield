@@ -14646,6 +14646,11 @@ async function submitStepButton(
   const requestKey = UUID_PATTERN.test(asked.yes.requestKey)
     ? asked.yes.requestKey
     : randomUUID();
+  // MAIL-1: a password goes no further than this as it was typed.
+  asked = {
+    ...asked,
+    answers: await steps.sealed(view, press, asked.answers),
+  };
   // BANK-LINES-1: a file is held first; what goes on is where, never the file.
   let problem: { readonly problem: string; readonly problemAt: string } | null =
     null;

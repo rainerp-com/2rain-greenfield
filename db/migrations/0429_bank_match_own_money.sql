@@ -6,7 +6,7 @@
 --   * Undone from either side both lines are open again and the entry is taken back.
 --   * bank_record_matched: whether all a record booked on accounts with statements was shown by
 --     the bank. A record says so by itself as an engine fact, once for each change.
--- Lock order as in 0414. Two accounts of one company, or two companies, are taken one after the
+-- Lock order as in 0428. Two accounts of one company, or two companies, are taken one after the
 -- other, company by ID and in it account by ID (the engine calls bank_match_hold for each): whoever
 -- holds the second holds the first, and one account alone never waits for a second.
 --
@@ -31,7 +31,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           WHERE (i.tenant_id, i.environment_id, i.request_key) = (x.tenant_id, x.environment_id, $2))))
 $$;
 
--- 0414's text; what the press made is found by bank_made_here.
+-- 0428's text; what the press made is found by bank_made_here.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_match_parts(released uuid, company uuid, args jsonb, ticked boolean, invocation uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -113,7 +113,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     LEFT JOIN platform.ledger_intercompany_transactions i ON (i.tenant_id, i.environment_id) = (at.t, at.e) AND x.entry_id IN (i.from_entry_id, i.to_entry_id)
 $$;
 
--- What a person reads before the yes: 0414's function tells it as before, and this adds the other
+-- What a person reads before the yes: 0428's function tells it as before, and this adds the other
 -- side of own money. Of another company only to who matches there and books between the two.
 ALTER FUNCTION platform.bank_match_lookup(uuid,uuid,bigint,jsonb) SET SCHEMA north_star_internal;
 ALTER FUNCTION north_star_internal.bank_match_lookup(uuid,uuid,bigint,jsonb) RENAME TO bank_match_told;
@@ -197,7 +197,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (j.tenant_id, j.environment_id, $1, $2) AND i.live))
 $$;
 -- An entry and its opposite net to nothing while neither is matched, whatever their day (the pairs of
--- 0413, asked for the entries of this record alone: those of a deposit, a posted line, a difference or a
+-- 0427, asked for the entries of this record alone: those of a deposit, a posted line, a difference or a
 -- step between companies stand for no record). With one half matched both count, so it waits.
 -- 'matched': the bank showed all that is left. 'void': nothing is left, and the record posts no more.
 -- 'none': nothing is left, and its rule could post it again; whether its stage still allows that is
@@ -243,7 +243,7 @@ DECLARE m record; x platform.ledger_entries; storage jsonb; spec jsonb; now_show
     SELECT v INTO spec FROM jsonb_array_elements(storage->'entities') v WHERE v->>'entityId' = x.source_type_id;
     CONTINUE WHEN spec IS NULL OR NOT spec ? 'legalEntity';
     now_shown := coalesce(north_star_internal.bank_shown(m.company_id, m.entry_id), false);
-    -- Whoever changes one entry holds its total (0413), so nobody counts beside this.
+    -- Whoever changes one entry holds its total (0427), so nobody counts beside this.
     SELECT o.subject_revision AS revision, o.to_state = 'northstar.bank:value.matched' AS shown INTO last FROM platform.record_creation_occurrences o
       WHERE (o.tenant_id, o.environment_id, o.fact_id, o.subject_id) = (m.tenant_id, m.environment_id, 'northstar.bank:fact.matched', m.entry_id)
       ORDER BY o.subject_revision DESC LIMIT 1;
@@ -254,13 +254,13 @@ DECLARE m record; x platform.ledger_entries; storage jsonb; spec jsonb; now_show
       CASE WHEN now_shown THEN 'northstar.bank:value.not_matched' ELSE 'northstar.bank:value.matched' END,
       CASE WHEN now_shown THEN 'northstar.bank:value.matched' ELSE 'northstar.bank:value.not_matched' END); END LOOP;
   RETURN NULL; END $$;
--- After the totals of 0413: triggers of one table and moment run by their name.
+-- After the totals of 0427: triggers of one table and moment run by their name.
 CREATE TRIGGER bank_matches_happened_came AFTER INSERT ON platform.bank_reconciliation_matches
   REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.bank_match_happened();
 CREATE TRIGGER bank_matches_happened_gone AFTER UPDATE ON platform.bank_reconciliation_matches
   REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.bank_match_happened();
 
--- 0414's text: an action that waits for the bank stays closed to a member of staff who signs in, until the
+-- 0428's text: an action that waits for the bank stays closed to a member of staff who signs in, until the
 -- owner opens it. STAFF_PARTS_CLOSED in staff-review-kinds.ts holds the same.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$

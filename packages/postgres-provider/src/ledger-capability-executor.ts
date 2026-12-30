@@ -348,6 +348,8 @@ const BANK_ACTIONS: readonly LedgerAction[] = Object.freeze([
       'layout',
       'expectedPlan',
       'importId',
+      'answer',
+      'rows',
       'reason',
       'takes',
     ],

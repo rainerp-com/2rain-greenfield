@@ -11,7 +11,7 @@
 --     run belongs to, with their rights and never wider. It is refused unless that run is open,
 --     theirs and of this company, and the design of the company says so for that amount. A robot
 --     (0245) never does it. NOTHING STARTS IT: no kind of work is registered.
--- Lock order: the parties; the papers; then as in 0413 the company, the account's lines and the
+-- Lock order: the parties; the papers; then as in 0427 the company, the account's lines and the
 -- reconciliation (bank_match_hold); the plan; the entries; the receipt keys; the totals. The
 -- parties stand first because whoever issues, voids or settles a paper takes them first and
 -- the company after them. A match without papers begins at the company, as before.
@@ -41,7 +41,7 @@ ALTER TABLE platform.bank_match_proofs FORCE ROW LEVEL SECURITY;
 
 -- One entry of a difference against the plan of its transaction. Written: two lines, under a
 -- yes for a match that was used up here; that its match stands and names it is asked at commit
--- (0413). Taken back: the whole opposite of the one entry the plan names and a match still has.
+-- (0427). Taken back: the whole opposite of the one entry the plan names and a match still has.
 CREATE FUNCTION north_star_internal.bank_difference_planned(plan north_star_internal.ledger_entry_plans, kind text, lines jsonb, provenance jsonb, original uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce($2 = 'manual' AND $5 IS NULL AND jsonb_array_length($3) = 2 AND CASE $4->>'reasonCode'
@@ -200,7 +200,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences, mirrors)
     VALUES (t, e, company, '{}', '{}', originals); END $$;
 
--- 0413's text: a payment of this press by its record, the proof, and what the AI does by itself.
+-- 0427's text: a payment of this press by its record, the proof, and what the AI does by itself.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_match_parts(released uuid, company uuid, args jsonb, ticked boolean, invocation uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -267,7 +267,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('fact', 'match', 'old', NULL, 'new', jsonb_build_object('matchSet', made.match_set, 'parts', jsonb_array_length(parts),
     'difference', made.difference, 'entryId', made.difference_entry)); END $$;
 
--- 0413's text, and what the finder asks: what each entry is of, the other open lines, what was
+-- 0427's text, and what the finder asks: what each entry is of, the other open lines, what was
 -- chosen for such words before, whether a payment can be made into this account.
 CREATE OR REPLACE FUNCTION platform.bank_match_lookup(company uuid, released uuid, pinned_fence bigint, arguments jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

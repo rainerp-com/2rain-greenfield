@@ -175,6 +175,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
+import { outsideRowsEngines } from './outside-rows-acts.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -1462,6 +1463,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
+    ...outsideRowsEngines({ pool: runtimePool }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,

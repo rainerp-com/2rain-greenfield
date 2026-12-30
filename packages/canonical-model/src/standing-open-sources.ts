@@ -17,6 +17,7 @@ import {
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { registerRowsTaker } from './outside-source-ids.js';
 import { active, rows, type Json } from './record-fact.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
@@ -41,6 +42,11 @@ export const BANK_LEFT = {
 } as const;
 /** BANK-LINES-1: every line that came, and what came in with it. */
 export const BANK_LINES_SOURCE = `${BANK_PROVIDER}:source.lines`;
+// BANK-LINK-1: rows of a connection may become such lines; a person answers the others.
+registerRowsTaker({
+  source: BANK_LINES_SOURCE,
+  answer: { label: 'Answer', does: 'answerRow' },
+});
 export const BANK_LINES = {
   account: `${BANK_PROVIDER}:column.line_account`,
   day: `${BANK_PROVIDER}:column.line_day`,
@@ -48,6 +54,7 @@ export const BANK_LINES = {
   amount: `${BANK_PROVIDER}:column.line_amount`,
   currency: `${BANK_PROVIDER}:column.line_currency`,
   number: `${BANK_PROVIDER}:column.line_number`,
+  fetched: `${BANK_PROVIDER}:column.line_fetched`,
   statement: `${BANK_PROVIDER}:column.line_statement`,
   stands: `${BANK_PROVIDER}:column.line_stands`,
   matched: `${BANK_PROVIDER}:column.line_matched`,
@@ -406,6 +413,8 @@ registerEngineSourceProvider({
           text(L.currency, 'Currency'),
           { ...text(L.number, 'Number of the bank'), empty: true },
           text(L.statement, 'Came with'),
+          // Of the connection that brought it; empty for a file.
+          { ...day(L.fetched, 'Connection last answered'), empty: true },
           {
             columnId: L.stands,
             label: 'Where it stands',

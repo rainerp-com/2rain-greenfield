@@ -448,6 +448,14 @@ export interface StepEngine {
     company: string,
     rowIds: readonly string[],
   ): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>>;
+  /** MAIL-1: what a `secret` is answered with from now on, on every page and at
+   * the yes: the sealed text, for exactly this thing. */
+  seal?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    ask: string,
+    value: string,
+  ): Promise<string>;
   /** The companies this person may act in: for an entry that asks for one. */
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */
@@ -634,6 +642,13 @@ export interface StepScanStart {
   readonly answers: StepAnswers;
 }
 export interface StepButtonGateway {
+  /** MAIL-1: what was posted, with every secret sealed. Whoever takes a form
+   * calls this before anything else is done with it. */
+  sealed(
+    view: RequestRuntimeView,
+    press: StepPress,
+    answers: StepAnswers,
+  ): Promise<StepAnswers>;
   /** SCAN-1: the buttons of this page that a scanned record starts, by an ask it
    * answers; only those this person may press here. */
   scanned(
@@ -726,6 +741,8 @@ export type StepFiles = Pick<
 >;
 export const STEP_FILE_BYTES = 4 * 1024 * 1024;
 
+/** How a sealed answer begins (`StepEngine.seal`). */
+export const SEALED_ANSWER = 'sealed.';
 const DECIMAL = /^\d{1,24}(?:\.\d{1,12})?$/u;
 const realDay = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
@@ -771,6 +788,11 @@ export function wrongAnswer(
         : `Tick what you mean in “${label}”.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
+    case 'secret':
+      // It is sealed by now; one that was too long was not taken.
+      return value.startsWith(SEALED_ANSWER)
+        ? null
+        : `Keep “${label}” within ${String(maximumLength ?? 2_000)} characters.`;
     case 'text':
       return value.length <= (maximumLength ?? 2_000)
         ? null
@@ -1342,15 +1364,21 @@ export function createStepButtonGateway(options: {
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
       ...(key === ask.id && deciding.has(key) && { decides: true as const }),
+      // A secret is typed again, never drawn, not even sealed.
       value:
-        (answers[key] || asking.fills?.[key]) ??
-        answers[key] ??
-        (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
+        ask.type === 'secret'
+          ? ''
+          : ((answers[key] || asking.fills?.[key]) ??
+            answers[key] ??
+            (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : '')),
       ...(['choice', 'record', 'company', 'several'].includes(ask.type) && {
         choices: choices ?? [],
       }),
       ...(asking.of?.[key] && { of: asking.of[key] }),
-      ...(ask.private && { private: true as const }),
+      // What is secret never stands in an address or goes to another form either.
+      ...((ask.private || ask.type === 'secret') && {
+        private: true as const,
+      }),
     });
     return {
       kind: 'ask',
@@ -1659,6 +1687,28 @@ export function createStepButtonGateway(options: {
           found.push({ actionId, label: label.text, answers });
       }
       return found;
+    },
+    async sealed(
+      view: RequestRuntimeView,
+      press: StepPress,
+      answers: StepAnswers,
+    ) {
+      const found = open(view, press);
+      const secrets = (found?.button.entry.button.asks ?? []).filter(
+        (ask): ask is StepAsk => ask.type === 'secret',
+      );
+      if (!found || !secrets.length) return answers;
+      const kept: Record<string, string> = { ...answers };
+      for (const { id, maximumLength = 2_000 } of secrets) {
+        const value = kept[id];
+        if (!value || value.startsWith(SEALED_ANSWER)) continue;
+        // Without a seal, or too long, it goes no further than this.
+        kept[id] =
+          found.engine.seal && value.length <= maximumLength
+            ? await found.engine.seal(view, found.thing, id, value)
+            : 'x';
+      }
+      return kept;
     },
     async offered(
       view: RequestRuntimeView,

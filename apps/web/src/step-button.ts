@@ -220,6 +220,7 @@ const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
     case 'company':
     case 'record':
     case 'file':
+    case 'secret':
       return 'middle';
     case 'several':
       return 'wide';
@@ -284,6 +285,9 @@ function control(
     case 'quantity':
     case 'amount':
       return plain('', 'inputmode="decimal" ');
+    case 'secret':
+      // Never with what was typed.
+      return `<input type="password" autocomplete="new-password" ${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${name}>`;
     case 'text': {
       if ((ask.maximumLength ?? 0) > ONE_LINE)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;

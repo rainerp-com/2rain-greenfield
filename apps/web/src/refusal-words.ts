@@ -90,7 +90,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     agent: 'sequence',
     analysis: 'imageMismatch',
-    bank: 'linesChanged reconciliationChanged reviewChanged',
+    bank: 'linesChanged reconciliationChanged reviewChanged rowsChanged',
+    outside: 'changed',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -133,7 +134,8 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
-    bank: 'depositUnavailable entryUnavailable importUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
+    bank: 'depositUnavailable entryUnavailable importUnavailable receiptUnavailable reconciliationUnavailable rowUnavailable statementLineUnavailable',
+    outside: 'denied',
     billClaim: 'entitlementUnavailable voidUnavailable',
     bulk: 'unavailable',
     calendar: 'readUnavailable',
@@ -180,6 +182,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   unknown: { step: 'notKnown' },
   input: {
+    outside: 'input',
     agent: 'invalid',
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
@@ -233,6 +236,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
     assistant: 'settlementRefused spendingIsolation spendingKept',
     bank: 'appendOnly postedLinesBound',
+    outside: 'contract ticketOver',
     billClaim:
       'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired reversalMismatch voidIncomplete',
     billing: 'chargeImmutable issuedChargesUnmatched',
@@ -759,6 +763,27 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.importReplacedSince':
     'A later statement changed lines of this one. Take that one back first.',
   'bank.importTakenBack': 'This statement was taken back already.',
+  'bank.importOfConnection':
+    'A connection brought these lines, and would bring them again. End it first.',
+  'bank.importConnectionFirst':
+    'A connection changed lines of this one, or brought them again. End that connection first, then take back what it brought, and then this.',
+  'bank.rowAnswer':
+    'This is no answer for this row. Read it again, and answer once more.',
+  'bank.dayClosed':
+    'The days of this line are closed: they lie in a finished reconciliation, or in closed books.',
+  'outside.ended': 'This connection was ended.',
+  'outside.accountThereTaken':
+    'This account already fills another account. End that connection first.',
+  'outside.accountHereTaken':
+    'Another connection fills this account in that currency. End that one first.',
+  'outside.tooFarBack': 'The first day lies more than ten years back.',
+  'outside.accountTakesNone':
+    'This account takes no lines. Say first that it does.',
+  'outside.askedJustNow':
+    'It was asked in the last ten minutes. Try again in a little while.',
+  'outside.keyNeeded':
+    'The service does not take the key any more. Give a new one first.',
+  'outside.noKeyLeft': 'No old key is left to be taken away.',
   'bank.lateLineRefused':
     'One of the ticked lines is not one that came late. Read the list again.',
   'bank.lateLines':

@@ -298,7 +298,7 @@ const booksWords = (error: unknown) =>
   'Something else happened with the payment since. Look at it first. Nothing was changed.';
 
 /** So many parts of an answer are kept beside a match: as many papers as one payment is used
- * on. The books take no longer proof than they can keep (0414). */
+ * on. The books take no longer proof than they can keep (0428). */
 const PARTS_KEPT = 100;
 /** What is kept of the reading beside the match: the best answer with its parts, and of each
  * other one only how many they are and what they come to. */

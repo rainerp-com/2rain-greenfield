@@ -22,7 +22,7 @@
     {
       "name": "bl1-held-line-stays",
       "claim": "A line that a reconciliation holds is not withdrawn (money; silent harm: a finished reconciliation stands on lines that are gone).",
-      "file": "db/migrations/0426_bank_lines.sql",
+      "file": "db/migrations/0433_outside_rows.sql",
       "original": "  IF bound > 0 THEN RAISE",
       "replacement": "  IF false AND bound > 0 THEN RAISE",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "bl1-late-lines-are-asked",
       "claim": "Lines of finished days that came later are asked at the next start (money; silent harm: the account is off for good and nobody is told why).",
-      "file": "db/migrations/0426_bank_lines.sql",
+      "file": "db/migrations/0433_outside_rows.sql",
       "original": "  IF NOT args ? 'late' AND EXISTS",
       "replacement": "  IF false AND NOT args ? 'late' AND EXISTS",
       "test": {
@@ -73,7 +73,7 @@
     {
       "name": "bl1-alike-at-an-edge",
       "claim": "A line alike on the day where one file ends and the next begins is asked (money; silent harm: a second real line is dropped).",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0433_outside_rows.sql",
       "original": "          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'",
       "replacement": "          WHEN k.line_id IS NOT NULL THEN 'here'",
       "test": {
@@ -90,7 +90,7 @@
     {
       "name": "bl1-company-of-the-lines",
       "claim": "Who has the right in another company alone is told no line of this one (company separation).",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0433_outside_rows.sql",
       "original": "  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
       "replacement": "  IF false AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date, NULL::text, NULL::numeric, NULL::text, NULL::text, NULL::text",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "bl1-never-twice-on-take-back",
       "claim": "Taking a file back does not put a line up again beside the same line that a later file brought (money; silent harm: one payment stands twice).",
-      "file": "db/migrations/0426_bank_lines.sql",
+      "file": "db/migrations/0433_outside_rows.sql",
       "original": "  IF later IS NOT NULL THEN RAISE",
       "replacement": "  IF false AND later IS NOT NULL THEN RAISE",
       "test": {

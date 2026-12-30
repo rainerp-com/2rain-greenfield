@@ -256,7 +256,7 @@ export function ownMoneyMatch(options: {
     const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
     const left = Number(line.left);
-    // Of two companies the lower first, and in one company the lower account: 0415.
+    // Of two companies the lower first, and in one company the lower account: 0429.
     const sides = [
       { company, accountId: line.accountId, lineId, amount: left, proof },
       {

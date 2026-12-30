@@ -3,7 +3,7 @@
  * an account with statements: a payment, a journal, or a type a company made with a posting rule
  * of its own. It is KNOWN (an action can wait until the bank showed its money, `record-fact.ts`)
  * and it HAPPENED (a workflow can start when it did, `engine-facts.ts`). No type is named here:
- * it is read from what the design lets its records post. Migration 0415 is the ledger's half.
+ * it is read from what the design lets its records post. Migration 0429 is the ledger's half.
  */
 import {
   registerEngineFactProvider,

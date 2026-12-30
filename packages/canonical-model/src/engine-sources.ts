@@ -564,6 +564,18 @@ export function registerEngineSourceProvider(
   providers.set(provider.provider, provider);
 }
 
+/**
+ * BANK-LINK-1: sources of which the engine tells a person some rows, beside the
+ * records that a view tells of (`notice-source.ts`): one row, one notice, for as long
+ * as it is so. The reading half says of whom and when (`EngineSourceReader.tells`); a
+ * company turns it on by keeping a list of that source, and nobody else is told.
+ */
+const telling = new Set<string>();
+export const registerTellingSource = (sourceId: string): void => {
+  telling.add(sourceId);
+};
+export const sourceTells = (sourceId: string): boolean => telling.has(sourceId);
+
 /** Every provider there is, for a test that none is left out of what holds for
  * all of them. */
 export const engineProviderKeys = (): readonly string[] =>

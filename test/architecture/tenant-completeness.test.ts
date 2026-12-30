@@ -57,6 +57,8 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.ledger_chart_starter_accounts',
       'platform.ledger_core_roles',
       'platform.ledger_currencies',
+      'platform.outside_services',
+      'platform.outside_takers',
       'platform.receipt_key_events',
       'platform.receipt_signing_keys',
       'platform.release_activation_write_guard',

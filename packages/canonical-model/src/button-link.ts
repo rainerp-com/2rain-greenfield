@@ -56,6 +56,8 @@ const MAY_STAND: Readonly<Record<StepAskType, boolean>> = {
   // A file is never in an address, and what is ticked is ticked by the person.
   file: false,
   several: false,
+  // BANK-LINK-1: a key is typed into its box, and stands nowhere else.
+  secret: false,
 };
 /** Whether the answer to an ask may stand in an address. */
 export const mayStandInLink = (ask: {
