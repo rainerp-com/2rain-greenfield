@@ -1,6 +1,6 @@
 # COST-LATER-1 — a hidden cost stays hidden after its button is gone, and on a kept paper
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/COST-LATER-1` from main `b4d5630f7b`. Critical, small: who sees a cost. **Grants: none.** No migration, SQL function, right, role, reader number or kind of change is new. Design read: ACCEPT at `d49911aac9` (`claude/review-COST-LATER-1-design`), both questions yes; its two points are built in.
 
@@ -37,10 +37,16 @@ Branch `packet/COST-LATER-1` from main `b4d5630f7b`. Critical, small: who sees a
 
 ## Controls (`test/evidence/COST-LATER-1.expected-red.json`)
 - New: `former-copy-stays-hidden`, `unread-releases-withhold`, `kept-paper-asks-what-it-prints`.
-- Older, repaired because their line moved: `filled-cost-stays-withheld-on-an-invoice`, `read-scope-former-rule`.
+- Older, repaired because their line moved: `filled-cost-stays-withheld-on-an-invoice`, `read-scope-former-rule`; `added-line-tells-no-cost` and the first also make the new unit test red, and say so.
+- All six run red and restored.
 
 ## What ran (sandbox, Node 22.22.2, PostgreSQL 16)
-RUNS
+- **The proof, `test/postgres/kept-cost-later.test.ts`, 12 of 12 cases:** a step taken off; a button gone with the older release put back; an amount typed by hand; list, search, sort, page and report; the sentence in Customize; the paper by the right to files, with the tick beside it, and by the tick alone; an added photo; another customer and another company; more older releases than are read at once. A step that adds a line and a fill onto an invoice, taken off: `test/unit/design-writes.test.ts`.
+- **The signed bundle:** `contract-signatures` 28, with the refusal and its sentence; there the question itself is answered by the test (a stub), for the first file proves it.
+- **PostgreSQL neighbours, 0 failed:** `role-papers`, `role-papers-later`, `role-papers-email`, `linked-paper`, `linked-paper-signed`, `document-attachments`, `starting-values-withheld`, `-rights`, `-agreed`, `role-hidden-starts`, `role-reads`, `role-shown-prices`, `role-sends-prices`, `item-cost-hidden`, `added-line-costs`, `job-gaps-276`, `job-gaps-276-rights`, `customer-link-views`, `customize-release-switch`. They ran before two last small edits: the bundle is refused before its seal, and `outsideAnyRequest` moved to `request-context.ts`; the proof and `contract-signatures` ran after both.
+- **Unit, compiler and integration files that name what was touched:** 897 and 1,784, 0 failed (190 files, not the whole suite).
+- Types in both parts, eslint and prettier of changed files, `regen-shared --check`, `check-expected-red.sh`; `page-budget` once, green.
+- Architecture, nine files: green but for the four that need a real Docker or a user who is not root (three "matrix pre-lock guard" and "refuses to start", and "matrix lock and legacy-process waits").
 
 ## Not verified
 - The rest of the PostgreSQL set, integration, the browser and the pairs of blocks: GitHub's. The new shard is `postgres-859`, to be numbered again at the join.
