@@ -281,6 +281,11 @@
           "file": "test/unit/declare-row-rule-customize.test.ts",
           "name": "a later change that takes the undo of a rule away is refused, by the name of the rule",
           "expected": "refused"
+        },
+        {
+          "file": "test/unit/declare-row-rule-customize.test.ts",
+          "name": "a rule goes by itself only by a second change of a person",
+          "expected": "applied"
         }
       ]
     },
@@ -348,7 +353,7 @@
         {
           "file": "test/postgres/row-make-all.test.ts",
           "name": "a row that is refused in the middle stops no other, and is named with the reason",
-          "expected": "Nothing was booked|One row is booked"
+          "expected": "(?:Nothing was|One row is|2 rows are) booked\\. (?!1 was not booked)"
         }
       ]
     },
@@ -366,6 +371,11 @@
           "file": "test/postgres/row-make-itself.test.ts",
           "name": "not before it was looked at for this company; then what is exact, told as its own",
           "expected": "\"booked\":[1-9]"
+        },
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "only in an open run of the person it is done for",
+          "expected": "A person is asked"
         }
       ]
     },
@@ -417,6 +427,11 @@
           "file": "test/postgres/row-make-itself.test.ts",
           "name": "what the company said of the account holds over the rule",
           "expected": "A person is asked for this one here"
+        },
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "nothing goes alone while another own company was not looked at",
+          "expected": "\"booked\":1"
         }
       ]
     },
@@ -477,7 +492,7 @@
         {
           "file": "test/postgres/row-make-open.test.ts",
           "name": "whoever may not read payments is told so, on the account they stand on alone",
-          "expected": "You may not see whose every open entry"
+          "expected": "books these 2 rows[\\s\\S]*NOTHING OPEN"
         }
       ]
     },
@@ -511,7 +526,7 @@
         {
           "file": "test/postgres/row-make-kept.test.ts",
           "name": "two rules fit: who is not shown the column of one is told the list is not whole",
-          "expected": "data-step-review"
+          "expected": "North pier 7 Loose moorings Berth check"
         }
       ]
     },
@@ -528,7 +543,7 @@
         {
           "file": "test/postgres/row-make-kept.test.ts",
           "name": "nor is it noted that such a person was shown what the rule would have done",
-          "expected": "not all of it could be looked at"
+          "expected": "the rule may go by itself in this company"
         }
       ]
     },

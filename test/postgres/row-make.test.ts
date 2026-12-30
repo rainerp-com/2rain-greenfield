@@ -207,7 +207,7 @@ test(
             await assert.rejects(
               w.asOwner(
                 `WITH who AS MATERIALIZED (SELECT set_config('north_star.principal_id', k.principal_id::text, true) FROM platform.bank_match_sets k WHERE k.match_set = $2)
-                 SELECT north_star_internal.bank_match_undo($1, s, gen_random_uuid()) FROM who, platform.bank_match_sets s WHERE s.match_set = $2`,
+                 SELECT north_star_internal.bank_match_undo($1, s, s.invocation_id) FROM who, platform.bank_match_sets s WHERE s.match_set = $2`,
                 [w.releaseId, set!.id],
               ),
               /bank\.lineBooked/u,
