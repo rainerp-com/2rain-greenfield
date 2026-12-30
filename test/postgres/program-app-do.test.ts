@@ -783,11 +783,11 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         const strange = await line('line-00003', other.recordId);
         assert.equal(strange.status, 422, JSON.stringify(strange.body));
         assert.deepEqual(await line('line-00006', randomUUID()), strange);
-        // Where a price comes from is the platform's to say.
+        // Where a price comes from is the platform's to say: no app is signed for it.
         const cheap = await line('line-00004', second.body.record!, {
           [lineField('price_comes_from')]: 'Agreed on the phone',
         });
-        assert.equal(cheap.status, 422, JSON.stringify(cheap.body));
+        assert.equal(cheap.status, 409, JSON.stringify(cheap.body));
         // An order that a colleague typed, and one of its own that a colleague changed.
         const typed = await line('line-00007', byHand.recordId);
         assert.equal(typed.status, 409, JSON.stringify(typed.body));

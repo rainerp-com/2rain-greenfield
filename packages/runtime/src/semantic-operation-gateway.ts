@@ -8749,7 +8749,7 @@ export class SemanticOperationGateway {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
       }
       // DOOR-2: an app does by itself what the design says beside the act. The
-      // database asks the same line again before it writes.
+      // same line is asked again, below this one, before anything is written.
       if (
         whoActs(trustedContextForRequestRuntimeView(view)).kind === 'program' &&
         (isRegisteredCapabilityOperation(definition) || !definition.alone)
