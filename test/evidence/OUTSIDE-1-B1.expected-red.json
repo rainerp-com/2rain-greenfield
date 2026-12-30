@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/try-it.test.ts",
           "name": "a record of another company, one that may not be read and one that is not there are answered alike",
-          "expected": "glint"
+          "expected": "'unsure'"
         }
       ]
     },

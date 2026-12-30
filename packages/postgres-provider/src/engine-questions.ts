@@ -128,9 +128,12 @@ export function engineQuestionsGateway(options: {
     const names = new Map<string, string>();
     const named = [
       ...once.map((one) => [one, valueOf(one.id)] as const),
-      ...filled.flatMap((at) =>
-        each.asks.map((one) => [one, valueOf(idIn(at, one.id))] as const),
-      ),
+      // Each costs a read: none for a line beyond what may be asked.
+      ...filled
+        .filter((at) => at < each.most)
+        .flatMap((at) =>
+          each.asks.map((one) => [one, valueOf(idIn(at, one.id))] as const),
+        ),
     ];
     const keyOf = (type: string, id: string) => `${type} ${id.toLowerCase()}`;
     const read = new Set<string>();
