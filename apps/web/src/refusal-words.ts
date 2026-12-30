@@ -785,6 +785,16 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
   'bank.lineMatched':
     'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineBooked':
+    'Something was made of this line of the bank. Undo that first, on the list of what was made.',
+  'rowMake.taken': 'Somebody did this just now. Look again.',
+  'rowMake.undone': 'This was undone already.',
+  'rowMake.refused':
+    'You need the right to make what this makes, and to do each step of it here.',
+  'rowMake.notTakenBack':
+    'What was made still stands, so its row is not let go. Nothing was changed.',
+  'rowMake.notTied':
+    'What was made does not stand with the line of the bank. Nothing was changed.',
   'bank.lineTaken': 'Somebody matched this line just now. Look again.',
   'bank.lineUnavailable':
     'That line of the bank is not there any more. Look again.',

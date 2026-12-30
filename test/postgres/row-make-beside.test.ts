@@ -111,7 +111,11 @@ test(
         await t.test(
           'a part of a balance: the earlier line is named, and the figure is asked again behind the lock',
           async () => {
-            // Nothing is owed yet, so there is no interest to work out.
+            // More was paid than was owed: that is no interest either.
+            await f.write(COMPANY, firstOf(-5), [
+              ['2500', 'D', 10_000],
+              ['1010', 'C', 10_000],
+            ]);
             const early = await line(april, -100_000, 'LOAN PAYMENT');
             const none = await review(early, {
               rule: ruleId('loan'),
@@ -119,8 +123,8 @@ test(
             });
             assert.match(none.text, /Part 1 comes to 0\.00/u);
             await f.write(COMPANY, firstOf(-4), [
-              ['1010', 'D', 2_400_000],
-              ['2500', 'C', 2_400_000],
+              ['1010', 'D', 2_410_000],
+              ['2500', 'C', 2_410_000],
             ]);
             await entries();
             const late = await line(may, -100_000, 'LOAN PAYMENT');
