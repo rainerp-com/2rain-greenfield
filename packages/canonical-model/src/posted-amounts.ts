@@ -75,6 +75,23 @@ export function postingRuleReadIds(rule: unknown): ReadonlySet<string> {
   );
 }
 
+/** CURRENCY-1: every field and link the posting rule in force reads that posts
+ * on this step of a record type, or null where none does. */
+export function readsOfPostingStep(
+  queryCatalog: unknown,
+  entityId: string,
+  transitionId: string,
+): readonly string[] | null {
+  const rule = catalogPostingRules(queryCatalog).find(
+    (one) =>
+      one.sourceTypeId === entityId &&
+      one.retired !== true &&
+      isRecord(one.post) &&
+      one.post.transitionId === transitionId,
+  );
+  return rule ? [...postingRuleReadIds(rule)] : null;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

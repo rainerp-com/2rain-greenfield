@@ -105,7 +105,12 @@ export function usedSourceColumns(
           ),
           ...(rows.restBy ? [rows.restBy] : []),
         ]),
-    ...(source.together ? [source.together.columnId] : []),
+    ...(source.together
+      ? [
+          source.together.columnId,
+          ...(source.together.several ? [source.together.several] : []),
+        ]
+      : []),
     ...(source.takesBack ? [source.takesBack.columnId] : []),
     ...source.order.map((one) => one.columnId),
   ]);

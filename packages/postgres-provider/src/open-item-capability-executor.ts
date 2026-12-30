@@ -1,6 +1,7 @@
 import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import {
   useResultWords,
+  worthWords,
   type UseResults,
 } from '../../canonical-model/src/currency-words.js';
 import { assertRecordStateMove } from './record-state-move.js';
@@ -275,7 +276,13 @@ interface HomeRate {
 function homeWords(currency: string, total: string, home: HomeRate): string {
   const worth = `${home.currency} ${decimal(BigInt(home.homeTotal), home.minorUnit)}`;
   return home.account === undefined
-    ? ` ${currency} ${total} at ${home.rate!} of ${home.day!}: ${worth}.`
+    ? ` ${worthWords(currency, {
+        amount: total,
+        rate: home.rate!,
+        day: home.day!,
+        currency: home.currency,
+        worth: decimal(BigInt(home.homeTotal), home.minorUnit),
+      })}`
     : ` The bank shows ${worth} on ${home.account} for ${currency} ${total}, and so it is booked.`;
 }
 
@@ -2424,21 +2431,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           target,
           amount,
         }));
-    return withTrustedRequestTransaction(
-      this.context.pool,
-      request.context,
-      async (client) =>
-        useResultWords(
-          await this.#useResults(
-            client,
-            request.view.release.releaseId,
-            operationId,
-            request.company,
-            input.recordId ?? '',
-            uses,
-          ),
-          back,
+    // Beside ticked rows the payment was issued in this very transaction.
+    return withRecordWrite(this.context.pool, request.context, async (client) =>
+      useResultWords(
+        await this.#useResults(
+          client,
+          request.view.release.releaseId,
+          operationId,
+          request.company,
+          input.recordId ?? '',
+          uses,
         ),
+        back,
+      ),
     );
   }
 
@@ -3242,7 +3247,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 }[];
                 creditedClaims?: readonly CreditedClaim[];
                 /** CURRENCY-1: what the paper is worth in the currency of the books. */
-homeRate?: HomeRate;
+                homeRate?: HomeRate;
                 recognition?: {
                   lines: {
                     roleId: string;

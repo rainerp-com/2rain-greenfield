@@ -916,7 +916,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN QUERY
     SELECT x.entry_number || '/' || l.line_number, x.entry_number::text, x.accounting_date, a.account_code, a.account_code || ' ' || a.label,
         split_part(a.kind_role_id, ':role.', 2), k.role_class, l.currency_code, d.debit, d.credit, d.debit - d.credit, x.entry_kind,
-        CASE WHEN x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')
+        CASE WHEN x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'currency.exchangeVoid')
           THEN 'yes' ELSE 'no' END,
         CASE WHEN x.source_type_id = ANY (seen) THEN x.source_type_id WHEN x.source_type_id IS NOT NULL THEN 'hidden' END,
         CASE WHEN x.source_type_id = ANY (seen) THEN x.record_id END,

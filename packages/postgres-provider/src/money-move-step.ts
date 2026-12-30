@@ -24,6 +24,11 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { booksRefused } from './books-refused.js';
 import { storageOf } from './charge-so-far.js';
@@ -127,6 +132,24 @@ export function moneyMoveEngine(options: {
           client.query<{ told: OwnMoney | null }>(
             'SELECT platform.ledger_own_money($1,$2,$3,$4) AS told',
             [view.release.releaseId, post, company, currency],
+          ),
+      )
+    ).rows[0]!.told;
+  const worthOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    currency: string,
+    day: string,
+    amount: string,
+  ) =>
+    (
+      await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<{ told: CurrencyWorth | null }>(
+            'SELECT platform.currency_worth_read($1,$2,$3,$4) AS told',
+            [company, currency, day, amount],
           ),
       )
     ).rows[0]!.told;
@@ -310,6 +333,15 @@ export function moneyMoveEngine(options: {
       const shown = money.places
         ? `${whole}.${cents.padEnd(money.places, '0')}`
         : whole;
+      // CURRENCY-1: between two own accounts in another currency.
+      let worth: CurrencyWorth | null;
+      try {
+        worth = await worthOf(view, company, currency, day, amount);
+      } catch (error) {
+        const why = error instanceof Error && currencySentence(error.message);
+        if (why) return refused('refused', `${why} Nothing was booked.`);
+        throw error;
+      }
       const nameOf = (code: string) =>
         `${code} ${money.accounts.find((one) => one.code === code)!.label}`;
       const memo = words.trim() || `From ${nameOf(from)} to ${nameOf(to)}`;
@@ -339,6 +371,7 @@ export function moneyMoveEngine(options: {
           {
             kind: 'follows',
             sentences: [
+              ...(worth ? [worthWords(currency, worth)] : []),
               'It is one journal, posted at once. No bank is told: make the payment at your bank yourself.',
               'Each account finds its own side when it is reconciled. It is no income and no cost.',
               ...money.accounts
@@ -361,6 +394,8 @@ export function moneyMoveEngine(options: {
           day,
           memo,
           closedThrough: money.closedThrough,
+          // The yes covers the rate it was shown.
+          ...(worth && { worth: { ...worth } }),
         },
         locks: null,
         run: async ({ requestKey }) => {
@@ -371,6 +406,7 @@ export function moneyMoveEngine(options: {
               day,
               memo,
               amount,
+              abroad: worth !== null,
               lines: [
                 [to, 'debit'],
                 [from, 'credit'],
@@ -407,6 +443,8 @@ export function moneyMoveEngine(options: {
       readonly day: string;
       readonly memo: string;
       readonly amount: string;
+      /** CURRENCY-1: not in the currency of the books. */
+      readonly abroad: boolean;
       readonly lines: readonly (readonly [string, 'debit' | 'credit'])[];
     },
   ): Promise<void> {
@@ -488,7 +526,8 @@ export function moneyMoveEngine(options: {
           'journal post',
           post,
           async (child) => {
-            if (!reviewed) return { recordId, expectedRevision: 2 };
+            if (!reviewed && !wanted.abroad)
+              return { recordId, expectedRevision: 2 };
             const { rows } = await withRecordWrite(
               pool,
               trustedContextForRequestRuntimeView(child),

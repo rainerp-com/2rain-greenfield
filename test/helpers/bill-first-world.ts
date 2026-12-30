@@ -28,6 +28,8 @@ export async function withBillFirst(
   slug: string,
   design: Json,
   run: (world: BillFirstWorld) => Promise<void>,
+  /** CURRENCY-1: false for a company that keeps no stock in its books. */
+  stockInBooks = true,
 ) {
   await withEphemeralPostgres(
     slug,
@@ -53,7 +55,12 @@ export async function withBillFirst(
           slug,
           false,
         );
-        const books = await actualReceiptBooks(pool, world.scope);
+        const books = await actualReceiptBooks(
+          pool,
+          world.scope,
+          undefined,
+          !stockInBooks,
+        );
         await world.account('2000', 'payable');
         await run(await onTop(world, books));
       } finally {

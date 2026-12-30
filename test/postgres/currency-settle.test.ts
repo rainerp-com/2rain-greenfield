@@ -532,7 +532,33 @@ test(
             ask_account: w.accounts.get(`${COMPANY} 1010`)!,
             tickStep: 'review',
           });
+          // Said before the yes, of the bill in dollars alone.
+          assert.deepEqual(
+            read.text.match(/(?:Gain|Loss) CAD [^,]*, on \d+/gu),
+            ['Loss CAD 5.00, on 7200'],
+            read.text.slice(0, 1500),
+          );
           const before = await count();
+          // Meanwhile losses go on another account: that is not what was read.
+          const other = randomUUID();
+          await w.asOwner(
+            "SELECT north_star_internal.ledger_put_account($1,$2,'7300','northstar.ledger:role.exchange_loss','Other losses',true)",
+            [COMPANY, other],
+          );
+          const losses = (account: string) =>
+            w.asOwner(
+              `INSERT INTO platform.currency_setups SELECT tenant_id,environment_id,company_id,revision+1,currencies,gain_account_id,$2,month_gain_account_id,month_loss_account_id,rate_days,principal_id,gen_random_uuid()
+                 FROM platform.currency_setups WHERE company_id=$1 ORDER BY revision DESC LIMIT 1`,
+              [COMPANY, account],
+            );
+          const [{ loss }] = (await w.asOwner(
+            'SELECT loss_account_id AS loss FROM platform.currency_setups WHERE company_id=$1 ORDER BY revision DESC LIMIT 1',
+            [COMPANY],
+          )) as unknown as readonly [{ readonly loss: string }];
+          await losses(other);
+          await w.visit(page, { ...read.fields, tickStep: 'press' });
+          assert.equal(await count(), before, 'a loss nobody read was booked');
+          await losses(loss);
           const done = await w.visit(page, {
             ...read.fields,
             tickStep: 'press',

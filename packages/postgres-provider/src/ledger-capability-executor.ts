@@ -2,6 +2,11 @@ import {
   buttonNamed,
   whereButton,
 } from '../../canonical-model/src/button-words.js';
+import {
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -972,6 +977,16 @@ function confirmsReversal(definition: object, args: unknown): boolean {
 const turnsBack = (action: LedgerAction, args: unknown): boolean =>
   action === DOCUMENT_POST && object(args) && TURNED_BACK_ON in args;
 
+interface ManualPlan {
+  readonly revision: number;
+  readonly date: string;
+  readonly currency: string;
+  readonly rows: string[][];
+  readonly postingDigest: string;
+  readonly reverseOn?: string;
+  readonly worth?: CurrencyWorth;
+}
+
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   readonly #prepared = new WeakMap<Authorization, Preparation>();
@@ -996,28 +1011,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     )
       return refused();
     let notReady: unknown;
-    const plan = await withTrustedRequestTransaction(
-      this.service.pool,
-      request.context,
-      async (client) =>
-        (
-          await client.query<{
-            plan: {
-              revision: number;
-              date: string;
-              currency: string;
-              rows: string[][];
-              postingDigest: string;
-              reverseOn?: string;
-            };
-          }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
-            request.view.release.releaseId,
-            request.definition.operationId,
-            request.company,
-            request.recordId,
-          ])
-        ).rows[0]!.plan,
-    ).catch((error: unknown) => {
+    const plan = await this.#manualPlan(request).catch((error: unknown) => {
       if ((error as Error).message !== 'ledger.notReady') throw error;
       notReady = error;
       return null;
@@ -1048,15 +1042,16 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary: manualJournalSummary(
-        plan,
-        plan.reverseOn !== undefined &&
-          (await withTrustedRequestTransaction(
-            this.service.pool,
-            request.context,
-            reversesByItself,
-          )),
-      ),
+      summary:
+        manualJournalSummary(
+          plan,
+          plan.reverseOn !== undefined &&
+            (await withTrustedRequestTransaction(
+              this.service.pool,
+              request.context,
+              reversesByItself,
+            )),
+        ) + (plan.worth ? `. ${worthWords(plan.currency, plan.worth)}` : ''),
       columns: [
         'Account',
         'Debit ' + plan.currency,
@@ -1065,6 +1060,62 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       ],
       rows: plan.rows,
     };
+  }
+
+  /**
+   * CURRENCY-1: a journal whose lines carry no marks has no review of its own.
+   * One in another currency says its rate and what it is worth at home, and the
+   * yes binds them; null for every other journal, whose page stays as it was.
+   * What stands in the way of the post is said by the post itself.
+   */
+  async reviewWorth(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<OperationReview | null> {
+    if (
+      this.action !== DOCUMENT_POST ||
+      declaresJournalCostObject(request.definition) ||
+      !UUID.test(request.recordId) ||
+      !UUID.test(request.company)
+    )
+      return null;
+    const plan = await this.#manualPlan(request).catch((error: unknown) => {
+      if (error instanceof Error && currencySentence(error.message))
+        throw error;
+      return null;
+    });
+    return plan?.worth
+      ? {
+          input: {
+            recordId: request.recordId,
+            expectedRevision: plan.revision,
+            arguments: { postingDigest: plan.postingDigest },
+          },
+          summary: `${manualJournalSummary(plan)}. ${worthWords(plan.currency, plan.worth)}`,
+          columns: [],
+          rows: [],
+        }
+      : null;
+  }
+
+  async #manualPlan(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<ManualPlan> {
+    return withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ plan: ManualPlan }>(
+            'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
+            [
+              request.view.release.releaseId,
+              request.definition.operationId,
+              request.company,
+              request.recordId,
+            ],
+          )
+        ).rows[0]!.plan,
+    );
   }
 
   /**
@@ -1282,7 +1333,13 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       input.expectedRevision < 1 ||
       (argumentKeys.length === 0
         ? args !== undefined &&
-          !(object(args) && Object.keys(args).length === 0)
+          !(
+            object(args) &&
+            Object.keys(args).every(
+              // CURRENCY-1: the yes to a journal in another currency.
+              (key) => this.action === DOCUMENT_POST && key === 'postingDigest',
+            )
+          )
         : !object(args) ||
           Object.keys(args).some((key) => !argumentKeys.includes(key)))
     )

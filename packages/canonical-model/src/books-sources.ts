@@ -428,7 +428,11 @@ export const booksSources = (
       companies: 'one',
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
-      together: { columnId: BOOKS_COLUMNS.bookedWith, named: 'Journal entry' },
+      together: {
+        columnId: BOOKS_COLUMNS.bookedWith,
+        named: 'Journal entry',
+        several: BOOKS_COLUMNS.entry,
+      },
       takesBack: { columnId: BOOKS_COLUMNS.takesBack },
       order: [
         { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },

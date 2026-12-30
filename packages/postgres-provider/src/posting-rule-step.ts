@@ -1,4 +1,9 @@
 import type { PoolClient } from 'pg';
+import {
+  currencySentence,
+  worthWords,
+  type CurrencyWorth,
+} from '../../canonical-model/src/currency-words.js';
 import { postingRuleReadIds } from '../../canonical-model/src/posted-amounts.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 
@@ -176,7 +181,12 @@ export function postingRuleRefusalMessage(
     case 'ledger.oneEntryPerTransaction':
       return 'This step already wrote a journal entry; a posting rule cannot add a second.';
     default:
-      return `The posting rule refused this step (${reason}).`;
+      // CURRENCY-1: a rate that is missing or old, or a currency that is not set
+      // up, with the figures of the refusal.
+      return (
+        currencySentence(raw) ??
+        `The posting rule refused this step (${reason}).`
+      );
   }
 }
 
@@ -205,6 +215,35 @@ export async function postRuleStep(
       );
     throw error;
   }
+}
+
+/** CURRENCY-1: read before the yes to a step a rule posts on: the rate and what
+ * it books at home, or the refusal the step would meet; null in home money.
+ * `amount` is false for who may not see a figure the rule adds up. */
+export async function ruleWorthWords(
+  client: PoolClient,
+  releaseId: string,
+  operationId: string,
+  recordId: string,
+  amount: boolean,
+): Promise<string | null> {
+  const told = (
+    await client.query<{
+      told:
+        | (CurrencyWorth & { readonly paper: string })
+        | { readonly refused: string }
+        | null;
+    }>('SELECT platform.posting_rule_worth_read($1,$2,$3) AS told', [
+      releaseId,
+      operationId,
+      recordId,
+    ])
+  ).rows[0]!.told;
+  if (!told) return null;
+  if ('refused' in told) return postingRuleRefusalMessage(told.refused);
+  return amount
+    ? `Booked as ${worthWords(told.paper, told)}`
+    : `This is booked in ${told.paper} at ${told.rate} of ${told.day}, and in ${told.currency} beside it.`;
 }
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];

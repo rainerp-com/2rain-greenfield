@@ -667,7 +667,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   refusal text; target text; i integer;
   identity_col text; revision_col text; archived_col text; state_col text; parent_col text;
   reverse_expr text := 'NULL::text'; tax_expr text := ''; tax jsonb;
-  other jsonb; others text := ''; other_count integer := 0; BEGIN
+  other jsonb; others text := ''; other_count integer := 0; rate_said jsonb; BEGIN
   SELECT * INTO b FROM north_star_internal.ledger_document_binding(released,operation);
   identity_col := b.header#>>'{recordIdentity,column}';
   revision_col := b.header#>>'{optimisticRevision,column}';
@@ -690,7 +690,7 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       north_star_internal.ledger_bound_column(b.line, b.binding#>>'{handTax,taxFieldId}'),
       north_star_internal.ledger_bound_column(b.line, b.binding#>>'{handTax,useFieldId}')); END IF;
   IF reviewing THEN
-    IF jsonb_array_length(bound) = 0 OR NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
+    IF NOT EXISTS (SELECT FROM platform.active_release_pointers ptr
       WHERE (ptr.tenant_id,ptr.environment_id,ptr.release_id)=(tenant,environment,released))
       OR NOT north_star_internal.ledger_may(company,'northstar.ledger:permission.journal_post','northstar.ledger:capability.journal')
       OR NOT EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
@@ -804,13 +804,47 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
     lines := lines || jsonb_build_array(jsonb_build_object('accountId', account, 'side', side,
       'amount', north_star_internal.ledger_minor_units((line->>'amount')::numeric, minor)) || member || coalesce(tax - 'name', '{}')); END LOOP;
   revision := doc.revision; state := doc.state; currency := doc.currency; civil := doc.civil; reverse_on := doc.reverse_on;
+  -- CURRENCY-1: a journal in another currency has a digest too where its lines carry no marks, so it is
+  -- posted only by a yes that was shown its rate. Its lines stand on its own page: none is told here.
+  rate_said := north_star_internal.currency_rate_said(company, currency, north_star_internal.ledger_civil_date(civil));
+  IF jsonb_array_length(bound) = 0 THEN rows := '[]'; END IF;
   -- Byte-identical for a draft without a reverse-on date.
-  IF jsonb_array_length(bound) > 0 THEN
+  IF jsonb_array_length(bound) > 0 OR rate_said <> '[]' THEN
     posting_digest := encode(sha256(convert_to((jsonb_build_array(company,draft_id,revision,civil,currency,lines) ||
       CASE WHEN reverse_on IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(reverse_on) END ||
       -- CURRENCY-1: the yes covers the rate it was shown; empty for the company's own currency.
-      north_star_internal.currency_rate_said(company, currency, north_star_internal.ledger_civil_date(civil)))::text,'UTF8')),'hex'); END IF;
+      rate_said)::text,'UTF8')),'hex'); END IF;
   RETURN; END $$;
+
+-- What an amount in another currency is worth at home on a day, with the rate it takes: read before
+-- a yes. Nothing for the currency of the books; it refuses as the entry would.
+CREATE FUNCTION north_star_internal.currency_worth(company uuid, currency text, day date, whole numeric) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('rateId', r.factor_id, 'rate', trim_scale(r.factor)::text, 'day', to_char(r.factor_date, 'YYYY-MM-DD'), 'currency', r.to_unit,
+      'amount', round($4 / 10::numeric ^ k.minor_unit, k.minor_unit)::text,
+      'worth', round(north_star_internal.currency_home_total($4, r.factor, $2, r.to_unit) / 10::numeric ^ h.minor_unit, h.minor_unit)::text)
+    FROM north_star_internal.currency_rate_for($1, $2, $3) r
+    JOIN platform.ledger_currencies k ON k.currency_code = $2 JOIN platform.ledger_currencies h ON h.currency_code = r.to_unit
+    WHERE r.factor_id IS NOT NULL $$;
+
+-- The same for whoever may post a journal in that company, before there is one.
+CREATE FUNCTION platform.currency_worth_read(company uuid, currency text, day date, amount numeric) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  RETURN north_star_internal.currency_worth(company, currency, day,
+    north_star_internal.ledger_minor_units(amount, (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = currency_worth_read.currency))); END $$;
+
+-- 0154, and what a journal in another currency is worth at home. One without marks tells that alone.
+CREATE OR REPLACE FUNCTION platform.ledger_manual_review(released uuid, operation text, company uuid, draft_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('revision',p.revision,'currency',p.currency,'date',p.civil,'rows',p.rows,'postingDigest',p.posting_digest)
+    || CASE WHEN p.reverse_on IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('reverseOn',p.reverse_on) END
+    || CASE WHEN w.worth IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('worth',w.worth) END
+    FROM north_star_internal.ledger_manual_plan(released,operation,company,draft_id,NULL,true) p
+    CROSS JOIN LATERAL (SELECT north_star_internal.currency_worth(company,p.currency,north_star_internal.ledger_civil_date(p.civil),
+      (SELECT sum((l->>'amount')::numeric) FROM jsonb_array_elements(p.lines) l WHERE l->>'side' = 'D')) AS worth) w
+$$;
 
 CREATE OR REPLACE FUNCTION platform.ledger_apply_document_post(grant_key uuid, released uuid, expected_fence bigint, operation text, request_key uuid, channel text, policy_version text, input jsonb)
  RETURNS jsonb
@@ -857,6 +891,8 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
   PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (tenant, environment, company) FOR SHARE;
   SELECT * INTO doc FROM north_star_internal.ledger_manual_plan(released,operation,company,draft_id,(input->>'expectedRevision')::bigint,false);
   IF doc.posting_digest IS NOT NULL THEN
+    -- CURRENCY-1: nobody was shown what it is worth at home.
+    IF coalesce(input->'arguments', '{}') = '{}' THEN RAISE EXCEPTION 'ledger.currencyNeedsReview: %', doc.currency; END IF;
     IF input->'arguments' IS DISTINCT FROM jsonb_build_object('postingDigest',doc.posting_digest)
       THEN RAISE EXCEPTION 'ledger.previewChanged'; END IF;
   ELSIF input ? 'arguments' AND input->'arguments' <> '{}' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
@@ -1183,13 +1219,15 @@ REVOKE ALL ON FUNCTION north_star_internal.currency_home_fixed(), north_star_int
   north_star_internal.currency_rate_for(uuid, text, date), north_star_internal.currency_rate_said(uuid, text, date),
   north_star_internal.currency_takes_back(uuid, text, uuid), north_star_internal.currency_planned(uuid, jsonb, jsonb, jsonb),
   north_star_internal.currency_entry_checked(uuid, uuid, uuid), north_star_internal.currency_account(uuid, text, text),
-  north_star_internal.currency_last_rate(uuid, text, text, date),
+  north_star_internal.currency_last_rate(uuid, text, text, date), north_star_internal.currency_worth(uuid, text, date, numeric),
+  platform.currency_worth_read(uuid, text, date, numeric),
   north_star_internal.currency_apply_head(uuid, text, text, text, uuid, bigint, text, uuid, text, text, jsonb, text[]),
   platform.currency_apply_setup(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_rate(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_setup_read(uuid), platform.currency_rates_read(uuid, text, date, integer) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.currency_apply_setup(uuid, uuid, bigint, text, uuid, text, text, jsonb),
   platform.currency_apply_rate(uuid, uuid, bigint, text, uuid, text, text, jsonb),
-  platform.currency_setup_read(uuid), platform.currency_rates_read(uuid, text, date, integer) TO north_star_runtime;
+  platform.currency_setup_read(uuid), platform.currency_rates_read(uuid, text, date, integer),
+  platform.currency_worth_read(uuid, text, date, numeric) TO north_star_runtime;
 REVOKE ALL ON FUNCTION north_star_internal.currency_source_rates(uuid, uuid, bigint, text, boolean) FROM PUBLIC, north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_rates(uuid, uuid, bigint, text, boolean) TO north_star_module_runtime;

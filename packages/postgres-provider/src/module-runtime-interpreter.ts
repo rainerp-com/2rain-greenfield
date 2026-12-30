@@ -127,6 +127,7 @@ import type { PostgresCapabilityOperationExecutorFactory } from './capability-op
 import {
   PostingRuleRefusal,
   requirePostingRuleUnlocked,
+  ruleWorthWords,
 } from './posting-rule-step.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import {
@@ -4060,6 +4061,18 @@ export class PostgresModuleRuntimeInterpreter
             });
         }
         const warnings: string[] = [];
+        // CURRENCY-1: what a posting rule is about to book is said as a paper
+        // says it, or why the books would refuse it.
+        const worth =
+          request.booksByRule &&
+          (await ruleWorthWords(
+            client,
+            request.view.release.releaseId,
+            request.definition.operationId,
+            request.recordId,
+            request.booksByRule.amount,
+          ));
+        if (worth) warnings.push(worth);
         const operations = parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         );

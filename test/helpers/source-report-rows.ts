@@ -244,9 +244,12 @@ export function sortSourceRows(input: {
       const takenBack = chosen.some(back);
       const against = new Map<
         string,
-        { keys: [string | null, string | null]; value: Exact }
+        {
+          keys: [string | null, string | null];
+          value: Exact;
+          signs: Set<boolean>;
+        }
       >();
-      const signs = new Set<boolean>();
       let brought = NOTHING;
       let whole = true;
       for (const row of all) {
@@ -260,13 +263,23 @@ export function sortSourceRows(input: {
         const keys = place(row);
         const key = keyOf(keys);
         const one = minus(value);
-        signs.add(one.units > 0n);
         brought = plus(brought, one);
         against.set(key, {
           keys,
           value: plus(against.get(key)?.value ?? NOTHING, one),
+          signs: (against.get(key)?.signs ?? new Set<boolean>()).add(
+            one.units > 0n,
+          ),
         });
       }
+      // Of several entries together: what only passed between them went nowhere.
+      const { several } = source.together!;
+      if (several && new Set(all.map((row) => row[several] || null)).size > 1)
+        for (const [key, { value }] of against)
+          if (value.units === 0n) against.delete(key);
+      const signs = new Set(
+        [...against.values()].flatMap((one) => [...one.signs]),
+      );
       // On one side each part has its own amount; in one line it is that line's.
       if (
         whole &&

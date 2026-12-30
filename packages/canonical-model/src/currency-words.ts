@@ -21,6 +21,8 @@ const SENTENCES: Readonly<Record<string, Say>> = {
     asked && home && home !== 'none'
       ? `These books are kept in ${home}. Set up ${asked} as another currency first, or write this in ${home}.`
       : 'These books are kept in one currency. Set up other currencies first.',
+  currencyNeedsReview: ([asked]) =>
+    `This journal is in ${asked ?? 'another currency'}, and is posted only after its rate and what it is worth in the currency of the books were read. Open the journal, press Post there and confirm what it shows.`,
   currencyNotHere: ([home, asked]) =>
     home && asked
       ? `This cannot be booked in ${asked}: these books are kept in ${home}, and this kind of entry is in ${home} only.`
@@ -119,6 +121,24 @@ const SENTENCES: Readonly<Record<string, Say>> = {
       ? `The last rate for ${asked} is of ${day(last)}. Type one for ${day(of)}.`
       : 'The last exchange rate for these currencies is too old for that day. Enter a newer one first.',
 };
+
+/** What an amount in another currency is worth in the currency of the books. */
+export interface CurrencyWorth {
+  /** Bound by the yes; it is never shown. */
+  readonly rateId: string;
+  readonly rate: string;
+  readonly day: string;
+  /** The currency of the books. */
+  readonly currency: string;
+  readonly amount: string;
+  readonly worth: string;
+}
+/** As every review says it, before the yes. */
+export const worthWords = (
+  currency: string,
+  told: Omit<CurrencyWorth, 'rateId'>,
+): string =>
+  `${currency} ${told.amount} at ${told.rate} of ${told.day}: ${told.currency} ${told.worth}.`;
 
 const CODE = /^ledger\.([A-Za-z]+)(?:: ([\s\S]*))?$/u;
 

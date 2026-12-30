@@ -271,6 +271,8 @@ async function worldOf(
       memo: string,
       lines: Lines,
       company: string = COMPANY,
+      /** CURRENCY-1: another currency than that of the books. */
+      currency = 'CAD',
     ) {
       const recordId = randomUUID();
       const made = async (local: string, input: Json) => {
@@ -283,7 +285,7 @@ async function worldOf(
         relations: {},
         values: {
           [`${NS}:field.bookkeeping_draft_kind`]: `${NS}:option.bookkeeping_draft_kind_manual`,
-          [`${NS}:field.bookkeeping_draft_currency`]: 'CAD',
+          [`${NS}:field.bookkeeping_draft_currency`]: currency,
           [`${NS}:field.bookkeeping_draft_date`]: date,
           [`${NS}:field.bookkeeping_draft_memo`]: memo,
         },

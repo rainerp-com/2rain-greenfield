@@ -11,6 +11,7 @@
  * order, a second read of the documents, the drafts, then the plan of all
  * entries. After the plan nothing is waited for. Nothing leaves the program.
  */
+import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import {
   isOpenItemIssue,
@@ -322,7 +323,7 @@ export function settleRows(
   queries: Pick<SemanticQueryGateway, 'authorizeWholeTypes'>,
   operations: Pick<
     SemanticOperationGateway,
-    'invoke' | 'prepareIssueConfirmation'
+    'invoke' | 'prepareIssueConfirmation' | 'reviewUse'
   >,
   mediation: Pick<
     SemanticOperationMediationAuthority,
@@ -508,34 +509,38 @@ export function settleRows(
       typeof account === 'string' && UUID.test(account) ? account : undefined;
     const pickedIn =
       picked &&
-      (await withRecordWrite(pool, context, (client) =>
-        cashChoices(client, view, shape, company),
-      )).find((one) => one.accountId === picked)?.currency;
+      (
+        await withRecordWrite(pool, context, (client) =>
+          cashChoices(client, view, shape, company),
+        )
+      ).find((one) => one.accountId === picked)?.currency;
     const accountFor = (currency: string) =>
       pickedIn === undefined || pickedIn === currency ? picked : undefined;
     const results: TickResult[] = [];
     for (const one of documentsMade) {
       const review = await step(one, 'issue', async (child) => {
-        const prepared = await operations.prepareIssueConfirmation(
-          child as OperationView,
-          shape.issue,
-          one.recordId,
-          company,
-          undefined,
-          accountFor(one.currency),
-          // The one yes of this press covers it: no token of its own leaves.
-          false,
-        ).catch((error: unknown) => {
-          if (
-            picked &&
-            !accountFor(one.currency) &&
-            error instanceof CashAccountChoiceNeeded
+        const prepared = await operations
+          .prepareIssueConfirmation(
+            child as OperationView,
+            shape.issue,
+            one.recordId,
+            company,
+            undefined,
+            accountFor(one.currency),
+            // The one yes of this press covers it: no token of its own leaves.
+            false,
           )
-            throw new TickRefusal(
-              `The account you picked is in ${pickedIn!}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`,
-            );
-          throw error;
-        });
+          .catch((error: unknown) => {
+            if (
+              picked &&
+              !accountFor(one.currency) &&
+              error instanceof CashAccountChoiceNeeded
+            )
+              throw new TickRefusal(
+                `The account you picked is in ${pickedIn!}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`,
+              );
+            throw error;
+          });
         await invoke(
           child,
           shape.issue,
@@ -548,33 +553,40 @@ export function settleRows(
       let revision =
         (review.input as { readonly expectedRevision: number })
           .expectedRevision + 1;
+      // CURRENCY-1: what each use gains or loses in the currency of the books.
+      const said: string[] = [];
       for (const { item, apply } of shape.opens) {
         const own = one.own.filter((open) => open.entityId === item.entityId);
         if (!own.length) continue;
         const expectedRevision = revision;
         revision += 1;
-        await step(one, `apply ${item.entityId}`, (child) =>
-          invoke(
+        await step(one, `apply ${item.entityId}`, async (child) => {
+          const input = {
+            recordId: one.recordId,
+            expectedRevision,
+            arguments: {
+              lines: own.map((open) => ({
+                applicationId: openedRecordKey(key, `applied ${open.recordId}`),
+                target: open.recordId,
+                amount: decimal(units(open.balance, scale), scale),
+              })),
+            },
+          };
+          const words = await operations.reviewUse(
+            child as OperationView,
+            apply,
+            input,
+            company,
+          );
+          if (words) said.push(words);
+          await invoke(
             child,
             apply,
-            {
-              recordId: one.recordId,
-              expectedRevision,
-              arguments: {
-                lines: own.map((open) => ({
-                  applicationId: openedRecordKey(
-                    key,
-                    `applied ${open.recordId}`,
-                  ),
-                  target: open.recordId,
-                  amount: decimal(units(open.balance, scale), scale),
-                })),
-              },
-            },
+            input,
             `${one.part} apply ${item.entityId}`,
             true,
-          ),
-        );
+          );
+        });
       }
       results.push({
         recordIds: one.own.map((open) => open.recordId),
@@ -582,7 +594,11 @@ export function settleRows(
         summary: review.summary,
         columns: review.columns,
         rows: review.rows,
-        said: [],
+        said,
+        // The yes covers them: read again at the press, and compared.
+        ...(said.length && {
+          read: createHash('sha256').update(JSON.stringify(said)).digest('hex'),
+        }),
         money: { currency: one.currency, amount: one.amount },
         parts: Object.fromEntries(
           one.own.map((open) => [

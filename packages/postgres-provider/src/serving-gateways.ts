@@ -1796,6 +1796,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.reviewUse(...args));
   }
 
+  override async reviewWorth(
+    ...args: Parameters<SemanticOperationGateway['reviewWorth']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.reviewWorth(...args));
+  }
+
   override async prepareIssueConfirmation(
     ...args: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>
   ) {

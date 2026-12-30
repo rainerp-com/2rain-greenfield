@@ -84,6 +84,7 @@ import {
 } from './tax-settings.js';
 import { waitsForBills } from '../../../packages/canonical-model/src/bills-paid.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
+import { currencySentence } from '../../../packages/canonical-model/src/currency-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   hasOwnRecords,
@@ -12095,6 +12096,9 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // CURRENCY-1: the rate and the worth the page showed go along with the yes.
+  if (submission[WORTH_SEEN])
+    input = { ...input, arguments: { postingDigest: submission[WORTH_SEEN] } };
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -12319,6 +12323,29 @@ async function submitSurfaceRuntimeIntentInContext(
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
+      // CURRENCY-1: a post without a review of its own, in another currency.
+      const [worthIn] =
+        intent === 'command' && operation.capabilityId
+          ? legalEntitySelectionForSurface(
+              binding,
+              new URL(requestUrl, 'http://surface-runtime.local'),
+            )
+          : [];
+      const worth = worthIn
+        ? await gateways.operationGateway.reviewWorth(
+            view,
+            operation.operationId,
+            submission.recordId ?? '',
+            worthIn,
+          )
+        : null;
+      if (worth) {
+        const { arguments: seen } = worth.input as {
+          readonly arguments: { readonly postingDigest: string };
+        };
+        submission = { ...submission, [WORTH_SEEN]: seen.postingDigest };
+        input = { ...input, arguments: { ...seen } };
+      }
       const ordinary = gateways.operationMediation.issueOrdinaryGrant(
         view,
         operation.operationId,
@@ -12346,6 +12373,7 @@ async function submitSurfaceRuntimeIntentInContext(
         false,
         [
           ...farSaid,
+          ...(worth ? [worth.summary] : []),
           (operation.transition
             ? warned
             : operation.intent === 'archive'
@@ -12362,7 +12390,10 @@ async function submitSurfaceRuntimeIntentInContext(
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
         voidReview ? '' : await linesUnderYes(),
       );
-    } catch {
+    } catch (error) {
+      // CURRENCY-1: no rate for its day, or one too old: said before any yes.
+      if (error instanceof Error && currencySentence(error.message))
+        return reviewRefused(error);
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
       // stored grant's cap, size or the database): said as such, with what
       // was typed kept for Review again -- never "confirmation required".
@@ -19129,6 +19160,8 @@ function renderVoidQuestion(
   });
 }
 
+/** CURRENCY-1: what a post without a review of its own showed of its worth. */
+const WORTH_SEEN = 'worthSeen';
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
 

@@ -460,8 +460,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Enrolled in between: the slip then writes an entry nobody planned, which is refused.
   several := invoices + CASE WHEN EXISTS (SELECT FROM platform.stock_accounting_companies b
       WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company)) THEN slips ELSE 0 END > 1
-    -- CURRENCY-1: a paper of such a company may bring the gain or loss of its use with it.
-    OR (invoices > 0 AND EXISTS (SELECT FROM platform.currency_setups k WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)));
+    -- CURRENCY-1: ticked papers of such a company: each may bring the gain or loss of its use with
+    -- it. A list that also moves goods does as it did before: beside a slip that books nothing one
+    -- paper is one entry, and a plan would ask of it what only stock in the books has.
+    OR (invoices > 0 AND slips = 0 AND EXISTS (SELECT FROM platform.currency_setups k WHERE (k.tenant_id, k.environment_id, k.company_id) = (t, e, company)));
   -- A second and wider plan, or a plan after an entry, would take locks out of order.
   -- The counter's own row says that an entry was written, also when the setting was cleared.
   IF stored.company_id IS NOT NULL OR (several AND (coalesce(current_setting('north_star.ledger_entry_written', true), '') <> ''
@@ -497,6 +499,48 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
       AND c.home_currency <> 'CAD') THEN RAISE EXCEPTION 'card.currencyUnsupported'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER card_home_money BEFORE INSERT ON platform.card_collections FOR EACH ROW EXECUTE FUNCTION north_star_internal.card_home_money();
+
+-- What a posting rule is about to book in another currency when a record takes the step it posts on:
+-- the whole, its rate and what that is worth at home, or the refusal the entry would meet. Read
+-- before the yes by whoever may take that very step. Nothing where the rule books home money.
+CREATE FUNCTION platform.posting_rule_worth_read(released uuid, operation text, record uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  op jsonb; rule jsonb; storage jsonb; header jsonb; child jsonb; parent text; doc record; leg jsonb; amount numeric; debits numeric := 0; credits numeric := 0; minor smallint; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
+    RAISE EXCEPTION 'ledger.staleRelease'; END IF;
+  SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+    'northstar.compiler:projection-family.operation-catalog')->'operations') o WHERE o->>'operationId' = operation AND o->>'lifecycle' = 'active';
+  SELECT r INTO rule FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
+      'northstar.compiler:projection-family.query-catalog')#>'{postingRules,rules}', '[]')) r
+    WHERE r->>'sourceTypeId' = op#>>'{effect,entity,targetId}' AND r#>>'{post,transitionId}' = op#>>'{effect,transition,targetId}' AND NOT coalesce((r->>'retired')::boolean, false);
+  IF rule IS NULL THEN RETURN NULL; END IF;
+  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+  SELECT h INTO STRICT header FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = rule->>'sourceTypeId' AND h ? 'legalEntity';
+  EXECUTE format('SELECT h.legal_entity_id AS company, h.%I AS day, h.%I::text AS currency FROM north_star_module.%I h'
+      ' WHERE h.tenant_id = $1 AND h.environment_id = $2 AND h.record_id = $3 AND h.archived_at IS NULL',
+    north_star_internal.ledger_bound_column(header, rule->>'dateFieldId'), north_star_internal.ledger_bound_column(header, rule->>'currencyFieldId'),
+    header->>'physicalTableName') INTO doc USING t, e, record;
+  IF doc.company IS NULL OR NOT north_star_internal.ledger_may(doc.company, op->>'permissionId', rule->>'sourceTypeId') THEN
+    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
+  IF doc.day IS NULL OR doc.currency IS NULL OR NOT EXISTS (SELECT FROM platform.ledger_companies c
+      WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, doc.company) AND c.home_currency <> doc.currency) THEN RETURN NULL; END IF;
+  SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = doc.currency;
+  -- Each leg as the step adds it (0210); a balance leg is what the others leave.
+  FOR leg IN SELECT value FROM jsonb_array_elements(rule->'legs') LOOP
+    CONTINUE WHEN leg#>>'{amount,kind}' = 'balance';
+    IF leg->>'scope' = 'line' OR leg#>>'{amount,kind}' = 'lineSum' THEN
+      SELECT c INTO STRICT child FROM jsonb_array_elements(storage->'entities') c WHERE c->>'entityId' = rule#>>'{lines,entityId}' AND c ? 'legalEntity';
+      SELECT r#>>'{relationColumn,physicalName}' INTO STRICT parent FROM jsonb_array_elements(storage->'relations') r WHERE r->>'relationId' = rule#>>'{lines,relationId}';
+      EXECUTE format('SELECT sum(l.%I::numeric) FROM north_star_module.%I l WHERE l.tenant_id = $1 AND l.environment_id = $2 AND l.%I = $3 AND l.legal_entity_id = $4 AND l.archived_at IS NULL',
+        north_star_internal.ledger_bound_column(child, leg#>>'{amount,fieldId}'), child->>'physicalTableName', parent) INTO amount USING t, e, record, doc.company;
+    ELSE
+      EXECUTE format('SELECT h.%I::numeric FROM north_star_module.%I h WHERE h.tenant_id = $1 AND h.environment_id = $2 AND h.record_id = $3 AND h.legal_entity_id = $4',
+        north_star_internal.ledger_bound_column(header, leg#>>'{amount,fieldId}'), header->>'physicalTableName') INTO amount USING t, e, record, doc.company; END IF;
+    IF leg->>'side' = 'D' THEN debits := debits + coalesce(amount, 0); ELSE credits := credits + coalesce(amount, 0); END IF; END LOOP;
+  IF greatest(debits, credits) <= 0 THEN RETURN NULL; END IF; BEGIN
+    RETURN north_star_internal.currency_worth(doc.company, doc.currency, doc.day, greatest(debits, credits) * 10::numeric ^ minor) || jsonb_build_object('paper', doc.currency);
+  EXCEPTION WHEN raise_exception THEN RETURN jsonb_build_object('refused', SQLERRM); END; END $$;
 
 -- Every paper in another currency that is in the books, with its rate, what is open of it, what that
 -- carries at home, and what its uses gained or lost. Signed as it stands on what is owed: a payment
@@ -566,6 +610,6 @@ REVOKE ALL ON FUNCTION north_star_internal.currency_paper(uuid, text, uuid), nor
   north_star_internal.currency_paper_exchange(uuid, text, date, jsonb, jsonb), north_star_internal.currency_paper_plan(uuid, text, uuid[], uuid),
   north_star_internal.open_item_post_alone(uuid, uuid, text, uuid), north_star_internal.card_home_money(),
   platform.open_item_post(uuid, uuid, text, uuid), platform.open_item_settle(uuid, uuid),
-  platform.open_item_settle_preview(uuid, text, uuid, uuid, jsonb) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
+  platform.posting_rule_worth_read(uuid, text, uuid), platform.open_item_settle_preview(uuid, text, uuid, uuid, jsonb) FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.open_item_post(uuid, uuid, text, uuid), platform.open_item_settle(uuid, uuid),
-  platform.open_item_settle_preview(uuid, text, uuid, uuid, jsonb) TO north_star_runtime;
+  platform.posting_rule_worth_read(uuid, text, uuid), platform.open_item_settle_preview(uuid, text, uuid, uuid, jsonb) TO north_star_runtime;
