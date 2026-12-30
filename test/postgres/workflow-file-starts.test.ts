@@ -714,46 +714,49 @@ test(
                     )
                   ).rows[0].n,
                 );
-              await mail(95);
-              for (let pass = 0; pass < 2; pass += 1)
-                await startByFile(desk.worker, desk.scope);
-              assert.equal(await running(), 5);
-              // Mail asks for the same: with 100 of both it is given nothing.
-              await pool.query(
-                `SET session_replication_role = replica;
+              try {
+                await mail(95);
+                for (let pass = 0; pass < 2; pass += 1)
+                  await startByFile(desk.worker, desk.scope);
+                assert.equal(await running(), 5);
+                // Mail asks for the same: with 100 of both it is given nothing.
+                await pool.query(
+                  `SET session_replication_role = replica;
                  INSERT INTO platform.mail_starts (tenant_id, environment_id, company_id, connection_id, message_id, workflow_id, schedule_id, became, came_at)
                    SELECT tenant_id, environment_id, company_id, gen_random_uuid(), gen_random_uuid(), workflow_id, schedule_id, 'waits', came_at FROM platform.file_starts WHERE file_id = '${first}';
                  SET session_replication_role = origin;`,
-              );
-              const looked = async () => {
-                await startByMail(desk.worker, desk.scope);
-                return (
-                  await pool.query('SELECT became FROM platform.mail_starts')
-                ).rows[0].became as string;
-              };
-              assert.equal(await looked(), 'waits');
-              // A record is no part of it.
-              await desk.world.create('custom_reed_grower', { name: 'Late' });
-              await desk.claim();
-              assert.equal(
-                Number(
-                  (
-                    await pool.query(
-                      "SELECT count(*) AS n FROM platform.workflow_runs WHERE workflow_id = 'growers'",
-                    )
-                  ).rows[0].n,
-                ),
-                1,
-              );
-              await desk.stopAll();
-              assert.notEqual(await looked(), 'waits');
-              for (let pass = 0; pass < 2; pass += 1)
-                await startByFile(desk.worker, desk.scope);
-              assert.equal(await running(), 50);
-              await desk.stopAll();
-              await pool.query(
-                "UPDATE platform.file_starts SET became = 'ended' WHERE became = 'waits'",
-              );
+                );
+                const looked = async () => {
+                  await startByMail(desk.worker, desk.scope);
+                  return (
+                    await pool.query('SELECT became FROM platform.mail_starts')
+                  ).rows[0].became as string;
+                };
+                assert.equal(await looked(), 'waits');
+                // A record is no part of it.
+                await desk.world.create('custom_reed_grower', { name: 'Late' });
+                await desk.claim();
+                assert.equal(
+                  Number(
+                    (
+                      await pool.query(
+                        "SELECT count(*) AS n FROM platform.workflow_runs WHERE workflow_id = 'growers'",
+                      )
+                    ).rows[0].n,
+                  ),
+                  1,
+                );
+                await desk.stopAll();
+                assert.notEqual(await looked(), 'waits');
+                for (let pass = 0; pass < 2; pass += 1)
+                  await startByFile(desk.worker, desk.scope);
+                assert.equal(await running(), 50);
+              } finally {
+                await desk.stopAll();
+                await pool.query(
+                  "UPDATE platform.file_starts SET became = 'ended' WHERE became = 'waits'",
+                );
+              }
             },
           );
 
