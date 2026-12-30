@@ -225,7 +225,9 @@ CREATE CONSTRAINT TRIGGER bank_difference_has_match AFTER INSERT ON platform.led
   EXECUTE FUNCTION north_star_internal.bank_match_whole();
 
 -- Entries that were undone, each with its opposite and the day of that: a deposit, what was
--- posted from a line, a difference, a paper, a posting rule, a journal turned back.
+-- posted from a line, a difference, a paper, a posting rule, a step between own companies, a journal turned back.
+-- test/unit/entry-take-back-reasons.test.ts lists every reason that takes an entry back: a new
+-- one is answered here, and in the guard below.
 CREATE FUNCTION north_star_internal.bank_undone_pairs(company uuid) RETURNS TABLE (entry_id uuid, undo_id uuid, undone_on date)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH at AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
@@ -242,6 +244,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           = (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id) AND x.reason_code IN ('openItem.issue', 'openItem.carryIn')
     UNION ALL SELECT north_star_internal.posting_rule_reversed_entry(v), v.entry_id FROM at JOIN platform.ledger_entries v
         ON (v.tenant_id, v.environment_id, v.company_id, v.reason_code) = (at.t, at.e, $1, 'postingRule.reverse')
+    UNION ALL SELECT north_star_internal.intercompany_reversed_entry(v), v.entry_id FROM at JOIN platform.ledger_entries v
+        ON (v.tenant_id, v.environment_id, v.company_id, v.reason_code) = (at.t, at.e, $1, 'intercompany.reversal')
     UNION ALL SELECT v.reverses_entry_id, v.entry_id FROM at JOIN platform.ledger_entries v
         ON (v.tenant_id, v.environment_id, v.company_id) = (at.t, at.e, $1) AND v.reverses_entry_id IS NOT NULL)
   SELECT n.entry_id, n.undo_id, v.accounting_date FROM at CROSS JOIN named n JOIN platform.ledger_entries v
@@ -289,6 +293,101 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         north_star_internal.trusted_environment_id(), $1) AND m.live)
 $$;
 
+-- From 0412, `held` alone: a line that is matched is held as one on a reconciliation is.
+-- A later file neither replaces it nor finds it missing.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_lines_plan(company uuid, account uuid, currency text, lines jsonb,
+  first date, last date, whole boolean, says jsonb, starting uuid)
+RETURNS TABLE (n integer, day date, amount bigint, words text, bank_number text, verdict text, line_id uuid, late boolean)
+-- Nothing tells the planner how long a list is, so it takes each for a short one and goes
+-- through them pair by pair, 7 s for 5,000 lines. Hashed, as the reports of 0404.
+LANGUAGE plpgsql STABLE ROWS 5000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
+#variable_conflict use_column
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  RETURN QUERY
+  WITH came AS MATERIALIZED (SELECT x.n::integer AS n, (l->>'date')::date AS day, (l->>'amount')::bigint AS amount,
+        l->>'description' AS words, nullif(l->>'number', '') AS num,
+        lower(btrim(regexp_replace(l->>'description', '\s+', ' ', 'g'))) AS alike
+      FROM jsonb_array_elements($4) WITH ORDINALITY AS x(l, n)),
+    stands AS MATERIALIZED (SELECT s.line_id, s.day, s.amount, s.words, s.bank_number AS num,
+        lower(btrim(regexp_replace(s.words, '\s+', ' ', 'g'))) AS alike, i.recorded_at, s.place,
+        b.line_id IS NOT NULL OR coalesce(k.matched, 0) <> 0 AS held
+      FROM platform.bank_lines s JOIN platform.bank_imports i
+        ON (i.tenant_id, i.environment_id, i.import_id) = (s.tenant_id, s.environment_id, s.import_id)
+      LEFT JOIN platform.bank_statement_lines b ON (b.tenant_id, b.environment_id, b.line_id) = (s.tenant_id, s.environment_id, s.line_id) AND b.held
+      LEFT JOIN platform.bank_line_totals k ON (k.tenant_id, k.environment_id, k.line_id) = (s.tenant_id, s.environment_id, s.line_id)
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.account_id, s.currency_code) = (t, e, $1, $2, $3) AND s.live
+        AND (s.day BETWEEN $5 AND $6 OR s.bank_number IN (SELECT c.num FROM came c WHERE c.num IS NOT NULL))),
+    -- The bank's number proves the same line only with the same day and amount.
+    by_number AS MATERIALIZED (SELECT DISTINCT ON (c.n) c.n, s.line_id FROM came c JOIN stands s ON (s.num, s.day, s.amount) = (c.num, c.day, c.amount)
+      ORDER BY c.n, s.recorded_at, s.place, s.line_id),
+    came_1 AS MATERIALIZED (SELECT * FROM came c WHERE NOT EXISTS (SELECT FROM by_number x WHERE x.n = c.n)),
+    stands_1 AS MATERIALIZED (SELECT * FROM stands s WHERE NOT EXISTS (SELECT FROM by_number x WHERE x.line_id = s.line_id)),
+    -- Neither has a number: counted by day, amount and words.
+    counted AS MATERIALIZED (SELECT c.n, s.line_id
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount, x.alike ORDER BY x.n) AS nth FROM came_1 x WHERE x.num IS NULL) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount, x.alike ORDER BY x.recorded_at, x.place, x.line_id) AS nth
+          FROM stands_1 x WHERE x.num IS NULL) s ON (s.day, s.amount, s.alike, s.nth) = (c.day, c.amount, c.alike, c.nth)),
+    came_2 AS MATERIALIZED (SELECT * FROM came_1 c WHERE NOT EXISTS (SELECT FROM counted x WHERE x.n = c.n)),
+    stands_2 AS MATERIALIZED (SELECT * FROM stands_1 s WHERE NOT EXISTS (SELECT FROM counted x WHERE x.line_id = s.line_id)),
+    -- The day and amount of a line that this list does not show by its own number: other
+    -- words, another number, or a number on one side only. Counted too.
+    near AS MATERIALIZED (SELECT c.n, s.line_id
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount ORDER BY x.n) AS nth FROM came_2 x) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.day, x.amount ORDER BY x.recorded_at, x.place, x.line_id) AS nth FROM stands_2 x) s
+        ON (s.day, s.amount, s.nth) = (c.day, c.amount, c.nth)),
+    came_3 AS MATERIALIZED (SELECT * FROM came_2 c WHERE NOT EXISTS (SELECT FROM near x WHERE x.n = c.n)),
+    stands_3 AS MATERIALIZED (SELECT s.*, ($7 OR (s.day > $5 AND s.day < $6)) AND s.day BETWEEN $5 AND $6 AS shown
+      FROM stands_2 s WHERE NOT EXISTS (SELECT FROM near x WHERE x.line_id = s.line_id)),
+    -- The same number with another day or amount. A number that several lines here have, as
+    -- the reference of a contract, says nothing.
+    renumbered AS MATERIALIZED (SELECT c.n, s.line_id, s.held FROM came_3 c JOIN stands_3 s ON s.num = c.num
+      WHERE (SELECT count(*) FROM stands x WHERE x.num = c.num) = 1),
+    -- The same words and amount, on a day this list shows whole and without it: it moved.
+    moved AS MATERIALIZED (SELECT c.n, s.line_id, s.held
+      FROM (SELECT x.*, row_number() OVER (PARTITION BY x.amount, x.alike ORDER BY x.day, x.n) AS nth
+          FROM came_3 x WHERE NOT EXISTS (SELECT FROM renumbered y WHERE y.n = x.n)) c
+      JOIN (SELECT x.*, row_number() OVER (PARTITION BY x.amount, x.alike ORDER BY x.day, x.recorded_at, x.place, x.line_id) AS nth
+          FROM stands_3 x WHERE x.shown AND NOT x.held AND NOT EXISTS (SELECT FROM renumbered y WHERE y.line_id = x.line_id)) s
+        ON (s.amount, s.alike, s.nth) = (c.amount, c.alike, c.nth) AND abs(c.day - s.day) <= 7),
+    other AS MATERIALIZED (SELECT * FROM renumbered UNION ALL SELECT * FROM moved),
+    missing AS MATERIALIZED (SELECT s.* FROM stands_3 s WHERE s.shown AND NOT s.held AND NOT EXISTS (SELECT FROM other x WHERE x.line_id = s.line_id)),
+    edges AS MATERIALIZED (SELECT d.day FROM (VALUES ($5), ($6)) d(day)
+      WHERE NOT $7
+        AND EXISTS (SELECT FROM platform.bank_imports i
+          WHERE (i.tenant_id, i.environment_id, i.company_id, i.account_id, i.currency_code, i.state) = (t, e, $1, $2, $3, 'stands')
+            AND (d.day = $5 AND i.last_day = d.day OR d.day = $6 AND i.first_day = d.day))
+        AND NOT EXISTS (SELECT FROM platform.bank_imports i
+          WHERE (i.tenant_id, i.environment_id, i.company_id, i.account_id, i.currency_code, i.state) = (t, e, $1, $2, $3, 'stands')
+            AND (d.day > i.first_day AND d.day < i.last_day OR i.whole AND d.day BETWEEN i.first_day AND i.last_day)))
+  SELECT q.n, q.day, q.amount, q.words, q.num, q.verdict, CASE WHEN q.verdict <> 'new' THEN q.found END,
+      q.verdict IN ('new', 'changed') AND EXISTS (SELECT FROM platform.bank_reconciliations r
+        WHERE (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code) = (t, e, $1, $2, $3)
+          AND r.state <> 'discarded' AND r.reconciliation_id IS DISTINCT FROM $9 AND q.day BETWEEN r.period_start AND r.period_end)
+    FROM (
+      SELECT c.n, c.day, c.amount, c.words, c.num, coalesce(x.line_id, k.line_id, w.line_id, o.line_id) AS found, CASE
+          WHEN x.line_id IS NOT NULL THEN 'here'
+          WHEN k.line_id IS NOT NULL AND NOT EXISTS (SELECT FROM edges g WHERE g.day = c.day) THEN 'here'
+          WHEN coalesce(k.line_id, w.line_id) IS NOT NULL THEN CASE north_star_internal.bank_said($8, 'again', c.n::text)
+            WHEN 'same' THEN 'here' WHEN 'other' THEN 'new' ELSE 'askAgain' END
+          WHEN o.line_id IS NOT NULL THEN CASE north_star_internal.bank_said($8, 'changed', c.n::text)
+            WHEN 'changed' THEN CASE WHEN o.held THEN 'bound' ELSE 'changed' END WHEN 'other' THEN 'new' ELSE 'askChanged' END
+          ELSE 'new' END AS verdict
+        FROM came c LEFT JOIN by_number x ON x.n = c.n LEFT JOIN counted k ON k.n = c.n LEFT JOIN near w ON w.n = c.n
+        LEFT JOIN other o ON o.n = c.n
+      UNION ALL
+      SELECT NULL, s.day, s.amount, s.words, s.num, s.line_id, coalesce(north_star_internal.bank_said($8, 'missing', s.line_id::text), 'askMissing')
+        FROM missing s) q
+    ORDER BY q.n NULLS LAST, q.day, q.found; END $$;
+-- And whatever way a line would go: not while a match tells it. Discarding undoes first.
+CREATE FUNCTION north_star_internal.bank_lines_matched_stay() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m
+      WHERE (m.tenant_id, m.environment_id, m.line_id) = (NEW.tenant_id, NEW.environment_id, NEW.line_id) AND m.live) THEN
+    RAISE EXCEPTION 'bank.lineMatched'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER bank_lines_matched_stay BEFORE UPDATE ON platform.bank_lines FOR EACH ROW
+  WHEN (OLD.live AND NOT NEW.live) EXECUTE FUNCTION north_star_internal.bank_lines_matched_stay();
+
 -- What the design of the company says for this account: its own entry, else the one for all.
 -- {account, before, after, difference: {most, account}}; NULL where it says nothing.
 CREATE FUNCTION north_star_internal.bank_match_rule(released uuid, company uuid, account uuid) RETURNS jsonb
@@ -300,6 +399,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND coalesce(r->>'account', a.account_code) = a.account_code
     ORDER BY r->>'account' NULLS LAST LIMIT 1
 $$;
+
+-- The most a match may miss, in minor units of the line's currency. An amount that currency
+-- cannot have (2.50 where there are no cents) allows nothing there: -1 says so to a reader.
+CREATE FUNCTION north_star_internal.bank_match_most(rule jsonb, currency text) RETURNS bigint
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RETURN north_star_internal.bank_minor(north_star_internal.bank_amount(coalesce(rule#>'{difference,most}', '"0"'), currency));
+EXCEPTION WHEN raise_exception THEN RETURN -1; END $$;
 
 -- The reconciliations that hold these lines, locked and moved on: what a completion was
 -- shown is then another one. A finished one refuses.
@@ -316,12 +422,24 @@ DECLARE r platform.bank_reconciliations; BEGIN
       WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (r.tenant_id, r.environment_id, r.reconciliation_id);
     RETURN NEXT r; END LOOP; END $$;
 
+-- The undone pairs that touch these entries, asked behind the keys that whoever undoes one of
+-- them takes. The journal of the company is read once for all entries of a step.
+CREATE FUNCTION north_star_internal.bank_undone_at(company uuid, entries uuid[]) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.bank_receipt_lock(company, x.source_type_id, coalesce(x.record_id, x.entry_id))
+    FROM (SELECT DISTINCT y.source_type_id, y.record_id, CASE WHEN y.record_id IS NULL THEN y.entry_id END AS entry_id
+      FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+        AND y.entry_id = ANY (entries) ORDER BY 1, 2, 3) x;
+  RETURN (SELECT coalesce(jsonb_agg(to_jsonb(p)), '[]') FROM north_star_internal.bank_undone_pairs(company) p
+    WHERE p.entry_id = ANY (entries) OR p.undo_id = ANY (entries)); END $$;
+
 -- Makes one match. `parts` [{lineId, entryId, lineNumber, amount}], amounts in signed minor
 -- units; the caller holds the account's lock and has moved the reconciliations on. What the
 -- parts miss of ONE line is a difference: booked where `may_differ` and the design allow it.
--- `together`: the entries of all matches of this step, when there are several.
+-- `together`: the entries of all matches of this step, when there are several, and `undone`
+-- what bank_undone_at told of them, once for all of them; NULL asks here.
 CREATE FUNCTION north_star_internal.bank_match_make(released uuid, company uuid, account uuid, currency text, parts jsonb,
-  may_differ boolean, invocation uuid, together uuid[]) RETURNS platform.bank_match_sets
+  may_differ boolean, invocation uuid, together uuid[], undone jsonb) RETURNS platform.bank_match_sets
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_variable
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -366,7 +484,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         OR d.void_entry_id IN (SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p))
     ORDER BY d.deposit_id FOR SHARE;
   IF gap IS NOT NULL THEN
-    most := north_star_internal.bank_minor(north_star_internal.bank_amount(coalesce(rule#>'{difference,most}', '"0"'), currency));
+    most := greatest(north_star_internal.bank_match_most(rule, currency), 0);
     IF abs(gap) > most THEN
       RAISE EXCEPTION 'bank.partsDoNotAddUp: % %', round(abs(gap) / 10::numeric ^ minor, minor), round(most / 10::numeric ^ minor, minor); END IF;
     -- By the tick of who prepares the month nothing is written into the books (0378).
@@ -383,13 +501,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   -- Behind the writer's counter: whoever undoes one of these entries has done so, and it is
   -- seen, or waits and then sees this match. An undone entry is matched only together with
   -- its opposite: the bank shows the money and its return.
-  PERFORM north_star_internal.bank_receipt_lock(company, x.source_type_id, coalesce(x.record_id, x.entry_id))
-    FROM (SELECT DISTINCT y.source_type_id, y.record_id, CASE WHEN y.record_id IS NULL THEN y.entry_id END AS entry_id
-      FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id) = (t, e)
-        AND y.entry_id IN (SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p) ORDER BY 1, 2, 3) x;
+  IF undone IS NULL THEN undone := north_star_internal.bank_undone_at(company, ARRAY(SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p)); END IF;
   FOR m IN SELECT p.entry_id, p.undo_id, EXISTS (SELECT FROM platform.bank_deposits d WHERE (d.tenant_id, d.environment_id) = (t, e)
           AND d.void_entry_id = p.undo_id) AS deposit, coalesce(p.undone_on <= r.until, true) AS nets
-      FROM north_star_internal.bank_undone_pairs(company) p
+      FROM jsonb_to_recordset(undone) AS p(entry_id uuid, undo_id uuid, undone_on date)
       CROSS JOIN LATERAL (SELECT max(r.period_end) AS until FROM jsonb_array_elements(parts) q
         JOIN platform.bank_statement_lines h ON (h.tenant_id, h.environment_id, h.line_id) = (t, e, (q->>'lineId')::uuid) AND h.held
         JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (t, e, h.reconciliation_id)) r
@@ -436,12 +551,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN written; END $$;
 
 -- From 0204: what is out for this reconciliation is what neither its own lines nor those of a
--- finished one before it tell of an entry.
+-- finished one before it tell of an entry. An entry dated after its last day that they do tell
+-- of (the bank showed the money first) is out the other way round, with what they told: the
+-- books of these days do not have it yet, and in its own month nothing of it is left.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_open_lines(r platform.bank_reconciliations)
 RETURNS TABLE (entry_id uuid, line_number integer, amount bigint, entry_number bigint, accounting_date date, listed boolean)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT j.entry_id, j.line_number, CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END - told.amount, x.entry_number, x.accounting_date,
-      CASE WHEN prior.reconciliation_id IS NULL THEN x.accounting_date >= r.period_start
+  SELECT j.entry_id, j.line_number, CASE WHEN x.accounting_date > r.period_end THEN 0 WHEN j.side = 'D' THEN j.amount ELSE -j.amount END - told.amount,
+      x.entry_number, x.accounting_date,
+      CASE WHEN x.accounting_date > r.period_end THEN true WHEN prior.reconciliation_id IS NULL THEN x.accounting_date >= r.period_start
         ELSE x.accounting_date > prior.period_end OR EXISTS (SELECT FROM platform.bank_outstanding_items c
           WHERE (c.tenant_id, c.environment_id, c.reconciliation_id, c.completion, c.entry_id, c.entry_line)
             = (prior.tenant_id, prior.environment_id, prior.reconciliation_id, prior.revision, j.entry_id, j.line_number)) END
@@ -459,8 +577,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           AND (k.reconciliation_id = r.reconciliation_id OR (k.state = 'completed' AND k.period_end < r.period_start))) told
     WHERE (j.tenant_id, j.environment_id, j.company_id, j.account_id, j.currency_code)
         = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code)
-      AND x.accounting_date <= r.period_end
-      AND told.amount <> CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END
+      AND told.amount <> CASE WHEN x.accounting_date > r.period_end THEN 0 WHEN j.side = 'D' THEN j.amount ELSE -j.amount END
       AND j.entry_id NOT IN (SELECT north_star_internal.bank_netted(r.company_id, r.period_end))
 $$;
 
@@ -542,7 +659,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR (SELECT count(DISTINCT (p->'lineId', p->'entryId', p->'lineNumber')) FROM jsonb_array_elements(parts) p) <> jsonb_array_length(parts) THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   SELECT count(*) INTO held FROM north_star_internal.bank_reconciliations_move(company, ARRAY(SELECT (p->>'lineId')::uuid FROM jsonb_array_elements(parts) p));
-  made := north_star_internal.bank_match_make(released, company, l.account_id, l.currency_code, parts, NOT ticked, invocation, NULL);
+  made := north_star_internal.bank_match_make(released, company, l.account_id, l.currency_code, parts, NOT ticked, invocation, NULL, NULL);
   PERFORM north_star_internal.bank_match_event(made, 'match', invocation);
   RETURN jsonb_build_object('fact', 'match', 'old', NULL, 'new', jsonb_build_object('matchSet', made.match_set, 'parts', jsonb_array_length(parts),
     'difference', made.difference, 'entryId', made.difference_entry)); END $$;
@@ -582,7 +699,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   args jsonb := input->'arguments'; head record; r platform.bank_reconciliations; m jsonb; s platform.bank_statement_lines;
   l record; matched integer := 0; unmatched integer := 0; n integer;
-  reversal uuid; ticked boolean; made platform.bank_match_sets; parts jsonb; BEGIN
+  reversal uuid; ticked boolean; made platform.bank_match_sets; parts jsonb; together uuid[]; undone jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_match',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
     policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId','currency','act','parts','matchSet']);
@@ -624,13 +741,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.bank_reconciliation_matches y ON (y.tenant_id, y.environment_id, y.line_id) = (h.tenant_id, h.environment_id, h.line_id) AND y.live
       JOIN platform.bank_match_sets q ON (q.tenant_id, q.environment_id, q.match_set) = (y.tenant_id, y.environment_id, y.match_set)
       WHERE (h.tenant_id, h.environment_id, h.reconciliation_id, h.line_number) = (t, e, r.reconciliation_id, n) LIMIT 1;
-    IF NOT FOUND THEN RAISE EXCEPTION 'bank.notMatched: %', n; END IF;
+    IF NOT FOUND THEN
+      -- It went with another line of this very press: they were one match.
+      IF EXISTS (SELECT FROM platform.bank_statement_lines h JOIN platform.bank_reconciliation_matches y
+          ON (y.tenant_id, y.environment_id, y.line_id) = (h.tenant_id, h.environment_id, h.line_id) AND y.unmatch_invocation_id = head.invocation
+          WHERE (h.tenant_id, h.environment_id, h.reconciliation_id, h.line_number) = (t, e, r.reconciliation_id, n)) THEN
+        unmatched := unmatched + 1; CONTINUE; END IF;
+      RAISE EXCEPTION 'bank.notMatched: %', n; END IF;
     -- The whole match goes, and what was posted with it is reversed, never left behind (M1).
     IF reversal IS NOT NULL AND north_star_internal.bank_match_posted(made) THEN RAISE EXCEPTION 'bank.onePostedLinePerStep'; END IF;
     PERFORM north_star_internal.bank_others_move(r, made.match_set);
     reversal := coalesce(north_star_internal.bank_match_undo(released, made, head.invocation), reversal);
     unmatched := unmatched + 1; END LOOP;
   -- All at once, so that the two halves of an undone pair see each other.
+  together := ARRAY(SELECT (y->>'entryId')::uuid FROM jsonb_array_elements(coalesce(args->'match', '[]')) y);
+  undone := north_star_internal.bank_undone_at(r.company_id, together);
   FOR m IN SELECT x FROM jsonb_array_elements(coalesce(args->'match', '[]')) x LOOP
     SELECT * INTO s FROM platform.bank_statement_lines x
       WHERE (x.tenant_id, x.environment_id, x.reconciliation_id, x.line_number)
@@ -646,7 +771,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF l.remains <> s.amount THEN RAISE EXCEPTION 'bank.amountMismatch: statement %, journal %', s.amount, l.remains; END IF;
     PERFORM north_star_internal.bank_match_make(released, r.company_id, r.bank_account_id, r.currency_code, jsonb_build_array(jsonb_build_object(
       'lineId', s.line_id, 'entryId', m->'entryId', 'lineNumber', m->'lineNumber', 'amount', s.amount)), false, head.invocation,
-      ARRAY(SELECT (y->>'entryId')::uuid FROM jsonb_array_elements(args->'match') y));
+      together, undone);
     matched := matched + 1; END LOOP;
   UPDATE platform.bank_reconciliations x SET revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
@@ -848,20 +973,25 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE x platform.ledger_entries; BEGIN
   FOR x IN SELECT o.* FROM platform.ledger_entries o WHERE (o.tenant_id, o.environment_id, o.company_id) = (NEW.tenant_id, NEW.environment_id, NEW.company_id)
       AND CASE WHEN NEW.reverses_entry_id IS NOT NULL THEN o.entry_id = NEW.reverses_entry_id
+        WHEN NEW.reason_code = 'intercompany.reversal' THEN o.entry_id = north_star_internal.intercompany_reversed_entry(NEW)
         ELSE (o.source_type_id, o.record_id) = (NEW.source_type_id, NEW.record_id) END ORDER BY o.entry_id LOOP
     PERFORM north_star_internal.bank_receipt_lock(x.company_id, x.source_type_id, coalesce(x.record_id, x.entry_id));
     IF EXISTS (SELECT FROM platform.bank_deposit_items i WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id)
         = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND i.live) THEN RAISE EXCEPTION 'bank.receiptDeposited'; END IF;
-    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id)
-       OR EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_match_sets s USING (tenant_id, environment_id, match_set)
+    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;
+    -- The opposite of a posting rule's entry has the day of the first, so there only reopening helps.
+    IF EXISTS (SELECT FROM platform.bank_reconciliation_matches m JOIN platform.bank_match_sets s USING (tenant_id, environment_id, match_set)
          JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code, r.state)
            = (s.tenant_id, s.environment_id, s.company_id, s.account_id, s.currency_code, 'completed')
          WHERE (m.tenant_id, m.environment_id, m.company_id, m.entry_id) = (x.tenant_id, x.environment_id, x.company_id, x.entry_id) AND m.live
-           AND NEW.accounting_date <= r.period_end) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF; END LOOP;
+           AND NEW.accounting_date <= r.period_end) THEN
+      IF NEW.reason_code = 'postingRule.reverse' THEN
+        RAISE EXCEPTION 'bank.entryFinishedReopen'; END IF;
+      RAISE EXCEPTION 'bank.entryFinished'; END IF; END LOOP;
   RETURN NEW; END $$;
 DROP TRIGGER bank_receipt_void_guard ON platform.ledger_entries;
 CREATE TRIGGER bank_receipt_void_guard BEFORE INSERT ON platform.ledger_entries FOR EACH ROW
-  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse') OR NEW.reverses_entry_id IS NOT NULL)
+  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal') OR NEW.reverses_entry_id IS NOT NULL)
   EXECUTE FUNCTION north_star_internal.bank_receipt_void_guard();
 
 -- From 0378: candidates by what is left; any undone pair is offered together, not a deposit's alone;
@@ -904,7 +1034,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           abs(o.accounting_date - u.statement_date) AS distance, o.entry_number AS number, o.line_number AS line
         FROM platform.bank_statement_lines u
         JOIN (SELECT b.entry_id, b.line_number, north_star_internal.bank_entry_left(r.company_id, b.entry_id, b.line_number) AS amount, b.entry_number, b.accounting_date
-            FROM north_star_internal.bank_open_lines(r) b
+            FROM north_star_internal.bank_open_lines(r) b WHERE b.accounting_date <= r.period_end
           -- A voided deposit and its void that net as of the statement end
           -- are no open lines, but are matched together (ruling B i).
           UNION ALL SELECT j.entry_id, j.line_number, CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END,
@@ -947,7 +1077,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, r.reconciliation_id)),
     'typed', (SELECT coalesce(jsonb_agg(jsonb_build_object('statementLine', x->'statementLine',
         'entry', (SELECT jsonb_build_object('entryNumber', v.entry_number, 'lineNumber', j.line_number,
-            'date', to_char(v.accounting_date, 'YYYY-MM-DD'), 'amount', CASE j.side WHEN 'D' THEN j.amount ELSE -j.amount END,
+            'date', to_char(v.accounting_date, 'YYYY-MM-DD'), 'amount', north_star_internal.bank_entry_left(r.company_id, j.entry_id, j.line_number),
             'reference', north_star_internal.bank_entry_reference(r.company_id, j.entry_id),
             -- A voided deposit's entry that nets: the entry number of its pair,
             -- which the same step must match (ruling B i).
@@ -1121,7 +1251,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'currency', l.currency_code, 'minorUnit', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = l.currency_code),
     'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, l.account_id)),
     'finished', k.state IS NOT DISTINCT FROM 'completed',
-    'most', CASE WHEN rule#>'{difference,most}' IS NULL THEN '0' ELSE north_star_internal.bank_amount(rule#>'{difference,most}', l.currency_code)::text END,
+    'most', north_star_internal.bank_match_most(rule, l.currency_code)::text,
     'differenceAccount', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code)
       = (t, e, company, rule#>>'{difference,account}'))); END $$;
 
@@ -1152,6 +1282,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company); END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.bank_totals_follow(),
+  north_star_internal.bank_lines_matched_stay(),
+  north_star_internal.bank_match_most(jsonb,text),
   north_star_internal.bank_match_sets_guard(),
   north_star_internal.bank_totals_guard(),
   north_star_internal.bank_match_whole(),
@@ -1161,7 +1293,8 @@ REVOKE ALL ON FUNCTION north_star_internal.bank_totals_follow(),
   north_star_internal.bank_line_left(uuid),
   north_star_internal.bank_match_rule(uuid,uuid,uuid),
   north_star_internal.bank_reconciliations_move(uuid,uuid[]),
-  north_star_internal.bank_match_make(uuid,uuid,uuid,text,jsonb,boolean,uuid,uuid[]),
+  north_star_internal.bank_undone_at(uuid,uuid[]),
+  north_star_internal.bank_match_make(uuid,uuid,uuid,text,jsonb,boolean,uuid,uuid[],jsonb),
   north_star_internal.bank_match_undo(uuid,platform.bank_match_sets,uuid),
   north_star_internal.bank_match_posted(platform.bank_match_sets),
   north_star_internal.bank_match_own(uuid),

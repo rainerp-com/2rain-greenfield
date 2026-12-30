@@ -39,6 +39,59 @@ const raw = (
        SELECT $1,$2,$3,match_set,$5,$6,1,$7,gen_random_uuid() FROM made`,
     [w.tenant, w.environment, books.id, books.bank, line, entry, amount],
   );
+/** The months of the bank of one company, in the open transaction. */
+const monthsOf = (w: BankMatchWorld, client: PoolClient, c: Books) => ({
+  /** Without an amount it takes the lines that stand there already. */
+  start: (
+    first: string,
+    last: string,
+    opening: number,
+    amount: number,
+    typed = true,
+  ) =>
+    w.step(client, c, 'statement', {
+      bankAccountId: c.bank,
+      currency: 'CAD',
+      periodStart: first,
+      periodEnd: last,
+      openingBalance: opening,
+      closingBalance: opening + amount,
+      ...(typed && {
+        lines: [{ date: last, amount, description: 'PART' }],
+      }),
+    }),
+  lineOf: async (id: unknown) =>
+    (
+      await client.query<{ id: string }>(
+        'SELECT line_id AS id FROM platform.bank_statement_lines WHERE reconciliation_id=$1',
+        [id],
+      )
+    ).rows[0]!.id,
+  finish: async (id: unknown) => {
+    const { rows } = await client.query<{
+      items: { amount: number }[];
+      token: string;
+      revision: string;
+    }>(
+      `SELECT i.items, north_star_internal.bank_review_token(r, i.items) AS token, r.revision::text AS revision
+         FROM platform.bank_reconciliations r CROSS JOIN LATERAL (SELECT north_star_internal.bank_outstanding(r, '[]') AS items) i
+        WHERE r.reconciliation_id=$1`,
+      [id],
+    );
+    const { items, token, revision } = rows[0]!;
+    const done = await w.step(client, c, 'complete', {
+      reconciliationId: id,
+      reconciliationRevision: Number(revision),
+      expectedOutstandingCount: items.length,
+      expectedOutstandingTotal: items.reduce(
+        (all, { amount }) => all + amount,
+        0,
+      ),
+      expectedReview: token,
+    });
+    return { outcome: done.outcome, out: items.map(({ amount }) => amount) };
+  },
+});
 const told = (pending: Promise<unknown>) =>
   pending.then(
     () => 'admitted',
@@ -429,55 +482,7 @@ test(
           const c = await w.company();
           const entryId = await w.entry(c, DAY, 50000);
           await w.flow(async (client) => {
-            const start = (
-              first: string,
-              last: string,
-              opening: number,
-              amount: number,
-            ) =>
-              w.step(client, c, 'statement', {
-                bankAccountId: c.bank,
-                currency: 'CAD',
-                periodStart: first,
-                periodEnd: last,
-                openingBalance: opening,
-                closingBalance: opening + amount,
-                lines: [{ date: last, amount, description: 'PART' }],
-              });
-            const lineOf = async (id: unknown) =>
-              (
-                await client.query<{ id: string }>(
-                  'SELECT line_id AS id FROM platform.bank_statement_lines WHERE reconciliation_id=$1',
-                  [id],
-                )
-              ).rows[0]!.id;
-            const finish = async (id: unknown) => {
-              const { rows } = await client.query<{
-                items: { amount: number }[];
-                token: string;
-                revision: string;
-              }>(
-                `SELECT i.items, north_star_internal.bank_review_token(r, i.items) AS token, r.revision::text AS revision
-                 FROM platform.bank_reconciliations r CROSS JOIN LATERAL (SELECT north_star_internal.bank_outstanding(r, '[]') AS items) i
-                WHERE r.reconciliation_id=$1`,
-                [id],
-              );
-              const { items, token, revision } = rows[0]!;
-              const done = await w.step(client, c, 'complete', {
-                reconciliationId: id,
-                reconciliationRevision: Number(revision),
-                expectedOutstandingCount: items.length,
-                expectedOutstandingTotal: items.reduce(
-                  (all, { amount }) => all + amount,
-                  0,
-                ),
-                expectedReview: token,
-              });
-              return {
-                outcome: done.outcome,
-                out: items.map(({ amount }) => amount),
-              };
-            };
+            const { start, lineOf, finish } = monthsOf(w, client, c);
             const tie = async (id: unknown, amount: number) =>
               w.match(client, c, [
                 { lineId: await lineOf(id), entryId, lineNumber: 1, amount },
@@ -610,7 +615,7 @@ test(
               await told(
                 w.writeEntry(client, c, '2026-03-31', 0, paper, entryId),
               ),
-              /bank\.entryMatched/u,
+              /bank\.entryFinished$/u,
             );
             await client.query('ROLLBACK TO SAVEPOINT finished');
             await w.writeEntry(client, c, '2026-04-02', 0, paper, entryId);
@@ -634,6 +639,291 @@ test(
               ['-1300'],
               'the opposite of a matched payment is not out',
             );
+          });
+        },
+      );
+
+      await t.test(
+        'the bank showed the money first: its month is finished with the later entry out the other way round, and the next one has nothing left of it',
+        async () => {
+          const c = await w.company();
+          const entryId = await w.entry(c, '2026-05-02', 10000);
+          const [line] = await w.lines(c, [['2026-04-30', 10000]]);
+          await w.flow(async (client) => {
+            const { start, finish } = monthsOf(w, client, c);
+            assert.equal(
+              (
+                await w.match(client, c, [
+                  { lineId: line!, entryId, lineNumber: 1, amount: '100.00' },
+                ])
+              ).outcome,
+              'admitted',
+            );
+            const april = await start(
+              '2026-04-01',
+              '2026-04-30',
+              0,
+              10000,
+              false,
+            );
+            assert.equal(april.outcome, 'admitted');
+            assert.deepEqual(await finish(april.made.reconciliationId), {
+              outcome: 'admitted',
+              out: [-10000],
+            });
+            const may = await start(
+              '2026-05-01',
+              '2026-05-31',
+              10000,
+              0,
+              false,
+            );
+            assert.equal(may.outcome, 'admitted');
+            assert.deepEqual(await finish(may.made.reconciliationId), {
+              outcome: 'admitted',
+              out: [],
+            });
+          });
+        },
+      );
+
+      await t.test(
+        'a line that is matched and on no reconciliation is neither replaced nor missing when a later file comes, and does not go another way',
+        async () => {
+          const c = await w.company();
+          const entryId = await w.entry(c, DAY, 50000);
+          await w.flow(async (client) => {
+            const bring = async (
+              lines: readonly Record<string, unknown>[],
+              says?: Record<string, unknown>,
+            ) => {
+              const args = {
+                bankAccountId: c.bank,
+                currency: 'CAD',
+                way: 'file',
+                fileName: 'bank.csv',
+                fileSha256: 'a'.repeat(64),
+                lines,
+                ...(says && { says }),
+              };
+              await client.query(
+                "SELECT set_config('north_star.principal_id',$1,true)",
+                [w.reconciler],
+              );
+              const { rows } = await client.query<{
+                told: {
+                  expectedPlan: string;
+                  found: Record<string, { count: number }>;
+                };
+              }>(
+                `SELECT platform.bank_lines_review($1, p.release_id, p.fence, $2) AS told FROM platform.active_release_pointers p`,
+                [c.id, JSON.stringify(args)],
+              );
+              return {
+                found: Object.keys(rows[0]!.told.found).sort(),
+                ...(await w.step(client, c, 'statement', {
+                  ...args,
+                  act: 'bringIn',
+                  expectedPlan: rows[0]!.told.expectedPlan,
+                })),
+              };
+            };
+            const at = (date: string, amount: number, number?: string) => ({
+              date,
+              amount,
+              description: number ? 'PAID' : 'EDGE',
+              ...(number && { number }),
+            });
+            const edges = [at('2026-03-01', 100), at('2026-03-31', 200)];
+            const first = await bring([...edges, at(DAY, 50000, 'N1')]);
+            assert.equal(first.outcome, 'admitted');
+            const lineId = (
+              await client.query<{ id: string }>(
+                "SELECT line_id AS id FROM platform.bank_lines WHERE company_id=$1 AND bank_number='N1'",
+                [c.id],
+              )
+            ).rows[0]!.id;
+            const made = await w.match(client, c, [
+              { lineId, entryId, lineNumber: 1, amount: '500.00' },
+            ]);
+            assert.equal(made.outcome, 'admitted');
+            const moved = [...edges, at('2026-03-12', 50000, 'N1')];
+            const changed = await bring(moved, { changed: 'changed' });
+            assert.deepEqual(changed.found, ['bound', 'here']);
+            assert.match(changed.outcome, /bank\.lineBound/u);
+            const without = [...edges, at('2026-03-15', 300)];
+            const gone = await bring(without, { missing: 'gone' });
+            assert.deepEqual(gone.found, ['here', 'new']);
+            assert.equal(gone.outcome, 'admitted');
+            // Whatever would withdraw it: the table itself refuses.
+            await client.query('SAVEPOINT past');
+            assert.match(
+              await told(
+                client.query(
+                  "UPDATE platform.bank_lines SET live=false, gone_reason='takenBack', gone_principal_id=gen_random_uuid(), gone_invocation_id=gen_random_uuid(), gone_at=now() WHERE line_id=$1",
+                  [lineId],
+                ),
+              ),
+              /bank\.lineMatched/u,
+            );
+            await client.query('ROLLBACK TO SAVEPOINT past');
+            assert.equal(
+              (await w.undo(client, c, made.made.matchSet)).outcome,
+              'admitted',
+            );
+            const after = await bring(moved, {
+              changed: 'changed',
+              missing: 'stays',
+            });
+            assert.deepEqual(after.found, ['changed', 'here', 'stays']);
+            assert.equal(after.outcome, 'admitted');
+          });
+        },
+      );
+
+      await t.test(
+        'a step between own companies that was undone matches nothing on either side, and is not undone while one side is matched',
+        async () => {
+          const [from, to] = [await w.company(), await w.company()];
+          const [line] = await w.lines(from, [[DAY, -4000]]);
+          await w.flow(async (client) => {
+            const { release } = (
+              await client.query<{ release: string }>(
+                'SELECT release_id AS release FROM platform.active_release_pointers',
+              )
+            ).rows[0]!;
+            const receipt = randomUUID();
+            /** As 0189 writes it: both entries, then the row that names them. */
+            const pair = async (ordinal: 1 | 2) => {
+              await client.query(
+                "SELECT set_config('north_star.ledger_entry_written','',true)",
+              );
+              const [out, into] = ordinal === 1 ? ['C', 'D'] : ['D', 'C'];
+              const side = (books: Books, bank: string, other: string) => [
+                { accountId: books.bank, side: bank, amount: 4000 },
+                { accountId: books.fees, side: other, amount: 4000 },
+              ];
+              const { rows } = await client.query<{
+                made: Record<string, string>;
+              }>(
+                "SELECT north_star_internal.ledger_intercompany_write_pair($1,$2,$3,$4,$5,'CAD',$6) AS made",
+                [
+                  release,
+                  receipt,
+                  ordinal,
+                  ordinal === 1 ? 'intercompany.post' : 'intercompany.reversal',
+                  DAY,
+                  JSON.stringify({
+                    [from.id]: side(from, out!, into!),
+                    [to.id]: side(to, into!, out!),
+                  }),
+                ],
+              );
+              const ids = [rows[0]!.made[from.id]!, rows[0]!.made[to.id]!];
+              const same = [w.tenant, w.environment, receipt, from.id, to.id];
+              await (ordinal === 1
+                ? client.query(
+                    `INSERT INTO platform.ledger_intercompany_transactions (tenant_id,environment_id,transaction_id,request_key,request_digest,principal_id,
+                         from_company_id,to_company_id,currency_code,amount,from_entry_id,to_entry_id)
+                       VALUES ($1,$2,$3,gen_random_uuid(),repeat('a',64),gen_random_uuid(),$4,$5,'CAD',4000,$6,$7)`,
+                    [...same, ...ids],
+                  )
+                : client.query(
+                    `INSERT INTO platform.ledger_intercompany_reversals (tenant_id,environment_id,transaction_id,principal_id,
+                         from_company_id,to_company_id,currency_code,from_entry_id,to_entry_id,invocation_id)
+                       VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,'CAD',$6,$7,gen_random_uuid())`,
+                    [...same, ...ids],
+                  ));
+              return ids as [string, string];
+            };
+            const [paid, came] = await pair(1);
+            const parts = [
+              { lineId: line!, entryId: paid, lineNumber: 1, amount: '-40.00' },
+            ];
+            const made = await w.match(client, from, parts);
+            assert.equal(made.outcome, 'admitted');
+            await client.query('SAVEPOINT matched');
+            assert.match(await told(pair(2)), /bank\.entryMatched/u);
+            await client.query('ROLLBACK TO SAVEPOINT matched');
+            assert.equal(
+              (await w.undo(client, from, made.made.matchSet)).outcome,
+              'admitted',
+            );
+            const [back, returned] = await pair(2);
+            for (const [books, one, other] of [
+              [from, paid, back],
+              [to, came, returned],
+            ] as const) {
+              const { rows } = await client.query<{ id: string }>(
+                "SELECT north_star_internal.bank_netted($1,'2026-03-31') AS id",
+                [books.id],
+              );
+              assert.deepEqual(
+                rows.map(({ id }) => id).sort(),
+                [one, other].sort(),
+              );
+            }
+            assert.match(
+              (await w.match(client, from, parts)).outcome,
+              /bank\.entryReversed/u,
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'by the older button two lines of one match are taken back in one press; an amount a currency cannot have allows nothing',
+        async () => {
+          const c = await w.company();
+          await w.lines(c, [
+            [DAY, 700],
+            [DAY, 800],
+          ]);
+          const entryId = await w.entry(c, DAY, 1500);
+          await w.flow(async (client) => {
+            const { start } = monthsOf(w, client, c);
+            const id = (await start('2026-03-01', '2026-03-31', 0, 1500, false))
+              .made.reconciliationId;
+            const { rows } = await client.query<{ id: string; amount: string }>(
+              'SELECT line_id AS id, amount FROM platform.bank_statement_lines WHERE reconciliation_id=$1',
+              [id],
+            );
+            assert.equal(
+              (
+                await w.match(
+                  client,
+                  c,
+                  rows.map((one) => ({
+                    lineId: one.id,
+                    entryId,
+                    lineNumber: 1,
+                    amount: Number(one.amount),
+                  })),
+                )
+              ).outcome,
+              'admitted',
+            );
+            const at = (
+              await client.query<{ revision: string }>(
+                'SELECT revision::text AS revision FROM platform.bank_reconciliations WHERE reconciliation_id=$1',
+                [id],
+              )
+            ).rows[0]!;
+            const done = await w.step(client, c, 'match', {
+              reconciliationId: id,
+              reconciliationRevision: Number(at.revision),
+              match: [],
+              unmatch: [1, 2],
+            });
+            assert.equal(done.outcome, 'admitted');
+            assert.equal(done.made.unmatched, 2);
+            assert.equal(await w.left(client, c, entryId), 1500);
+            const { rows: most } = await client.query<{ most: string }>(
+              `SELECT string_agg(north_star_internal.bank_match_most($1, c)::text, ',' ORDER BY n) AS most
+                 FROM (VALUES (1, 'CAD'), (2, 'JPY')) v(n, c)`,
+              [JSON.stringify({ difference: { most: '2.50' } })],
+            );
+            assert.equal(most[0]!.most, '250,-1');
           });
         },
       );

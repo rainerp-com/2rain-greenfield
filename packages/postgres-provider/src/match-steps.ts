@@ -51,7 +51,8 @@ interface Line {
   readonly minorUnit: number;
   readonly account: string;
   readonly finished: boolean;
-  /** The largest difference the company allows, in minor units. */
+  /** The largest difference the company allows, in minor units; -1: what it says
+   * is an amount this currency does not have. */
   readonly most: string;
   readonly differenceAccount: string | null;
   readonly open: number;
@@ -312,6 +313,10 @@ export function matchEngines(options: {
     if (line.left === '0')
       return refused('refused', 'This line is matched already.');
     const money = (units: string | bigint) => shown(units, line.minorUnit);
+    const most = BigInt(line.most) >= 0n ? line.most : '0';
+    // The tick of who prepares the month books nothing: said before the yes.
+    const mayDiffer =
+      most !== '0' && (await wayIn(view, operation, thing.company)) === 'own';
     const facts: StepPart = {
       kind: 'facts',
       rows: [
@@ -345,11 +350,18 @@ export function matchEngines(options: {
               `${String(line.open)} entries are open. The ${String(line.entries.length)} nearest to this line are shown.`,
             ]
           : []),
-        ...(line.most === '0'
+        ...(most === line.most
           ? []
           : [
-              `A difference of up to ${money(line.most)} is booked on ${line.differenceAccount ?? 'an account that is not there'}.`,
+              `The difference your company allows cannot be written in ${line.currency}, so none is booked here.`,
             ]),
+        ...(most === '0'
+          ? []
+          : mayDiffer
+            ? [
+                `A difference of up to ${money(most)} is booked on ${line.differenceAccount ?? 'an account that is not there'}.`,
+              ]
+            : ['Your role books no difference.']),
       ],
       problem: null,
     };
@@ -362,7 +374,7 @@ export function matchEngines(options: {
     const amount = BigInt(line.left);
     const sum = chosen.reduce((all, { left }) => all + BigInt(left), 0n);
     const apart = amount - sum;
-    const allowed = size(apart) <= BigInt(line.most);
+    const allowed = size(apart) <= BigInt(most);
     // More is open of the one entry than came: a part of it.
     const piece =
       chosen.length === 1 &&
@@ -372,9 +384,14 @@ export function matchEngines(options: {
     if (apart !== 0n && !piece && !allowed)
       return {
         ...asking,
-        problem: `What you ticked comes to ${money(sum)}, the line is ${money(amount)}. ${money(size(apart))} is ${line.most === '0' ? 'missing between them' : `more than the ${money(line.most)} your company allows`}.`,
+        problem: `What you ticked comes to ${money(sum)}, the line is ${money(amount)}. ${money(size(apart))} is ${most === '0' ? 'missing between them' : `more than the ${money(most)} your company allows`}.`,
       };
     const differs = apart !== 0n && !piece;
+    if (differs && !mayDiffer)
+      return {
+        ...asking,
+        problem: `What you ticked misses ${money(size(apart))}. That difference would be written into the books, and your role does not do that. Ask your bookkeeper.`,
+      };
     const parts = chosen.map((one) => ({
       lineId: thing.rowId!,
       entryId: one.entryId,

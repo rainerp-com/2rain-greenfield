@@ -270,6 +270,7 @@ const suiteDefinitions = [
       'test/unit/engine-sources.test.ts',
       'test/unit/engine-written.test.ts',
       'test/unit/entered-units.test.ts',
+      'test/unit/entry-take-back-reasons.test.ts',
       'test/unit/exchange-asks-customize.test.ts',
       'test/unit/exchange-asks-words.test.ts',
       'test/unit/ext-fields.test.ts',

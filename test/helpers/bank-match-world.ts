@@ -401,6 +401,8 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
   return {
     tenant,
     environment,
+    /** Who may reconcile, in every company. */
+    reconciler,
     pool,
     owner,
     flow,

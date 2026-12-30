@@ -230,6 +230,7 @@ export const reachabilityProducers = [
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
     'test/unit/agent-run-talk.test.ts',
+    'test/unit/entry-take-back-reasons.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',

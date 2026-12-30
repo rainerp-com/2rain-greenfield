@@ -145,8 +145,9 @@ test(
           line: string,
           amounts: readonly string[],
           more: Readonly<Record<string, string>> = {},
+          actor = 'manager',
         ) => {
-          const open = await http().open(at[LINES]!, tie.actionId, line);
+          const open = await http(actor).open(at[LINES]!, tie.actionId, line);
           const boxes = [
             ...open.html.matchAll(
               /<label><input type="checkbox" name="(tick:entries:[^"]+)"[^>]*>[^<]*<\/label>/gu,
@@ -162,7 +163,7 @@ test(
             );
             return box[1]!;
           });
-          const answer = await http().post(at[LINES]!, {
+          const answer = await http(actor).post(at[LINES]!, {
             stepButton: tie.actionId,
             stepRow: line,
             stepStage: 'review',
@@ -326,6 +327,27 @@ test(
               row.rowId,
             );
             assert.match(text(again.html), /undone already/u);
+          },
+        );
+
+        await t.test(
+          'who only prepares the month is told before the yes that their role books no difference',
+          async () => {
+            await g.holds(
+              'buyer',
+              COMPANY,
+              ['northstar.ledger:permission.bank_reconcile'],
+              ['prepares_month'],
+            );
+            await receive(88800);
+            const [line] = await lines([88650, 88800], 'Prepared');
+            const short = await review(line!, ['888.00'], {}, 'buyer');
+            assert.match(
+              short.text,
+              /misses 1\.50\. That difference would be written into the books, and your role does not do that/u,
+              short.text.slice(-1200),
+            );
+            assert.doesNotMatch(short.text, /is booked on 6000/u);
           },
         );
 
