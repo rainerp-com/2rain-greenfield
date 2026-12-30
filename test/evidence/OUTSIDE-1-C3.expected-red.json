@@ -60,7 +60,7 @@
       "name": "c4-ten-thousand-calls",
       "claim": "However many call, the database gets a few questions at once, so staff do not wait for visitors.",
       "file": "apps/api/src/site-limits.ts",
-      "original": "if (hall.running >= most.atOnce) {",
+      "original": "if (hall.running >= roomFor(asked)) {",
       "replacement": "if (hall.running < 0) {",
       "test": {
         "files": ["test/unit/site-limits.test.ts"],
@@ -78,7 +78,7 @@
       "name": "c4-one-address-fills-the-queue",
       "claim": "One address does not take the waiting places of everybody.",
       "file": "apps/api/src/site-limits.ts",
-      "original": "        now >= most.open ||\n",
+      "original": "        held >= most.open ||\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/site-limits.test.ts"],
@@ -251,6 +251,24 @@
           "file": "test/postgres/outside-more-preview.test.ts",
           "name": "to staff who do not see a field nothing is ordered, offered or found by it, and the band says so",
           "expected": "Zib"
+        }
+      ]
+    },
+    {
+      "name": "c4-a-lasting-rush-slows-the-staff",
+      "claim": "A rush that lasts gets one question at a time, so staff keep the machine.",
+      "file": "apps/api/src/site-limits.ts",
+      "original": "return left > 0 ? limits[asked].atOnce : 1;",
+      "replacement": "return limits[asked].atOnce;",
+      "test": {
+        "files": ["test/unit/site-limits.test.ts"],
+        "namePattern": "^(?:a rush that lasts leaves the database to the staff: one question at a time once its share is used up)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site-limits.test.ts",
+          "name": "a rush that lasts leaves the database to the staff: one question at a time once its share is used up",
+          "expected": "\\d !== 0"
         }
       ]
     }

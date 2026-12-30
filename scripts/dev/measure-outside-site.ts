@@ -244,7 +244,13 @@ async function pages(many: number) {
         [w.scope.tenantId, w.scope.environmentId],
       );
       const { number, middle } = rows[0]!;
-      const measured = async (name: string, ask: () => Promise<unknown>) => {
+      const measured = async (
+        name: string,
+        ask: () => Promise<unknown>,
+        /** Between six and the next six: without it they are a rush that lasts
+         * (site-limits.ts). */
+        quietMs = 0,
+      ) => {
         const all = [];
         for (const together of [1, 6]) {
           const times: number[] = [];
@@ -258,6 +264,7 @@ async function pages(many: number) {
             );
             // The first makes the connections.
             if (n) times.push(...round);
+            if (together > 1) await wait(quietMs);
           }
           all.push(said(spread(times)));
         }
@@ -308,7 +315,7 @@ async function pages(many: number) {
         'a next page': next,
         'a search': `${page}?list=1&find=zib+abc`,
       }))
-        await measured(`the site, ${name}`, () => get(path));
+        await measured(`the site, ${name}`, () => get(path), 2_000);
       await site.stop();
       await w.end();
     },
