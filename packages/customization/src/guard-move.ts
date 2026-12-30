@@ -702,7 +702,10 @@ function askedThings(source: Source, entityId: string) {
       rule.targetId === entityId &&
       String(rule.ruleId).includes(`:${GUARD_MOVE_RULE_LOCAL_PREFIX}`)
     )
-      add([rule.boundOperationIds, rule.predicate], rule);
+      add(
+        [[...(rule.boundOperationIds as string[])].sort(), rule.predicate],
+        rule,
+      );
   return found;
 }
 

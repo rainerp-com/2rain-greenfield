@@ -363,11 +363,28 @@ test('of which records is said anew, taken off again, and never twice the same',
         ? Object.fromEntries(
             Object.entries(value)
               .reverse()
-              .map(([key, one]) => [key, turned(one)]),
+              .map(([key, one]) => [
+                key,
+                key === 'boundOperationIds'
+                  ? [...(one as string[])].reverse()
+                  : turned(one),
+              ]),
           )
         : value;
+  // Two actions lead into the stage, and a rule stands on both.
+  const back = {
+    kind: 'extendLifecycle',
+    entity: ZIBBET,
+    states: [],
+    transitions: [{ label: 'Send again', from: 'Done', to: 'Sent' }],
+  };
   const live = turned(
-    authored(first, asks(PLONK_NAMED, DEAR()), asks(PLONK_AGREED, DEAR())),
+    authored(
+      back,
+      first,
+      asks(PLONK_NAMED, DEAR()),
+      asks(PLONK_AGREED, DEAR()),
+    ),
   ) as Row;
   const changed = applied(live, [
     asks(NOTE, TOTAL_ABOVE('2000')),
