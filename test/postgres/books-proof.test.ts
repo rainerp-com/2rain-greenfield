@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import { TRAIL_READS_SOURCE } from '../../packages/canonical-model/src/ai-trail-source.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { KETTLE, KETTLES, kettle } from '../helpers/books-ask-design.js';
 import { fill, person, withoutRight } from '../helpers/books-ask-world.js';
 import {
@@ -178,12 +179,24 @@ test(
         const { operationGateway, operationMediation, agentTrail } =
           app.runtime;
         /** The assistant's own way to the gateway, without its session. */
-        const direct = (price: string, expectedRevision: number) =>
+        const direct = (price: string) =>
           as('manager', async (view) => {
             const operationId = `${NS}:operation.custom_kettle_update`;
+            const { records } = await app.runtime.queryGateway.invoke(
+              view as never,
+              {
+                schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                queryId: KETTLES.replace('_list', '_get'),
+                arguments: {
+                  recordId,
+                  [`${NS}:parameter.custom_kettle_get_legal_entity_scope`]:
+                    company,
+                },
+              },
+            );
             const input = {
               recordId,
-              expectedRevision,
+              expectedRevision: records[0]!.revision,
               patch: { [PRICE]: price },
             };
             const done = await operationGateway.invoke(
@@ -202,28 +215,23 @@ test(
         await t.test('no act without its proof', async () => {
           const acts = await count('agent_trail_ties');
           await assert.rejects(
-            agentTrail.during(randomUUID(), () => direct('1', 2)),
+            agentTrail.during(randomUUID(), () => direct('1')),
             () => true,
             'an act was done under a proof that is not there',
           );
           assert.equal(await count('agent_trail_ties'), acts);
           assert.equal(await priceOf(recordId), '130');
           // By a way that names none, the row says so itself.
-          assert.equal(await direct('131', 2), 'succeeded');
+          assert.equal(await direct('131'), 'succeeded');
           const [bare] = await list(DID, company);
           assert.equal(bare!.under_what, 'Its proof was not written down');
           assert.equal(bare!.record_name, 'Kettle 1');
-          assert.equal(await direct('130', 3), 'succeeded');
+          assert.equal(await direct('130'), 'succeeded');
         });
 
         await t.test('one press takes it back, once', async () => {
           // Somebody changes it after the assistant did.
-          const { rows } = await w.pool.query<{ revision: string }>(
-            'SELECT max(revision)::text AS revision FROM platform.agent_trail_ties WHERE record_id=$1',
-            [recordId],
-          );
-          const revision = Number(rows[0]!.revision);
-          assert.equal(await direct('130.5', revision), 'succeeded');
+          assert.equal(await direct('130.5'), 'succeeded');
           const mine = (await list(DID, company)).find(
             ({ under_what }) => under_what === 'Your yes',
           )!;

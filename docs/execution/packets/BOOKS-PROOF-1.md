@@ -18,7 +18,7 @@ Base: packet/AI-JOIN-1 at 437b508dd0, on BOOKS-ASK-1. The design read and its fi
 | `agent_trail_write` (new function) | Writes a proof down. For the pages' login only, as the person signed in, in a company they work in. |
 | `agent_trail_rows`, `agent_trail_contents_of` (new functions) | Read them. The first gives a person their own answers, and acts on types they may read; the program then asks for each record and value. For the pages' login only. |
 | `agent_trail_person` (new, inside) | Who is asking: a signed-in person, or an AI employee under the authority it was issued. A run with nobody present is refused. |
-| `trail_kept`, `trail_stays` (new guards, function `agent_trail_kept`) | Nobody changes or deletes a proof, not the owner of the database either. Contents can be emptied, once. |
+| `trail_kept`, `trail_stays` (new guards, function `agent_trail_kept`) | Nobody changes or deletes a proof, not the owner of the database either. Contents can be emptied, once. The guard there is against a robot as a person (`standing_never_a_person`) stands on `agent_trail` too. |
 | `agent_trail_tie` (new guard on `semantic_operation_receipts`) | **It stands on every write there is.** It does nothing for a person's press. For the assistant's it ties the act to its proof in the same transaction. A proof that is not there stops the act. |
 | `agent_trail_emptied` (new guard on `agent_run_contents`) | Who erases the words of a chat also empties what its answers read. |
 | `ledger_source_lines` (changed function, 0412) | From BOOKS-ASK-1, whose page tells it. |

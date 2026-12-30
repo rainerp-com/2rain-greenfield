@@ -73,6 +73,8 @@ DO $$ DECLARE one text; BEGIN
       FOR EACH ROW EXECUTE FUNCTION north_star_internal.agent_trail_kept()',one);
     EXECUTE format('CREATE TRIGGER trail_stays BEFORE DELETE OR TRUNCATE ON platform.%I
       FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.agent_trail_kept()',one); END LOOP; END $$;
+CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.agent_trail
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person('principal_id');
 
 -- The guard on the receipts that every step leaves. A step may leave several, and a deed over many records one for
 -- each: all of them belong to the one proof their transaction names, and of many records the first ones
