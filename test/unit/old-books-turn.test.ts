@@ -28,7 +28,10 @@ const list = (
   })),
 });
 /** The books start on 1 May; the year on 1 January. */
-const now = (stood: readonly Row[]): MovingIn => ({
+const now = (
+  stood: readonly Row[],
+  months: MovingIn['months'] = [],
+): MovingIn => ({
   booksStart: '2026-05-01',
   yearFrom: '2026-01-01',
   day: '2026-04-30',
@@ -38,7 +41,7 @@ const now = (stood: readonly Row[]): MovingIn => ({
   stockChosen: false,
   standing: [{ currency: 'CAD', entryNumber: 4 }],
   left: [],
-  months: [],
+  months,
   accounts: [],
   stood: stood.map(([code, amount]) => ({ code, amount: String(amount) })),
 });
@@ -295,4 +298,66 @@ test('a month in which nothing moved makes no journal, and is said', () => {
   });
   assert.equal(turned.records.length, 2);
   assert.match(turned.says.join(' '), /Nothing moved in February 2026/u);
+});
+
+const standing = (...months: readonly string[]): MovingIn['months'] =>
+  months.map((month, at) => ({
+    currency: 'CAD',
+    month,
+    entryNumber: 10 + at,
+    recordId: `r${String(at)}`,
+  }));
+const under = (of: StepList, ...months: readonly string[]) =>
+  turnedMonths(
+    of,
+    of.records.map((_, at) => at),
+    'CAD',
+    now(END, standing(...months)),
+  );
+
+test('a month that is new under later ones that stand: nothing is offered', () => {
+  const turned = under(STOOD, '2026-02', '2026-03');
+  for (const at of [0, 1, 2, 3])
+    assert.equal(
+      why(turned, at),
+      'February 2026 and March 2026 are in already and were read without the months before. Take them back first, then bring the whole list.',
+    );
+  assert.match(
+    why(under(STOOD, '2026-03'), 0),
+    /^March 2026 is in already and was read without the months before\. Take it back first/u,
+  );
+  // Months after those that stand, and the same list again, are no such thing.
+  assert.equal(why(under(STOOD, '2026-01'), 1), 'it came in');
+  assert.equal(
+    why(under(STOOD, '2026-01', '2026-02', '2026-03'), 0),
+    'it came in',
+  );
+  // Of another currency, nothing stands on these.
+  assert.equal(
+    why(
+      turnedMonths(STOOD, [0, 1, 2, 3], 'CAD', {
+        ...now(END),
+        months: standing('2026-03').map((one) => ({ ...one, currency: 'USD' })),
+      }),
+      0,
+    ),
+    'it came in',
+  );
+});
+
+test('a list that begins in the middle of the year says what its first month holds', () => {
+  const late = turn({ ...STOOD, records: STOOD.records.slice(1) });
+  assert.match(
+    late.says.join(' '),
+    /The list begins with February 2026: all that stood at its end goes into that month, also what moved since 1 January 2026\. The months before it stay empty\./u,
+  );
+  assert.doesNotMatch(turn(STOOD).says.join(' '), /The list begins with/u);
+});
+
+test('each month goes along with the balances its list was held against', () => {
+  for (const one of turn(STOOD).records)
+    assert.equal(
+      'told' in one && one.told.held,
+      mark('1000 4600.5', '3000 -3700', '4000 -900.5'),
+    );
 });

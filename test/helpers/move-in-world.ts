@@ -58,10 +58,12 @@ export async function moveInWorld(
   tenantSlug: string,
   /** BATCH-272: the same business with more changes of its owner's. */
   design = moveInDesign(),
+  /** Design data that no change kind writes. */
+  place?: Parameters<typeof initialOf>[1],
 ) {
   const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
   const app = await startComposedApplication({
-    compiledApplication: initialOf(design).compiled,
+    compiledApplication: initialOf(design, place).compiled,
     port: 0,
     tenantSlug,
     databaseUrl,

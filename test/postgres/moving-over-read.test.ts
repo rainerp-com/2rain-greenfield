@@ -177,6 +177,12 @@ test(
              WHERE a.company_id=$1 AND a.account_code='1010' AND $2::uuid IS NOT NULL AND $3::bigint IS NOT NULL AND $4::text IS NOT NULL`,
             [from, to],
           ),
+        // It is as of today, so every one of the three months has the same answer.
+        'bank: not matched': () =>
+          ask(
+            'SELECT to_jsonb(b) AS told FROM north_star_internal.bank_source_not_matched($1,$2,$3,false) b WHERE $4::text IS NOT NULL',
+            [],
+          ),
         'open accounts': ([, to]) =>
           w.app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -358,6 +364,19 @@ test(
           within['bank: open lines'],
           without['bank: open lines'],
           'a bank statement is offered old books',
+        );
+        // Nor do they wait for one before a month is closed: the balances alone.
+        assert.deepEqual(
+          within['bank: not matched']!.after,
+          without['bank: not matched']!.after,
+          'old books wait for a bank statement',
+        );
+        assert.deepEqual(
+          rowsOf('bank: not matched', 'after').map(({ account, amount }) => [
+            account,
+            amount,
+          ]),
+          [['1010 Bank', 1150]],
         );
         const { ledger } = within['open accounts']!.old as {
           ledger: { kind: string };

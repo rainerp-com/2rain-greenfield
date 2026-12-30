@@ -36,6 +36,7 @@ import {
   type ChainApplier,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { STEPS as DIST } from './dist-discovery-steps.js';
 import { STEPS as REPAIR } from './handyman-discovery-steps.js';
@@ -328,7 +329,8 @@ export function installableRelease(
       ...ack,
       evaluatorBindings: [
         ...(ack.evaluatorBindings ?? []),
-        ...(applied.permissionBindings as NonNullable<
+        // With those of what `place` wrote.
+        ...(customPermissionBindings(authored) as NonNullable<
           typeof ack.evaluatorBindings
         >),
       ],

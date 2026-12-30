@@ -1,14 +1,16 @@
 # BOOKS-START-1: the first day of the books
 
-Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3 is built, all but one thing that waits: the cure of old months of packet/BOOKS-IN-1B, see "What waits")
+Status: BUILT (slices 1 and 2 are ACCEPTED at 8cfe3c5874; slice 3, the last, is built)
 CI tier: pull request
-Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7. What is said of the code was read in it.
+Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: money, rights. Merged: BOOKS-PARTS-1 at 15749a4f5b (accepted), BOOKS-IN-1B at 94fede22f7 and then at 2022dd7b20 (accepted). What is said of the code was read in it.
 
 **A company adds this by** taking "Books for a small shop" in Customize: it is then offered on Today, to who may set up the books, while the company has none; **sees then** what it said yes to and nothing else; **and without it** (or after "Not for me") never sees it again.
 
 ## Slice 3: old books, typed or as lists, under the one yes
 
 **The reader starts from 9172ed9a81** (the merge of `packet/BOOKS-IN-1B` at 94fede22f7, a commit of its own). Put together by hand there: the act on a row of a list of accounts is called `putAccounts`, because `putAccount` is the button of BOOKS-PARTS-1 (both stand in one catalogue); `0408_ready_sets` is 0414, after 0413; a double import and a double key in a test helper; the lists of doors, words, fields and numbers hold what both sides say. `stepKind` (BOOKS-IN-1) and seven names of slice 2 were missing in `staff-kind-fields.json`, a red test on both branches, and so were the five of slice 3 (`lists`, `typed`, `of`, `sides`, `currency`): each only names or reads, `step` itself stays closed, and `declareReadySet` as a whole stays closed for the assistant and for staff until its own review.
+
+**The accepted BOOKS-IN-1B, 2022dd7b20, is merged as a second commit of its own**, as the note FOR THE LANE said. 0412 and 0413 are its text, unchanged; 0414 and 0415 say none of their functions anew. By hand: in `file-import-jobs.ts` its order of the months (`inOrder`, `wave`, `goTogether`) stands in the one reading of a file that this branch made of two; two of its sentences in `refusal-words.ts`; the numbers of three tests of this branch are 884 to 886, because it took 882 and 883.
 
 **FOR THE OWNER, what needs your yes before the join**
 1. **The ledger's own functions that are LIVE and change with this branch.** Slice 3 changes none that writes. By slice 2, three (its list below: the first day may move, may be taken off, an account may be switched off without a first day; and one new refusal). By BOOKS-IN-1, merged here: `ledger_write_entry` takes entries dated before the books start, for old books by month alone, each with its exact opposite; and the readers and checks in the table of `BOOKS-IN-1.md`. That record is the whole list for them.
@@ -38,7 +40,7 @@ Branch `packet/BOOKS-START-1` from `packet/BOOKS-PARTS-1` df6d767efb. Critical: 
 
 **Limits.** A file is kept for seven days, for the person who gave it. Only who brought a list in takes it back here, and within 90 days. Old months are held against the balances when their turn comes, not before the yes. With more than 250 rows of accounts, the words of the lists behind them are asked at their turn. Where a company has several accounts that customers' papers could stand on, only the ledger compares them. A shop's own invoice type gets its page of open papers in Customize, by hand.
 
-**What waits.** Old months stand in their place and are tested with one whole list, in and back. The cure of must M1 (a second, longer list; the order among the months when one stays) is on `packet/BOOKS-IN-1B`; no note FOR THE LANE named its commit when this was finished, so it is NOT merged. The set gives one list of months and takes it back with that page's own job, so it needs nothing more than the merge.
+**Old months** stand last in the run. With the cure of must M1 they come in first to last and go back last to first, and the balances under them stay while one of them stays. A set takes one list of months; a longer one comes in on that page, where the months that stand are read with it.
 
 ## Slice 2, as it is built
 **FOR THE OWNER: three changes are LIVE in the real sign-in from the day of the join, and need your yes before it.** The page of the sets and the change that makes one are closed there. "Set books start" and "Put account" are not: whoever may set up the books uses them there today. Before, all three were refused:
@@ -130,7 +132,7 @@ No new right, role, login or table.
 3. "Read what it does", untick one, "Yes, do all of this". Then "Take it back": all of it goes. Start again, post one journal, and it stays, with the reason.
 
 ## Next
-The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. The cured commit of BOOKS-IN-1B, once a note names it: merge it, run `ready-set-lists-people` and `moving-over-months`. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
+The owner's yes to the four points of slice 3 and the three live changes of slice 2, before the join. Slice 4, the talk. For the joiner: the list at the end of `reviews/BOOKS-START-1-code-2.md` and section 10 of `reviews/BOOKS-IN-1-code-2.md`.
 
 ## Gates
 **Of the last must**

@@ -84,6 +84,9 @@ export interface RowStep {
   /** Its engine reads all records of a list together before any is made, and says
    * what each of them comes to (`StepEngine.turns`). */
   readonly turned?: true;
+  /** Each record of a list stands on the one before: they are made one after
+   * another, and go back the other way round. */
+  readonly inOrder?: true;
   /** The text of the record that its engine writes then. */
   readonly memo?: string;
   /** So many lines one record may have. */
