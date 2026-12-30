@@ -351,7 +351,7 @@
     },
     {
       "name": "moving-over-balances-under-months",
-      "claim": "Balances are not taken back from under the months that were held against them.",
+      "claim": "Balances are not taken back from under the months that were held against them. The two cases after it start from balances that are gone and fall with it.",
       "file": "db/migrations/0413_moving_over.sql",
       "original": " WHEN months <> '[]' THEN 'months' END)",
       "replacement": " END)",
@@ -363,6 +363,16 @@
           "file": "test/postgres/moving-over-months.test.ts",
           "name": "once: the same list again, and the balances under it",
           "expected": "Taken back: 1"
+        },
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "taken back, and what moved says the same",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/moving-over-months.test.ts",
+          "name": "a month that is refused keeps those after it out",
+          "expected": "Nothing is left to take back"
         }
       ]
     },
