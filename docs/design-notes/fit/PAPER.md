@@ -143,7 +143,7 @@ its rental side, can no longer see on an old bill to whom it was emailed. A part
 on 3 May to …", without a button.
 
 **Any change ends open links.** Whatever goes live in Customize ends every open customer link, also one that has
-nothing to do with it; the approver is told how many (`documents.ts:32`; proved by `customer-link-days.test.ts`). For A this is nothing.
+nothing to do with it; the approver is told how many (`documents.ts:32`; `customer-link-days.test.ts`, run here). For A this is nothing.
 For G, with changes every week and links of 14 or 90 days, the link of days does not hold.
 
 ## 7. The top end: what stands in the code
@@ -291,7 +291,7 @@ become editable while a link that decides it still stands; this is tested with t
 ## 11. Tests run here
 
 PostgreSQL 16, Node 22.22.2, unchanged files of main:
-@@TESTS@@
+13 files, 172 passed, 0 failed (from the last lines of each run, `# pass`, `# fail`): `role-papers` 9, `document-sends` 17, `document-email-kinds` 8, `customer-link-views` 1, `file-import` 10, `outside-preview` 31, `customer-link-days` 10, `signature-slot-rollback` 1, `file-off` 14, `document-templates` 9, `outside-door` 33, `document-form-staging` 28, `customer-link-uploads` 1.
 
 ## 12. What is on its way (branches since 28 December, records read)
 
