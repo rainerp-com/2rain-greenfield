@@ -69,7 +69,7 @@
         {
           "file": "test/postgres/ready-before.test.ts",
           "name": "the time counts for the whole list, not for each of its statements",
-          "expected": "1 open (Wait)"
+          "expected": "too large to look at in one go"
         }
       ]
     },
