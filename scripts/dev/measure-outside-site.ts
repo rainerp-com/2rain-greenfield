@@ -479,13 +479,13 @@ async function basket() {
         },
       });
       const page = `/${addressOf(siteShop.design, FIND)}`;
-      const what = /name="what" value="([^"]+)"/u.exec(
-        (await keeps.get(page)).text,
-      )![1]!;
       let visitor = 0;
       const from = () => ({
         'x-real-ip': `198.18.0.${String((visitor += 1) % 250)}`,
       });
+      const what = /name="what" value="([^"]+)"/u.exec(
+        (await keeps.get(page, from())).text,
+      )![1]!;
       const asks: Record<string, () => Promise<{ status: number }>> = {
         'a page without baskets': () => plain.get(page, from()),
         'a page with them': () => keeps.get(page, from()),
