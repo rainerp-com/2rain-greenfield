@@ -210,6 +210,7 @@ export const BLOCKS = {
       'declareRecordCodes',
       'declareBudget',
       'declareMonthlyBooks',
+      'declareExpected',
       // SCREENS-UPGRADE-1: colours, corners and rows of every page.
       'declareCompanyLook',
     ],

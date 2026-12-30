@@ -30,6 +30,7 @@
   "declareBuyingOrders",
   "declareChangeHistory",
   "declareClockAsks",
+  "declareExpected",
   "declareFarDates",
   "declareClockStages",
   "declareClockStart",

@@ -81,9 +81,9 @@ export async function expectedPostProblem(
     : [];
   const last = endOfMonth(made.end);
   if (!draft?.back || !draft.day || draft.day < made.end || draft.day > last)
-    return `This journal was drafted for something that is expected and not here. Its date has to be in the month that ends on ${last}, and “Reverse on” has to say when it is turned back. Set that right, or archive the draft.`;
+    return `This journal was drafted for something that is expected and not here. Its date has to be in the month that ends on ${last}, and “Reverse on” has to say when it is turned back. Reopen the draft and set that right, or archive it.`;
   if (!made.newest)
-    return 'This draft was made again since. Archive this one, and post the newer one.';
+    return 'This draft was made again since. Reopen and archive this one, and post the newer one.';
   // The opposite only takes out what stands: it rests on no paper.
   if (made.part === 'opposite') return null;
   const rules = expectedOf(view.projections.surface.payload);
@@ -102,5 +102,5 @@ export async function expectedPostProblem(
   if (all && found?.row.state === 'drafted') return null;
   return found
     ? (noteWords(found, all!.kept) ?? EXPECTED_NOT_CHECKED)
-    : 'This is not expected any more: somebody said so, or its month is closed. Archive the draft.';
+    : 'This is not expected any more: somebody said so, or its month is closed. Reopen the draft and archive it.';
 }

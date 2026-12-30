@@ -1662,6 +1662,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',
+  // ACCRUE-1: the same form; parity is asserted in
+  // declare-expected-customize.test.ts.
+  'declareExpected',
   // INTERCO-BILL-1: the same form; parity is asserted in
   // declare-own-company-bills-customize.test.ts.
   'declareOwnCompanyBills',

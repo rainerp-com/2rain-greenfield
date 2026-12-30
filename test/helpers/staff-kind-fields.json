@@ -42,6 +42,7 @@
   "declareChangeHistory": "entity show",
   "declareFarDates": "days entity of",
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels months mustTotal mustTotal=yes page same take title totals",
+  "declareExpected": "amount day entity from label least months party remove remove=yes stopAfter",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
   "declareClockAsks": "action actionId approveEvery approveEvery=month approveEvery=twoWeeks approveEvery=week approveFrom atEnd binding breakAfter breakName breakOff breakPressed breakPressed=yes buttons contractVersion entity inputs kind=engineAction kind=userEntry label lateAfter lateWords needs needs=any operationIds overField overWords part place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source status status=active surface target text",

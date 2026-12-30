@@ -12,12 +12,11 @@ import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js'
 import { monthWords } from '../../packages/canonical-model/src/monthly-books.js';
 import {
   BILLS,
-  dayIn,
   expectedWorld,
   lastDayIn,
+  sixBills,
   withExpected,
 } from '../helpers/expected-world.js';
-import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
@@ -33,24 +32,7 @@ test(
       'bill',
       async (w) => {
         const x = expectedWorld(w);
-        const bill = async (company: string, day: string, amount: string) =>
-          (await w.document('fee_note', company, day, [{ amount }])).issue(
-            amount,
-          );
-        const six = async (company: string) => {
-          await w.pool.query(
-            `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-             VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
-            [...w.scope, company],
-          );
-          for (const [i, amount] of SIX.entries())
-            await bill(company, dayIn(i - 7), amount);
-          await setClosedThroughAsOwner(
-            w.pool,
-            'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
-            [company, lastDayIn(-2)],
-          );
-        };
+        const bill = sixBills(w);
         const company = await w.company();
         const other = await w.company();
         const month = monthWords(firstOf(-1));
@@ -63,7 +45,7 @@ test(
         await t.test('nothing came yet: nothing is expected', async () => {
           assert.deepEqual(await x.told(company), []);
         });
-        await six(company);
+        await bill.six(company);
         let draft = '';
 
         await t.test(
@@ -132,13 +114,10 @@ test(
         await t.test(
           'a bill of a later month stops nothing; the month carries 410.00 and the next 22.00',
           async () => {
-            await bill(company, today(), '432');
+            await bill.one(company, today(), '432');
             assert.equal(await x.post(draft, company), 'succeeded');
             assert.deepEqual(await ofLast(company), [at('Posted for now')]);
-            const [turned] = await w.trusted<{ told: unknown }>([
-              ['SELECT platform.ledger_post_next_reversal() AS told', []],
-            ]);
-            assert.ok(turned);
+            await x.turnBack();
             const cost = await x.costIn(company, '6000');
             assert.equal(cost[firstOf(-1).slice(0, 7)], 41_000);
             assert.equal(cost[firstOf(0).slice(0, 7)], 2_200);

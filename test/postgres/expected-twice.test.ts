@@ -1,0 +1,213 @@
+// postgres-suite: postgres-289 (estimate 140 s)
+/**
+ * ACCRUE-1 on PostgreSQL: nothing counts twice. The paper that came before the
+ * Post, the one that came after it in the same month, an entry by hand, what a
+ * person says of it, and who may not read what it rests on. The refusal tells
+ * them nothing.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
+import { EXPECTED_NOT_CHECKED } from '../../packages/postgres-provider/src/expected-post.js';
+import { withoutRight } from '../helpers/books-ask-world.js';
+import {
+  BILLS,
+  dayIn,
+  expectedWorld,
+  lastDayIn,
+  sixBills,
+  withExpected,
+} from '../helpers/expected-world.js';
+import { firstOf } from '../helpers/monthly-books-world.js';
+import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+import { withResultMarks } from '../helpers/result-marks-world.js';
+
+test(
+  'what is expected never counts twice, and a refusal tells nobody what they may not read',
+  { timeout: 900_000 },
+  async (t) => {
+    await withResultMarks(
+      'expected-twice',
+      'bill',
+      async (w) => {
+        const x = expectedWorld(w);
+        const bill = sixBills(w);
+        const [last, now] = [firstOf(-1).slice(0, 7), firstOf(0).slice(0, 7)];
+        const states = async (company: string) =>
+          (await x.told(company))
+            .filter((row) => row.includes(lastDayIn(-1)))
+            .map((row) => row.split(' | ').slice(3).join(' '));
+        const drafted = async (
+          company: string,
+          state: 'missing' | 'both' = 'missing',
+        ) => {
+          const { rowId } = await x.rowAt(company, state);
+          const done = await x
+            .press(company, rowId, 'draftExpected')
+            .done({ account: '2300' });
+          assert.equal(done.kind, 'done', JSON.stringify(done));
+          return (done as { made: { recordId: string }[] }).made[0]!.recordId;
+        };
+        const say = async (
+          company: string,
+          state: 'missing' | 'look' | 'dismissed',
+          answer: string,
+          reason = '',
+        ) => {
+          const { rowId } = await x.rowAt(company, state);
+          return x
+            .press(company, rowId, 'answerExpected')
+            .done({ answer, reason });
+        };
+
+        await t.test(
+          'the bill came before the Post: refused, with its name and amount',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await drafted(company);
+            await bill.one(company, dayIn(-1), '432');
+            assert.deepEqual(await states(company), [
+              'Came after it was drafted 410.00',
+            ]);
+            assert.match(
+              await x.post(draft, company),
+              /“Paper[^”]*” of 28 .*CAD 432\.00 came in this month/u,
+            );
+            // Without the right to the bills the same press says nothing of one.
+            await withoutRight(w)(
+              'northstar.app:permission.custom_fee_note_read',
+              async () => {
+                const said = await x.post(draft, company);
+                assert.ok(said.endsWith(EXPECTED_NOT_CHECKED), said);
+                assert.doesNotMatch(said, /432|Paper/u);
+              },
+            );
+            assert.equal((await x.costIn(company, '6000'))[last], 43_200);
+            await x.archive(draft);
+            assert.deepEqual(await states(company), []);
+          },
+        );
+
+        await t.test(
+          'nothing came, and the person may not read the bills: the same words',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await drafted(company);
+            await withoutRight(w)(
+              'northstar.app:permission.custom_fee_note_read',
+              async () => {
+                const said = await x.post(draft, company);
+                assert.ok(said.endsWith(EXPECTED_NOT_CHECKED), said);
+                await assert.rejects(x.list(company));
+              },
+            );
+            assert.equal(await x.post(draft, company), 'succeeded');
+          },
+        );
+
+        await t.test(
+          'the bill is posted into the same month after our entry: the opposite takes it out once',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await drafted(company);
+            assert.equal(await x.post(draft, company), 'succeeded');
+            await bill.one(company, dayIn(-1), '432');
+            assert.deepEqual(await states(company), [
+              'Twice in this month 410.00',
+            ]);
+            const opposite = await drafted(company, 'both');
+            assert.notEqual(opposite, draft);
+            assert.equal(await x.post(opposite, company), 'succeeded');
+            assert.deepEqual(await states(company), []);
+            await x.turnBack();
+            const cost = await x.costIn(company, '6000');
+            assert.deepEqual([cost[last], cost[now] ?? 0], [43_200, 0]);
+            const owed = await x.costIn(company, '2300');
+            assert.deepEqual([owed[last], owed[now]], [0, 0]);
+          },
+        );
+
+        await t.test(
+          'an entry by hand is looked at first; a person says what it is',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const entry = await w.journal(
+              company,
+              [
+                ['6000', 'debit', '410'],
+                ['2300', 'credit', '410'],
+              ],
+              {},
+              { date: lastDayIn(-1) },
+            );
+            await entry.post();
+            assert.deepEqual(await states(company), ['Look first 410.00']);
+            const row = await x.rowAt(company, 'look');
+            const number = /entry (\d+) of/u.exec(
+              String(row.values[EXPECTED.note]),
+            )![1]!;
+            const no = await x
+              .press(company, row.rowId, 'draftExpected')
+              .read({ account: '2300' });
+            assert.equal(no.kind, 'refused');
+            await say(company, 'look', `not ${number}`);
+            assert.deepEqual(await states(company), ['Not here 410.00']);
+          },
+        );
+
+        await t.test(
+          'a person says that it does not come, takes it back, and says it for good',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const { rowId } = await x.rowAt(company, 'missing');
+            const unsaid = await x
+              .press(company, rowId, 'answerExpected')
+              .read({ answer: 'once' });
+            assert.match(JSON.stringify(unsaid), /Say why, in a few words/u);
+            await say(company, 'missing', 'once', 'The shop was closed');
+            assert.deepEqual(await states(company), ['Not expected 410.00']);
+            await say(company, 'dismissed', 'back', 'It was open after all');
+            assert.deepEqual(await states(company), ['Not here 410.00']);
+            await say(company, 'missing', 'good', 'The contract has ended');
+            assert.deepEqual(await states(company), ['Not expected 410.00']);
+            const { rows } = await w.pool.query<{ n: string }>(
+              'SELECT count(*)::text AS n FROM platform.expected_words WHERE company_id=$1',
+              [company],
+            );
+            assert.equal(rows[0]!.n, '4');
+          },
+        );
+
+        await t.test(
+          'a company says what is regular, from which amount on, and for what',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const { rowId } = await x.rowAt(company, 'missing');
+            const numbers = {
+              scope: 'all',
+              months: '6',
+              least: '5',
+              stopAfter: '2',
+              from: '500',
+            };
+            const done = await x
+              .press(company, rowId, 'sayExpected')
+              .done(numbers);
+            assert.equal(done.kind, 'done', JSON.stringify(done));
+            assert.deepEqual(await states(company), []);
+          },
+        );
+      },
+      false,
+      { volume: LINEAGE_INSTALL_VOLUME } as never,
+      withExpected(BILLS),
+    );
+  },
+);

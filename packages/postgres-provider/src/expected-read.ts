@@ -773,7 +773,7 @@ export function noteWords(found: FoundRow, kept: Kept): string | null {
         ? `${named} is dated later. The entry goes into this month all the same, and the difference falls into the later one.`
         : null,
     both: `${named ?? 'The paper'} is in this month, and so is our entry ${String(take?.entry ?? '')}. Draft the opposite, so that it counts once.`,
-    overtaken: `${named ?? 'The paper'} came in this month. Archive the draft: it cannot be posted.`,
+    overtaken: `${named ?? 'The paper'} came in this month. The draft cannot be posted. Reopen it if it is marked ready, and archive it.`,
     look: `${row.hand?.length === 1 ? 'An entry' : 'Entries'} by hand on this account may be it: ${(row.hand ?? []).map((one) => `entry ${one.entry} of ${repeatDayWords(one.day)}, ${amountWords(one.amount, thing.currency)!}`).join('; ')}. Say whether it is.`,
     here: `${named ?? 'It'} is here and not in the books. Post it.`,
     soon: 'Its usual day has passed. It can be drafted once the month has ended.',

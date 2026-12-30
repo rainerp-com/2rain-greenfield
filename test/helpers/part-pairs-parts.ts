@@ -2647,6 +2647,12 @@ part('view.books', 'A journal can repeat each month', 'declareMonthlyBooks', {
   entity: `${NS}:entity.bookkeeping_draft`,
   show: true,
 });
+part('view.expected', 'What comes every month is missed', 'declareExpected', {
+  kind: 'declareExpected',
+  label: 'Monthly journals',
+  entity: `${NS}:entity.bookkeeping_draft`,
+  day: `${NS}:field.bookkeeping_draft_date`,
+});
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

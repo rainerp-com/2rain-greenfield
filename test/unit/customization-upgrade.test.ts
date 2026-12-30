@@ -2096,6 +2096,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.bookkeeping_draft'),
   },
+  // ACCRUE-1: a record type that is looked at identifies it.
+  declareExpected: {
+    source: base,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareExpected',
+      label: 'Monthly journals',
+      entity: id('entity.bookkeeping_draft'),
+      day: id('field.bookkeeping_draft_date'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
+  },
   // SMALL-GAPS-271: the record type whose cost is told identifies it.
   declareOrderedCost: {
     source: assemblies,

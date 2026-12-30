@@ -12,9 +12,11 @@ import {
   EXPECTED_STATE_WORDS,
   EXPECTED_STATES,
 } from '../../packages/canonical-model/src/expected-source.js';
+import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js';
 import type { ExpectedState } from '../../packages/canonical-model/src/expected-work.js';
 import type { CompiledPopup } from '../../packages/canonical-model/src/popup-actions.js';
 import { applied } from './books-ask-design.js';
+import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { firstOf } from './monthly-books-world.js';
 import type { MarksWorld } from './result-marks-world.js';
 import { readSourceView, readyList } from './source-lists.js';
@@ -40,6 +42,32 @@ export const lastDayIn = (months: number) =>
   new Date(Date.parse(firstOf(months + 1)) - 86_400_000)
     .toISOString()
     .slice(0, 10);
+
+const SIX = ['380', '440', '400', '420', '415', '405'];
+/** Bills of a company: one, and the six that come to 410.00 on average. */
+export function sixBills(w: MarksWorld) {
+  const one = async (company: string, day: string, amount: string) =>
+    (await w.document('fee_note', company, day, [{ amount }])).issue(amount);
+  return {
+    one,
+    /** Of the six months before the last; an account for costs that are owed;
+     * the books closed through the month before the last. */
+    six: async (company: string, before = 1, each?: string) => {
+      await w.pool.query(
+        `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+         VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
+        [...w.scope, company],
+      );
+      for (const [i, amount] of SIX.entries())
+        await one(company, dayIn(i - 6 - before), each ?? amount);
+      await setClosedThroughAsOwner(
+        w.pool,
+        'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+        [company, lastDayIn(-1 - before)],
+      );
+    },
+  };
+}
 
 export function expectedWorld(w: MarksWorld) {
   const as = <T>(
@@ -159,13 +187,18 @@ export function expectedWorld(w: MarksWorld) {
     assert.ok(found, `no row ${state}: ${JSON.stringify(await told(company))}`);
     return found;
   };
-  /** The drafts this engine made: day, way back and lines. */
+  /** Marks a draft ready where it is not, and posts it as a person does. What
+   * was refused is told as it was said. */
+  const ready = new Set<string>();
   const post = async (recordId: string, company: string) => {
-    const ready = await w.world.invoke('bookkeeping_draft_ready', {
-      recordId,
-      expectedRevision: 1,
-    });
-    if (ready.outcome !== 'succeeded') return JSON.stringify(ready);
+    if (!ready.has(recordId)) {
+      const marked = await w.world.invoke('bookkeeping_draft_ready', {
+        recordId,
+        expectedRevision: 1,
+      });
+      assert.equal(marked.outcome, 'succeeded', JSON.stringify(marked));
+      ready.add(recordId);
+    }
     const operationId = 'northstar.app:operation.bookkeeping_draft_post';
     return as('manager', async (view) => {
       const { grant, review } =
@@ -202,5 +235,48 @@ export function expectedWorld(w: MarksWorld) {
         )
       ).rows.map(({ month, net }) => [month, Number(net)]),
     );
-  return { as, list, told, press, rowAt, post, costIn };
+  /** Archived as a person does it: one marked ready is opened again first. */
+  const archive = async (recordId: string) => {
+    let expectedRevision = 1;
+    if (ready.has(recordId)) {
+      const reopened = await w.world.invoke('bookkeeping_draft_reopen', {
+        recordId,
+        expectedRevision: 2,
+      });
+      assert.equal(reopened.outcome, 'succeeded', JSON.stringify(reopened));
+      expectedRevision = 3;
+    }
+    // Its lines go first, as with any record that has some.
+    for (const line of ['line 0', 'line 1']) {
+      const off = await w.world.invoke('bookkeeping_draft_line_archive', {
+        recordId: openedRecordKey(recordId, `${line} record`),
+        expectedRevision: 1,
+      });
+      assert.equal(off.outcome, 'succeeded', JSON.stringify(off));
+    }
+    const done = await w.world.invoke('bookkeeping_draft_archive', {
+      recordId,
+      expectedRevision,
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  /** The worker's passes over the entries whose day to turn back has come, of
+   * every company, until none is left. */
+  const turnBack = async () => {
+    const due = async () =>
+      Number(
+        (
+          await w.pool.query<{ n: string }>(
+            "SELECT count(*)::text AS n FROM platform.ledger_scheduled_reversals WHERE state='due' AND reverse_on<=current_date",
+          )
+        ).rows[0]!.n,
+      );
+    for (let left = await due(); left > 0; left = await due()) {
+      await w.trusted([
+        ['SELECT platform.ledger_post_next_reversal() AS told', []],
+      ]);
+      assert.ok((await due()) < left, 'a way back could not be posted');
+    }
+  };
+  return { as, list, told, press, rowAt, post, archive, turnBack, costIn };
 }
