@@ -539,6 +539,7 @@ const suiteDefinitions = [
       'test/unit/role-shared.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/row-paper-layout.test.ts',
+      'test/unit/row-paper-share.test.ts',
       'test/unit/row-papers.test.ts',
       'test/unit/rows-pages-replay.test.ts',
       'test/unit/said-account.test.ts',
