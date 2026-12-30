@@ -197,7 +197,7 @@ import {
   wordsReadOf,
 } from '../../../packages/canonical-model/src/words-agreed.js';
 import {
-  wordsQuestion,
+  isWordsTick,
   wordsStillToRead,
   wordsTicked,
 } from './words-agreed-page.js';
@@ -24770,6 +24770,41 @@ function restQuestion(
     )
     .join('');
   return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+}
+
+/** OUTSIDE-1-A4: the words an action asks a person to agree to, before its yes.
+ * Every box is empty, also when the page is shown again. */
+export function wordsQuestion(
+  label: string,
+  submission: Readonly<Record<string, string>>,
+  requestUrl: string,
+  { words, changed }: NonNullable<ReturnType<typeof wordsStillToRead>>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const action = escapeHtml(pathname + search);
+  const kept = Object.entries(submission)
+    .filter(
+      ([name]) =>
+        !isWordsTick(name) &&
+        name !== 'confirmationGrant' &&
+        name !== 'confirmed',
+    )
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `<main class="standalone__card" data-words-asked><h1>${escapeHtml(label)}</h1>${changed ? '<p role="alert">The words were changed since you read them. Nothing was agreed to and nothing was changed. These are the new ones.</p>' : ''}<p>Read this first. Your name, the time and these very words are kept with the record.</p><form method="post" action="${action}">${kept}${words
+    .map(
+      ({ digest, title, text }) =>
+        `<section aria-labelledby="words_${digest}"><h2 id="words_${digest}">${escapeHtml(title)}</h2><p class="work-log-body">${escapeHtml(text)}</p><label><input type="checkbox" name="agree_${digest}" value="yes" required> I agree to “${escapeHtml(title)}”</label></section>`,
+    )
+    .join(
+      '',
+    )}<button class="primary-action" type="submit">Go on</button> <a class="secondary-action" href="${action}">Back to the record</a></form></main>`;
 }
 
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>

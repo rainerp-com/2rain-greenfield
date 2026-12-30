@@ -107,9 +107,9 @@
     {
       "name": "wa-ticked-beforehand",
       "claim": "Signing: the box is never ticked beforehand.",
-      "file": "apps/web/src/words-agreed-page.ts",
-      "original": "value=\"yes\" required>",
-      "replacement": "value=\"yes\" required checked>",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "name=\"agree_${digest}\" value=\"yes\" required>",
+      "replacement": "name=\"agree_${digest}\" value=\"yes\" required checked>",
       "test": {
         "files": ["test/unit/words-agreed.test.ts"]
       },

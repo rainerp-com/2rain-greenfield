@@ -12,8 +12,8 @@ import {
   recordFactForms,
   recordFactSubmission,
 } from '../../apps/web/src/record-fact-forms.js';
+import { wordsQuestion } from '../../apps/web/src/surface-runtime.js';
 import {
-  wordsQuestion,
   wordsStillToRead,
   wordsTicked,
 } from '../../apps/web/src/words-agreed-page.js';
