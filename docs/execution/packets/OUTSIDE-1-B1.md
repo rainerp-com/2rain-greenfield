@@ -1,6 +1,6 @@
 # OUTSIDE-1-B1 — "Try it": one question of an engine, answered on a page of the company
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/OUTSIDE-1-B1` from main `f8fca1f721`. Design: `OUTSIDE-1-SITE.md`, sections 7 and 16 (row B1), `OUTSIDE-1-PRICE.md`, sections 4 and 5 (4b).
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? The company's own page (`declareFirstPage`) with one more kind of part. Yes, by hand and by talking. No page of ours, and no shipped code names a type.
