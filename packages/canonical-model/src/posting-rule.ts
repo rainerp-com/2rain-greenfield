@@ -5,6 +5,7 @@ import type {
   PostingRuleDeclaration,
   PostingRuleLeg,
 } from './posting-rule-schema.js';
+import { minorText } from './money-text.js';
 
 /**
  * POSTING-RULES-1: universal accounting rules for owner-built documents
@@ -1207,12 +1208,7 @@ export function postingRulePreview(
   readonly cashNotice: string | null;
   readonly postingDigest: string;
 } {
-  const money = (value: bigint) => {
-    const text = value.toString().padStart(minor + 1, '0');
-    return minor === 0
-      ? text
-      : text.slice(0, -minor) + '.' + text.slice(-minor);
-  };
+  const money = (value: bigint) => minorText(value, minor);
   let debit = 0n;
   let credit = 0n;
   const rows = request.lines.map((line) => {

@@ -12,6 +12,7 @@ import {
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import { exactText } from './exact-quantity.js';
 
 /**
  * STOCK-COUNTS: what each line of one count expects and differs by. While the
@@ -283,11 +284,4 @@ function scaled(value: string): bigint {
   return match[1] === '-' ? -magnitude : magnitude;
 }
 
-function decimal(value: bigint): string {
-  const negative = value < 0n;
-  const digits = (negative ? -value : value).toString().padStart(19, '0');
-  const whole = digits.slice(0, -18).replace(/^0+(?=\d)/u, '');
-  const fraction = digits.slice(-18).replace(/0+$/u, '');
-  const text = fraction ? `${whole}.${fraction}` : whole;
-  return negative && text !== '0' ? `-${text}` : text;
-}
+const decimal = exactText;

@@ -61,6 +61,10 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
+import {
+  readMinor,
+  trimmedText,
+} from '../../canonical-model/src/money-text.js';
 
 interface Shape {
   /** The new document. */
@@ -270,18 +274,12 @@ export async function holdOpenRows(
 }
 
 export const units = (amount: string, scale: number): bigint => {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount);
-  const part = (match?.[3] ?? '').replace(/0+$/u, '');
-  if (!match || part.length > scale) throw new RangeError('not an amount');
-  const value = BigInt(match[2]! + part.padEnd(scale, '0'));
-  return match[1] ? -value : value;
+  const value = readMinor(amount, scale);
+  if (value === null) throw new RangeError('not an amount');
+  return value;
 };
 /** Without zeros at its end, as a stored amount is given to a form. */
-export const decimal = (value: bigint, scale: number): string => {
-  const digits = value.toString().padStart(scale + 1, '0');
-  const part = scale ? digits.slice(-scale).replace(/0+$/u, '') : '';
-  return `${scale ? digits.slice(0, -scale) : digits}${part && `.${part}`}`;
-};
+export const decimal = trimmedText;
 
 export const SETTLE_DATE = 'date';
 export const SETTLE_ACCOUNT = 'account';

@@ -4,6 +4,7 @@
  * that engine to compare two quantities.
  */
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { trimmedText } from '../../canonical-model/src/money-text.js';
 
 export const QUANTITY_SCALE = 10n ** 18n;
 export function exactQuantity(value: string): bigint {
@@ -27,10 +28,5 @@ export function exactQuantity(value: string): bigint {
 }
 /** The same quantity as a person writes it, without zeros at its end. */
 export function exactText(value: bigint): string {
-  const magnitude = value < 0n ? -value : value;
-  const fraction = (magnitude % QUANTITY_SCALE)
-    .toString()
-    .padStart(18, '0')
-    .replace(/0+$/, '');
-  return `${value < 0n ? '-' : ''}${magnitude / QUANTITY_SCALE}${fraction ? `.${fraction}` : ''}`;
+  return trimmedText(value, 18);
 }
