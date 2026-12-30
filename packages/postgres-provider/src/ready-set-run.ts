@@ -48,6 +48,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import { readySetSentence } from '../../runtime/src/ready-set-words.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { anyRecord } from './record-choices.js';
@@ -224,18 +225,6 @@ export interface ReadySetAt {
   readonly revision: number;
 }
 
-const SENTENCES: Readonly<Record<string, string>> = {
-  'readySet.changed':
-    'Somebody went on with this since you looked. Read it again; nothing of yours was done.',
-  'readySet.agreed':
-    'This was agreed to already, so its answers cannot be saved any more. Read it again.',
-  'readySet.notAllowed': 'You do not have every right this needs.',
-  'readySet.notYourYes':
-    'Somebody else gave the yes to this. Read all of it and give your own to what is left.',
-  'readySet.onlyAPerson':
-    'Only a person can say yes to this. An assistant can fill it in.',
-  'readySet.tooLong': 'These answers are too long to be kept.',
-};
 const saysChanged = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.trim() === 'readySet.changed' || saysChanged(error.cause));
@@ -243,7 +232,7 @@ const refused = (sentence: string) => ({ kind: 'refused' as const, sentence });
 /** What the database refused, in words; anything else is thrown on. */
 const saidBy = (error: unknown) => {
   for (let at: unknown = error; at instanceof Error; at = at.cause) {
-    const sentence = SENTENCES[at.message.trim()];
+    const sentence = readySetSentence(at.message);
     if (sentence) return refused(sentence);
   }
   throw error;
@@ -958,7 +947,7 @@ export function createReadySetGateway(options: {
       const found = await find(view, at.company, at.setId);
       if (!opened(found)) return found;
       if ((found.stored.run?.revision ?? 0) !== at.revision)
-        return refused(SENTENCES['readySet.changed']!);
+        return refused(readySetSentence('readySet.changed')!);
       try {
         return (await proposal(view, found, at, way, answers)).review;
       } catch (error) {
@@ -966,11 +955,12 @@ export function createReadySetGateway(options: {
       }
     },
     async yes(view, at, way, digest, answers) {
-      if (!personHere(view)) return refused(SENTENCES['readySet.onlyAPerson']!);
+      if (!personHere(view))
+        return refused(readySetSentence('readySet.onlyAPerson')!);
       const found = await find(view, at.company, at.setId);
       if (!opened(found)) return found;
       if ((found.stored.run?.revision ?? 0) !== at.revision)
-        return refused(SENTENCES['readySet.changed']!);
+        return refused(readySetSentence('readySet.changed')!);
       const now = await proposal(view, found, at, way, answers).catch(notNow);
       if ('kind' in now) return now;
       const { review, plan } = now;
@@ -993,14 +983,15 @@ export function createReadySetGateway(options: {
       return gateway.goOn(view, { ...at, revision });
     },
     async goOn(view, at) {
-      if (!personHere(view)) return refused(SENTENCES['readySet.onlyAPerson']!);
+      if (!personHere(view))
+        return refused(readySetSentence('readySet.onlyAPerson')!);
       const until = now() + ONE_PRESS_MS;
       for (;;) {
         const found = await find(view, at.company, at.setId);
         if (!opened(found)) return found;
         const { run } = found.stored;
         if (!run || run.revision !== at.revision)
-          return refused(SENTENCES['readySet.changed']!);
+          return refused(readySetSentence('readySet.changed')!);
         const step = run.plan.find(
           (one): one is KeptStep & { readonly done: boolean } =>
             !('stays' in one) && !one.done,

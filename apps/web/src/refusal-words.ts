@@ -29,6 +29,7 @@ import {
 import { ownEquipmentSentence } from '../../../packages/postgres-provider/src/own-equipment-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
+import { readySetSentence } from '../../../packages/runtime/src/ready-set-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
@@ -1774,6 +1775,8 @@ function elsewhere(error: Error): string | null {
     }
     case 'recordCode':
       return recordCodeSentence(message);
+    case 'readySet':
+      return readySetSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':
