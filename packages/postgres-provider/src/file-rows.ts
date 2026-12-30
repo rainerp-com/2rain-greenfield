@@ -46,7 +46,9 @@ import { FileReadRefusal } from '../../runtime/src/file-read.js';
 import type {
   FileJoined,
   FileRowsApart,
+  FileWordsMean,
 } from '../../runtime/src/record-file-import.js';
+import { parseStoredNumber } from '../../runtime/src/import-profile/exact-decimal.js';
 import { readSpreadsheet } from './file-intake.js';
 import { readImportCsv } from './record-import-csv.js';
 import { comparedAs, foldedKey, type KeyColumn } from './row-matches.js';
@@ -170,6 +172,14 @@ export interface PlanRequest {
   })[];
   /** Rows of one key are one record; these fields are on its lines. */
   readonly lineFields?: readonly string[];
+  /** BOOKS-IN-1: a column whose value stands on one row of a record. On more it is
+   * asked about by name; that its rows stand apart says nothing then. */
+  readonly once?: string;
+  /** What a word of the file stands for here, by field: said once for each. An
+   * empty one was asked and not answered. */
+  readonly means?: FileWordsMean;
+  /** The columns whose different words are wanted, as they stand. */
+  readonly wordsOf?: readonly string[];
   /** Fields that are different on every record; `folded`: capitals do not count. */
   readonly unique?: readonly {
     readonly fieldId: string;
@@ -198,6 +208,8 @@ export interface PlannedRecord {
   readonly same: number;
   /** Why it stays out; none: it goes on to its check. */
   readonly why?: string;
+  /** What its step said of it when it read the whole list. */
+  readonly told?: Readonly<Record<string, string>>;
 }
 export interface PlanHead {
   readonly headers: readonly string[];
@@ -215,6 +227,9 @@ export interface PlanHead {
   };
   /** Records of several rows that stand apart, or of which some are the same. */
   readonly apart: FileRowsApart;
+  /** Words of a list of choices that none of them is called; and those that were
+   * wanted. Each once, with the first row that has it. */
+  readonly words?: readonly FileWordsOf[];
   readonly stops: readonly string[];
   readonly leftOut: readonly { readonly row: number; readonly kind: string }[];
   readonly leftOutCount: number;
@@ -227,11 +242,27 @@ export interface PlanHead {
     Record<string, { readonly sum: string; readonly without?: number }>
   >;
 }
+export interface FileWordsOf {
+  readonly fieldId: string;
+  readonly words: readonly { readonly word: string; readonly row: number }[];
+}
 export interface PlannedFile {
   readonly head: PlanHead;
   readonly records: readonly PlannedRecord[];
 }
 const NAMED = 50;
+/** So many different words of one column are asked about. */
+const WORDS = 2000;
+/** So many records that somebody called one are named by their rows. */
+const JOINED_NAMED = 12;
+const rowsInWords = (rows: readonly number[]): string =>
+  rows.length > 20
+    ? `${rows.slice(0, 20).join(', ')} and ${String(rows.length - 20)} more`
+    : `${rows.slice(0, -1).join(', ')} and ${String(rows.at(-1))}`;
+/** Which records were asked about, and of which rows: where a column goes
+ * elsewhere and they come out otherwise, the answers are for others. */
+const apartMark = (found: readonly (readonly (number | boolean)[])[]) =>
+  createHash('sha256').update(JSON.stringify(found)).digest('hex').slice(0, 32);
 
 /** Which rows are left when a record was written more than once: one part of a
  * list that is the same part several times over, else one of each. Two equal
@@ -286,20 +317,35 @@ export function plannedFile(
         ),
     request.reads,
   );
+  const wordsFound = across ? [] : wordsIn(request, read, byId);
+  const meant = across ? read : withWords(request, read);
+  // The list's own totals are of the columns as they stand, before two of them
+  // become one amount.
+  const own =
+    request.sides && request.choices && !read.asks.length
+      ? ownTotals(read, meant)
+      : { of: meant, at: null, leftOut: [], stops: [] };
   const sided =
     request.sides && request.choices && !read.asks.length
-      ? twoSided(read, request.choices, request.currencies, request.sides, byId)
+      ? twoSided(
+          own.of,
+          request.choices,
+          request.currencies,
+          request.sides,
+          byId,
+        )
       : null;
+  const seat = (index: number) => own.at?.[index] ?? index;
   const choices = sided?.choices ?? request.choices;
   const currencies = sided?.currencies ?? request.currencies;
   const wide = across ? spread(read.headers, read.rows, across) : null;
   const headers = sided?.headers ?? wide?.headers ?? read.headers;
-  const rows = sided?.rows ?? wide?.rows ?? read.rows;
+  const rows = sided?.rows ?? wide?.rows ?? meant.rows;
   const words = sided?.words ?? wide?.rows ?? read.words;
   const placeOf = (row: number) =>
     read.places[
       sided
-        ? sided.origins[row - 2]!.at
+        ? seat(sided.origins[row - 2]!.at)
         : wide
           ? wide.origins[row - 2]!.row - 2
           : row - 2
@@ -312,11 +358,12 @@ export function plannedFile(
   const empty = {
     headers,
     ...(sided && { choices: sided.choices, currencies: sided.currencies }),
-    notes: [...read.notes, ...(wide?.notes ?? [])],
+    notes: [...read.notes, ...(wide?.notes ?? []), ...(sided?.notes ?? [])],
     asks: read.asks,
     repeated: { groups: 0, some: [] },
     apart: { count: 0, some: [] },
-    stops: sided?.stops ?? wide?.stops ?? [],
+    ...(wordsFound.length && { words: wordsFound }),
+    stops: [...own.stops, ...(sided?.stops ?? wide?.stops ?? [])],
     leftOut: [],
     leftOutCount: 0,
     count: 0,
@@ -405,18 +452,24 @@ export function plannedFile(
       }
     }
 
+  const saidOnce = currencies?.find((code) => code);
   const groups: { key: string | null; rows: number[] }[] = [];
   const firstOf = new Map<string, { key: string | null; rows: number[] }>();
   for (const row of data) {
     const cells = cellsOf.get(row) ?? rows[row - 2]!;
     const parts = keyed?.map(({ at, as }) =>
-      chosen[at]?.linkTo ? foldedKey(cells[at]!) : comparedAs(as, cells[at]!),
+      // No column has it: the currency that was said for all of them.
+      at < 0
+        ? (saidOnce ?? '')
+        : chosen[at]?.linkTo
+          ? foldedKey(cells[at]!)
+          : comparedAs(as, cells[at]!),
     );
     const gap = parts?.findIndex((part) => part === '') ?? -1;
     if (gap >= 0 && !why.has(row))
       refuse(
         row,
-        headers[keyed![gap]!.at]!,
+        headers[keyed![gap]!.at] ?? null,
         'Without it nobody can tell whether this row is there already.',
       );
     const key = parts && gap < 0 ? JSON.stringify(parts) : null;
@@ -463,10 +516,31 @@ export function plannedFile(
   // One key brings rows together wherever they stand. Where they stand apart, or
   // some of them are the same, two lists may be pasted under each other: then the
   // person says whether it is one record, and without a word it stays out.
-  const apart: { rows: readonly number[]; same: boolean }[] = [];
+  const apart: Apart[] = [];
+  const nameOf = (row: number) =>
+    keyed!
+      .map(({ at }) => cellsOf.get(row)?.[at] ?? '')
+      .join(', ')
+      .slice(0, 100);
+  const joined: string[] = [];
   const twice = new Map<number, number>();
   const staysOut = new Map<number, string>();
-  if (request.lineFields) {
+  if (request.lineFields && request.once !== undefined)
+    onceEach(
+      { ...request, once: request.once },
+      {
+        chosen,
+        headers,
+        groups,
+        why,
+        placeOf,
+        // As the file has it: two accounts of it may go to one of ours.
+        wordOf: (row, column) => (words[row - 2]![column] ?? '').trim(),
+        cellOf: (row, column) => cellsOf.get(row)?.[column] ?? '',
+      },
+      { apart, joined, twice, staysOut },
+    );
+  else if (request.lineFields) {
     const at = new Map(data.map((row, place) => [row, place]));
     const saysOf = (row: number) =>
       JSON.stringify(
@@ -474,6 +548,7 @@ export function plannedFile(
           field ? (cellsOf.get(row)?.[column] ?? '').trim() : '',
         ),
       );
+    const found: { group: (typeof groups)[number]; says: string[] }[] = [];
     for (const group of groups) {
       const { rows: own } = group;
       if (own.length < 2 || own.some((row) => why.has(row))) continue;
@@ -484,13 +559,23 @@ export function plannedFile(
           next === 0 || at.get(row)! === at.get(own[next - 1]!)! + 1,
       );
       if (together && !same) continue;
-      apart.push({ rows: own, same });
+      apart.push({ rows: own, same, name: nameOf(own[0]!) });
+      found.push({ group, says });
+    }
+    for (const [index, { group, says }] of found.entries()) {
+      const { rows: own } = group;
+      const { same } = apart[index]!;
       const answer =
         request.joined?.rows?.[String(placeOf(own[0]!))] ??
         request.joined?.all ??
         'out';
       const places = [...new Set(own.map(placeOf))].join(', ');
-      if (answer === 'one') continue;
+      if (answer === 'one') {
+        joined.push(
+          `Rows ${rowsInWords([...new Set(own.map(placeOf))])} count as one record.`,
+        );
+        continue;
+      }
       if (answer === 'twice' && same) {
         const once = new Set(onceOf(says));
         const first = new Map(
@@ -595,8 +680,9 @@ export function plannedFile(
   );
   const leftOut = [
     ...good.leftOut.map(({ row, kind }) => ({ row: placeOf(row), kind })),
+    ...own.leftOut,
     ...(sided?.none ?? []).map((at) => ({
-      row: read.places[at]!,
+      row: read.places[seat(at)]!,
       kind: 'nothing on either side',
     })),
     ...[...copies, ...twice].map(([row, first]) => ({
@@ -623,15 +709,30 @@ export function plannedFile(
         groups: alike.length,
         some: alike.slice(0, 20).map((group) => group.map(placeOf)),
       },
+      // Whoever says yes reads which rows somebody called one record: their
+      // amounts are all in it.
+      ...(joined.length && {
+        notes: [
+          ...empty.notes,
+          `${joined
+            .slice(0, JOINED_NAMED)
+            .join(
+              ' ',
+            )}${joined.length > JOINED_NAMED ? ` And ${String(joined.length - JOINED_NAMED)} more that were asked about.` : ''}`,
+        ],
+      }),
       apart: {
         count: apart.length,
-        some: apart.slice(0, NAMED).map(({ rows: own, same }) => ({
+        of: apartMark(
+          apart.map(({ rows: own, same }) => [same, ...own.map(placeOf)]),
+        ),
+        ...(request.once !== undefined && {
+          within: byId.get(request.once)?.label ?? '',
+        }),
+        some: apart.slice(0, NAMED).map(({ rows: own, same, name }) => ({
           row: placeOf(own[0]!),
           rows: [...new Set(own.map(placeOf))],
-          name: keyed!
-            .map(({ at }) => cellsOf.get(own[0]!)?.[at] ?? '')
-            .join(', ')
-            .slice(0, 100),
+          name,
           same,
         })),
       },
@@ -642,6 +743,222 @@ export function plannedFile(
     },
     records,
   };
+}
+
+interface Apart {
+  readonly rows: readonly number[];
+  readonly same: boolean;
+  readonly name: string;
+}
+type ReadSheet = ReturnType<typeof sheetRows>;
+
+/** The rows without those that the list itself calls a total, each compared with
+ * what stands above it: one that says something else stops everything. */
+function ownTotals<R extends ReadSheet>(
+  read: ReadSheet,
+  meant: R,
+): {
+  readonly of: R;
+  /** Where each row that is left stood; none: all are left. */
+  readonly at: readonly number[] | null;
+  readonly leftOut: readonly { row: number; kind: string }[];
+  readonly stops: readonly string[];
+} {
+  const { rows, headers } = meant;
+  const called = new Set(
+    rows.flatMap((cells, at) =>
+      isTotalLabel(cells.find((cell) => cell.trim()) ?? '') ? [at] : [],
+    ),
+  );
+  if (!called.size) return { of: meant, at: null, leftOut: [], stops: [] };
+  const found = profileCsv(headers, rows, 'XXX');
+  const kinds = new Map(
+    found.excludedRows.map(({ row, kind }) => [row - 2, kind]),
+  );
+  const wrong = new Set(
+    found.columns.flatMap((one) =>
+      !one.secret && one.money?.ownTotal && one.money.ownTotal.agrees !== true
+        ? [one.money.ownTotal.row - 2]
+        : [],
+    ),
+  );
+  const at = rows.flatMap((_, index) => (called.has(index) ? [] : [index]));
+  const place = new Map(at.map((index, now) => [index, now]));
+  const leftOut: { row: number; kind: string }[] = [];
+  const stops: string[] = [];
+  for (const index of called) {
+    const kind = kinds.get(index);
+    const row = read.places[index]!;
+    if ((kind === 'grandTotal' || kind === 'subtotal') && !wrong.has(index))
+      leftOut.push({
+        row,
+        kind: `${kind === 'subtotal' ? 'subtotal' : 'total'} row, which is what the rows add up to`,
+      });
+    else
+      stops.push(
+        `Row ${String(row)} is called a total and is not what the rows above it add up to. Correct the list, or take that row out.`,
+      );
+  }
+  return {
+    at,
+    leftOut,
+    stops,
+    of: {
+      ...meant,
+      rows: at.map((index) => rows[index]!),
+      words: at.map((index) => meant.words[index]!),
+      problems: meant.problems.flatMap((one) =>
+        place.has(one.at) ? [{ ...one, at: place.get(one.at)! }] : [],
+      ),
+    },
+  };
+}
+
+/** The words of a column of choices that no choice is called, and those of the
+ * columns somebody asked about: each once, where it stands first. */
+function wordsIn(
+  { choices, means, wordsOf = [] }: PlanRequest,
+  read: ReadSheet,
+  byId: ReadonlyMap<string, ImportField>,
+): readonly FileWordsOf[] {
+  return (choices ?? []).flatMap((id, column) => {
+    const field = id === null ? undefined : byId.get(id);
+    if (!field || (!field.options && !wordsOf.includes(field.fieldId)))
+      return [];
+    const known = new Set(
+      wordsOf.includes(field.fieldId)
+        ? []
+        : field.options!.flatMap(({ optionId, label }) => [
+            foldedKey(optionId),
+            foldedKey(label),
+          ]),
+    );
+    const said = means?.[field.fieldId] ?? {};
+    const found = new Map<string, { word: string; row: number }>();
+    for (const [at, cells] of read.rows.entries()) {
+      const word = cells[column]!.trim();
+      const key = foldedKey(word);
+      if (
+        word &&
+        !known.has(key) &&
+        !found.has(key) &&
+        !Object.hasOwn(said, word) &&
+        // A row that only adds others up names nothing.
+        !isTotalLabel(cells.find((cell) => cell.trim()) ?? '')
+      )
+        found.set(key, { word, row: read.places[at]! });
+      if (found.size >= WORDS) break;
+    }
+    return found.size
+      ? [{ fieldId: field.fieldId, words: [...found.values()] }]
+      : [];
+  });
+}
+/** The rows with what their words stand for here; `words` stays as it was. */
+function withWords<R extends ReadSheet>(
+  { choices, means }: PlanRequest,
+  read: R,
+): R {
+  const by = (choices ?? []).map((id) => {
+    const said = id === null ? undefined : means?.[id];
+    return said
+      ? new Map(
+          Object.entries(said)
+            .filter(([, is]) => is !== '')
+            .map(([word, is]) => [foldedKey(word), is]),
+        )
+      : undefined;
+  });
+  return by.some(Boolean)
+    ? {
+        ...read,
+        rows: read.rows.map((cells) =>
+          cells.map((cell, at) => by[at]?.get(foldedKey(cell.trim())) ?? cell),
+        ),
+      }
+    : read;
+}
+
+/** One value on several rows of one record: an account that stands twice in a
+ * list of balances. The person says whether each is a line of its own or it was
+ * written twice; it is never added up without a word, and without an answer the
+ * record stays out. */
+function onceEach(
+  request: PlanRequest & { readonly once: string },
+  of: {
+    readonly chosen: readonly (ImportField | null)[];
+    readonly headers: readonly string[];
+    readonly groups: { key: string | null; rows: number[] }[];
+    readonly why: ReadonlyMap<number, readonly string[]>;
+    readonly placeOf: (row: number) => number;
+    readonly wordOf: (row: number, column: number) => string;
+    readonly cellOf: (row: number, column: number) => string;
+  },
+  into: {
+    readonly apart: Apart[];
+    readonly joined: string[];
+    readonly twice: Map<number, number>;
+    readonly staysOut: Map<number, string>;
+  },
+): void {
+  const { chosen, placeOf } = of;
+  const column = chosen.findIndex((one) => one?.fieldId === request.once);
+  if (column < 0) return;
+  const amount = chosen.findIndex((one) => one?.currency !== undefined);
+  for (const group of of.groups) {
+    const by = new Map<string, number[]>();
+    for (const row of group.rows) {
+      const key = foldedKey(of.wordOf(row, column));
+      if (key) by.set(key, [...(by.get(key) ?? []), row]);
+    }
+    const out: string[] = [];
+    for (const rows of by.values()) {
+      // One row of the file with something on both sides is two lines, not two rows.
+      const places = [...new Set(rows.map(placeOf))];
+      if (places.length < 2) continue;
+      const first = places[0]!;
+      const says = (place: number) =>
+        JSON.stringify(
+          rows
+            .filter((row) => placeOf(row) === place)
+            .map((row) => chosen.map((one, at) => one && of.cellOf(row, at))),
+        );
+      const same = places.every((place) => says(place) === says(first));
+      const name = of.wordOf(rows[0]!, column).slice(0, 100);
+      into.apart.push({ rows, same, name });
+      const answer =
+        request.joined?.rows?.[String(first)] ?? request.joined?.all ?? 'out';
+      const label = chosen[column]!.label;
+      const stands = `${label} ${name} stands on rows ${rowsInWords(places)}`;
+      if (answer === 'one') {
+        const sum = rows.reduce<ExactDecimal>((all, row) => {
+          const cell =
+            amount < 0 ? null : parseStoredNumber(of.cellOf(row, amount));
+          return cell ? add(all, cell) : all;
+        }, ZERO);
+        into.joined.push(
+          `${stands}: each is a line of its own${amount < 0 ? '' : `, together ${toDecimalString(sum)}`}.`,
+        );
+      } else if (answer === 'twice' && same) {
+        for (const row of rows)
+          if (placeOf(row) !== first) into.twice.set(row, rows[0]!);
+        group.rows = group.rows.filter(
+          (row) => !rows.includes(row) || placeOf(row) === first,
+        );
+        into.joined.push(`${stands} and was written twice: it counts once.`);
+      } else
+        out.push(
+          answer === 'twice'
+            ? `${stands}, and they are not the same, so it was not written twice. Say that each is a line of its own, or correct the list.`
+            : `${stands}. Nobody said whether each is a line of its own or it was written twice.`,
+        );
+    }
+    if (out.length)
+      into.staysOut.set(
+        group.rows[0]!,
+        `${out.slice(0, 12).join(' ')}${out.length > 12 ? ` And ${String(out.length - 12)} more.` : ''} So nothing of this list comes in.`,
+      );
+  }
 }
 
 // ---- Off the thread that answers everybody else --------------------------------

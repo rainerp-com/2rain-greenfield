@@ -3,6 +3,7 @@
  * two columns is read. No database is needed.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
@@ -22,8 +23,15 @@ import {
   sideFields,
   twoSided,
 } from '../../packages/postgres-provider/src/two-sided-amount.js';
-import { fileCard } from '../../packages/operations-agent/src/file-plan.js';
-import type { FileJobState } from '../../packages/runtime/src/record-file-import.js';
+import {
+  fileCard,
+  fileOfWords,
+  notReadAnswer,
+} from '../../packages/operations-agent/src/file-plan.js';
+import type {
+  FileImportState,
+  FileJobState,
+} from '../../packages/runtime/src/record-file-import.js';
 import { entriesPage } from '../helpers/books-in-designs.js';
 import {
   BILL_TYPE,
@@ -42,7 +50,11 @@ test('journals take a list only with their lines and their step', () => {
   );
   assert.deepEqual(
     offers.map(({ step }) => step?.label),
-    ['Post it with its lines'],
+    [
+      'Post it with its lines',
+      'Bring in as the balances when the books start',
+      'Bring in as old books, month by month',
+    ],
     'a journal is offered without being posted, or not at all',
   );
   // What the step or the ledger writes is no column.
@@ -270,4 +282,97 @@ test('two columns, or one with a sign, are one amount and its choice', () => {
   assert.equal(placeOfTotal(['name', signed], SIDES, second), 1);
   assert.equal(placeOfTotal(['name', 'side', 'amount'], SIDES, first), 2);
   assert.equal(placeOfTotal(['name'], SIDES, first), -1);
+});
+
+test('moving over goes by what a type declares, under any name', () => {
+  // The journals of a company that calls them something else: every name of the
+  // type is another one, and nothing of the program is told.
+  const renamed = JSON.parse(
+    JSON.stringify(booksAuthored([])).replaceAll(
+      'bookkeeping_draft',
+      'custom_harbour_note',
+    ),
+  ) as ReturnType<typeof booksAuthored>;
+  const offers = fileImportOffers(renamed).filter(
+    ({ entityId, starts }) =>
+      starts && entityId === `${NS}:entity.custom_harbour_note`,
+  );
+  assert.deepEqual(
+    offers.map(({ step, starts }) => [step?.kind, starts?.title]),
+    [
+      [undefined, 'Entries from a file'],
+      ['openBooks', 'Balances when the books start'],
+      ['oldBooks', 'Old books by month'],
+    ],
+  );
+  const months = offers[2]!.starts!;
+  assert.deepEqual(
+    months.columns!.map(({ label, month }) => [label, month]),
+    [
+      ['Month', true],
+      ['Account', undefined],
+      ['Debit or credit', undefined],
+      ['Amount', undefined],
+      [undefined, undefined],
+    ],
+  );
+  assert.equal(
+    fileImportDesignProblem(renamed, {
+      ...months,
+      entityId: offers[2]!.entityId,
+    } as FileImportDeclaration),
+    null,
+  );
+  // The engines, the block and the ledger's part name no type, page or company.
+  for (const file of [
+    'packages/postgres-provider/src/opening-balances-step.ts',
+    'packages/postgres-provider/src/old-books-step.ts',
+    'packages/postgres-provider/src/account-put-step.ts',
+    'packages/postgres-provider/src/two-sided-amount.ts',
+    'packages/postgres-provider/src/file-rows.ts',
+    'packages/postgres-provider/src/file-import-jobs.ts',
+    'packages/canonical-model/src/journal-row-step.ts',
+    'packages/canonical-model/src/account-row-step.ts',
+    'db/migrations/0413_moving_over.sql',
+  ])
+    assert.doesNotMatch(
+      readFileSync(file, 'utf8'),
+      /northstar\.app|bookkeeping_|custom_[a-z]|Old books by month['"`]\s*\)/u,
+      `${file} names a type`,
+    );
+});
+
+test('the chat asks what the whole list is, and takes no other answer', () => {
+  const match = {
+    stage: 'match',
+    fields: [{ fieldId: 'month', label: 'Month' }],
+    columns: [
+      {
+        header: 'Month',
+        example: '2026-01',
+        proposal: { kind: 'field', fieldId: 'month' },
+      },
+    ],
+    money: [],
+    rows: 3,
+    missing: [],
+    ways: {
+      label: 'What the list has for each month',
+      choices: [
+        { id: 'stood', label: 'Where each account stood' },
+        { id: 'moved', label: 'What moved' },
+      ],
+    },
+  } as unknown as Extract<FileImportState, { stage: 'match' }>;
+  const asked = JSON.stringify(notReadAnswer('old.xlsx', 'journals', match));
+  assert.match(asked, /"way":\{"about":"What the list has for each month"/u);
+  assert.match(asked, /"id":"moved"/u);
+  const file = { name: 'old.xlsx', job: 'j', sheets: [] };
+  const read = (way: string) =>
+    fileOfWords(file as never, { way } as never, match as never);
+  assert.equal(read('moved').way, 'moved');
+  assert.throws(
+    () => read('both'),
+    /way: one of stood \(Where each account stood\)/u,
+  );
 });

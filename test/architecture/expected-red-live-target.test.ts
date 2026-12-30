@@ -811,11 +811,11 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2683;
+const CLASSIFIED = 2691;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1; recounted by HARDEN-1): 12 GRANT, 6 DO blocks (4 dynamic SQL,
+ * round 1; recounted by HARDEN-1): 12 GRANT, 7 DO blocks (5 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
@@ -842,6 +842,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'moving-over-machine-not-twice', // DO-block phrase of fixed_asset_entry_stands (0413; read by hand: nothing later says that function anew)
   'runtime-writes-give-up', // GRANT (0190 give-ups: runtime reads, never writes; no later migration grants on the table)
   'sched-3a-no-booking-yes', // DO-block trigger list (0245: the booking grant table's row)
   'sched4a-runtime-cannot-deliver', // GRANT (0144 deliver_schedule_inbox_entry to the worker only)

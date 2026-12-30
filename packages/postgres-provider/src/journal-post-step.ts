@@ -38,10 +38,10 @@ interface Doubts {
     readonly line: number;
     readonly account: string;
     readonly amount: string;
-    readonly doubt: keyof typeof LINE;
+    readonly doubt: keyof typeof LINE_DOUBTS;
   }[];
 }
-const LINE = {
+export const LINE_DOUBTS = {
   unknown: (code: string) =>
     `there is no account ${code} in this company. Add it first, or correct the code.`,
   inactive: (code: string) =>
@@ -66,7 +66,7 @@ const LINE = {
     `the line names a sales tax, and account ${code} is no tax account. Leave the tax out, or use the account of that tax.`,
 } as const;
 
-const refused = (reason: string, sentence: string): StepRefused => ({
+export const refusedAs = (reason: string, sentence: string): StepRefused => ({
   kind: 'refused',
   reason,
   sentence,
@@ -88,22 +88,22 @@ const plain = (amount: bigint, places: number): string => {
 function problemOf(found: Doubts): StepRefused | null {
   const { currency, day, booksStart, closedThrough, count } = found;
   if (booksStart === null)
-    return refused(
+    return refusedAs(
       'closed',
       'The books of this company have not started yet. Set the day they start first.',
     );
   if (found.places === null)
-    return refused(
+    return refusedAs(
       'refused',
       `The books do not know the currency “${currency}”. Use its three capital letters, for example CAD.`,
     );
   if (closedThrough !== null && day <= closedThrough)
-    return refused(
+    return refusedAs(
       'closed',
       `The books are closed through ${closedThrough}, and this is dated ${day}.`,
     );
   if (day < booksStart)
-    return refused(
+    return refusedAs(
       'closed',
       `The books start on ${booksStart}, and this is dated ${day}.`,
     );
@@ -116,7 +116,7 @@ function problemOf(found: Doubts): StepRefused | null {
         .sort((a, b) => a.line - b.line)
         .map(({ line, account, amount, doubt }) => ({
           line,
-          says: LINE[doubt](account, amount),
+          says: LINE_DOUBTS[doubt](account, amount),
           ...(doubt === 'unknown' && { missing: account }),
         })),
     };
@@ -127,13 +127,13 @@ function problemOf(found: Doubts): StepRefused | null {
   if (debit !== credit) {
     const say = (amount: bigint) =>
       `${plain(amount, found.places!)} ${currency}`;
-    return refused(
+    return refusedAs(
       'refused',
       `Debit is ${say(debit)} and credit is ${say(credit)}: ${say(debit - credit)} ${debit > credit ? 'of credit' : 'of debit'} is missing.`,
     );
   }
   return count < 2 || count > 200
-    ? refused(
+    ? refusedAs(
         'refused',
         count < 2
           ? 'An entry needs at least two lines, one debit and one credit.'
@@ -142,13 +142,14 @@ function problemOf(found: Doubts): StepRefused | null {
     : null;
 }
 
-export function postJournalEngine(options: {
-  readonly pool: Pool;
+type Presses = {
   readonly operationGateway: SemanticOperationGateway;
   readonly mediation: SemanticOperationMediationAuthority;
-}): StepEngine {
-  const { pool, operationGateway, mediation } = options;
-  type View = Parameters<typeof operationGateway.invoke>[0];
+};
+type View = Parameters<SemanticOperationGateway['invoke']>[0];
+/** A type's own “ready” move and its own Post, and how a step presses them: for
+ * every step that makes an entry of a journal and its lines. */
+export function journalPresses({ operationGateway, mediation }: Presses) {
   const actsOf = (view: RequestRuntimeView, thing: StepThing) => {
     const post = postOf(view, thing.entityId);
     if (!post) return null;
@@ -203,6 +204,22 @@ export function postJournalEngine(options: {
       },
       mediation.issueInvocation(view as View, 'UI', thing.company),
     );
+  return { actsOf, invoke };
+}
+/** What the books say no to, in words; a fault stays one. */
+export const said = (error: unknown): StepRefused => {
+  if (error instanceof Error && error.message === 'ledger.unavailable')
+    return { kind: 'refused', reason: 'notAllowed' };
+  const books = booksRefused(error);
+  if (books) return refusedAs('refused', books);
+  throw error;
+};
+
+export function postJournalEngine(
+  options: Presses & { readonly pool: Pool },
+): StepEngine {
+  const { pool, operationGateway, mediation } = options;
+  const { actsOf, invoke } = journalPresses(options);
   const doubtsOf = async (
     view: RequestRuntimeView,
     thing: StepThing,
@@ -219,15 +236,6 @@ export function postJournalEngine(options: {
           ),
       )
     ).rows[0]!.told;
-  /** What the books say no to, in words; a fault stays one. */
-  const said = (error: unknown): StepRefused => {
-    if (error instanceof Error && error.message === 'ledger.unavailable')
-      return { kind: 'refused', reason: 'notAllowed' };
-    const books = booksRefused(error);
-    if (books) return refused('refused', books);
-    throw error;
-  };
-
   return Object.freeze({
     kind: 'postJournal',
     async may(view, thing) {
@@ -281,14 +289,17 @@ export function postJournalEngine(options: {
         const problem = problemOf(found);
         if (problem) return problem;
         // A journal whose lines carry marks (a job, a shop) is posted only with
-        // the grant of its own review. The caller's one yes covers it: the grant
-        // is used below, in this transaction, and leaves this step nowhere.
+        // the grant of its own review. The caller's one yes covers it: looking
+        // gives none and stores none, and the press below makes its own.
         const prepared = acts.reviewed
           ? await operationGateway.prepareIssueConfirmation(
               view as View,
               acts.post,
               recordId,
               thing.company!,
+              undefined,
+              undefined,
+              false,
             )
           : null;
         const input = prepared?.review.input ?? {
@@ -319,7 +330,13 @@ export function postJournalEngine(options: {
                 acts.post,
                 input as ImmutableJsonValue,
                 yes.requestKey,
-                prepared?.grant ?? true,
+                prepared
+                  ? mediation.issueJournalGrant(
+                      view as View,
+                      acts.post,
+                      input as ImmutableJsonValue,
+                    )
+                  : true,
               );
               return done.outcome === 'succeeded'
                 ? {

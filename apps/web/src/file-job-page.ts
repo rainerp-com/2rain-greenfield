@@ -18,6 +18,8 @@ import type {
   FileJobSummary,
   FileRowsApart,
   FileSheetsChosen,
+  FileWordAsk,
+  FileWordsMean,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { repeatDayWords } from '../../../packages/canonical-model/src/monthly-books.js';
 import { escapeHtml as h } from './html.js';
@@ -80,16 +82,90 @@ const some = (rows: readonly number[]) =>
     : rows.map(n).join(', ');
 /** Records whose rows may be there twice. One answer for all of them, and one of
  * its own for each where that is not right; without any, they stay out. */
-export const rowsApart = ({ count, some: named }: FileRowsApart): string => {
+export const rowsApart = (apart: FileRowsApart): string => {
+  const { count, of, within, some: named } = apart;
+  // One value on several rows of one record, or records whose rows stand apart.
+  const words =
+    within === undefined
+      ? {
+          one: 'One record with all these rows',
+          legend: `${records(count)} may be there twice`,
+          says: 'Their rows do not stand together, or some of the rows are the same. That can be right, or two lists were put under each other. What nobody answers stays out, and is named.',
+          all: 'All of them',
+          leave: 'Leave them out',
+          head: 'Record',
+          same: 'Some rows are the same',
+          apart: 'The rows stand apart',
+        }
+      : {
+          one: 'Each row is a line of its own',
+          legend: `${within}: ${n(count)} ${count === 1 ? 'stands' : 'stand'} on several rows`,
+          says: 'That can be right, for example one row for each machine, or a row was written twice. They are never added up without your word: without an answer the whole list stays out.',
+          all: 'All of them',
+          leave: 'Not said',
+          head: within,
+          same: 'The rows are the same',
+          apart: 'The rows are different',
+        };
   const answers = (name: string, label: string, open: string, out: boolean) =>
-    `<select name="${h(name)}" aria-label="${h(label)}"><option value="">${h(open)}</option><option value="one">One record with all these rows</option><option value="twice">Written twice: take it once</option>${out ? '<option value="out">Leave it out</option>' : ''}</select>`;
-  return `<fieldset data-import-apart>${hidden('joinedAsked', 'yes')}<legend>${h(`${records(count)} may be there twice`)}</legend><p>Their rows do not stand together, or some of the rows are the same. That can be right, or two lists were put under each other. What nobody answers stays out, and is named.</p><label class="field">All of them ${answers('joined', 'All of them', 'Leave them out', false)}</label><table><caption>${h(count > named.length ? `The first ${n(named.length)} of ${n(count)}` : 'Each of them')}</caption><thead><tr><th scope="col">Record</th><th scope="col">Rows</th><th scope="col">What was found</th><th scope="col">This one</th></tr></thead><tbody>${named
+    `<select name="${h(name)}" aria-label="${h(label)}"><option value="">${h(open)}</option><option value="one">${h(words.one)}</option><option value="twice">Written twice: take it once</option>${out ? '<option value="out">Leave it out</option>' : ''}</select>`;
+  return `<fieldset data-import-apart>${hidden('joinedAsked', 'yes')}${of ? hidden('joinedOf', of) : ''}<legend>${h(words.legend)}</legend><p>${h(words.says)}</p><label class="field">${h(words.all)} ${answers('joined', words.all, words.leave, false)}</label><table><caption>${h(count > named.length ? `The first ${n(named.length)} of ${n(count)}` : 'Each of them')}</caption><thead><tr><th scope="col">${h(words.head)}</th><th scope="col">Rows</th><th scope="col">What was found</th><th scope="col">This one</th></tr></thead><tbody>${named
     .map(
       ({ row, rows, name, same }) =>
-        `<tr data-import-apart-row="${String(row)}"><th scope="row">${h(name)}</th><td>${h(some(rows))}</td><td>${same ? 'Some rows are the same' : 'The rows stand apart'}</td><td>${answers(`joined-${String(row)}`, `${name}, rows ${some(rows)}`, 'As all of them', true)}</td></tr>`,
+        `<tr data-import-apart-row="${String(row)}"><th scope="row">${h(name)}</th><td>${h(some(rows))}</td><td>${h(same ? words.same : words.apart)}</td><td>${answers(`joined-${String(row)}`, `${name}, rows ${some(rows)}`, 'As all of them', true)}</td></tr>`,
     )
     .join('')}</tbody></table></fieldset>`;
 };
+
+/** What words of the file stand for here: each asked once, whatever the number of
+ * its rows. The answers go by field and word, so other columns keep them. */
+export const wordAsks = (
+  asks: readonly FileWordAsk[],
+  means: FileWordsMean | undefined,
+): string => {
+  const said = Object.entries(means ?? {}).flatMap(([fieldId, own]) =>
+    Object.entries(own).map(([word, is]) => ({ fieldId, word, is })),
+  );
+  const at = (index: number, fieldId: string, word: string) =>
+    hidden(`meanField-${String(index)}`, fieldId) +
+    hidden(`meanWord-${String(index)}`, word);
+  const kept = said
+    .map(
+      ({ fieldId, word, is }, index) =>
+        at(index, fieldId, word) + hidden(`means-${String(index)}`, is),
+    )
+    .join('');
+  if (!asks.length) return kept;
+  const labels = [...new Set(asks.map(({ label }) => label))];
+  return (
+    kept +
+    labels
+      .map((label) => {
+        const own = asks.flatMap((ask, index) =>
+          ask.label === label ? [{ ask, index: said.length + index }] : [],
+        );
+        return `<fieldset data-import-words><legend>${h(`${label}: ${counted(own.length, 'word of your list', 'words of your list')} to choose for`)}</legend><p>Each is asked once, for all its rows. What you leave open is refused by its row.</p><table><thead><tr><th scope="col">In your list</th><th scope="col">Here it is</th></tr></thead><tbody>${own
+          .map(
+            ({ ask, index }) =>
+              `<tr data-import-word><th scope="row">${h(ask.word)}<small> row ${n(ask.row)}</small></th><td>${at(index, ask.fieldId, ask.word)}<select name="means-${String(index)}" aria-label="${h(`${label}: ${ask.word}`)}"><option value="">Choose</option>${ask.choices.map(({ id, label: words }) => `<option value="${h(id)}">${h(words)}</option>`).join('')}</select>${ask.says ? `<p>${h(ask.says)}</p>` : ''}</td></tr>`,
+          )
+          .join('')}</tbody></table></fieldset>`;
+      })
+      .join('')
+  );
+};
+/** The same answers as a form sent them back. */
+export function meansOf(
+  form: Readonly<Record<string, string>>,
+): FileWordsMean | undefined {
+  const means: Record<string, Record<string, string>> = {};
+  for (const [key, fieldId] of Object.entries(form)) {
+    const at = /^meanField-(\d{1,5})$/u.exec(key)?.[1];
+    const word = at && form[`meanWord-${at}`];
+    if (word) (means[fieldId] ??= {})[word] = form[`means-${at}`] ?? '';
+  }
+  return Object.keys(means).length ? means : undefined;
+}
 
 const STATE: Readonly<Record<FileJobSummary['state'], string>> = {
   gathering: 'is being checked',
@@ -272,7 +348,19 @@ function reviewStep(
       label,
       money(sum, currency),
     ]),
-  )}${all && review.does ? `<p data-import-does>${h(review.does)}</p>` : ''}${
+  )}${(review.tells ?? [])
+    .map(
+      ({ sentences, tables }) =>
+        sentences.map((one) => `<p data-import-tells>${h(one)}</p>`).join('') +
+        tables
+          .map(({ title, columns, rows }) =>
+            table('data-import-tells', title, columns, rows),
+          )
+          .join(''),
+    )
+    .join(
+      '',
+    )}${all && review.does ? `<p data-import-does>${h(review.does)}</p>` : ''}${
     review.missing?.length
       ? `<p data-import-missing>${h(`Rows name these, and nobody has them here: ${review.missing.join(', ')}.`)}</p>`
       : ''
@@ -348,7 +436,7 @@ function standing(
       : `Saved: ${n(job.done)}. Not saved: ${n(job.skipped + job.failed)}.`,
   )}</p>${job.laterDay ? `<p data-import-undo-day>${h(`What stayed before because its month was closed goes back on ${repeatDayWords(job.laterDay)}; that month stays as it is. All else goes back on its own day.`)}</p>` : ''}${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? `<p>It goes on when you leave this page. ${again}</p>` : ''}${form(job.jobId, buttons)}</section>${stays(stay, job)}${
     state.anotherDay
-      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day; that month then stays as it is. Only this goes on that day: anything else that is left is tried on its own day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
+      ? `<form class="panel" method="post" data-import-another-day>${hidden('importAction', 'job')}${hidden('jobId', job.jobId)}${hidden('key', randomUUID())}<p>What stayed because its month was closed since can go back on a later day; that month then stays as it is. Only this goes on that day: anything else that is left is tried on its own day. If that month is open again by now, take the import back from its own page instead: then each goes on its own day. You read it once more before anything is done.</p><label class="field">On which day <input type="date" name="day" required></label><p>${button('undoOn', 'Turn these back on this day')}</p></form>`
       : ''
   }${notSaved(state, parts)}`;
 }

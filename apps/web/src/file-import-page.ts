@@ -9,6 +9,7 @@ import type {
   FileImportTarget,
   FileJoined,
   FileJobSummary,
+  FileWordsMean,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { displayInstant } from './date-time-field.js';
 import { escapeHtml as h } from './html.js';
@@ -19,6 +20,7 @@ import {
   rowsApart,
   sheetCarried,
   sheetChoice,
+  wordAsks,
 } from './file-job-page.js';
 import { messageAttributes, messageBody } from './message-render.js';
 
@@ -51,6 +53,10 @@ export interface FileImportPage {
   /** What the person said of rows that are the same. */
   readonly repeats?: 'each' | 'one';
   readonly joined?: FileJoined;
+  /** Which of the ways its step names the whole list is. */
+  readonly way?: string;
+  /** What they said that words of the file stand for. */
+  readonly means?: FileWordsMean;
   /** The files brought in before, and whether this person may take one back. */
   readonly earlier?: {
     readonly imports: readonly FileImportSummary[];
@@ -278,6 +284,10 @@ export function renderFileImportPage(page: FileImportPage): string {
           )
           .join('')
       : '';
+    // What the list as a whole is: nothing in it says so.
+    const ways = match.ways
+      ? `<fieldset data-import-ways><legend>${h(match.ways.label)}</legend>${match.ways.choices.map(({ id, label }) => `<p><label><input type="radio" name="way" value="${h(id)}" required${(match.ways!.said ?? page.way) === id ? ' checked' : ''}> ${h(label)}</label></p>`).join('')}</fieldset>`
+      : '';
     const kinds = match.kinds
       ? `<fieldset data-import-kinds><legend>What are the records of this file?</legend>${match.kinds.map((kind) => `<label><input type="checkbox" name="kind:${h(kind.optionId)}" value="yes"${page.kinds?.includes(kind.optionId) ? ' checked' : ''}> ${h(kind.label)}</label>`).join('')}</fieldset>`
       : '';
@@ -294,6 +304,7 @@ export function renderFileImportPage(page: FileImportPage): string {
     const asks =
       answered +
       columnAsks(match.asks ?? [], headers) +
+      (match.job === undefined ? '' : wordAsks(match.words ?? [], page.means)) +
       (match.repeated
         ? `<fieldset data-import-repeats><legend>Some rows are the same</legend><p>${h(`The same in every cell: ${match.repeated.some.map((rows) => `rows ${rows.join(', ')}`).join('; ')}${match.repeated.groups > match.repeated.some.length ? `; and ${String(match.repeated.groups - match.repeated.some.length)} more` : ''}. Are they separate records, or was a row written twice?`)}</p><label><input type="radio" name="repeats" value="each" required> Separate records: add each</label><label><input type="radio" name="repeats" value="one" required> Written twice: add one of each</label></fieldset>`
         : page.repeats && match.job !== undefined
@@ -303,6 +314,7 @@ export function renderFileImportPage(page: FileImportPage): string {
         ? rowsApart(match.apart)
         : page.joined && match.job !== undefined
           ? hidden('joinedAsked', 'yes') +
+            (page.joined.of ? hidden('joinedOf', page.joined.of) : '') +
             (page.joined.all ? hidden('joined', page.joined.all) : '') +
             Object.entries(page.joined.rows ?? {})
               .map(([row, answer]) => hidden(`joined-${row}`, answer))
@@ -312,7 +324,7 @@ export function renderFileImportPage(page: FileImportPage): string {
       match.missing.length
         ? `<p class="panel" role="status">Every record needs ${h(match.missing.join(', '))}, and no column has ${match.missing.length === 1 ? 'that name' : 'those names'}.</p>`
         : ''
-    }<form class="panel" method="post">${carried('check')}${kinds}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
+    }<form class="panel" method="post">${carried('check')}${kinds}${ways}${asks}${match.asksStyle ? styleChoice(page.style) : ''}${totalsAsked(page)}<table><caption>Columns of the file · ${String(match.rows)} rows</caption><thead><tr><th scope="col">Column</th><th scope="col">Example</th><th scope="col">Goes to</th>${money.size ? '<th scope="col">Currency</th>' : ''}<th scope="col">Proposal</th></tr></thead><tbody>${rows}</tbody></table>${money.size ? `<p>For each column that goes to ${h(match.fields.flatMap((field) => (money.has(field.fieldId) ? [field.label] : [])).join(', '))}, say in which currency its amounts are. Nothing is guessed and nothing is converted.</p>` : ''}<button class="primary-action" type="submit">Check the file</button></form>${fieldForms}${again}`;
   }
 
   function checkStep(

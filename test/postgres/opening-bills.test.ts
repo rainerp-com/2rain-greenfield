@@ -513,7 +513,10 @@ test(
                 '1.00',
               ]),
             );
-            assert.match(more.text, /more than 50 rows/u);
+            // BOOKS-IN-1: more of them are not refused any more, they are a job;
+            // and looking at it adds none.
+            assert.match(more.text, /“Pasted rows”: \d+ of 51/u);
+            assert.doesNotMatch(more.text, /Added/u);
             assert.equal((await w.net())['1100'], before + 50);
             // A draft has its Issue; the way in for old bills is the page only.
             const recordId = randomUUID();

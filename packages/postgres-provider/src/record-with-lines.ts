@@ -1971,7 +1971,8 @@ export function recordWithLines(
 // -------------------------------------------------- helpers
 
 function sizeProblem(request: RecordWithLinesRequest): string | null {
-  const { lines, kinds, bytes } = RECORD_WITH_LINES_LIMITS;
+  const { kinds, bytes } = RECORD_WITH_LINES_LIMITS;
+  const lines = request.mostLines ?? RECORD_WITH_LINES_LIMITS.lines;
   const count = request.lines.reduce((sum, { rows }) => sum + rows.length, 0);
   if (!UUID.test(request.key) || !UUID.test(request.company))
     return 'This request does not say which form or which company it is from.';

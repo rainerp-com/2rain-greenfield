@@ -135,6 +135,50 @@ test('a file that posts, brought in and taken back in the chat', async (t) => {
         assert.equal(await w.entryCount(), 0, 'it was posted past the limit');
       },
     );
+    await t.test('the card says which rows count as one record', async () => {
+      const both = 'both.xlsx';
+      const rent = (side: 0 | 1) => [
+        '9',
+        day,
+        'Rent',
+        side ? '1010' : '6000',
+        side ? '' : '350.00',
+        side ? '350.00' : '',
+      ];
+      const again = await runtime.entry.run({ headers: PERSON }, (view) =>
+        runtime.fileImport.jobs!.keep(view, COMPANY, {
+          bytes: workbook([
+            {
+              name: 'Journal',
+              rows: [
+                ['Entry number', 'Date', 'Memo', 'Account', 'Debit', 'Credit'],
+                rent(0),
+                rent(1),
+                rent(0),
+                rent(1),
+              ],
+            },
+          ]),
+          name: both,
+        }),
+      );
+      assert.ok('job' in again, JSON.stringify(again));
+      limits = [];
+      yes = false;
+      await does({
+        file: both,
+        into,
+        reading: { ...reading, joined: 'one' },
+      });
+      yes = true;
+      assert.match(effect(), /Debit together 700\.00 CAD/u);
+      assert.match(
+        effect(),
+        /Rows 2, 3, 4 and 5 count as one record/u,
+        'the card does not say why it is 700.00',
+      );
+      assert.equal(await w.entryCount(), 0);
+    });
     let jobId = '';
     await t.test('the card says that it posts, and what comes to', async () => {
       limits = [limit({ kinds: 'all', above: cad(155_050n) })];

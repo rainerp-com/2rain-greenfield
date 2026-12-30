@@ -324,7 +324,8 @@ test('a record whose rows stand apart, or are there twice, waits for the personâ
     'K2,Nut,1',
   ];
   const open = await read(file);
-  assert.deepEqual(open.head.apart, {
+  const { of: asked, ...found } = open.head.apart;
+  assert.deepEqual(found, {
     count: 3,
     some: [
       { row: 2, rows: [2, 3, 9, 10], name: 'K1', same: true },
@@ -332,6 +333,10 @@ test('a record whose rows stand apart, or are there twice, waits for the personâ
       { row: 5, rows: [5, 6], name: 'K3', same: true },
     ],
   });
+  // Known by its records: the same question for the same ones, another for others.
+  assert.equal((await read(file, { all: 'one' })).head.apart.of, asked);
+  assert.notEqual((await read(file.slice(0, 8))).head.apart.of, asked);
+  assert.deepEqual(open.head.notes, []);
   // Nobody said a word: only what cannot be doubted comes in.
   assert.deepEqual(kept(open), [
     [[2, 3, 9, 10], false],
@@ -360,6 +365,14 @@ test('a record whose rows stand apart, or are there twice, waits for the personâ
     [[5, 6], true],
     [[7, 8], true],
   ]);
+  assert.deepEqual(once.head.notes, ['Rows 5 and 6 count as one record.']);
+  assert.deepEqual(
+    (await read(file, { all: 'one' })).head.notes,
+    [
+      'Rows 2, 3, 9 and 10 count as one record. Rows 4 and 11 count as one record. Rows 5 and 6 count as one record.',
+    ],
+    'nobody is told which rows were joined',
+  );
   assert.deepEqual(once.head.leftOut, [
     { row: 9, kind: 'the same as row 2' },
     { row: 10, kind: 'the same as row 3' },

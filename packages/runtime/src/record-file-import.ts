@@ -235,9 +235,19 @@ export interface FileJobReview {
     readonly currency: string | null;
   }[];
   readonly notes: readonly string[];
+  /** What the step tells of a record beside its sums. */
+  readonly tells?: readonly FileTells[];
   readonly leftOut: readonly { readonly row: number; readonly kind: string }[];
   readonly leftOutCount: number;
   readonly ignored: readonly string[];
+}
+export interface FileTells {
+  readonly sentences: readonly string[];
+  readonly tables: readonly {
+    readonly title: string;
+    readonly columns: readonly string[];
+    readonly rows: readonly (readonly string[])[];
+  }[];
 }
 export interface FileMoves {
   readonly currency: string;
@@ -354,6 +364,16 @@ export type FileImportState = {
         readonly some: readonly (readonly number[])[];
       };
       readonly apart?: FileRowsApart;
+      readonly words?: readonly FileWordAsk[];
+      /** What the list as a whole can be: the person says it. */
+      readonly ways?: {
+        readonly label: string;
+        readonly choices: readonly {
+          readonly id: string;
+          readonly label: string;
+        }[];
+        readonly said?: string;
+      };
     }
   | {
       readonly stage: 'check';
@@ -448,6 +468,8 @@ export interface FileImportFile {
   /** What the person said of records whose rows may be there twice. It is there
    * once they were asked, also when they answered nothing. */
   readonly joined?: FileJoined;
+  /** What words of the file stand for here. */
+  readonly means?: FileWordsMean;
   /** One per column: the currency the person said its amounts are in. */
   readonly currencies?: readonly (string | null)[];
   /** How the numbers are written, where the file does not say it. */
@@ -456,12 +478,27 @@ export interface FileImportFile {
   readonly typed?: Readonly<Record<string, string>>;
   /** What each of them is (customer, supplier), where the type has such roles. */
   readonly kinds?: readonly string[];
+  /** BOOKS-IN-1: which of the ways its step names the whole list is. */
+  readonly way?: string;
+  /** BOOKS-IN-1: amounts somebody said before there was this file. The file
+   * counts; these are only held against it, and each difference is named. */
+  readonly told?: readonly FileTold[];
+}
+/** One value of the column that a step asks about once (an account), and what
+ * stands on either side of it, as plain numbers; empty where nothing does. */
+export interface FileTold {
+  readonly of: string;
+  readonly sides: readonly [string, string];
 }
 
 /** Records of several rows of which nobody can tell whether they were written
  * once: their rows do not stand together, or some of them are the same. */
 export interface FileRowsApart {
   readonly count: number;
+  /** Known by it: which records these are, and of which rows. */
+  readonly of?: string;
+  /** Not the record but this column of it has one value on several rows. */
+  readonly within?: string;
   readonly some: readonly {
     /** The first of its rows: what an answer about it alone goes by. */
     readonly row: number;
@@ -476,9 +513,28 @@ export interface FileRowsApart {
  * and comes in once. Without an answer it stays out. */
 export type FileRowsJoined = 'one' | 'twice';
 export interface FileJoined {
+  /** What was asked when these were answered (`FileRowsApart.of`); where it is
+   * no longer that, it is asked anew. */
+  readonly of?: string;
   readonly all?: FileRowsJoined;
   /** For one of them, by its first row; `out`: it stays out whatever `all`. */
   readonly rows?: Readonly<Record<string, FileRowsJoined | 'out'>>;
+}
+
+/** BOOKS-IN-1: what a word of the file stands for here, by field and word; an empty
+ * one was asked and left open. */
+export type FileWordsMean = Readonly<
+  Record<string, Readonly<Record<string, string>>>
+>;
+/** One question for each such word. */
+export interface FileWordAsk {
+  readonly fieldId: string;
+  readonly label: string;
+  readonly word: string;
+  readonly row: number;
+  /** Why it is asked, where that is more than that nothing is called so. */
+  readonly says?: string;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
 }
 
 /** One proposed field, drafted and reviewed exactly as the Builder does it. */

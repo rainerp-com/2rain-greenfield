@@ -69,12 +69,18 @@ test('what the database refuses is said in words', () => {
 test('it is offered on what an owner built to be paid, once', () => {
   assert.deepEqual(
     openingBillsOffers(plain).map((o) => o.label),
-    ['Customer invoices', 'Supplier bills'],
+    [
+      'Customer invoices',
+      // BOOKS-IN-1: what was paid too much is open that day as well.
+      'Customer payments',
+      'Supplier bills',
+      'Supplier payments',
+    ],
   );
   const once = applied(plain, added(INVOICE));
   assert.deepEqual(
     openingBillsOffers(once).map((o) => o.label),
-    ['Supplier bills'],
+    ['Customer payments', 'Supplier bills', 'Supplier payments'],
   );
   assert.match(refused(once, added(INVOICE)), /already has its carry-in/u);
   assert.match(

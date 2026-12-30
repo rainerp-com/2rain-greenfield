@@ -108,6 +108,34 @@ test('what a list of entries is told, and what the press asks again', async (t) 
         return { ...done, text: words(done.html) };
       };
 
+      await t.test('looking at a list stores no yes', async () => {
+        const { operationMediation } = w.app.runtime;
+        // The one way to a grant that may be kept as a row.
+        const render = operationMediation.renderConfirmationGrant;
+        let stored = 0;
+        operationMediation.renderConfirmationGrant = (...args) => {
+          stored++;
+          return render.apply(operationMediation, args);
+        };
+        try {
+          const page = await checked(listOf([{ n: '0', legs: rent('3.00') }]));
+          assert.match(page.text, /New 1 record/u);
+          assert.equal(stored, 0, 'a yes was stored before anybody said one');
+          const was = await w.entryCount();
+          const done = await posted(page);
+          assert.match(done.text, /Saved: 1\./u);
+          assert.equal(stored, 0);
+          assert.equal(await w.entryCount(), was + 1);
+          const undo = await w.postForm(JOURNAL, {
+            importAction: 'takeBack',
+            importId: done.jobId,
+          });
+          await w.settle(JOURNAL, await w.pressJob(JOURNAL, undo, 'begin'));
+        } finally {
+          operationMediation.renderConfirmationGrant = render;
+        }
+      });
+
       await t.test('a corrected day is said before the yes', async () => {
         const list = (on: string) =>
           listOf([
@@ -292,11 +320,32 @@ test('what a list of entries is told, and what the press asks again', async (t) 
                 ),
             );
           assert.ok(await asked('bookkeeping_draft_post'));
+          const post = (operation: string, given: object) =>
+            entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                Promise.resolve(
+                  operationMediation.issueJournalGrant(
+                    view,
+                    `${NS}:operation.${operation}`,
+                    {
+                      recordId: randomUUID(),
+                      expectedRevision: 2,
+                      arguments: given,
+                    } as never,
+                  ),
+                ),
+            );
+          const postingDigest = 'b'.repeat(64);
+          assert.ok(await post('bookkeeping_draft_post', { postingDigest }));
           for (const no of [
             () => asked('bookkeeping_draft_post', { reversalDigest: '' }),
             () => asked('bookkeeping_draft_post', { reverseOn: 'soon' }),
             () => asked('bookkeeping_draft_post', { application: {} }),
             () => asked('bookkeeping_draft_archive'),
+            () => post('bookkeeping_draft_archive', { postingDigest }),
+            () => post('bookkeeping_draft_post', {}),
+            () => post('bookkeeping_draft_post', { postingDigest, more: 1 }),
           ])
             await assert.rejects(no, /requires a server-issued confirmation/u);
         },

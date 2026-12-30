@@ -152,6 +152,9 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { postJournalEngine } from './journal-post-step.js';
+import { oldBooksEngine } from './old-books-step.js';
+import { openingBalancesEngine } from './opening-balances-step.js';
+import { putAccountEngine } from './account-put-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import { aiLimitEngines } from './ai-limits-action.js';
@@ -1322,6 +1325,9 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     postJournalEngine({ ...acting, pool: runtimePool }),
+    openingBalancesEngine({ ...acting, pool: runtimePool }),
+    oldBooksEngine({ ...acting, pool: runtimePool }),
+    putAccountEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),

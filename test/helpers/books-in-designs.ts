@@ -14,7 +14,12 @@ import { booksAuthored, DRAFT, type Json } from './monthly-books-designs.js';
 export const JOURNAL = 'bookkeeping_draft';
 
 /** The page an offer starts with, as the form of Customize sends it back. */
-function pageFrom(offer: FileImportOffer, more: Json = {}): Json {
+export function pageFrom(
+  offer: FileImportOffer,
+  more: Json = {},
+  /** Columns after those it starts with. */
+  beside: readonly string[] = [],
+): Json {
   const { starts, entityId, step, columns } = offer;
   assert.ok(starts, `${entityId} starts with no page`);
   const label = (id: string) => columns.find((c) => c.column === id)!;
@@ -22,15 +27,23 @@ function pageFrom(offer: FileImportOffer, more: Json = {}): Json {
     kind: 'declareFileImport',
     entity: entityId,
     take: true,
-    ...(step && { step: step.operationId }),
+    ...(step && {
+      step: step.operationId,
+      ...(step.kind && { stepKind: step.kind }),
+    }),
     title: starts.title,
     buttonText: starts.button,
-    columns: starts.columns!.map(({ column }) => column),
+    columns: [...starts.columns!.map(({ column }) => column), ...beside],
     names: starts
       .columns!.flatMap(({ column, label: own }) =>
         own ? [`${label(column).label} = ${own}`] : [],
       )
       .join('\n'),
+    ...(starts.columns!.some(({ month }) => month) && {
+      months: starts.columns!.flatMap(({ column, month }) =>
+        month ? [column] : [],
+      ),
+    }),
     same: starts.same!.columns,
     ifSame: starts.same!.then,
     ...(starts.lines && { lineType: starts.lines.entityId }),
@@ -52,11 +65,12 @@ function pageFrom(offer: FileImportOffer, more: Json = {}): Json {
 export function entriesPage(
   chain: readonly Json[] = [],
   more: Json = {},
+  beside: readonly string[] = [],
 ): Json {
   const authored = booksAuthored(chain);
   const offer = fileImportOffers(authored).find(
     (one) => one.entityId === DRAFT && one.step && !one.page,
   );
   assert.ok(offer, 'journals take no list');
-  return asDrafted(authored, pageFrom(offer, more));
+  return asDrafted(authored, pageFrom(offer, more, beside));
 }

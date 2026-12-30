@@ -128,7 +128,7 @@ test('a later day is for what a closed month held, and the page says which day',
       assert.match(
         text,
         new RegExp(
-          `1 record of them stayed because the month was closed: The exact opposite of each is posted on ${repeatDayWords(day)}, because the month of its own day is closed\\. That month stays as it is`,
+          `1 record of them stayed because the month was closed: The exact opposite of each is posted on ${repeatDayWords(day)}, because the month of its own day was closed when it was last tried\\. That month stays as it is`,
           'u',
         ),
         'the day does not stand on the page before the yes',
