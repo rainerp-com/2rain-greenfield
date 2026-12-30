@@ -98,7 +98,7 @@ import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
-import { finishDesign } from '../helpers/finish-world.js';
+import { finishDesign } from '../helpers/finish-designs.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';

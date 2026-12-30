@@ -38,6 +38,7 @@ import {
   heldOffFree,
   placesAround,
   standingHolds,
+  standingHoldsOnPage,
 } from './held-stock.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
@@ -49,7 +50,10 @@ import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
-import { withTrustedRequestRead } from './request-context.js';
+import {
+  withTrustedRequestRead,
+  type ReadSnapshotHandle,
+} from './request-context.js';
 
 /**
  * LOT-SERIAL-2: what the forms ask about lot and serial numbers -- how an item
@@ -91,15 +95,15 @@ const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 export function moduleRead<T>(
   pool: Pool,
   view: RequestRuntimeView,
-  read: (client: PoolClient) => Promise<T>,
+  read: (client: PoolClient, snapshot: ReadSnapshotHandle | null) => Promise<T>,
 ): Promise<T> {
   return withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
     (client, snapshot) =>
       snapshot
-        ? read(client)
-        : withModuleRuntimeRole(client, () => read(client)),
+        ? read(client, snapshot)
+        : withModuleRuntimeRole(client, () => read(client, null)),
     MODULE_RUNTIME_READ_ROLE,
   );
 }
@@ -157,8 +161,14 @@ export const unheldAtPlace =
   ): Promise<(free: bigint) => bigint> => {
     const binding = stockHoldBinding(await storageOf(pool, view));
     if (!binding) return (free) => free;
-    const unheld = await moduleRead(pool, view, (client) =>
-      heldOffFree(client, binding, company, [{ item, location }]),
+    const unheld = await moduleRead(pool, view, async (client, snapshot) =>
+      heldOffFree(
+        client,
+        binding,
+        company,
+        [{ item, location }],
+        await standingHoldsOnPage(client, snapshot, company),
+      ),
     );
     return (free) => unheld(item, location, free);
   };

@@ -24,7 +24,7 @@ process of its own: its `/readyz` reports its own Node data and the database's,
 not the ERP's Node; the ERP's own start check covers that. `icu/SHA256SUMS` holds the files' hashes; the
 zone-data guard test checks them.
 
-The pinned PostgreSQL image (`test/helpers/postgres.ts`, `apps/api/src/main.ts`)
+The pinned PostgreSQL image (`test/helpers/postgres-container.ts`, `apps/api/src/main.ts`)
 reads the Alpine `tzdata` package (2026f in `postgres:16.15-alpine3.24`).
 
 ## When a government changes a zone

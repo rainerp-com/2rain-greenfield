@@ -12,6 +12,7 @@ import {
 import { holdColumns } from './line-stock-hold.js';
 import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import type { ReadSnapshotHandle } from './request-context.js';
 
 /**
  * LOT-TRACE-1 (migration `stock_holds`): stock that is held. The database keeps the
@@ -252,6 +253,16 @@ export async function standingHolds(
   };
 }
 
+/** The same, once for one page: its lines and its words ask it each. */
+export const standingHoldsOnPage = (
+  client: PoolClient,
+  snapshot: Pick<ReadSnapshotHandle, 'memo'> | null,
+  company: string,
+): Promise<StandingHolds> => {
+  const ask = () => standingHolds(client, company);
+  return snapshot ? snapshot.memo(`standing-holds:${company}`, ask) : ask();
+};
+
 const shelf = (item: string, location: string) => `${item}/${location}`;
 /** What is held at some shelves: a function that takes it off what is free
  * there. `free` is on hand less every live reservation, so what a reservation
@@ -261,8 +272,10 @@ export async function heldOffFree(
   binding: Pick<StockHoldBinding, 'target'>,
   company: string,
   shelves: readonly { readonly item: string; readonly location: string }[],
+  /** What stands, where the caller read it in this very snapshot. */
+  standing?: StandingHolds,
 ): Promise<(item: string, location: string, free: bigint) => bigint> {
-  const holds = await standingHolds(client, company);
+  const holds = standing ?? (await standingHolds(client, company));
   if (!shelves.length || (!holds.numbers.size && !holds.places.size))
     return (_item, _location, free) => free;
   const around = await placesAround(

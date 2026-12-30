@@ -15,7 +15,11 @@ import { storageOf } from './charge-so-far.js';
 import { holdOrderLineColumn } from './fulfillment.js';
 import { exactQuantity, exactText } from './exact-quantity.js';
 import { quotedIdentifier as q, recordTable } from './record-table.js';
-import { heldNumberKey, placesAround, standingHolds } from './held-stock.js';
+import {
+  heldNumberKey,
+  placesAround,
+  standingHoldsOnPage,
+} from './held-stock.js';
 import { holdColumns } from './line-stock-hold.js';
 import { mayReadWholeList, typeReadQuery } from './record-labels.js';
 import { mayReadMovements, moduleRead } from './stock-numbers-read.js';
@@ -150,8 +154,8 @@ export function heldWordsRead(
       );
       const number = cols.tracking;
       const remaining = `b.${cols.left.quantity}`;
-      const found = await moduleRead(pool, view, async (client) => {
-        const holds = await standingHolds(client, company);
+      const found = await moduleRead(pool, view, async (client, snapshot) => {
+        const holds = await standingHoldsOnPage(client, snapshot, company);
         if (!holds.numbers.size && !holds.places.size) return null;
         const { rows } = await client.query<{
           record: string;

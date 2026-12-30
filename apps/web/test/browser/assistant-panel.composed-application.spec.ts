@@ -14,7 +14,7 @@ import {
   type ModelAdapter,
 } from '../../../../packages/operations-agent/src/index.js';
 import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
-import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
+import { withEphemeralPostgres } from '../../../../test/helpers/postgres-container.js';
 import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
 import { openNavigationGroups } from './navigation.js';
 

@@ -21598,10 +21598,18 @@ async function executeQueryOnClient(
       ...(figuresPlan?.sums ?? []),
       ...(progressPlan?.supply?.free.plus ?? []),
       ...(progressPlan?.supply?.free.minus ?? []),
-    ].some(({ unheld }) => unheld) &&
-    (await stockIsHeld(client, readScope.legalEntityIds))
-  )
-    readScope = { ...readScope, stockHeld: true };
+    ].some(({ unheld }) => unheld)
+  ) {
+    const companies = readScope.legalEntityIds;
+    const ask = () => stockIsHeld(client, companies);
+    // Once for a page: its snapshot sees no hold come or go between two figures.
+    if (
+      await (snapshot
+        ? snapshot.memo(`stock-is-held:${companies.join(',')}`, ask)
+        : ask())
+    )
+      readScope = { ...readScope, stockHeld: true };
+  }
   if (definition.queryType === 'aggregate') {
     return executeAggregateQuery(
       client,
