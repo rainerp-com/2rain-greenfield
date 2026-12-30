@@ -40,9 +40,10 @@ Read: ADR-0010, ADR-0019, ADR-0078, plan 7.4, 7.5, and the lines named. *Inferre
 | Where | How |
 |---|---|
 | History (0006), events, receipts of acts (0009), approvals that wait, questions to a person (0394), workflow and task journals | The value is replaced by "erased" in the same transaction, by one function that can do nothing else; the row, its time and its person stay |
-| Search | It reads the record's own columns (no separate store of texts was found), so the words are gone with them. The database's own old row versions go at its next clean-up |
+| Search | It goes by the record's own columns and the index made from them (no separate store of texts was found), so the words are gone with them. The database's own old row versions go at its next clean-up |
 | Files | The bytes go when no other version in the same scope names them, under the lock of ADR-0078. Name of the file and scan words go; the version's row stays |
 | Small pictures | `outside_pictures` in the same commit, as 0411 asks |
+| Places found for an address (0052) | The row that was found for this record's address |
 | Papers made here | A paper that was issued, sent or signed is held. A draft is a file of its record |
 | Emails | Subject and words of an email of that record; that one went, when, and to which record stays. What reached a mailbox is out of our hands |
 | Import files (0107) | The whole file, for it holds other people's rows: after its own days, set once for the company |

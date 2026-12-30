@@ -295,7 +295,7 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 | A1 to A8, B1 to B4 | Only BATCH-289 on main, and what each rests on below. The conditions of sections 7 and 9 hold for them |
 | C1 to C4 | A8, then in turn; nothing else |
 | C5 to C12 | **This text to be accepted.** Besides: C7 for DOOR-1 on main (its small helpers and its tie to a live call); **C6 and C8 for the cure of S1-1 in DOOR-2**, for the form rests on the cured `gateIds`; C12 for MAIL-1 and its slice 3. C8 waits no longer for a step in DOOR-1's function: there is none |
-| **A real form open to strangers** | **Piece E**, and a yes of its own. All is built and tested before that |
+| **A real form open to strangers** | **Piece E**, whole, and a yes of its own. All is built and tested before that |
 
 **A. Good for staff as well; no yes. Start here, after BATCH-289 is on main.**
 
@@ -357,7 +357,7 @@ One lane, about one day each, all behind the closed door. "Yes" means a new righ
 | C8, C9, C10, C11 | `cm/step-catalog.ts` (one line for an act), `cm/engine-facts.ts`, the events a workflow starts by | function, guard, marks, source |
 | each with a migration | the schema snapshot, `test/postgres/lock-rights.txt`, the lists in `ci.yml` and `package.json`: made again at the join | |
 
-**What opening a real site still needs, each a yes of its own:** passwords of the logins, the address and its certificate, the word `outsideDoor`, letting signed-in people draft the kinds (views, pages, forms), and the owner's passkey.
+**What opening a real site still needs:** piece E for every real form, and, each a yes of its own, passwords of the logins, the address and its certificate, the word `outsideDoor`, letting signed-in people draft the kinds (views, pages, forms), and the owner's passkey.
 
 ## 17. What could go silently wrong
 
