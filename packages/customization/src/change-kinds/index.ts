@@ -16,6 +16,7 @@ import { takenLimitKind } from './declare-taken-limit.js';
 import { newBesideKind } from './declare-new-beside.js';
 import { menuCountKind } from './declare-menu-count.js';
 import { matchingKind } from './declare-matching.js';
+import { rowRuleKind } from './declare-row-rule.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { outsidePageKind } from './declare-outside-page.js';
 import { outsideViewKind } from './declare-outside-view.js';
@@ -167,6 +168,7 @@ export const CHANGE_KINDS = Object.freeze([
   expectedNeedKind,
   menuCountKind,
   matchingKind,
+  rowRuleKind,
   farDatesKind,
   recordCopyKind,
   takenLimitKind,

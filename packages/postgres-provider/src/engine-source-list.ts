@@ -99,6 +99,22 @@ export type SourceRowsOfRecord = (
     /** Which record; without it all the source's rows (CODE-FLOW-1). */
     readonly entityId?: string;
     readonly recordId?: string;
+    /** BANK-RULES-1: these rows alone, by their own IDs. */
+    readonly rowIds?: readonly string[];
+    /** BANK-RULES-1: how it stood at the end of this day, for a source of a day. */
+    readonly day?: string;
+    /** BANK-RULES-1: the rows of these days alone, first and last with them, and
+     * without those that have this value. A column kept from the person: null. */
+    readonly among?: {
+      readonly dayColumnId: string;
+      readonly from?: string;
+      readonly to: string;
+      readonly but?: { readonly columnId: string; readonly value: string };
+    };
+    /** BANK-RULES-1: the source as a change says it that nobody agreed to yet,
+     * where no list or rule of the running release reads it. The server worked
+     * it out; everything it rests on is asked of this person all the same. */
+    readonly proposed?: ProvidedSource;
     readonly most: number;
     /** CHAT-BLOCK-1: the last of them in the source's own order, not the first;
      * `before`: the last of those that stand before this row. They are given in
@@ -202,13 +218,16 @@ export function createSourceListReader(options: {
     company: string,
     /** What is left of the read's time: the questions about rights take of it. */
     remaining: () => number = () => Infinity,
+    proposed?: ProvidedSource,
   ): Promise<AllowedSource | null> => {
     const known = asked.get(view) ?? new Map<string, never>();
     asked.set(view, known);
-    const question = JSON.stringify([sourceId, company]);
+    // What the running release says wins; only what it does not have is proposed.
+    const live = declaredSource(view, sourceId);
+    const question = JSON.stringify([sourceId, company, !live && !!proposed]);
     let answer = known.get(question);
     if (!answer) {
-      answer = askRights(view, sourceId, company, remaining);
+      answer = askRights(view, live ?? proposed, company, remaining);
       known.set(question, answer);
       // A fault is not an answer: the next one asks again.
       answer.catch(() => known.delete(question));
@@ -231,12 +250,12 @@ export function createSourceListReader(options: {
     );
   const askRights = async (
     view: RequestRuntimeView,
-    sourceId: string,
+    source: ProvidedSource | undefined,
     company: string,
     remaining: () => number,
   ): Promise<AllowedSource | null> => {
-    const source = declaredSource(view, sourceId);
     if (!source) return null;
+    const { sourceId } = source;
     const ask = await asker(view, company);
     const own = new Map<string, readonly OwnRecordsPlan[]>();
     const hidden = new Set<string>();
@@ -275,9 +294,25 @@ export function createSourceListReader(options: {
     withoutReadSnapshot(async () => {
       const { company, sourceId, most } = asked;
       let remaining = clock();
-      const may = await allowed(view, sourceId, company, remaining);
+      const may = await allowed(
+        view,
+        sourceId,
+        company,
+        remaining,
+        asked.proposed,
+      );
       if (!may) return null;
       const { source, columns, partIds, own, hidden } = may;
+      const { among } = asked;
+      if (
+        among &&
+        [among.dayColumnId, among.but?.columnId].some(
+          (id) =>
+            id !== undefined &&
+            !columns.some(({ columnId }) => columnId === id),
+        )
+      )
+        return null;
       const by =
         asked.entityId === undefined
           ? undefined
@@ -293,7 +328,14 @@ export function createSourceListReader(options: {
           values: [`${asked.entityId!} ${asked.recordId!}`],
         },
       };
-      const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
+      const at = {
+        view,
+        company,
+        pool,
+        queryGateway,
+        rowsOf: rowsOfRecord,
+        ...(acts && { acts }),
+      };
       const reader = engineSourceReader(source.provider);
       const before = await once(
         view,
@@ -341,8 +383,13 @@ export function createSourceListReader(options: {
                   view,
                   storage,
                   companies: days,
+                  // Only what this person may read is worked out.
+                  declared: { ...source, columns },
                   ...(reaches && {
                     period: { from: reaches.since, to: today },
+                  }),
+                  ...(source.speaksOf === 'day' && {
+                    day: asked.day ?? today,
                   }),
                   person: await personOf(client),
                   own,
@@ -387,7 +434,15 @@ export function createSourceListReader(options: {
                   `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
               )
               .join('')}`;
-            const from = `FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}`;
+            const from = `FROM (${text}) r ${
+              only
+                ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}`
+                : asked.rowIds
+                  ? `WHERE r.row_id = ANY(${bind(asked.rowIds)}::text[])`
+                  : among
+                    ? `WHERE r.${columnName(among.dayColumnId)} <= ${bind(among.to)}::date${among.from ? ` AND r.${columnName(among.dayColumnId)} >= ${bind(among.from)}::date` : ''}${among.but ? ` AND r.${columnName(among.but.columnId)}::text IS DISTINCT FROM ${bind(among.but.value)}` : ''}`
+                    : ''
+            }`;
             const { last } = asked;
             const found = await client.query<Record<string, string | null>>(
               last
@@ -462,7 +517,14 @@ export function createSourceListReader(options: {
       ),
     shownFigures: (view, { company, figures }, records) =>
       withoutReadSnapshot(async () => {
-        const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
+        const at = {
+          view,
+          company,
+          pool,
+          queryGateway,
+          rowsOf: rowsOfRecord,
+          ...(acts && { acts }),
+        };
         const found = new Map<string, EngineRow>();
         for (const { figure } of figures)
           for (const [recordId, row] of await shownFigureValues(
@@ -536,7 +598,14 @@ export function createSourceListReader(options: {
         const storage = await options.storage(view.release.releaseId);
         if (!storage) throw new SourceListRefusal('SOURCE_LIST_CHANGED');
         const context = trustedContextForRequestRuntimeView(view);
-        const at = { view, company, pool, queryGateway, ...(acts && { acts }) };
+        const at = {
+          view,
+          company,
+          pool,
+          queryGateway,
+          rowsOf: rowsOfRecord,
+          ...(acts && { acts }),
+        };
         const reader = engineSourceReader(may.source.provider);
         // Counted beside the rows, on a connection of its own.
         const { untold, elsewhere } = may.source;

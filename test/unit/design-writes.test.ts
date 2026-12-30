@@ -136,6 +136,8 @@ const STEP_EXEMPT: Exempt = {
     'matchLine undoMatch',
   'a connection, its key, and what a person says of its rows are kept beside the lines, never on a record':
     'connectRows askRowsNow renewRowsKey endRows rowsKeyGone answerRow',
+  'every field it writes is named in the rule, and read before the yes; the undo writes none':
+    'makeFromRow bookByRules undoMake',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
@@ -199,6 +201,8 @@ const SECTION_EXEMPT: Exempt = {
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'what a match with the bank may miss: days, an amount and an account':
     'amountMatching',
+  'what a rule writes into the fields of what it makes stands in it, field by field, and is read before the yes':
+    'rowRules',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1140,6 +1144,8 @@ const CHANGE_EXEMPT: Exempt = {
     'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockAsks declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
   'it prints, sends or shows somebody outside what is there':
     'addDocumentTemplateRevision amendSignatureConsent declareCustomerLink declareDocumentEmail retireDocumentTemplate retireSignatureSlot',
+  'a rule for rows: every field it writes is named in it, and what comes of a row is read before the yes':
+    'declareRowRule',
   'a person reads each price on the form, and it starts as the same field did':
     'declareBuyingOrders',
   'a company’s own code: the design names what it may do, never which value':

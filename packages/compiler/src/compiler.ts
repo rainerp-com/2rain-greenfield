@@ -155,6 +155,10 @@ import {
   amountMatchingIn,
   declaresAmountMatching,
 } from '../../canonical-model/src/amount-matching.js';
+import {
+  declaresRowRules,
+  rowRulesIn,
+} from '../../canonical-model/src/row-rule.js';
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
@@ -2805,6 +2809,10 @@ function decorateV3ProjectionPlans(
           // BANK-MATCH-1: read by the database at each match.
           ...(declaresAmountMatching(packageRevision) && {
             amountMatching: amountMatchingIn(packageRevision),
+          }),
+          // BANK-RULES-1: read where a person or a run books a row.
+          ...(declaresRowRules(packageRevision) && {
+            rowRules: rowRulesIn(packageRevision),
           }),
           ...(postingRules && { postingRules }),
           ...(roleReads && { roleReads }),

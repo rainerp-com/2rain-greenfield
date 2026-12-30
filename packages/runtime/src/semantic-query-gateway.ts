@@ -5142,6 +5142,8 @@ export function registeredSemanticQueryFromPinnedView(
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
       // BANK-MATCH-1: read by the ledger alone, at each match.
       ...(Object.hasOwn(payload, 'amountMatching') ? ['amountMatching'] : []),
+      // BANK-RULES-1: read by row-make.ts of the provider.
+      ...(Object.hasOwn(payload, 'rowRules') ? ['rowRules'] : []),
       // READ-SCOPE-1: read by role-reads.ts of this package.
       ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),

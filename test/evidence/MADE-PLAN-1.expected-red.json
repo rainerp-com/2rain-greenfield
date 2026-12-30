@@ -557,7 +557,7 @@
     {
       "name": "mt-open-in-database",
       "claim": "The same, closed by the database.",
-      "file": "db/migrations/0434_button_lists_closed.sql",
+      "file": "db/migrations/0435_row_makes.sql",
       "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
       "replacement": "('saveListView','$.**.link')",
       "test": {

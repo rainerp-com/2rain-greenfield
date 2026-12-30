@@ -879,6 +879,10 @@ import {
   type CompanyAnswer,
 } from '../../../packages/canonical-model/src/company-code.js';
 import type { LogicBlockDefinition } from '../../../packages/canonical-model/src/logic-block.js';
+import type {
+  DraftedRules,
+  RuleTried,
+} from '../../../packages/postgres-provider/src/row-rule-trial.js';
 import {
   logicBlockForm,
   logicBlockFromForm,
@@ -1037,6 +1041,12 @@ export interface CustomizeScreenService {
     patchId: string,
     actor?: TrustedRequestContext,
   ): Promise<LogicBlockDefinition | null>;
+  /** BANK-RULES-1: the rules for rows a recorded change makes or changes; `live`:
+   * those of the live design that may go by themselves. */
+  draftedRules?(
+    patchId: string,
+    actor?: TrustedRequestContext,
+  ): Promise<DraftedRules | null>;
 }
 
 const FIELD_ROWS = 6;
@@ -1065,6 +1075,9 @@ export async function renderCustomizeScreen(
   /** CODE-READ-1: a query's first rows, as the person looking at the form sees
    * them now. They are drawn and kept nowhere. */
   tryQuery?: QueryTrial,
+  /** BANK-RULES-1: what a rule for rows would have done, with the rows of the
+   * person who is asked to agree to it. Read, and kept nowhere. */
+  tryRules?: RuleTrial,
 ): Promise<CustomizeScreenResponse> {
   // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
   const submission: CustomizeScreenSubmission | null =
@@ -1072,7 +1085,16 @@ export async function renderCustomizeScreen(
       ? { action: 'draft', kind: 'saveWorkflow', takeOff: posted.takeOff }
       : posted;
   const page = renderPage.bind(null, stylesheetHref);
-  const drafted = renderDraft.bind(null, page, !service.review);
+  const drafted = async (outcome: DraftOutcome, preview = '') =>
+    renderDraft(
+      page,
+      !service.review,
+      outcome,
+      outcome.status === 'drafted' && changesRules(outcome.renderedDiff)
+        ? preview +
+            (await rulesTried(service, outcome.patchId, actor, tryRules))
+        : preview,
+    );
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
   const loadTargets = () => service.targets(actor);
@@ -1325,6 +1347,16 @@ export async function renderCustomizeScreen(
             backLink(),
         );
       }
+      // BANK-RULES-1: whoever is asked to agree to a rule sees what it would
+      // have done with their own rows.
+      const ruled = url.searchParams.get('ruleRows');
+      if (ruled)
+        return page(
+          'What the rule would have done',
+          pageHeading('What the rule would have done') +
+            (await rulesTried(service, ruled, actor, tryRules)) +
+            backLink(),
+        );
       const program = url.searchParams.get('logicBlock');
       if (program !== null) {
         const found = (await loadTargets()).programs?.find(
@@ -1395,9 +1427,22 @@ export async function renderCustomizeScreen(
     }
     switch (submission.action) {
       case 'draft':
+        // BANK-RULES-1: a change that what was done calls for, as it was shown.
+        // It is parsed, checked and drafted like one from any form.
+        if (submission.suggested !== undefined) {
+          let change: unknown;
+          try {
+            change = JSON.parse(submission.suggested);
+          } catch {
+            return failure('This change is no longer readable.');
+          }
+          return await drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // CODE-READ-1: a query is taken off as any change is made.
         if (submission.kind === 'removeCompanyRule')
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'removeCompanyRule',
@@ -1442,7 +1487,7 @@ export async function renderCustomizeScreen(
               logicBlockEditor(submission, check, undefined, rows) + backLink(),
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
           );
         }
@@ -1457,7 +1502,7 @@ export async function renderCustomizeScreen(
               changeKindSubmission(declared, targets, submission),
               targets,
             );
-            return drafted(
+            return await drafted(
               await service.draft(
                 (members.length === 1
                   ? members[0]
@@ -1490,7 +1535,7 @@ export async function renderCustomizeScreen(
               ? [timeClockRulesSentence(RECOMMENDED_TIME_CLOCK_RULES)]
               : []),
           ];
-          return drafted(
+          return await drafted(
             await service.draft(
               offer.change,
               'visualBuilder',
@@ -1514,7 +1559,7 @@ export async function renderCustomizeScreen(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(fill)}</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(fill.member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Fill preview"><ul>${fill.sentences
               .map((w) => `<li>${escapeHtml(w)}</li>`)
@@ -1583,7 +1628,7 @@ export async function renderCustomizeScreen(
             permissions: ids.permissions,
             rules,
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addWorkLog',
@@ -1631,7 +1676,7 @@ export async function renderCustomizeScreen(
                 'entity',
                 `${target.label} has no posting rule to end.`,
               );
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'endPostingRule',
@@ -1647,7 +1692,7 @@ export async function renderCustomizeScreen(
           }
           const member = postingRuleSubmission(target, submission);
           if ('field' in member) return refused(member.field, member.message);
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Posting rule preview"><p data-posting-rule-preview>${escapeHtml(postingRulePreview(target, member))}</p></section>`,
           );
@@ -1668,7 +1713,7 @@ export async function renderCustomizeScreen(
                 operation,
                 openedRecordSubmission(submission),
               );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Opened record preview"><p>${escapeHtml(
               removing
@@ -1694,7 +1739,7 @@ export async function renderCustomizeScreen(
               ...(submission.back ? { back: submission.back } : {}),
             },
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Prepared bill preview">${sentences.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}</section>`,
           );
@@ -1723,7 +1768,7 @@ export async function renderCustomizeScreen(
                   }
                 : {}),
             });
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Linked step preview"><p>${escapeHtml(
                 linkedStepRemovalSentence(
@@ -1754,7 +1799,7 @@ export async function renderCustomizeScreen(
           // STEPS-2: the date an issued invoice needs is offered with the step.
           const date =
             submission.dateIt === 'yes' ? draftIssueDate(targets, step) : null;
-          return drafted(
+          return await drafted(
             await service.draft(
               date ? { kind: 'changeSet', patches: [step, date] } : step,
               'visualBuilder',
@@ -1784,7 +1829,7 @@ export async function renderCustomizeScreen(
             cancelling,
             shownTicked,
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
@@ -1802,7 +1847,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).taxRules ?? [];
           const choice = taxRulesSubmission(submission);
           const patch = draftTaxRules(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(patch, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Tax rules preview">${taxRulesSentences(
               targets.find((t) => t.invoice === choice.invoice)!,
@@ -1817,7 +1862,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).salesTax ?? [];
           const choice = salesTaxSubmission(submission);
           const patch = draftSalesTax(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(patch, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Sales tax preview">${salesTaxSentences(
               targets.find((t) => t.invoice === choice.invoice)!,
@@ -1834,7 +1879,7 @@ export async function renderCustomizeScreen(
             String(submission.entity ?? ''),
             editStagesSubmission(submission),
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Where it can be edited preview"><p>${escapeHtml(
               editStageSentence(
@@ -1848,7 +1893,7 @@ export async function renderCustomizeScreen(
           const targets = (await loadTargets()).lineStockEdits ?? [];
           const choice = lineStockEditSubmission(submission);
           const member = draftLineStockEdit(targets, choice);
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="How stock is held preview">${lineStockEditSentences(
               targets.find((t) => t.lines === choice.lines)!,
@@ -1864,7 +1909,7 @@ export async function renderCustomizeScreen(
             targets,
             lineStockSubmission(submission),
           );
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Lines take stock preview"><p>${escapeHtml(
               lineStockSentence(
@@ -1918,7 +1963,7 @@ export async function renderCustomizeScreen(
                 (await loadTargets()).collect ?? [],
               ),
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Collect button preview"><p>${escapeHtml(`“${member.label}” collects open billable records onto a draft invoice for its customer and period, one line each, billed once.`)}</p><p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
@@ -1944,14 +1989,14 @@ export async function renderCustomizeScreen(
                 button?.offer,
               ),
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Words preview"><p>${escapeHtml(sentence)}</p><p>Invoices that are already issued do not change.</p></section>`,
             );
           }
           // SMALL-GAPS-275: which stages of its record are ready to bill.
           if (submission.readyButton !== undefined)
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftReadyStages((await loadTargets()).readyButtons ?? [], {
                   button: String(submission.readyButton),
@@ -1967,7 +2012,7 @@ export async function renderCustomizeScreen(
           // OUTSIDE-1-A5: what the answers of a copied choice become.
           if (submission.answersButton !== undefined) {
             const buttons = (await loadTargets()).answerButtons ?? [];
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftButtonAnswers(
                   buttons,
@@ -2000,7 +2045,7 @@ export async function renderCustomizeScreen(
               button: String(submission.conditionButton),
               facts,
             });
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Button preview"><p>${escapeHtml(buttonConditionSentence(button!.description.split(' · ')[0]!, button!.label, button!.facts, facts))}</p></section>`,
             );
@@ -2008,7 +2053,7 @@ export async function renderCustomizeScreen(
           // STAGE-BILLS-1: what the lines of a live billing button are.
           if (submission.billRules !== undefined) {
             const buttons = (await loadTargets()).billRules ?? [];
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftBillRules(
                   buttons,
@@ -2037,7 +2082,7 @@ export async function renderCustomizeScreen(
               !('approved' in member.target.lines)
                 ? billStagesSentence(timed?.stages, member.gate?.states)
                 : '';
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Clocked time button preview"><p>${escapeHtml(`“${member.label}” bills the time clocked on a record once, onto a draft invoice: ${timed?.description ?? ''}.`)}</p>${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>A person confirms each press. Issuing the invoice is a separate action.</p></section>`,
             );
@@ -2125,14 +2170,14 @@ export async function renderCustomizeScreen(
                 ? submission.billRole
                 : undefined,
             );
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           // LINES-MOVE-1: a button that moves chosen lines.
           if (submission.moveLines !== undefined)
-            return drafted(
+            return await drafted(
               await service.draft(
                 draftLineMove(
                   (await loadTargets()).lineMoves ?? [],
@@ -2161,7 +2206,7 @@ export async function renderCustomizeScreen(
             const says =
               presses.find((one) => one.press === submission.undoPress)?.says ??
               '';
-            return drafted(
+            return await drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
               `<section class="panel" aria-label="Undo button preview"><p>${escapeHtml(says)}</p></section>`,
             );
@@ -2181,7 +2226,7 @@ export async function renderCustomizeScreen(
             made.entity,
             made.perLinked?.link,
           )!;
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Button preview"><p>${escapeHtml(
               documentGenerationSentence(target, member),
@@ -2227,7 +2272,7 @@ export async function renderCustomizeScreen(
             },
             resource,
           );
-          return drafted(
+          return await drafted(
             await service.draft(
               resource.length
                 ? { kind: 'changeSet', patches: [...resource, slot] }
@@ -2242,7 +2287,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.periodAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotPeriod(
                 (await loadTargets()).bookingSlotPeriods ?? [],
@@ -2288,7 +2333,7 @@ export async function renderCustomizeScreen(
                   }),
                 },
           );
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2303,7 +2348,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.exchangeAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotExchange(
                 (await loadTargets()).bookingSlotExchange ?? [],
@@ -2320,7 +2365,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'addBookingSlotTasks' && submission.lateAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotLate((await loadTargets()).bookingSlotLate ?? [], {
                 action:
@@ -2338,7 +2383,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.correctionsAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotCorrections(
                 (await loadTargets()).bookingSlotCorrections ?? [],
@@ -2359,7 +2404,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.lossesAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotLosses((await loadTargets()).bookingSlotLosses ?? [], {
                 action:
@@ -2388,7 +2433,7 @@ export async function renderCustomizeScreen(
             ),
             sharesEditRight: submission.sharesEditRight === 'yes',
           });
-          return drafted(
+          return await drafted(
             await service.draft(member, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Action preview"><p>${escapeHtml(
               lifecycleActionSentence(
@@ -2399,7 +2444,7 @@ export async function renderCustomizeScreen(
           );
         }
         if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotDates((await loadTargets()).bookingSlotDates ?? [], {
                 slotId: String(submission.slotId ?? ''),
@@ -2424,7 +2469,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.downTimeAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotPause((await loadTargets()).bookingSlotDownTime ?? [], {
                 action:
@@ -2442,7 +2487,7 @@ export async function renderCustomizeScreen(
           submission.kind === 'addBookingSlotTasks' &&
           submission.chargeStopAction
         )
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotStop((await loadTargets()).bookingSlotChargeStop ?? [], {
                 action:
@@ -2457,7 +2502,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'addBookingSlotTasks' && submission.kindAction)
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotKind((await loadTargets()).bookingSlotKinds ?? [], {
                 slotId: String(submission.slotId ?? ''),
@@ -2483,7 +2528,7 @@ export async function renderCustomizeScreen(
         ) {
           const slotId = String(submission.slotId ?? '');
           const named = (key: string) => String(submission[key] ?? '').trim();
-          return drafted(
+          return await drafted(
             await service.draft(
               draftSlotMoments(
                 (await loadTargets()).bookingSlotMoments ?? [],
@@ -2505,7 +2550,7 @@ export async function renderCustomizeScreen(
         }
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
-          return drafted(
+          return await drafted(
             await service.draft(
               draftBookingSlotTasksChoice(targets, {
                 kind: 'addBookingSlotTasks',
@@ -2526,7 +2571,7 @@ export async function renderCustomizeScreen(
             billedTypes: [],
             invoices: [],
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               ratePlanChange(
                 withUnusedTimeCredit(
@@ -2575,7 +2620,7 @@ export async function renderCustomizeScreen(
               ),
               move.signedTerms ?? '',
             ];
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
@@ -2594,7 +2639,7 @@ export async function renderCustomizeScreen(
             );
           }
           if (submission.notBooked && target?.booked && move)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
@@ -2612,7 +2657,7 @@ export async function renderCustomizeScreen(
           const own =
             target && move ? ownWorkSubmission(target, submission) : null;
           if (own && target && move)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
@@ -2640,7 +2685,7 @@ export async function renderCustomizeScreen(
             );
           const allowed = submission.whenEmpty === 'allow' || warn;
           if (allowed)
-            return drafted(
+            return await drafted(
               await service.draft(
                 {
                   kind: 'guardMove',
@@ -2669,7 +2714,7 @@ export async function renderCustomizeScreen(
             ),
             guardMoveEmptyLinkSentence(move.label, link.targetLabel),
           ];
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'guardMove',
@@ -2717,7 +2762,7 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose at least one state.')}</p>${backLink()}`,
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2771,7 +2816,7 @@ export async function renderCustomizeScreen(
               `${pageHeading('This change cannot be drafted')}<p>${escapeHtml(error instanceof Error && !error.message.startsWith('[') ? error.message : 'Choose working days and hours, days off or a capacity.')}</p>${backLink()}`,
             );
           }
-          return drafted(
+          return await drafted(
             await service.draft(
               members.length === 1
                 ? members[0]!
@@ -2794,7 +2839,7 @@ export async function renderCustomizeScreen(
           );
           if (result.status === 'form')
             return page('Calculate a field', result.html);
-          return drafted(
+          return await drafted(
             await service.draft(
               result.member,
               'visualBuilder',
@@ -2830,7 +2875,7 @@ export async function renderCustomizeScreen(
             );
           if (!label || !stages.length || stages.length > 12)
             return failure('Name the total and choose 1 to 12 stages.');
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2865,7 +2910,7 @@ export async function renderCustomizeScreen(
             return failure('Choose what to total and name the total.');
           const where = totalConditionsOf(submission, offer.relationId);
           if (typeof where === 'string') return failure(where);
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2905,7 +2950,7 @@ export async function renderCustomizeScreen(
                 ? `Tick a place where “${total.label}” is not shown yet.`
                 : 'That total is shown everywhere already. Open Customize again.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -2943,7 +2988,7 @@ export async function renderCustomizeScreen(
                   : 'A total of clocked time needs a record type with Time entries.',
               )}</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(
               {
                 kind: 'addDerivedValue',
@@ -3000,7 +3045,7 @@ export async function renderCustomizeScreen(
               'Not drafted',
               `${pageHeading('This change cannot be drafted')}<p>Choose a booking, give each figure a name of its own, and write what a month, a week and a day allow as numbers.</p>${backLink()}`,
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
@@ -3027,7 +3072,7 @@ export async function renderCustomizeScreen(
             return failure(
               'Name the total, and choose what it is left of from the same record type. Open Customize again if a button changed.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
           );
         }
@@ -3047,7 +3092,7 @@ export async function renderCustomizeScreen(
                   ? 'Name the total.'
                   : 'Nobody clocks on these lines any more. Open Customize again.',
             );
-          return drafted(
+          return await drafted(
             await service.draft(change, 'visualBuilder', undefined, actor),
             `<section class="panel" aria-label="Total preview"><p>${escapeHtml(
               lineHoursSentence(lines, String(submission.label).trim()),
@@ -3063,7 +3108,7 @@ export async function renderCustomizeScreen(
             flagOpenAfterHours: Number(submission.flagOpenAfterHours),
             selfCorrect: 'none' as const,
           };
-          return drafted(
+          return await drafted(
             await service.draft(
               draftTimeClockRules(namespace, choices),
               'visualBuilder',
@@ -3076,7 +3121,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addTimelineViewRevision') {
           const targets = (await loadTargets()).timelines ?? [];
           const { target, revision } = timelineSubmission(targets, submission);
-          return drafted(
+          return await drafted(
             await service.draft(revision, 'visualBuilder', undefined, actor),
             timelinePreview(target, revision),
           );
@@ -3084,7 +3129,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addWorkPlan') {
           const offers = (await loadTargets()).workPlans ?? [];
           // The draft's own sentences say every choice (workPlanSentences).
-          return drafted(
+          return await drafted(
             await service.draft(
               draftWorkPlan(offers, workPlanSubmission(offers, submission)),
               'visualBuilder',
@@ -3100,7 +3145,7 @@ export async function renderCustomizeScreen(
           const target = targets.find(
             (t) => t.frame.listSurfaceId === revision.body.listSurfaceId,
           )!;
-          return drafted(
+          return await drafted(
             await service.draft(revision, 'visualBuilder', undefined, actor),
             calendarPreview(target, revision),
           );
@@ -3111,7 +3156,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'retireSignatureSlot') {
           if (!service.draftSlotRetire)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftSlotRetire(
               String(submission.fieldId ?? ''),
               undefined,
@@ -3122,7 +3167,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'amendSignatureConsent') {
           if (!service.draftConsentChange)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftConsentChange(
               consentChangeSubmission(submission),
               undefined,
@@ -3133,7 +3178,7 @@ export async function renderCustomizeScreen(
         if (submission.kind === 'addSignatureSlot') {
           if (!service.draftSignatureSlot)
             return failure('Signature slots are unavailable here.');
-          return drafted(
+          return await drafted(
             await service.draftSignatureSlot(
               signatureSlotSubmission(submission),
               undefined,
@@ -3142,7 +3187,7 @@ export async function renderCustomizeScreen(
           );
         }
         if (submission.kind === 'declareCustomerLink' && submission.fieldId)
-          return drafted(
+          return await drafted(
             await service.draft(
               customerUploadSubmission(
                 (await loadTargets()).customerUploadTargets ?? [],
@@ -3154,7 +3199,7 @@ export async function renderCustomizeScreen(
             ),
           );
         if (submission.kind === 'declareCustomerLink')
-          return drafted(
+          return await drafted(
             await service.draft(
               draftCustomerLink(
                 (await loadTargets()).customerLinkTargets ?? [],
@@ -3201,7 +3246,7 @@ export async function renderCustomizeScreen(
           );
           if (offer) return page('Share a record type', offer);
         }
-        return drafted(
+        return await drafted(
           await service.draft(
             submission.kind === 'addMapViewRevision'
               ? mapSubmission((await loadTargets()).maps ?? [], submission)
@@ -3306,13 +3351,13 @@ export async function renderCustomizeScreen(
           undefined,
           actor,
         );
-        return drafted(outcome, starterWords(steps));
+        return await drafted(outcome, starterWords(steps));
       }
       case 'ask':
         if (!service.draftFromRequest) {
           return failure('Asking in plain English is not set up here.');
         }
-        return drafted(
+        return await drafted(
           await service.draftFromRequest(
             String(submission.request ?? ''),
             undefined,
@@ -3322,7 +3367,7 @@ export async function renderCustomizeScreen(
       case 'reviewChange':
         if (!service.reviewChange)
           return failure('Reviewing a set of changes is unavailable.');
-        return drafted(
+        return await drafted(
           await service.reviewChange(String(submission.patchId), actor),
         );
       // SHARED-RECORD-TYPE-1 (owner ruling 1): a set brought in by hand, or
@@ -3340,7 +3385,7 @@ export async function renderCustomizeScreen(
         }
         const offer = await sharingOffer(service, change, actor);
         if (offer) return page('Share a record type', offer);
-        return drafted(
+        return await drafted(
           await service.draft(change, 'visualBuilder', undefined, actor),
         );
       }
@@ -3353,7 +3398,7 @@ export async function renderCustomizeScreen(
         } catch {
           return failure('The set of changes is no longer readable.');
         }
-        return drafted(
+        return await drafted(
           await service.draft(
             {
               ...((change as { kind?: string }).kind === 'changeSet'
@@ -3370,7 +3415,7 @@ export async function renderCustomizeScreen(
       case 'reviewWorkflow':
         if (!service.reviewWorkflow)
           return failure('Workflow review is unavailable.');
-        return drafted(
+        return await drafted(
           await service.reviewWorkflow(String(submission.patchId), actor),
         );
       case 'sendReview':
@@ -3389,7 +3434,7 @@ export async function renderCustomizeScreen(
         );
         return page(
           'Approved',
-          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
+          `${pageHeading('Approved', 'Approved — not live yet')}${diffBlock(approved.renderedDiff)}${seeDrawing(String(submission.patchId), approved.renderedDiff)}${seeRules(String(submission.patchId), approved.renderedDiff)}${approved.deferredStartsToDiscard ? `<p role="status">Activation would discard ${approved.deferredStartsToDiscard} waiting workflow ${approved.deferredStartsToDiscard === 1 ? 'start' : 'starts'} at the current count.</p>` : ''}${await invitationWarning(service, actor, 'publishing')}${button('activate', 'Activate now', { patchId: String(submission.patchId) })}${backLink()}`,
         );
       }
       case 'activate': {
@@ -3553,7 +3598,11 @@ async function overview(
         ['drafted', 'approved'].includes(patch.state) &&
         service.recordedQuery
           ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
-          : '';
+          : patch.kind === 'declareRowRule' &&
+              ['drafted', 'approved'].includes(patch.state) &&
+              service.draftedRules
+            ? ` <a href="/?customize&amp;ruleRows=${encodeURIComponent(patch.patchId)}">What it would have done</a>`
+            : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [
@@ -3575,6 +3624,12 @@ async function overview(
         ],
       };
     });
+  // BANK-RULES-1: a company that came later has not been looked at yet.
+  const rulesAlone =
+    status.patches.some(
+      ({ kind, state }) =>
+        state === 'live' && ['declareRowRule', 'changeSet'].includes(kind),
+    ) && (await service.draftedRules?.('live', actor));
   const groups = overviewGroups(service, targets);
   const starters = await service.starters?.(actor);
   return [
@@ -3599,7 +3654,7 @@ async function overview(
         : status.historyUnavailable
           ? '<p>Recorded changes are unavailable.</p>'
           : '<p>No changes yet.</p>'
-    }</section>`,
+    }${rulesAlone ? '<p data-rules-alone><a href="/?customize&amp;ruleRows=live">Look again at the rules for rows that may go by themselves</a>. A rule goes by itself only in a company for which this was shown.</p>' : ''}</section>`,
     starters ? starterSections(starters) : '',
     `<section class="customize-editors"><h2>Describe a change</h2>
     ${groups.map(({ id, title, content }) => `<section class="customize-group" id="${id}"><h3>${title}</h3>${content}</section>`).join('')}</section>`,
@@ -6264,6 +6319,66 @@ const seeDrawing = (patchId: string, text: string): string =>
   /^(?:Adds|Updates) drawing “/mu.test(text)
     ? `<p><a class="secondary-action" href="/?drawingDraft=${encodeURIComponent(patchId)}" target="_blank" rel="noopener">See it with your own records</a></p>`
     : '';
+/** BANK-RULES-1: the approver's text of a rule for rows begins so; what an author
+ * wrote never begins a line. */
+const changesRules = (text: string): boolean =>
+  /^\W*(?:A rule changes|A new rule) for rows\. /mu.test(text);
+const seeRules = (patchId: string, text: string): string =>
+  changesRules(text)
+    ? `<p><a class="secondary-action" href="/?customize&amp;ruleRows=${encodeURIComponent(patchId)}">What it would have done with the last 31 days</a></p>`
+    : '';
+/** What each rule of a change would have done, or why that is not said. */
+async function rulesTried(
+  service: CustomizeScreenService,
+  patchId: string,
+  actor: TrustedRequestContext | undefined,
+  tryRules: RuleTrial | undefined,
+): Promise<string> {
+  const h = escapeHtml;
+  const panel = (inner: string, stands: string) =>
+    `<section class="panel" aria-label="What it would have done" data-rule-trial="${stands}"><h2>What it would have done with the last 31 days</h2>${inner}</section>`;
+  const not = (words: string) =>
+    panel(`<p role="alert">${h(words)}</p>`, 'refused');
+  if (!service.draftedRules || !tryRules)
+    return not('This cannot be looked at here.');
+  try {
+    const rules = await service.draftedRules(patchId, actor);
+    if (!rules)
+      return not(
+        patchId === 'live'
+          ? 'No rule of the live design may go by itself.'
+          : 'This change makes no rule, or the design changed since.',
+      );
+    const { shown, left } = await tryRules(rules);
+    if (!shown.length)
+      return not('You may open no company, so it has no rows.');
+    return panel(
+      `<p role="status">With the rows of ${shown.length === 1 ? h(shown[0]!.company) : `${String(shown.length)} companies`} as you may see them. A rule holds in every company of yours. Nothing is booked by looking.</p>${left.length ? `<p role="alert">Not shown on this page: ${h(left.join(', '))}. The rule holds there too.</p>` : ''}${shown
+        .flatMap(({ company, tried }) =>
+          tried.map((one) => ({ ...one, company })),
+        )
+        .map(
+          ({ label, says, rows, company }) =>
+            `<section data-rule-tried="${h(label)}" data-rule-company="${h(company)}"><h3>${h(shown.length === 1 ? label : `${label}, ${company}`)}</h3>${says.map((one) => `<p>${h(one)}</p>`).join('')}${
+              rows.length
+                ? `<table><thead><tr><th scope="col">Day</th><th scope="col">Row</th><th scope="col">Amount</th><th scope="col">What it would have done</th></tr></thead><tbody>${rows
+                    .map(
+                      (row) =>
+                        `<tr><td>${h(row.day)}</td><td>${h(row.what)}</td><td>${h(row.amount)}</td><td>${h(row.would)}</td></tr>`,
+                    )
+                    .join('')}</tbody></table>`
+                : ''
+            }</section>`,
+        )
+        .join('')}`,
+      'done',
+    );
+  } catch {
+    return not(
+      'What it would have done could not be worked out just now. Look again before you agree to it.',
+    );
+  }
+}
 function diffBlock(text: string): string {
   return `<section class="panel" data-customize-diff><h2>What this change does</h2><pre>${escapeHtml(text)}</pre></section>`;
 }
@@ -11409,6 +11524,15 @@ export type QueryTrial = (block: LogicBlockDefinition) => Promise<{
   readonly answer: CompanyAnswer;
   /** The one company it was tried in, by name. */
   readonly company: string;
+}>;
+/** BANK-RULES-1: with the rows of each company this person opens, by name. */
+export type RuleTrial = (rules: DraftedRules) => Promise<{
+  readonly shown: readonly {
+    readonly company: string;
+    readonly tried: readonly RuleTried[];
+  }[];
+  /** Companies that are not on this page, by name. */
+  readonly left: readonly string[];
 }>;
 const TRIAL_ROWS = 10;
 const trialRefused = (words: string) =>

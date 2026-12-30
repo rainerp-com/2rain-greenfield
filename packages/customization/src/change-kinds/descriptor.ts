@@ -1,3 +1,4 @@
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { z } from 'zod';
 import type { SingleCustomizationPatch } from '../patch.js';
 import type {
@@ -132,6 +133,7 @@ export type ChangeKindTargets = {
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
       past?: DesignPast,
+      catalogue?: () => EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -357,11 +359,15 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
-  past?: DesignPast,
+  past: DesignPast | undefined,
+  /** What the engines offer in it, worked out once for all kinds. */
+  catalogue: () => EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition, past)]] : [],
+      d.targets
+        ? [[d.targets.key, d.targets.offers(definition, past, catalogue)]]
+        : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

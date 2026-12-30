@@ -159,6 +159,19 @@ function applied(source: Base, changes: unknown[]) {
   );
   return result.authored;
 }
+/** BANK-RULES-1: rent, once a month, from a line of the bank. */
+const ROW_RULE = {
+  kind: 'declareRowRule',
+  label: 'Rent',
+  source: 'northstar.bank:source.lines',
+  make: 'northstar.app:entity.bookkeeping_draft',
+  direction: 'out',
+  words: 'RENT',
+  exactly: '850.00',
+  currency: 'CAD',
+  once: 'month',
+  parts: '6050',
+};
 const id = (s: string) => 'northstar.app:' + s;
 const equipment = id('entity.custom_equipment');
 const record = {
@@ -2407,6 +2420,13 @@ const cases = {
     change: { kind: 'declareMatching', days: '3' },
     code: 'RETIRED_TARGET',
     subject: 'declareMatching',
+  },
+  // BANK-RULES-1: another rule of that name stands in the new base.
+  declareRowRule: {
+    conflict: applied(base, [ROW_RULE]) as Base,
+    change: ROW_RULE,
+    code: 'RETIRED_TARGET',
+    subject: 'declareRowRule',
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

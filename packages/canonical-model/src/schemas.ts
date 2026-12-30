@@ -89,6 +89,7 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { amountMatchingSchemas } from './amount-matching.js';
+import { rowRuleSchemas } from './row-rule.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
@@ -3997,6 +3998,7 @@ const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),
   ...farDatesSchemas(CanonicalIdSchema),
   ...amountMatchingSchemas,
+  ...rowRuleSchemas,
 };
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);

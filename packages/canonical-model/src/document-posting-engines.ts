@@ -3,6 +3,11 @@ import {
   declaresAmountMatching,
 } from './amount-matching.js';
 import {
+  CONDITION_WORDS_OPERATION_READER,
+  declaresConditionWords,
+} from './condition.js';
+import { declaresRowRules, ROW_RULE_OPERATION_READER } from './row-rule.js';
+import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
 } from './tick-actions.js';
@@ -896,6 +901,11 @@ export function postingOperationReaderFloors(
   // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
   if (declaresAmountMatching(revision))
     declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  // BANK-RULES-1: a runtime below this rung would drop the rules and say nothing.
+  if (declaresRowRules(revision)) declared.push(ROW_RULE_OPERATION_READER);
+  // A list would open empty, or not at all, on a runtime without the two leaves.
+  if (declaresConditionWords(revision))
+    declared.push(CONDITION_WORDS_OPERATION_READER);
   if (declaresBankMatched(revision))
     declared.push(BANK_MATCHED_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);

@@ -123,6 +123,10 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'what was made from a row: its undo lets the row go also when the record is archived, as a merge leaves it':
+    words('row_makes'),
+  'that a rule was looked at before anybody agreed to it, word for word as it was then':
+    words('row_rule_looks'),
   'the locks one posting took, read only inside its own transaction': words(
     `
     ledger_entry_plans`,
@@ -162,6 +166,9 @@ const HISTORY: Answers = {
 
 /** Not asked, and listed as a gap in the packet record. */
 const GAPS: Answers = {
+  'a choice that was forgotten stands under a fingerprint of its values and does not go along: for the record that stays, an earlier choice may be proposed until somebody forgets it there':
+    words(`
+    choice_memory_forgotten`),
   'an approval that waits for the record itself is not asked; it is stale after the merge':
     words(`
     record_move_approvals`),
@@ -417,6 +424,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  rowRules:
+    'names sources, types, fields and values a person typed; what was made is in row_makes',
   amountMatching: 'days, an amount and account numbers; no record',
   stockBack: 'names a record type; no record of it',
   fileImports:

@@ -1804,6 +1804,8 @@ export interface IssueReviewRequest {
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
    * "ask" is a page that can put the question. */
   readonly creditAgain?: CreditAgainAnswer;
+  /** BANK-RULES-1: the day on which a posted journal is turned back. */
+  readonly turnBackOn?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -3841,6 +3843,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
+    turnBackOn?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3914,6 +3917,7 @@ export class SemanticOperationGateway {
       ...(cashAccount !== undefined && { cashAccount }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
+      ...(turnBackOn !== undefined && { turnBackOn }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

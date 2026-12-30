@@ -216,6 +216,7 @@ export const BLOCKS = {
       'declareChangeHistory',
       'declareFarDates',
       'declareMatching',
+      'declareRowRule',
       'declareFileImport',
       'declareRecordCodes',
       'declarePartnerCodes',

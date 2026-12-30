@@ -788,9 +788,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.lateLines':
     'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
   'bank.lineBound':
-    'A line that would change stands in a reconciliation, or is matched. Discard that one, or undo the match, first.',
+    'A line that would change stands in a reconciliation, is matched, or something was made of it. Discard that one, undo the match, or undo what was made, first.',
   'bank.linesBound':
-    'Lines of this statement stand in a reconciliation, or are matched. Discard that one, or undo the matches, first.',
+    'Lines of this statement stand in a reconciliation, are matched, or something was made of them. Discard that one, undo the matches, or undo what was made, first.',
   'bank.linesUnsure':
     'Some lines may be here already, and nobody can tell. Say which they are.',
   'bank.noLines': 'This file has no lines of a statement. Choose another one.',
@@ -829,6 +829,20 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first.',
   'bank.lineMatched':
     'This line of the bank is matched, so it stays. Undo the match first.',
+  'bank.lineBooked':
+    'Something was made of this line of the bank. Undo that first, on the list of what was made.',
+  'rowMake.taken': 'Somebody did this just now. Look again.',
+  'rowMake.undone': 'This was undone already.',
+  'rowMake.asksAPerson':
+    'A person is asked for this one: the rule may not go by itself here. Nothing was done.',
+  'rowMake.refused':
+    'You need the right to make what this makes, and to do each step of it here.',
+  'rowMake.notTakenBack':
+    'What was made still stands, so its row is not let go. Nothing was changed.',
+  'rowMake.kept':
+    'What was made of a row stays written down as it was. It is undone, never changed or deleted.',
+  'rowMake.notTied':
+    'What was made does not stand with the line of the bank. Nothing was changed.',
   'bank.lineTaken': 'Somebody matched this line just now. Look again.',
   'bank.lineUnavailable':
     'That line of the bank is not there any more. Look again.',

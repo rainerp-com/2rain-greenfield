@@ -111,6 +111,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   // TOTALS-RULE-1: another listed total or number is all it takes.
   CUSTOMIZE_TAKEN_LIMIT_INVALID: true,
   CUSTOMIZE_MATCHING_INVALID: true,
+  // BANK-RULES-1: every refusal names what to say instead.
+  CUSTOMIZE_ROW_RULE_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,
   CUSTOMIZE_RECORD_CODES_INVALID: true,
   CUSTOMIZE_RECORD_COPY_INVALID: true,

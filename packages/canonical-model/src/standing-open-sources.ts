@@ -49,6 +49,7 @@ registerRowsTaker({
 });
 export const BANK_LINES = {
   account: `${BANK_PROVIDER}:column.line_account`,
+  accountNumber: `${BANK_PROVIDER}:column.line_account_number`,
   day: `${BANK_PROVIDER}:column.line_day`,
   words: `${BANK_PROVIDER}:column.line_words`,
   amount: `${BANK_PROVIDER}:column.line_amount`,
@@ -60,6 +61,8 @@ export const BANK_LINES = {
   matched: `${BANK_PROVIDER}:column.line_matched`,
   company: `${BANK_PROVIDER}:column.line_company`,
 } as const;
+/** BANK-RULES-1: what a line is, whichever list shows it. */
+export const BANK_LINE_THING = `${BANK_PROVIDER}:thing.line`;
 /** BANK-MATCH-1: the lines nobody matched yet, each with what the finder says of it. */
 export const BANK_FITS_SOURCE = `${BANK_PROVIDER}:source.lines_and_fits`;
 export const BANK_FITS = {
@@ -407,6 +410,7 @@ registerEngineSourceProvider({
           'Every line that came in and was not taken back. Money in is above nothing, money out below; on an account that owes, a purchase is money out.',
         columns: [
           text(L.account, 'Account'),
+          text(L.accountNumber, 'Account number'),
           day(L.day, 'Day'),
           { ...text(L.words, 'Words'), empty: true },
           money(L.amount, 'Amount', L.currency),
@@ -428,6 +432,16 @@ registerEngineSourceProvider({
           companyColumn(L.company, own),
         ],
         standsFor: { columnId: L.company },
+        // BANK-RULES-1: a line may be booked straight from here.
+        carries: {
+          thing: BANK_LINE_THING,
+          called: 'line',
+          day: { columnId: L.day },
+          amount: { columnId: L.amount },
+          words: { columnId: L.words },
+          account: { columnId: L.accountNumber },
+          done: { columnId: L.matched, value: 'yes' },
+        },
         ...common,
         narrowedBy: [L.company],
         order: [

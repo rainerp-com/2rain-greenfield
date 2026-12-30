@@ -1,6 +1,7 @@
 import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { ListFilesGateway } from './list-files.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
+import type { rowRuleTrial } from './row-rule-trial.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import type { PaperServices } from './asked-paper.js';
 import { randomBytes } from 'node:crypto';
@@ -38,6 +39,7 @@ import type { CompanyMoveGateway } from './company-moves.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import type { StepButtonGateway, StepEngines } from './step-engines.js';
 import type { MatchItself } from './match-steps.js';
+import type { BookRowsItself } from './row-make-all.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
 import {
@@ -418,12 +420,16 @@ export interface ComposedApplicationRuntime {
   readonly stepButtons: StepButtonGateway;
   /** Nothing in the program calls it (BANK-MATCH-1, booking by itself). */
   readonly matchItself: MatchItself;
+  /** The same of BANK-RULES-1: a rule that goes with nobody asked. */
+  readonly bookRowsItself: BookRowsItself;
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
   /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
    * provider. */
   readonly formActs: FormActs;
+  /** BANK-RULES-1: what a rule for rows would have done, for its review. */
+  readonly ruleTrial: ReturnType<typeof rowRuleTrial>;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -783,8 +789,10 @@ export async function createComposedApplicationRuntime(
       ledgerFiles,
       stepButtons,
       matchItself,
+      bookRowsItself,
       figuresOfRecord,
       rowsOfRecord,
+      ruleTrial,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -909,9 +917,11 @@ export async function createComposedApplicationRuntime(
       engines,
       stepButtons,
       matchItself,
+      bookRowsItself,
       figuresOfRecord,
       rowsOfRecord,
       formActs: formActsOver(runtimePool),
+      ruleTrial,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

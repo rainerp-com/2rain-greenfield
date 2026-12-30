@@ -1730,6 +1730,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // declare-taken-limit-customize.test.ts.
   'declareTakenLimit',
   'declareMatching',
+  // BANK-RULES-1: the same form; parity is asserted in
+  // declare-row-rule-customize.test.ts.
+  'declareRowRule',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',

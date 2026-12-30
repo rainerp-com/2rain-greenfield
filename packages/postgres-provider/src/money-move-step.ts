@@ -47,7 +47,7 @@ export function moneyMoveEngine(options: {
   readonly pool: Pool;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
-    'invoke' | 'previewTaskEligibility'
+    'invoke' | 'previewTaskEligibility' | 'prepareIssueConfirmation'
   >;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly queryGateway: SemanticQueryGateway;

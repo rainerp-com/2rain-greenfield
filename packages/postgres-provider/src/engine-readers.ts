@@ -11,6 +11,7 @@ import './open-documents-read.js';
 import './outside-rows-read.js';
 import './paper-read.js';
 import './reminders-read.js';
+import './row-make-read.js';
 import './standing-open-read.js';
 import './step-due-read.js';
 import './stock-source-read.js';

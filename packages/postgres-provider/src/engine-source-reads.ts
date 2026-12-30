@@ -34,6 +34,7 @@ import type {
   SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import type { CompanyDay } from './condition-sql.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { StepEngine } from './step-engines.js';
 
 export interface EngineReadAt {
@@ -74,6 +75,9 @@ export interface EngineShownAt {
   readonly company: string;
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** BANK-RULES-1: the rows of any other source, as this person reads them: for a
+   * source that says something of the rows of others. */
+  readonly rowsOf?: SourceRowsOfRecord;
   /** BANK-MATCH-1: the acts this process serves, by their kind in the catalogue:
    * a column that says what an act would find on a row is told by that act. */
   readonly acts?: (kind: string) => Pick<StepEngine, 'tells'> | null;

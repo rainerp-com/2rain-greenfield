@@ -173,6 +173,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-talk.test.ts',
     'test/unit/declare-matching-customize.test.ts',
     'test/unit/button-lists.test.ts',
+    'test/unit/row-rules.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -301,6 +302,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-there.test.ts',
     'test/unit/find-parts.test.ts',
     'test/unit/pay-file-customize.test.ts',
+    'test/unit/row-rules-shut.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -372,6 +374,7 @@ export const reachabilityProducers = [
     'test/unit/agent-task-list.test.ts',
     'test/unit/statement-file.test.ts',
     'test/unit/amount-words.test.ts',
+    'test/unit/row-rule-waits.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -505,6 +508,7 @@ export const reachabilityProducers = [
     'test/unit/menu-count-memory.test.ts',
     'test/unit/file-rows.test.ts',
     'test/unit/bank-matched-customize.test.ts',
+    'test/unit/declare-row-rule-customize.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -567,6 +571,7 @@ export const reachabilityProducers = [
     'test/unit/starter-bill-first.test.ts',
     'test/unit/report-two.test.ts',
     'test/unit/choice-memory.test.ts',
+    'test/unit/open-beside.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -637,6 +642,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/match-rule.test.ts',
     'test/unit/file-layout.test.ts',
+    'test/unit/row-rule-learn.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -705,6 +711,7 @@ export const reachabilityProducers = [
     'test/unit/bulk-change.test.ts',
     'test/unit/ask-figures.test.ts',
     'test/unit/entry-take-back-reasons.test.ts',
+    'test/unit/condition-words.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

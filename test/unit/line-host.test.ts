@@ -96,6 +96,8 @@ import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/sr
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
 import { AMOUNT_MATCHING_OPERATION_READER } from '../../packages/canonical-model/src/amount-matching.js';
+import { CONDITION_WORDS_OPERATION_READER } from '../../packages/canonical-model/src/condition.js';
+import { ROW_RULE_OPERATION_READER } from '../../packages/canonical-model/src/row-rule.js';
 import { BANK_MATCHED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   FAR_DATES_OPERATION_READER,
@@ -626,6 +628,11 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FORMULA_FUNCTION_OPERATION_READER,
     // BANK-MATCH-1, in the family of operations.
     AMOUNT_MATCHING_OPERATION_READER,
+    // BANK-RULES-1, both in the family of operations.
+    CONDITION_WORDS_OPERATION_READER,
+    ROW_RULE_OPERATION_READER,
+    // CHOICE-MEMORY-1, in the family of operations.
+    CHOICE_MEMORY_OPERATION_READER,
     BANK_MATCHED_OPERATION_READER,
     // CHOICE-MEMORY-1, in the family of operations.
     CHOICE_MEMORY_OPERATION_READER,

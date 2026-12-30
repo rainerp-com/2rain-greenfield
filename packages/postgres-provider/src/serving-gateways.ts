@@ -176,6 +176,10 @@ import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { bankMatching } from './match-steps.js';
 import { outsideRowsEngines } from './outside-rows-acts.js';
+import { bankLineHost } from './row-hosts.js';
+import { bankBeside } from './row-bank-beside.js';
+import { rowMakeEngines, typeLabel } from './row-make.js';
+import { rowRuleTrial } from './row-rule-trial.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -1311,6 +1315,31 @@ export function composeServingGateways(
     queryGateway,
     policy,
   });
+  const rowMaking = rowMakeEngines({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    rowsOf: sourceLists.rowsOfRecord,
+    hosts: [
+      bankLineHost({
+        ...acting,
+        pool: runtimePool,
+        beside: bankBeside({
+          pool: runtimePool,
+          policy,
+          queryGateway,
+          typeLabel,
+        }),
+      }),
+    ],
+    reverses: () => engines.of('turnBack'),
+    limitsNow: (view, company) =>
+      new AgentLimitsOfPerson(
+        runtimePool,
+        trustedContextForRequestRuntimeView(view),
+        company,
+      ).list(),
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1464,6 +1493,7 @@ export function composeServingGateways(
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matching.engines,
     ...outsideRowsEngines({ pool: runtimePool }),
+    ...rowMaking.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1515,8 +1545,14 @@ export function composeServingGateways(
     stepButtons,
     // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
     matchItself: matching.itself,
+    bookRowsItself: rowMaking.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
+    // BANK-RULES-1: what a rule would have done, before anybody agrees to it.
+    ruleTrial: rowRuleTrial({
+      pool: runtimePool,
+      rowsOf: sourceLists.rowsOfRecord,
+    }),
     operationGateway,
     queryGateway,
     recordApprovals,

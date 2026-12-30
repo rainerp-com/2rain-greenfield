@@ -331,6 +331,8 @@ export function stepPage(
      * of that record's own page. */
     readonly changes: ChangesInWords;
     readonly beside?: BesideAsked;
+    /** BANK-RULES-1: this person may draft the change an act calls for. */
+    readonly drafts?: boolean;
     /** The sign-in's own address; null where this app has none. */
     readonly signIn?: string | null;
   },
@@ -570,6 +572,10 @@ export function stepPage(
             : answer.more
               ? `<p data-step-more>${h(answer.more)}</p>${stepButton(page.url, button)}`
               : ''
+        }${
+          answer.suggests && page.drafts
+            ? `<form method="post" class="panel" data-step-suggests action="/?customize">${hidden('action', 'draft')}${hidden('suggested', JSON.stringify(answer.suggests.change))}<p>${h(answer.suggests.says)}</p><button class="secondary-action">${h(answer.suggests.label)}</button></form>`
+            : ''
         }`,
       );
   }

@@ -34,6 +34,7 @@
   "declareFarDates",
   "declareTakenLimit",
   "declareMatching",
+  "declareRowRule",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",

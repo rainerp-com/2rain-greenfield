@@ -289,6 +289,7 @@ import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
 import { newBesideSentences } from './change-kinds/declare-new-beside.js';
 import { matchingSentences } from './change-kinds/declare-matching.js';
+import { rowRuleSentences } from './row-rule-words.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
@@ -1290,6 +1291,8 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
     ...matchingSentences(from as unknown as Json, to as unknown as Json),
+    // BANK-RULES-1: what is made of a row.
+    ...rowRuleSentences(from, to),
   );
   // TOTALS-RULE-1: what other records may take from a record.
   lines.push(

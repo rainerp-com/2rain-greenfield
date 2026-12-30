@@ -290,6 +290,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // TICK-ACT-1: that run is "settle" over ticked rows now; and the Issue of
     // each ticked row, compared with the review that was read before it stands.
     'packages/postgres-provider/src/release-verification-service.ts',
+    // BANK-RULES-1: the match alone, or its undo, of a line that is booked in the
+    // same press; spent inside that one transaction, on what the line still has.
+    'packages/postgres-provider/src/row-hosts.ts',
+    // BANK-RULES-1: the one yes to what is made of a row, or taken back, covers the
+    // record, its lines and its steps; the figures that were read are worked out
+    // again behind the locks and compared before anything is written.
+    'packages/postgres-provider/src/row-make.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     // BANK-LINES-1: the one yes to a statement that comes in or is taken back, to
     // an account that has statements, and to a reconciliation started on its

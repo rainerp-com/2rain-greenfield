@@ -5036,5 +5036,30 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareRowRule": {
+    "change": {
+      "kind": "declareRowRule",
+      "label": "Rent",
+      "source": "northstar.bank:source.lines",
+      "make": "northstar.app:entity.bookkeeping_draft",
+      "direction": "out",
+      "words": "RENT",
+      "exactly": "850.00",
+      "currency": "CAD",
+      "once": "month",
+      "parts": "6050"
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:rowrule.custom_rent",
+        "northstar.bank:column.line_account_number",
+        "northstar.bank:column.line_currency",
+        "northstar.bank:column.line_words",
+        "northstar.bank:source.lines"
+      ],
+      "types": {},
+      "versions": []
+    }
   }
 }

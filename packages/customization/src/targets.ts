@@ -56,6 +56,7 @@ import type { TakenLimitOffer } from './change-kinds/declare-taken-limit.js';
 import type { NewBesideOffer } from './change-kinds/declare-new-beside.js';
 import type { MenuCountOffer } from './change-kinds/declare-menu-count.js';
 import type { MatchingOffer } from './change-kinds/declare-matching.js';
+import type { RowRuleOffer } from './change-kinds/declare-row-rule.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -634,6 +635,7 @@ export interface CustomizationTargets {
   readonly newBesideOffers?: readonly NewBesideOffer[];
   readonly menuCountOffers?: readonly MenuCountOffer[];
   readonly matchingOffers?: readonly MatchingOffer[];
+  readonly rowRuleOffers?: readonly RowRuleOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -2668,6 +2670,7 @@ export function customizationTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
       past,
+      () => catalogue,
     ),
     reports: reportTargets(definition),
     sourceReports: sourceReportTargets(definition),

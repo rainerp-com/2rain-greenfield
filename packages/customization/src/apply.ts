@@ -1,4 +1,6 @@
 import { linkNames } from './starting-value-offers.js';
+import { rulesNotSeenBefore, rulesWithoutUndo } from './row-rule-words.js';
+import { rowRulesIn } from '../../canonical-model/src/row-rule.js';
 import { startedLinkProblem } from '../../canonical-model/src/link-start.js';
 import {
   pricesTellingCosts,
@@ -280,6 +282,10 @@ export function applyCustomizationPatches(
   let restedBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: what gave the rows of lists on first pages before it. */
   let givenBefore: ReadonlySet<string> | undefined;
+  /** BANK-RULES-1: rules for rows whose undo did not run before it already. */
+  let strandedBefore: ReadonlySet<string> | undefined;
+  /** The rules for rows that were live before it. */
+  let rowRulesBefore: ReadonlySet<string> | undefined;
   /** SMART-LIST-1: the members of the last change, as they are recorded. */
   const settledMembers: SingleCustomizationPatch[] = [];
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
@@ -293,6 +299,12 @@ export function applyCustomizationPatches(
       if (members.some(({ kind }) => kind === 'declareRoleReads'))
         restedBefore = restBesideRole(authored);
       givenBefore = givenSources(authored);
+      strandedBefore = new Set(
+        rulesWithoutUndo(authored).map(({ ruleId }) => ruleId),
+      );
+      rowRulesBefore = new Set(
+        rowRulesIn(authored).map(({ ruleId }) => ruleId),
+      );
     }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
     // that is being saved; a recorded change is applied as it was accepted.
@@ -540,6 +552,37 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
         message: loose.rule,
+        patchIndex: patches.length - 1,
+      });
+    // BANK-RULES-1: a rule for rows and what its undo needs: Remove in the stage
+    // its last step leaves, whichever came last.
+    const stranded = recorded ? [] : rulesWithoutUndo(authored);
+    const alone = recorded
+      ? []
+      : rowRulesIn(authored).filter((one) => one.alone);
+    if (
+      (stranded.length && !strandedBefore) ||
+      (alone.length && !rowRulesBefore)
+    )
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+        undefined,
+        undefined,
+        recorded,
+        held,
+      );
+    const without =
+      stranded.find(({ ruleId }) => !strandedBefore?.has(ruleId)) ??
+      rulesNotSeenBefore(alone, rowRulesBefore);
+    if (without)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ROW_RULE_INVALID' as const,
+        message: without.says,
         patchIndex: patches.length - 1,
       });
     // LINK-START-1: a link that is filled in by itself and is made to decide

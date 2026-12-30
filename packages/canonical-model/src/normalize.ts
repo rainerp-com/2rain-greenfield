@@ -837,6 +837,13 @@ function normalizeParsed(
           compareCodeUnits(left.account ?? '', right.account ?? ''),
         ),
       }),
+    // BANK-RULES-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.rowRules && {
+        rowRules: [...authored.rowRules].sort((left, right) =>
+          compareCodeUnits(left.ruleId, right.ruleId),
+        ),
+      }),
     // BILL-FIRST-1: the same.
     ...(authored.languageVersion === 'v6' &&
       authored.stockBack && {
