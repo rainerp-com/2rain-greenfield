@@ -5,7 +5,7 @@
 - **What is proved.** Two real actions, stock correction and booking, were taken apart like blocks and gave the same results as today. A whole setup can be checked. Cures work.
 - **What is not good enough yet.** An independent reader made 28 wrong setups; the check called 18 of them fine. It lacks words for some things, such as a box that stands on another record. That is cured first. Until then nobody sees the word "works", only "nothing found".
 - **How large.** 99 actions in eight engines, 3 of them proved, 88 about money, stock, bookings or rights. 59 kinds of block still have to say what they need. 21 pieces of work.
-- **How long.** Plan on about **three weeks** after your yes, with lanes working day and night. The calculation says 13, 15 or 19 days, and up to about 26 when writing is slow and more work stands in front. It has no room for a rejected review, nor for waiting for an answer.
+- **How long.** Plan on about **three weeks** after your yes, with lanes working day and night. The calculation says 12, 15 or 19 days, and up to about 26 when writing is slow and more work stands in front. It has no room for a rejected review, nor for waiting for an answer.
 - **Why not faster.** Most of it is waiting for merges. The books and the bank go first: some 30 pieces that are ready change the same files, and this work gets one small batch between two of those.
 - **When you notice something:** after 5 to 6 days Customize warns; after about 8 days every engine action is described; after about 14 days the choices are open; about a day later a setup with a fault is stopped.
 
