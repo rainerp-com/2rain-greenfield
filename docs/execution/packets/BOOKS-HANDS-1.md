@@ -1,6 +1,6 @@
 # BOOKS-HANDS-1: the assistant can book what a person can book
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
 Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f08017a (on main b4d5630f7b) is merged. Design read: ACCEPT at 1163bc5045 with two additions, both built. A company adds nothing for this and sees no new button, field, list or page. No migration, no grant.
 
@@ -55,7 +55,13 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca; its head f97f0
 `bh1-account-picked`, `bh1-account-by-part`, `bh1-account-dropped`, `bh1-currency-unsaid`: each red for its declared reasons and green again, on 278284d90d.
 
 ## Gates (sandbox, 4 cores, PostgreSQL 16)
-GATES
+On the merged tree:
+- `books-hands` 1/1, `books-hands-choices` 8/8, `books-hands-walk` 44/44. Neighbours: `agent-run-worker` 25, `agent-limits-amount` 29, `ai-five-together` 7, `document-sends` 17, `money-to-bank` 1, `returned-unit-assistant` 8, `price-lists` 6, none red.
+- Both type projects, eslint and prettier on the touched files, `regen-shared --check`, `check-expected-red`; 11 architecture files that read what changed 179/179; `operations-agent`, `business-map`, `capability-coverage`, `ai-coverage-reachability` 80/80.
+
+Before the merge, on 24ca2bebca: 133 unit and assistant files that can reach the change (1963 tests), integration (503 passed, 2 skipped), nine more database files that use the assistant, the other architecture files.
+
+**Not run or red here for want of history:** this clone is shallow, so `check-records.sh` stops at an older commit and one case of `ci-checkout` is red; `repository-hygiene`, `test-lock-observability` and `dependency-boundaries` were left out (they want a real Docker). The unit files that cannot reach the change were not run to the end. No model was asked: the tools were called as an assistant calls them.
 
 ## Test it yourself
 In a company with two bank accounts say "Pay Slate Hollow 100.00". It asks from which account. Say "from the bank". Read the card: the account stands on it by number and name. Then "Put it on their two oldest bills" and read both on the card.
