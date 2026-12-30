@@ -600,8 +600,9 @@ registerEngineSourceReader({
           return only[0]!;
         });
         if (!answer) {
-          // Too much for one statement: half of them, or this one is named.
-          if (some.length > 1) atOnce = Math.ceil(some.length / 2);
+          // Too much for one statement: there is time for few more, so one goes
+          // by itself; one that was by itself is named.
+          if (some.length > 1) atOnce = 1;
           else {
             unread.push(oddPartId(some[0]!.rule));
             left = left.slice(1);
