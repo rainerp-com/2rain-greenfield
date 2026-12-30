@@ -24,7 +24,7 @@ import {
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import { stepOptions } from '../../canonical-model/src/popup-actions.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
-import { plainButton } from './engine-button-draft.js';
+import { fixedUuid, plainButton } from './engine-button-draft.js';
 import { tickedButtonMember } from './ticked-button.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
@@ -184,24 +184,29 @@ export function sourceListTargets(
         const entry = type?.entries.find(({ kind }) => kind === does);
         return type && entry?.ticked.together.includes(together)
           ? [
-              tickedButtonMember(
-                {
-                  surface,
-                  page: label,
-                  slot: slotOf('bulk_actions'),
-                  type,
-                  existing: [],
-                },
-                {
-                  label: button,
-                  ticked: {
-                    action: entry.operationId,
-                    together,
-                    askOnce: [...(asksOnce ?? [])],
-                    askInRow: [...(asksInRow ?? [])],
+              {
+                ...tickedButtonMember(
+                  {
+                    surface,
+                    page: label,
+                    slot: slotOf('bulk_actions'),
+                    type,
+                    existing: [],
                   },
-                },
-              ),
+                  {
+                    label: button,
+                    ticked: {
+                      action: entry.operationId,
+                      together,
+                      askOnce: [...(asksOnce ?? [])],
+                      askInRow: [...(asksInRow ?? [])],
+                    },
+                  },
+                ),
+                // Offered twice, it is the same button.
+                actionId: `${surface.split(':')[0]!}:action.custom_${fixedUuid([surface, does])}`,
+                revisionId: fixedUuid([surface, does, 'first']),
+              },
             ]
           : [];
       },
