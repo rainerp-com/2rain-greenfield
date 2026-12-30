@@ -6,6 +6,7 @@ Branch `packet/OUTSIDE-1-NEXT` from `packet/OUTSIDE-1-JOIN` 4898231969. The firs
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** "Outside page" and "Show outside", as Customize has them; no new block, page or engine. Proved on made-up types.
 
 ## FOR THE OWNER: the one list, checked against migrations `0408` to `0412`
+**The owner said yes on 29 December 2026: it lands closed, with this list.** Opening the pages asks its own yes.
 **Everything stays closed.** No login for people outside has a password, no process uses one, there is no address, and the word `outsideDoor`, which the installer would have to store, is stored for no company, seed or demo. No function lets a customer in yet: that comes later and asks a yes of its own. Pages for everyone need no letting in. They stay closed because the installer's word is not stored, no such page can be drafted by a signed-in person, the login has no password, and there is no program and no address. Each of these asks a yes of its own. The two new kinds in Customize, an outside view and an outside page, stay closed: no signed-in person can draft one, and the installer's command refuses to open them before their own full review. No right of a person or of a role in a company grows.
 **New logins and roles**
 - `north_star_visitor`, for everyone: no password, no table, at most 6 connections and 64 MB of temporary files. `north_star_customer`, for customers who were let in: the same, and it writes nothing.
