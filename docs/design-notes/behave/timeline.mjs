@@ -10,7 +10,6 @@ const F = Number(process.argv[2] ?? 1), OURS = Number(process.argv[3] ?? 1 / 3);
 const FRONT = (process.argv[4] ?? '6,9,12').split(',').map(Number), THEIRS = new Set(['BOOKS1', 'CURR', 'BOOKS2']);
 // name: [what, waits for, writing hours best/middle/slow (A), acts or kinds in it]
 const P = {
-  FAULTS:  ['faults of today: a program that empties a must or never ends', [], [1, 2, 4]],
   WORD:    ['one contract, all musts of the read cured', [], [3, 6, 12]],
   BOOKS1:  ['BOOKS-PARTS-1 (branch exists), behind the pieces in front of it', [], FRONT.map((n) => (n * SLOT) / (1 - OURS))],
   CURR:    ['CURRENCY-1 (branch exists)', ['BOOKS1'], [0, 2, 6]],
@@ -20,7 +19,7 @@ const P = {
   PARTS2:  ['PARTS-2 and STOCK-ADD-1: an answer per company', ['PARTS1'], [3, 6, 12]],
   CHANGE:  ['whatever can be added can be changed and taken off', ['WORD', 'CURR'], [3, 6, 12]],
   GATE:    ['the check in Customize, warning only', ['WORD', 'CURR'], [2, 4, 8]],
-  RING:    ['the ring around own code, and going on without it', ['WORD', 'CURR'], [2, 4, 8]],
+  RING:    ['the ring around own code', ['WORD', 'CURR'], [2, 4, 8]],
   STAR:    ['forms drawn from the contract: every must marked', ['WORD', 'BOOKS2'], [2, 4, 8]],
   PEOPLE:  ['the check when people or rights change', ['WORD', 'BOOKS2'], [2, 4, 8]],
   KIND1:   ['kinds of block, easy ones and one of each hard group', ['WORD'], [3, 5, 9]],

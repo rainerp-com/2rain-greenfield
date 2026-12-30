@@ -4,17 +4,16 @@
 - **What you get.** A company chooses how each thing works. It sees only the boxes that its choices use, and nothing asks for something that has no box. An exact check says so for engines, records, workflows, approvals, roles and own code. When something does not fit, the system proposes the cure.
 - **What is proved.** Two real actions, stock correction and booking, were taken apart like blocks and gave the same results as today. A whole setup can be checked. Cures work.
 - **What is not good enough yet.** An independent reader made 28 wrong setups; the check called 18 of them fine. It lacks words for some things, such as a box that stands on another record. That is cured first. Until then nobody sees the word "works", only "nothing found".
-- **How large.** 99 actions in eight engines, 3 of them proved, 88 about money, stock, bookings or rights. 59 kinds of block still have to say what they need. 22 pieces of work.
+- **How large.** 99 actions in eight engines, 3 of them proved, 88 about money, stock, bookings or rights. 59 kinds of block still have to say what they need. 21 pieces of work.
 - **How long.** Plan on about **three weeks** after your yes, with lanes working day and night. The calculation says 13, 15 or 19 days, and up to about 26 when writing is slow and more work stands in front. It has no room for a rejected review, nor for waiting for an answer.
 - **Why not faster.** Most of it is waiting for merges. The books and the bank go first: some 30 pieces that are ready change the same files, and this work gets one small batch between two of those.
-- **When you notice something:** after about 1 day own code can no longer empty a needed box; after 5 to 6 days Customize warns; after about 8 days every engine action is described; after about 14 days the choices are open; about a day later a setup with a fault is stopped.
+- **When you notice something:** after 5 to 6 days Customize warns; after about 8 days every engine action is described; after about 14 days the choices are open; about a day later a setup with a fault is stopped.
 
 **For you to decide** (what I would do stands first)
 1. May we build this? Nothing here is on main.
 2. A setup with a fault: warn first, and stop it only when all engines are described.
 3. Own code may today need a box that is allowed to stay empty. From now on that box is marked as needed. This changes your earlier answer.
-4. Who may go on when a company's own code breaks: the owner alone, until the owner names somebody. This is a new right.
-5. Small cures that only add something: ask every time at first; later they go in alone and are told in one line.
+4. Small cures that only add something: ask every time at first; later they go in alone and are told in one line.
 
 Of your eight older questions, 1, 2, 5 and 7 are needed before pieces in the middle of this plan **open**. They can be built before.
 
@@ -45,26 +44,26 @@ Basis: main `412a72fd2`. Evidence: `PROOF.md` here (BEHAVE-1), `../config/PROOF.
 
 Steps 1 to 5 run side by side everywhere. Steps 6 to 9 stand in line where acts end in one function: booking 19 acts left, stock 11, open papers 6, draft writer 4. Everything else runs beside them.
 **The same for a kind of block:** its statement beside the block, one good and one faulty design, all designs run again, then pressed. Never leave the pressing out: all eight errors of the check were found there and nowhere else.
-**Own code:** it states its answers, its reasons for a no and its way out. All stated answers are asked together with every check of the record (R1, R2); a must that only the program fills in opens a box when somebody goes on without it (R3).
+**Own code:** it states its answers and its reasons for a no. The way out is that the owner takes it off or mends it. All stated answers are asked together with every check of the record (R1, R2); a must that only the program fills in opens a box when the program is taken off (R3).
 **A cure:** ordinary changes of Customize, tried on a copy, whole check and compiler again. It is asked by name whenever anything but listed harmless sections differs (C2), what an act shows is compared too (C1), and so is what can now be reached without a need (C3).
 
 ## 3. The order
 | Piece | What | Waits for | Critical |
 |---|---|---|---|
-| FAULTS | An own program can empty a must, or never end and stop every save. **The way out for a person waits for answer 4**; the emptied must does not | - | yes |
+| FAULTS | An own program can empty a must. **Built by the main program, lane LOGIC-MUST-1**, not here. A program that never ends stops every save of that record, but the owner has a way out today: save it again mended, or with nothing under "Where it is used". RAN on PostgreSQL, saves went at once after both. So no new right is needed | - | - |
 | WORD | The two contracts become one (READ.md, "The two contracts as one"), with M1 to M9, R1 to R3, B1 to B4 and the words `atLeast`, `atMost`, `neededWhen`, `right`; the 28 designs and 10 acts of the reader become its tests | - | no: new files alone |
 | GATE | The check in Customize, warning only, and "nothing found" as its best word | WORD, CURRENCY-1 | no |
-| CHANGE | Rule 5. First the three that cure most: a live action asks for a value itself, a live box becomes a must (together 20 of the 27 faults without a cure), a rule or condition comes off | WORD, CURRENCY-1 | yes |
+| CHANGE | Rule 5. First the three that cure most: a live action asks for a value itself, a live box becomes a must (together 20 of the 27 faults without a cure), a rule or condition comes off. Also a plain "take off" for a calculation, which today is done by emptying a box | WORD, CURRENCY-1 | yes |
 | SAY1, SAY2 | Five engines whose files nobody holds (booking, billing, settlement, making papers, workflow) say what they need, **as they work today**: first one act of each, then the other 43 | WORD | yes |
 | SAY3 | The same for stock, ledger and open papers: 48 acts | SAY1, CURRENCY-1 | yes |
 | KIND1, KIND2 | The 59 kinds of block: 14 easy ones and one of each hard group first | WORD | the money, time and rights ones |
-| RING | The ring in the host; going on without a program | WORD, CURRENCY-1, answer 4 | yes |
+| RING | The ring in the host. When a program breaks, the message says who can take it off and where | WORD, CURRENCY-1 | yes |
 | STAR | Forms drawn from the contract: every must marked, no unused box | WORD, BOOKS-START-1 | no |
 | PEOPLE | The check when somebody leaves, or a role or right changes; roles for each company (M7) | WORD, BOOKS-START-1 | yes |
 | CURE | The cure proposes; every one is asked | GATE, CHANGE | yes |
 | PARTS-1, PARTS-2 | Of `WHOLE.md` E: where the answer of a company is stored | as there | yes |
 | PICK1, PICK2 | The choices open, the simplest first: correcting stock with item and quantity alone | SAY, PARTS-2, STAR | yes |
-| STOP | A fault stops an approval; small cures go in alone | all above, answers 2 and 5 | yes |
+| STOP | A fault stops an approval; small cures go in alone | all above, answers 2 and 4 | yes |
 
 **Why describing comes before choosing.** Describing an engine as it works today needs no new storage. So the check becomes useful days before the first choice opens, and each choice then stands on a proved description.
 **In front, from other work:** BOOKS-PARTS-1, CURRENCY-1, COMPANY-2 with ADOPT-1 and BOOKS-WORDS-1 (nobody builds these three yet; they are of `WHOLE.md` E), BOOKS-START-1. They hold the same files. The rest of the 48 packets of `WHOLE.md` go beside this and are not in this timeline.
@@ -75,24 +74,24 @@ Corrected on 30 December, 20:08 UTC, after the session that runs the main progra
 
 | Days after the yes | Best | Middle | Slow |
 |---|---|---|---|
-| The contract, cured (WORD) | 1.3 | 1.5 | 1.9 |
-| Booking, billing, settlement, papers made, workflow described (SAY2) | 3.3 | 3.8 | 5.0 |
-| Customize warns (GATE) | 4.6 | 5.6 | 7.8 |
-| Changing and taking off (CHANGE) | 6.5 | 7.5 | 9.7 |
-| All 99 acts described (SAY3) | 7.2 | 8.2 | 10.4 |
-| Cures are proposed (CURE) | 9.8 | 8.9 | 11.2 |
-| Every must marked (STAR) | 7.9 | 9.5 | 11.8 |
-| First choices open (PICK1) | 11.2 | 12.9 | 16.3 |
-| All choices open (PICK2) | 11.9 | 14.0 | 17.9 |
-| A fault stops an approval (STOP) | 12.6 | 14.9 | 19.2 |
+| The contract, cured (WORD) | 0.7 | 1.0 | 1.6 |
+| Booking, billing, settlement, papers made, workflow described (SAY2) | 2.7 | 3.3 | 4.7 |
+| Customize warns (GATE) | 4.0 | 5.6 | 7.8 |
+| Changing and taking off (CHANGE) | 6.0 | 7.5 | 9.7 |
+| All 99 acts described (SAY3) | 6.6 | 8.2 | 10.4 |
+| Cures are proposed (CURE) | 9.3 | 8.9 | 11.2 |
+| Every must marked (STAR) | 7.3 | 9.5 | 11.8 |
+| First choices open (PICK1) | 10.6 | 12.9 | 16.3 |
+| All choices open (PICK2) | 11.3 | 14.0 | 17.9 |
+| A fault stops an approval (STOP) | 12.0 | 14.9 | 19.2 |
 
 **From what.** MEASURED: a batch takes 14, 19 or 26 hours from join to merge (last eight, red runs included); 8 batches in 42 hours; two acts with their contract 62 minutes, 8 to 10 minutes an act on PostgreSQL; an independent read 36 minutes. TOLD: one small batch of ours between two of theirs; about 30 pieces in front. ASSUMED: that these 30 are 6, 9 or 12 batches, and the hours of writing for each piece (in the script).
 **What it hangs on** (best / middle / slow):
 
 | | All acts described | The end |
 |---|---|---|
-| as above | 7.2 / 8.2 / 10.4 | 12.6 / 14.9 / 19.2 |
-| writing takes twice as long | 7.3 / 8.5 / 11.0 | 13.1 / 16.0 / 22.1 |
+| as above | 6.6 / 8.2 / 10.4 | 12.0 / 14.9 / 19.2 |
+| writing takes twice as long | 6.8 / 8.5 / 11.0 | 12.6 / 16.0 / 22.1 |
 | twice as many batches in front | 8.4 / 11.2 / 14.3 | 13.8 / 17.8 / 23.2 |
 | both | 8.5 / 11.4 / 14.9 | 14.3 / 18.9 / 26.1 |
 
