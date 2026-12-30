@@ -110,8 +110,29 @@ test('goods out and their invoice in one press, beside another currency', async 
     USD: [[dayOf(ago(1)), '1.35']],
   });
   assert.equal(await press('A2'), 1);
-  const billed = await s.count(
-    'SELECT count(*) AS n FROM platform.open_item_supplied_lines WHERE origin_line_id IS NOT NULL',
-  );
-  console.log('SUPPLIED', billed);
+  // An invoice whose line bills a quantity of an order line is in no class of a plan (0262), so
+  // whatever the list bills: beside goods that write no entry there is none.
+  const planned = async (slips: number) => {
+    const client = await s.admin.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query<{ release: string }>(
+        `SELECT release_id::text AS release, set_config('north_star.tenant_id',tenant_id::text,true), set_config('north_star.environment_id',environment_id::text,true)
+           FROM platform.active_release_pointers WHERE tenant_id=$1`,
+        [s.tenant],
+      );
+      await client.query(
+        "SELECT platform.ledger_plan_entries($1,$2,$3,'{}',1,ARRAY['series'])",
+        [rows[0]!.release, COMPANY, slips],
+      );
+      const { rowCount } = await client.query(
+        'SELECT FROM north_star_internal.ledger_entry_plans WHERE planned_xact=pg_current_xact_id()',
+      );
+      return rowCount;
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  };
+  assert.deepEqual([await planned(1), await planned(0)], [0, 1]);
 });

@@ -20,12 +20,13 @@ import {
 import { recordsAsked, sqlText, typedRecords } from './engine-typed-rows.js';
 import { booksGate, companyTypeOf } from './standing-open-read.js';
 
-const PAPERS = 'north_star_internal.currency_source_papers($1,$2,$3,$4,false)';
+const papers = (records: string) =>
+  `north_star_internal.currency_source_papers($1,$2,$3,$4,false,${records})`;
 /** Whether the books answer this person at all. */
 const told = async (at: EngineReadAt, from: string): Promise<boolean> =>
   (
     await at.client.query(
-      `SELECT FROM north_star_internal.${from}($1,$2,$3,$4,true)`,
+      `SELECT FROM north_star_internal.${from}($1,$2,$3,$4,true${from === 'currency_source_papers' ? ',NULL' : ''})`,
       booksGate(at),
     )
   ).rows.length > 0;
@@ -50,7 +51,7 @@ function openPapers(
   if (!types.length) return { kind: 'rows', rows: [] };
   return {
     kind: 'statement',
-    steps: `papers AS MATERIALIZED (SELECT * FROM ${PAPERS} WHERE left_open <> 0)`,
+    steps: `papers AS MATERIALIZED (SELECT * FROM ${papers(records ?? 'NULL')} WHERE left_open <> 0)`,
     text: types
       .map(
         ({ entityId, at: of, title, from, where, live }) => `
@@ -88,8 +89,8 @@ registerEngineSourceReader({
       return { kind: 'refused' };
     return {
       kind: 'statement',
-      text: `SELECT p.record::text AS row_id, p.${which} AS figure, p.home FROM ${PAPERS} p
-              WHERE p.entity = $5 AND ($6::uuid[] IS NULL OR p.record = ANY($6::uuid[]))`,
+      text: `SELECT p.record::text AS row_id, p.${which} AS figure, p.home FROM ${papers('$6::uuid[]')} p
+              WHERE p.entity = $5`,
       values: [...booksGate(at), ofTypeId, recordIds ?? null],
       columns: { figure: figureId, home: OPEN_ABROAD.home },
     };

@@ -350,6 +350,29 @@ test(
         },
       );
 
+      await t.test(
+        'who may post no journal, or not take the step, is told no figure',
+        async () => {
+          await assert.rejects(
+            w.asOwner("SELECT platform.currency_worth_read($1,'USD',$2,100)", [
+              COMPANY,
+              day,
+            ]),
+            /ledger\.unavailable/u,
+            'somebody without the right reads what an amount is worth',
+          );
+          await assert.rejects(
+            w.asOwner('SELECT platform.posting_rule_worth_read($1,$2,$3)', [
+              w.releaseId,
+              `${NS}:operation.custom_deposit_action_forfeit`,
+              await kept(day),
+            ]),
+            /ledger\.unavailable/u,
+            'somebody without the step reads what it would book',
+          );
+        },
+      );
+
       /** The rows of the report over the month of these payments. */
       const told = async () => {
         const report = await w.visit(

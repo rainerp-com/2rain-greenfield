@@ -291,6 +291,39 @@ test(
         },
       );
       await t.test(
+        'a currency that is left out while something in it is open is named before the yes',
+        async () => {
+          await account(COMPANY, '1040', 'loan');
+          await f.write(
+            COMPANY,
+            day,
+            [
+              ['6000', 'D', 500],
+              ['1040', 'C', 500],
+            ],
+            'USD',
+          );
+          const without = await on(setUp.actionId).review({
+            ...dollars,
+            currencies: 'EUR',
+          });
+          assert.match(
+            without.text,
+            /USD is not named any more, and something in it is still open: USD on 1040 No 1040\. .* refuse until USD is named again\./u,
+            without.text.slice(0, 900),
+          );
+          assert.doesNotMatch(
+            (
+              await on(setUp.actionId).review({
+                ...dollars,
+                currencies: 'EUR, usd',
+              })
+            ).text,
+            /still open/u,
+          );
+        },
+      );
+      await t.test(
         'the list without one list, each in turn: never another rate',
         async () => {
           const { asked } = await oneListAway({

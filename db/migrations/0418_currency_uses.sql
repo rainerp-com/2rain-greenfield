@@ -235,7 +235,7 @@ DECLARE binding jsonb; applying boolean := g.capability_id = 'northstar.openitem
 CREATE FUNCTION platform.open_item_settle_preview(released uuid, operation text, company uuid, paying uuid, uses jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  op jsonb; binding jsonb; paper record; home platform.ledger_currencies; minor smallint; told jsonb; BEGIN
+  op jsonb; binding jsonb; paper record; home platform.ledger_currencies; minor smallint; told jsonb; amounts jsonb; closed date; BEGIN
   IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id, p.release_id) = (t, e, released)) THEN
     RAISE EXCEPTION 'ledger.staleRelease'; END IF;
   SELECT o INTO op FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
@@ -250,10 +250,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company);
   IF paper.entry IS NULL OR home.currency_code IS NULL OR home.currency_code = paper.currency THEN RETURN NULL; END IF;
   SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = paper.currency;
+  SELECT jsonb_agg(o.u || jsonb_build_object('amount', north_star_internal.ledger_minor_units((o.u->>'amount')::numeric, minor)) ORDER BY o.n) INTO amounts
+    FROM jsonb_array_elements(uses) WITH ORDINALITY o(u, n) WHERE binding->>'bindingVersion' = 'openItem.apply/v1';
+  -- The later day of the papers is closed: it is booked on the first day that is open.
+  SELECT b.closed_through INTO closed FROM platform.ledger_companies b WHERE (b.tenant_id, b.environment_id, b.company_id) = (t, e, company);
+  IF closed IS NOT NULL AND amounts IS NOT NULL AND closed < (SELECT max(w.day) FROM north_star_internal.currency_use_shares(company, binding#>>'{source,entityId}', paying,
+      binding#>>'{target,entityId}', amounts) w) THEN closed := NULL; END IF;
   WITH each AS (SELECT w.result, abs(w.source_home - w.target_home) AS home, r.account
-      FROM north_star_internal.currency_use_shares(company, binding#>>'{source,entityId}', paying, binding#>>'{target,entityId}',
-        (SELECT jsonb_agg(o.u || jsonb_build_object('amount', north_star_internal.ledger_minor_units((o.u->>'amount')::numeric, minor)) ORDER BY o.n)
-          FROM jsonb_array_elements(uses) WITH ORDINALITY o(u, n))) w
+      FROM north_star_internal.currency_use_shares(company, binding#>>'{source,entityId}', paying, binding#>>'{target,entityId}', coalesce(amounts, '[]')) w
       LEFT JOIN LATERAL (SELECT CASE w.result WHEN 'gain' THEN s.gain_account_id ELSE s.loss_account_id END AS account FROM platform.currency_setups s
         WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, company) ORDER BY s.revision DESC LIMIT 1) r ON true
       WHERE binding->>'bindingVersion' = 'openItem.apply/v1' AND w.result IS NOT NULL
@@ -266,7 +270,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'account', a.account_code || ' ' || a.label) ORDER BY x.result, a.account_code), '[]') INTO told
     FROM (SELECT y.result, y.account, sum(y.home) AS home FROM each y GROUP BY 1, 2) x
     JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, company, x.account);
-  RETURN jsonb_build_object('currency', home.currency_code, 'results', told); END $$;
+  RETURN jsonb_build_object('currency', home.currency_code, 'results', told)
+    || CASE WHEN closed IS NULL OR amounts IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('bookedOn', to_char(closed + 1, 'YYYY-MM-DD')) END; END $$;
 
 -- The paper a credit is for: the one its own link names, or the one the same press uses it on (a
 -- write-off names none). The setting only says which; that the credit is then used on it, whole,
@@ -324,6 +329,21 @@ DECLARE home text; whole numeric; owed bigint; credited record; p record; x plat
   f := north_star_internal.currency_rate_for(company, currency_paper_worth.currency, day);
   RETURN QUERY SELECT f.factor, f.factor_date, f.factor_id, 'rate', NULL::uuid,
     north_star_internal.currency_home_total(whole, f.factor, currency_paper_worth.currency, home); END $$;
+
+-- The most a credit can be worth at home: the share of what its paper carried before this credit was
+-- used on it, and what is over at the rate of that paper. Two cents are left for the shares of
+-- several uses in one press. Asked at commit (currency_entry_checked).
+CREATE FUNCTION north_star_internal.currency_credit_most(company uuid, paper_entry uuid, credit uuid, whole numeric, rate numeric, currency text, home text) RETURNS numeric
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT 2 + CASE WHEN u.held <= 0 THEN 0 ELSE north_star_internal.currency_let_go(u.carried, least($4, u.held), u.held) END
+      + north_star_internal.currency_home_total(greatest($4 - u.held, 0), $5, $6, $7)
+    FROM platform.open_item_post_dispositions d
+    CROSS JOIN LATERAL north_star_internal.currency_paper($1, d.entity_id, d.record_id) p
+    CROSS JOIN LATERAL (SELECT p.left_amount + coalesce(sum(s.amount), 0) AS held, p.left_home + coalesce(sum(s.target_home), 0) AS carried
+      FROM platform.open_item_settlements s WHERE (s.tenant_id, s.environment_id, s.company_id, s.target_id) = (d.tenant_id, d.environment_id, $1, d.record_id)
+        AND s.undone_on IS NULL AND (s.source_id = $3 OR s.settled_xact = pg_current_xact_id_if_assigned())) u
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.entry_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2)
+      AND d.reason_code IN ('openItem.issue', 'openItem.carryIn') $$;
 
 -- The two parts of the plan of a payment whose account is in the money of the books: the account
 -- in between, and what the bank shows. Refused where that amount is not said yet.
@@ -544,10 +564,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- Every paper in another currency that is in the books, with its rate, what is open of it, what that
 -- carries at home, and what its uses gained or lost. Signed as it stands on what is owed: a payment
--- and a credit stand below nothing. The gate of the books answers who may read it.
-CREATE FUNCTION north_star_internal.currency_source_papers(company uuid, released uuid, pinned_fence bigint, epoch text, only_asks boolean)
+-- and a credit stand below nothing. The gate of the books answers who may read it. With `records`
+-- only those papers are read, by their own indexes: the figures on one page never walk the rest.
+CREATE FUNCTION north_star_internal.currency_source_papers(company uuid, released uuid, pinned_fence bigint, epoch text, only_asks boolean, records uuid[])
 RETURNS TABLE (entity text, record uuid, direction text, currency text, home text, rate numeric, rate_day date, left_open numeric, carried numeric, gained numeric)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF NOT coalesce(platform.ledger_report_access(company, released, pinned_fence, epoch), false) THEN
@@ -560,7 +581,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         FROM platform.open_item_settlements s JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id)
           = (s.tenant_id, s.environment_id, s.company_id, s.control_account_id)
         CROSS JOIN LATERAL (VALUES (s.source_entity, s.source_id, s.source_home), (s.target_entity, s.target_id, s.target_home)) p(entity, record, home)
-        WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, currency_source_papers.company) AND s.undone_on IS NULL GROUP BY 1, 2)
+        WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, currency_source_papers.company) AND s.undone_on IS NULL
+          AND (records IS NULL OR s.source_id = ANY (records) OR s.target_id = ANY (records)) GROUP BY 1, 2)
     SELECT d.entity_id, d.record_id, split_part(l.role_id, ':role.', 2), x.currency_code, c.home_currency, trim_scale(x.rate), x.rate_day,
         round(w.sign * (l.amount - coalesce(u.amount, 0)) / 10::numeric ^ k.minor_unit, k.minor_unit),
         round(w.sign * (l.home_amount - coalesce(u.home, 0)) / 10::numeric ^ h.minor_unit, h.minor_unit), round(coalesce(u.gained, 0) / 10::numeric ^ h.minor_unit, h.minor_unit)
@@ -573,7 +595,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.ledger_currencies k ON k.currency_code = x.currency_code JOIN platform.ledger_currencies h ON h.currency_code = c.home_currency
       CROSS JOIN LATERAL (SELECT CASE WHEN (l.role_id = 'northstar.ledger:role.payable') = (l.side = 'C') THEN 1 ELSE -1 END AS sign) w
       LEFT JOIN uses u ON (u.entity, u.record) = (d.entity_id, d.record_id)
-      WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, currency_source_papers.company)
+      WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, currency_source_papers.company) AND (records IS NULL OR d.record_id = ANY (records))
         -- A paper that was voided carries nothing any more.
         AND NOT EXISTS (SELECT FROM platform.open_item_post_dispositions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.record_id)
           = (d.tenant_id, d.environment_id, d.entity_id, d.record_id) AND v.reason_code IN ('openItem.void', 'openItem.carryInVoid')); END $$;
@@ -596,9 +618,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
       AND a.kind_role_id IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable')
     WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, currency_source_month_ends.company) GROUP BY 1, 2, h.minor_unit; END $$;
-REVOKE ALL ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean),
+REVOKE ALL ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean, uuid[]),
   north_star_internal.currency_source_month_ends(uuid, uuid, bigint, text, date) FROM PUBLIC, north_star_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean),
+GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid, bigint, text, boolean, uuid[]),
   north_star_internal.currency_source_month_ends(uuid, uuid, bigint, text, date) TO north_star_module_runtime;
 
 REVOKE ALL ON FUNCTION north_star_internal.currency_paper(uuid, text, uuid), north_star_internal.currency_use_shares(uuid, text, uuid, text, jsonb),
@@ -606,7 +628,7 @@ REVOKE ALL ON FUNCTION north_star_internal.currency_paper(uuid, text, uuid), nor
   north_star_internal.currency_owed(jsonb, jsonb, uuid, text), north_star_internal.open_item_settlement_whole(), north_star_internal.open_item_settlement_named(),
   north_star_internal.open_item_verify_legs(platform.open_item_approval_grants), north_star_internal.open_item_verify_legs_v2(platform.open_item_approval_grants),
   north_star_internal.currency_credited(uuid, text, uuid, boolean), north_star_internal.currency_paper_worth(uuid, text, uuid, text, date, jsonb),
-  north_star_internal.currency_cash_between(uuid, uuid, uuid, text),
+  north_star_internal.currency_cash_between(uuid, uuid, uuid, text), north_star_internal.currency_credit_most(uuid, uuid, uuid, numeric, numeric, text, text),
   north_star_internal.currency_paper_exchange(uuid, text, date, jsonb, jsonb), north_star_internal.currency_paper_plan(uuid, text, uuid[], uuid),
   north_star_internal.open_item_post_alone(uuid, uuid, text, uuid), north_star_internal.card_home_money(),
   platform.open_item_post(uuid, uuid, text, uuid), platform.open_item_settle(uuid, uuid),

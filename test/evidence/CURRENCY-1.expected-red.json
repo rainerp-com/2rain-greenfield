@@ -694,6 +694,220 @@
           "expected": "a half of what was taken back stays open"
         }
       ]
+    },
+    {
+      "name": "currency-goods-beside-bill",
+      "claim": "A list that takes goods in and issues their bill is booked as before once another currency is set up.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": " AND slips = 0 AND EXISTS",
+      "replacement": " AND EXISTS",
+      "test": {
+        "files": ["test/postgres/currency-goods-press.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-goods-press.test.ts",
+          "name": "after it, in the money of the books",
+          "expected": "oneEntryPerTransaction"
+        },
+        {
+          "file": "test/postgres/currency-goods-press.test.ts",
+          "name": "and in the other currency, worth 162.00",
+          "expected": "oneEntryPerTransaction"
+        },
+        {
+          "file": "test/postgres/currency-goods-press.test.ts",
+          "name": "goods out and their invoice in one press, beside another currency",
+          "expected": "1"
+        }
+      ]
+    },
+    {
+      "name": "currency-ticked-loss-is-said",
+      "claim": "Ticked papers say the gain or loss of their uses before the yes.",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
+      "original": "          if (words) said.push(words);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "ticked bills in two currencies are paid in one press",
+          "expected": "Loss CAD 5.00"
+        }
+      ]
+    },
+    {
+      "name": "currency-ticked-loss-is-bound",
+      "claim": "The yes to ticked papers covers the gain or loss it was shown.",
+      "file": "packages/postgres-provider/src/settle-rows.ts",
+      "original": "read: createHash('sha256').update(JSON.stringify(said)).digest('hex'),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-settle.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "ticked bills in two currencies are paid in one press",
+          "expected": "a loss nobody read was booked"
+        }
+      ]
+    },
+    {
+      "name": "currency-between-is-no-place",
+      "claim": "A payment through the account in between is told as money to its supplier.",
+      "file": "packages/postgres-provider/src/source-report-sql.ts",
+      "original": " HAVING NOT bool_or(w.several) OR sum(s.value)<>0",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "money in and out: paid from the bank in the money of the books, it went to a supplier",
+          "expected": "Not sorted"
+        }
+      ]
+    },
+    {
+      "name": "currency-journal-binds-its-rate",
+      "claim": "A journal in another currency is posted at the rate its page showed, or not at all.",
+      "file": "db/migrations/0414_home_currency.sql",
+      "original": "      rate_said)::text,'UTF8')),'hex'); END IF;",
+      "replacement": "      '[]'::jsonb)::text,'UTF8')),'hex'); END IF;",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a journal by hand says its rate and what it is worth, and is posted at that rate alone",
+          "expected": "posted at a rate nobody was shown"
+        }
+      ]
+    },
+    {
+      "name": "currency-journal-is-reviewed",
+      "claim": "No door posts a journal in another currency that showed nobody its rate.",
+      "file": "db/migrations/0414_home_currency.sql",
+      "original": "  IF jsonb_array_length(bound) > 0 OR rate_said <> '[]' THEN",
+      "replacement": "  IF jsonb_array_length(bound) > 0 THEN",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a journal by hand says its rate and what it is worth, and is posted at that rate alone",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-worth-asks-the-right",
+      "claim": "Only who may post a journal reads what an amount is worth.",
+      "file": "db/migrations/0414_home_currency.sql",
+      "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  RETURN north_star_internal.currency_worth(",
+      "replacement": "  RETURN north_star_internal.currency_worth(",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "who may post no journal, or not take the step, is told no figure",
+          "expected": "reads what an amount is worth"
+        }
+      ]
+    },
+    {
+      "name": "currency-rule-worth-asks-the-step",
+      "claim": "Only who may take the step reads what a posting rule would book.",
+      "file": "db/migrations/0418_currency_uses.sql",
+      "original": " OR NOT north_star_internal.ledger_may(doc.company, op->>'permissionId', rule->>'sourceTypeId')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "who may post no journal, or not take the step, is told no figure",
+          "expected": "reads what it would book"
+        }
+      ]
+    },
+    {
+      "name": "currency-rule-refuses-in-words",
+      "claim": "A posting rule without a rate refuses in the words of every other door.",
+      "file": "packages/postgres-provider/src/posting-rule-step.ts",
+      "original": "        currencySentence(raw) ??\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/currency-said.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-said.test.ts",
+          "name": "a posting rule says what it books at home, and refuses in the same good words",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-paid-ahead-in-one-press",
+      "claim": "Money paid ahead on an account of the kind other current asset is booked with its use.",
+      "file": "db/migrations/0415_currency_accounts.sql",
+      "original": ",\n                'northstar.ledger:role.other_current_asset')))",
+      "replacement": ")))",
+      "test": {
+        "files": ["test/postgres/currency-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-parts.test.ts",
+          "name": "money paid before the bill, on an account of the kind other current asset",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "currency-bank-amount-is-looked-at-twice",
+      "claim": "What the bank shows, far from the rate of the day, is asked about before a yes is offered.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "if (review.lookAgain && submission[CASH_MOVED_SURE] !== 'yes')",
+      "replacement": "if (review.lookAgain && submission[CASH_MOVED_SURE] === 'never')",
+      "test": {
+        "files": ["test/postgres/currency-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-parts.test.ts",
+          "name": "what the bank shows is looked at again where it is far from the rate of the day",
+          "expected": "confirmationGrant"
+        }
+      ]
+    },
+    {
+      "name": "currency-linked-credit-worked-out-again",
+      "claim": "A credit that a link names is worth no more than its paper let go of.",
+      "file": "db/migrations/0417_currency_month_end.sql",
+      "original": "IF x.rate_from = 'credited' AND debits > north_star_internal.currency_credit_most(x.company_id, x.follows_entry, x.record_id, whole, x.rate, x.currency_code, home) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/currency-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/currency-parts.test.ts",
+          "name": "a credit that names its invoice, used at once and used later",
+          "expected": "worth more than its paper carried"
+        }
+      ]
     }
   ]
 }

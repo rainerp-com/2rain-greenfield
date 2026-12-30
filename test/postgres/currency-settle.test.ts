@@ -584,6 +584,43 @@ test(
       );
 
       await t.test(
+        'ticked bills in dollars, and no account in dollars: to be paid one at a time',
+        async () => {
+          const rudder = await bill('Rudder', '100');
+          const inUse = (active: boolean) =>
+            w.asOwner(
+              'UPDATE platform.ledger_accounts SET active=$2 WHERE company_id=$1 AND account_id=$3',
+              [COMPANY, active, dollars],
+            );
+          await inUse(false);
+          try {
+            const page = w.listUrl('custom_office_bill');
+            const open = await w.visit(page);
+            const read = await w.visit(page, {
+              [`tick_${rudder}`]:
+                new RegExp(
+                  `name="tick_${rudder}" type="checkbox" value="([^"]+)"`,
+                  'u',
+                ).exec(open.html)?.[1] ?? '2',
+              tickButton: 'Pay the ticked bills',
+              ask_date: today(),
+              ask_account: w.accounts.get(`${COMPANY} 1010`)!,
+              tickStep: 'review',
+            });
+            assert.match(
+              read.text,
+              /The money would go through an account in CAD, and there is none in USD\. .* Pay these one at a time, each with a payment of its own\./u,
+              read.text.slice(0, 1200),
+            );
+          } finally {
+            await inUse(true);
+          }
+          const paid = await pay('100', paidOn);
+          await use('custom_office_allocation', paid, 2, [rudder, '100']);
+        },
+      );
+
+      await t.test(
         'two payments on one bill at once: both count what the other let go of',
         async () => {
           const mast = await bill('Mast', '1000', second);
@@ -881,7 +918,7 @@ test(
             'somebody without the right reads a gain',
           );
           for (const list of [
-            'currency_source_papers($1,$2,1,$3,false)',
+            'currency_source_papers($1,$2,1,$3,false,NULL)',
             "currency_source_month_ends($1,$2,1,$3,'2026-12-31')",
           ])
             await assert.rejects(
@@ -993,6 +1030,32 @@ test(
           );
           assert.match(closed.text, /Done/u, closed.text);
           const before = await count();
+          const told = await w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              w.app.runtime.operationGateway.reviewUse(
+                view,
+                `${NS}:operation.custom_office_allocation_create`,
+                {
+                  recordId: paid,
+                  expectedRevision: 2,
+                  arguments: {
+                    lines: [
+                      {
+                        applicationId: randomUUID(),
+                        target: gear,
+                        amount: '100',
+                      },
+                    ],
+                  },
+                },
+                COMPANY,
+              ),
+          );
+          assert.match(
+            told,
+            /^Loss CAD 3\.00, on 7200 Account 7200\. The books are closed for the day of the payment, so it is booked on 1 [A-Z][a-z]+ \d{4}, the first open day\.$/u,
+          );
           await use('custom_office_allocation', paid, 2, [gear, '100']);
           assert.deepEqual(await entries(before), [
             `USD ${firstOf(0)} settlement.exchange: 2000C0=300 7200D0=300`,

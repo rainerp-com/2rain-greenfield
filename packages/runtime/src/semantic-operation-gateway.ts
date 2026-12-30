@@ -1284,6 +1284,9 @@ export interface OperationReview {
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
+  /** CURRENCY-1: a figure that is most likely a slip of the pen: a page asks
+   * whether it is right before it offers the yes. */
+  readonly lookAgain?: string;
   /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
@@ -3230,7 +3233,9 @@ export class SemanticOperationGateway {
       ...(reads && {
         booksByRule: {
           amount: !(
-            await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+            await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [
+              company!,
+            ])
           ).length,
         },
       }),

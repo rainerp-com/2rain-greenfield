@@ -292,7 +292,7 @@ registerEngineSourceReader({
       ? {
           kind: 'statement',
           steps:
-            'abroad AS MATERIALIZED (SELECT * FROM north_star_internal.currency_source_papers($1, $2, $3, $4, false))',
+            'abroad AS MATERIALIZED (SELECT * FROM north_star_internal.currency_source_papers($1, $2, $3, $4, false, NULL))',
           text,
           values,
           columns: {

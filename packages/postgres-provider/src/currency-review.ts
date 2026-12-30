@@ -40,6 +40,11 @@ export interface CurrencySetup {
     readonly currency: string | null;
     readonly holds: readonly string[];
   }[];
+  /** What is not nothing in another currency, and on which account. */
+  readonly open: readonly {
+    readonly currency: string;
+    readonly account: string;
+  }[];
   /** The accounts in between that are in use. */
   readonly between: readonly string[];
 }
@@ -162,10 +167,19 @@ export function currencyTaskInputReview(pool: Pool) {
       shown[expected] = now.setup
         ? `${now.currencies.join(', ')}, a rate at most ${String(now.rateDays)} days old`
         : 'No other currency yet';
+    // One that is left out while something in it is open: said before the yes.
+    const named = (said('currencies') ?? '').toUpperCase().split(/[\s,;]+/u);
+    const left = named.some((one) => one)
+      ? now.open.filter(({ currency }) => !named.includes(currency))
+      : [];
+    const gone = [...new Set(left.map(({ currency }) => currency))].join(', ');
     return {
       kind: 'reviewed',
       inputs: expected ? { [expected]: now.setup ?? '' } : {},
       shown,
+      ...(left.length && {
+        notice: `${gone} is not named any more, and something in it is still open: ${left.map(({ currency, account }) => `${currency} on ${account}`).join('; ')}. Papers in it can still be settled, but nothing new is booked in it, and “Work out open amounts” and closing a month refuse until ${gone} is named again.`,
+      }),
     };
   };
 

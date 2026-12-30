@@ -161,6 +161,8 @@ export interface UseResults {
     readonly amount: string;
     readonly account: string;
   }[];
+  /** Only where its own day is closed: the first open one, which it takes. */
+  readonly bookedOn?: string;
 }
 /** The line of the review, read before the yes; nothing where there is none. */
 export const useResultWords = (
@@ -168,10 +170,15 @@ export const useResultWords = (
   /** It is taken back: what was gained goes, and what was lost comes back. */
   back = false,
 ): string =>
-  (told?.results ?? [])
-    .map(({ result, amount, account }) =>
+  [
+    ...(told?.results ?? []).map(({ result, amount, account }) =>
       back
         ? `The ${result === 'gain' ? 'loss' : 'gain'} of ${told!.currency} ${amount} on ${account} is taken back.`
         : `${result === 'gain' ? 'Gain' : 'Loss'} ${told!.currency} ${amount}, on ${account}.`,
-    )
-    .join(' ');
+    ),
+    ...(told?.bookedOn && told.results.length
+      ? [
+          `The books are closed for the day of the payment, so it is booked on ${day(told.bookedOn)}, the first open day.`,
+        ]
+      : []),
+  ].join(' ');

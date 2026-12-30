@@ -2,6 +2,7 @@ import { buttonNamed } from '../../canonical-model/src/button-words.js';
 import {
   useResultWords,
   worthWords,
+  type CurrencyWorth,
   type UseResults,
 } from '../../canonical-model/src/currency-words.js';
 import { assertRecordStateMove } from './record-state-move.js';
@@ -272,7 +273,12 @@ interface HomeRate {
   readonly rate?: string;
   readonly day?: string;
   readonly account?: string;
+  /** What the rate of the day says, where the bank shows more than a tenth more
+   * or less. */
+  readonly farFrom?: CurrencyWorth;
 }
+const farWords = (currency: string, far: CurrencyWorth): string =>
+  `That is more than a tenth away from the rate of the day: ${worthWords(currency, far)}`;
 function homeWords(currency: string, total: string, home: HomeRate): string {
   const worth = `${home.currency} ${decimal(BigInt(home.homeTotal), home.minorUnit)}`;
   return home.account === undefined
@@ -283,7 +289,7 @@ function homeWords(currency: string, total: string, home: HomeRate): string {
         currency: home.currency,
         worth: decimal(BigInt(home.homeTotal), home.minorUnit),
       })}`
-    : ` The bank shows ${worth} on ${home.account} for ${currency} ${total}, and so it is booked.`;
+    : ` The bank shows ${worth} on ${home.account} for ${currency} ${total}, and so it is booked.${home.farFrom ? ` ${farWords(currency, home.farFrom)}` : ''}`;
 }
 
 /**
@@ -3614,6 +3620,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             dueWords: dueShown
               ? due.words
               : 'Its due date is not shown to you.',
+          }),
+          ...(homeRate?.farFrom && {
+            lookAgain: homeWords(currency, total, homeRate).trim(),
           }),
           money: { currency, total },
           columns,

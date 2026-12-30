@@ -514,6 +514,10 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
                 = (tenant, environment, x.company_id, x.record_id, d.record_id, pg_current_xact_id()) AND s.amount = whole AND s.source_home = s.target_home AND s.source_home = debits)))
       OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
         WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint)) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
+  -- One that a link names is worth no more than its paper let go of, and what is over at the rate of
+  -- that paper (0418), worked out again.
+  IF x.rate_from = 'credited' AND debits > north_star_internal.currency_credit_most(x.company_id, x.follows_entry, x.record_id, whole, x.rate, x.currency_code, home) THEN
+    RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
   IF x.rate_from = 'rate' THEN
     IF NOT EXISTS (SELECT FROM platform.dated_factors f WHERE (f.tenant_id, f.environment_id, f.factor_id, f.from_unit, f.to_unit, f.factor, f.factor_date)
           = (tenant, environment, x.rate_factor_id, x.currency_code, home, x.rate, x.rate_day)

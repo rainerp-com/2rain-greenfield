@@ -10862,6 +10862,16 @@ async function submitSurfaceRuntimeIntentInContext(
             submission[CASH_MOVED_FIELD]?.trim()) ||
             undefined,
         );
+      // CURRENCY-1: what the bank shows is far from the rate of the day.
+      if (review.lookAgain && submission[CASH_MOVED_SURE] !== 'yes')
+        return renderVoidQuestion(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          `<p role="alert">${escapeHtml(review.lookAgain)}</p><label><input type="checkbox" name="${CASH_MOVED_SURE}" value="yes" required> It is right</label>`,
+          'Nothing is issued yet.',
+        );
       // CREDIT-FREES-1: the lines that become due, as the void shows them.
       const dueLines = (
         review.input.arguments as { readonly dueLines?: readonly string[] }
@@ -10906,6 +10916,9 @@ async function submitSurfaceRuntimeIntentInContext(
             : {}),
           ...(submission[CASH_ACCOUNT_FIELD] && submission[CASH_MOVED_FIELD]
             ? { [CASH_MOVED_FIELD]: submission[CASH_MOVED_FIELD] }
+            : {}),
+          ...(submission[CASH_MOVED_SURE] === 'yes'
+            ? { [CASH_MOVED_SURE]: 'yes' }
             : {}),
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
@@ -15614,6 +15627,8 @@ const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 const CASH_ACCOUNT_FIELD = 'cashAccount';
 /** CURRENCY-1: and what the bank shows there, in another currency. */
 const CASH_MOVED_FIELD = 'cashMoved';
+/** CURRENCY-1: looked at again, and right, though far from the day's rate. */
+const CASH_MOVED_SURE = 'cashMovedSure';
 
 /** PREPAID-SPREAD-1: the posted field naming the bill to end early. */
 const SPREAD_END_FIELD = 'endsRecord';

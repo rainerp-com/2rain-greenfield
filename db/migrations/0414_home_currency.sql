@@ -180,7 +180,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- In the home currency the plan and its digest are the old ones, byte for byte.
 CREATE FUNCTION north_star_internal.currency_planned(company uuid, facts jsonb, components jsonb, plan jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE home text; worth record; bare jsonb; BEGIN
+DECLARE home text; worth record; bare jsonb; near jsonb; BEGIN
   IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
   SELECT c.home_currency INTO home FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id)
     = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_planned.company);
@@ -190,10 +190,18 @@ DECLARE home text; worth record; bare jsonb; BEGIN
   -- What arrived or left in home money is what it is worth, whatever the rate; else the same answer
   -- the writer asks for (0418).
   IF plan ? 'moved' THEN
+    -- More than a tenth away from the rate of the day, where there is one, is looked at twice.
+    near := NULL; BEGIN
+      near := north_star_internal.currency_worth(company, facts->>'currency', north_star_internal.ledger_civil_date(facts->>'day'),
+        (plan->>'total')::numeric * 10::numeric ^ (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = facts->>'currency'));
+    EXCEPTION WHEN raise_exception THEN near := NULL; END;
+    IF near IS NOT NULL AND abs((plan#>>'{moved,amount}')::numeric - (near->>'worth')::numeric * 10::numeric ^ (SELECT c.minor_unit FROM platform.ledger_currencies c
+        WHERE c.currency_code = home)) * 10 <= (near->>'worth')::numeric * 10::numeric ^ (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home) THEN near := NULL; END IF;
     bare := (plan - 'postingDigest') || jsonb_build_object('homeRate', jsonb_build_object('currency', home, 'homeTotal', (plan#>>'{moved,amount}')::bigint,
       'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = home),
       'account', (SELECT a.account_code || ' ' || a.label FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id)
-        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_planned.company, (plan#>>'{moved,accountId}')::uuid))));
+        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), currency_planned.company, (plan#>>'{moved,accountId}')::uuid)))
+      || CASE WHEN near IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('farFrom', near) END);
   ELSE
     SELECT * INTO worth FROM north_star_internal.currency_paper_worth(company, plan->>'entity', (plan->>'recordId')::uuid, facts->>'currency',
       north_star_internal.ledger_civil_date(facts->>'day'), plan->'legs');

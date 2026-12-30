@@ -624,7 +624,9 @@ AS $$
           OR ((provenance->>'recordId')::uuid = ANY (s.currency_papers) AND jsonb_array_length(lines) = 2
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable'))
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN
-              ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds', 'northstar.ledger:role.currency_clearing')))
+              -- Money paid ahead may also stand on an account of the kind "other current asset".
+              ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds', 'northstar.ledger:role.currency_clearing',
+                'northstar.ledger:role.other_current_asset')))
           -- BILL-FIRST-1: a supplier's bill whose goods came in in this very transaction: its claim
           -- names their movements, and every one was written here, of an item the plan holds. What it
           -- clears then belongs to nobody else, so nothing is waited for behind the books.
@@ -662,6 +664,13 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'from', coalesce(books.home_currency_from, 'found'),
     'fixed', EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)),
     'known', (SELECT jsonb_agg(k.currency_code ORDER BY k.currency_code) FROM platform.ledger_currencies k),
+    -- What is not nothing in another currency, on accounts the end of a month works out (0417).
+    'open', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', o.currency_code, 'account', o.account) ORDER BY o.currency_code, o.account), '[]') FROM (
+      SELECT x.currency_code, a.account_code || ' ' || a.label AS account FROM platform.ledger_balances x
+        JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (x.tenant_id, x.environment_id, x.company_id, x.account_id)
+        JOIN platform.ledger_core_roles r ON r.role_id = a.kind_role_id AND r.role_class IN ('asset', 'liability') AND r.role_id <> 'northstar.ledger:role.currency_clearing'
+        WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company) AND x.currency_code <> books.home_currency
+        GROUP BY x.currency_code, a.account_code, a.label HAVING sum(x.debit_total - x.credit_total) <> 0) o),
     'setup', chosen.revision::text, 'currencies', to_jsonb(coalesce(chosen.currencies, '{}')), 'rateDays', coalesce(chosen.rate_days, 5),
     'today', CASE WHEN books.company_id IS NOT NULL THEN to_char(north_star_internal.ledger_business_day(company, statement_timestamp()), 'YYYY-MM-DD') END,
     'cash', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', a.account_code, 'label', a.label, 'currency', a.takes_currency,

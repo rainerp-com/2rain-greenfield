@@ -177,6 +177,10 @@ test('a filled database keeps every posted entry, fingerprint and figure', async
       const before = await told();
       await runMigrations(client, all.slice(0, at + 1));
       assert.equal(await told(), before);
+      // And through the last one there is: the later ones change the same tables again.
+      assert.ok(all.length > at + 1);
+      await runMigrations(client, all);
+      assert.equal(await told(), before);
       const count = async (sql: string) =>
         Number(
           (

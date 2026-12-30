@@ -32,7 +32,6 @@ import {
 import type { CurrentPolicyGateway } from '../../runtime/src/request-runtime-view.js';
 import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
 import {
-  CashAccountChoiceNeeded,
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
@@ -63,6 +62,8 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
+
+const CASH_ACCOUNT_OPEN = `ledger.ambiguousRole: ${LEDGER_CASH_ROLE}`;
 
 interface Shape {
   /** The new document. */
@@ -507,13 +508,12 @@ export function settleRows(
     // the documents in it; the others go through the one account of theirs.
     const picked =
       typeof account === 'string' && UUID.test(account) ? account : undefined;
-    const pickedIn =
-      picked &&
-      (
-        await withRecordWrite(pool, context, (client) =>
+    const offered = picked
+      ? await withRecordWrite(pool, context, (client) =>
           cashChoices(client, view, shape, company),
         )
-      ).find((one) => one.accountId === picked)?.currency;
+      : [];
+    const pickedIn = offered.find((one) => one.accountId === picked)?.currency;
     const accountFor = (currency: string) =>
       pickedIn === undefined || pickedIn === currency ? picked : undefined;
     const results: TickResult[] = [];
@@ -531,13 +531,21 @@ export function settleRows(
             false,
           )
           .catch((error: unknown) => {
+            // The refusal ended the transaction, so it comes as the books said it.
+            const why = error instanceof Error ? error.message : '';
+            const [, home] = /^ledger\.cashMovedNeeded: .*, (\w+), \w+$/u.exec(
+              why,
+            ) ?? [undefined, pickedIn];
             if (
-              picked &&
-              !accountFor(one.currency) &&
-              error instanceof CashAccountChoiceNeeded
+              home !== undefined &&
+              home !== one.currency &&
+              (why.startsWith('ledger.cashMovedNeeded:') ||
+                why === CASH_ACCOUNT_OPEN)
             )
               throw new TickRefusal(
-                `The account you picked is in ${pickedIn!}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`,
+                offered.some(({ currency }) => currency === one.currency)
+                  ? `The account you picked is in ${home}. For what is owed in ${one.currency} there is not one account to take by itself. Tick the papers in one currency at a time.`
+                  : `The money would go through an account in ${home}, and there is none in ${one.currency}. What the bank shows for each payment in ${one.currency} has to be typed, and there is no place for it here. Pay these one at a time, each with a payment of its own.`,
               );
             throw error;
           });
@@ -626,10 +634,7 @@ export function settleRows(
     ],
     /** Several accounts could carry it: a person picks one. */
     async questionOf({ view, company, action }, error) {
-      if (
-        !(error instanceof Error) ||
-        error.message !== `ledger.ambiguousRole: ${LEDGER_CASH_ROLE}`
-      )
+      if (!(error instanceof Error) || error.message !== CASH_ACCOUNT_OPEN)
         return null;
       const shape = shapeOf(view, await storageOf(pool, view), action);
       if (!shape || !company) return null;
