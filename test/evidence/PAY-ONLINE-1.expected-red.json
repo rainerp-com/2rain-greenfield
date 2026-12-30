@@ -300,7 +300,7 @@
         {
           "file": "test/postgres/online-payout.test.ts",
           "name": "a payment in a deposit is made void by nobody, unless the service gave it back",
-          "expected": "actual to be strictly unequal"
+          "expected": "to be strictly unequal to"
         }
       ]
     },
