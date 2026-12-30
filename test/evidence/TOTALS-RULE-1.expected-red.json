@@ -85,6 +85,16 @@
         },
         {
           "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that was passed over leaves no rule behind",
+          "expected": "A draw of this round is held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "a step that may stay undone is passed over by a limit",
+          "expected": "Too much of the frame"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
           "name": "a link set later waits its turn",
           "expected": "0 !== 1"
         },
