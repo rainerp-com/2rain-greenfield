@@ -46,6 +46,7 @@ export const PAYOUT = {
 export const PAYOUT_STANDS = {
   heard: 'On its way, or not confirmed yet',
   waits: 'Paid out, waits to be brought to the bank',
+  brought: 'Brought to the bank',
   failed: 'It did not go through',
   trial: 'A trial, no money',
 } as const;
@@ -59,7 +60,9 @@ export const PAYOUT_WHY = {
   later: 'The service says something else now than when it confirmed this',
   unsaid: 'The service has not confirmed a payment in it yet',
   another: 'A payment in it has another amount than the service confirmed',
-  notBooked: 'Its payments are not booked yet',
+  notBooked: 'A payment in it is not booked yet',
+  notTakenBack: 'Money went back in it that is not taken back here yet',
+  notMatched: 'It is not matched with a line of the bank yet',
   away: 'The service cannot be reached',
   refused: 'The service refused to say',
   answer: 'The service answered something that makes no sense',

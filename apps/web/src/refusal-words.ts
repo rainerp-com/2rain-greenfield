@@ -768,6 +768,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The entry is in another currency than this bank account. Choose another one.',
   'bank.depositBeforeReceipt':
     'The deposit is dated before some of its money came in. Date it that day or later.',
+  'bank.comesWithPayout':
+    'This payment came online. It is brought to the bank with the payout it comes in, under “Payouts”.',
   'bank.depositExists': 'This deposit was recorded already.',
   'bank.depositReconciled':
     'This deposit is matched with a bank statement. Reopen that month of the bank first.',
@@ -1454,6 +1456,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'pay.bookedAlready': 'This payment is booked already.',
   'pay.bookedOtherwise':
     'What was to be booked is not what the payment service confirmed. Nothing was booked.',
+  'pay.broughtAlready': 'This payout was brought to the bank already.',
   'pay.changed':
     'This paper changed since you looked at it. Open it again and ask once more.',
   'pay.connection':
@@ -1472,6 +1475,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Nothing of this payment went back that is not taken back already.',
   'pay.otherAccount':
     'This is of another account than this connection, so it is not booked here.',
+  'pay.partNotBooked':
+    'A payment in this payout is not booked yet. Book it first.',
+  'pay.partNotTakenBack':
+    'Money that went back is in this payout and is not taken back in the books yet. Do that first.',
+  'pay.payoutDiffers':
+    'What the payment service says of this payout and what stands in the books do not agree. Its row says why.',
+  'pay.payoutNotSent': 'The payment service has not sent this payout yet.',
   'pay.pagesOpen':
     'Pages of this connection can still take money. They are being closed; it ends when the last one is.',
   'pay.requestConflict':

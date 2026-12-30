@@ -22,11 +22,7 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import {
-  registeredQueryFromPinnedView,
-  SEMANTIC_QUERY_REQUEST_VERSION,
-  type SemanticQueryGateway,
-} from '../../runtime/src/semantic-query-gateway.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import {
   TickFiguresChanged,
   TickRowsLeft,
@@ -52,6 +48,7 @@ import {
   invoker,
   mayAll,
   paymentRecordOf,
+  revisionThere,
   standingPayments,
   takePaymentsBack,
   type PressChannel,
@@ -395,32 +392,11 @@ export function bankMatching(options: {
       (client) => toldOn<T>(client, view, company, args),
       'read committed',
     );
-  /** The version of the company's record that a step of its books names. */
-  const revisionOf = async (
+  const revisionOf = (
     view: RequestRuntimeView,
-    { readBackQueryId: queryId }: Operation,
+    { readBackQueryId }: Operation,
     company: string,
-  ): Promise<number | undefined> => {
-    const scope = registeredQueryFromPinnedView(
-      view,
-      queryId,
-    )?.legalEntityScope;
-    const read = await queryGateway.invoke(
-      view as Held,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: {
-          recordId: company,
-          ...(scope && {
-            [scope.operand.parameterId]:
-              scope.cardinality === 'exactlyOne' ? company : [company],
-          }),
-        },
-      } as never,
-    );
-    return read.records[0]?.revision;
-  };
+  ) => revisionThere(queryGateway, view, readBackQueryId, company);
   const invoke = invoker(operationGateway, mediation);
   /** What the match itself is, once it is agreed: with a payment or without. */
   const matched = async (
@@ -505,12 +481,54 @@ export function bankMatching(options: {
     /** The line less all of it. */
     readonly apart: bigint;
   }
+  /** PAY-ONLINE-1: which of the open entries are payouts of a payment service, and what it
+   * kept of each, as the confirmed payout itself says it. */
+  interface Kept {
+    readonly kept: bigint;
+    readonly reference: string;
+  }
+  const keptOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { entries }: Line,
+  ): Promise<ReadonlyMap<string, Kept>> => {
+    const { rows } = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{ entry: string; kept: string; reference: string }>(
+          'SELECT entry, kept, reference FROM platform.pay_told_kept($1,$2,$3,$4)',
+          [
+            company,
+            view.release.releaseId,
+            view.pointer.fence,
+            entries.map(({ entryId }) => entryId),
+          ],
+        ),
+      'read committed',
+    );
+    return new Map(
+      rows.map(({ entry, kept, reference }) => [
+        entry,
+        { kept: BigInt(kept), reference },
+      ]),
+    );
+  };
   const chosenBy = (
     line: Line,
     papers: readonly OpenPaper[],
     ids: readonly string[],
     partly: boolean,
-  ): (Chosen & { readonly sum: bigint; readonly piece: boolean }) | null => {
+    /** What a payment service kept of an entry that is its payout. */
+    kept: ReadonlyMap<string, Kept> = new Map(),
+  ):
+    | (Chosen & {
+        readonly sum: bigint;
+        readonly piece: boolean;
+        /** All that is apart is what the service kept of this payout. */
+        readonly payout: Kept | null;
+      })
+    | null => {
     const amount = BigInt(line.left);
     const entries = line.entries.filter((one) => ids.includes(entryKey(one)));
     const open = papers.filter((one) => ids.includes(paperKey(one)));
@@ -521,9 +539,14 @@ export function bankMatching(options: {
       ...open.map(({ left }) => signed(left)),
     ].reduce((all, one) => all + one, 0n);
     const apart = amount - sum;
+    const told =
+      !partly && ids.length === 1 && entries[0]
+        ? kept.get(entries[0].entryId)
+        : undefined;
     // More is open of the one thing than came: a part of it.
     const piece =
       ids.length === 1 &&
+      told?.kept !== -apart &&
       sum > 0n === amount > 0n &&
       size(sum) > size(amount) &&
       // What the company allows as a difference is one, also where this person books none.
@@ -541,6 +564,7 @@ export function bankMatching(options: {
       sum,
       piece,
       apart: piece ? 0n : apart,
+      payout: told && told.kept === -apart ? told : null,
     };
   };
 
@@ -733,6 +757,7 @@ export function bankMatching(options: {
     };
     const read = await answered(view, company, line);
     const { papers, shapes, whose, found } = read;
+    const kept = await keptOf(view, company, line);
     const [best, ...others] = found.answers;
     // Of several, the only one whose names or numbers stand in the words.
     const named = ({ parts }: NonNullable<typeof best>) =>
@@ -748,6 +773,14 @@ export function bankMatching(options: {
       Number(line.left),
       ruleOf(line.rule, line.minorUnit),
     );
+    // A payout of a payment service, less what it kept of it, is this very line.
+    const payouts = line.entries.filter(({ entryId, left }) => {
+      const of = kept.get(entryId);
+      return (
+        of && of.kept !== 0n && BigInt(left) - of.kept === BigInt(line.left)
+      );
+    });
+    const payout = !likely && payouts.length === 1 ? payouts[0]! : null;
     const isOut = line.left.startsWith('-');
     const entryWords = (one: Line['entries'][number]) => {
       const paper = whose.get(entryKey(one));
@@ -761,6 +794,7 @@ export function bankMatching(options: {
       // The likeliest is ticked beforehand, where it is one alone; a person says yes.
       starts: {
         ...(likely && { entries: best.parts.map(({ id }) => id).join(',') }),
+        ...(payout && { entries: entryKey(payout) }),
       },
       choices: {
         entries: [
@@ -777,9 +811,13 @@ export function bankMatching(options: {
         ],
       },
       hints: [
-        ...(waits
-          ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
-          : ['It fits exactly.']),
+        ...(payout
+          ? [
+              `Entry ${String(payout.number)} is payout ${kept.get(payout.entryId)!.reference} of a payment service: ${money(payout.left)}, of which it kept ${money(kept.get(payout.entryId)!.kept)}.`,
+            ]
+          : waits
+            ? [waitsWords(waits, (cents) => money(BigInt(cents)))]
+            : ['It fits exactly.']),
         ...(read.kept
           ? [
               'Invoices or bills that you may not read or pay are not among these.',
@@ -816,11 +854,11 @@ export function bankMatching(options: {
     const ticked = (answers.entries ?? '').split(',').filter(Boolean);
     if (ticked.length === 0)
       return { ...asking, problem: 'Tick what this line stands for.' };
-    const chosen = chosenBy(line, papers, ticked, answers.part === 'yes');
+    const chosen = chosenBy(line, papers, ticked, answers.part === 'yes', kept);
     if (!chosen) return refused('changed');
     const { apart, sum } = chosen;
-    if (size(apart) > BigInt(most)) {
-      if (!line.mayDiffer && size(apart) <= allowedOn(line))
+    if (size(apart) > BigInt(most) && !(chosen.payout && line.mayDiffer)) {
+      if (!line.mayDiffer && (chosen.payout || size(apart) <= allowedOn(line)))
         return {
           ...asking,
           problem: `What you ticked misses ${money(size(apart))}. That difference would be written into the books, and your role does not do that. Ask your bookkeeper.`,
@@ -887,6 +925,11 @@ export function bankMatching(options: {
                 ? []
                 : ['Nothing is written into the books.']
               : [
+                  ...(chosen.payout
+                    ? [
+                        `${money(size(apart))} is what the payment service kept of payout ${chosen.payout.reference}, as it says itself. It is booked whole, as a cost: ask your accountant whether tax is in it.`,
+                      ]
+                    : []),
                   `The difference of ${money(size(apart))} is booked on ${line.differenceAccount ?? 'an account that is not there'}, dated ${line.day}.`,
                 ]),
             `The whole match can be undone, under the matches of the bank${payments.length ? ', and what it booked goes with it' : ''}.`,

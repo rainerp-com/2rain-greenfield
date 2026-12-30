@@ -422,6 +422,7 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     g,
     payouts,
     asPerson,
+    may,
     mayAsk,
     named,
     mayConnect,

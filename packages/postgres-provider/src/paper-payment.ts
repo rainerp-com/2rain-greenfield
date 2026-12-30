@@ -19,6 +19,11 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { LineStockStorage } from './line-stock-guard.js';
@@ -84,6 +89,31 @@ export const invoker =
     if (done.outcome !== 'succeeded')
       throw new SemanticOperationPolicyDeniedError(operationId, own);
   };
+
+/** The version of the company's record that a step of its books names. */
+export async function revisionThere(
+  queryGateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  queryId: string,
+  company: string,
+): Promise<number | undefined> {
+  const scope = registeredQueryFromPinnedView(view, queryId)?.legalEntityScope;
+  const read = await queryGateway.invoke(
+    view as Held,
+    {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId: company,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    } as never,
+  );
+  return read.records[0]?.revision;
+}
 
 /** Whether this person may do all of these there; one that is not there is no yes. */
 export async function mayAll(

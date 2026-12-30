@@ -57,7 +57,11 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
-import { PAY_SOURCE, paidOnlineTypes } from './online-payment-types.js';
+import {
+  PAY_SOURCE,
+  PAYOUTS_SOURCE,
+  paidOnlineTypes,
+} from './online-payment-types.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -120,6 +124,7 @@ export type StepEngineKind =
   | 'bookPayment'
   | 'bookPayments'
   | 'takeBackPayment'
+  | 'bringPayout'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -1638,6 +1643,49 @@ const PAY_ENTRIES = {
       refusals: BOOK_REFUSALS,
       again: 'What went back is taken back once.',
       undo: 'It is not undone: the money is not here any more. If the customer pays again, that is a new payment.',
+      compared: 'underLocks',
+      keys: 'derived',
+    },
+  }),
+  bringPayout: engine('bringPayout', ['record', 'figures'], {
+    onlyByYes: 'posts',
+    notAStep: 'a person says into which account it came',
+    button: {
+      version: 1,
+      on: { row: PAYOUTS_SOURCE },
+      label: 'Bring to the bank',
+      does: 'It books that a payout of the payment service came to a bank account: all its payments at once, less what went back in it. What the service kept is booked when you match the line of the bank. It moves no money.',
+      asks: [
+        ask('account', 'Into which account', 'choice', {
+          ...NEEDED,
+          starts: 'now',
+        }),
+      ],
+      offered: {
+        byDesign: ({ part }) => {
+          const operationIds = runsCapability(
+            part('operations'),
+            'northstar.ledger:capability.bank_deposit',
+          );
+          return operationIds.length && paidOnlineTypes(part).length
+            ? [
+                {
+                  sourceId: PAYOUTS_SOURCE,
+                  operationIds,
+                  needs: 'any' as const,
+                },
+              ]
+            : [];
+        },
+      },
+      whoMay:
+        'Who has the right to bring money to the bank in the company, and may see its payouts.',
+      reads: [
+        'the payout as the service confirmed it, and its parts in the books',
+      ],
+      refusals: BOOK_REFUSALS,
+      again: 'A payout is brought once.',
+      undo: 'Void the deposit on the page of the company. Then the payout waits again.',
       compared: 'underLocks',
       keys: 'derived',
     },

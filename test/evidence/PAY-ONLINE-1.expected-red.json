@@ -9,7 +9,9 @@
       "original": "(paper->>'left')::bigint - up.asked - up.came, 0)",
       "replacement": "(paper->>'left')::bigint - up.asked, 0)",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -46,7 +48,9 @@
       "original": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') THEN 'closed' ELSE k.state END AS state",
       "replacement": "          WHERE c.connection_id = k.connection_id AND c.status = 'revoked') OR k.end_why IS NOT NULL THEN 'closed' ELSE k.state END AS state",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -68,7 +72,9 @@
       "original": "    if (!signed) return falsely();",
       "replacement": "    if (!signed && body.length === 0) return falsely();",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -85,7 +91,9 @@
       "original": "WHEN z.state = 'heard' THEN 'heard' WHEN z.booked_record IS NOT NULL THEN CASE",
       "replacement": "WHEN z.booked_record IS NOT NULL THEN CASE",
       "test": {
-        "files": ["test/postgres/online-payment-pages.test.ts"]
+        "files": [
+          "test/postgres/online-payment-pages.test.ts"
+        ]
       },
       "kills": [
         {
@@ -102,7 +110,9 @@
       "original": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.company_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "replacement": "  SELECT * INTO k FROM platform.pay_links x WHERE (x.tenant_id, x.environment_id, x.link_id)\n    = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), link);\n  IF NOT FOUND OR NOT north_star_internal.pay_may_ask(company, k.entity_id) THEN RAISE",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -119,7 +129,9 @@
       "original": "  IF NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "replacement": "  IF false AND NEW.status = 'revoked' AND OLD.status <> 'revoked' AND NEW.takes_payments_in IS NOT NULL",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -136,7 +148,9 @@
       "original": "     AND NOT (oc.takes_payments_in IS NOT NULL AND o.slot = 'signing')\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -153,7 +167,9 @@
       "original": "    wrong := seen->>'account' IS DISTINCT FROM c.account_ref OR (seen->>'trial')::boolean;",
       "replacement": "    wrong := false;",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -170,7 +186,9 @@
       "original": "     OR (OLD.state = 'confirmed' AND (NEW.state,",
       "replacement": "     OR (false AND (NEW.state,",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -187,7 +205,9 @@
       "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.runtime:permission.payment_ask', 'northstar.runtime:connector.payments') THEN",
       "replacement": "  IF company IS NULL THEN",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -204,7 +224,9 @@
       "original": "<> (said->>'net')::bigint THEN 'sum'",
       "replacement": "IS NULL THEN 'sum'",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -221,7 +243,9 @@
       "original": "OR bool_or(q.value->>'kind' = 'payment' AND EXISTS (",
       "replacement": "OR bool_or(false AND EXISTS (",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {
@@ -238,7 +262,9 @@
       "original": "x.digest <> now_digest THEN",
       "replacement": "false THEN",
       "test": {
-        "files": ["test/postgres/online-payments.test.ts"]
+        "files": [
+          "test/postgres/online-payments.test.ts"
+        ]
       },
       "kills": [
         {

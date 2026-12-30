@@ -599,22 +599,24 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN QUERY
     WITH parts AS MATERIALIZED (SELECT r.payout_id, coalesce(sum(r.gross) FILTER (WHERE r.kind = 'payment'), 0) AS payments,
           coalesce(sum(r.gross) FILTER (WHERE r.kind = 'return'), 0) AS returned, sum(r.fee) AS fees,
-          coalesce(sum(r.gross) FILTER (WHERE r.kind = 'charge'), 0) AS charges, count(*) FILTER (WHERE r.kind = 'payment') AS many,
-          coalesce(bool_or(y.state IS DISTINCT FROM 'confirmed') FILTER (WHERE r.kind = 'payment' OR r.of_payment IS NOT NULL), false) AS unsaid,
-          coalesce(bool_or(y.booked_record IS NULL) FILTER (WHERE r.kind = 'payment'), false) AS unbooked,
-          coalesce(bool_or((y.amount, y.currency) IS DISTINCT FROM (r.gross, o.currency)) FILTER (WHERE r.kind = 'payment'), false) AS another
-        FROM platform.pay_payout_parts r JOIN platform.pay_payouts o USING (payout_id)
-        LEFT JOIN platform.pay_payments y ON (y.connection_id, y.about, y.reference)
-          = (r.connection_id, 'payment', CASE r.kind WHEN 'payment' THEN r.reference ELSE r.of_payment END)
-        WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, $1) GROUP BY 1)
+          coalesce(sum(r.gross) FILTER (WHERE r.kind = 'charge'), 0) AS charges, count(*) FILTER (WHERE r.kind = 'payment') AS many
+        FROM platform.pay_payout_parts r
+        WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, $1) GROUP BY 1),
+      brought AS MATERIALIZED (SELECT d.payout_id, d.total <> 0 AND coalesce(m.matched, 0) = 0 AS alone FROM platform.bank_deposits d
+        LEFT JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id, l.account_id) = (d.tenant_id, d.environment_id, d.entry_id, d.bank_account_id)
+        LEFT JOIN platform.bank_entry_totals m ON (m.tenant_id, m.environment_id, m.entry_id, m.entry_line) = (l.tenant_id, l.environment_id, l.entry_id, l.line_number)
+        WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (t, e, $1, 'posted') AND d.payout_id IS NOT NULL),
+      open AS MATERIALIZED (SELECT w.payout, min(w.why) AS why, bool_or(w.uneven) AS uneven FROM (SELECT q.payout, min(q.why) AS why, sum(q.amount) IS DISTINCT FROM q.gross AS uneven
+          FROM north_star_internal.pay_payout_lines($1, ARRAY(SELECT o.payout_id FROM platform.pay_payouts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.state) = (t, e, $1, 'sent')
+            AND o.differs IS NULL AND NOT o.trial AND o.payout_id NOT IN (SELECT b.payout_id FROM brought b))) q GROUP BY q.payout, q.part, q.gross) w GROUP BY 1)
     SELECT o.payout_id::text, o.reference, round(o.net / u.one, u.minor_unit), round(p.payments / u.one, u.minor_unit), round(p.returned / u.one, u.minor_unit),
         round(p.fees / u.one, u.minor_unit), round(p.charges / u.one, u.minor_unit), p.many, o.currency,
-        CASE WHEN o.trial THEN 'trial' WHEN o.state = 'sent' THEN 'waits' ELSE o.state END,
+        CASE WHEN o.trial THEN 'trial' WHEN b.payout_id IS NOT NULL THEN 'brought' WHEN o.state = 'sent' THEN 'waits' ELSE o.state END,
         CASE WHEN o.trial THEN NULL WHEN o.state <> 'sent' THEN o.trouble WHEN o.differs IS NOT NULL THEN o.differs
-          WHEN p.unsaid THEN 'unsaid' WHEN p.another THEN 'another' WHEN p.unbooked THEN 'notBooked' END,
+          WHEN b.alone THEN 'notMatched' WHEN w.why IS NOT NULL THEN w.why WHEN w.uneven THEN 'another' END,
         o.sent_at, c.account_ref
       FROM platform.pay_payouts o JOIN platform.connections c ON c.connection_id = o.connection_id
-      LEFT JOIN parts p ON p.payout_id = o.payout_id
+      LEFT JOIN parts p ON p.payout_id = o.payout_id LEFT JOIN brought b ON b.payout_id = o.payout_id LEFT JOIN open w ON w.payout = o.payout_id
       LEFT JOIN (SELECT k.currency_code, k.minor_unit::integer AS minor_unit, 10::numeric ^ k.minor_unit AS one FROM platform.ledger_currencies k) u ON u.currency_code = o.currency
       WHERE (o.tenant_id, o.environment_id, o.company_id) = (t, e, $1); END $$;
 
@@ -979,7 +981,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXECUTE one.sql INTO parties USING t, e, voided;
     PERFORM north_star_internal.pay_booked_right(company, entity, rest, y.amount - y.gone - back, y.currency, north_star_internal.ledger_business_day(company, clock_timestamp()),
       coalesce(parties, '{}'), papers); END IF;
-  UPDATE platform.pay_payments x SET gone = x.gone + back, taken_back = x.taken_back || jsonb_build_object('amount', back, 'voided', voided, 'rest', rest, 'by', who, 'at', clock_timestamp()),
+  UPDATE platform.pay_payments x SET gone = x.gone + back, taken_back = x.taken_back || jsonb_build_object('amount', back, 'entity', entity, 'voided', voided, 'rest', rest, 'by', who, 'at', clock_timestamp()),
       booked_entity = CASE WHEN rest IS NOT NULL THEN entity END, booked_record = rest, booked_by = CASE WHEN rest IS NOT NULL THEN who END,
       booked_at = CASE WHEN rest IS NOT NULL THEN clock_timestamp() END WHERE x.payment_id = payment; END $$;
 
@@ -1030,6 +1032,333 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER pay_banked_void_whole AFTER INSERT ON platform.open_item_post_dispositions DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.reason_code = 'openItem.void') EXECUTE FUNCTION north_star_internal.pay_banked_void_whole();
+
+-- ---------------------------------------------------------------------------
+-- A payout to the bank. It is the deposit of 0199 with exactly its parts, each an entry that
+-- stands in what waits for the bank; it can come out below zero, or as nothing.
+-- ---------------------------------------------------------------------------
+ALTER TABLE platform.bank_deposits ADD COLUMN payout_id uuid,
+  ALTER COLUMN entry_id DROP NOT NULL,
+  DROP CONSTRAINT bank_deposits_total_check,
+  ADD CONSTRAINT bank_deposits_total_check CHECK (total > 0 OR payout_id IS NOT NULL),
+  ADD CONSTRAINT bank_deposits_entry_check CHECK ((entry_id IS NULL) = (total = 0)),
+  ADD FOREIGN KEY (tenant_id, environment_id, company_id, payout_id) REFERENCES platform.pay_payouts;
+CREATE UNIQUE INDEX bank_deposits_payout_once ON platform.bank_deposits (payout_id) WHERE state = 'posted' AND payout_id IS NOT NULL;
+ALTER TABLE platform.bank_deposit_items DROP CONSTRAINT bank_deposit_items_amount_check,
+  ADD CONSTRAINT bank_deposit_items_amount_check CHECK (amount <> 0);
+
+-- The entries each part of these payouts stands for. A payment: the one that was made of it first,
+-- also where it was made void since because it went back. A return: the opposite of the payment
+-- it was taken off, and the payment of what stayed. `why`: what is missing.
+CREATE FUNCTION north_star_internal.pay_payout_lines(company uuid, payouts uuid[])
+RETURNS TABLE (payout uuid, part integer, why text, gross bigint, entry_id uuid, line_number integer, account_id uuid, amount bigint, currency text, day date, source_type_id text, record_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH parts AS MATERIALIZED (SELECT r.tenant_id, r.environment_id, r.company_id, r.payout_id, r.part, r.kind, r.gross, o.currency AS of_currency,
+        y.state, y.amount AS paid, y.currency AS paid_in, y.booked_entity, y.booked_record, y.taken_back,
+        CASE r.kind WHEN 'return' THEN (SELECT q.n::integer - 1 FROM jsonb_array_elements(y.returns) WITH ORDINALITY q(one, n)
+          WHERE q.one = jsonb_build_object('reference', r.reference, 'amount', (-r.gross)::text)) END AS place
+      FROM platform.pay_payout_parts r JOIN platform.pay_payouts o USING (payout_id)
+      LEFT JOIN platform.pay_payments y ON (y.connection_id, y.about, y.reference) = (r.connection_id, 'payment', CASE r.kind WHEN 'payment' THEN r.reference ELSE r.of_payment END)
+      WHERE (r.tenant_id, r.environment_id, r.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
+        AND r.payout_id = ANY ($2) AND r.kind IN ('payment','return')),
+    wants AS (
+      SELECT p.*, coalesce(p.taken_back->0->>'entity', p.booked_entity) AS entity, coalesce((p.taken_back->0->>'voided')::uuid, p.booked_record) AS record, 'openItem.issue' AS reason,
+          CASE WHEN p.state IS DISTINCT FROM 'confirmed' THEN 'unsaid' WHEN (p.paid, p.paid_in) IS DISTINCT FROM (p.gross, p.of_currency) THEN 'another'
+            WHEN p.booked_record IS NULL AND p.taken_back = '[]' THEN 'notBooked' END AS missing FROM parts p WHERE p.kind = 'payment'
+      UNION ALL SELECT p.*, p.taken_back->p.place->>'entity', (p.taken_back->p.place->>'voided')::uuid, 'openItem.void',
+          CASE WHEN p.state IS DISTINCT FROM 'confirmed' OR p.place IS NULL THEN 'unsaid' WHEN p.taken_back->p.place IS NULL THEN 'notTakenBack' END FROM parts p WHERE p.kind = 'return'
+      UNION ALL SELECT p.*, coalesce(p.taken_back->(p.place + 1)->>'entity', p.booked_entity), coalesce((p.taken_back->(p.place + 1)->>'voided')::uuid, p.booked_record), 'openItem.issue',
+          CASE WHEN p.booked_record IS NULL AND p.taken_back->(p.place + 1) IS NULL THEN 'notBooked' END
+        FROM parts p WHERE p.kind = 'return' AND p.taken_back->p.place->>'rest' IS NOT NULL)
+  SELECT w.payout_id, w.part, coalesce(w.missing, CASE WHEN x.entry_id IS NULL THEN 'notBooked' WHEN i.entry_id IS NOT NULL THEN 'again' END), w.gross,
+      x.entry_id, l.line_number, l.account_id, CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END, l.currency_code, x.accounting_date, x.source_type_id, x.record_id
+    FROM wants w
+    LEFT JOIN platform.ledger_entries x ON w.missing IS NULL AND (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id, x.reason_code)
+      = (w.tenant_id, w.environment_id, w.company_id, w.entity, w.record, w.reason)
+    LEFT JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id) = (x.tenant_id, x.environment_id, x.entry_id)
+      AND l.account_id IN (SELECT a.account_id FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id)
+        = (w.tenant_id, w.environment_id, w.company_id, 'northstar.ledger:role.undeposited_funds'))
+    LEFT JOIN platform.bank_deposit_items i ON (i.tenant_id, i.environment_id, i.company_id, i.entry_id, i.line_number) = (l.tenant_id, l.environment_id, l.company_id, l.entry_id, l.line_number) AND i.live $$;
+CREATE FUNCTION north_star_internal.pay_payout_picked(company uuid, payout uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_agg(jsonb_build_object('entryId', w.entry_id, 'lineNumber', w.line_number, 'accountId', w.account_id, 'amount', w.amount, 'currency', w.currency,
+      'date', w.day, 'sourceTypeId', w.source_type_id, 'recordId', w.record_id, 'eligible', true) ORDER BY w.entry_id, w.line_number)
+    FROM north_star_internal.pay_payout_lines($1, ARRAY[$2]) w $$;
+
+-- One payout as it can be brought now. `kept`: what the service kept of it, fees and charges.
+CREATE FUNCTION north_star_internal.pay_payout_stand(company uuid, payout uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); o platform.pay_payouts;
+  why text; total bigint; newest date; kept bigint; uneven boolean; BEGIN
+  SELECT * INTO o FROM platform.pay_payouts x WHERE (x.tenant_id, x.environment_id, x.company_id, x.payout_id) = (t, e, company, payout);
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT min(w.why), coalesce(sum(w.amount), 0), max(w.day) INTO why, total, newest FROM north_star_internal.pay_payout_lines(company, ARRAY[payout]) w;
+  -- Each part comes to what the service says of it, to the cent.
+  SELECT EXISTS (SELECT FROM north_star_internal.pay_payout_lines(company, ARRAY[payout]) w GROUP BY w.part, w.gross HAVING sum(w.amount) IS DISTINCT FROM w.gross) INTO uneven;
+  SELECT coalesce(sum(r.fee - CASE r.kind WHEN 'charge' THEN r.gross ELSE 0 END), 0) INTO kept FROM platform.pay_payout_parts r WHERE r.payout_id = payout;
+  RETURN jsonb_build_object('refused', CASE WHEN o.state <> 'sent' THEN 'pay.payoutNotSent' WHEN o.trial THEN 'pay.trial'
+        WHEN o.differs IS NOT NULL THEN 'pay.payoutDiffers'
+        WHEN EXISTS (SELECT FROM platform.bank_deposits d WHERE d.payout_id = payout AND d.state = 'posted') THEN 'pay.broughtAlready'
+        WHEN why = 'notTakenBack' THEN 'pay.partNotTakenBack' WHEN why = 'notBooked' THEN 'pay.partNotBooked' WHEN why IS NOT NULL THEN 'pay.payoutDiffers'
+        WHEN uneven OR total - kept <> o.net THEN 'pay.payoutDiffers' END,
+    'net', o.net::text, 'total', total::text, 'kept', kept::text, 'currency', o.currency, 'reference', o.reference,
+    'places', (SELECT u.minor_unit FROM platform.ledger_currencies u WHERE u.currency_code = o.currency),
+    'parts', (SELECT count(*) FROM platform.pay_payout_parts r WHERE r.payout_id = payout AND r.kind IN ('payment','return')),
+    'sentOn', north_star_internal.pay_day(company, o.sent_at),
+    -- The later of the day it was sent and that of its newest entry, on an open day of the books.
+    'day', greatest(north_star_internal.pay_book_day(company, o.sent_at), newest)); END $$;
+CREATE FUNCTION platform.pay_payout_review(company uuid, released uuid, payout uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT north_star_internal.pay_may_ask(company, NULL) OR north_star_internal.ledger_company_live(company, false) IS NULL THEN RETURN NULL; END IF;
+  RETURN north_star_internal.pay_payout_stand(company, payout) || jsonb_build_object('accounts', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', a.account_id,
+        'label', a.account_code || ' ' || a.label, 'after', coalesce((w.rule->>'after')::integer, 5), 'keptOn', k.name) ORDER BY a.account_code), '[]')
+      FROM platform.ledger_accounts a CROSS JOIN LATERAL (SELECT north_star_internal.bank_match_rule(released, company, a.account_id) AS rule) w
+      LEFT JOIN LATERAL (SELECT b.account_code || ' ' || b.label AS name FROM platform.ledger_accounts b
+        WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_code) = (t, e, company, w.rule#>>'{difference,account}') AND b.active) k ON true
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash') AND a.active)); END $$;
+
+-- What a match may book above the limit of the company: that deposit whole and nothing else, and
+-- exactly what the confirmed payout itself says the service kept.
+CREATE FUNCTION north_star_internal.pay_told_gap(company uuid, parts jsonb, gap bigint) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_array_length($2) = 1 AND EXISTS (SELECT FROM platform.bank_deposits d JOIN platform.pay_payouts o ON o.payout_id = d.payout_id
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, 'posted')
+      AND d.entry_id = ($2#>>'{0,entryId}')::uuid AND d.total = ($2#>>'{0,amount}')::bigint AND $3 = o.net - d.total) $$;
+-- The same, for the form of the match: which of these entries are payouts, and what was kept of each.
+CREATE FUNCTION platform.pay_told_kept(company uuid, released uuid, pinned_fence bigint, entries uuid[]) RETURNS TABLE (entry uuid, kept text, reference text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT d.entry_id, (d.total - o.net)::text, o.reference FROM platform.bank_deposits d JOIN platform.pay_payouts o ON o.payout_id = d.payout_id
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.state) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, 'posted')
+      AND d.entry_id = ANY ($4) AND north_star_internal.bank_lines_may($1, $2, $3) $$;
+
+-- 0211's text, and a payout: its parts are read here, and may take money back.
+CREATE OR REPLACE FUNCTION platform.bank_apply_deposit(grant_key uuid, released uuid, expected_fence bigint,
+  operation text, request_key uuid, channel text, policy_version text, input jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  args jsonb := input->'arguments'; head record; deposit uuid; bank uuid; receipts jsonb; picked jsonb;
+  currency text; total bigint; entry uuid; legs jsonb; day date; source record; payout uuid; stand jsonb; BEGIN
+  SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_deposit',
+    'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,
+    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal','payout']);
+  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'deposit');
+  deposit := north_star_internal.bank_uuid(args->'depositId');
+  bank := north_star_internal.bank_uuid(args->'bankAccountId');
+  receipts := args->'receipts';
+  -- PAY-ONLINE-1: a payout names itself. What it is made of is read here, never from the request.
+  IF args ? 'payout' THEN
+    payout := north_star_internal.bank_uuid(args->'payout');
+    IF receipts <> '[]' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+    PERFORM FROM platform.pay_payouts o WHERE (o.tenant_id, o.environment_id, o.company_id, o.payout_id) = (t, e, head.company, payout) FOR UPDATE;
+    stand := north_star_internal.pay_payout_stand(head.company, payout);
+    IF stand IS NULL THEN RAISE EXCEPTION 'pay.unavailable'; END IF;
+    IF stand->>'refused' IS NOT NULL THEN RAISE EXCEPTION '%', stand->>'refused'; END IF;
+    IF args->>'date' IS DISTINCT FROM stand->>'day' THEN RAISE EXCEPTION 'bank.depositTotalChanged: %', stand->>'day'; END IF; END IF;
+  IF jsonb_typeof(args->'date') IS DISTINCT FROM 'string' OR jsonb_typeof(receipts) IS DISTINCT FROM 'array'
+     OR (payout IS NULL AND jsonb_array_length(receipts) NOT BETWEEN 1 AND 200)
+     OR EXISTS (SELECT FROM jsonb_array_elements(receipts) r WHERE jsonb_typeof(r) IS DISTINCT FROM 'object'
+       OR r - 'entryId' - 'lineNumber' <> '{}' OR jsonb_typeof(r->'lineNumber') IS DISTINCT FROM 'number'
+       OR (r->>'lineNumber') !~ '^[1-9][0-9]{0,8}$'
+       OR coalesce(r->>'entryId', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+     OR (SELECT count(DISTINCT (r->>'entryId', r->>'lineNumber')) FROM jsonb_array_elements(receipts) r)
+        <> jsonb_array_length(receipts) THEN
+    RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  PERFORM north_star_internal.bank_minor(args->'expectedTotal');
+  day := north_star_internal.ledger_civil_date(args->>'date');
+  IF day IS NULL THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  IF EXISTS (SELECT FROM platform.bank_deposits x WHERE (x.tenant_id, x.environment_id, x.deposit_id) = (t, e, deposit)) THEN
+    RAISE EXCEPTION 'bank.depositExists'; END IF;
+  PERFORM north_star_internal.bank_account(head.company, bank);
+  -- Each named line, read in this company only: another company's line is not there.
+  SELECT jsonb_agg(jsonb_build_object('entryId', l.entry_id, 'lineNumber', l.line_number, 'accountId', l.account_id,
+           'amount', l.amount, 'currency', l.currency_code, 'date', x.accounting_date,
+           'sourceTypeId', x.source_type_id, 'recordId', x.record_id, 'eligible', x.entry_kind = 'posting' AND l.side = 'D'
+             AND a.kind_role_id = 'northstar.ledger:role.undeposited_funds'
+             AND NOT EXISTS (SELECT FROM platform.ledger_entries v
+               WHERE (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id, v.reason_code)
+                 = (t, e, head.company, x.source_type_id, x.record_id, 'openItem.void'))
+             AND NOT north_star_internal.posting_rule_entry_undone(x))
+           ORDER BY l.entry_id, l.line_number)
+    INTO picked
+    FROM jsonb_array_elements(receipts) r
+    JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.entry_id, l.line_number)
+      = (t, e, (r->>'entryId')::uuid, (r->>'lineNumber')::integer)
+    JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+    JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+      = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+    WHERE l.company_id = head.company;
+  IF payout IS NOT NULL THEN
+    picked := north_star_internal.pay_payout_picked(head.company, payout);
+  ELSIF EXISTS (SELECT FROM jsonb_array_elements(picked) p JOIN platform.pay_payments y ON (y.tenant_id, y.environment_id, y.company_id) = (t, e, head.company)
+      AND (p->>'recordId')::uuid = ANY (y.voided_records || y.booked_record)) THEN
+    RAISE EXCEPTION 'bank.comesWithPayout'; END IF;
+  IF payout IS NULL AND (picked IS NULL OR jsonb_array_length(picked) <> jsonb_array_length(receipts)) THEN
+    RAISE EXCEPTION 'bank.receiptUnavailable'; END IF;
+  IF jsonb_path_exists(picked, '$[*] ? (@.eligible == false)') THEN RAISE EXCEPTION 'bank.notUndepositedReceipt'; END IF;
+  IF (SELECT count(DISTINCT p->>'currency') FROM jsonb_array_elements(picked) p) <> 1 THEN
+    RAISE EXCEPTION 'bank.mixedCurrencies'; END IF;
+  IF EXISTS (SELECT FROM jsonb_array_elements(picked) p JOIN platform.bank_deposit_items i
+      ON (i.tenant_id, i.environment_id, i.company_id, i.entry_id, i.line_number)
+        = (t, e, head.company, (p->>'entryId')::uuid, (p->>'lineNumber')::integer) AND i.live) THEN
+    RAISE EXCEPTION 'bank.receiptAlreadyDeposited'; END IF;
+  currency := picked->0->>'currency';
+  -- A deposit cannot hold money before it was received (ruling 2).
+  IF day < (SELECT max((p->>'date')::date) FROM jsonb_array_elements(picked) p) THEN
+    RAISE EXCEPTION 'bank.depositBeforeReceipt: %', (SELECT max(p->>'date') FROM jsonb_array_elements(picked) p); END IF;
+  SELECT sum((p->>'amount')::bigint) INTO total FROM jsonb_array_elements(picked) p;
+  IF total IS DISTINCT FROM north_star_internal.bank_minor(args->'expectedTotal') THEN
+    RAISE EXCEPTION 'bank.depositTotalChanged: %', total; END IF;
+  -- Money the service takes back goes the other way; a payout of nothing has no entry.
+  SELECT jsonb_build_array(jsonb_build_object('accountId', bank, 'side', CASE WHEN total > 0 THEN 'D' ELSE 'C' END, 'amount', abs(total)))
+      || jsonb_agg(jsonb_build_object('accountId', s.account, 'side', CASE WHEN s.amount > 0 THEN 'C' ELSE 'D' END, 'amount', abs(s.amount)) ORDER BY s.account)
+        FILTER (WHERE s.amount <> 0)
+    INTO legs FROM (SELECT (p->>'accountId')::uuid AS account, sum((p->>'amount')::bigint) AS amount
+      FROM jsonb_array_elements(picked) p GROUP BY 1) s;
+  IF total = 0 AND jsonb_array_length(legs) > 1 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  IF total <> 0 THEN entry := north_star_internal.ledger_write_entry(released, head.company, 'manual',
+    jsonb_build_object('civil', args->>'date'), currency, legs,
+    jsonb_build_object('operationReceiptId', head.invocation, 'entryOrdinal', 1, 'reasonCode', 'bank.deposit'), NULL); END IF;
+  -- The receipts' locks, shared with the receipt-void guard, then the void
+  -- check again: a void that committed while this entry was written is seen.
+  FOR source IN SELECT DISTINCT p->>'sourceTypeId' AS type_id, (p->>'recordId')::uuid AS record_id
+      FROM jsonb_array_elements(picked) p ORDER BY 1, 2 LOOP
+    PERFORM north_star_internal.bank_receipt_lock(head.company, source.type_id, source.record_id); END LOOP;
+  IF payout IS NOT NULL THEN
+    IF picked IS DISTINCT FROM north_star_internal.pay_payout_picked(head.company, payout) THEN RAISE EXCEPTION 'bank.notUndepositedReceipt'; END IF;
+  ELSIF EXISTS (SELECT FROM jsonb_array_elements(picked) p JOIN platform.ledger_entries v
+      ON (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id, v.reason_code)
+        = (t, e, head.company, p->>'sourceTypeId', (p->>'recordId')::uuid, 'openItem.void'))
+     OR EXISTS (SELECT FROM jsonb_array_elements(picked) p JOIN platform.ledger_entries x
+      ON (x.tenant_id, x.environment_id, x.company_id, x.entry_id) = (t, e, head.company, (p->>'entryId')::uuid)
+      WHERE north_star_internal.posting_rule_entry_undone(x)) THEN
+    RAISE EXCEPTION 'bank.notUndepositedReceipt'; END IF;
+  INSERT INTO platform.bank_deposits (tenant_id, environment_id, company_id, deposit_id, bank_account_id, currency_code,
+      total, entry_id, state, invocation_id, payout_id, principal_id)
+    VALUES (t, e, head.company, deposit, bank, currency, total, entry, 'posted', head.invocation, payout,
+      nullif(current_setting('north_star.principal_id', true), '')::uuid);
+  INSERT INTO platform.bank_deposit_items (tenant_id, environment_id, company_id, deposit_id, entry_id, line_number, amount)
+    SELECT t, e, head.company, deposit, (p->>'entryId')::uuid, (p->>'lineNumber')::integer, (p->>'amount')::bigint
+      FROM jsonb_array_elements(picked) p;
+  RETURN north_star_internal.bank_textual(jsonb_build_object('invocationId', head.invocation, 'policyVersion', 'northstar.current-policy/' || head.locked,
+    'revision', (input->>'expectedRevision')::bigint, 'changes', jsonb_build_array(jsonb_build_object('fact', 'deposit',
+      'old', NULL, 'new', jsonb_build_object('depositId', deposit, 'entryId', entry, 'total', total,
+        'currency', currency, 'receipts', jsonb_array_length(picked)))))); END $$;
+
+-- 0211's text; a payment that came online is not offered one by one.
+CREATE OR REPLACE FUNCTION platform.bank_deposit_candidates(company uuid, released uuid, pinned_fence bigint)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_deposit') THEN
+    RETURN NULL; END IF;
+  RETURN (SELECT coalesce(jsonb_agg(c ORDER BY c->>'date', (c->>'entryNumber')::bigint, (c->>'lineNumber')::integer), '[]')
+    FROM (SELECT jsonb_build_object('entryId', l.entry_id, 'lineNumber', l.line_number, 'entryNumber', x.entry_number,
+        'date', to_char(x.accounting_date, 'YYYY-MM-DD'), 'accountId', l.account_id, 'currency', l.currency_code,
+        'amount', l.amount, 'sourceTypeId', x.source_type_id, 'recordId', x.record_id) AS c
+      FROM platform.ledger_lines l JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id)
+        = (l.tenant_id, l.environment_id, l.company_id, l.account_id)
+      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.side = 'D' AND x.entry_kind = 'posting'
+        AND a.kind_role_id = 'northstar.ledger:role.undeposited_funds'
+        AND NOT EXISTS (SELECT FROM platform.ledger_entries v
+          WHERE (v.tenant_id, v.environment_id, v.company_id, v.source_type_id, v.record_id, v.reason_code)
+            = (t, e, company, x.source_type_id, x.record_id, 'openItem.void'))
+        AND NOT north_star_internal.posting_rule_entry_undone(x)
+        -- What came online is brought with the payout it comes in.
+        AND NOT EXISTS (SELECT FROM platform.pay_payments y WHERE (y.tenant_id, y.environment_id, y.booked_record) = (t, e, x.record_id))
+        AND NOT EXISTS (SELECT FROM platform.bank_deposit_items i
+          WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id, i.line_number)
+            = (t, e, company, l.entry_id, l.line_number) AND i.live)
+      ORDER BY x.accounting_date, x.entry_number, l.line_number LIMIT 500) candidates); END $$;
+
+-- 0413's text and one line: what a payment service kept of a payout.
+CREATE OR REPLACE FUNCTION north_star_internal.bank_match_make(released uuid, company uuid, account uuid, currency text, parts jsonb,
+  may_differ boolean, invocation uuid, together uuid[], undone jsonb) RETURNS platform.bank_match_sets
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  s platform.bank_match_sets; m record; l platform.bank_lines; rule jsonb; most bigint; counter platform.ledger_accounts;
+  gap bigint; line_of uuid; line_day date; entry uuid; pair uuid; minor smallint; after integer; BEGIN
+  SELECT c.minor_unit INTO minor FROM platform.ledger_currencies c WHERE c.currency_code = currency;
+  rule := north_star_internal.bank_match_rule(released, company, account);
+  after := coalesce((rule->>'after')::integer, 5);
+  -- Each line stands on this account, and the parts tell all that is left of it.
+  FOR m IN SELECT p.line, sum(p.amount) AS amount FROM jsonb_to_recordset(parts) AS q("lineId" uuid, amount bigint)
+      CROSS JOIN LATERAL (VALUES (q."lineId", q.amount)) p(line, amount) GROUP BY 1 ORDER BY 1 LOOP
+    SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.company_id, x.account_id, x.currency_code, x.line_id)
+      = (t, e, company, account, currency, m.line) AND x.live;
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.lineUnavailable'; END IF;
+    IF north_star_internal.bank_line_left(l.line_id) <> l.amount THEN RAISE EXCEPTION 'bank.lineTaken'; END IF;
+    IF l.amount <> m.amount THEN
+      IF gap IS NOT NULL THEN RAISE EXCEPTION 'bank.differenceOneLine'; END IF;
+      gap := l.amount - m.amount; line_of := l.line_id; line_day := l.day; END IF; END LOOP;
+  FOR m IN SELECT q."entryId" AS entry, q."lineNumber" AS line, sum(q.amount) AS amount, max(b.day) AS day,
+        max(r.period_end) AS period_end, bool_or(r.reconciliation_id IS NULL) AS free,
+        min(b.day) FILTER (WHERE r.reconciliation_id IS NULL) AS first_free
+      FROM jsonb_to_recordset(parts) AS q("lineId" uuid, "entryId" uuid, "lineNumber" integer, amount bigint)
+      JOIN platform.bank_lines b ON (b.tenant_id, b.environment_id, b.line_id) = (t, e, q."lineId")
+      LEFT JOIN platform.bank_statement_lines h ON (h.tenant_id, h.environment_id, h.line_id) = (t, e, b.line_id) AND h.held
+      LEFT JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (t, e, h.reconciliation_id)
+      GROUP BY 1, 2 ORDER BY 1, 2 LOOP
+    DECLARE j record; remains bigint; BEGIN
+      SELECT x.accounting_date, x.entry_number, x.currency_code, x.source_type_id, x.record_id INTO j
+        FROM platform.ledger_lines y JOIN platform.ledger_entries x USING (tenant_id, environment_id, entry_id)
+        WHERE (y.tenant_id, y.environment_id, y.company_id, y.account_id, y.entry_id, y.line_number) = (t, e, company, account, m.entry, m.line);
+      IF NOT FOUND THEN RAISE EXCEPTION 'bank.entryUnavailable'; END IF;
+      IF j.currency_code <> currency THEN RAISE EXCEPTION 'bank.currencyMismatch'; END IF;
+      IF j.accounting_date > m.period_end OR j.accounting_date > m.first_free + after THEN RAISE EXCEPTION 'bank.entryAfterPeriod'; END IF;
+      remains := north_star_internal.bank_entry_left(company, m.entry, m.line);
+      IF remains = 0 THEN RAISE EXCEPTION 'bank.entryAlreadyMatched'; END IF;
+      IF m.amount NOT BETWEEN least(remains, 0) AND greatest(remains, 0) OR m.amount = 0 THEN
+        RAISE EXCEPTION 'bank.entryLeft: % % %', j.entry_number, round(abs(remains) / 10::numeric ^ minor, minor),
+          round(abs(m.amount) / 10::numeric ^ minor, minor); END IF; END; END LOOP;
+  -- A deposit's own row, shared with its void (FOR UPDATE there).
+  PERFORM FROM platform.bank_deposits d WHERE (d.tenant_id, d.environment_id, d.company_id) = (t, e, company)
+      AND (d.entry_id IN (SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p)
+        OR d.void_entry_id IN (SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p))
+    ORDER BY d.deposit_id FOR SHARE;
+  IF gap IS NOT NULL THEN
+    most := greatest(north_star_internal.bank_match_most(rule, currency), 0);
+    -- PAY-ONLINE-1: what a payment service kept of a payout passes the limit, as that payout itself says it.
+    IF abs(gap) > most AND NOT north_star_internal.pay_told_gap(company, parts, gap) THEN
+      RAISE EXCEPTION 'bank.partsDoNotAddUp: % %', round(abs(gap) / 10::numeric ^ minor, minor), round(most / 10::numeric ^ minor, minor); END IF;
+    -- By the tick of who prepares the month nothing is written into the books (0378).
+    IF NOT may_differ THEN RAISE EXCEPTION 'bank.differenceNeedsRight'; END IF;
+    SELECT a.* INTO counter FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
+      WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_code) = (t, e, company, rule#>>'{difference,account}')
+        AND a.active AND k.role_class IN ('income', 'expense') AND k.control_subledger_id IS NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.differenceAccount: %', coalesce(rule#>>'{difference,account}', '-'); END IF;
+    entry := north_star_internal.ledger_write_entry(released, company, 'manual', jsonb_build_object('civil', to_char(line_day, 'YYYY-MM-DD')), currency,
+      jsonb_build_array(jsonb_build_object('accountId', account, 'side', CASE WHEN gap > 0 THEN 'D' ELSE 'C' END, 'amount', abs(gap)),
+        jsonb_build_object('accountId', counter.account_id, 'side', CASE WHEN gap > 0 THEN 'C' ELSE 'D' END, 'amount', abs(gap))),
+      jsonb_build_object('operationReceiptId', invocation, 'entryOrdinal', 1, 'reasonCode', 'bank.difference'), NULL);
+    parts := parts || jsonb_build_array(jsonb_build_object('lineId', line_of, 'entryId', entry, 'lineNumber', 1, 'amount', gap)); END IF;
+  -- Behind the writer's counter: whoever undoes one of these entries has done so, and it is
+  -- seen, or waits and then sees this match. An undone entry is matched only together with
+  -- its opposite: the bank shows the money and its return.
+  IF undone IS NULL THEN undone := north_star_internal.bank_undone_at(company, ARRAY(SELECT (p->>'entryId')::uuid FROM jsonb_array_elements(parts) p)); END IF;
+  FOR m IN SELECT p.entry_id, p.undo_id, EXISTS (SELECT FROM platform.bank_deposits d WHERE (d.tenant_id, d.environment_id) = (t, e)
+          AND d.void_entry_id = p.undo_id) AS deposit, coalesce(p.undone_on <= r.until, true) AS nets
+      FROM jsonb_to_recordset(undone) AS p(entry_id uuid, undo_id uuid, undone_on date)
+      CROSS JOIN LATERAL (SELECT max(r.period_end) AS until FROM jsonb_array_elements(parts) q
+        JOIN platform.bank_statement_lines h ON (h.tenant_id, h.environment_id, h.line_id) = (t, e, (q->>'lineId')::uuid) AND h.held
+        JOIN platform.bank_reconciliations r ON (r.tenant_id, r.environment_id, r.reconciliation_id) = (t, e, h.reconciliation_id)) r
+      WHERE EXISTS (SELECT FROM jsonb_array_elements(parts) q WHERE (q->>'entryId')::uuid IN (p.entry_id, p.undo_id))
+        AND NOT (ARRAY[p.entry_id, p.undo_id] <@ (coalesce(together, '{}') || ARRAY(SELECT (q->>'entryId')::uuid FROM jsonb_array_elements(parts) q)))
+        AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches y WHERE (y.tenant_id, y.environment_id) = (t, e)
+          AND y.entry_id IN (p.entry_id, p.undo_id) AND y.live) LOOP
+    IF m.nets AND m.deposit THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;
+    IF m.nets THEN RAISE EXCEPTION 'bank.entryReversed'; END IF; END LOOP;
+  INSERT INTO platform.bank_match_sets (tenant_id, environment_id, company_id, match_set, account_id, currency_code, difference, difference_entry,
+      principal_id, invocation_id)
+    VALUES (t, e, company, gen_random_uuid(), account, currency, coalesce(gap, 0), entry,
+      nullif(current_setting('north_star.principal_id', true), '')::uuid, invocation) RETURNING * INTO s;
+  INSERT INTO platform.bank_reconciliation_matches (tenant_id, environment_id, company_id, match_set, line_id, entry_id, entry_line, amount, invocation_id)
+    SELECT t, e, company, s.match_set, q."lineId", q."entryId", q."lineNumber", q.amount, invocation
+      FROM jsonb_to_recordset(parts) AS q("lineId" uuid, "entryId" uuid, "lineNumber" integer, amount bigint);
+  RETURN s; END $$;
 
 -- ---------------------------------------------------------------------------
 -- The listener. It knows an address, and learns a key and the connector; never a paper.
@@ -1385,7 +1714,8 @@ GRANT EXECUTE ON FUNCTION platform.pay_connection_add(uuid,text,integer,text,tex
   platform.pay_link_review(uuid,text,uuid), platform.pay_link_open(uuid,text,uuid,bigint,uuid,bigint,timestamptz,uuid,uuid,uuid,bigint),
   platform.pay_link_end(uuid,uuid), platform.pay_link_did(uuid,uuid), platform.pay_link_told(uuid,uuid),
   platform.pay_book_review(uuid,uuid), platform.pay_book_fitting(uuid), platform.pay_book_hold(uuid,uuid[],boolean), platform.pay_book_done(uuid,uuid,text,uuid,uuid),
-  platform.pay_return_review(uuid,uuid), platform.pay_return_hold(uuid,uuid), platform.pay_return_plan(uuid,uuid,text), platform.pay_return_done(uuid,uuid,bigint,text,uuid)
+  platform.pay_return_review(uuid,uuid), platform.pay_return_hold(uuid,uuid), platform.pay_return_plan(uuid,uuid,text), platform.pay_return_done(uuid,uuid,bigint,text,uuid),
+  platform.pay_payout_review(uuid,uuid,uuid), platform.pay_told_kept(uuid,uuid,bigint,uuid[])
   TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.pay_source_payments(uuid,uuid,bigint,boolean), north_star_internal.pay_source_payouts(uuid,uuid,bigint,boolean),
   north_star_internal.pay_source_papers(uuid,text) TO north_star_module_runtime;
