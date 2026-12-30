@@ -1,6 +1,6 @@
 # NIGHT-CONTROLS-2 — the red controls of main after batches 290 and 291
 
-Status: BUILT
+Status: STOP (`start1-another-role-is-no-lost-right` waits for a decision, see NIGHT-CONTROLS-3 below; everything else is built)
 CI tier: pull request
 
 Branch from `main` f8fca1f721. Tests and evidence only, no program file changed. RULE ZERO: no screen, nothing to ask. The program was right in every case.
@@ -17,3 +17,13 @@ Branch from `main` f8fca1f721. Tests and evidence only, no program file changed.
 **Not run:** the whole suite.
 
 **For the orchestrator:** 31 controls of the run on f8fca1f72 were still waiting at the last note.
+
+## NIGHT-CONTROLS-3: the four of START-1 (tests only, no program file changed)
+
+- **1 `start1-another-role-is-no-lost-right`: STOP. Its line decides nothing, so no test can see it.** First, the test never met its moment: the pass it watched made no write, it looked 200 times for a lock and went on. Now it goes past the reading, waits until the write stands before the held rights, and only then takes the role away.
+- **Seen in that moment:** `WORKFLOW_POLICY_CHANGED` is raised. With the line it is asked again. Without it the error becomes `current-policy-refused`; `#asked` loads the rights anew, finds version 1226 where it began with 1225, and asks again all the same. With the line AND that comparison (`now.entryPolicyVersion !== loaded.version`) out, the test goes red.
+- **Why always:** the error is raised in one place, when the version under the lock (K) is not the one the write was decided with (D). The rights were loaded before that (L), the reload comes after (N). A version only ever goes up by one (`bump_current_policy_epoch`), so L <= D < K <= N, and N is never L. If the reload itself fails (a lost connection), that error is told instead; the next pass asks anew.
+- **To decide, not by this lane:** (a) the line and its control go, and `start1-moved-while-it-looked` declares this test too; or (b) the line stays as a second guard and the control breaks both. Until then this control stays a SURVIVOR and the nightly run stays red with it. Nothing of it was changed.
+- **2 `start1-kept-from-the-approver`, 3 `start1-asked-again-at-each-start`: not by the claim, so not declared.** The failing test left a role taken away (2) or an account closed (3); the next clock could not be set and all later tests fell out. Both now give it back also when they fail. In 3 the declared word fitted no more: the day of somebody who left is now compared whole, and declared is what it became, `done` for `withheld`.
+- **4 `start1-put-away-by-whom`:** the second test goes red by the claim (somebody else puts the run away). It now says which act it was, and is declared with it.
+- **Every control of the manifest was run once:** 14 of 15 red and restored by the runner, the survivor is number 1. The mended test files were green in every restored run. Types, eslint, prettier and `check-expected-red.sh`: green. **Not run:** the whole suite; `check-records.sh` (this clone lacks the old history); the ten runs of number 1, as it cannot go red.
