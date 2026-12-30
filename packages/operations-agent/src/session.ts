@@ -102,6 +102,7 @@ import {
   type BusinessCalendar,
 } from './business-context.js';
 import { businessMapStructure, renderBusinessMap } from './business-map.js';
+import { SOURCE_WORDS } from '../../canonical-model/src/source-ask.js';
 import {
   businessEffect,
   businessWords,
@@ -126,7 +127,13 @@ import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversi
 import type { CompiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import { catalogPostingRules } from '../../canonical-model/src/posted-amounts.js';
 import type { PostingRuleCatalogEntry } from '../../canonical-model/src/posting-rule.js';
-import { sumSentence } from './limit-words.js';
+import { blackedOut } from './trail-black-out.js';
+import {
+  amountWords,
+  HOW_WORDS,
+  sumSentence,
+  WHEN_WORDS,
+} from './limit-words.js';
 import {
   deedAmount,
   deedMay,
@@ -202,6 +209,7 @@ export type AgentRuntime = Pick<
       | 'ownMoney'
       | 'bulkJobs'
       | 'stepActs'
+      | 'agentTrail'
     >
   >;
 
@@ -336,6 +344,8 @@ export interface KeptPlan {
   readonly shown: PlanForApproval;
   /** The change that this plan takes back, for an Undo. */
   readonly undoes?: string;
+  /** BOOKS-PROOF-1: what had been read when it was made. */
+  readonly rests?: TrailAt;
 }
 
 export interface KeptPlanState {
@@ -350,7 +360,7 @@ export interface KeptPlanState {
 
 /** Questions about rights show nothing of a record. */
 const ASKS_RIGHTS = new Set(['previewTaskEligibility', 'mayTouchRecord']);
-const READS = new Set(['invoke', 'invokeAggregate']);
+const READS = new Set(['invoke', 'invokeAggregate', 'invokeSource']);
 /** The same product, and `note` is told of what is asked of its two gateways. */
 function noted<
   R extends Pick<
@@ -406,6 +416,13 @@ export interface SessionNews {
   /** ASK-PERSON-1: the reads and acts of which something was shown to the AI.
    * What was saved before that has none. */
   readonly used?: readonly string[];
+  /** BOOKS-PROOF-1: where what is read for this request is written down. */
+  readonly trail?: TrailAt | null;
+}
+/** A proof of reads, and how many parts it has by now. */
+export interface TrailAt {
+  readonly proofId: string;
+  readonly parts: number;
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -445,6 +462,8 @@ export interface OperationsAgentSessionOptions {
    */
   readonly immediateEdits: readonly ImmediateEditDeclaration[];
   readonly mintId?: () => string;
+  /** BOOKS-PROOF-1: the kept chat it speaks in, for the proof. */
+  readonly runId?: string;
   /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
   readonly keeper?: DeedKeeper;
   /**
@@ -647,6 +666,7 @@ interface StoredPlan {
   status: 'waiting' | 'approved' | 'declined' | 'executed' | 'failed';
   readonly shown: PlanForApproval;
   undoes?: string;
+  readonly rests?: TrailAt;
   /** Without a keeper: the limits whose sums stood on its card. */
   readonly showed?: ReadonlySet<string>;
   /** Of a kept plan: steps of which it is already known how they ended. */
@@ -726,6 +746,14 @@ export class OperationsAgentSession {
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
+  /** BOOKS-PROOF-1: the reads of this request, as far as they are written. */
+  #trail: TrailAt | null = null;
+  #trailMoved = false;
+  /** The records that were given to the AI since the last read began. */
+  #given = new Map<string, TrailRecord>();
+  /** What the figures of that read were worked out from, and their rows by ID:
+   * for the proof alone, never said to the AI. */
+  #workedOut: Record<string, ImmutableJsonValue> = {};
   constructor(options: OperationsAgentSessionOptions) {
     // What the host changes in its options later still counts.
     this.#options = Object.create(options, {
@@ -804,9 +832,11 @@ export class OperationsAgentSession {
   ): Promise<ImmutableJsonValue> {
     switch (tool as OperationsAgentToolId) {
       case 'erp_discover':
-        return this.#discover(input);
+        return input.mode === 'resolve'
+          ? this.#proven(input, () => this.#discover(input))
+          : this.#discover(input);
       case 'erp_query':
-        return this.#query(input);
+        return this.#proven(input, () => this.#query(input));
       case 'erp_plan':
         return this.#plan(input, false, undefined, signal);
       case 'erp_execute':
@@ -815,6 +845,58 @@ export class OperationsAgentSession {
         return this.#verify(input, signal, leave);
       default:
         throw new ToolInputError(`no such tool ${tool}`);
+    }
+  }
+
+  /**
+   * BOOKS-PROOF-1: what a read gave is written down before the AI has it, so an
+   * answer that rests on it has its proof before a word of it is shown. The
+   * values are kept as they were given; one that the list of changes blacks out
+   * is blacked out here too. Where it cannot be written, the AI says so.
+   */
+  async #proven(
+    asked: Record<string, ImmutableJsonValue>,
+    read: () => Promise<ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const { agentTrail } = this.#options.runtime;
+    this.#given = new Map();
+    this.#workedOut = {};
+    const said = await read();
+    if (!agentTrail) return said;
+    const told = this.#bounded(said);
+    const records = [...this.#given.values()];
+    try {
+      const { proofId } = this.#trail ?? { proofId: this.#mint() };
+      const parts = await this.#run((view) =>
+        agentTrail.write(
+          view,
+          this.#options.companyId,
+          proofId,
+          {
+            kind: 'answer',
+            ...(this.#options.runId && { runId: this.#options.runId }),
+          },
+          {
+            asked,
+            said: blackedOut(told, pinnedCatalog(view)),
+            ...this.#workedOut,
+            ...(records.length && {
+              records: records as unknown as ImmutableJsonValue,
+            }),
+          },
+        ),
+      );
+      this.#trail = { proofId, parts };
+      this.#trailMoved = true;
+      return said;
+    } catch {
+      return isRecord(said)
+        ? {
+            ...said,
+            noProof:
+              'What was read here could not be written down. Say that this answer has no proof.',
+          }
+        : said;
     }
   }
 
@@ -982,7 +1064,12 @@ export class OperationsAgentSession {
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const usable = await this.#usableIds(view, catalog);
-      return renderBusinessMap(businessMapStructure(view), usable);
+      return [
+        renderBusinessMap(businessMapStructure(view), usable),
+        askableMap(await this.#askable(view)),
+      ]
+        .filter(Boolean)
+        .join('\n');
     });
   }
 
@@ -1144,7 +1231,10 @@ export class OperationsAgentSession {
    * The person's words for this turn. Only the currency codes named in them
    * are kept: a plan may use a currency the person named.
    */
-  noteRequest(text: string): void {
+  noteRequest(text: string, reads: TrailAt | null = null): void {
+    // What is read for the new one has a proof of its own.
+    if (this.#trail !== reads) this.#trailMoved = true;
+    this.#trail = reads;
     // A currency named in an earlier request does not carry over.
     this.#requestCurrencies = new Set();
     for (const match of text.matchAll(/\b[A-Z]{3}\b/gu)) {
@@ -1183,6 +1273,11 @@ export class OperationsAgentSession {
   ): void {
     for (const record of records) {
       const key = `${entityId}/${record.recordId}`;
+      this.#given.set(record.recordId, {
+        typeId: entityId,
+        recordId: record.recordId,
+        revision: record.revision,
+      });
       if (record.recordId === exactId) this.#identify(key, 'exact');
       else this.#noteCandidate(entityId, record.recordId);
       for (const [fieldId, value] of Object.entries(record.values)) {
@@ -1463,7 +1558,10 @@ export class OperationsAgentSession {
         return record ? [record] : [];
       }),
       used: [...this.#newUsed],
+      ...(this.#trailMoved && { trail: this.#trail }),
     } satisfies SessionNews;
+    const moved = this.#trailMoved;
+    this.#trailMoved = false;
     this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
@@ -1471,7 +1569,7 @@ export class OperationsAgentSession {
     return news.identities.length +
       news.currencies.length +
       news.touched.length +
-      news.used.length
+      news.used.length || moved
       ? news
       : null;
   }
@@ -1503,7 +1601,8 @@ export class OperationsAgentSession {
   keptPlan(planId: string): (KeptPlan & Pick<KeptPlanState, 'status'>) | null {
     const plan = this.#plans.get(planId);
     if (!plan) return null;
-    const { steps, release, digest, riskClass, shown, undoes, status } = plan;
+    const { steps, release, digest, riskClass, shown, undoes, rests, status } =
+      plan;
     return {
       planId,
       steps,
@@ -1512,6 +1611,7 @@ export class OperationsAgentSession {
       riskClass,
       shown,
       ...(undoes === undefined ? {} : { undoes }),
+      ...(rests && { rests }),
       status:
         status === 'waiting' || status === 'declined' ? status : 'approved',
     };
@@ -1530,6 +1630,7 @@ export class OperationsAgentSession {
       approvedByPerson: state.byPerson,
       status: state.status,
       known: state.results,
+      ...(kept.rests && { rests: kept.rests }),
       ...(undoes === undefined ? {} : { undoes }),
     };
     this.#plans.set(planId, plan);
@@ -2050,6 +2151,12 @@ export class OperationsAgentSession {
           .split(/[^a-z0-9]+/u)
           .filter((term) => term.length > 1);
         const scored = [
+          ...(await this.#askable(view)).open.map(({ id, label, what }) => ({
+            id,
+            kind: what,
+            text: searchableText(id, label),
+            summary: { id, kind: what, label },
+          })),
           ...operations.map((op) => ({
             id: op.operationId,
             kind: 'operation' as const,
@@ -2113,6 +2220,18 @@ export class OperationsAgentSession {
       }
       if (mode === 'contracts') {
         const ids = stringList(input.canonicalIds, 'canonicalIds').slice(0, 5);
+        const sources = new Map<string, ImmutableJsonValue>();
+        for (const id of ids) {
+          const query = catalog.query(id);
+          if (catalog.operation(id) || (query && query.queryType !== 'list'))
+            continue;
+          const found = await this.#sources.describeSource?.(
+            view as never,
+            query?.queryId ?? id,
+            this.#options.companyId,
+          );
+          if (found) sources.set(id, found);
+        }
         return {
           mode,
           contracts: ids.map((id) => {
@@ -2122,11 +2241,15 @@ export class OperationsAgentSession {
                 ? operationContract(catalog, operation)
                 : { id, outcome: 'denied' };
             const query = catalog.query(id);
+            const source = sources.get(id);
             if (query)
               return usable.queries.has(query.queryId)
-                ? queryContract(catalog, query)
+                ? {
+                    ...queryContract(catalog, query),
+                    ...(isRecord(source) && { addedUpBy: source.columns! }),
+                  }
                 : { id, outcome: 'denied' };
-            return { id, outcome: 'not-found' };
+            return source ?? { id, outcome: 'not-found' };
           }),
         };
       }
@@ -2202,6 +2325,76 @@ export class OperationsAgentSession {
 
   // ------------------------------------------------------------------- query
 
+  /** BOOKS-ASK-1: the reports and sources this person may ask, by the same key
+   * as `#usableIds`: a right that is gone is asked again on the next call. */
+  readonly #asks = new Map<string, AskableSources>();
+  /** A host may have none of it; then there is nothing to ask. */
+  get #sources(): Partial<
+    Pick<AgentRuntime['queryGateway'], 'askableSources' | 'describeSource'>
+  > {
+    return this.#options.runtime.queryGateway;
+  }
+  async #askable(view: RequestRuntimeView): Promise<AskableSources> {
+    const company = this.#options.companyId;
+    const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
+    let known = this.#asks.get(key);
+    if (!known) {
+      known = (await this.#sources.askableSources?.(
+        view as never,
+        company,
+      )) ?? { open: [], kept: [] };
+      this.#asks.clear();
+      this.#asks.set(key, known);
+    }
+    return known;
+  }
+
+  /** BOOKS-ASK-1: figures of a report or a source, or of the records of a list.
+   * Null: the company has nothing by this name. */
+  async #source(
+    view: RequestRuntimeView,
+    queryId: string,
+    words: Record<string, ImmutableJsonValue>,
+    limit: number,
+    cursor: ImmutableJsonValue | undefined,
+    notUsed: readonly string[],
+  ): Promise<ImmutableJsonValue> {
+    const answer = await this.#options.runtime.queryGateway.invokeSource(
+      view as never,
+      {
+        queryId,
+        company: this.#options.companyId,
+        words,
+        offset: cursorOffset(cursor),
+        most: limit,
+        letters: (this.#options.maximumResultCharacters ?? 16_000) - 500,
+      },
+    );
+    if (!answer) return null;
+    this.#workedOut = {
+      ...(answer.from && { from: answer.from }),
+      ...(answer.rowIds && { rowIds: answer.rowIds }),
+    };
+    // By its full name, whatever short one was asked.
+    this.#note(String(answer.content.queryId));
+    for (const { typeId, recordId, label } of answer.records) {
+      this.#touched.delete(recordId);
+      this.#touched.set(recordId, {
+        recordId,
+        entityId: typeId,
+        label: label || null,
+        wrote: false,
+      });
+      this.#newTouched.add(recordId);
+      this.#noteCandidate(typeId, recordId);
+    }
+    const all = [
+      ...(Array.isArray(answer.content.notUsed) ? answer.content.notUsed : []),
+      ...notUsed,
+    ];
+    return { ...answer.content, ...(all.length && notUsedWords(all)) };
+  }
+
   #query(
     input: Record<string, ImmutableJsonValue>,
   ): Promise<ImmutableJsonValue> {
@@ -2209,18 +2402,91 @@ export class OperationsAgentSession {
       const catalog = pinnedCatalog(view);
       const asked = requiredText(input.queryId, 'queryId');
       const query = catalog.query(asked);
-      if (!query)
-        return {
-          queryId: asked,
-          outcome: 'unsupported',
-          reason: 'no registered query has this id in the pinned release',
-        };
-      const queryId = query.queryId;
       const args = isRecord(input.arguments) ? input.arguments : {};
       for (const key of Object.keys(args))
         if (hostOwnedKeys.has(key))
           throw new ToolInputError(`${key} is supplied by the host`);
       const limit = boundedInteger(input.limit, 25, 100);
+      // What the tool does not know is said, never dropped without a word.
+      const outside = [
+        ...Object.keys(input).filter((key) => !QUERY_INPUT.has(key)),
+        ...(input.arguments !== undefined && !isRecord(input.arguments)
+          ? ['arguments (it is an object)']
+          : []),
+      ];
+      if (!query) {
+        const answer = await this.#source(
+          view,
+          asked,
+          args,
+          limit,
+          input.cursor,
+          [
+            ...outside,
+            ...(input.selection === undefined
+              ? []
+              : ['selection (name columns in "by" or "figures")']),
+          ],
+        );
+        return (
+          answer ?? {
+            queryId: asked,
+            outcome: 'unsupported',
+            reason:
+              'no query, report or source of this company has this id. What a company did not add in Customize is not there: say so, and that a report on it can be added there.',
+          }
+        );
+      }
+      const queryId = query.queryId;
+      // The records of a list, added up or picked by conditions.
+      if (
+        query.queryType === 'list' &&
+        SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
+        !Object.hasOwn(args, 'metric')
+      ) {
+        const { search, view: listed, filters, parent, ...words } = args;
+        const instead = Object.entries({
+          search,
+          view: listed,
+          filters,
+          parent,
+        })
+          .filter(([, value]) => value !== undefined)
+          .map(
+            ([word]) =>
+              `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
+          );
+        const answer = await this.#source(
+          view,
+          queryId,
+          ['by', 'figures', 'rows'].some((word) => Object.hasOwn(words, word))
+            ? words
+            : { ...words, rows: true },
+          limit,
+          input.cursor,
+          [...outside, ...instead],
+        );
+        return (
+          answer ?? {
+            queryId,
+            outcome: 'unsupported',
+            reason:
+              'the records of this list cannot be added up; list them with "search", "view" or "filters"',
+          }
+        );
+      }
+      const said = <T extends Record<string, ImmutableJsonValue>>(
+        answer: T,
+      ) => {
+        const unused = [
+          ...outside,
+          ...unusedArguments(query, args),
+          ...(input.cursor !== undefined && query.queryType !== 'list'
+            ? ['cursor']
+            : []),
+        ];
+        return unused.length ? { ...answer, ...notUsedWords(unused) } : answer;
+      };
       const selection = Array.isArray(input.selection)
         ? input.selection.filter((id): id is string => typeof id === 'string')
         : null;
@@ -2237,11 +2503,11 @@ export class OperationsAgentSession {
             ),
           },
         );
-        return {
+        return said({
           queryId,
           outcome: result.outcome,
           value: canonicalDecimal(result.value.value),
-        };
+        });
       }
       if (query.queryType === 'list') {
         if (Object.hasOwn(args, 'metric')) {
@@ -2273,7 +2539,7 @@ export class OperationsAgentSession {
         for (const record of listed.records.slice(0, 10))
           this.#touch(query.sourceEntityId, record, false);
         this.#learn(query.sourceEntityId, listed.records);
-        return {
+        return said({
           queryId,
           outcome: listed.records.length === 0 ? 'not-found' : 'exact',
           records: listed.records.map((record) =>
@@ -2283,7 +2549,7 @@ export class OperationsAgentSession {
             ),
           ),
           ...(listed.nextCursor ? { nextCursor: listed.nextCursor } : {}),
-        };
+        });
       }
       const argumentsForType =
         query.queryType === 'get'
@@ -2294,6 +2560,9 @@ export class OperationsAgentSession {
               ).toLowerCase(),
               ...(isAvailabilityQuery(query)
                 ? { availability: requiredWindow(args.availability) }
+                : {}),
+              ...(takesInquiry(query) && isRecord(args.inquiry)
+                ? { inquiry: args.inquiry }
                 : {}),
             }
           : query.queryType === 'search' || query.queryType === 'resolve'
@@ -2320,7 +2589,7 @@ export class OperationsAgentSession {
           exactId,
         );
       }
-      return {
+      return said({
         queryId,
         outcome: result.outcome,
         records: result.records
@@ -2330,7 +2599,7 @@ export class OperationsAgentSession {
         ...(result.unsupportedReason
           ? { reason: result.unsupportedReason }
           : {}),
-      };
+      });
     });
   }
 
@@ -3294,6 +3563,7 @@ export class OperationsAgentSession {
           riskClass,
           shown: presentation,
           approvedByPerson: personsUndo,
+          ...(this.#trail && { rests: this.#trail }),
           status: atOnce ? 'approved' : 'waiting',
         });
         if (atOnce)
@@ -3339,6 +3609,7 @@ export class OperationsAgentSession {
         shown: presentation,
         ...(signal ? { approvalSignal: signal } : {}),
         showed: new Set(showed),
+        ...(this.#trail && { rests: this.#trail }),
         approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
@@ -3408,19 +3679,27 @@ export class OperationsAgentSession {
   /** Reads it again, does it under its key, and says how it ended. */
   async #runAct(
     plan: StoredPlan,
-    { act, step, operation }: PlanStep,
+    planned: PlanStep,
     key: string,
   ): Promise<StepResult> {
     const { runtime, companyId, keeper } = this.#options;
-    const { done, says } = await this.#run(
-      (view) =>
+    const { act, step, operation } = planned;
+    const { done, says } = await this.#run(async (view) => {
+      // Its proof first, as for an operation: which record, under what, and to
+      // how many. Never its answers: they hold the words and who gets them.
+      await this.#proveAct(view, plan, planned, key, {
+        ...(act!.asked.on && { recordId: act!.asked.on.recordId }),
+        looked: await keeper!.limits(),
+        content: { many: act!.deed.many },
+      });
+      const run = () =>
         runtime.stepActs!.run(view, companyId, act!.asked, {
           key,
           agreed: act!.agreed,
           chat: keeper!.chat,
-        }),
-      plan.approvedByPerson,
-    );
+        });
+      return runtime.agentTrail ? runtime.agentTrail.during(key, run) : run();
+    }, plan.approvedByPerson);
     return {
       step,
       operationId: operation.operationId,
@@ -4364,15 +4643,13 @@ export class OperationsAgentSession {
           let input = operationInput;
           let grant = step.issue?.grant;
           const { limits } = this.#options;
-          const facts =
+          const looked =
             keeper || limits
-              ? await this.#factsNow(
-                  view,
-                  step,
-                  recordId,
-                  await (keeper ? keeper.limits() : limits!.read()),
-                )
+              ? await (keeper ? keeper.limits() : limits!.read())
               : null;
+          const facts = looked
+            ? await this.#factsNow(view, step, recordId, looked)
+            : null;
           const shown = { ...amountsOf(step), many: manyOf(step) };
           if (facts) notBegun = await asked(facts, shown);
           if (notBegun !== null) return null;
@@ -4410,36 +4687,54 @@ export class OperationsAgentSession {
                 );
             }
           }
-          return this.#options.runtime.operationGateway.invoke(
-            view,
-            {
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-              operationId: step.operation.operationId,
-              input,
-              idempotencyKey,
-              confirmationGrant:
-                grant ??
-                (step.operation.confirmation === 'humanRequired'
-                  ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
-                      view,
-                      step.operation.operationId,
-                      input,
-                    )
-                  : null),
+          // BOOKS-PROOF-1: written down first, under the key of the act, and
+          // tied to it by the database in the act's own transaction.
+          await this.#proveAct(view, plan, step, idempotencyKey, {
+            recordId,
+            looked,
+            content: {
+              given: input,
+              ...(step.prior && { before: step.prior }),
+              ...(step.amount && { amount: { ...step.amount } }),
             },
-            this.#options.runtime.operationMediation.issueInvocation(
+          });
+          const act = () =>
+            this.#options.runtime.operationGateway.invoke(
               view,
-              'AGENT',
-              'booking' in step.operation &&
-                step.operation.booking?.bindingVersion === 'booking.exactSet/v1'
-                ? this.#options.companyId
-                : undefined,
-              // Only a person's own yes covers what the step opens.
-              plan.approvedByPerson && step.opening
-                ? { entityId: step.opening.entityId, moves: step.opening.moves }
-                : undefined,
-            ),
-          );
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId: step.operation.operationId,
+                input,
+                idempotencyKey,
+                confirmationGrant:
+                  grant ??
+                  (step.operation.confirmation === 'humanRequired'
+                    ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
+                        view,
+                        step.operation.operationId,
+                        input,
+                      )
+                    : null),
+              },
+              this.#options.runtime.operationMediation.issueInvocation(
+                view,
+                'AGENT',
+                'booking' in step.operation &&
+                  step.operation.booking?.bindingVersion ===
+                    'booking.exactSet/v1'
+                  ? this.#options.companyId
+                  : undefined,
+                // Only a person's own yes covers what the step opens.
+                plan.approvedByPerson && step.opening
+                  ? {
+                      entityId: step.opening.entityId,
+                      moves: step.opening.moves,
+                    }
+                  : undefined,
+              ),
+            );
+          const { agentTrail } = this.#options.runtime;
+          return agentTrail ? agentTrail.during(idempotencyKey, act) : act();
         }, plan.approvedByPerson);
         if (changedTo || linesChanged || notWarned || notBegun || !result) {
           stopped = true;
@@ -4844,6 +5139,15 @@ export class OperationsAgentSession {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
     let job = await this.#run(async (view) => {
+      await this.#proveAct(view, plan, step, jobId, {
+        looked: await (this.#options.keeper?.limits() ??
+          this.#options.limits?.read() ??
+          null),
+        content: {
+          change: { job: jobId, records: step.bulk!.job.total },
+          ...(step.amount && { amount: { ...step.amount } }),
+        },
+      });
       const { kind, also, recordTypeIds, steps, stepTypes } = this.#factsOf(
         view,
         step,
@@ -4878,6 +5182,68 @@ export class OperationsAgentSession {
         bulkStanding(job, [], []),
       ),
     };
+  }
+
+  /** BOOKS-PROOF-1: the proof of an act, before it is done. Not written, not
+   * done: the error says so, and nothing was sent. */
+  async #proveAct(
+    view: RequestRuntimeView,
+    plan: StoredPlan,
+    step: PlanStep,
+    proofId: string,
+    {
+      recordId,
+      looked,
+      content,
+    }: {
+      readonly recordId?: string;
+      readonly looked: readonly AiLimit[] | null;
+      readonly content: ImmutableJsonValue;
+    },
+  ): Promise<void> {
+    const { agentTrail } = this.#options.runtime;
+    if (!agentTrail) return;
+    try {
+      await agentTrail.write(
+        view,
+        this.#options.companyId,
+        proofId,
+        {
+          kind: 'act',
+          ...(this.#options.runId && { runId: this.#options.runId }),
+          operationId: step.operation.operationId,
+          // An act of the catalogue may be about no record at all.
+          ...(step.entity && { recordTypeId: step.entity }),
+          ...(recordId !== undefined
+            ? { recordId }
+            : !step.act && { many: true as const }),
+          under: {
+            how: this.#undoPlans.has(plan.planId)
+              ? 'undo'
+              : plan.approvedByPerson
+                ? 'yes'
+                : 'alone',
+            ...(looked?.length && {
+              limits: looked.map(({ how, above, when }) => ({
+                how: HOW_WORDS[how],
+                when: WHEN_WORDS[when],
+                ...(above && { above: amountWords(above) }),
+              })),
+            }),
+          },
+          ...(plan.rests && {
+            readsOf: plan.rests.proofId,
+            readsThrough: plan.rests.parts,
+          }),
+        },
+        blackedOut(content, pinnedCatalog(view)),
+        true,
+      );
+    } catch {
+      throw new ToolInputError(
+        'The proof of this act could not be written down, so it was not done. Nothing was changed.',
+      );
+    }
   }
 
   /** Does its pieces here until it is over or the time is. A person's Stop of
@@ -5108,6 +5474,93 @@ export class OperationsAgentSession {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/** The state a record was in when the AI was given it. */
+interface TrailRecord {
+  readonly typeId: string;
+  readonly recordId: string;
+  readonly revision: number;
+}
+type AskableSources = Awaited<
+  ReturnType<AgentRuntime['queryGateway']['askableSources']>
+>;
+/** What the map says of reports and sources: their names alone, because it
+ * stands in every talk. Nothing where there are none. */
+const MOST_MAP = 8_000;
+function askableMap({ open, kept }: AskableSources): string {
+  if (!open.length && !kept.length) return '';
+  const lines = open.map(
+    ({ id, label, what, words }) =>
+      `- ${what === 'report' ? localName(id) : id} "${label}" [${what}]: ${words}`,
+  );
+  let most = lines.length;
+  while (most > 0 && lines.slice(0, most).join('\n').length > MOST_MAP)
+    most -= 1;
+  return [
+    '## reports and sources (figures: erp_query; the columns and lines of one: erp_discover contracts)',
+    ...lines.slice(0, most),
+    ...(most < lines.length
+      ? [`- and ${String(lines.length - most)} more, by erp_discover search`]
+      : []),
+    ...(kept.length
+      ? [
+          `Kept from this person, so no figure of it is given; say so when they ask: ${kept.map((one) => `"${one}"`).join(', ')}.`,
+        ]
+      : []),
+  ].join('\n');
+}
+
+const QUERY_INPUT = new Set([
+  'queryId',
+  'arguments',
+  'selection',
+  'cursor',
+  'limit',
+  'outputMode',
+]);
+const notUsedWords = (words: readonly ImmutableJsonValue[]) => ({
+  notUsed: words,
+  notUsedMeans:
+    'These words changed nothing in this answer. Do not give it as if they had: ask again in another way, or say so.',
+});
+/** A statement that takes days and more under one word. */
+const takesInquiry = (query: QueryCatalogEntry): boolean =>
+  query.readModel?.queries?.inquiryOwner !== undefined;
+/** Arguments that this query has no use for, or cannot read. */
+function unusedArguments(
+  query: QueryCatalogEntry,
+  args: Record<string, ImmutableJsonValue>,
+): string[] {
+  const text = (value: ImmutableJsonValue) => typeof value === 'string';
+  const reads: Record<string, (value: ImmutableJsonValue) => boolean> =
+    query.queryType === 'list'
+      ? {
+          search: text,
+          view: text,
+          filters: Array.isArray,
+          parent: isRecord,
+          metric: text,
+        }
+      : query.queryType === 'get'
+        ? {
+            recordId: text,
+            ...(isAvailabilityQuery(query) && { availability: isRecord }),
+            ...(takesInquiry(query) && { inquiry: isRecord }),
+          }
+        : query.queryType === 'search' || query.queryType === 'resolve'
+          ? { text }
+          : Object.fromEntries(
+              (query.parameters ?? []).map(({ parameterId }) => [
+                parameterId,
+                () => true,
+              ]),
+            );
+  return Object.entries(args)
+    .filter(
+      ([word, value]) => !(Object.hasOwn(reads, word) && reads[word]!(value)),
+    )
+    .map(([word]) => `arguments.${word}`);
+}
 
 /** The screen in words, only when the pinned release declares that surface. */
 function screenFacts(

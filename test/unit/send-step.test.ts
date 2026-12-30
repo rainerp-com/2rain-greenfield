@@ -12,6 +12,8 @@ import {
 import {
   buttonEntry,
   buttonOffers,
+  catalogueActId,
+  entryOfActId,
   STEP_CATALOG,
 } from '../../packages/canonical-model/src/step-catalog.js';
 import {
@@ -101,6 +103,15 @@ test('every way has a name of its own, and the first that fits is taken', () => 
   assert.ok(SEND_WAYS.every(({ leaves }) => !leaves));
 });
 
+test('the name an act has in a proof leads back to its entry, and no other name does', () => {
+  for (const { kind, button } of aiActs())
+    assert.equal(
+      entryOfActId(catalogueActId(kind))?.button.label,
+      button.label,
+    );
+  assert.equal(entryOfActId('northstar.steps:act.not_there'), null);
+  assert.equal(entryOfActId('send'), null);
+});
 test('an act is named with its answers, and nothing else is taken', () => {
   const asked = (intent: object) =>
     actAsked(intent as never, (name) =>

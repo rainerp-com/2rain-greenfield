@@ -182,6 +182,39 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
     THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
   RETURN which; END $$;
 
+-- The function of 0413 as it stands there, but for one thing: an act of the AI that is about no record, as a message may be,
+-- is there too, for the person it was done for and nobody else.
+CREATE OR REPLACE FUNCTION platform.agent_trail_rows(c uuid,released uuid,types text[],since timestamptz,record uuid,proofs uuid[],most integer) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
+  who uuid:=north_star_internal.agent_trail_person(c); catalog jsonb; open text[]; BEGIN
+  catalog:=north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog');
+  SELECT coalesce(array_agg(r.type_id),'{}') INTO open FROM (
+    SELECT q->>'sourceEntityId' AS type_id FROM jsonb_array_elements(catalog->'queries') q
+      WHERE q->>'queryType'='get' AND q->>'tier'='q0' AND q->>'lifecycle'='active' AND NOT (q ? 'readModel') AND q->>'sourceEntityId'=ANY(types)
+      GROUP BY 1 HAVING bool_and(north_star_internal.ledger_may(c,q->>'permissionId',q->>'sourceEntityId'))) r;
+  RETURN coalesce((SELECT jsonb_agg(one.row ORDER BY one.at DESC,one.proof_id) FROM (
+    SELECT t.proof_id,coalesce(y.tied_at,t.recorded_at) AS at,jsonb_build_object('proofId',t.proof_id,'kind',t.kind,'mine',t.principal_id=who,'principalId',t.principal_id,
+      'runId',CASE WHEN t.principal_id=who THEN t.run_id END,'readsOf',t.reads_of,'readsThrough',t.reads_through,'operationId',t.operation_id,
+      'recordTypeId',t.record_type_id,'recordId',coalesce(t.record_id,y.record_id),'revision',y.revision,'many',t.many,'under',t.under,
+      'at',to_char(coalesce(y.tied_at,t.recorded_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'name',(SELECT p.display_name FROM platform.staff_accounts p WHERE (p.tenant_id,p.environment_id,p.principal_id)=(tn,en,t.principal_id)),
+      'reads',(SELECT count(*) FROM platform.agent_trail_contents x WHERE (x.tenant_id,x.environment_id)=(tn,en)
+        AND x.proof_id=CASE t.kind WHEN 'answer' THEN t.proof_id ELSE t.reads_of END AND (t.kind='answer' OR x.part<=t.reads_through))) AS row
+    FROM platform.agent_trail t LEFT JOIN LATERAL (SELECT x.* FROM platform.agent_trail_ties x
+        WHERE (x.tenant_id,x.environment_id,x.proof_id)=(t.tenant_id,t.environment_id,t.proof_id)
+        ORDER BY (x.action_id=t.operation_id) DESC,x.tied_at LIMIT 1) y ON true
+      WHERE (t.tenant_id,t.environment_id)=(tn,en) AND t.recorded_at>=since
+        -- One that the guard made knows no company and no type: the caller opens its record as whoever looks, or drops it.
+        AND (t.company_id=c OR (t.company_id IS NULL AND t.record_id IS NOT NULL))
+        AND (record IS NULL OR record IN (t.record_id,y.record_id))
+        AND (proofs IS NULL OR t.proof_id=ANY(proofs))
+        AND CASE t.kind WHEN 'answer' THEN t.principal_id=who AND record IS NULL
+          ELSE y.proof_id IS NOT NULL AND (t.record_type_id=ANY(open) OR t.company_id IS NULL
+            -- About no record: no right to a type says who may know of it, so only whoever it was done for.
+            OR (t.record_type_id IS NULL AND t.principal_id=who)) END
+      ORDER BY 2 DESC,1 LIMIT least(greatest(most,1),5000)) one),'[]'); END $$;
+
 REVOKE ALL ON FUNCTION platform.person_tell(uuid,uuid,uuid,jsonb),
   platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text,text[],integer) FROM PUBLIC;
 -- The signed-in person alone, never the worker.

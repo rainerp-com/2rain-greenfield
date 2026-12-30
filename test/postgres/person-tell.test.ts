@@ -41,8 +41,18 @@ import {
 } from '../../packages/postgres-provider/src/send-step.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { TRAIL_ACTS_SOURCE } from '../../packages/canonical-model/src/ai-trail-source.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
-import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import {
+  DID,
+  TRAIL_LISTS,
+  trailReaders,
+} from '../helpers/books-proof-world.js';
+import {
+  booksAuthored,
+  type Json,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
 import {
   ANA,
   BARRELS,
@@ -109,7 +119,11 @@ test(
     const design = tellDesign();
     await withMonthlyBooks(
       'person-tell',
-      design.chain,
+      // With the list of what the assistant did, placed as in Customize.
+      [
+        ...design.chain,
+        TRAIL_LISTS.acts(booksAuthored(design.chain) as Json) as Json,
+      ],
       async (w) => {
         const { runtime, scope, as, people, hire, standing, told, ...made } =
           await tellWorld(w);
@@ -487,6 +501,116 @@ test(
                 const [message, ...more] = await told('Cut off');
                 assert.ok(message && more.length === 0);
                 assert.equal((await receipts(message.id)).length, 1);
+              } finally {
+                await app.close();
+              }
+            },
+          );
+
+          await t.test(
+            'in the list of what the assistant did: with its record for who may open it, without one for her alone',
+            async () => {
+              const { list, ofRecord, back } = trailReaders(runtime as never);
+              const app = process();
+              try {
+                await talk(
+                  plan(
+                    tell(BEN, 'Trail one', {
+                      type: MOORINGS,
+                      recordId: made.mooring,
+                    }),
+                  ),
+                );
+                await talk(plan(tell(BEN, 'Trail two')));
+                const shown = await limited({}, async () => {
+                  const runId = await begin(plan(tell(BEN, 'Trail three')));
+                  await until(runId, asksYes);
+                  await yes(runId);
+                  await until(runId, rests);
+                  return (await told('Trail three'))[0]!;
+                });
+                const [one, two] = [
+                  (await told('Trail one'))[0]!,
+                  (await told('Trail two'))[0]!,
+                ];
+                const hers = await list(DID, COMPANY);
+                const row = (id: string, rows = hers) =>
+                  rows.find(({ rowId }) => rowId === id);
+                const said = (id: string) => {
+                  const {
+                    what,
+                    record_name: record,
+                    under_what: under,
+                    taking_back: back,
+                  } = row(id) ?? {};
+                  return [what, record, under, back];
+                };
+                const never = 'No press takes this back';
+                const alone = 'By itself: no limit asked first';
+                assert.deepEqual(
+                  [one, two, shown].map(({ id }) => said(id)),
+                  [
+                    ['Send a message', 'Mooring 3', alone, never],
+                    ['Send a message', null, alone, never],
+                    ['Send a message', null, 'Your yes', never],
+                  ],
+                );
+                assert.match(String(row(shown.id)!.limits), /ask/iu);
+                assert.ok(
+                  hers.every(
+                    ({ under_what }) =>
+                      under_what !== 'Its proof was not written down',
+                  ),
+                  'a message went without its proof',
+                );
+                // Ben may open the mooring, and no record says that he may know
+                // of the other two.
+                const his = await list(DID, COMPANY, 'buyer');
+                assert.deepEqual(
+                  [one, two, shown].map(({ id }) => !!row(id, his)),
+                  [true, false, false],
+                );
+                assert.equal(row(one.id, his)!.who, ANA);
+                assert.deepEqual(
+                  await as('buyer', (view) =>
+                    runtime.agentTrail.rows(view, COMPANY, {
+                      types: [`${N}entity.${MOORINGS}`],
+                      proofIds: [two.id, shown.id],
+                      most: 10,
+                    }),
+                  ),
+                  [],
+                  'a message about no record was told to somebody else',
+                );
+                assert.deepEqual(await list(DID, made.second), []);
+                assert.deepEqual(
+                  (await ofRecord(
+                    TRAIL_ACTS_SOURCE,
+                    COMPANY,
+                    `${N}entity.${MOORINGS}`,
+                    made.mooring,
+                  ))!
+                    .map(({ rowId }) => rowId)
+                    .filter((id) => [one, two, shown].some((m) => m.id === id)),
+                  [one.id],
+                );
+                // The proof holds neither the words nor who got them.
+                const { rows: kept } = await w.pool.query<{ all: string }>(
+                  `SELECT concat_ws(' ',to_jsonb(t)::text,(SELECT string_agg(x.body::text,' ') FROM platform.agent_trail_contents x WHERE x.proof_id=t.proof_id)) AS all
+                     FROM platform.agent_trail t WHERE t.proof_id=ANY($1)`,
+                  [[one.id, two.id, shown.id]],
+                );
+                assert.equal(kept.length, 3);
+                for (const { all } of kept)
+                  for (const secret of ['Trail', BEN, people[BEN]!])
+                    assert.ok(
+                      !all.includes(secret),
+                      'the proof of a message holds its words or who got it',
+                    );
+                assert.equal(
+                  (await (await back(COMPANY, two.id)).read())?.kind,
+                  'refused',
+                );
               } finally {
                 await app.close();
               }

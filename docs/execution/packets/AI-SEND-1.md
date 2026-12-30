@@ -32,7 +32,7 @@ Decided on the way, one line each: a message names the record it is about, and w
 | `ASK-PERSON-1.expected-red.json` | the join's; its two controls on a function that slice 1 writes anew point at 0412 |
 | `company-rule-pins.json` | taken again, compared with the join as text: the act `send` on each page, one ask more of a limit, the kind "Message", "What it says" |
 
-**The migration** is `0412_person_tells.sql`, provisional: **at the landing it comes after 0413 of BOOKS-ASK-1.** `person_asks`, `person_ask_answer`, `agent_limits_of` and `agent_limit_add` were compared with the join: the four AI migrations there have the very bytes slice 1 was written on, and no other migration writes these functions, so no line of anybody is lost.
+**The migration** is `0414_person_tells.sql`, provisional: **at the landing it comes after 0413 of BOOKS-ASK-1.** `person_asks`, `person_ask_answer`, `agent_limits_of` and `agent_limit_add` were compared with the join: the four AI migrations there have the very bytes slice 1 was written on, and no other migration writes these functions, so no line of anybody is lost.
 **Looked at, and right:** no test of slice 1 stands on a built-in order; a message names no record in its row, so it makes no part on a record's page; the new acts of main are pressed by a person alone, so none enters the sum with a number.
 
 **The four points**

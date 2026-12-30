@@ -321,6 +321,9 @@ export interface EngineSourceDeclaration {
    * row is only read.
    */
   readonly standsFor?: EngineColumnRef;
+  /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
+   * record's: no column names it. */
+  readonly rowOf?: string;
   /** TICK-ACT-1: a yes-or-no column. No act over ticked rows takes a row that
    * says no here: it has no box, and another column says why. */
   readonly actsWhen?: EngineColumnRef;

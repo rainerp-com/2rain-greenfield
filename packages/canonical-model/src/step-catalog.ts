@@ -45,6 +45,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { isCompanyEntity } from './role-choices.js';
 import { recordGetOf } from './record-fact.js';
+import { TRAIL_ACTS_SOURCE } from './ai-trail-names.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
@@ -118,6 +119,7 @@ export type StepEngineKind =
   | 'addAiLimit'
   | 'liftAiLimit'
   | 'stopBulkJob'
+  | 'takeActBack'
   | 'addCode'
   | 'makeCode'
   | 'takeOffCode'
@@ -3587,6 +3589,51 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // BOOKS-PROOF-1: an act of the assistant, taken back from the list of them.
+  // What takes it back is said for every step in `takes-back.ts`.
+  takeActBack: engine('takeActBack', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads what is taken back, and says yes to exactly that',
+    onlyByYes: 'posts',
+    button: {
+      version: 1,
+      on: { row: TRAIL_ACTS_SOURCE },
+      label: 'Take it back',
+      does: 'It takes back one act of the assistant, by the step the design names for it and with the right of whoever presses: old values are written again, a record is restored or moved back, a journal is turned back on a day. Where a step has a review of its own, it says on which page that is done.',
+      asks: [
+        {
+          id: 'day',
+          label: 'On which day, where it is turned back in the books',
+          type: 'day',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      rightsByRow: true,
+      offered: { byDesign: () => [answers(TRAIL_ACTS_SOURCE)] },
+      keys: 'form',
+      reads: [
+        'what the assistant did, and on which record',
+        'whether the record was changed since',
+        'what is written, or posted, when it is taken back',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You need the right to the step that takes this back. Nothing was changed.',
+        notFound: 'This act is not here, or you may not open its record.',
+        changed:
+          'The record was changed after the assistant did this, so taking it back would undo that as well. Nothing was changed.',
+        elsewhere: 'This is taken back on the page of its record.',
+        nowhere:
+          'No step of the design takes this back by itself. Open the record and correct it there.',
+      },
+      again:
+        'A second press finds the record changed by the first one, and changes nothing.',
+      undo: 'Do it again on the record, as any other change.',
+      // The step itself compares the version of the record, or the books.
+      compared: 'underLocks',
+    },
+  }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',
@@ -3981,6 +4028,13 @@ export function buttonEntry(kind: string): StepButtonEntry | null {
  * a plan, in a limit and on its receipt. */
 export const catalogueActId = (kind: string): string =>
   `northstar.steps:act.${kind.replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`)}`;
+
+/** The entry that such a name stands for; null: it is an operation's, or gone. */
+export const entryOfActId = (actId: string): StepButtonEntry | null =>
+  buttonEntry(
+    Object.keys(STEP_CATALOG).find((kind) => catalogueActId(kind) === actId) ??
+      '',
+  );
 
 export interface OfferedStep {
   readonly entry: StepButtonEntry;

@@ -101,6 +101,8 @@ export const BOOKS_COLUMNS = {
   what: `${NS}what_it_is`,
   counts: `${NS}in_the_profit`,
   paper: `${NS}paper`,
+  // BOOKS-ASK-1: the record behind an entry, which opens from it.
+  record: `${NS}record`,
   paidByType: `${NS}settled_by`,
   paidBy: `${NS}settled_with`,
   reason: `${NS}reason`,
@@ -153,6 +155,22 @@ const GOODS: EngineSourceChoice = {
   })),
 };
 export const OTHER_RECORD = 'other';
+/** BOOKS-ASK-1: one column for each kind of mark the company gave a name. */
+export const markColumnId = (dimensionId: string): string =>
+  `${NS}mark_${dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`)}`;
+const markKinds = (definition: unknown) =>
+  rows(definition, 'ledgerDimensions').flatMap(
+    ({ dimensionId, entityId, label }) =>
+      typeof label === 'string'
+        ? [
+            {
+              dimensionId: String(dimensionId),
+              entityId: String(entityId),
+              label,
+            },
+          ]
+        : [],
+  );
 /** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
 const UNDONE_AT = {
   journal: 'On the journal: turn it back there',
@@ -350,6 +368,33 @@ export const booksSources = (
     paperLists.length
       ? [{ columnId, label, empty: true, value, rests: wholeLists(paperLists) }]
       : [];
+  // BOOKS-ASK-1: what an entry came from, by name and to open; told with the
+  // right to all those lists, as its kind is.
+  const paperOfLine: readonly EngineColumnDeclaration[] = [
+    ...settles(BOOKS_COLUMNS.paper, 'Paper'),
+    ...settles(BOOKS_COLUMNS.record, 'Record', {
+      kind: 'record',
+      typeIds: papers.map(({ id }) => id),
+      title: { columnId: BOOKS_COLUMNS.paper },
+    }),
+  ];
+  const marks = markKinds(definition).flatMap(
+    ({ dimensionId, entityId, label }): EngineColumnDeclaration[] => {
+      const lists = listsOf(definition, [entityId]);
+      // Without a list nobody can be asked for the right to its names.
+      return lists.length
+        ? [
+            {
+              columnId: markColumnId(dimensionId),
+              label,
+              empty: true,
+              value: { kind: 'text' },
+              rests: wholeLists(lists),
+            },
+          ]
+        : [];
+    },
+  );
   const paidAmount = money(BOOKS_COLUMNS.paidAmount, 'Amount');
   const currency = ACCOUNT.find(
     ({ columnId }) => columnId === BOOKS_COLUMNS.currency,
@@ -373,8 +418,10 @@ export const booksSources = (
           value: choice(JOURNALS),
         },
         cameFrom,
+        ...paperOfLine,
         ...party,
         ...job,
+        ...marks,
         {
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',
