@@ -1,0 +1,17 @@
+{
+  "packet": "BANK-MATCH-1",
+  "rationale": {
+    "unobserved": "BANK-MATCH-1 adds amountMatching, what a company says of matching a line of an account with entries and open papers: the days, the difference that may be booked and where, and what may be booked by itself. No first-party package declares it, so the coverage packages do not observe it. The language checks its shape (amountMatchingSchemas); Customize writes it by declareMatching and the compiler carries it to the database; test/unit/declare-matching-customize.test.ts observes it present, absent and refused, test/unit/match-rule.test.ts what each limit answers, and test/postgres/bank-match.test.ts and bank-match-papers.test.ts what it does on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.amountMatching.$presence",
+    "authoredLanguage:$.amountMatching[].account",
+    "authoredLanguage:$.amountMatching[].before.$presence",
+    "authoredLanguage:$.amountMatching[].difference.$presence",
+    "authoredLanguage:$.amountMatching[].itself.$presence",
+    "authoredLanguage:$.amountMatching[].itself.difference",
+    "authoredLanguage:$.amountMatching[].itself.difference.$presence",
+    "authoredLanguage:$.amountMatching[].itself.upTo.$presence",
+    "authoredLanguage:$.amountMatching[].papers.$presence"
+  ]
+}
