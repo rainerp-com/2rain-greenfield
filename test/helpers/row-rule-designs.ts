@@ -39,7 +39,7 @@ export const RENT = ofLines({
   label: 'Rent',
   direction: 'out',
   words: 'RENT',
-  amount: '850.00',
+  exactly: '850.00',
   currency: 'CAD',
   fromDay: '1',
   toDay: '7',
@@ -58,7 +58,7 @@ export const LOAN = ofLines({
   label: 'Loan',
   direction: 'out',
   words: 'LOAN',
-  amount: '1000',
+  exactly: '1000',
   currency: 'CAD',
   parts: '6100 6% a year of 2500\n2500',
 });

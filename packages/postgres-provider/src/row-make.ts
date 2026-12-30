@@ -35,11 +35,11 @@ import {
 import { sourceValues } from '../../canonical-model/src/source-condition.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { fittingRule } from '../../domain/src/row-rules/fitting-rule.js';
+import { fittingRule } from '../../canonical-model/src/row-rule-fits.js';
 import {
   splitParts,
   type HowMuch,
-} from '../../domain/src/row-rules/split-parts.js';
+} from '../../canonical-model/src/row-rule-split.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,

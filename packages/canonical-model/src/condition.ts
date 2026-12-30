@@ -378,9 +378,10 @@ export function dayMeant(
   return of === 'week' ? dayOf(monday + 7 * add) : dayOf(day + add);
 }
 
-/** What parts two words: signs, spaces and marks, as `conditionSql` says them. */
+/** What parts two words: all but letters and figures. `conditionSql` names the
+ * same characters from the other side: signs, spaces and marks. */
 const BETWEEN_WORDS =
-  /[\u0000-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u3000-\u303f]+/gu;
+  /[^\u0030-\u0039\u0041-\u005a\u0061-\u007a\u00c0-\u1fff\u2070-\u2fff\u3040-\u{10ffff}]+/gu;
 /**
  * A text as its words are compared: small letters without accents, one space
  * between two words. The same steps stand in `condition-sql.ts`.

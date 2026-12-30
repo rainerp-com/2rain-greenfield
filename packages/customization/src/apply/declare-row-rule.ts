@@ -315,9 +315,9 @@ export function applyRowRule(authored: Json, patch: Patch): Outcome | null {
       'These rows cannot carry a rule: nothing says what one of them is, so one could be booked twice.',
     );
   const { carries } = source;
-  if (patch.amount !== undefined && patch.most !== undefined)
+  if (patch.exactly !== undefined && patch.most !== undefined)
     return refuse('Say the amount, or the most it may be, not both.');
-  const size = patch.amount ?? patch.most;
+  const size = patch.exactly ?? patch.most;
   if (size !== undefined && (!carries.amount || !patch.currency))
     return refuse(
       carries.amount
@@ -351,7 +351,7 @@ export function applyRowRule(authored: Json, patch: Patch): Outcome | null {
       ...(patch.direction && { direction: patch.direction }),
       ...(size !== undefined && {
         amount: {
-          is: patch.amount === undefined ? 'atMost' : 'equal',
+          is: patch.exactly === undefined ? 'atMost' : 'equal',
           value: plain(size),
           currency: patch.currency!,
         },

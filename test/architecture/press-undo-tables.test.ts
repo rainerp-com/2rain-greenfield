@@ -74,6 +74,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
     'what is matched of a line of the bank; such a line is no record',
   bank_reconciliation_matches:
     'names an entry of the books, and a matched one refuses its undo itself (bank.entryMatched)',
+  row_makes:
+    'what was made from a row: the record leaves its own change, and once it is taken back the make lets its row go',
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,

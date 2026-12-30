@@ -2615,7 +2615,7 @@ part(
     make: 'northstar.app:entity.bookkeeping_draft',
     direction: 'out',
     words: 'RENT',
-    amount: '850.00',
+    exactly: '850.00',
     currency: 'CAD',
     once: 'month',
     parts: '6100',

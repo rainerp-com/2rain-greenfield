@@ -89,7 +89,7 @@ test('a rule is made, changed and taken off again, and is released as it was sai
       (floor) => floor >= ROW_RULE_OPERATION_READER,
     ),
   );
-  const changed = authored(RENT, { ...RENT, rule: RENT_ID, amount: '900' });
+  const changed = authored(RENT, { ...RENT, rule: RENT_ID, exactly: '900' });
   assert.equal(rowRulesIn(changed).length, 1);
   assert.equal(rowRulesIn(changed)[0]!.amount!.value, '900');
   assert.equal(
@@ -126,7 +126,7 @@ test('the approver reads the rule whole, and what it was before', () => {
   );
   assert.match(made!, /A person is always asked/u);
   assert.match(made!, /It knows no tax/u);
-  const changed = authored(RENT, { ...RENT, rule: RENT_ID, amount: '900' });
+  const changed = authored(RENT, { ...RENT, rule: RENT_ID, exactly: '900' });
   assert.match(
     customization.rowRuleSentences(said, changed).join(),
     /A rule changes.*900 CAD.*Before:.*850 CAD/u,
@@ -140,10 +140,10 @@ test('the approver reads the rule whole, and what it was before', () => {
 
 test('what a rule may not say is refused in words', () => {
   const refusals: readonly (readonly [Json[], RegExp])[] = [
-    [[{ ...RENT, amount: '850', most: '900' }], /not both/u],
+    [[{ ...RENT, exactly: '850', most: '900' }], /not both/u],
     [[{ ...RENT, direction: undefined }], /money out or money in/u],
     [[{ ...RENT, currency: undefined }], /which currency/u],
-    [[{ ...RENT, amount: '0.00' }], /above 0/u],
+    [[{ ...RENT, exactly: '0.00' }], /above 0/u],
     [[{ ...RENT, toDay: undefined }], /from which day/u],
     [[RENT, RENT], /called “Rent” already/u],
     [[{ ...RENT, parts: '6000 80%' }], /takes what is left/u],
@@ -170,7 +170,7 @@ test('what a rule may not say is refused in words', () => {
       /one thing more than the amount/u,
     ],
     [
-      [{ ...RENT, alone: 'yes', amount: undefined, currency: undefined }],
+      [{ ...RENT, alone: 'yes', exactly: undefined, currency: undefined }],
       /the amount, or the most/u,
     ],
   ];

@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fittingRule } from '../../packages/domain/src/row-rules/fitting-rule.js';
+import { fittingRule } from '../../packages/canonical-model/src/row-rule-fits.js';
 import {
   splitParts,
   type HowMuch,
-} from '../../packages/domain/src/row-rules/split-parts.js';
+} from '../../packages/canonical-model/src/row-rule-split.js';
 
 const rest: HowMuch = { kind: 'rest' };
 const share = (percent: string): HowMuch => ({ kind: 'share', percent });

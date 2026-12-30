@@ -2573,6 +2573,7 @@ export function customizationTargets(definition: {
     ...changeKindTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
+      () => catalogue,
     ),
     reports: reportTargets(definition),
     sourceReports: sourceReportTargets(definition),

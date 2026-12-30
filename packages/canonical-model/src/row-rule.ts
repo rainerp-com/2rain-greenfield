@@ -338,13 +338,12 @@ export function rowActs(
       return posting.engine === JOURNAL && posting.header?.entity === entityId
         ? [{ ...named, undo: 'reverse', posts: true }]
         : [];
-    const move = moveOf(op);
-    if (!move) return [];
-    const { kind, entity, linkedSteps } = move;
+    const effect = moveOf(op);
+    if (!effect) return [];
     // What it does to other records no undo of this one takes back.
-    if (linkedSteps?.length) return [];
-    return kind === 'transitionStateEffect' &&
-      entity?.targetId === entityId &&
+    if (effect.linkedSteps?.length) return [];
+    return effect.kind === 'transitionStateEffect' &&
+      effect.entity?.targetId === entityId &&
       archive !== undefined
       ? [{ ...named, undo: 'archive', posts: false }]
       : [];
