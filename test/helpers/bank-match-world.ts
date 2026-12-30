@@ -122,7 +122,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     [tenant, environment, reconciler, role],
   );
 
-  /** Who presses for no person: a schedule's own robot, with the right to match. */
+  /** A schedule's own robot, with the right to match: it never does. */
   const robots = new Set<string>();
   const robot = async (books: { readonly id: string }): Promise<string> => {
     const principal = randomUUID();
@@ -141,6 +141,20 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     robots.add(principal);
     return principal;
   };
+
+  /** A run of the AI for this person, as its worker finds it. */
+  const run = async (
+    books: { readonly id: string },
+    status = 'open',
+    owner: string = reconciler,
+  ): Promise<string> =>
+    (
+      await pool.query<{ id: string }>(
+        `INSERT INTO platform.agent_runs(tenant_id,environment_id,run_id,company_id,owner_principal_id,seq,last_at,status,standing)
+           VALUES ($1,$2,gen_random_uuid(),$3,$4,0,0,$5,'{}') RETURNING run_id AS id`,
+        [tenant, environment, books.id, owner, status],
+      )
+    ).rows[0]!.id;
 
   let companies = 0;
   const company = async (): Promise<Books> => {
@@ -437,6 +451,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     /** Who may reconcile, in every company. */
     reconciler,
     robot,
+    run,
     pool,
     owner,
     flow,

@@ -474,16 +474,35 @@ test(
         await t.test(
           'by itself only what fits exactly; anything else waits with its reason',
           async () => {
-            const alone = (id: string) =>
+            const deeds: unknown[] = [];
+            const alone = (id: string, no: string | null = null) =>
               w.app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=manager' } },
-                (view) =>
-                  w.app.runtime.matchItself(
+                async (view) => {
+                  const [run] = await w.asOwner<{ id: string }>(
+                    `INSERT INTO platform.agent_runs(tenant_id,environment_id,run_id,company_id,owner_principal_id,seq,last_at,status,standing)
+                       VALUES ($1,$2,gen_random_uuid(),$3,$4,0,0,'open','{}') RETURNING run_id AS id`,
+                    [
+                      view.tenantId,
+                      view.environmentId,
+                      COMPANY,
+                      view.principalId,
+                    ],
+                  );
+                  return w.app.runtime.matchItself(
                     view as never,
                     COMPANY,
                     id,
                     randomUUID(),
-                  ),
+                    {
+                      runId: run!.id,
+                      may: (deed) => {
+                        deeds.push(deed);
+                        return Promise.resolve(no);
+                      },
+                    },
+                  );
+                },
               );
             const own = await party('Harbour Cafe');
             const paper = await invoice(own, '77.7');
@@ -499,8 +518,31 @@ test(
                    gone_invocation_id=gen_random_uuid(), gone_at=now() WHERE words='SOMEBODY'`,
             );
             const at = await w.entries();
+            // The company's limits on its AI hold for it, as for whatever else a run does.
+            assert.deepEqual(deeds, []);
+            assert.equal(
+              await alone(named, 'Your company said no.'),
+              'Your company said no.',
+            );
+            assert.deepEqual(deeds, [
+              {
+                kind: 'moneyMoving',
+                recordTypeIds: [`${NS}:entity.${PAID}`],
+                amount: { currency: 'CAD', amount: 7770n },
+              },
+            ]);
+            assert.equal(await w.entries(), at);
             assert.equal(await alone(named), null);
             assert.equal(await w.entries(), at + 1);
+            // Its payment and its match are the AI's in the books, not a press.
+            assert.deepEqual(
+              await w.asOwner(
+                `SELECT DISTINCT i.channel FROM platform.bank_match_proofs f JOIN platform.bank_match_sets q USING (tenant_id, environment_id, match_set)
+                   JOIN platform.trust_action_invocations i ON i.invocation_id = q.invocation_id
+                     OR i.invocation_id IN (SELECT x.operation_receipt_id FROM platform.ledger_entries x WHERE x.entry_id = ANY (f.payments)) WHERE f.by_itself`,
+              ),
+              [{ channel: 'AGENT' }],
+            );
             assert.equal(await mooring(paper), 'settled 0');
             const [kept] = await w.asOwner<{
               sure: string;

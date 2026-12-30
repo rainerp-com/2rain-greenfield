@@ -85,12 +85,13 @@ const last = (starts: RegExp, ends: string): string => {
 };
 
 test('every reason of an entry is known, and says whether it takes one back', () => {
+  // Every name beside a reason, of whatever family; what the ledger refuses with is none.
   const said = new Set<string>();
   for (const text of [...migrations, ...engines])
     for (const line of text.split('\n'))
       if (/reason_?code|write_pair\(|reason := '/iu.test(line))
         for (const [, reason] of line.matchAll(
-          /'((?:bank|credit|fixedAsset|intercompany|openItem|postingRule|recognition|settlement|stock)\.[A-Za-z]+)'/gu,
+          /'((?!ledger\.)[a-z][A-Za-z]*\.[A-Za-z]+)'/gu,
         ))
           said.add(reason!);
   assert.ok(said.size > 25, 'the reasons were not found');

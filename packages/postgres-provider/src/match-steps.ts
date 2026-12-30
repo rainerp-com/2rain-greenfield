@@ -52,6 +52,7 @@ import {
   type SaidOfAccount,
 } from './match-papers.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import type { PlannedFacts } from '../../operations-agent/src/run-rights.js';
 import {
   commitConfirmedSteps,
   withConfirmedStepRequest,
@@ -80,6 +81,7 @@ type Gateway = Pick<
   | 'prepareIssueConfirmation'
 >;
 type Held = Parameters<Gateway['invoke']>[0];
+type Channel = 'UI' | 'AGENT';
 interface Operation {
   readonly operationId: string;
   readonly readBackQueryId: string;
@@ -272,11 +274,20 @@ export type MatchItself = (
   company: string,
   lineId: string,
   requestKey: string,
+  run: MatchingRun,
 ) => Promise<string | null>;
+/** The open run of the AI it is done in. It belongs to the person of the view, whose rights
+ * hold; the database asks for both. */
+export interface MatchingRun {
+  readonly runId: string;
+  /** What the company's limits on its AI say to it, with all the run did before, as its
+   * worker asks before every deed. Null: it may; else why not. */
+  readonly may: (deed: PlannedFacts) => Promise<string | null>;
+}
 
 /**
- * `engines`: the two buttons. `itself`: the same act pressed by no person, for what fits
- * exactly, where the company said so. The answer is found again behind the locks and has to be
+ * `engines`: the two buttons. `itself`: the same act in a run of the AI, as the person the run
+ * belongs to, for what fits exactly, where the company said so. The answer is found again behind the locks and has to be
  * the same one. NOTHING CALLS IT: no kind of work is registered for it, and that waits for the
  * owner.
  */
@@ -382,7 +393,15 @@ export function bankMatching(options: {
     operationId: string,
     input: ImmutableJsonValue,
     idempotencyKey: string,
-    { confirmed = true, ticked = false } = {},
+    {
+      confirmed = true,
+      ticked = false,
+      channel = 'UI',
+    }: {
+      confirmed?: boolean;
+      ticked?: boolean;
+      channel?: Channel;
+    } = {},
   ): Promise<void> => {
     const own = view as Held;
     const done = await operationGateway.invoke(
@@ -398,7 +417,7 @@ export function bankMatching(options: {
       },
       ticked
         ? mediation.issueTickPress(own, company)
-        : mediation.issueInvocation(own, 'UI', company),
+        : mediation.issueInvocation(own, channel, company),
     );
     if (done.outcome !== 'succeeded')
       throw new SemanticOperationPolicyDeniedError(operationId, own);
@@ -411,6 +430,7 @@ export function bankMatching(options: {
     expectedRevision: number,
     args: Readonly<Record<string, unknown>>,
     requestKey: string,
+    channel: Channel = 'UI',
   ): Promise<void> => {
     const way = await wayIn(view, operation, company);
     if (way === null)
@@ -428,7 +448,7 @@ export function bankMatching(options: {
         arguments: args,
       } as unknown as ImmutableJsonValue,
       requestKey,
-      { ticked: way === 'tick' },
+      { ticked: way === 'tick', channel },
     );
   };
 
@@ -577,6 +597,8 @@ export function bankMatching(options: {
     requestKey: string,
     again?: (client: PoolClient) => Promise<void>,
   ): Promise<void> => {
+    // What the AI does in a run is told apart from a person's press, in every entry of it.
+    const channel: Channel = again ? 'AGENT' : 'UI';
     const context = trustedContextForRequestRuntimeView(view);
     return commitConfirmedSteps(pool, context, requestKey, async () => {
       const target = await storageOf(pool, view);
@@ -643,7 +665,7 @@ export function bankMatching(options: {
               relations: { [shape.pays.counterpartyRelationId]: party.partyId },
             },
             openedRecordKey(requestKey, `${part} create`),
-            { confirmed: false },
+            { confirmed: false, channel },
           ),
         );
       // Every lock of every entry, before the first one is written: that of the
@@ -676,6 +698,7 @@ export function bankMatching(options: {
             shape.issue,
             review.input,
             openedRecordKey(requestKey, `${part} issue`),
+            { channel },
           );
           return (
             (review.input as { readonly expectedRevision: number })
@@ -709,6 +732,7 @@ export function bankMatching(options: {
                 },
               },
               openedRecordKey(requestKey, `${part} use ${item.entityId}`),
+              { channel },
             ),
           );
         }
@@ -738,6 +762,7 @@ export function bankMatching(options: {
             ],
           },
           requestKey,
+          channel,
         ),
       );
     });
@@ -1020,9 +1045,18 @@ export function bankMatching(options: {
     };
   };
 
-  const itself: MatchItself = async (view, company, lineId, requestKey) => {
+  const itself: MatchItself = async (
+    view,
+    company,
+    lineId,
+    requestKey,
+    run,
+  ) => {
     const operation = operationOf(view);
     if (!operation) return 'There is nothing here that matches with the bank.';
+    // The tick of who prepares the month is for their own press.
+    if ((await wayIn(view, operation, company)) !== 'own')
+      return 'The person this is done for may not match with the bank.';
     const ask = async (client?: PoolClient) => {
       const line = client
         ? await toldOn<Line>(client, view, company, { lineId })
@@ -1052,6 +1086,18 @@ export function bankMatching(options: {
       best.parts.map(({ id }) => id),
       false,
     )!;
+    const no = await run.may({
+      kind: 'moneyMoving',
+      recordTypeIds: [
+        ...new Set(
+          paymentsOf(chosen.papers, read.shapes).map(
+            ({ shape }) => shape.pays.entityId,
+          ),
+        ),
+      ],
+      amount: { currency: line.currency, amount: BigInt(line.left) },
+    });
+    if (no !== null) return no;
     try {
       await book(
         view,
@@ -1061,7 +1107,7 @@ export function bankMatching(options: {
         lineId,
         chosen,
         read.shapes,
-        proofOf(line, read, view.release.releaseId),
+        { ...proofOf(line, read, view.release.releaseId), run: run.runId },
         requestKey,
         // Somebody may have paid it, or another line may have come, since.
         async (client) => {

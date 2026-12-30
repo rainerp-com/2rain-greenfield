@@ -189,7 +189,7 @@
     },
     {
       "name": "match-by-itself-only-as-said",
-      "claim": "Money booked with nobody asked: an act pressed by no person is refused unless the company said so for that amount, whatever the engine thinks of it.",
+      "claim": "Money booked with nobody asked: what the AI books by itself is refused unless the company said so for that amount, whatever the engine thinks of it.",
       "file": "db/migrations/0414_bank_match_papers.sql",
       "original": "  IF itself THEN\n    rule",
       "replacement": "  IF false THEN\n    rule",
@@ -199,8 +199,23 @@
       "kills": [
         {
           "file": "test/postgres/bank-match.test.ts",
-          "name": "pressed by no person it books only what the company said, up to its amount",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
           "expected": "the company let it book no gap"
+        }
+      ]
+    },
+    {
+      "name": "match-by-itself-in-their-own-run",
+      "claim": "Wider rights: by itself a match is made only in an open run of the AI that belongs to the very person whose rights it uses; without the check the run of anybody carries it.",
+      "file": "db/migrations/0414_bank_match_papers.sql",
+      "original": "         AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)\n",
+      "replacement": "\n",
+      "test": { "files": ["test/postgres/bank-match.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "by itself it books only in an open run of this person, only what the company said, up to its amount",
+          "expected": "a run of somebody else"
         }
       ]
     }

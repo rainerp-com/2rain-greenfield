@@ -9,7 +9,7 @@ import { rows } from './record-fact.js';
  * says nothing compiles to the bytes it had, and no difference is booked for it. The
  * database reads it from the live release at each match (`bank_match_rule`).
  */
-export const AMOUNT_MATCHING_OPERATION_READER = 293;
+export const AMOUNT_MATCHING_OPERATION_READER = 304;
 /** Where nothing is said; the database holds to the same (`bank_match_make`). */
 export const MATCHING_DAYS_AFTER = 5;
 export const MATCHING_DAYS_BEFORE = 5;

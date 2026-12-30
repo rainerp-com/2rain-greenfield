@@ -963,7 +963,7 @@ test(
       );
 
       await t.test(
-        'pressed by no person it books only what the company said, up to its amount',
+        'by itself it books only in an open run of this person, only what the company said, up to its amount',
         async () => {
           const [line] = await w.lines(a, [[DAY, 49750]]);
           const entryId = await w.entry(a, DAY, 50000);
@@ -977,7 +977,8 @@ test(
             /standing\.notAPerson/u,
           );
           await w.flow(async (client) => {
-            const press = (sure: string) =>
+            const run = await w.run(a);
+            const press = (sure: string, inRun: string = run, who?: string) =>
               w.step(
                 client,
                 a,
@@ -987,9 +988,9 @@ test(
                   parts: [
                     { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
                   ],
-                  proof: { sure },
+                  proof: { sure, run: inRun },
                 },
-                robot,
+                who,
               );
             const asks = async (said: object, sure: string, why: string) => {
               await w.rule(client, { ...FEE, ...said });
@@ -1017,6 +1018,22 @@ test(
               ...FEE,
               itself: { ...itself, upTo: '497.50' },
             });
+            for (const [inRun, who, why] of [
+              [run, robot, 'a robot in the run of a person'],
+              [await w.run(a, 'stopped'), undefined, 'a run that was stopped'],
+              [await w.run(b), undefined, 'a run in another company'],
+              [
+                await w.run(a, 'open', randomUUID()),
+                undefined,
+                'a run of somebody else',
+              ],
+              [randomUUID(), undefined, 'a run that is not there'],
+            ] as const)
+              assert.match(
+                (await press('exactWithDifference', inRun, who)).outcome,
+                /bank\.asksAPerson/u,
+                why,
+              );
             const done = await press('exactWithDifference');
             assert.equal(done.outcome, 'admitted');
             const { rows } = await client.query<{ alone: boolean }>(

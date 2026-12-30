@@ -7,9 +7,10 @@
 --     0272, each proven from stored rows, and their undos classes of 0273.
 --   * bank_match_proofs: beside a match, what it was made from (the line as read, what was
 --     found, the rule) and the payments the press itself made, which its undo takes back.
---   * Booking by itself is the same act pressed by no person. It is refused unless the design
---     of the company says so for that amount. NOTHING STARTS IT: no kind of work is registered,
---     and the yes the books ask for (0074) is refused to a robot (0245). Opening it means both.
+--   * Booking by itself is the same act in a run of the AI (0408), as the signed-in person the
+--     run belongs to, with their rights and never wider. It is refused unless that run is open,
+--     theirs and of this company, and the design of the company says so for that amount. A robot
+--     (0245) never does it. NOTHING STARTS IT: no kind of work is registered.
 -- Lock order: the parties; the papers; then as in 0413 the company, the account's lines and the
 -- reconciliation (bank_match_hold); the plan; the entries; the receipt keys; the totals. The
 -- parties stand first because whoever issues, voids or settles a paper takes them first and
@@ -24,11 +25,11 @@ CREATE TABLE platform.bank_match_proofs (
   environment_id uuid NOT NULL,
   company_id uuid NOT NULL,
   match_set uuid NOT NULL,
-  -- Pressed by a standing authority and not by a person.
+  -- Done in a run of the AI and with no press of a person; the proof names the run.
   by_itself boolean NOT NULL,
   -- The entries of the payments that were made with it.
   payments uuid[] NOT NULL,
-  proof jsonb NOT NULL CHECK (jsonb_typeof(proof) = 'object'),
+  proof jsonb NOT NULL CHECK (jsonb_typeof(proof) = 'object' AND by_itself = (proof ? 'run')),
   PRIMARY KEY (tenant_id, environment_id, match_set),
   FOREIGN KEY (tenant_id, environment_id, match_set) REFERENCES platform.bank_match_sets
 );
@@ -199,7 +200,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences, mirrors)
     VALUES (t, e, company, '{}', '{}', originals); END $$;
 
--- 0413's text: a payment of this press by its record, the proof, and what no person pressed.
+-- 0413's text: a payment of this press by its record, the proof, and what the AI does by itself.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_match_parts(released uuid, company uuid, args jsonb, ticked boolean, invocation uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -238,12 +239,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF EXISTS (SELECT FROM jsonb_array_elements(parts) p WHERE (p->>'amount')::bigint = 0)
      OR (SELECT count(DISTINCT (p->'lineId', p->'entryId', p->'lineNumber')) FROM jsonb_array_elements(parts) p) <> jsonb_array_length(parts) THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
-  -- Pressed by no person: only where the company says so, only up to its limit, and with a
-  -- difference only where it said that too. What it is sure of, the engine worked out and says.
-  itself := north_star_internal.is_not_a_person(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid);
+  -- By itself: only in an open run of this very person in this company, by their own right and
+  -- not by a tick, only where the company says so, only up to its limit, and with a difference
+  -- only where it said that too. What it is sure of, the engine worked out and says.
+  itself := coalesce(args->'proof' ? 'run', false) OR north_star_internal.is_not_a_person(t, e, nullif(current_setting('north_star.principal_id', true), '')::uuid);
   IF itself THEN
     rule := north_star_internal.bank_match_rule(released, company, l.account_id)->'itself';
-    IF rule IS NULL OR coalesce(args#>>'{proof,sure}', '') NOT IN ('exact', 'exactWithDifference')
+    IF ticked OR NOT EXISTS (SELECT FROM platform.agent_runs r WHERE (r.tenant_id, r.environment_id, r.company_id, r.run_id::text, r.status) = (t, e, company, args#>>'{proof,run}', 'open')
+         AND r.owner_principal_id::text = current_setting('north_star.principal_id', true)
+         AND NOT north_star_internal.is_not_a_person(t, e, r.owner_principal_id))
+       OR rule IS NULL OR coalesce(args#>>'{proof,sure}', '') NOT IN ('exact', 'exactWithDifference')
        OR (args#>>'{proof,sure}' = 'exactWithDifference' AND NOT coalesce((rule->>'difference')::boolean, false))
        OR (SELECT max(abs(b.amount)) FROM platform.bank_lines b WHERE (b.tenant_id, b.environment_id) = (t, e)
             AND b.line_id IN (SELECT (p->>'lineId')::uuid FROM jsonb_array_elements(parts) p))
