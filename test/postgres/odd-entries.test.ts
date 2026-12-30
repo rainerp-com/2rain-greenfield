@@ -348,7 +348,11 @@ test(
           const label = 'Sealed in another month';
           const { rowId } = await find(label);
           assert.equal((await press(rowId, 'So it was')).done!.kind, 'done');
-          assert.equal((await find(label, 'Said to be right')).title, 'C1');
+          assert.equal(
+            (await find(label, 'Said to be right'))?.title,
+            'C1',
+            'what was said to be right is not shown',
+          );
           const done = await w.world.invoke('custom_cask_update', {
             recordId: first,
             expectedRevision: 1,
@@ -400,6 +404,7 @@ test(
             assert.deepEqual(
               (await met('Said to be right')).map(({ title }) => title),
               ['W small'],
+              'what was said to be right is not shown',
             );
           },
         );

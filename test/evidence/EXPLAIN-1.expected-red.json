@@ -77,6 +77,16 @@
           "file": "test/postgres/odd-entries.test.ts",
           "name": "a mark made by hand is counted, not hidden",
           "expected": "what was said by hand is not counted"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "a day that changed is worth a look again",
+          "expected": "what was said to be right is not shown"
+        },
+        {
+          "file": "test/postgres/odd-entries.test.ts",
+          "name": "every entry of the first day of a new pair, each with its own yes",
+          "expected": "what was said to be right is not shown"
         }
       ]
     },
