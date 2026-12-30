@@ -619,7 +619,9 @@ const partsHeld = (change: unknown): readonly TickPart[] => {
  * or an invoice's income spread over months, a customer link that stays open for
  * days, the list of what is ready to bill (SMALL-GAPS-275), a credit that lowers
  * the account each of its lines was billed to (BATCH-276). No name opens them
- * inside a set.
+ * inside a set. A part closed for a kind on `STAFF_FORM_KINDS` belongs here and
+ * in `staff_part_waits` too, or on the short list of `closed-parts-kept.test.ts`
+ * with its reason (OUTSIDE-1-A5).
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -644,6 +646,13 @@ const onNoForm = (change: unknown): boolean => {
             'kind=moveLines',
             // STAGE-BILLS-1: what the lines of a bill button are.
             'kind=rules',
+            // OUTSIDE-1-A5: several lists, chosen lines, choices, addresses.
+            'moreLines',
+            'only',
+            'answers',
+            'kind=answers',
+            'addresses',
+            'taxCode',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addBookingSlotTasks' &&
           [
@@ -658,10 +667,29 @@ const onNoForm = (change: unknown): boolean => {
             // KIND-COUNT-1: what is booked by name asked for by kind too.
             'byKind',
             'moments',
+            // GOING-OUT-1: what goes out after its booked end.
+            'late',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
-          (carries(one, 'within') || carries(one, 'rhythm'))) ||
+          (carries(one, 'within') ||
+            carries(one, 'rhythm') ||
+            carries(one, 'taxCode'))) ||
+        (one.kind === 'addDocumentTemplateRevision' &&
+          [
+            'retireCustomerLinks',
+            'via',
+            'kind=linkedTable',
+            'kind=worked',
+            'kind=code',
+            'documentKind=label',
+          ].some((part) => carries(one, part))) ||
+        (one.kind === 'addRecordType' && carries(one, 'pricedLines')) ||
+        (one.kind === 'declareLineStock' && carries(one, 'beforeApproval')) ||
+        (one.kind === 'requireApproval' &&
+          ['argumentFields', 'changes', 'whileIn'].some((part) =>
+            carries(one, part),
+          )) ||
         (one.kind === 'addRatePlanVersion' &&
           (carries(one, 'closingDay') || carries(one, 'orWith'))) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
