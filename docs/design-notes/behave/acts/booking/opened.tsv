@@ -29,6 +29,7 @@ db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noL
 db/migrations/0059_booking_fulfilment.sql:586	booking_check_capacity	booking.noLongerAvailable	set-up	how many there are (capacity) of the pool	the role books from a pool	none said counts as 0; act setCapacity, no button brings it	changeQuantity start recordExisting	second reading
 db/migrations/0059_booking_fulfilment.sql:627	booking_check_remaining	booking.capacityTaken	moment			not enough left in those hours	setCapacity changeInterval changeQuantity start swap recordExisting chooseUnit correctActuals	script
 db/migrations/0059_booking_fulfilment.sql:644	booking_import	booking.invalidImport	must	source key, evidence, state, earliest day of evidence, when, what happened	always; state confirmed or in use; key at most 240 letters	one code for six values	recordExisting	script
+db/migrations/0059_booking_fulfilment.sql:647	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	how many (quantity): a number	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; read	recordExisting	hand
 db/migrations/0059_booking_fulfilment.sql:650	booking_import	booking.invalidImport	must	how many; end; state	above 0, 1 for a single thing; an end to come if it is confirmed; in use only where the role is handed over		recordExisting	script
 db/migrations/0059_booking_fulfilment.sql:660	booking_import	booking.invalidImport	must	start, end and kind of each thing that happened	for each; end may be empty but must be named; not before the earliest day		recordExisting	script
 db/migrations/0059_booking_fulfilment.sql:665	booking_import	booking.invalidImport	must	start, end and kind of each thing that happened	for each; end may be empty but must be named; not before the earliest day		recordExisting	script
@@ -139,6 +140,7 @@ db/migrations/0352_kind_count.sql:123	booking_member_arrivals	booking.unsupporte
 db/migrations/0352_kind_count.sql:551	booking_class_check	booking.classCapacityTaken	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
 db/migrations/0352_kind_count.sql:555	booking_class_check	booking.classSearchLimit	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
 db/migrations/0352_kind_count.sql:556	booking_class_check	booking.classCapacityTaken	moment			not enough of the class or kind left in those hours	assignUnit chooseUnit changeCount removeMember recordOutage changeInterval changeQuantity start swap recordExisting	script
+db/migrations/0352_kind_count.sql:938	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	which one (resourceId): not an empty text	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; pressed for chooseUnit	assignUnit releaseUnit addMember removeMember recordOutage chooseUnit	hand
 db/migrations/0352_kind_count.sql:954	booking_apply_class	booking.unsupportedBinding	guard			a declared step, companies apart, rights, a yes once	all	script
 db/migrations/0352_kind_count.sql:961	booking_apply_class	booking.unsupportedBinding	guard			the role by name is still in the design	chooseUnit	script
 db/migrations/0352_kind_count.sql:962	booking_apply_class	booking.kindPickRequired	must	which one (resourceId)	always		chooseUnit	script
@@ -206,6 +208,7 @@ db/migrations/0356_rent_stops.sql:205	booking_fulfil	booking.invalidState	guard	
 db/migrations/0356_rent_stops.sql:208	booking_fulfil	booking.invalidState	moment			not out, not confirmed, or outside its booked hours	return pause resume	script
 db/migrations/0356_rent_stops.sql:211	booking_fulfil	booking.invalidStart	moment			not out, not confirmed, or outside its booked hours	start	script
 db/migrations/0356_rent_stops.sql:215	booking_fulfil	booking.closed	moment			not out, not confirmed, or outside its booked hours	start	script
+db/migrations/0356_rent_stops.sql:224	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	how many came back (returnedQuantity): a number	given	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; pressed	return	hand
 db/migrations/0356_rent_stops.sql:225	booking_fulfil	booking.invalidQuantity	must	how many came back (returnedQuantity)	only if given: above 0, at most what is out	left out it is all	return	script
 db/migrations/0356_rent_stops.sql:242	booking_fulfil	booking.collectedAlready	moment			on its way back	swap	script
 db/migrations/0356_rent_stops.sql:244	booking_fulfil	booking.invalidSwap	must	the other one	not the one it has	also: nothing to exchange now	swap	script
@@ -224,6 +227,7 @@ db/migrations/0356_rent_stops.sql:304	booking_fulfil	booking.invalidPause	must	u
 db/migrations/0356_rent_stops.sql:307	booking_fulfil	booking.invalidPause	must	why it is down (pauseReason)	the operation records any pause, or pauses with an end	307 also: down already	pause	script
 db/migrations/0356_rent_stops.sql:310	booking_fulfil	booking.invalidPause	moment			not down, or before it was	resume	script
 db/migrations/0356_rent_stops.sql:314	booking_fulfil	booking.invalidState	moment			not confirmed, or before its start	noShow	script
+db/migrations/0356_rent_stops.sql:318	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	how many (quantity): a number	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; read	changeQuantity	hand
 db/migrations/0356_rent_stops.sql:319	booking_fulfil	booking.invalidState	moment			held or confirmed only; and only a pool or class	changeQuantity	script
 db/migrations/0356_rent_stops.sql:320	booking_fulfil	booking.invalidQuantity	must	how many (quantity)	above 0, in the steps of the unit		changeQuantity	script
 db/migrations/0356_rent_stops.sql:326	booking_fulfil	booking.correctionReasonRequired	must	reason	always		correctActuals	script
@@ -256,6 +260,7 @@ db/migrations/0356_rent_stops.sql:862	booking_linked_state	booking.endpointUnava
 db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists	guard			who did it: a program or an assistant never as a person	all	script
 db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep	guard			who did it: a program or an assistant never as a person	all	script
 db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest	guard			who did it: a program or an assistant never as a person	all	script
+db/migrations/0397_going_out.sql:40	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	which one (resourceId): not an empty text	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; READ.md, B5	setCapacity recordExisting	hand
 db/migrations/0397_going_out.sql:49	booking_apply	booking.requiresReadCommitted	guard			one transaction, the live release, a declared step	all	script
 db/migrations/0397_going_out.sql:52	booking_apply	booking.endpointUnavailable	guard			one transaction, the live release, a declared step	all	script
 db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease	guard			one transaction, the live release, a declared step	all	script
@@ -264,6 +269,7 @@ db/migrations/0397_going_out.sql:64	booking_apply	booking.unsupportedBinding	gua
 db/migrations/0397_going_out.sql:71	booking_apply	booking.unsupportedBinding	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
 db/migrations/0397_going_out.sql:77	booking_apply	booking.stockLinkedRole	guard			the role moves stock: this act would leave stock behind; no way through	changeQuantity recordExisting swap correctActuals	script
 db/migrations/0397_going_out.sql:88	booking_apply	booking.invalidImport	must	what happened so far (actuals): a list, at most 128	always, empty where nothing did		recordExisting	script
+db/migrations/0397_going_out.sql:95	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	the other one (replacementResourceId): not an empty text	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; pressed	swap	hand
 db/migrations/0397_going_out.sql:126	booking_apply	booking.endpointUnavailable	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
 db/migrations/0397_going_out.sql:128	booking_apply	booking.stalePolicy	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
 db/migrations/0397_going_out.sql:138	booking_apply	booking.endpointUnavailable	guard			declared step, companies apart, rights as they are now	cancel changeInterval setCapacity start return swap pause resume noShow changeQuantity correctActuals recordExisting	script
@@ -277,6 +283,7 @@ db/migrations/0397_going_out.sql:162	booking_apply	booking.ownerStateNotAllowed	
 db/migrations/0397_going_out.sql:181	booking_apply	booking.unsupportedForClass	guard			no class	swap recordExisting correctActuals	script
 db/migrations/0397_going_out.sql:183	booking_apply	booking.staleRevision	guard			a new booking starts at 0	recordExisting	script
 db/migrations/0397_going_out.sql:189	booking_apply	booking.sourceConflict	moment			the same source key was taken over before with other values	recordExisting	script
+db/migrations/0397_going_out.sql:211	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	how many (quantity): a number	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; read	setCapacity	hand
 db/migrations/0397_going_out.sql:213	booking_apply	booking.invalidCapacity	must	how many (quantity) and why (reason)	always; 0 or more, in the steps of the unit	one code for two boxes	setCapacity	script
 db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision	moment			the capacity was changed since	setCapacity	script
 db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision	must	the capacity that was read (capacityRevision)	one was said before	left out it counts as 0; nothing on a page gives it	setCapacity	second reading
@@ -286,6 +293,7 @@ db/migrations/0397_going_out.sql:250	booking_apply	booking.groupOperationRequire
 db/migrations/0397_going_out.sql:252	booking_apply	booking.classPlaceOperationRequired	moment			it belongs to a group, or to a place of a class booking	cancel changeInterval start return swap pause resume noShow changeQuantity correctActuals	script
 db/migrations/0397_going_out.sql:258	booking_apply	booking.classUnassigned	must	no time (effectiveAt) for a class; and every place named	a class booking is handed over	a value that is refused; the names are what is stored now	start	script
 db/migrations/0397_going_out.sql:260	booking_apply	booking.classPartialReturn	must	how many came back: all	a class booking, a number is given		return	script
+db/migrations/0397_going_out.sql:262	-	SEMANTIC_OPERATION_EXECUTION_FAILED	must	how many (quantity): a number	a class booking	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; read	changeQuantity	hand
 db/migrations/0397_going_out.sql:263	booking_apply	booking.invalidQuantity	must	how many (quantity)	a class booking; whole, above 0		changeQuantity	script
 db/migrations/0397_going_out.sql:264	booking_apply	booking.classPlacesAssigned	moment			more places are named than asked for now	changeQuantity	script
 db/migrations/0397_going_out.sql:269	booking_apply	booking.closed	moment			over already	cancel changeInterval start return swap pause resume noShow changeQuantity	script
@@ -334,6 +342,7 @@ packages/postgres-provider/src/booking-capability-executor.ts:746	changedOwnerDa
 packages/postgres-provider/src/booking-capability-executor.ts:746	changedOwnerDates	booking.invalidInterval	set-up	time zone of the business calendar	the dates of the record follow	no zone; set when the company is provisioned, no page	changeInterval start	second reading
 packages/postgres-provider/src/booking-capability-executor.ts:754	changedOwnerDates	booking.unresolvedBoundary	must	which of the two (offset)	the dates of the record follow; the time falls twice, or not at all		all	script
 packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	must	the record and its state as read (recordId, expectedRevision); and no value this act does not know	always	filled by the page; for a set also company, group and members in their one shape	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:809	prepareAuthorization	booking.endpointUnavailable	must	no new end (interval)	the role does not go out late	a value that is refused; above the SQL door this comes before 0397:314 (pressed)	start	second reading
 packages/postgres-provider/src/booking-capability-executor.ts:817	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:832	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	moment			the record is archived or gone	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:842	prepareAuthorization	SEMANTIC_OPERATION_INPUT_INVALID	must	the company (companyId)	a set of roles	filled by the page	cancel	script
@@ -352,6 +361,7 @@ packages/postgres-provider/src/booking-capability-executor.ts:1210	#unitStock	bo
 packages/postgres-provider/src/booking-capability-executor.ts:1212	#unitStock	booking.tryAgain	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:1213	#unitStock	booking.stockNotPermitted	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:1240	#unitStock	booking.stockReviewChanged	must	the item and both places as they were read (stockItem, stockFrom, stockTo; for the other one stockOut...)	the thing is stock	filled by the review; two codes: not given, or changed since	all	script
+packages/postgres-provider/src/booking-capability-executor.ts:1240	#unitStock	booking.stockReviewRequired	must	the item and both places as they were read (stockItem, stockFrom, stockTo; for the other one stockOut...)	the thing is stock	NOT SEEN BY THE SCRIPT (the second code of one line): none of them given	start return swap correctActuals	hand
 packages/postgres-provider/src/booking-capability-executor.ts:1278	#stockOf	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:1338	move	SEMANTIC_OPERATION_INPUT_INVALID	guard			rights, release, a yes, one request; or the design lacks what it names	all	script
 packages/postgres-provider/src/booking-capability-executor.ts:1364	#stockOf	booking.correctionNotLast	moment			moved, changed, closed, not paid or opened something meanwhile	all	script
