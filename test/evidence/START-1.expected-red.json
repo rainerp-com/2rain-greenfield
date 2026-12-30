@@ -269,6 +269,11 @@
           "file": "test/postgres/workflow-clock.test.ts",
           "name": "a failed run can be put away",
           "expected": "workflow_stop_run"
+        },
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "whose clock it is and whose workflow it is are two: both are told, and either lets it go on or puts it away",
+          "expected": "workflow_stop_run"
         }
       ]
     }
