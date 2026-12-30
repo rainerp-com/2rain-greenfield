@@ -216,12 +216,20 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',
+    // BULK-1: for one record of a job at its turn, on the revision the person
+    // (or their AI, where no limit asks) said the one yes to. An operation with
+    // a review of its own never gets one here: its review mints it.
+    'packages/postgres-provider/src/bulk-jobs.ts',
     // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
     // shown, spent at the person's own yes.
     'packages/postgres-provider/src/company-moves.ts',
     // BUTTON-ACTS-2: that a paper was sent, or not after all, in the words the
     // person read, at their own yes; its page is deleted.
     'packages/postgres-provider/src/document-mark-action.ts',
+    // EXCEL-IN-1: at the one yes to all rows of a file: bringing back the
+    // archived record of a row, and putting back what a row changed, by the
+    // type’s own Restore and Edit.
+    'packages/postgres-provider/src/file-import-jobs.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',
@@ -253,8 +261,42 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/send-paper.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
+  // BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+  // carry marks. It is given only for the digest of every line and the day that
+  // the person read, which the ledger compares before it posts.
+  assert.deepEqual(callers('issueTurnBackGrant'), [
+    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
+    // digest of the very lines that were read.
+    'packages/postgres-provider/src/journal-turn-back.ts',
+  ]);
+  // And the same for posting one whose lines carry marks, inside a press whose
+  // own yes covers it: for the digest of its lines, which the ledger compares.
+  assert.deepEqual(callers('issueJournalGrant'), [
+    'packages/postgres-provider/src/journal-post-step.ts',
+    // Part 2: the balances of the day before the books start, and their way
+    // back, for the digest of all that was read and what it was held against.
+    'packages/postgres-provider/src/opening-balances-step.ts',
+  ]);
+  // The review of an engine hands a grant out too, for whoever shows it. Where it
+  // is only looked at, the caller says so and none is made.
+  assert.deepEqual(callers('prepareIssueConfirmation'), [
+    'apps/web/src/surface-runtime.ts',
+    'packages/operations-agent/src/session.ts',
+    'packages/postgres-provider/src/bulk-jobs.ts',
+    'packages/postgres-provider/src/company-act-step.ts',
+    'packages/postgres-provider/src/journal-post-step.ts',
+    'packages/postgres-provider/src/open-item-step-engines.ts',
+    'packages/postgres-provider/src/release-verification-service.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+    'packages/postgres-provider/src/settle-rows.ts',
+    'packages/postgres-provider/src/tick-run.ts',
+    'packages/postgres-provider/src/write-off-step.ts',
+  ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-IN-1: the company's own Put account for each row of a list, with the
+    // number, name and kind that were read at the one yes to all of them.
+    'packages/postgres-provider/src/account-put-step.ts',
     // BOOKS-PARTS-1: an act of the books by its button: for exactly what the
     // review showed, inside the run of the person's own yes, spent at once.
     'packages/postgres-provider/src/company-act-step.ts',
@@ -262,9 +304,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // back, and to how a company gathers it, over what the database worked out
     // and the person read; it is compared again before anything is written.
     'packages/postgres-provider/src/gathered-cost-step.ts',
-    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
-    // digest of the very lines that were read.
-    'packages/postgres-provider/src/journal-turn-back.ts',
+    // BOOKS-IN-1: the journal's own Post for each entry of a list, at the one
+    // yes to all of them, over the day, currency and sums that were read, for
+    // the lines the list holds; one that comes out otherwise is not made.
+    'packages/postgres-provider/src/journal-post-step.ts',
     // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
     // journal it writes, marks ready and posts, all in one transaction.
     'packages/postgres-provider/src/money-move-step.ts',

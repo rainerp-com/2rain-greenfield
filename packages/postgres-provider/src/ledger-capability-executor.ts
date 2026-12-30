@@ -894,6 +894,15 @@ function confirmsReversal(definition: object, args: unknown): boolean {
 const turnsBack = (action: LedgerAction, args: unknown): boolean =>
   action === DOCUMENT_POST && object(args) && TURNED_BACK_ON in args;
 
+/** BOOKS-IN-1: balances that are brought in as a journal of the kind Opening, or
+ * taken back; its own function posts it, and no other does. */
+const OPENING_DIGESTS = ['openingDigest', 'openingBackDigest'] as const;
+const opensBooks = (action: LedgerAction, args: unknown): string | undefined =>
+  action === DOCUMENT_POST && object(args)
+    ? OPENING_DIGESTS.find((name) => name in args)
+    : undefined;
+const APPLY_OPENING = 'platform.ledger_apply_opening';
+
 class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId: string;
   readonly #prepared = new WeakMap<Authorization, Preparation>();
@@ -918,7 +927,8 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
     )
       return refused();
     let notReady: unknown;
-    const plan = await withTrustedRequestTransaction(
+    // BOOKS-IN-1: beside the record it is about, where one is being made.
+    const plan = await withRecordWrite(
       this.service.pool,
       request.context,
       async (client) =>
@@ -973,7 +983,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       summary: manualJournalSummary(
         plan,
         plan.reverseOn !== undefined &&
-          (await withTrustedRequestTransaction(
+          (await withRecordWrite(
             this.service.pool,
             request.context,
             reversesByItself,
@@ -1181,15 +1191,18 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const input = request.input;
     const args = object(input) ? input.arguments : undefined;
-    const argumentKeys = turnsBack(this.action, args)
-      ? [REVERSAL_DIGEST, TURNED_BACK_ON]
-      : declaresJournalCostObject(request.definition)
-        ? [
-            confirmsReversal(request.definition, args)
-              ? REVERSAL_DIGEST
-              : 'postingDigest',
-          ]
-        : this.action.argumentKeys;
+    const opening = opensBooks(this.action, args);
+    const argumentKeys = opening
+      ? [opening, ...(opening === 'openingDigest' ? ['stood'] : [])]
+      : turnsBack(this.action, args)
+        ? [REVERSAL_DIGEST, TURNED_BACK_ON]
+        : declaresJournalCostObject(request.definition)
+          ? [
+              confirmsReversal(request.definition, args)
+                ? REVERSAL_DIGEST
+                : 'postingDigest',
+            ]
+          : this.action.argumentKeys;
     if (
       request.definition.effect.capability.targetId !== this.capabilityId ||
       request.readBackDefinition.queryType !== 'get' ||
@@ -1387,11 +1400,13 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         arguments: page.arguments as unknown as typeof ledgerInput,
       };
     }
-    const apply = turnsBack(this.action, request.input.arguments)
-      ? APPLY_TURN_BACK
-      : confirmsReversal(request.definition, request.input.arguments)
-        ? APPLY_REVERSAL
-        : this.action.apply;
+    const apply = opensBooks(this.action, request.input.arguments)
+      ? APPLY_OPENING
+      : turnsBack(this.action, request.input.arguments)
+        ? APPLY_TURN_BACK
+        : confirmsReversal(request.definition, request.input.arguments)
+          ? APPLY_REVERSAL
+          : this.action.apply;
     // BOOKS-GAPS-1: as one of several steps it holds for that transaction alone.
     const attempt = recordWriterAttempt(this.service.pool, request.context);
     await this.service.approvalPool.query(

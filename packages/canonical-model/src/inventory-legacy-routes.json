@@ -6,6 +6,9 @@
       "operations": {
         "document": "inventory_transaction_post"
       },
+      "postsBy": {
+        "document": "inventory_transaction_effective_at"
+      },
       "requiredFields": []
     },
     "count": {
@@ -16,6 +19,9 @@
         "post": "stock_count_post",
         "reopen": "stock_count_reopen",
         "cancel": "stock_count_cancel"
+      },
+      "postsBy": {
+        "post": "stock_count_counted_at"
       },
       "requiredFields": [
         {

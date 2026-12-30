@@ -46,7 +46,13 @@ import {
 } from './change-history.js';
 import {
   declaresFileImportDesign,
+  declaresFileImportEntries,
+  declaresFileImportLines,
+  declaresFileImportMoving,
   FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_ENTRIES_OPERATION_READER,
+  FILE_IMPORT_MOVING_OPERATION_READER,
+  FILE_IMPORT_LINES_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
   declaresFileImport,
 } from './file-import.js';
@@ -850,6 +856,13 @@ export function postingOperationReaderFloors(
     declared.push(RECORD_CODE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
+  // EXCEL-IN-1: nor rows that are lines, or a name that becomes a record.
+  if (declaresFileImportLines(revision))
+    declared.push(FILE_IMPORT_LINES_OPERATION_READER);
+  if (declaresFileImportEntries(revision))
+    declared.push(FILE_IMPORT_ENTRIES_OPERATION_READER);
+  if (declaresFileImportMoving(revision))
+    declared.push(FILE_IMPORT_MOVING_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
   if (companyBudgetOf(revision)) declared.push(COMPANY_BUDGET_OPERATION_READER);
   // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.

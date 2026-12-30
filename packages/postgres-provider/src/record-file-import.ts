@@ -49,6 +49,17 @@ import {
   importIdOf,
 } from '../../canonical-model/src/file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
+import { detectSpreadsheet } from '@north-star/runtime/file-table';
+import { givenBackLine } from '../../runtime/src/report-csv-cell.js';
+import type { Across } from '../../runtime/src/import-profile/pasted-table.js';
+import type { ColumnProfile } from '../../runtime/src/import-profile/profile.js';
+import { fileRowContent, type PlanHead } from './file-rows.js';
+import {
+  archivedByHand,
+  archivedWords,
+  besideEarlier,
+  recordsOfContent,
+} from './file-row-records.js';
 import {
   assertRequestRuntimeView,
   issueLegalEntityReadScope,
@@ -59,7 +70,6 @@ import {
   type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   parsePinnedOperationCatalog,
@@ -69,7 +79,6 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredQueryFromPinnedView,
-  SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -111,16 +120,17 @@ import {
   withRecordWriterChildRequest,
   type RecordWriterMode,
 } from './record-writer-transaction.js';
+import { nameQuery, recordNamed } from './record-by-name.js';
 import { recordLabel, recordLabelFields } from './record-labels.js';
 import {
   plainSentence,
   type StepEngines,
   type StepPart,
 } from './step-engines.js';
+import { placeOfTotal, sideColumn, sideFields } from './two-sided-amount.js';
 import {
   cleanWords,
   comparedAs,
-  foldedKey,
   recordsOfKeys,
   takenIds,
   type KeyColumn,
@@ -128,6 +138,10 @@ import {
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { servedFileImport, type ServedFileImport } from './file-import-part.js';
+import { writableBulkValue } from '../../canonical-model/src/bulk-change.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
+import type { BulkJobs } from './bulk-jobs.js';
+import { fileImportJobs } from './file-import-jobs.js';
 import { fileImportReturns, type StoodBefore } from './file-import-return.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -150,7 +164,7 @@ const FIELD_LABELS_SQL = `SELECT field->>'fieldId' AS id, field->>'label' AS lab
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
-interface Target {
+export interface Target {
   readonly input: FileImportTarget;
   readonly scope: LegalEntityReadScope;
   readonly companyName: string | undefined;
@@ -172,7 +186,16 @@ interface Target {
     readonly operationId: string;
     readonly confirmation: string;
   };
+  /** EXCEL-IN-1: rows of one record are its lines, of this kind. */
+  readonly lines?: {
+    readonly entityId: string;
+    readonly create: unknown;
+    readonly fieldIds: readonly string[];
+  };
+  /** What the engine of the step gives each record: its day, its text. */
+  readonly start?: Readonly<Record<string, string>>;
 }
+export type Linked = Readonly<Record<string, string>>;
 /** A row that a step follows, before it is tried. */
 interface Planned {
   readonly row: number;
@@ -231,6 +254,11 @@ export function recordFileImport(
     /** The engine halves of the step catalogue, by kind. */
     readonly engines: StepEngines;
     readonly field?: RecordFileImportGateway['field'];
+    /** EXCEL-IN-1: where jobs are open, a file of any number of rows is one. */
+    readonly jobs?: {
+      readonly bulk: BulkJobs;
+      readonly withLines: RecordWithLinesGateway;
+    };
     readonly storage: (
       releaseId: string,
     ) => Promise<StorageTargetPayloadV1 | null>;
@@ -250,6 +278,7 @@ export function recordFileImport(
       ),
     );
     if (!part) return null;
+    if (part.step?.act) return acting(view, input, part);
     const creates = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     ).flatMap((o) =>
@@ -270,53 +299,91 @@ export function recordFileImport(
         input.entityId
     )
       return null;
-    const shown = new Map(input.fields.map((field) => [field.fieldId, field]));
-    const written = new Set(part.step?.writes);
-    const fields = contract.fields.flatMap((field) => {
-      const form = shown.get(field.fieldId);
-      if (
-        !form ||
-        written.has(field.fieldId) ||
-        form.kind !== field.fieldKind ||
-        !contract.writableFieldIds.includes(field.fieldId) ||
-        !IMPORT_FIELD_KINDS.has(field.fieldKind)
-      )
-        return [];
-      const { precision, scale } = field.bounds;
-      return [
+    const money = new Map(
+      part.step?.amounts?.map((one) => [one.fieldId, one.currencyFieldId]),
+    );
+    const sided = new Set(part.sides && [part.sides.amount, part.sides.side]);
+    const shown = new Map(
+      input.fields.map((field) => [
+        field.fieldId,
         {
-          ...form,
-          required: field.required,
-          scalar: {
-            fieldId: field.fieldId,
-            label: form.label,
-            signed: true,
-            type: {
-              kind: field.fieldKind,
-              precision,
-              scale,
-              minorUnit: scale,
-            } as unknown as ScalarImportField['type'],
-          },
+          ...field,
+          ...(money.has(field.fieldId) && {
+            currency: null,
+            currencyFieldId: money.get(field.fieldId)!,
+          }),
         },
-      ];
-    });
-    const links = contract.relationInputs.flatMap((relation) => {
-      const form = shown.get(relation.relationId);
-      const { targetEntityId } = relation;
-      return targetEntityId &&
-        form?.kind === 'link' &&
-        nameQuery(view, targetEntityId)
-        ? [
-            {
-              ...form,
-              required: relation.required,
-              linkTo: targetEntityId,
-              scalar: null,
+      ]),
+    );
+    const written = new Set([
+      ...(part.step?.writes ?? []),
+      // What every record has is no column of the list.
+      ...(part.fixed ?? []).map(({ column }) => column),
+    ]);
+    const lineCreate = part.lines && createOf(view, part.lines.entityId);
+    const lineContract = lineCreate?.inputContract;
+    if (part.lines && !lineContract) return null;
+    const fieldsOf = (from: typeof contract, line?: string) =>
+      from.fields.flatMap((field) => {
+        const form = shown.get(field.fieldId);
+        if (
+          !form ||
+          written.has(field.fieldId) ||
+          form.kind !== field.fieldKind ||
+          !from.writableFieldIds.includes(field.fieldId) ||
+          !IMPORT_FIELD_KINDS.has(field.fieldKind)
+        )
+          return [];
+        const { precision, scale } = field.bounds;
+        return [
+          {
+            ...form,
+            required: field.required,
+            ...(line !== undefined && { line }),
+            scalar: {
+              fieldId: field.fieldId,
+              label: form.label,
+              signed: true,
+              type: {
+                kind: field.fieldKind,
+                precision,
+                scale,
+                minorUnit: scale,
+              } as unknown as ScalarImportField['type'],
             },
-          ]
-        : [];
-    });
+          },
+        ];
+      });
+    const fields = [
+      ...fieldsOf(contract),
+      ...(lineContract ? fieldsOf(lineContract, part.lines!.entityId) : []),
+    ];
+    const linksOfType = (from: typeof contract, line?: string) =>
+      from.relationInputs.flatMap((relation) => {
+        const form = shown.get(relation.relationId);
+        const { targetEntityId } = relation;
+        return targetEntityId &&
+          form?.kind === 'link' &&
+          nameQuery(view, targetEntityId)
+          ? [
+              {
+                ...form,
+                required: relation.required,
+                linkTo: targetEntityId,
+                ...(line !== undefined && { line }),
+                scalar: null,
+              },
+            ]
+          : [];
+      });
+    const links = [
+      ...linksOfType(contract),
+      ...(lineContract
+        ? linksOfType(lineContract, part.lines!.entityId).filter(
+            ({ linkTo }) => linkTo !== input.entityId,
+          )
+        : []),
+    ];
     // A link that must be there and cannot be found by name: no file can.
     if (
       contract.relationInputs.some(
@@ -330,7 +397,9 @@ export function recordFileImport(
       fieldId: ask.column,
       label: ask.label,
       kind: ask.kind,
-      required: true,
+      required: ask.optional !== true,
+      ...(ask.options && { options: ask.options }),
+      ...(ask.ofLine && part.lines && { line: part.lines.entityId }),
       ...(ask.currencyFieldId && {
         currency: null,
         currencyFieldId: ask.currencyFieldId,
@@ -339,21 +408,127 @@ export function recordFileImport(
     }));
     const needed = new Set(part.step?.needs);
     const all = [...asked, ...links, ...fields].map((field) =>
-      needed.has(field.fieldId) ? { ...field, required: true } : field,
+      sided.has(field.fieldId)
+        ? { ...field, required: false }
+        : needed.has(field.fieldId)
+          ? { ...field, required: true }
+          : field,
     );
     const currencies = all.filter(({ fieldId }) =>
       all.some((field) => field.currencyFieldId === fieldId),
     );
+    const lines =
+      part.lines && lineCreate
+        ? {
+            lines: {
+              entityId: part.lines.entityId,
+              create: lineCreate,
+              fieldIds: all.flatMap((field) =>
+                'line' in field && field.line ? [field.fieldId] : [],
+              ),
+            },
+          }
+        : {};
     if (!part.columns)
-      return { create, contract, part, fields: all, currencies };
+      return withSides({
+        create,
+        contract,
+        part,
+        fields: all,
+        currencies,
+        ...lines,
+      });
     // The company's own columns, in its order and under its names.
     const chosen = part.columns.flatMap(({ column, label, month }) => {
       const field = all.find((one) => one.fieldId === column);
       return field ? [{ ...field, label, ...(month && { month }) }] : [];
     });
     return chosen.length === part.columns.length
-      ? { create, contract, part, fields: chosen, currencies }
+      ? withSides({
+          create,
+          contract,
+          part,
+          fields: chosen,
+          currencies,
+          ...lines,
+        })
       : null;
+  }
+
+  /** BOOKS-IN-1: rows that make no record: each is an act on the company. What the
+   * step asks is all a row says, and its own operation is all it takes. */
+  function acting(
+    view: RequestRuntimeView,
+    input: Omit<FileImportTarget, 'company'>,
+    part: ServedFileImport,
+  ) {
+    const { step } = part;
+    const act = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).find(
+      (one) =>
+        one.operationId === step?.operationId && one.lifecycle === 'active',
+    );
+    if (
+      !step ||
+      !act ||
+      registeredQueryFromPinnedView(view, input.listQueryId)?.sourceEntityId !==
+        input.entityId
+    )
+      return null;
+    const chosen = part.columns ?? step.asks.map(({ column }) => ({ column }));
+    return {
+      create: act,
+      contract: { systemInput: true, assignedFields: undefined },
+      part,
+      currencies: [],
+      fields: chosen.flatMap(({ column, ...own }) => {
+        const ask = step.asks.find((one) => one.column === column);
+        return ask
+          ? [
+              {
+                fieldId: ask.column,
+                label: 'label' in own ? own.label : ask.label,
+                kind: ask.kind,
+                required: ask.optional !== true,
+                ...(ask.options && { options: ask.options }),
+                scalar: null,
+              },
+            ]
+          : [];
+      }),
+    };
+  }
+
+  /** BOOKS-IN-1: beside an amount and its choice, a column for each choice and
+   * one for both; a total is then asked for each of the two. */
+  function withSides<
+    F extends ImportField,
+    T extends {
+      readonly part: ServedFileImport;
+      readonly fields: readonly F[];
+    },
+  >(found: T): T {
+    const { part, fields } = found;
+    const { sides } = part;
+    if (!sides) return found;
+    return {
+      ...found,
+      part: {
+        ...part,
+        ...(part.totals && {
+          totals: part.totals.flatMap((total) =>
+            total.column === sides.amount
+              ? ([0, 1] as const).map((which) => ({
+                  ...total,
+                  column: sideColumn(sides, which),
+                }))
+              : [total],
+          ),
+        }),
+      },
+      fields: [...fields, ...sideFields(fields, sides)],
+    };
   }
 
   async function target(
@@ -364,6 +539,7 @@ export function recordFileImport(
     const found = uuid.test(input.company) ? creating(view, input) : null;
     if (!found) throw new FileImportUnavailable();
     const { create, contract, fields, part, currencies } = found;
+    const lines = 'lines' in found ? found.lines : undefined;
     const owned = Boolean(contract.systemInput);
     const owner = owned ? input.company : null;
     const role =
@@ -376,6 +552,7 @@ export function recordFileImport(
           create.operationId,
           ...(role ? [role] : []),
           ...(part.step ? [part.step.operationId] : []),
+          ...(lines ? [lines.create.operationId] : []),
         ],
         owner,
       )) !== 'eligible' ||
@@ -397,6 +574,20 @@ export function recordFileImport(
       throw error;
     }
     const context = trustedContextForRequestRuntimeView(view);
+    const first =
+      part.step?.dated === undefined
+        ? undefined
+        : await options.engines.of(part.step.kind)?.read(
+            view,
+            {
+              entityId: input.entityId,
+              company: input.company,
+              recordId: null,
+              rowId: null,
+            },
+            { operation: part.step.operationId },
+            { filled: false, search: {} },
+          );
     const { labels, companyName } = await withTrustedRequestRead(
       pool,
       context,
@@ -426,6 +617,8 @@ export function recordFileImport(
       part,
       currencies,
       ...(await editing(view, input, part, owner)),
+      ...(lines && { lines }),
+      ...(first?.kind === 'ask' && { start: first.starts }),
       operationId: create.operationId,
       readBackQueryId: create.readBackQueryId,
       provisional: scalarCreateProvisional(contract.assignedFields),
@@ -504,95 +697,49 @@ export function recordFileImport(
       ...(file.currencies ? { currencies: file.currencies } : {}),
     });
 
-  /** The record each row stands for. `again`: how often that row's record was
-   * taken back with its import; a row taken back is a new one next time. */
-  function recordIds(
-    view: RequestRuntimeView,
-    t: Target,
-    csv: FileRead,
-    again: ReadonlyMap<number, number> = new Map(),
-  ) {
-    const seen = new Map<string, number>();
-    return csv.rows.map((cells, index) => {
-      const content = canonicalize(
-        csv.headers
-          .map((header, i) => [header, cells[i]!])
-          .sort(([a], [b]) => (a! < b! ? -1 : 1)),
-      );
-      const same = (seen.get(content) ?? 0) + 1;
-      seen.set(content, same);
-      const taken = again.get(index) ?? 0;
-      return derivedUuid([
-        'northstar.file-import.row/v1',
-        view.tenantId,
-        view.environmentId,
-        t.owned ? t.input.company : null,
-        t.input.entityId,
-        content,
-        same,
-        ...(taken ? [taken] : []),
-      ]);
-    });
-  }
-
   /**
-   * The rows that already have their record, archived ones included, and the
-   * record each row stands for. A record that was taken back with its import
-   * and is still archived is no longer its row's: the row may come again. Read
-   * before the timed writer transaction: a record that appears after this is
-   * met there again, by the row's own read and by the primary key, and then
-   * nothing is added.
+   * The rows that already have their record, those whose record a person
+   * archived, and the record each other row stands for. Read before the timed
+   * writer transaction: a record that appears after this is met there again, by
+   * the row's own read and by the primary key, and then nothing is added.
    */
   async function addedBefore(
     view: RequestRuntimeView,
     t: Target,
     csv: FileRead,
+    storage: StorageTargetPayloadV1,
   ) {
-    const reader = importRecordReader(
-      queries,
-      view,
-      t.scope,
-      t.readBackQueryId,
-      t.owned,
-      true,
+    const seen = new Map<string, number>();
+    const rows = csv.rows.map((cells, index) => {
+      const content = fileRowContent(csv.headers, cells);
+      const same = (seen.get(content) ?? 0) + 1;
+      seen.set(content, same);
+      return { row: index + 2, content, same };
+    });
+    const stands = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        recordsOfContent(
+          client,
+          view,
+          t,
+          storage,
+          rows,
+          ({ content, same }, again) => rowId(view, t, content, same, again),
+        ),
     );
-    const again = new Map<number, number>();
-    const already = new Set<number>();
-    let ids = recordIds(view, t, csv);
-    let open = [...ids.keys()];
-    while (open.length) {
-      const asked = ids;
-      const { rows } = await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        (client) =>
-          client.query<{ id: string }>(
-            'SELECT id FROM platform.file_rows_returned($1,$2,$3,$4) AS id',
-            [
-              t.part.permissionId,
-              t.input.entityId,
-              t.owned ? t.input.company : null,
-              open.map((index) => asked[index]),
-            ],
-          ),
-      );
-      const returned = new Set(rows.map(({ id }) => id));
-      const next: number[] = [];
-      for (const index of open) {
-        const { outcome, records } = await reader(ids[index]!);
-        if (outcome === 'not-found') continue;
-        // Any other answer is not knowledge that the row was added.
-        if (outcome !== 'exact')
-          throw new RecordImportRefusal('import.targetUnavailable');
-        if (returned.has(ids[index]!) && records[0]?.archived) {
-          again.set(index, (again.get(index) ?? 0) + 1);
-          next.push(index);
-        } else already.add(index + 2);
-      }
-      open = next;
-      ids = recordIds(view, t, csv, again);
+    const already: number[] = [];
+    const byHand = new Map<number, string>();
+    const ids = new Map<number, string>();
+    for (const one of rows) {
+      const is = stands.get(one)!;
+      if ('id' in is) ids.set(one.row, is.id);
+      else if ('byHand' in is)
+        byHand.set(one.row, await archivedWords(queries, view, t, is.byHand));
+      else already.push(one.row);
     }
-    return { already: [...already].sort((a, b) => a - b), ids };
+    return { already, byHand, ids };
   }
 
   /** Each name a link column holds, found once as this person. */
@@ -611,125 +758,44 @@ export function recordFileImport(
       for (const cells of csv.rows) {
         const name = cells[column]!.trim();
         if (name && !names.has(name))
-          names.set(name, await linkNamed(view, t, field, name));
+          names.set(
+            name,
+            await recordNamed(
+              queries,
+              view,
+              t.input.company,
+              { entityId: field.linkTo, label: field.label },
+              name,
+            ),
+          );
       }
     }
     return (column, cell) => found[column]!.get(cell.trim());
   }
 
-  async function linkNamed(
+  /** Whether the release and the person's rights are as this request read them;
+   * both are held to the end of the transaction. */
+  async function asRead(
+    client: PoolClient,
     view: RequestRuntimeView,
     t: Target,
-    field: Target['fields'][number],
-    name: string,
-  ): Promise<{ id: string } | { reason: string }> {
-    const entityId = field.linkTo!;
-    const query = nameQuery(view, entityId)!;
-    const scope = query.legalEntityScope;
-    const { company } = t.input;
-    const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
-    const none = {
-      reason: `No ${field.label} called "${shown}" was found that you may open. Write its name or its code as it stands there, or add it first.`,
-    };
-    if (name.length > 200) return none;
-    let records: readonly SemanticRecordDto[];
-    try {
-      const result = await queries.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-          queryId: query.queryId,
-          arguments: {
-            text: name,
-            ...(scope && {
-              [scope.operand.parameterId]:
-                scope.cardinality === 'exactlyOne' ? company : [company],
-            }),
-          },
-        },
-        {},
-      );
-      if (result.outcome === 'unsupported') return none;
-      records = result.records.filter((record) => !record.archived);
-      // A code counts whatever its capitals, a name only as it is written. So
-      // the list is asked for the name too: two that differ in capitals or
-      // spaces only are two of one name.
-      const alike = await sameName(view, entityId, company, name);
-      if (alike === 'unread')
-        return {
-          reason: `The list was not read to its end, so there may be more than one ${field.label} called "${shown}". Write its code.`,
-        };
-      records = [
-        ...records,
-        ...alike.filter(
-          (one) => !records.some(({ recordId }) => recordId === one.recordId),
-        ),
-      ];
-    } catch {
-      // A read that is refused tells nothing about what is there.
-      return none;
-    }
-    if (!records.length) return none;
-    if (records.length === 1) return { id: records[0]!.recordId };
-    const fields = recordLabelFields(view, entityId);
-    const names = records.slice(0, 3).map((one) => recordLabel(one, fields));
-    return {
-      reason: `More than one ${field.label} is called "${shown}": ${names.join(', ')}${records.length > 3 ? ' and more' : ''}. Write the code of the one you mean.`,
-    };
-  }
-
-  /** The live records whose name is this one, capitals and spaces aside. */
-  async function sameName(
-    view: RequestRuntimeView,
-    entityId: string,
-    company: string,
-    name: string,
-  ): Promise<readonly SemanticRecordDto[] | 'unread'> {
-    const queryId = `${entityId.replace(':entity.', ':query.')}_list`;
-    const query = registeredQueryFromPinnedView(view, queryId);
-    const fields = recordLabelFields(view, entityId);
-    const title = fields.name ?? fields.title;
-    if (query?.sourceEntityId !== entityId || !title) return [];
-    const scope = query.legalEntityScope;
-    const wanted = foldedKey(name);
-    const found: SemanticRecordDto[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < NAME_PAGES; page++) {
-      const result: Awaited<ReturnType<typeof queries.invoke>> =
-        await queries.invoke(
-          view,
-          {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId,
-            arguments: {
-              includeArchived: false,
-              list: {
-                schemaVersion: SHARED_LIST_QUERY_VERSION,
-                cursor,
-                matchMode: 'substring',
-                pageSize: query.maximumResultCount,
-                relationLabels: [],
-                search: cleanWords(name),
-                sort: [],
-              },
-              ...(scope && {
-                [scope.operand.parameterId]:
-                  scope.cardinality === 'exactlyOne' ? company : [company],
-              }),
-            },
-          },
-          { acceptNamesOnly: true },
-        );
-      if (result.outcome !== 'exact') return [];
-      for (const record of result.records) {
-        const value = record.displayValues?.[title] ?? record.values[title];
-        if (typeof value === 'string' && foldedKey(value) === wanted)
-          found.push(record);
-      }
-      cursor = result.listCoverage?.nextCursor ?? null;
-      if (cursor === null) return found;
-    }
-    return 'unread';
+  ): Promise<boolean> {
+    if (
+      !(await holdBusinessWriteFence(client, {
+        ...view.pointer,
+        releaseId: view.release.releaseId,
+      }))
+    )
+      return false;
+    const epoch = await client.query<{ version: string }>(
+      'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
+      [view.tenantId, view.environmentId],
+    );
+    return (
+      currentPolicyVersionOf(epoch.rows[0]?.version) ===
+        t.scope.policyVersion &&
+      t.scope.policyVersion === view.entryPolicyVersion
+    );
   }
 
   /** The whole check, in one writer transaction; the mode decides its end. */
@@ -741,9 +807,9 @@ export function recordFileImport(
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
     file: FileImportFile,
-    { already, ids: all }: Awaited<ReturnType<typeof addedBefore>>,
+    { already, byHand, ids: all }: Awaited<ReturnType<typeof addedBefore>>,
     links: Links,
-    storage: StorageTargetPayloadV1 | null,
+    storage: StorageTargetPayloadV1,
     attemptId: string,
     onEvaluated: (row: number) => void,
     /** IMPORT-BOOKS-1: where a step follows, how each row went when it was
@@ -753,36 +819,24 @@ export function recordFileImport(
     // The release and the person's rights as this request read them, held to
     // the end; then one import of this record type at a time, so two presses
     // of the same Confirm are seen in order.
-    if (
-      !(await holdBusinessWriteFence(client, {
-        ...view.pointer,
-        releaseId: view.release.releaseId,
-      }))
-    )
-      throw new RecordImportRefusal('import.reviewChanged');
-    const epoch = await client.query<{ version: string }>(
-      'SELECT platform.lock_current_policy_epoch($1,$2) AS version',
-      [view.tenantId, view.environmentId],
-    );
-    if (
-      currentPolicyVersionOf(epoch.rows[0]?.version) !==
-        t.scope.policyVersion ||
-      t.scope.policyVersion !== view.entryPolicyVersion
-    )
+    if (!(await asRead(client, view, t)))
       throw new RecordImportRefusal('import.reviewChanged');
     await lockType(client, view, t);
     const { headers } = csv;
     const plan = csv.plan!;
     const { repeats } = file;
-    const before = new Set(already);
+    const before = new Set([...already, ...byHand.keys()]);
     const keyed = keyOf(t);
     // Rows with a key are never asked about: two of one key are named.
     const { copies, repeated } = keyed
       ? { copies: new Map<number, number>(), repeated: [] }
       : repeatsOf(plan.repeated, before, repeats);
-    const refused: CellRefusal[] = plan.read.refused.filter(
-      ({ row }) => !before.has(row) && !copies.has(row),
-    );
+    const refused: CellRefusal[] = [
+      ...plan.read.refused.filter(
+        ({ row }) => !before.has(row) && !copies.has(row),
+      ),
+      ...[...byHand].map(([row, reason]) => ({ row, header: null, reason })),
+    ];
     const linked = new Map<number, Record<string, string>>();
     const good = plan.read.rows.filter(({ row }) => {
       if (before.has(row) || copies.has(row)) return false;
@@ -830,7 +884,7 @@ export function recordFileImport(
           ({ row, cells }) => ({
             row,
             cells,
-            recordId: sorted?.ids.get(row) ?? all[row - 2]!,
+            recordId: sorted?.ids.get(row) ?? all.get(row)!,
             links: linked.get(row) ?? {},
           }),
         ),
@@ -839,7 +893,7 @@ export function recordFileImport(
     const there = sorted?.already ?? already;
     const replaces = sorted?.replaces ?? [];
     const rows = sorted?.rows ?? good;
-    const idOf = (row: number) => sorted?.ids.get(row) ?? all[row - 2]!;
+    const idOf = (row: number) => sorted?.ids.get(row) ?? all.get(row)!;
     const ids = rows.map(({ row }) => idOf(row));
     const stored = new Map<number, Readonly<Record<string, unknown>>>();
     let digest: string | null = null;
@@ -946,7 +1000,7 @@ export function recordFileImport(
       if (typeof answer === 'string')
         refused.push({ row: one.row, header: null, reason: answer });
       else {
-        stored.set(one.row, answer);
+        stored.set(one.row, answer.values);
         changed.push(one);
       }
       onEvaluated(one.row);
@@ -1145,7 +1199,10 @@ export function recordFileImport(
     client: PoolClient,
     view: RequestRuntimeView,
     t: Target,
-    csv: FileRead,
+    csv: Pick<FileRead, 'origins'> & {
+      readonly headers: readonly string[];
+      readonly rows: readonly (readonly string[])[];
+    },
     keyed: NonNullable<ReturnType<typeof keyOf>>,
     choices: readonly (Target['fields'][number] | null)[],
     file: FileImportFile,
@@ -1154,9 +1211,8 @@ export function recordFileImport(
       readonly cells: readonly string[];
     }[],
     linked: ReadonlyMap<number, Readonly<Record<string, string>>>,
-    storage: StorageTargetPayloadV1 | null,
+    storage: StorageTargetPayloadV1,
   ) {
-    if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
     const labelOf = (column: string) =>
       t.fields.find((f) => f.fieldId === column)?.label ?? column;
     const names = keyed.map(({ column }) => labelOf(column)).join(' and ');
@@ -1255,6 +1311,7 @@ export function recordFileImport(
       const changes: Replacing['changes'][number][] = [];
       const stood: StoodBefore[] = [];
       const patch: Record<string, ImmutableJsonValue> = {};
+      const before: Record<string, ImmutableJsonValue> = {};
       let kept: string | null = null;
       const values = importRecordValues(scalars, cells, row, t.input.company);
       for (const [at, field] of choices.entries()) {
@@ -1291,7 +1348,20 @@ export function recordFileImport(
           l: field.label,
           v: changes.at(-1)!.from.slice(0, 200),
         });
-        if (field.scalar) patch[field.fieldId] = values[field.fieldId]!;
+        if (field.scalar) {
+          patch[field.fieldId] = values[field.fieldId]!;
+          // As it is written again when the import is taken back.
+          before[field.fieldId] = (
+            now === null || now === undefined
+              ? null
+              : writableBulkValue(
+                  { fieldKind: field.kind } as Parameters<
+                    typeof writableBulkValue
+                  >[0],
+                  now,
+                )
+          ) as ImmutableJsonValue;
+        }
       }
       // The currency said once for all rows is no column, and counts as one:
       // the same amount in another currency is another amount.
@@ -1335,14 +1405,16 @@ export function recordFileImport(
           changes,
           patch,
           before: stood,
+          stood: before,
         });
     }
     // The record a row stands for goes by its key as the row says it, so the
-    // primary key refuses a second one. One that was archived or undone keeps
-    // its ID, and the row may come again. One that stands was only given other
+    // primary key refuses a second one. One that is archived or undone keeps
+    // its ID, and the row takes the next one. One that stands was only given other
     // words since: the row is in, and never comes a second time.
     const ids = new Map<number, string>();
     const became = new Set<number>();
+    const archived = new Map<number, string[]>();
     let open = rows.map(({ row }) => row);
     for (let again = 0; open.length; again++) {
       const next = new Map(
@@ -1369,6 +1441,8 @@ export function recordFileImport(
       );
       for (const [row, id] of next) {
         const now = taken.get(id);
+        if (now === 'archived')
+          archived.set(row, [...(archived.get(row) ?? []), id]);
         if (now === undefined) ids.set(row, id);
         else if (now === 'stands') {
           became.add(row);
@@ -1383,12 +1457,42 @@ export function recordFileImport(
       }
       open = open.filter((row) => !ids.has(row) && !became.has(row));
     }
+    // Archived ones of the same key count, however they came.
+    const alike = ids.size
+      ? await recordsOfKeys(
+          client,
+          storage,
+          {
+            entityId: t.input.entityId,
+            company: t.owned ? t.input.company : null,
+            columns: keyed,
+            archived: true,
+            ...(t.part.step?.gone && { gone: t.part.step.gone }),
+          },
+          new Set([...ids.keys()].map((row) => keys.get(row)!)),
+        )
+      : new Map<string, never>();
+    const went = new Map(
+      [...ids.keys()].flatMap((row) => {
+        const all = new Set([
+          ...(archived.get(row) ?? []),
+          ...(alike.get(keys.get(row)!) ?? []).map(({ id }) => id),
+        ]);
+        return all.size ? [[row, [...all]] as const] : [];
+      }),
+    );
+    for (const [row, id] of await archivedByHand(client, view, t, went)) {
+      became.add(row);
+      ids.delete(row);
+      refuse(row, await archivedWords(queries, view, t, id));
+    }
     return {
       rows: rows.filter(({ row }) => !became.has(row)),
       ids,
       already,
       replaces,
       refused,
+      again: new Set(went.keys()),
     };
   }
 
@@ -1399,7 +1503,13 @@ export function recordFileImport(
     view: RequestRuntimeView,
     t: Target,
     one: Replacing,
-  ): Promise<Readonly<Record<string, unknown>> | string> {
+  ): Promise<
+    | {
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly revision: number;
+      }
+    | string
+  > {
     const input = {
       recordId: one.id,
       expectedRevision: one.revision,
@@ -1447,7 +1557,7 @@ export function recordFileImport(
       )
         throw error;
       return error.code === 'MODULE_REVISION_CONFLICT'
-        ? 'Somebody changed the record meanwhile. Check the rows again.'
+        ? CHANGED_MEANWHILE
         : rowReason(error.code, error.message);
     }
     await client.query('SELECT 1');
@@ -1460,7 +1570,8 @@ export function recordFileImport(
     )(one.id);
     if (outcome !== 'exact')
       throw new RecordImportRefusal('import.targetUnavailable');
-    return records[0]!.values;
+    const { values, revision } = records[0]!;
+    return { values, revision };
   }
 
   const refusedFile = (
@@ -1469,16 +1580,24 @@ export function recordFileImport(
     refused: Extract<FileImportState, { stage: 'check' }>['refused'],
   ) => (refused.length ? { givenBack: givenBack(csv, file, refused) } : {});
 
-  function shownState(
+  async function shownState(
     view: RequestRuntimeView,
     t: Target,
     csv: FileRead,
     file: FileImportFile,
     { terms, state }: Checked,
-  ): Extract<FileImportState, { stage: 'check' }> {
+  ): Promise<Extract<FileImportState, { stage: 'check' }>> {
+    const beside = state.toAdd
+      ? await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) => besideEarlier(client, t),
+        )
+      : null;
     return {
       ...companyOf(t),
       ...seated(csv, state),
+      ...(beside ? { notes: [...(state.notes ?? []), beside] } : {}),
       ...refusedFile(csv, file, state.refused),
       ...(terms ? { token: token(view, t, terms).toString('hex') } : {}),
     };
@@ -1541,17 +1660,33 @@ export function recordFileImport(
       : `Say what the records of this file are: ${t.part.companion!.kinds.map(({ label }) => label.toLowerCase()).join(', ')}.`;
   }
 
-  function matching(
+  const matching = (
     t: Target,
     csv: FileRead,
     file: FileImportFile,
     problem?: string,
-  ): FileImportState {
-    const { choices, currencies } = file;
-    const proposals = byPlace(
-      t.part,
-      proposeColumns(csv.profile.columns, t.fields),
+  ): FileImportState =>
+    matchingOf(
+      t,
+      { headers: csv.headers, columns: csv.profile.columns },
+      csv.rows.length,
+      file,
+      problem,
+      csv.plan?.asksStyle,
     );
+  function matchingOf(
+    t: Target,
+    csv: {
+      readonly headers: readonly string[];
+      readonly columns: readonly ColumnProfile[];
+    },
+    rows: number,
+    file: FileImportFile,
+    problem?: string,
+    asksStyle?: boolean,
+  ): Extract<FileImportState, { stage: 'match' }> {
+    const { choices, currencies } = file;
+    const proposals = byPlace(t.part, proposeColumns(csv.columns, t.fields));
     const matched = new Set(
       proposals.flatMap((p) => (p.kind === 'field' ? [p.fieldId] : [])),
     );
@@ -1561,12 +1696,10 @@ export function recordFileImport(
       fields: t.fields.map(({ fieldId, label }) => ({ fieldId, label })),
       money: t.fields.filter(asksCurrency).map(({ fieldId }) => fieldId),
       ...(t.part.companion && { kinds: t.part.companion.kinds }),
-      rows: csv.rows.length,
-      ...(csv.plan?.asksStyle || file.style
-        ? { asksStyle: true as const }
-        : {}),
+      rows,
+      ...(asksStyle || file.style ? { asksStyle: true as const } : {}),
       columns: csv.headers.map((header, i) => {
-        const column = csv.profile.columns[i]!;
+        const column = csv.columns[i]!;
         return {
           header,
           // A secret-shaped column or value is never shown back.
@@ -1575,7 +1708,16 @@ export function recordFileImport(
         };
       }),
       missing: t.fields
-        .filter((f) => f.required && !matched.has(f.fieldId))
+        .filter(
+          (f) =>
+            f.required &&
+            !matched.has(f.fieldId) &&
+            // The person is asked for it beside the amounts.
+            !t.currencies.some(({ fieldId }) => fieldId === f.fieldId) &&
+            // Lines without a number get the next one.
+            f.fieldId !==
+              `${f.line?.replace(':entity.', ':field.') ?? ''}_line_number`,
+        )
         .map((f) => f.label),
       ...(choices ? { choices } : {}),
       ...(currencies ? { currencies } : {}),
@@ -1583,15 +1725,55 @@ export function recordFileImport(
     };
   }
 
+  /** EXCEL-IN-1: the file becomes a job, and its columns are looked at. */
+  async function asJob(
+    view: RequestRuntimeView,
+    t: Target,
+    file: FileImportFile,
+  ): Promise<FileImportState> {
+    const job = await files!.open(view, t, file);
+    return typeof job === 'string'
+      ? files!.columns(view, t, { ...file, job, bytes: new Uint8Array() })
+      : { ...companyOf(t), stage: 'file', problem: job.problem };
+  }
+  const asksJob = (t: Target, { bytes, name }: FileImportFile): boolean =>
+    t.part.step?.act === true ||
+    t.part.lines !== undefined ||
+    t.part.links !== undefined ||
+    (t.part.sides !== undefined && !t.part.step) ||
+    bytes.length > FILE_IMPORT_LIMITS.bytes ||
+    ['xlsx', 'ole'].includes(
+      detectSpreadsheet(Buffer.from(bytes), undefined, name) ?? '',
+    );
+
   async function prepared(
     view: RequestRuntimeView,
     input: FileImportTarget,
     file: FileImportFile,
   ) {
     const t = await target(view, input);
+    if (file.job !== undefined && !files) throw new FileImportUnavailable();
+    // A workbook, and rows that are lines, are read as a job from the start.
+    if (files && file.job === undefined && asksJob(t, file))
+      return { t, state: await asJob(view, t, file) };
+    if (t.part.lines || t.part.step?.act)
+      return {
+        t,
+        state: {
+          ...companyOf(t),
+          stage: 'file' as const,
+          problem: 'Records with lines are not brought in here yet.',
+        },
+      };
     try {
       return { t, csv: await read(file, t) };
     } catch (error) {
+      if (
+        files &&
+        error instanceof RecordImportInputError &&
+        ['import.tooManyRecords', 'import.fileTooLarge'].includes(error.code)
+      )
+        return { t, state: await asJob(view, t, file) };
       if (error instanceof RecordImportInputError)
         return {
           t,
@@ -1921,14 +2103,14 @@ export function recordFileImport(
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
   ) {
+    const storage = await options.storage(view.release.releaseId);
+    if (!storage) throw new RecordImportRefusal('import.targetUnavailable');
     return {
       before: t.part.same
-        ? { already: [], ids: [] }
-        : await addedBefore(view, t, csv),
+        ? { already: [], byHand: new Map(), ids: new Map() }
+        : await addedBefore(view, t, csv, storage),
       links: await linksOf(view, t, csv, choices),
-      storage: t.part.same
-        ? await options.storage(view.release.releaseId)
-        : null,
+      storage,
     };
   }
 
@@ -2083,6 +2265,201 @@ export function recordFileImport(
     };
   }
 
+  const rowsOfFile: RowsOfFile = {
+    asRead,
+    acrossOf,
+    keyOf,
+    companyOf,
+    cellWords,
+    saidCurrencies,
+    kindIds: (recordId, entityId, kinds) =>
+      entityId === undefined
+        ? []
+        : kinds.map((kind) => ({
+            e: entityId,
+            r: kindRecordId(recordId, kind),
+          })),
+    replace,
+    derived: derivedUuid,
+    compared: comparedAs,
+    refusal: (error) => {
+      const said = refusalOf(error);
+      return 'reason' in said ? said.reason : '';
+    },
+    matching: (t, head, rows, file, problem) =>
+      matchingOf(
+        t,
+        {
+          headers: head.headers,
+          columns: head.columns.map(({ profile }) => profile),
+        },
+        rows,
+        file,
+        problem,
+      ),
+    chosen: (t, choices, columns) => chosenFields(t.fields, choices, columns),
+    problem: (t, headers, chosen, file) =>
+      saidProblem({ headers }, chosen, file, t) ?? kindsProblem(t, file),
+    rowId,
+    async againstRecords(
+      client,
+      view,
+      t,
+      storage,
+      { headers, choices, file, rows },
+    ) {
+      const chosen = chosenFields(t.fields, choices, headers.length)!;
+      return againstRecords(
+        client,
+        view,
+        t,
+        {
+          headers,
+          rows: rows.map(({ cells }) => cells),
+          origins: rows.map(({ place }) => ({ row: place, heading: '' })),
+        },
+        keyOf(t)!,
+        chosen,
+        file,
+        rows,
+        new Map(rows.map(({ row, links }) => [row, links])),
+        storage,
+      );
+    },
+    async create(client, mode, view, t, asked) {
+      const { chosen, rows, headers, file } = asked;
+      const came = new Map<number, RowCame>();
+      const seen = new Map<
+        number,
+        { values: Readonly<Record<string, unknown>>; revision: number }
+      >();
+      const result = await evaluateScalarRecordRows(
+        client,
+        mode,
+        operations,
+        queries,
+        mediation,
+        policy,
+        view,
+        t.scope,
+        {
+          jobId: asked.jobId,
+          revision: 1,
+          attemptId: asked.jobId,
+          operationId: t.operationId,
+          fields: t.fields.flatMap((f) =>
+            f.scalar && f.line === undefined ? [f.scalar] : [],
+          ),
+          choices: chosen.map((field) =>
+            field?.scalar ? field.fieldId : null,
+          ),
+          links: (row) => rows[row - 1]!.links,
+          more: saidCurrencies(t, chosen, file),
+          ...(t.part.companion && {
+            beside: (row: number, recordId: string) =>
+              addKinds(
+                view,
+                t,
+                file,
+                mode,
+                asked.jobId,
+                rows[row - 1]!.ordinal,
+                recordId,
+              ),
+          }),
+          artifact: Buffer.from(
+            [headers, ...rows.map(({ cells }) => cells)]
+              .map((cells) =>
+                cells.map((c) => '"' + c.replaceAll('"', '""') + '"').join(','),
+              )
+              .join('\n') + '\n',
+          ),
+          recordIds: rows.map(({ id }) => id),
+          firstRow: 1,
+          provisional: t.provisional,
+          keyOf: (row) => rows[row - 1]!.ordinal,
+          rights: 'once',
+          asked: true,
+          ...(asked.goOn && { goOn: asked.goOn }),
+          ...(mode === 'commit' && {
+            expected: (row: number) => rows[row - 1]!.seen ?? '',
+          }),
+          observe: (row, values, revision) =>
+            seen.set(row, { values, revision }),
+        },
+      );
+      for (const row of result.rows) {
+        const { ordinal } = rows[row.row - 1]!;
+        if (row.outcome === 'ok')
+          came.set(ordinal, { ...seen.get(row.row)!, digest: row.digest });
+        else {
+          const field = t.fields.find((f) =>
+            row.fieldAnchors.includes(f.fieldId),
+          );
+          const header = row.header ?? field?.label;
+          const why = rowReason(row.code, row.message);
+          came.set(ordinal, { why: header ? `${header}: ${why}` : why });
+        }
+      }
+      return came;
+    },
+    otherAmount(t, chosen, cells, values, currencies) {
+      for (const [at, field] of chosen.entries()) {
+        if (!field || !NUMERIC_KINDS.has(field.kind) || cells[at] === '')
+          continue;
+        const is = values[field.fieldId];
+        const [said, held] = [
+          parseStoredNumber(cells[at]!),
+          typeof is === 'string' || typeof is === 'number'
+            ? parseStoredNumber(String(is))
+            : null,
+        ];
+        const named = field.currencyFieldId && values[field.currencyFieldId];
+        const currency =
+          field.currency ??
+          (typeof named === 'string' && named
+            ? currencyStored(t, field.currencyFieldId!, named)
+            : null);
+        if (
+          !said ||
+          !held ||
+          !equal(said, held) ||
+          (asksCurrency(field) &&
+            currency !== null &&
+            currency !== (currencies[at] ?? null))
+        )
+          return `The record would hold another ${field.label} than the file says: ${held ? cellWords(field, String(is)) : 'none'}${currency ? ` ${currency}` : ''}, not ${cellWords(field, cells[at]!)}${currencies[at] ? ` ${currencies[at]}` : ''}.`;
+      }
+      return null;
+    },
+    filledAmounts(t, chosen, cells, values) {
+      return Object.fromEntries(
+        chosen.flatMap((field, at) => {
+          if (!field || !asksCurrency(field) || cells[at] !== '') return [];
+          const is = values[field.fieldId];
+          return typeof is === 'string' && is ? [[field.fieldId, is]] : [];
+        }),
+      );
+    },
+    givenBackText: (headers, lines) => givenBackText(headers, lines),
+    currencyStored,
+  };
+  const files = options.jobs
+    ? fileImportJobs({
+        pool,
+        operations,
+        queries,
+        mediation,
+        jobs: options.jobs.bulk,
+        withLines: options.jobs.withLines,
+        engines: options.engines,
+        storage: options.storage,
+        target,
+        rows: rowsOfFile,
+      })
+    : null;
+  if (files) options.jobs!.bulk.rowsOfFilesBy(files.doer);
+
   const returns = fileImportReturns({
     pool,
     operations,
@@ -2118,6 +2495,7 @@ export function recordFileImport(
         ...companyOf(t),
         start: {
           ...startOf(t),
+          ...(files && { many: true as const }),
           ...standingOf(reading),
           ...(reading?.kind === 'nothing' && { closed: reading.says }),
           ...(reading?.kind === 'ask' && {
@@ -2129,10 +2507,14 @@ export function recordFileImport(
       };
     },
     async match(view, input, file) {
+      if (file.job !== undefined && files)
+        return files.columns(view, await target(view, input), file);
       const { t, csv, state } = await prepared(view, input, file);
       return state ?? matching(t, csv, file);
     },
     async check(view, input, file) {
+      if (file.job !== undefined && files)
+        return files.plan(view, await target(view, input), file);
       const { t, csv, state } = await prepared(view, input, file);
       if (state) return state;
       const choices = chosenFields(t.fields, file.choices, csv.headers.length);
@@ -2141,7 +2523,7 @@ export function recordFileImport(
         : 'Choose a different field for each column, or leave the column out. Match at least one.';
       if (!choices || problem) return matching(t, csv, file, problem);
       try {
-        return shownState(
+        return await shownState(
           view,
           t,
           csv,
@@ -2195,7 +2577,10 @@ export function recordFileImport(
             token(view, t, now.terms),
           )
         )
-          return { ...shownState(view, t, csv, file, now), changed: true };
+          return {
+            ...(await shownState(view, t, csv, file, now)),
+            changed: true,
+          };
         return writeRows(view, t, csv, choices, file, now);
       }
       const attempt = randomUUID();
@@ -2297,7 +2682,7 @@ export function recordFileImport(
           if (!(error instanceof ConfirmedCheckChanged))
             return matching(t, csv, file, jobProblem(error));
           return {
-            ...shownState(view, t, csv, file, now),
+            ...(await shownState(view, t, csv, file, now)),
             changed: true as const,
           };
         } catch (again) {
@@ -2339,12 +2724,165 @@ export function recordFileImport(
       }
     },
     ...returns,
+    ...(files && {
+      jobs: {
+        look: files.look,
+        press: files.press,
+        mine: files.mine,
+        isMine: files.isMine,
+        keep: files.keep,
+        kept: files.kept,
+        read: files.read,
+      },
+    }),
     ...(options.field ? { field: options.field } : {}),
   };
 }
 
-/** Pages of names one search is read through before it says it cannot tell. */
-const NAME_PAGES = 20;
+export type RowCame =
+  | {
+      readonly values: Readonly<Record<string, unknown>>;
+      readonly revision: number;
+      /** What came out, but for numbers and times that are given anew. */
+      readonly digest: string;
+    }
+  | { readonly why: string };
+type Field = Target['fields'][number];
+/** EXCEL-IN-1: what is the same for the rows of a small file, which are all in
+ * one transaction, and for a piece of a large one. */
+export interface RowsOfFile {
+  asRead(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+  ): Promise<boolean>;
+  acrossOf(t: Target): { readonly across?: Across };
+  keyOf(t: Target): readonly (KeyColumn & { column: string })[] | null;
+  companyOf(t: Target): { readonly company?: string; readonly shared?: true };
+  cellWords(field: ImportField, cell: string): string;
+  saidCurrencies(
+    t: Target,
+    chosen: readonly (ImportField | null)[],
+    file: FileImportFile,
+  ): Readonly<Record<string, string>>;
+  /** The roles beside a record, where its type has them. */
+  kindIds(
+    recordId: string,
+    entityId: string | undefined,
+    kinds: readonly string[],
+  ): readonly { readonly e: string; readonly r: string }[];
+  replace(
+    client: PoolClient,
+    mode: RecordWriterMode,
+    view: RequestRuntimeView,
+    t: Target,
+    one: Replacing,
+  ): Promise<
+    | {
+        readonly values: Readonly<Record<string, unknown>>;
+        readonly revision: number;
+      }
+    | string
+  >;
+  derived(parts: readonly unknown[]): string;
+  compared(as: KeyColumn['as'], cell: string): string;
+  /** Why an operation refuses, in words. */
+  refusal(error: unknown): string;
+  matching(
+    t: Target,
+    head: Pick<PlanHead, 'headers' | 'columns'>,
+    rows: number,
+    file: FileImportFile,
+    problem?: string,
+  ): Extract<FileImportState, { stage: 'match' }>;
+  chosen(
+    t: Target,
+    choices: readonly (string | null)[] | undefined,
+    columns: number,
+  ): (Field | null)[] | null;
+  problem(
+    t: Target,
+    headers: readonly string[],
+    chosen: readonly (Field | null)[],
+    file: FileImportFile,
+  ): string | undefined;
+  /** The record a row stands for, by its content; the same in every file.
+   * `again`: how often that one went when its import was taken back. */
+  rowId(
+    view: RequestRuntimeView,
+    t: Target,
+    content: string,
+    same: number,
+    again?: number,
+  ): string;
+  againstRecords(
+    client: PoolClient,
+    view: RequestRuntimeView,
+    t: Target,
+    storage: StorageTargetPayloadV1,
+    asked: {
+      readonly headers: readonly string[];
+      readonly choices: readonly (string | null)[];
+      readonly file: FileImportFile;
+      readonly rows: readonly {
+        /** From 2, in this piece. */
+        readonly row: number;
+        /** As the spreadsheet counts it. */
+        readonly place: number;
+        readonly cells: readonly string[];
+        readonly links: Linked;
+      }[];
+    },
+  ): Promise<{
+    readonly rows: readonly { readonly row: number }[];
+    readonly ids: ReadonlyMap<number, string>;
+    readonly already: readonly number[];
+    readonly replaces: readonly Replacing[];
+    readonly refused: readonly CellRefusal[];
+    /** Rows that an import brought in before, and that went with it. */
+    readonly again: ReadonlySet<number>;
+  }>;
+  create(
+    client: PoolClient,
+    mode: RecordWriterMode,
+    view: RequestRuntimeView,
+    t: Target,
+    asked: {
+      readonly jobId: string;
+      readonly headers: readonly string[];
+      readonly chosen: readonly (Field | null)[];
+      readonly file: FileImportFile;
+      readonly rows: readonly {
+        readonly ordinal: number;
+        readonly id: string;
+        readonly cells: readonly string[];
+        readonly links: Linked;
+        /** How it came out when it was checked. */
+        readonly seen?: string;
+      }[];
+      readonly goOn?: () => boolean;
+    },
+  ): Promise<ReadonlyMap<number, RowCame>>;
+  /** A figure that changed on its way into the record. */
+  otherAmount(
+    t: Target,
+    chosen: readonly (Field | null)[],
+    cells: readonly string[],
+    values: Readonly<Record<string, unknown>>,
+    currencies: readonly (string | null)[],
+  ): string | null;
+  /** Amounts the file leaves empty and the design fills in. */
+  filledAmounts(
+    t: Target,
+    chosen: readonly (Field | null)[],
+    cells: readonly string[],
+    values: Readonly<Record<string, unknown>>,
+  ): Readonly<Record<string, string>>;
+  givenBackText(headers: readonly string[], lines: readonly string[]): string;
+  /** The code of a currency, where a record holds it as a choice. */
+  currencyStored(t: Target, fieldId: string, value: string): string;
+}
+
 class ConfirmedCheckChanged extends Error {}
 /** The step of a row says no, in its engine's words. */
 class RowRefused extends Error {}
@@ -2365,7 +2903,7 @@ const NOTHING_CHECKED: Checked = {
 };
 
 /** A record that is there and what a row changes on it. */
-interface Replacing {
+export interface Replacing {
   readonly row: number;
   readonly id: string;
   readonly revision: number;
@@ -2374,8 +2912,16 @@ interface Replacing {
   readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
   /** What stood there, kept with the import. */
   readonly before: readonly StoodBefore[];
+  /** The same as it is written, by field. */
+  readonly stood: Readonly<Record<string, ImmutableJsonValue>>;
 }
+const CHANGED_MEANWHILE =
+  'Somebody changed the record meanwhile. Check the rows again.';
 
+const waysOf = (sides: ServedFileImport['sides']): readonly string[] =>
+  sides
+    ? ([0, 1, 'signed'] as const).map((which) => sideColumn(sides, which))
+    : [];
 function startOf(t: Target): FileImportStart {
   const { part, fields } = t;
   const label = (column: string) =>
@@ -2389,8 +2935,18 @@ function startOf(t: Target): FileImportStart {
       ...(f.formLabel ? [f.formLabel] : []),
     ]),
     money: fields
-      .filter(asksCurrency)
-      .map((f) => ({ column: f.fieldId, label: f.label })),
+      .filter(
+        (f) =>
+          asksCurrency(f) &&
+          !waysOf(part.sides).includes(f.fieldId) &&
+          // A column of the page says it of each row, if the list has it.
+          !part.columns?.some(({ column }) => column === f.currencyFieldId),
+      )
+      .map((f) => ({
+        column: f.fieldId,
+        label: f.label,
+        ...(f.fieldId === part.sides?.amount && { also: waysOf(part.sides) }),
+      })),
     totals: (part.totals ?? []).map(({ column, must }) => ({
       column,
       label: label(column),
@@ -2406,7 +2962,7 @@ function startOf(t: Target): FileImportStart {
 }
 
 const rowsAtOnce = (part: ServedFileImport): number =>
-  part.step
+  part.step && !part.lines
     ? FILE_IMPORT_LIMITS.stepRecords
     : part.same
       ? FILE_IMPORT_LIMITS.keyedRecords
@@ -2508,7 +3064,7 @@ function acrossOf(t: Target) {
 }
 
 /** The line of the person's own list a row came from. */
-const seatOf = (csv: FileRead, row: number): number =>
+const seatOf = (csv: Pick<FileRead, 'origins'>, row: number): number =>
   csv.origins?.[row - 2]?.row ?? row;
 /** The rows as the person counts them, where one line is several of them. */
 function seated<S extends Extract<FileImportState, { stage: 'check' }>>(
@@ -2575,14 +3131,15 @@ function sameValue(field: ImportField, now: unknown, cell: string): boolean {
 }
 
 /** The currency a person said of the amounts goes onto each record, where no
- * column of the list names it. */
+ * column of the list names it; and what the company says every record has. */
 function saidCurrencies(
   t: Target,
   choices: readonly (ImportField | null)[],
   file: FileImportFile,
 ): Readonly<Record<string, string>> {
-  return Object.fromEntries(
-    t.currencies.flatMap((currency) => {
+  return Object.fromEntries([
+    ...(t.part.fixed ?? []).map(({ column, value }) => [column, value]),
+    ...t.currencies.flatMap((currency) => {
       if (choices.some((one) => one?.fieldId === currency.fieldId)) return [];
       const at = choices.findIndex(
         (one) => one?.currencyFieldId === currency.fieldId,
@@ -2594,7 +3151,7 @@ function saidCurrencies(
       );
       return [[currency.fieldId, option?.optionId ?? code]];
     }),
-  );
+  ]);
 }
 
 /** What a person typed as the total of their list, against every row of it:
@@ -2686,27 +3243,6 @@ function createOf(view: RequestRuntimeView, entityId: string) {
   return creates.length === 1 ? creates[0] : undefined;
 }
 
-/** The type's own lookup: a record by exactly its name or its code. */
-function nameQuery(view: RequestRuntimeView, entityId: string) {
-  const { queries = [] } = view.projections.query.payload as {
-    readonly queries?: readonly {
-      readonly queryId: string;
-      readonly queryType?: string;
-      readonly lifecycle?: string;
-      readonly sourceEntityId?: string;
-    }[];
-  };
-  const own = queries.filter(
-    (query) =>
-      query.queryType === 'resolve' &&
-      query.lifecycle === 'active' &&
-      query.sourceEntityId === entityId,
-  );
-  return own.length === 1
-    ? registeredQueryFromPinnedView(view, own[0]!.queryId)
-    : undefined;
-}
-
 const kindRecordId = (recordId: string, kind: string) =>
   derivedUuid(['northstar.file-import.kind/v1', recordId, kind]);
 
@@ -2722,7 +3258,7 @@ function currencyStored(t: Target, fieldId: string, value: string) {
 /** What the person still has to say of the columns of amounts. Nothing is
  * filled in for them. */
 function saidProblem(
-  csv: FileRead,
+  csv: { readonly headers: readonly string[] },
   choices: readonly (ImportField | null)[],
   file: FileImportFile,
   t: Target,
@@ -2731,8 +3267,23 @@ function saidProblem(
     `“${t.fields.find((f) => f.fieldId === column)?.label ?? column}”`;
   const chosen = new Set(choices.map((field) => field?.fieldId));
   const without = (t.part.same?.columns ?? []).filter(
-    (column) => !chosen.has(column),
+    (column) =>
+      !chosen.has(column) &&
+      // The currency that is said for all rows is no column.
+      !(
+        t.part.step?.known === 'byEngine' &&
+        choices.some((field) => field?.currencyFieldId === column)
+      ),
   );
+  const { sides } = t.part;
+  if (
+    sides &&
+    !(chosen.has(sides.amount) && chosen.has(sides.side)) &&
+    !([0, 1, 'signed'] as const).some((which) =>
+      chosen.has(sideColumn(sides, which)),
+    )
+  )
+    return `Say where the amounts stand: ${([0, 1] as const).map((which) => label(sideColumn(sides, which))).join(' and ')}, or one column for both.`;
   if (without.length)
     return `Match a column to ${without.map(label).join(' and ')}: by ${without.length === 1 ? 'it' : 'them'} a row is known again.`;
   const untold = (t.part.totals ?? []).filter(
@@ -2742,7 +3293,13 @@ function saidProblem(
     return `Type the total of ${untold.map(({ column }) => label(column)).join(' and ')} as your list has it. Nothing is saved unless the rows add up to it.`;
   // A total that was typed is compared, or nothing goes on.
   const uncounted = (t.part.totals ?? []).filter(
-    ({ column }) => (file.typed?.[column] ?? '').trim() && !chosen.has(column),
+    ({ column }) =>
+      (file.typed?.[column] ?? '').trim() &&
+      placeOfTotal(
+        choices.map((field) => field?.fieldId),
+        t.part.sides,
+        column,
+      ) < 0,
   );
   if (uncounted.length)
     return `You typed the total of ${uncounted.map(({ column }) => label(column)).join(' and ')}, and no column goes to ${uncounted.length === 1 ? 'it' : 'them'}, so the rows cannot be compared with it. Match the column${uncounted.some(({ must }) => must) ? '' : ', or leave the total empty'}. Nothing is saved.`;
@@ -2768,23 +3325,25 @@ function givenBack(
       ...(reasons.get(row) ?? []),
       header ? `${header}: ${reason}` : reason,
     ]);
-  const line = (cells: readonly string[]) =>
-    cells.map((cell) => '"' + cell.replaceAll('"', '""') + '"').join(',');
   return {
     rows: reasons.size,
     name: file.name.replace(/\.csv$/iu, '') + ' - to correct.csv',
-    csv:
-      // The mark a spreadsheet needs to read the letters right.
-      '\uFEFF' +
-      [
-        line([...csv.headers, REASON_COLUMN]),
-        ...[...reasons].map(([row, why]) =>
-          line([...csv.rows[row - 2]!, why.join(' ')]),
-        ),
-      ].join('\r\n') +
-      '\r\n',
+    csv: givenBackText(
+      csv.headers,
+      [...reasons].map(([row, why]) =>
+        givenBackLine([...csv.rows[row - 2]!, why.join(' ')]),
+      ),
+    ),
   };
 }
+const givenBackText = (
+  headers: readonly string[],
+  lines: readonly string[],
+): string =>
+  // The mark a spreadsheet needs to read the letters right.
+  '\uFEFF' +
+  [givenBackLine([...headers, REASON_COLUMN]), ...lines].join('\r\n') +
+  '\r\n';
 
 /** The company's own name, for a person just found to create records in it. */
 async function companyNameOf(
@@ -2833,6 +3392,20 @@ function repeatsOf(
     }
   return { repeated, copies };
 }
+
+/** The record a row stands for, by its content; the same in every file.
+ * `again`: how often that one went when its import was taken back. */
+const rowId: RowsOfFile['rowId'] = (view, t, content, same, again = 0) =>
+  derivedUuid([
+    'northstar.file-import.row/v1',
+    view.tenantId,
+    view.environmentId,
+    t.owned ? t.input.company : null,
+    t.input.entityId,
+    content,
+    same,
+    ...(again ? [again] : []),
+  ]);
 
 function derivedUuid(parts: readonly unknown[]): string {
   const bytes = createHash('sha256').update(JSON.stringify(parts)).digest();

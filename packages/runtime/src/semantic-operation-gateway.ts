@@ -2373,6 +2373,79 @@ export class SemanticOperationMediationAuthority {
     return input;
   }
 
+  /** BOOKS-IN-1: the yes to turning one posted journal back, also where its lines
+   * carry marks, whose Post wants a review of its own. The review of this act is
+   * `ledger_turn_back_review`: its digest over every line and the day is part of
+   * the input, and the ledger compares it before it posts the opposite. For
+   * another engine's paper, or without that digest, no grant is given. */
+  issueTurnBackGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: {
+      readonly recordId: string;
+      readonly expectedRevision: number;
+      readonly arguments: {
+        readonly reversalDigest: string;
+        readonly reverseOn: string;
+      };
+    },
+  ): string {
+    const { reversalDigest, reverseOn, ...more } = input.arguments;
+    if (
+      !this.#postsJournal(view, operationId) ||
+      Object.keys(more).length > 0 ||
+      !/^[0-9a-f]{64}$/u.test(reversalDigest) ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(reverseOn)
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
+  }
+
+  /** BOOKS-IN-1: the yes to one journal whose lines carry marks, or to balances
+   * that are brought in or taken back, inside a press whose own yes covers it. Its
+   * review is the ledger's (`ledger_manual_review`, `ledger_opening_review`): the
+   * digest over its lines and all they were held against is the whole of the
+   * input, and the ledger compares it before it posts. Reading a review gives no
+   * grant and stores none. */
+  issueJournalGrant(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+  ): string {
+    const given = isRecord(input) ? input.arguments : undefined;
+    const digests = isRecord(given) ? given : {};
+    if (
+      !this.#postsJournal(view, operationId) ||
+      ![
+        'postingDigest',
+        'openingDigest',
+        // A month of old books: also where every account stands at its end.
+        'openingDigest stood',
+        'openingBackDigest',
+      ].includes(Object.keys(digests).sort().join(' ')) ||
+      Object.values(digests).some(
+        (digest) =>
+          typeof digest !== 'string' || !/^[0-9a-f]{64}$/u.test(digest),
+      )
+    )
+      throw new SemanticOperationConfirmationRequiredError(operationId);
+    return this.issueConfirmationGrant(view, operationId, input, reviewedGrant);
+  }
+
+  /** The ledger's own Post of a journal, and nothing that another engine posts. */
+  #postsJournal(view: IssuedRequestRuntimeView, operationId: string): boolean {
+    const definition = readPinnedOperationCatalog(view).find(
+      (operation) => operation.operationId === operationId,
+    );
+    return (
+      definition !== undefined &&
+      isRegisteredCapabilityOperation(definition) &&
+      'documentPosting' in definition &&
+      definition.documentPosting?.engine === JOURNAL_ENGINE &&
+      !declaresLinkedStep(definition)
+    );
+  }
+
   issueConfirmationGrant(
     view: IssuedRequestRuntimeView,
     operationId: string,

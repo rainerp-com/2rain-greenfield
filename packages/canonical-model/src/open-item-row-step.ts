@@ -1,7 +1,7 @@
 // Types only: the schemas of a design are read before that file is.
 import type { OpenItemTypeBinding } from './open-item.js';
 import type { FileImportDesign } from './file-import.js';
-import { active, rows, target } from './record-fact.js';
+import { active, rows, target, type Json } from './record-fact.js';
 import { askedColumn, type RowStep } from './row-step.js';
 import { STEP_CATALOG } from './step-catalog.js';
 
@@ -23,7 +23,12 @@ interface Item {
   readonly balanceFieldId: string;
   readonly amountFieldId?: string;
   readonly documentDateFieldId?: string;
-  readonly states: { readonly machineId: string; readonly void: string };
+  readonly states: {
+    readonly machineId: string;
+    readonly draft?: string;
+    readonly open?: string;
+    readonly void: string;
+  };
   readonly lines?: unknown;
   readonly issue?: { readonly operationId: string };
   readonly void?: { readonly operationId: string };
@@ -70,13 +75,19 @@ export function openBillsPage(def: unknown, entityId: string) {
   const party = String(item.counterpartyRelationId);
   const carry = item.carryIn as { readonly operationId: string } | undefined;
   return {
-    title: 'Open bills at the start day',
+    title:
+      item.side === 'credit'
+        ? 'Unused credit at the start day'
+        : 'Open bills at the start day',
     button: 'Bring in',
     columns: [
       { column: party },
       number,
       { column: String(item.documentDateFieldId), label: 'Date' },
-      { column: String(item.dueDateFieldId ?? NEW_DUE_DATE) },
+      // What is not used yet is due on no day.
+      ...(item.side === 'credit'
+        ? []
+        : [{ column: String(item.dueDateFieldId ?? NEW_DUE_DATE) }]),
       outstanding,
     ],
     totals: [{ column: outstanding.column }],
@@ -133,7 +144,7 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
       item.states.machineId.replace(':', ':derived_state_field.'),
     voided: item.states.void,
     undo: item.void?.operationId ?? null,
-    issue: item.issue?.operationId,
+    issue: waitsForAnother(machine, item) ? undefined : item.issue?.operationId,
     carryIn: item.carryIn,
     ...(named && { nameFieldId: nameOf(entityId) }),
   }).map((step) =>
@@ -142,6 +153,16 @@ export function openItemRowSteps(def: unknown, entityId: string): RowStep[] {
       : step,
   );
 }
+
+/** A paper whose Issue waits for a second person's yes comes in as a draft: one
+ * yes over a whole list passes nobody by. */
+const waitsForAnother = (machine: Json | undefined, { states }: Item) =>
+  rows(machine, 'transitions').some(
+    (move) =>
+      move.approval !== undefined &&
+      target(move.fromState) === states.draft &&
+      target(move.toState) === states.open,
+  );
 
 /** The same from the operations a release was pinned with. A release holds no
  * word of ours for a step: they are read here, when somebody opens the page. */
@@ -167,7 +188,9 @@ export function pinnedOpenItemStep(
     documentDateFieldId: item.posting.documentDateFieldId,
     voided: item.states.void,
     undo: of('openItem.void/v1')?.operationId ?? null,
-    issue: (of('openItem.issue/v1') ?? of('openItem.issue/v2'))?.operationId,
+    issue: [of('openItem.issue/v1') ?? of('openItem.issue/v2')].find(
+      (one) => one?.effect?.approval === undefined,
+    )?.operationId,
     carryIn: carry && {
       operationId: carry.operationId,
       legacyGrossFieldId: carry.openItem?.legacyGrossFieldId,
@@ -178,6 +201,7 @@ export function pinnedOpenItemStep(
 export interface PinnedOperation {
   readonly operationId: string;
   readonly lifecycle: string;
+  readonly effect?: { readonly approval?: unknown } | undefined;
   readonly openItem?:
     | {
         readonly bindingVersion: string;
@@ -192,6 +216,10 @@ function stepsOf(item: Facts): RowStep[] {
   const named = nameFieldId !== undefined;
   const payable = item.direction === 'payable';
   const owed = payable ? 'what you owe suppliers' : 'what customers owe';
+  const lowers =
+    item.side === 'credit'
+      ? ' It lowers what is owed there, and can be used later.'
+      : '';
   const gone = { fieldId: item.stateFieldId, values: [item.voided] };
   const written = [
     item.numberFieldId,
@@ -211,7 +239,7 @@ function stepsOf(item: Facts): RowStep[] {
   ];
   const steps: RowStep[] = [];
   const CARRY = STEP_CATALOG.carryIn.onRow!;
-  if (item.carryIn && item.side === 'debit')
+  if (item.carryIn)
     steps.push({
       kind: 'carryIn',
       operationId: item.carryIn.operationId,
@@ -246,11 +274,13 @@ function stepsOf(item: Facts): RowStep[] {
       key: ['asked.number', ...(payable ? [item.counterpartyRelationId] : [])],
       undo,
       gone,
-      says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
+      says: `Each becomes an open document and one entry between ${owed} and opening balances, dated the day before the books start.${lowers} No sale, cost or tax is counted, and tax inside an old one is not worked out. A number that is there already is refused.`,
     });
-  // One whose amount is typed. A document of lines has none yet, so there is
-  // nothing to issue.
-  if (item.issue && item.amountFieldId && !item.lines && !item.carryIn)
+  // One whose amount is typed, or (BOOKS-IN-1) one that comes with its lines: a
+  // document of lines without any has nothing to issue.
+  const lines = (item.lines as { readonly relationId?: string } | undefined)
+    ?.relationId;
+  if (item.issue && (lines ?? item.amountFieldId) && !item.carryIn)
     steps.push({
       kind: 'issueBill',
       operationId: item.issue,
@@ -258,7 +288,11 @@ function stepsOf(item: Facts): RowStep[] {
       posts: true,
       reviewed: true,
       asks: [],
-      needs: [...needs, item.amountFieldId],
+      ...(lines && { lines }),
+      needs: [
+        ...needs,
+        ...(!lines && item.amountFieldId ? [item.amountFieldId] : []),
+      ],
       writes: written,
       key: [],
       undo,

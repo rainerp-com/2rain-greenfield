@@ -111,6 +111,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
@@ -152,7 +153,15 @@ import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
 import { createReadySetGateway } from './ready-set-run.js';
+import { postJournalEngine } from './journal-post-step.js';
+import { oldBooksEngine } from './old-books-step.js';
+import { openingBalancesEngine } from './opening-balances-step.js';
+import { putAccountEngine } from './account-put-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
+import { AgentLimitsOfPerson } from './agent-limits.js';
+import { aiLimitEngines } from './ai-limits-action.js';
+import { bulkJobEngines } from './bulk-jobs-action.js';
+import { type BulkJobs, BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
@@ -181,7 +190,7 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
@@ -1074,6 +1083,8 @@ export function composeServingGateways(
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
+    /** EXCEL-IN-1: where jobs are open. */
+    jobs?: BulkJobs | null,
   ): RecordFileImportGateway =>
     recordFileImport(
       runtimePool,
@@ -1085,11 +1096,20 @@ export function composeServingGateways(
         key,
         engines,
         ...(field && { field }),
+        ...(jobs && { jobs: { bulk: jobs, withLines } }),
         // Not `storage`: that is there only where files are set up.
         storage: async (releaseId) =>
           (await servingFor(releaseId)).storageTarget,
       },
     );
+  // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
+  const withLines = recordWithLines(
+    runtimePool,
+    operationGateway,
+    queryGateway,
+    operationMediation,
+    randomBytes(32),
+  );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({
     pool: runtimePool,
@@ -1279,8 +1299,40 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    // AI-BASE-1: the local demo only, as the runs they are about.
+    ...(options.localDemoIdentity
+      ? aiLimitEngines(
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ),
+        )
+      : []),
+    // BULK-1: where the jobs are.
+    ...(options.localDemoIdentity
+      ? bulkJobEngines((view, companyId) => {
+          const person = trustedContextForRequestRuntimeView(view);
+          const jobs = new BulkJobsOfCompany(runtimePool, person, companyId);
+          return {
+            list: () => jobs.list(),
+            stop: (jobId) => jobs.stop(jobId),
+            mayChange: () =>
+              new AgentLimitsOfPerson(
+                runtimePool,
+                person,
+                companyId,
+              ).mayChange(),
+          };
+        })
+      : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    postJournalEngine({ ...acting, pool: runtimePool }),
+    openingBalancesEngine({ ...acting, pool: runtimePool }),
+    oldBooksEngine({ ...acting, pool: runtimePool }),
+    putAccountEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
@@ -1317,6 +1369,7 @@ export function composeServingGateways(
     recordChanges,
     recordCodes,
     fileImports,
+    recordWithLines: withLines,
     pressTold,
     recordMerges,
     companyMoves,

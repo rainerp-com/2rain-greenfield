@@ -1,4 +1,4 @@
-/** BOOKS-START-1: what the database refuses of a ready-made set (0408), in words:
+/** BOOKS-START-1: what the database refuses of a ready-made set (0414), in words:
  * for its own page, and for any other place such a refusal comes to. */
 const SENTENCES: Readonly<Record<string, string>> = {
   'readySet.changed':

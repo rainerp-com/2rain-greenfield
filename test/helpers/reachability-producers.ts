@@ -229,6 +229,7 @@ export const reachabilityProducers = [
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
     'test/unit/declare-ready-set-customize.test.ts',
+    'test/unit/agent-run-talk.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -350,6 +351,8 @@ export const reachabilityProducers = [
     'test/unit/picture.test.ts',
     'test/unit/rate-asks.test.ts',
     'test/unit/declare-engine-part-customize.test.ts',
+    'test/unit/agent-run-rights.test.ts',
+    'test/unit/books-in-design.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -412,6 +415,7 @@ export const reachabilityProducers = [
     'test/unit/stock-source-own-documents.test.ts',
     'test/unit/gathered-cost.test.ts',
     'test/unit/same-record.test.ts',
+    'test/unit/agent-run-there.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -474,6 +478,8 @@ export const reachabilityProducers = [
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
     'test/unit/placed-things.test.ts',
+    'test/unit/agent-run-state.test.ts',
+    'test/unit/old-books-turn.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -534,6 +540,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
+    'test/unit/one-at-a-time.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -594,6 +601,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/agent-task-list.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -654,6 +662,7 @@ export const reachabilityProducers = [
     'test/unit/surface-assets.test.ts',
     'test/unit/unit-parts.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/bulk-change.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',
@@ -714,6 +723,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/file-rows.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

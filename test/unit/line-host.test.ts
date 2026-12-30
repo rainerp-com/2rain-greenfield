@@ -115,6 +115,9 @@ import {
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
 import {
   FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_ENTRIES_OPERATION_READER,
+  FILE_IMPORT_MOVING_OPERATION_READER,
+  FILE_IMPORT_LINES_OPERATION_READER,
   FILE_IMPORT_OPERATION_READER,
 } from '../../packages/canonical-model/src/file-import.js';
 import {
@@ -500,6 +503,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // STAGE-BILLS-1, in the family of operations.
     LINKED_STEP_BILL_OPERATION_READER,
     FILE_IMPORT_DESIGN_OPERATION_READER,
+    FILE_IMPORT_LINES_OPERATION_READER,
+    // BOOKS-IN-1.
+    FILE_IMPORT_ENTRIES_OPERATION_READER,
+    FILE_IMPORT_MOVING_OPERATION_READER,
     // ROLE-PDF-1, in the family of operations.
     ROLE_PAPERS_OPERATION_READER,
     // ONE-SHOP-ROLE-1.

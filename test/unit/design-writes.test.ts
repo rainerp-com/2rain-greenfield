@@ -99,12 +99,13 @@ const STEP_EXEMPT: Exempt = {
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
-  'it posts what is written already': 'issueBill settle',
+  'it posts what is written already':
+    'issueBill settle postJournal openBooks oldBooks',
   'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
     'chooseCosts costsWait costsBack becomeEquipment backToStock',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
-    'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
+    'carryIn putAccounts correctTime removeTime orderItems nameOwnCompany moveMoney addAiLimit liftAiLimit',
   // BOOKS-PARTS-1: every act on a company as a whole.
   'the ledger’s own record, as a person types it; a review shows what it comes to':
     BOOKS_ACTS.map(({ kind }) => kind).join(' '),
@@ -123,7 +124,7 @@ const STEP_EXEMPT: Exempt = {
   'the clock says it': 'clockIn clockOut',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
-    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
+    'sendReminder ledgerFile sayYes sayNo stopRun stopBulkJob tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };
 test('every step of the catalogue is on the list, or has a reason', () => {
   ruledOn(Object.keys(STEP_CATALOG), STEP_WRITES, STEP_EXEMPT, 'a step');

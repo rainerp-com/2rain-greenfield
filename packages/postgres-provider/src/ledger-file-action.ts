@@ -65,6 +65,8 @@ const JOURNALS: Readonly<Record<string, string>> = {
   repost: 'Posted again',
   reclass: 'Moved to another account',
   opening: 'Opening',
+  oldBooks: 'Old books',
+  oldBooksOut: 'Old books, taken out again',
   manual: 'By hand',
   reversal: 'Reversal',
 };
