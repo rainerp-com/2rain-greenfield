@@ -46,20 +46,48 @@ export const lastDayIn = (months: number) =>
 const SIX = ['380', '440', '400', '420', '415', '405'];
 /** Bills of a company: one, and the six that come to 410.00 on average. */
 export function sixBills(w: MarksWorld) {
-  const one = async (company: string, day: string, amount: string) =>
-    (await w.document('fee_note', company, day, [{ amount }])).issue(amount);
+  /** A bill in the books, to take back; `more`: its other links and fields. */
+  const bill = async (
+    company: string,
+    day: string,
+    amount: string,
+    links: Readonly<Record<string, string>> = {},
+    values: Readonly<Record<string, string>> = {},
+  ) => {
+    const paper = await w.document(
+      'fee_note',
+      company,
+      day,
+      [{ amount }],
+      undefined,
+      undefined,
+      links,
+      values,
+    );
+    await paper.issue(amount);
+    return paper;
+  };
+  const one = async (company: string, day: string, amount: string) => {
+    await bill(company, day, amount);
+  };
   return {
     one,
+    bill,
     /** Of the six months before the last; an account for costs that are owed;
      * the books closed through the month before the last. */
-    six: async (company: string, before = 1, each?: string) => {
+    six: async (
+      company: string,
+      before = 1,
+      each?: string,
+      links?: Readonly<Record<string, string>>,
+    ) => {
       await w.pool.query(
         `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
          VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
         [...w.scope, company],
       );
       for (const [i, amount] of SIX.entries())
-        await one(company, dayIn(i - 6 - before), each ?? amount);
+        await bill(company, dayIn(i - 6 - before), each ?? amount, links);
       await setClosedThroughAsOwner(
         w.pool,
         'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
@@ -190,11 +218,16 @@ export function expectedWorld(w: MarksWorld) {
   /** Marks a draft ready where it is not, and posts it as a person does. What
    * was refused is told as it was said. */
   const ready = new Set<string>();
-  const post = async (recordId: string, company: string) => {
+  const post = async (
+    recordId: string,
+    company: string,
+    /** Its revision, where the draft was changed first. */
+    expectedRevision = 1,
+  ) => {
     if (!ready.has(recordId)) {
       const marked = await w.world.invoke('bookkeeping_draft_ready', {
         recordId,
-        expectedRevision: 1,
+        expectedRevision,
       });
       assert.equal(marked.outcome, 'succeeded', JSON.stringify(marked));
       ready.add(recordId);
@@ -278,5 +311,60 @@ export function expectedWorld(w: MarksWorld) {
       assert.ok((await due()) < left, 'a way back could not be posted');
     }
   };
-  return { as, list, told, press, rowAt, post, archive, turnBack, costIn };
+  /** State and amount of each row at the end of a month. */
+  const at = async (company: string, months: number) =>
+    (await told(company))
+      .filter((row) => row.includes(` ${lastDayIn(months)} `))
+      .map((row) => row.split(' | ').slice(3).join(' '))
+      .sort();
+  /** Drafts what a row of this state offers. */
+  const draft = async (
+    company: string,
+    state: ExpectedState = 'missing',
+    answers = {},
+    nth = 0,
+  ) => {
+    const { rowId } = await rowAt(company, state, nth);
+    const done = await press(company, rowId, 'draftExpected').done({
+      account: '2300',
+      ...answers,
+    });
+    assert.equal(done.kind, 'done', JSON.stringify(done));
+    return (done as { made: readonly { recordId: string }[] }).made[0]!
+      .recordId;
+  };
+  /** Says what a row of this state is, by the start of the answer's words. */
+  const say = async (
+    company: string,
+    state: ExpectedState,
+    words: RegExp,
+    reason = 'It is so',
+  ) => {
+    const { rowId } = await rowAt(company, state);
+    const form = press(company, rowId, 'answerExpected');
+    const asked = JSON.stringify(await form.read(null));
+    const found = [
+      ...asked.matchAll(/\{"id":"([^"]+)","label":"((?:[^"\\]|\\.)*)"\}/gu),
+    ].find(([, , label]) => words.test(label!));
+    assert.ok(found, `no answer ${String(words)}: ${asked}`);
+    const done = await form.done({ answer: found[1]!, reason });
+    assert.equal(done.kind, 'done', JSON.stringify(done));
+  };
+  const noteAt = async (company: string, state: ExpectedState) =>
+    String((await rowAt(company, state)).values[EXPECTED.note]);
+  return {
+    as,
+    list,
+    told,
+    press,
+    rowAt,
+    post,
+    archive,
+    turnBack,
+    costIn,
+    at,
+    draft,
+    say,
+    noteAt,
+  };
 }

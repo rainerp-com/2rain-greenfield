@@ -1,0 +1,231 @@
+// postgres-suite: postgres-867 (estimate 110 s)
+/**
+ * ACCRUE-1 on PostgreSQL: what stands in the books at the end of a month. The
+ * ledger dates the void of a paper, and the way back of an entry by hand, on a
+ * later day: until then it stood, and after it the thing is owed again. And what
+ * a person made of a draft: another day back, a job on its line.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { openedRecordKey } from '../../packages/runtime/src/opened-record-run.js';
+import { applied } from '../helpers/books-ask-design.js';
+import {
+  dayIn,
+  expectedWorld,
+  lastDayIn,
+  sixBills,
+  withExpected,
+} from '../helpers/expected-world.js';
+import { DESIGN, RULES, worksWorld } from '../helpers/expected-works.js';
+import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { UNIT_LINK } from '../helpers/ledger-cost-object-fixture.js';
+import { firstOf } from '../helpers/monthly-books-world.js';
+import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+import { withResultMarks } from '../helpers/result-marks-world.js';
+
+const journal = (local: string) =>
+  `northstar.app:field.bookkeeping_draft_${local}`;
+
+test(
+  'a month carries what stood in the books at its end, whatever was taken back later',
+  { timeout: 900_000 },
+  async (t) => {
+    await withResultMarks(
+      'expected-taken-back',
+      'bill',
+      async (w) => {
+        const x = expectedWorld(w);
+        const bill = sixBills(w);
+        const { open, work, paper } = worksWorld(w, x);
+        const key = (n: number) => firstOf(n).slice(0, 7);
+        const drop = async (recordId: string) => {
+          // As if the press had been in the month of the bill itself.
+          const client = await w.pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query('SET LOCAL session_replication_role = replica');
+            const { rowCount } = await client.query(
+              "UPDATE platform.ledger_entries SET accounting_date=$2::date WHERE record_id=$1 AND reason_code='openItem.void'",
+              [recordId, dayIn(-1)],
+            );
+            assert.equal(rowCount, 1);
+            await client.query('COMMIT');
+          } finally {
+            client.release();
+          }
+        };
+
+        await t.test(
+          'a bill of last month that is taken back today: last month holds it, so nothing is drafted or posted beside it',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await x.draft(company);
+            const paid = await bill.bill(company, dayIn(-1, '20'), '432');
+            await paid.void();
+            assert.deepEqual(
+              await x.at(company, -1),
+              ['Drafted, not needed any more 410.00'],
+              'the bill that was taken back later is not seen',
+            );
+            assert.match(
+              await x.post(draft, company),
+              /CAD 432\.00 came in this month/u,
+            );
+            await x.archive(draft);
+            assert.deepEqual(await x.at(company, -1), []);
+            const cost = await x.costIn(company, '6000');
+            assert.deepEqual([cost[key(-1)], cost[key(0)]], [43_200, -43_200]);
+            // Taken back in its own month it never stood at the end of it.
+            await drop(paid.recordId);
+            assert.deepEqual(await x.at(company, -1), ['Not here 410.00']);
+          },
+        );
+
+        await t.test(
+          'the same for finished work: its bill stood at the end of the month',
+          async () => {
+            const company = await open();
+            const job = await work(company, dayIn(-1, '12'));
+            const whole = await paper(company, dayIn(-1, '20'), '1140', job);
+            await whole.issue('1140');
+            await whole.void();
+            assert.deepEqual(await x.at(company, -1), []);
+            await drop(whole.recordId);
+            assert.deepEqual(await x.at(company, -1), ['Not here 1140.00']);
+          },
+        );
+
+        await t.test(
+          'an entry by hand was it, and is turned back: the next month-end owes it again and shows 0.00',
+          async () => {
+            const company = await w.company();
+            await bill.six(company, 2, '410');
+            const byHand = await w.journal(
+              company,
+              [
+                ['6000', 'debit', '410'],
+                ['2300', 'credit', '410'],
+              ],
+              {},
+              { date: lastDayIn(-2), reverse_on: firstOf(-1) },
+            );
+            await byHand.post();
+            await x.turnBack();
+            assert.deepEqual(await x.at(company, -2), ['Look first 410.00']);
+            await x.say(company, 'look', /was it$/u);
+            assert.deepEqual(await x.at(company, -2), ['Not expected 410.00']);
+            assert.match(
+              await x.noteAt(company, 'dismissed'),
+              /It is owed again once that entry is turned back/u,
+            );
+            // Of the month before, and its own.
+            assert.deepEqual(await x.at(company, -1), [
+              'Not here 410.00',
+              'Not here 410.00',
+            ]);
+            assert.equal(
+              await x.post(await x.draft(company), company),
+              'succeeded',
+            );
+            const cost = await x.costIn(company, '6000');
+            assert.deepEqual([cost[key(-2)], cost[key(-1)]], [41_000, 0]);
+          },
+        );
+
+        await t.test(
+          'the draft has to turn back on the day after, not a month later',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await x.draft(company);
+            const changed = await w.world.invoke('bookkeeping_draft_update', {
+              recordId: draft,
+              expectedRevision: 1,
+              patch: { [journal('reverse_on')]: firstOf(1) },
+            });
+            assert.equal(changed.outcome, 'succeeded', JSON.stringify(changed));
+            assert.match(
+              await x.post(draft, company, 2),
+              new RegExp(`“Reverse on” has to be ${firstOf(0)}`, 'u'),
+            );
+          },
+        );
+
+        await t.test(
+          'a person said that it does not come any more: its draft is not posted',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await x.draft(company);
+            await x.say(company, 'drafted', /does not come any more/u);
+            assert.match(
+              await x.post(draft, company),
+              /Somebody said that it does not come\. The draft cannot be posted/u,
+            );
+            await x.archive(draft);
+            assert.deepEqual(await x.at(company, -1), ['Not expected 410.00']);
+          },
+        );
+
+        await t.test(
+          'a job that was added on the draft is on the opposite too',
+          async () => {
+            const company = await w.company();
+            await bill.six(company);
+            const draft = await x.draft(company);
+            const job = await w.job(company, 'Weir');
+            const marked = await w.world.invoke(
+              'bookkeeping_draft_line_update',
+              {
+                recordId: openedRecordKey(draft, 'line 0 record'),
+                expectedRevision: 1,
+                patch: { [UNIT_LINK]: job },
+              },
+            );
+            assert.equal(marked.outcome, 'succeeded', JSON.stringify(marked));
+            assert.equal(await x.post(draft, company), 'succeeded');
+            await bill.one(company, dayIn(-1), '432');
+            const opposite = await x.draft(company, 'both');
+            assert.equal(await x.post(opposite, company), 'succeeded');
+            const { rows } = await w.pool.query<{ net: string; n: string }>(
+              `SELECT sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net,count(*)::text AS n
+                 FROM platform.ledger_lines l JOIN platform.ledger_dimension_sets s ON s.set_id=l.dimension_set_id
+                WHERE l.company_id=$1 AND s.members @> $2::jsonb`,
+              [company, JSON.stringify([{ recordId: job }])],
+            );
+            assert.deepEqual(rows[0], { net: '0', n: '2' });
+          },
+        );
+
+        await t.test(
+          'the bill of a closed month came in two parts: a person says which month the second one is for',
+          async () => {
+            const company = await w.company();
+            await bill.six(company, 2);
+            await setClosedThroughAsOwner(
+              w.pool,
+              'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
+              [company, lastDayIn(-2)],
+            );
+            await bill.one(company, dayIn(-1, '08'), '200');
+            await bill.one(company, dayIn(-1, '09'), '232');
+            assert.deepEqual(await x.at(company, -1), [
+              'Came, look for which month 232.00',
+            ]);
+            await x.say(company, 'came', /of 9 .* is for/u);
+            // Both are of the month before, so its own is missing.
+            const [own, ...more] = await x.at(company, -1);
+            assert.match(own!, /^Not here /u);
+            assert.deepEqual(more, []);
+          },
+        );
+      },
+      false,
+      { volume: LINEAGE_INSTALL_VOLUME } as never,
+      (authored) =>
+        withExpected(...RULES)(applied(authored as never, DESIGN) as never),
+    );
+  },
+);

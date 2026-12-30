@@ -50,6 +50,8 @@ export interface JobLine {
   /** SHOP-RESULT-1A: the account kind of the line, and its other links. */
   readonly role?: string;
   readonly links?: Readonly<Record<string, string>>;
+  /** Fields a test added to the line, by their IDs. */
+  readonly values?: Readonly<Record<string, string>>;
 }
 
 function application(side: 'bill' | 'invoice', printedTax?: number) {
@@ -334,6 +336,7 @@ async function build(
             ...(line.months !== undefined && {
               [field('lines_recognition_periods')]: String(line.months),
             }),
+            ...line.values,
           },
           relations: {
             [`${NS}relation.custom_${type}_lines_parent`]: recordId,

@@ -140,6 +140,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             'kind', split_part(a.kind_role_id, ':role.', 2), 'class', k.role_class, 'active', a.active) ORDER BY a.account_code)
           FROM platform.ledger_accounts a JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
           WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)), '[]'),
+      -- The entries by hand that were turned back, and on which day: the way back names no journal in the lines of the books.
+      'back', coalesce((SELECT jsonb_object_agg(o.entry_number, to_char(r.accounting_date, 'YYYY-MM-DD')) FROM platform.ledger_entries r
+          JOIN platform.ledger_entries o ON (o.tenant_id, o.environment_id, o.company_id, o.entry_id) = (r.tenant_id, r.environment_id, r.company_id, r.reverses_entry_id)
+          WHERE (r.tenant_id, r.environment_id, r.company_id, r.entry_kind) = (t, e, company, 'reversal')
+            AND r.accounting_date > coalesce(c.closed_through, '-infinity') - interval '2 years'), '{}'),
       -- The accounts of the journals that repeat here: said beside a row, so that nobody writes both.
       'repeated', coalesce((SELECT jsonb_agg(DISTINCT l->>'account') FROM (
             SELECT DISTINCT ON (r.repeat_id) r.journal FROM platform.ledger_journal_repeats r

@@ -6,100 +6,21 @@
  * asked for once. The work, its supplier and the bill are made-up types.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { EXPECTED } from '../../packages/canonical-model/src/expected-source.js';
 import { applied } from '../helpers/books-ask-design.js';
 import {
-  BILLS,
   dayIn,
   expectedWorld,
   lastDayIn,
   sixBills,
   withExpected,
 } from '../helpers/expected-world.js';
-import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
+import { DESIGN, note, RULES, worksWorld } from '../helpers/expected-works.js';
 import { firstOf, today } from '../helpers/monthly-books-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
-
-const NS = 'northstar.app';
-const WORK = `${NS}:entity.custom_glaze_job`;
-const NOTE = `${NS}:entity.custom_fee_note`;
-const glaze = (local: string) => `${NS}:field.custom_glaze_job_${local}`;
-const note = (local: string) => `${NS}:field.custom_fee_note_${local}`;
-const NAMES = `${NS}:relation.custom_fee_note_lines_glaze_job`;
-const DONE_BY = `${NS}:relation.custom_glaze_job_done_by`;
-const DESIGN = [
-  {
-    kind: 'addRecordType',
-    label: 'Glaze job',
-    companyOwnership: 'entityOwned',
-    fields: [
-      { type: 'text', label: 'Name' },
-      { type: 'date', label: 'Finished on' },
-      { type: 'decimal', label: 'Hours', scale: 2 },
-      {
-        type: 'money',
-        label: 'Rate',
-        currency: { kind: 'fixed', code: 'CAD' },
-      },
-    ],
-  },
-  {
-    kind: 'declareLifecycle',
-    entity: WORK,
-    initial: 'Planned',
-    states: ['Planned', 'Done', 'Dropped'].map((label) => ({ label })),
-    transitions: [
-      { label: 'Finish', from: 'Planned', to: 'Done' },
-      { label: 'Drop', from: 'Done', to: 'Dropped', cancels: true },
-    ],
-  },
-  {
-    kind: 'addLink',
-    entity: WORK,
-    label: 'Done by',
-    target: `${NS}:entity.custom_account`,
-  },
-  {
-    kind: 'addLink',
-    entity: `${NS}:entity.custom_fee_note_lines`,
-    label: 'Glaze job',
-    target: WORK,
-  },
-  {
-    kind: 'addField',
-    entity: NOTE,
-    field: { type: 'date', label: 'From day' },
-  },
-  { kind: 'addField', entity: NOTE, field: { type: 'date', label: 'To day' } },
-];
-const RULES = [
-  BILLS,
-  {
-    kind: 'declareExpected',
-    label: 'Outside work',
-    entity: WORK,
-    day: glaze('finished_on'),
-    party: DONE_BY,
-    quantity: glaze('hours'),
-    price: glaze('rate'),
-    billed: NAMES,
-    // Dropped is called off: naming it makes nothing owed.
-    stages: ['done', 'dropped'].map(
-      (stage) => `${NS}:state.custom_glaze_job_${stage}`,
-    ),
-  },
-  {
-    kind: 'declareExpected',
-    label: 'Bills by their days',
-    entity: NOTE,
-    firstDay: note('from_day'),
-    lastDay: note('to_day'),
-  },
-];
 
 test(
   'finished work without a bill, and a paper that says its days, are owed at the end of each month, once',
@@ -112,73 +33,11 @@ test(
         const x = expectedWorld(w);
         const bill = sixBills(w);
         const key = (n: number) => firstOf(n).slice(0, 7);
-        const open = async (since = -1) => {
-          const company = await w.company();
-          await w.pool.query(
-            `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-             VALUES ($1,$2,$3,gen_random_uuid(),'2300','northstar.ledger:role.accrued_liability',true,'Costs owed')`,
-            [...w.scope, company],
-          );
-          await setClosedThroughAsOwner(
-            w.pool,
-            'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
-            [company, lastDayIn(since - 1)],
-          );
-          return company;
-        };
-        const work = async (
-          company: string,
-          day: string | null,
-          hours = '12',
-          moves: readonly ('finish' | 'drop')[] = ['finish'],
-        ) => {
-          const recordId = randomUUID();
-          const made = await w.world.invoke('custom_glaze_job_create', {
-            recordId,
-            legalEntityId: company,
-            values: {
-              [glaze('name')]: 'Blue tiles',
-              ...(day && { [glaze('finished_on')]: day }),
-              [glaze('hours')]: hours,
-              [glaze('rate')]: '95',
-            },
-            relations: { [DONE_BY]: w.party },
-          });
-          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-          for (const [i, move] of moves.entries()) {
-            const moved = await w.world.invoke(
-              `custom_glaze_job_action_${move}`,
-              { recordId, expectedRevision: i + 1 },
-            );
-            assert.equal(moved.outcome, 'succeeded', JSON.stringify(moved));
-          }
-          return recordId;
-        };
-        const named = async (
-          company: string,
-          day: string,
-          amount: string,
-          job: string,
-        ) =>
-          (
-            await w.document('fee_note', company, day, [
-              { amount, links: { [NAMES]: job } },
-            ])
-          ).issue(amount);
+        const { open, work, named, drafted } = worksWorld(w, x);
         const rows = async (company: string) =>
           (await x.told(company)).filter(
             (row) => !row.includes(` ${lastDayIn(0)} `),
           );
-        const drafted = async (company: string, answers = {}) => {
-          const { rowId } = await x.rowAt(company, 'missing');
-          const done = await x
-            .press(company, rowId, 'draftExpected')
-            .done({ account: '2300', ...answers });
-          assert.equal(done.kind, 'done', JSON.stringify(done));
-          return (done as { made: readonly { recordId: string }[] }).made[0]!
-            .recordId;
-        };
-
         await t.test(
           '12 hours at 95.00 without a bill: 1,140.00 on the account a person names once',
           async () => {

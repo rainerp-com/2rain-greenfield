@@ -177,6 +177,8 @@ export interface Kept {
   readonly ofGoods: readonly string[];
   readonly accounts: readonly ExpectedAccount[];
   readonly repeated: readonly string[];
+  /** Entries by hand that were turned back, by their number: on which day. */
+  readonly back: Readonly<Record<string, string>>;
   readonly words: readonly Word[];
   readonly takes: readonly Take[];
 }
@@ -448,15 +450,19 @@ function stoodOf({ days, nets, currency }: Booked, sign: 1n | -1n = 1n): Stood {
   });
 }
 /** An entry by hand on one account, as it stood. */
-function handOf(line: Booked): HandOn & { readonly currency: string } {
+function handOf(
+  line: Booked,
+  back: Kept['back'],
+): HandOn & { readonly currency: string } {
   const stood = stoodOf(line);
+  const turned = back[line.hand!];
   return {
     code: line.code,
     currency: line.currency,
     entry: line.hand!,
     day: line.days[0]!,
     amount: stood[0]!.amount,
-    stood,
+    stood: turned ? [...stood, { day: turned, amount: 0n }] : stood,
   };
 }
 /** The papers of a type behind these lines, each with its party. */
@@ -1503,7 +1509,7 @@ async function rowsOf(
             line.hand !== null &&
             !ours.has(line.record),
         )
-        .map(handOf)
+        .map((line) => handOf(line, kept.back))
     : [];
   const rows = [...things.values()].flatMap(({ thing, papers }) =>
     rowsOfThing(
