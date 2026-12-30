@@ -5063,6 +5063,13 @@ function companyAct({
             ...(type === 'text' && { maximumLength: most ?? 200 }),
             ...((type === 'choice' || type === 'several') && { after }),
             ...(from && { from }),
+            // The same for everybody: a ready-made set asks from these too.
+            ...(options && {
+              options: Object.entries(options).map(([one, words]) => ({
+                id: one,
+                label: words,
+              })),
+            }),
             ...((type === 'choice' || type === 'several') &&
               !options && { written: true as const }),
           }),

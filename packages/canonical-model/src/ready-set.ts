@@ -367,11 +367,24 @@ export function setOfActs(of: {
         })),
       },
       questions: asksInSet(act).map(
-        ({ id, label: asked, type, required }): ReadySetPlainQuestion => ({
+        ({
+          id,
+          label: asked,
+          type,
+          required,
+          options,
+        }): ReadySetPlainQuestion => ({
           questionId: `${stepId}${upper(id)}`,
           label: `${label}: ${asked}`,
           type: type as ReadySetPlainQuestion['type'],
           ...(required && { required }),
+          ...(type === 'choice' &&
+            options && {
+              options: options.map((one) => ({
+                optionId: one.id,
+                label: one.label,
+              })),
+            }),
         }),
       ),
     };

@@ -107,14 +107,17 @@ test(
                 assert.equal(page.status, 403, page.text.slice(0, 400));
                 assert.match(
                   page.text,
-                  /also need the right to “Set books start”/u,
+                  /also need the right to “Set the first day of the books \(books start\)”/u,
                 );
                 assert.doesNotMatch(page.html, /1010|2026-01-01|Bank/u);
               }
               await s.holds('buyer', null, [PUT]);
               const other = await s.at(MORE_ID, COMPANY, 'buyer').open();
               assert.equal(other.status, 403, other.text.slice(0, 400));
-              assert.match(other.text, /the right to “Put account”/u);
+              assert.match(
+                other.text,
+                /the right to “Add or change an account \(put account\)”/u,
+              );
               assert.doesNotMatch(other.html, /1710|Mooring\b/u);
               // The database says so too, whatever its caller leaves out.
               const { rows } = await w.pool.query<{ r: string }>(
@@ -166,7 +169,7 @@ test(
               assert.equal(read.status, 200, read.text.slice(0, 900));
               assert.match(
                 read.text,
-                /Set books start \(Done\).*Put account \(To do\).*1020/su,
+                /Set the first day of the books \(books start\) \(Done\).*Add or change an account \(put account\) \(To do\).*1020/su,
               );
               const over = await yard.yes(read);
               assert.match(
@@ -180,7 +183,7 @@ test(
               const back = await yard.press(over.form('reviewBack'));
               assert.match(
                 back.text,
-                /Set books start \(To do\).*Put account \(To do\)/su,
+                /Set the first day of the books \(books start\) \(To do\).*Add or change an account \(put account\) \(To do\)/su,
               );
             },
           );

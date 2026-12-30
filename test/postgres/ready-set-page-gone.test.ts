@@ -57,7 +57,7 @@ test(
           const gone = await more.press((await more.open()).form('reviewBack'));
           assert.match(
             gone.text,
-            /No page of this app has “Put account” any more, which would take it back/u,
+            /No page of this app has “Add or change an account \(put account\)” any more, which would take it back/u,
             gone.text.slice(0, 900),
           );
           assert.match(gone.text, /Nothing of this can be taken back/u);
