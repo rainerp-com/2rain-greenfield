@@ -14,6 +14,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { taxBoxesWorld, WEAR_LIST } from '../helpers/tax-boxes-world.js';
 
 const Q2 = ['2026-04-01', '2026-06-30'] as const;
@@ -293,6 +294,31 @@ test('TAX-BOXES-1: what a return holds', { timeout: 900_000 }, async (t) => {
               '2026-04-01 2026-06-30 0 filed 0',
             ]);
             assert.equal((await w.books(shop.id))['2300'], undefined);
+          },
+        );
+        await t.test(
+          'without one list, each in turn, no other return and no other value',
+          async () => {
+            const away = await w.company('One list away');
+            await w.owedAccount(away.id);
+            await w.issue('fee_note', '2026-04-10', [{ amount: '100' }], {
+              company: away.id,
+            });
+            await file(away.id, Q2);
+            const { runtime } = w.app;
+            const { asked: read } = await oneListAway({
+              admin: pool,
+              gateway: runtime.queryGateway,
+              run: (work) =>
+                runtime.entry.run({ headers: w.headers('manager') }, (view) =>
+                  work(view as never),
+                ),
+              company: away.id,
+            });
+            assert.deepEqual([...read].sort(), [
+              'northstar.taxbooks:source.returns',
+              'northstar.taxbooks:source.wear_table',
+            ]);
           },
         );
         await t.test(
