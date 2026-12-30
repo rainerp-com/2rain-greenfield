@@ -4,18 +4,18 @@
   "entries": [
     {
       "name": "bh1-account-picked",
-      "claim": "Money that several bank accounts could take goes through none until a person said which. The mutant takes the first of them.",
-      "file": "packages/operations-agent/src/review-asks.ts",
-      "original": "  if (said === undefined) return { refused: `${says}. ${how}` };",
-      "replacement": "  if (said === undefined) return { choice: choices[0]! };",
+      "claim": "The assistant may propose an account, but only the person's words, or a record that the plan rests on, let it be taken without a question. In every other case the plan waits in every chat as a card that names the account and its number, and nothing is booked before the yes. The mutant takes the word of the assistant.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        if (by.size !== 1 || !by.has(id))\n",
+      "replacement": "        if (by.size > question.choices.length)\n",
       "test": {
-        "files": ["test/postgres/books-hands.test.ts"]
+        "files": ["test/postgres/books-hands-choices.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/books-hands.test.ts",
-          "name": "the assistant books on made-up papers what a person books, to the cent",
-          "expected": "planId"
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account that nobody named waits for a yes in every chat",
+          "expected": "false !== true"
         }
       ]
     },
@@ -76,6 +76,40 @@
         {
           "file": "test/postgres/books-hands-choices.test.ts",
           "name": "two that disagree are asked about",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-limit-on-lines",
+      "claim": "A limit on the lines of money holds for the step that writes them: what the company forbids is refused, and what it asks about waits. The mutant tells the limits only of the money.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "      catalog.operationEntity(step.operation),\n      ...(step.opening ?",
+      "replacement": "      ...(step.opening ?",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "a limit on the lines of money holds for putting it on and taking it off",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-only-currency-first",
+      "claim": "The currency of the order or bill a paper comes from goes before the only one the company uses. The mutant takes the company's first.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "if (rests.size === 0 && code === own.home) return null;",
+      "replacement": "if (code === own.home) return null;",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "another company: its own books, and no paper or account of ours",
           "expected": "planId"
         }
       ]
