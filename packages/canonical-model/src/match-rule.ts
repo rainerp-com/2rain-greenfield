@@ -54,6 +54,18 @@ export function waitsWords(
   switch (waits.why) {
     case 'nothing':
       return 'Nothing that is open fits this amount.';
+    case 'namesAnother':
+      return `The text names ${waits.number}, which is open too. What fits is another one.`;
+    case 'longerName':
+      return `The text says ${waits.longer}, and what fits is of ${waits.name}.`;
+    case 'namesSomebody':
+      return `The text names ${waits.name}, so it may not be money between your own accounts.`;
+    case 'mirrorAsks':
+      return 'It fits. Money between two companies is booked only when a person says yes.';
+    case 'otherSide':
+      return 'Seen from the other account, that line may stand for something else.';
+    case 'outsideDays':
+      return `Another answer fits this amount too, ${days(waits.apart)} apart and so outside the days you allow.`;
     case 'several':
       return `${String(waits.answers)} answers fit this amount.`;
     case 'otherLine':

@@ -1,6 +1,6 @@
 -- CURRENCY-1 slice 2, the use itself (docs/execution/packets/CURRENCY-1.md, section 4).
 --
--- 1. platform.open_item_settlements (made in 0415): beside each use of a paper that carries a rate, what each of
+-- 1. platform.open_item_settlements (made in 0417): beside each use of a paper that carries a rate, what each of
 --    the two papers let go of at home, the entry that booked the difference, and the entry that
 --    took it back. Nothing stands there for home money. No login reads or writes it.
 -- 2. platform.open_item_settle: run by the one act that puts a payment on its paper, after its

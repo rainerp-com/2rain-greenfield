@@ -1,4 +1,4 @@
-// postgres-suite: postgres-365 (estimate 40 s)
+// postgres-suite: postgres-861 (estimate 100 s)
 /**
  * BANK-MATCH-1, slice 1: a match is a set of parts. Asked of the database: what adds up,
  * the wall for a line and for an entry with two people at once, a difference with its one
@@ -924,6 +924,183 @@ test(
               [JSON.stringify({ difference: { most: '2.50' } })],
             );
             assert.equal(most[0]!.most, '250,-1');
+          });
+        },
+      );
+
+      await t.test(
+        'a payment is taken as made with the match only where this very transaction wrote it',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 2100]]);
+          const older = randomUUID();
+          await w.entry(a, DAY, 2100, older);
+          const made = (client: PoolClient, recordId: string) =>
+            w.match(client, a, [
+              { lineId: line!, made: recordId, amount: 2100 },
+            ] as never);
+          await w.flow(async (client) => {
+            assert.match(
+              (await made(client, older)).outcome,
+              /bank\.entryUnavailable/u,
+              'the undo of this match would make somebody else’s payment void',
+            );
+          });
+          await w.flow(async (client) => {
+            const recordId = randomUUID();
+            const entryId = await w.writeEntry(client, a, DAY, 2100, {
+              recordId,
+              reasonCode: 'openItem.issue',
+            });
+            const done = await made(client, recordId);
+            assert.equal(done.outcome, 'admitted');
+            const { rows } = await client.query<{ kept: unknown }>(
+              `SELECT jsonb_build_array(by_itself, payments) AS kept FROM platform.bank_match_proofs WHERE match_set=$1`,
+              [done.made.matchSet],
+            );
+            assert.deepEqual(rows[0]!.kept, [false, [entryId]]);
+          });
+        },
+      );
+
+      await t.test(
+        'a journal is taken as made with the match only under a yes that this very transaction used up',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 2200]]);
+          await w.flow(async (client) => {
+            // The shape of a journal of a person: its own record, and the yes it was posted under.
+            const recordId = randomUUID();
+            const receipt = randomUUID();
+            await client.query(
+              "SELECT set_config('north_star.ledger_entry_written','',true)",
+            );
+            const { release } = await w.pointer();
+            await client.query(
+              `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'CAD',$4,$5,NULL)`,
+              [
+                release,
+                a.id,
+                JSON.stringify({ civil: DAY }),
+                JSON.stringify([
+                  { accountId: a.bank, side: 'D', amount: 2200 },
+                  { accountId: a.bank2, side: 'C', amount: 2200 },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: receipt,
+                  entryOrdinal: 1,
+                  sourceTypeId: 'northstar.app:entity.test_journal',
+                  recordId,
+                  sourceHeaderRevision: 1,
+                }),
+              ],
+            );
+            const made = await w.match(client, a, [
+              { lineId: line!, made: recordId, amount: 2200 },
+            ] as never);
+            assert.match(
+              made.outcome,
+              /bank\.entryUnavailable/u,
+              'the undo of this match would turn back somebody else’s journal',
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'by itself it books only in an open run of this person, only what the company said, up to its amount',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 49750]]);
+          const entryId = await w.entry(a, DAY, 50000);
+          const robot = await w.robot(a);
+          await assert.rejects(
+            w.pool.query(
+              `INSERT INTO platform.ledger_approval_grants (tenant_id,environment_id,grant_id,capability_id,principal_id,human_id,release_id,fence,operation_id,request_key,input,channel)
+                 VALUES ($1,$2,gen_random_uuid(),'northstar.ledger:capability.bank_match',$3,$3,gen_random_uuid(),1,'x',gen_random_uuid(),'{}','UI')`,
+              [w.tenant, w.environment, robot],
+            ),
+            /standing\.notAPerson/u,
+          );
+          await w.flow(async (client) => {
+            const run = await w.run(a);
+            const press = (
+              sure: string,
+              inRun: string | null = run,
+              who?: string,
+              channel?: string,
+            ) =>
+              w.step(
+                client,
+                a,
+                'match',
+                {
+                  act: 'match',
+                  parts: [
+                    { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
+                  ],
+                  proof: { sure, ...(inRun && { run: inRun }) },
+                },
+                who,
+                channel,
+              );
+            const asks = async (said: object, sure: string, why: string) => {
+              await w.rule(client, { ...FEE, ...said });
+              assert.match(
+                (await press(sure)).outcome,
+                /bank\.asksAPerson/u,
+                why,
+              );
+            };
+            await asks({}, 'exact', 'the company said nothing of it');
+            const itself = { difference: true };
+            await asks({ itself }, 'ask', 'it was not sure');
+            await asks(
+              { itself: {} },
+              'exactWithDifference',
+              'the company let it book no gap',
+            );
+            await asks({ itself: {} }, 'exact', 'a difference called exact');
+            await asks(
+              { itself: { ...itself, upTo: '497.49' } },
+              'exactWithDifference',
+              'above the amount',
+            );
+            await w.rule(client, {
+              ...FEE,
+              itself: { ...itself, upTo: '497.50' },
+            });
+            for (const [inRun, who, why] of [
+              [
+                await w.run(a, 'open', randomUUID()),
+                undefined,
+                'a run of somebody else',
+              ],
+              [run, robot, 'a robot in the run of a person'],
+              [await w.run(a, 'stopped'), undefined, 'a run that was stopped'],
+              [await w.run(b), undefined, 'a run in another company'],
+              [randomUUID(), undefined, 'a run that is not there'],
+            ] as const)
+              assert.match(
+                (await press('exactWithDifference', inRun, who)).outcome,
+                /bank\.asksAPerson/u,
+                why,
+              );
+            assert.match(
+              (await press('exactWithDifference', null, undefined, 'AGENT'))
+                .outcome,
+              /bank\.asksAPerson/u,
+              'the assistant that names no run passed as a press',
+            );
+            const done = await press(
+              'exactWithDifference',
+              run,
+              undefined,
+              'AGENT',
+            );
+            assert.equal(done.outcome, 'admitted');
+            const { rows } = await client.query<{ alone: boolean }>(
+              'SELECT by_itself AS alone FROM platform.bank_match_proofs WHERE match_set=$1',
+              [done.made.matchSet],
+            );
+            assert.equal(rows[0]!.alone, true);
           });
         },
       );

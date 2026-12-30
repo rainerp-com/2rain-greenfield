@@ -50,7 +50,7 @@ CREATE TABLE platform.currency_exchanges (
   undo_from_entry uuid,
   undo_to_entry uuid,
   -- The payment whose money changed its currency on the way, where it is one: then one of the two
-  -- accounts is what is owed, and the pair goes and comes back with that paper alone (0418).
+  -- accounts is what is owed, and the pair goes and comes back with that paper alone (0420).
   paper_entity text,
   paper_id uuid,
   PRIMARY KEY (tenant_id, environment_id, exchange_id),
@@ -85,7 +85,7 @@ CREATE TRIGGER currency_exchanges_kept BEFORE TRUNCATE ON platform.currency_exch
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
 
 -- 4b. Beside each use of a paper that carries a rate: what it let go of, and what booked the
--- difference. Filled by the act of 0418 alone.
+-- difference. Filled by the act of 0420 alone.
 CREATE TABLE platform.open_item_settlements (
   tenant_id uuid NOT NULL,
   environment_id uuid NOT NULL,
@@ -578,12 +578,14 @@ AS $$
     -- that act stored.
     THEN s.company_id = company AND original IS NULL AND kind = 'manual' AND north_star_internal.currency_entry_planned(company, provenance)
     WHEN cardinality(s.mirrors) > 0
-    THEN s.company_id = company AND north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+    -- BANK-MATCH-1 (0414): and what a match undoes: the difference that was booked with it.
+    THEN s.company_id = company AND (north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+      OR north_star_internal.bank_difference_planned(s, kind, lines, provenance, original))
     -- CURRENCY-1: a paper that was taken off its use in this very press, whose gain or loss was turned
     -- back first. It is held already, and in another currency it has no months and no goods.
     WHEN provenance->>'reasonCode' = 'openItem.void' AND (provenance->>'recordId')::uuid = ANY (s.currency_papers)
     THEN s.company_id = company AND kind = 'posting' AND original IS NOT NULL
-    ELSE coalesce(kind = 'posting' AND (original IS NULL OR provenance->>'reasonCode' = 'stock.shipmentMirror')
+    ELSE (s.company_id = company AND north_star_internal.bank_difference_planned(s, kind, lines, provenance, original)) OR coalesce(kind = 'posting' AND (original IS NULL OR provenance->>'reasonCode' = 'stock.shipmentMirror')
       AND s.company_id = company
       AND CASE
         -- DROP-SHIP-1: an arrival beside the slip that takes the same goods to the customer; and
@@ -664,7 +666,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     'from', coalesce(books.home_currency_from, 'found'),
     'fixed', EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id) = (t, e, company)),
     'known', (SELECT jsonb_agg(k.currency_code ORDER BY k.currency_code) FROM platform.ledger_currencies k),
-    -- What is not nothing in another currency, on accounts the end of a month works out (0417).
+    -- What is not nothing in another currency, on accounts the end of a month works out (0419).
     'open', (SELECT coalesce(jsonb_agg(jsonb_build_object('currency', o.currency_code, 'account', o.account) ORDER BY o.currency_code, o.account), '[]') FROM (
       SELECT x.currency_code, a.account_code || ' ' || a.label AS account FROM platform.ledger_balances x
         JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (x.tenant_id, x.environment_id, x.company_id, x.account_id)
@@ -783,7 +785,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       IF NOT EXISTS (SELECT FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id,a.kind_role_id)=
           (t,e,company,account,leg.role_id) AND a.active) THEN RAISE EXCEPTION 'ledger.accountInactive'; END IF;
       -- CURRENCY-1: an account in the money of the books. The paper meets the account in between, and
-      -- what the bank shows is a second entry (0418).
+      -- what the bank shows is a second entry (0420).
       IF leg.role_id='northstar.ledger:role.cash' AND leg.qualifier IS NULL AND NOT north_star_internal.currency_fits(
           (SELECT a FROM platform.ledger_accounts a WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,account)),period.home_currency,currency) THEN
         SELECT * INTO between_leg FROM north_star_internal.currency_cash_between(company,item_id,account,currency);

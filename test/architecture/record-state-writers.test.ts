@@ -275,7 +275,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
         'SALES-TAX-T7A re-declares the journal definer (0154): the same Ready-to-Posted move after its guarded header update, plus what a hand line on a tax account is for.',
       holdsNothing: SUPPLIED,
     },
-    'db/migrations/0414_home_currency.sql': {
+    'db/migrations/0416_home_currency.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -469,7 +469,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0203_customer_decision_stock_moves.sql',
     'db/migrations/0264_record_holds.sql',
     'db/migrations/0317_supplier_tax.sql',
-    'db/migrations/0414_home_currency.sql',
+    'db/migrations/0416_home_currency.sql',
   ]);
   assert.deepEqual(
     found,
@@ -727,7 +727,7 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0317_supplier_tax.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
-    'db/migrations/0414_home_currency.sql':
+    'db/migrations/0416_home_currency.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0127_customer_link_decisions.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',

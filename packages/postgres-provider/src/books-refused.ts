@@ -9,6 +9,16 @@ import { currencySentence } from '../../canonical-model/src/currency-words.js';
 const CODE =
   /^(?:ledger|openItem|openItemPost|openItemTax|documentTax|tax|bank)\.([A-Za-z]+)(?=$|[: ])/u;
 
+/** BANK-MATCH-1: what holds an undo back is said with what to do about it. */
+const SAID: Readonly<Record<string, string>> = {
+  entryMatched:
+    'It is matched with the bank. Undo the match first. Nothing was posted.',
+  entryFinished:
+    'It is matched with a bank statement that is finished. Take it back on a later day than that statement ends, or reopen the statement first. Nothing was posted.',
+  entryFinishedReopen:
+    'It is matched with a bank statement that is finished, and it can only be taken back on its own day. Reopen the statement first. Nothing was posted.',
+};
+
 /** What stands in the code, as words: `assetInService` is "asset in service". */
 export function booksRefused(error: unknown): string | null {
   for (
@@ -20,7 +30,10 @@ export function booksRefused(error: unknown): string | null {
     if (said) return `${said} Nothing was posted.`;
     const [, code] = CODE.exec(at.message.trim()) ?? [];
     if (code)
-      return `The books refused it, and gave this reason: ${code.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase()}. Nothing was posted.`;
+      return (
+        SAID[code] ??
+        `The books refused it, and gave this reason: ${code.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase()}. Nothing was posted.`
+      );
   }
   return null;
 }

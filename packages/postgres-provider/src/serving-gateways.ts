@@ -153,7 +153,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { companyActEngines } from './company-act-step.js';
-import { matchEngines } from './match-steps.js';
+import { bankMatching } from './match-steps.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -1029,6 +1029,8 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    // Built below; a page asks only once all of this stands.
+    acts: (kind) => engines.of(kind),
     beside: {
       [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
         untold: 0,
@@ -1215,6 +1217,12 @@ export function composeServingGateways(
     sender: NO_MAIL_SERVICE,
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
+  const matching = bankMatching({
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    policy,
+  });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1339,7 +1347,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...companyActEngines({ ...acting, pool: runtimePool, queryGateway }),
-    ...matchEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...matching.engines,
     ...statementEngines({
       ...acting,
       pool: runtimePool,
@@ -1381,6 +1389,8 @@ export function composeServingGateways(
     engines,
     ledgerFiles,
     stepButtons,
+    // BANK-MATCH-1: called by nobody; what may start it waits for the owner.
+    matchItself: matching.itself,
     figuresOfRecord: figuresRead,
     rowsOfRecord: sourceLists.rowsOfRecord,
     operationGateway,

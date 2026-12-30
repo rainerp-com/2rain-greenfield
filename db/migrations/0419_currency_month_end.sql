@@ -129,7 +129,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       RAISE EXCEPTION 'ledger.monthEndUnbound'; END IF;
     RETURN QUERY SELECT (SELECT jsonb_agg(l->'home' ORDER BY n) FROM jsonb_array_elements(wanted) WITH ORDINALITY o(l, n)), NULL::numeric, 'homeOnly';
   ELSIF kind = 'manual' AND provenance->>'reasonCode' IN ('settlement.exchange', 'settlement.exchangeBack') THEN
-    -- The difference of uses: worked out again from the rows the act stored in this transaction (0418).
+    -- The difference of uses: worked out again from the rows the act stored in this transaction (0420).
     back := provenance->>'reasonCode' = 'settlement.exchangeBack'; granted := (provenance->>'grantId')::uuid;
     wanted := north_star_internal.currency_use_lines(company, granted, back);
     IF NOT EXISTS (SELECT FROM platform.open_item_settlements s WHERE (s.tenant_id, s.environment_id, s.company_id, s.currency_code) = (t, e, company, currency_ordered.currency)
@@ -515,7 +515,7 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
       OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
         WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint)) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
   -- One that a link names is worth no more than its paper let go of, and what is over at the rate of
-  -- that paper (0418), worked out again.
+  -- that paper (0420), worked out again.
   IF x.rate_from = 'credited' AND debits > north_star_internal.currency_credit_most(x.company_id, x.follows_entry, x.record_id, whole, x.rate, x.currency_code, home) THEN
     RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF;
   IF x.rate_from = 'rate' THEN

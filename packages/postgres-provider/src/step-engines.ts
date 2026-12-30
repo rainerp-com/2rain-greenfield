@@ -357,6 +357,9 @@ export interface StepEngine {
       readonly filled: boolean;
       /** What was typed to look for a record, by ask. */
       readonly search: StepAnswers;
+      /** TICK-ACT-1: one of several ticked rows, read with the others and not by
+       * itself: an act may then do only what needs no look of its own. */
+      readonly ticked?: true;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
       /** Only at the yes: the proof its review gave, to read the same thing
@@ -400,6 +403,15 @@ export interface StepEngine {
     thing: StepThing,
     requestKey: string,
   ): Promise<StepDone | null>;
+  /** BANK-MATCH-1: what the act would find on these rows of a source, as columns
+   * of the rows of one page (`known: 'shown'`), by the column's ID. It reads as
+   * this person, writes nothing, and says of a row it had no time for that it
+   * was not looked at. */
+  tells?(
+    view: RequestRuntimeView,
+    company: string,
+    rowIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Readonly<Record<string, string | null>>>>;
   /** The companies this person may act in: for an entry that asks for one. */
   companies?(view: RequestRuntimeView): Promise<readonly string[]>;
   /** What the parts before did, where a yes that goes on is stopped. */

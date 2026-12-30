@@ -13,6 +13,7 @@ import {
   compileCreditLimit,
   creditLimitProblem,
 } from './credit-limit.js';
+import { bankedLinksOf } from './bank-matched.js';
 import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
@@ -1190,6 +1191,23 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
+  },
+  /** BANK-MATCH-1: all that the linked records booked on accounts with statements was shown by
+   * the bank. */
+  bankMatched: {
+    problem: (revision, entityId, c) =>
+      bankedLinksOf(revision, entityId).some(
+        (one) => one.relationId === c.relationId,
+      )
+        ? null
+        : 'an action waits for the bank through a link with a record type that books on an account with statements and that people can read',
+    compile: (revision, entityId, c) => {
+      const link = bankedLinksOf(revision, entityId).find(
+        (one) => one.relationId === c.relationId,
+      );
+      return link ? { kind: c.kind, ...link, otherwise: c.otherwise } : null;
+    },
+    reads: (c) => [{ of: c.entityId, queryId: c.readQueryId }],
   },
   /** GOING-OUT-1: what the bills of the record owe is paid. */
   billsPaid: {

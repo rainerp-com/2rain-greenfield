@@ -702,7 +702,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   reversal uuid; ticked boolean; made platform.bank_match_sets; parts jsonb; together uuid[]; undone jsonb; BEGIN
   SELECT * INTO head FROM north_star_internal.bank_apply_head(grant_key, 'northstar.ledger:capability.bank_match',
     'northstar.ledger:permission.bank_reconcile', released, expected_fence, operation, request_key, channel,
-    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId','currency','act','parts','matchSet']);
+    policy_version, input, ARRAY['reconciliationId','reconciliationRevision','match','unmatch','bankAccountId','currency','act','parts','matchSet','proof']);
   ticked := north_star_internal.role_press_only('prepareMonth', head.company,
     'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank');
   IF args ? 'act' THEN

@@ -40,6 +40,7 @@ import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { recordGetOf } from './record-fact.js';
 import {
+  BANK_FITS_SOURCE,
   BANK_LINES_SOURCE,
   BANK_MATCHES_SOURCE,
   BANK_STATEMENTS_SOURCE,
@@ -1451,23 +1452,30 @@ const STATEMENT_ENTRIES = {
 
 const matchEntry = (
   kind: StepEngineKind,
-  sourceId: string,
+  /** The first is the one its button names itself by. */
+  sourceIds: readonly [string, ...string[]],
   button: Pick<
     StepButton,
     'label' | 'does' | 'asks' | 'reads' | 'again' | 'undo'
   >,
+  ticked?: TickedRows,
 ): StepCatalogEntry =>
   engine(kind, ['record', 'figures'], {
     onlyByYes: 'posts',
+    ...(ticked && { ticked }),
     notAStep: 'a person reads what a line of a statement is tied to',
     button: {
       version: 1,
-      on: { row: sourceId },
+      on: { row: sourceIds[0] },
       offered: {
         byDesign: ({ part }) => {
           const operationIds = matchesLines(part('operations'));
           return operationIds.length
-            ? [{ sourceId, operationIds, needs: 'any' as const }]
+            ? sourceIds.map((sourceId) => ({
+                sourceId,
+                operationIds,
+                needs: 'any' as const,
+              }))
             : [];
         },
       },
@@ -1487,26 +1495,38 @@ const matchEntry = (
   });
 /** BANK-MATCH-1: a line of a statement and what it stands for in the books. */
 const MATCH_ENTRIES = {
-  matchLine: matchEntry('matchLine', BANK_LINES_SOURCE, {
-    label: 'Match with the books',
-    does: 'It ties a line of a statement to the entries it stands for. A small difference is booked with it, where the company said in Customize how much and on which account.',
-    asks: [
-      ask('entries', 'What this line stands for', 'several', {
-        starts: 'now',
-      }),
-      ask(
-        'part',
-        'More of that entry is still to come, so nothing of it is a difference',
-        'yesNo',
-      ),
-    ],
-    reads: ['the line, and what is open in the books of its account'],
-    again: 'A line is matched once.',
-    undo: 'Undo the match, on its row under “Matches with the bank”.',
-  }),
-  undoMatch: matchEntry('undoMatch', BANK_MATCHES_SOURCE, {
+  matchLine: matchEntry(
+    'matchLine',
+    [BANK_LINES_SOURCE, BANK_FITS_SOURCE],
+    {
+      label: 'Match with the books',
+      does: 'It ties a line of a statement to what it stands for: entries of the books, open invoices and bills, for which it books the payment, or the same money on another account of your own, for which it books the move. A small difference is booked with it, where the company said in Customize how much and on which account.',
+      asks: [
+        ask('entries', 'What this line stands for', 'several', {
+          starts: 'now',
+        }),
+        ask(
+          'part',
+          'More of that entry is still to come, so nothing of it is a difference',
+          'yesNo',
+        ),
+      ],
+      reads: [
+        'the line, what is open in the books of its account, and the open papers it may pay',
+      ],
+      again: 'A line is matched once.',
+      undo: 'Undo the match, on its row under “Matches with the bank”. A payment that was made with it goes too.',
+    },
+    {
+      by: 'row',
+      together: ['each'],
+      most: 20,
+      says: 'Each ticked line that fits exactly is matched by itself, with the payment or the move it stands for. A line that needs a look is left out, and why is said.',
+    },
+  ),
+  undoMatch: matchEntry('undoMatch', [BANK_MATCHES_SOURCE], {
     label: 'Undo a match',
-    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it.',
+    does: 'It takes a match apart, all of it at once, and turns back in the books what was booked with it. A payment it made is taken off its papers and made void.',
     asks: [],
     reads: ['the lines and entries of the match'],
     again: 'A match is undone once.',

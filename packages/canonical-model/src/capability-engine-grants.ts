@@ -118,7 +118,7 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
       '',
       true,
     ),
-    // CURRENCY-1 (migration 0414): who types rates is named, never implied.
+    // CURRENCY-1 (migration 0416): who types rates is named, never implied.
     row('currency_setup', 'books_configure', 'books'),
     row('currency_rate', 'currency_rates_write', 'currency', '', true),
     row('currency_account', 'books_configure', 'books'),

@@ -23,8 +23,8 @@
       "name": "bg1-money-booked-twice",
       "claim": "One form books the money between two accounts once, however often its yes is sent (money; silent harm: the transfer is in the books twice).",
       "file": "packages/postgres-provider/src/money-move-step.ts",
-      "original": "await book(view, journal, requestKey, {",
-      "replacement": "await book(view, journal, crypto.randomUUID(), {",
+      "original": "write(view, journal, requestKey, {",
+      "replacement": "write(view, journal, crypto.randomUUID(), {",
       "test": {
         "files": ["test/postgres/books-gaps-money.test.ts"]
       },
@@ -46,8 +46,8 @@
         },
         {
           "file": "test/postgres/books-gaps-money.test.ts",
-          "name": "its journal is turned back like any other",
-          "expected": "deep-equal"
+          "name": "its journal is turned back like any other, once no bank is matched with it",
+          "expected": "!== '60000'"
         }
       ]
     },
@@ -71,7 +71,7 @@
     {
       "name": "bg1-bank-lines-of-another-company",
       "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
-      "file": "db/migrations/0417_currency_month_end.sql",
+      "file": "db/migrations/0419_currency_month_end.sql",
       "original": "      WHERE (a.tenant_id, a.environment_id, a.company_id) = (t, e, company)\n        AND (a.kind_role_id",
       "replacement": "      WHERE (a.tenant_id, a.environment_id) = (t, e)\n        AND (a.kind_role_id",
       "test": {
@@ -127,7 +127,7 @@
     {
       "name": "bg1-matched-line-still-waits",
       "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
-      "file": "db/migrations/0417_currency_month_end.sql",
+      "file": "db/migrations/0419_currency_month_end.sql",
       "original": "        AND k.matched IS DISTINCT FROM l.amount\n",
       "replacement": "",
       "test": {

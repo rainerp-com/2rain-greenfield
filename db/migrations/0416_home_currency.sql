@@ -188,7 +188,7 @@ DECLARE home text; worth record; bare jsonb; near jsonb; BEGIN
   IF EXISTS (SELECT FROM jsonb_array_elements(components) c WHERE (c->>'tax')::numeric <> 0) THEN
     RAISE EXCEPTION 'ledger.currencyTax'; END IF;
   -- What arrived or left in home money is what it is worth, whatever the rate; else the same answer
-  -- the writer asks for (0418).
+  -- the writer asks for (0420).
   IF plan ? 'moved' THEN
     -- More than a tenth away from the rate of the day, where there is one, is looked at twice.
     near := NULL; BEGIN
