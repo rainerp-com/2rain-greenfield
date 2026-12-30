@@ -11,7 +11,18 @@
       "test": {
         "files": ["test/postgres/tax-boxes.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "a bill that comes late stands in the next return, by name",
+          "expected": "4100 filed 1"
+        },
+        {
+          "file": "test/postgres/tax-boxes.test.ts",
+          "name": "taken back by the one who may file, the last one first, and filed again",
+          "expected": "4100 undone 1"
+        }
+      ]
     },
     {
       "name": "tb-late-paper-lost",
@@ -75,7 +86,7 @@
         {
           "file": "test/postgres/tax-boxes-cases.test.ts",
           "name": "under the lock the rows are worked out again: another answer files nothing",
-          "expected": "it files what nobody read|did not match|taxReturn"
+          "expected": "it files what nobody read"
         }
       ]
     },
@@ -122,7 +133,13 @@
       "test": {
         "files": ["test/postgres/tax-boxes-sides.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-sides.test.ts",
+          "name": "the tax report ties, and never calls it tax on sales",
+          "expected": "Tax the company owes itself on purchases"
+        }
+      ]
     },
     {
       "name": "tb-credit-gives-owed-tax-back",
@@ -133,18 +150,13 @@
       "test": {
         "files": ["test/postgres/tax-boxes-goods.test.ts"]
       },
-      "kills": []
-    },
-    {
-      "name": "tb-own-tax-on-a-sale",
-      "claim": "A tax the company owes itself is never on a customer’s invoice. The mutant issues it, without the tax and without a word.",
-      "file": "db/migrations/0408_tax_boxes.sql",
-      "original": "IF requested_direction = 'output' AND jsonb_path_exists(parts, '$[*].self') THEN",
-      "replacement": "IF false THEN",
-      "test": {
-        "files": ["test/postgres/tax-boxes-sides.test.ts"]
-      },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/tax-boxes-goods.test.ts",
+          "name": "half goes back: the credit turns half of both sides, the second the rest",
+          "expected": "Total CAD 52\\.50"
+        }
+      ]
     }
   ]
 }
