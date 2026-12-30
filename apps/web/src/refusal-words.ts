@@ -236,7 +236,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
     assistant: 'settlementRefused spendingIsolation spendingKept',
     bank: 'appendOnly postedLinesBound',
-    outside: 'contract ticketOver',
+    outside: 'contract failed requiresReadCommitted ticketOver',
     billClaim:
       'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired reversalMismatch voidIncomplete',
     billing: 'chargeImmutable issuedChargesUnmatched',
@@ -276,7 +276,6 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
-    outside: 'failed requiresReadCommitted',
     postingRule: 'unbalanced',
     pressUndo: 'unbound',
     recognition:
