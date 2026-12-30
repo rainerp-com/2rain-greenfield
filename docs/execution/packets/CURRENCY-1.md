@@ -8,6 +8,13 @@ Branch `packet/CURRENCY-1` from 8533dff33 (BATCH-288). Critical: every posting. 
 
 **RULE ZERO.** Blocks: the button block, lists over a source, the register of parts (`engine-parts.ts`). The part "Other currencies" is registered there and placed by the company; nothing goes into `bookkeeping/workspace.ts`. The engine knows amounts, days and currencies; it knows no paper, no bank and no country. It works for every type that posts: papers with an open amount, own types with a posting rule, journals.
 
+## What stands (the build)
+**Slice 1, done in code:** migration 0408 (the stream has no gaps, so it cannot be 0426 yet), three acts in `books-acts.ts`, `currency-review.ts`, the list "Exchange rates". Tests: `home-currency`, `currency-acts`. Controls: `CURRENCY-1.expected-red.json`, 11, each run red and put back.
+The register of parts of BOOKS-PARTS-1 (its slice 1, 6c4751137b) is merged here, because the buttons hang on it.
+One function more than the design names: `platform.currency_setup_read` (`north_star_runtime`, reads what is set up; asks `books_configure`, the rates' right or `journal_read`). The source reader is `north_star_internal.currency_source_rates` (`north_star_module_runtime`; `journal_read`).
+Two operations of the books carry the acts, each with an own permission: `bookkeeping_currency_setup`, `bookkeeping_currency_rate` (the second is never in a role's "all").
+**Tests that held another currency in books at home in CAD** set it up first, or prove its refusal: goods, equipment and tax in USD are refused now (`company-moves-refused`, `asset-lines`, `sales-tax-amounts`, `tax-report`).
+
 ## For the owner's list (nothing is taken as given)
 **One new right**, `currency_rates_write` ("type exchange rates"). No role has it until a company ticks it. **No new login, no table grant.** Two permanent names of accounts (section 5).
 

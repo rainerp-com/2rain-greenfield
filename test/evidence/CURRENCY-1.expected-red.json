@@ -184,6 +184,11 @@
           "file": "test/postgres/currency-acts.test.ts",
           "name": "a rate, its correction, and one far off",
           "expected": "first rate for USD"
+        },
+        {
+          "file": "test/postgres/currency-acts.test.ts",
+          "name": "the currency of the books stays once they hold an entry",
+          "expected": "That cannot change once they hold an entry"
         }
       ]
     },
