@@ -48,6 +48,45 @@
           "file": "test/postgres/charge-speed.test.ts",
           "name": "any stage: ten orders of every kind, on one page and each by itself, say what each says when nothing is asked together",
           "expected": ", on the page"
+        },
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "what was typed by hand is told as too much, on its own order alone",
+          "expected": "CAD"
+        }
+      ]
+    },
+    {
+      "name": "cs1-no-part-of-an-order",
+      "claim": "When a page's time is up in the middle of an order, the order says so and no sum of some of its lines is told (silent harm: an amount too small, shown as the whole).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "          else if (cell?.kind === 'later')\n            return refusedCell(cell.reason, 'later');",
+      "replacement": "          else if (cell?.kind === 'later') continue;",
+      "test": {
+        "files": ["test/postgres/charge-speed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed.test.ts",
+          "name": "the time is up in the middle of an order: that order is not told in part, and the first is whole",
+          "expected": "is told in part after"
+        }
+      ]
+    },
+    {
+      "name": "cs1-own-records-on-a-page",
+      "claim": "A row read together with the others of its page is held to the person's own records as one read by itself is (silent harm: the amounts of somebody else's order).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        request.filterPlans.map((plan) =>\n          plan.kind === 'ownRecordsPlan'\n            ? resolveOwnRecords(storage, plan)\n            : plan,\n        ),\n        values,\n        predicates,\n      );\n      const { rows }",
+      "replacement": "        request.filterPlans.filter((plan) => plan.kind !== 'ownRecordsPlan'),\n        values,\n        predicates,\n      );\n      const { rows }",
+      "test": {
+        "files": ["test/postgres/charge-speed-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/charge-speed-kinds.test.ts",
+          "name": "who sees only their own orders gets the amounts of those, and of the others nothing",
+          "expected": "is told an amount"
         }
       ]
     }
