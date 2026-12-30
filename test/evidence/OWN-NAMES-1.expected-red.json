@@ -26,6 +26,11 @@
           "file": "test/postgres/own-names.test.ts",
           "name": "the job this one belongs to: for whom it is",
           "expected": "Secret client"
+        },
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "BATCH-287: a record of a type all companies share is named only to who may open its page",
+          "expected": "another person's job was named"
         }
       ]
     },
