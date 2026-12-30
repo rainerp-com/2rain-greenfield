@@ -25,7 +25,14 @@ Branch `packet/OUTSIDE-1-A2` from packet/OUTSIDE-1-A1 at 1674b1d40a. Design: `OU
 - A warning is no need and does not stand there. An action that was done, and a finished record, show nothing.
 
 ## Proof
-TO_FILL
+- **Random designs:** `test/postgres/step-needs-random.test.ts`: six actions with every kind that needs no engine, with and without "asked only when", 45 records nobody chose; the page, then the press. A failure names its seed (`NEEDS_SEED`); run here with 20261230 and 7. The same file: what Ben may not read is changed behind his back, and his page says the same to the letter; all rows held by somebody else, and the page waits for nobody.
+- **The engines:** `test/helpers/needs-beside.ts` asks the page before every press of eight older tests and compares: bills paid, credit limit, parts taken, billed and back, clocks, bookings, counts, signatures, files, lines. Each kind has to have stood both ways, or the file is red. Nothing of those tests changed but one line, and one action more for "back".
+- **By clicking:** `test/postgres/step-needs-clicks.test.ts` in Chromium: the owner chooses "Send", twelve things stand on it, two records, and Ben.
+- **Unit:** `test/unit/step-needs.test.ts` (6).
+- **Found by it and cured:** five places held a row for a page that only looks; a place for files had no name.
+- **Controls, all run red and restored:** `sn-kind-differs`, `sn-told-by-the-thing`, `sn-told-by-what-is-left-out` (the two of the row), `sn-field-kept`, `sn-outside-by-silence`. OLDER_CONTROLS
+- **Green in the sandbox:** GATES
+- **Time:** TIME
 
 ## Limits
 - What the platform itself checks beside the company's rules (a clock on a finishing action, a hold, an approval, the right to press) is not listed: the page has other places for it.
