@@ -263,7 +263,7 @@ test('a choice or a currency that this release does not know is told to nobody, 
   await put(MACHINE, machine, SITE, true);
   const job = await w.made(JOB, { name: 'Floor', value: '80' });
   await put(JOB, job, OF_JOB, machine);
-  await put(JOB, job, CURRENCY, 'later');
+  await put(JOB, job, CURRENCY, 'q7x');
   for (const [at, kind] of [
     NO_KIND,
     'northstar.app:option.custom_jobs_lines_kind_paint',
@@ -284,7 +284,7 @@ test('a choice or a currency that this release does not know is told to nobody, 
   // One record, what it links to and its lines, as the visitor reads them.
   const { html, ...preview } = await previewed(job);
   const seen = await visited(job);
-  assert.doesNotMatch(html, /of_later|\blater\b/u, 'an ID or a code is shown');
+  assert.doesNotMatch(html, /of_later|q7x/u, 'an ID or a code is shown');
   assert.deepEqual(
     { ...preview, lines: undefined },
     { ...seen, lines: undefined },
@@ -299,7 +299,7 @@ test('a choice or a currency that this release does not know is told to nobody, 
   assert.ok(!preview.lines[0]!.some(([label]) => label === 'Charge'));
   assert.equal(
     band(html),
-    `${LEFT_OUT}: “Machine · Size” in “What we have done”, “Charge” in “Lines”, “Kind” in “Lines”`,
+    `${LEFT_OUT}: “Machine · Size” in “What we have done”, “Charge” in “Tasks”, “Kind” in “Tasks”`,
   );
   assert.doesNotMatch(page(html), /Not shown outside|Unknown/u);
 
@@ -311,7 +311,7 @@ test('a choice or a currency that this release does not know is told to nobody, 
     );
     const list = await answer.text();
     assert.equal(answer.status, 200, list.slice(0, 400));
-    assert.doesNotMatch(list, /of_later|\blater\b/u, 'an ID is shown');
+    assert.doesNotMatch(list, /of_later|q7x/u, 'an ID is shown');
     const card = /<li>(?:(?!<\/li>).)*Mixer.*?<\/li>/su.exec(list)?.[0];
     assert.ok(card, view);
     assert.doesNotMatch(card, /Size/u);

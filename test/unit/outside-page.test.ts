@@ -4,10 +4,28 @@
  * made up in the test; the code names none of them.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import test from 'node:test';
 
+import ts from 'typescript';
+
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
+import { outsideAnswerOf } from '../../apps/web/src/outside-answers.js';
 import { outsideDocument } from '../../apps/web/src/outside-page.js';
+import {
+  drawOutsidePage,
+  OUTSIDE_STYLESHEET_HREF,
+  outsideText,
+  type OutsideAnswer,
+  type OutsideShown,
+} from '../../apps/web/src/outside-parts.js';
+import {
+  OUTSIDE_LANGUAGES,
+  OUTSIDE_WORD_KEYS,
+  OUTSIDE_WORDS,
+} from '../../apps/web/src/outside-words.js';
+import { staticAsset } from '../../apps/web/src/surface-assets.js';
 import {
   normalizeApplicationPackage,
   outsidePageProblem,
@@ -25,7 +43,7 @@ import {
   onTheSite,
   viewIdOf,
 } from '../helpers/outside-fixture.js';
-import { shop } from '../helpers/role-reads-fixture.js';
+import { entity, JOB, MACHINE, shop } from '../helpers/role-reads-fixture.js';
 
 type Json = Record<string, unknown>;
 const made = (...changes: readonly unknown[]) => {
@@ -492,4 +510,410 @@ test('the name of a record leads to it, and an address is only an address', () =
   );
   assert.ok(page('table').includes(`<td>${link}</td><td>80</td>`));
   assert.ok(page('table').includes('<td><a href="/?record=2">–</a></td>'));
+});
+
+/** All that the shared part loads when it runs, its own files first. */
+function loadedBy(entry: string): string[] {
+  const files = new Set<string>();
+  const others = new Set<string>();
+  const walk = (file: string) => {
+    if (files.has(file)) return;
+    files.add(file);
+    const load = (from: ts.Node | undefined) => {
+      // An address that is worked out is on no list.
+      const name =
+        from && ts.isStringLiteralLike(from) ? from.text : `? in ${file}`;
+      if (name.startsWith('.'))
+        walk(resolve(dirname(file), name.replace(/\.js$/u, '.ts')));
+      else others.add(name);
+    };
+    const visit = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly)
+        load(node.moduleSpecifier);
+      if (
+        ts.isExportDeclaration(node) &&
+        !node.isTypeOnly &&
+        node.moduleSpecifier
+      )
+        load(node.moduleSpecifier);
+      if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) &&
+            node.expression.text === 'require'))
+      )
+        load(node.arguments[0]);
+      ts.forEachChild(node, visit);
+    };
+    visit(
+      ts.createSourceFile(
+        file,
+        readFileSync(file, 'utf8'),
+        ts.ScriptTarget.Latest,
+      ),
+    );
+  };
+  walk(resolve(entry));
+  return [
+    ...[...files].map((file) => relative('.', file).replaceAll('\\', '/')),
+    ...others,
+  ].sort();
+}
+
+test('the part that draws the pages for people outside loads what is on this list and nothing else', () => {
+  assert.deepEqual(loadedBy('apps/web/src/outside-parts.ts'), [
+    'apps/web/src/design-tokens.ts',
+    'apps/web/src/html.ts',
+    'apps/web/src/look-attributes.ts',
+    'apps/web/src/outside-parts.ts',
+    'apps/web/src/outside-words.ts',
+    'apps/web/src/surface-assets.ts',
+    'node:crypto',
+    'node:fs',
+    'node:module',
+    'node:path',
+    'node:zlib',
+    'packages/canonical-model/src/brand-colour.ts',
+    'packages/canonical-model/src/company-look.ts',
+    'packages/canonical-model/src/money-text.ts',
+    'zod',
+  ]);
+  // And the walk sees what the pages of staff load.
+  assert.ok(
+    loadedBy('apps/web/src/outside-page.ts').includes(
+      'apps/web/src/surface-client.ts',
+    ),
+  );
+});
+
+/** The page as the public site will put it together: no band, no note. */
+const site = (
+  parts: readonly OutsideShown[],
+  more: Partial<Parameters<typeof drawOutsidePage>[0]> = {},
+) => {
+  const drawn = drawOutsidePage({ title: '1', company: '2', parts, ...more });
+  return {
+    ...drawn,
+    body: drawn.header + drawn.heading + drawn.sections.join(''),
+  };
+};
+type Answer = OutsideAnswer & { readonly label: string };
+/** A row of answers in words, without what there is no word for. */
+const row = (answers: readonly Answer[]) =>
+  answers.flatMap(({ label, ...answer }) => {
+    const text = outsideText(answer);
+    return text === undefined ? [] : [{ label, text }];
+  });
+/** The same answers in every place where records stand. */
+const everywhere = (rows: readonly (readonly Answer[])[]) => {
+  const said = rows.map(row);
+  return {
+    cards: site([
+      { kind: 'records', as: 'cards', title: '3', more: false, records: said },
+    ]).body,
+    table: site([
+      { kind: 'records', as: 'table', title: '3', more: false, records: said },
+    ]).body,
+    'one record': site([{ kind: 'record', values: said.at(-1)! }]).body,
+    lines: site([{ kind: 'lines', title: '3', more: false, lines: said }]).body,
+  };
+};
+
+test('every answer of the readers has its words, and what is not known has none', () => {
+  for (const [answer, words] of [
+    [{ kind: 'text', value: 'As typed 1.50' }, 'As typed 1.50'],
+    [{ kind: 'address', value: '1 Test Street' }, '1 Test Street'],
+    [{ kind: 'enum', value: 'Large' }, 'Large'],
+    [{ kind: 'boolean', value: true }, 'Yes'],
+    [{ kind: 'boolean', value: false }, 'No'],
+    [{ kind: 'integer', value: '120' }, '120'],
+    [{ kind: 'exactDecimal', value: '45.500' }, '45.5'],
+    [{ kind: 'exactDecimal', value: '1250.5', unit: 'CAD' }, '1,250.50 CAD'],
+    [{ kind: 'money', value: '9', unit: 'CAD' }, '9.00 CAD'],
+    [{ kind: 'quantity', value: '12.0', unit: 'm2' }, '12 m2'],
+    [{ kind: 'date', value: '2026-05-04' }, 'May 4, 2026'],
+    [{ kind: 'dateTime', value: '2026-05-04T00:00:00+00:00' }, 'May 4, 2026'],
+    [
+      { kind: 'dateTime', value: '2026-05-04T09:30:00+00:00' },
+      'May 4, 2026, 9:30 AM UTC',
+    ],
+    [{ kind: 'time', value: '09:30:00' }, '09:30:00'],
+    [{ kind: 'text', value: null }, null],
+    [{ kind: 'enum', value: null }, null],
+    [{ notAvailable: true }, 'Not available'],
+    // No word: a choice or stage without one, a unit nobody named, a kind of
+    // field that is new.
+    [{ kind: 'enum' }, undefined],
+    [{ kind: 'money', value: '9' }, undefined],
+    [{ kind: 'money', value: '9', unit: null }, undefined],
+    [{ kind: 'money', value: '9', unit: 'shop.north:unit.x' }, undefined],
+    [
+      { kind: 'exactDecimal', value: '9', unit: 'shop.north:unit.x' },
+      undefined,
+    ],
+    [{ kind: 'quantity', value: '12' }, undefined],
+    [{ kind: 'later', value: 'shop.north:gate' }, undefined],
+  ] satisfies readonly (readonly [OutsideAnswer, string | null | undefined])[])
+    // Node writes a narrow space before AM in some versions of its zone data.
+    assert.equal(
+      outsideText(answer)?.replaceAll('\u202f', ' '),
+      words ?? undefined,
+      JSON.stringify(answer),
+    );
+  assert.equal(outsideText({ kind: 'enum', value: null }), null);
+});
+
+test('a choice, a stage and a unit that are not known are left out with their label wherever records stand', () => {
+  const { payload } = pageManifest(
+    {
+      kind: 'addField',
+      entity: entity(MACHINE),
+      field: { label: 'Finish', type: 'choice', options: ['Matt', 'Gloss'] },
+    },
+    {
+      kind: 'addField',
+      entity: entity(MACHINE),
+      field: {
+        label: 'Weight',
+        type: 'quantity',
+        unit: 'kg',
+        scale: 1,
+      },
+    },
+    {
+      kind: 'addField',
+      entity: entity(MACHINE),
+      field: { label: 'Currency', type: 'currency', required: false },
+    },
+    {
+      kind: 'addField',
+      entity: entity(MACHINE),
+      field: {
+        label: 'Fee',
+        type: 'money',
+        currency: { kind: 'stored', fieldLabel: 'Currency' },
+      },
+    },
+  );
+  const view = { projections: { surface: { payload } } } as never;
+  const at = (local: string) => `northstar.app:field.${MACHINE}_${local}`;
+  const CURRENCY = at('currency');
+  const STAGE = `northstar.app:derived_state_field.machine.${JOB}`;
+  const fields = (payload.surfaces as Json[]).flatMap(
+    (one) => (one.fields ?? []) as { fieldId: string; options?: Json[] }[],
+  );
+  const known = (fieldId: string) => {
+    const option = fields.find((one) => one.fieldId === fieldId)?.options?.[0];
+    assert.ok(option, fieldId);
+    return option as { optionId: string; label: string };
+  };
+  const [choice, stage] = [known(at('finish')), known(STAGE)];
+  const answers = (values: Record<string, string>): Answer[] =>
+    (
+      [
+        ['Name', at('name')],
+        ['Finish', at('finish')],
+        ['Stage', STAGE],
+        ['Fee', at('fee')],
+        ['Weight', at('weight')],
+      ] as const
+    ).map(([label, fieldId]) => {
+      const answer = outsideAnswerOf(
+        view,
+        { values } as never,
+        fieldId,
+        values[fieldId]!,
+      );
+      assert.notEqual(answer, 'kept');
+      return { label, ...(answer as OutsideAnswer) };
+    });
+  const like = {
+    [at('name')]: 'Mixer',
+    [at('finish')]: choice.optionId,
+    [STAGE]: stage.optionId,
+    [CURRENCY]: 'CAD',
+    [at('fee')]: '7.5',
+    [at('weight')]: '3.0',
+  };
+  const later = {
+    ...like,
+    [at('name')]: 'Lathe',
+    [at('finish')]: `${choice.optionId}_of_later`,
+    [STAGE]: `${stage.optionId}_of_later`,
+    [CURRENCY]: 'q7x',
+  };
+  for (const [place, html] of Object.entries(everywhere([answers(like)])))
+    for (const word of [choice.label, stage.label, '7.50 CAD', '3 kg'])
+      assert.ok(html.includes(word), `${word} is not in ${place}`);
+  for (const [place, html] of Object.entries(everywhere([answers(later)]))) {
+    assert.doesNotMatch(html, /of_later|q7x|northstar|Unknown/u, place);
+    assert.doesNotMatch(html, /Finish|Stage|Fee/u, `a label is in ${place}`);
+    assert.match(html, /3 kg/u, place);
+  }
+  // In a table a value that is left out moves no other under a wrong heading,
+  // whichever row lacks it, and an empty one is told apart from it.
+  const both = everywhere([
+    answers(later),
+    answers(like),
+    [{ label: 'Name', kind: 'text', value: 'Saw' }],
+  ]);
+  for (const html of [both.table, both.lines])
+    assert.ok(
+      html.includes(
+        `<th scope="col">Name</th><th scope="col">Finish</th><th scope="col">Stage</th><th scope="col">Fee</th><th scope="col">Weight</th></tr></thead><tbody><tr><td>Lathe</td><td></td><td></td><td></td><td>3 kg</td></tr><tr><td>Mixer</td><td>${choice.label}</td><td>${stage.label}</td><td>7.50 CAD</td><td>3 kg</td></tr><tr><td>Saw</td><td></td><td></td><td></td><td></td></tr>`,
+      ),
+      html,
+    );
+  // A type whose only field is such a choice still tells that there is one.
+  for (const html of Object.values(
+    everywhere([[{ label: 'Finish', kind: 'enum' }]]),
+  ))
+    assert.doesNotMatch(html, /Finish/u);
+  assert.match(
+    everywhere([[{ label: 'Finish', kind: 'enum' }]]).table,
+    /<h3>Without a name<\/h3>/u,
+  );
+});
+
+test('only the band for staff says that something is left out', () => {
+  const page = (unknown: readonly string[]) =>
+    outsideDocument({ title: 'T' }, 'Us', [], { ...PREVIEW, unknown });
+  const said =
+    'Not shown outside: this choice is not known: “Size &lt;b&gt;” in “All”';
+  const html = page(['“Size <b>” in “All”']);
+  assert.ok(html.slice(0, html.indexOf('</aside>')).includes(said));
+  assert.ok(!html.slice(html.indexOf('</aside>')).includes('Not shown'));
+  assert.doesNotMatch(page([]), /Not shown outside/u);
+});
+
+test('the words of the platform stand in one list for each language, and none is missing', () => {
+  assert.deepEqual(Object.keys(OUTSIDE_WORDS), [...OUTSIDE_LANGUAGES]);
+  for (const language of OUTSIDE_LANGUAGES) {
+    const words = OUTSIDE_WORDS[language];
+    assert.deepEqual(Object.keys(words).sort(), [...OUTSIDE_WORD_KEYS].sort());
+    for (const [key, word] of Object.entries(words))
+      assert.ok(word.trim(), `${language} has no word for ${key}`);
+    // A page whose company wrote only numbers has no other word of ours.
+    const rows = [
+      [
+        { label: '4', text: null },
+        { label: '5', text: outsideText({ notAvailable: true }, language)! },
+        { label: '6', text: null, picture: '7' },
+        {
+          label: '8',
+          text: outsideText({ kind: 'boolean', value: true }, language)!,
+        },
+        {
+          label: '9',
+          text: outsideText({ kind: 'boolean', value: false }, language)!,
+        },
+      ],
+    ];
+    const records = (as: 'cards' | 'table', shown: typeof rows | string) =>
+      ({
+        kind: 'records',
+        as,
+        title: '3',
+        more: true,
+        records: shown,
+      }) as OutsideShown;
+    const { attributes, body } = site(
+      [
+        records('cards', rows),
+        records('table', rows),
+        records('cards', []),
+        records('cards', 'unread'),
+        records('cards', 'whose'),
+        { kind: 'record', values: rows[0]! },
+        { kind: 'lines', title: '3', lines: [], more: false },
+        { kind: 'lines', title: '3', lines: 'unread', more: true },
+        { kind: 'lines', title: '3', lines: rows, more: true },
+      ],
+      { language },
+    );
+    assert.equal(attributes, `lang="${language}"`);
+    const read = [
+      ...body.matchAll(/>([^<]+)</gu),
+      ...body.matchAll(/ (?:alt|aria-label|title)="([^"]*)"/gu),
+    ].map(([, text]) => text!);
+    const ours = new Set<string>(Object.values(words));
+    assert.deepEqual(
+      read.filter((text) => !ours.has(text) && !/^\d+$/u.test(text)),
+      [],
+    );
+    // And each of them is read somewhere.
+    assert.deepEqual(
+      Object.values(words).filter((word) => !read.includes(word)),
+      [],
+    );
+  }
+});
+
+test('the look the company declared is that of the page, and the preview follows it', () => {
+  const look = {
+    schemaVersion: 'v6',
+    accent: 'own',
+    brand: '#1F5FBF',
+    ground: 'warm',
+    corners: 'square',
+    rows: 'compact',
+    mode: 'dark',
+  } as const;
+  const { attributes, head } = site([], { look });
+  assert.equal(
+    attributes,
+    'lang="en" data-accent="own" data-ground="warm" data-corners="square" data-density="compact" data-theme="dark"',
+  );
+  const brand = /href="(\/assets\/brand-1f5fbf-[^"]+)"/u.exec(head)?.[1];
+  assert.ok(brand && staticAsset(brand));
+  const preview = outsideDocument({ title: 'T', look }, 'Us', [], PREVIEW);
+  assert.ok(preview.includes(`<html ${attributes}>`));
+  assert.ok(preview.includes(brand));
+  // Without one it is the standard look, as it was.
+  assert.equal(site([]).attributes, 'lang="en"');
+  assert.doesNotMatch(site([]).head, /brand-/u);
+});
+
+test('the page itself holds nothing of the preview: no band, script, form or style of it', () => {
+  const { body, head } = site([
+    { kind: 'words', text: '# Hello' },
+    { kind: 'page', title: 'More', href: '/more' },
+    // What staff read beside a part is not drawn by it.
+    {
+      kind: 'lines',
+      title: 'Lines',
+      lines: [],
+      more: true,
+      note: 'Only for staff',
+    } as OutsideShown,
+  ]);
+  assert.doesNotMatch(
+    body + head,
+    /<script|<form|<button|preview|staff|noindex/iu,
+  );
+  const styles = String(staticAsset(OUTSIDE_STYLESHEET_HREF)!.body);
+  assert.doesNotMatch(styles, /outside-preview|outside-beside/u);
+});
+
+test('a picture is named by its record, also by one without a name', () => {
+  for (const [name, alt] of [
+    ['Crane', 'Crane'],
+    [null, 'Without a name'],
+  ] as const) {
+    const values = [
+      { label: 'Picture', text: null, picture: '/p' },
+      { label: 'Name', text: name },
+    ];
+    for (const part of [
+      { kind: 'record', values },
+      ...(['cards', 'table'] as const).map((as) => ({
+        kind: 'records' as const,
+        as,
+        title: 'All',
+        more: false,
+        records: [values],
+      })),
+    ] satisfies OutsideShown[])
+      assert.ok(site([part]).body.includes(` alt="${alt}" `), part.kind);
+  }
 });
