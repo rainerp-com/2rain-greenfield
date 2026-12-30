@@ -14,6 +14,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import type { Pool } from 'pg';
 
 import {
   currencyFigureId,
@@ -27,6 +28,9 @@ import {
 } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
+import { commitConfirmedSteps } from '../../packages/postgres-provider/src/record-writer-transaction.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { bookButton, booksGaps } from '../helpers/books-gaps-world.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
@@ -44,6 +48,7 @@ import {
 } from '../helpers/monthly-books-world.js';
 import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { whenPaid } from '../helpers/when-paid-world.js';
 import {
   LOST,
   MOORING,
@@ -101,6 +106,8 @@ test(
     chain.push(done.button);
     const back = bookButton(chain, MOORING, 'takeChangedMoneyBack', 'Not so');
     chain.push(back.button);
+    const shut = bookButton(chain, MOORING, 'closeBooks', 'Shut the month');
+    chain.push(shut.button);
     for (const source of [OPEN_ABROAD_SOURCE, OWED_BESIDE_SOURCE])
       chain.push(readyList(source)(booksAuthored(chain)) as Json);
     chain.push(figuresOnTheBill(chain));
@@ -828,6 +835,148 @@ test(
             /ledger\.unavailable/u,
             'somebody without the right reads a gain',
           );
+        },
+      );
+
+      await t.test(
+        'taken off its bill and voided in one press, and the pair of its money goes back too',
+        async () => {
+          const pump = await bill('Pump', '100');
+          const { recordId: paid } = await money(
+            'custom_office_payment',
+            '100',
+            paidOn,
+            '1010',
+            '139',
+          );
+          const [used] = await use('custom_office_allocation', paid, 2, [
+            pump,
+            '100',
+          ]);
+          const before = await count();
+          const gateways = w.app.runtime;
+          const { pool } = gateways.recordTemplates as unknown as {
+            readonly pool: Pool;
+          };
+          await gateways.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              commitConfirmedSteps(
+                pool,
+                trustedContextForRequestRuntimeView(view),
+                randomUUID(),
+                async () => {
+                  for (const [operation, expectedRevision, args] of [
+                    [
+                      'custom_office_allocation_archive',
+                      3,
+                      { applicationIds: [used!] },
+                    ],
+                    ['custom_office_payment_action_void', 4, {}],
+                  ] as const) {
+                    const operationId = `${NS}:operation.${operation}`;
+                    const input = {
+                      recordId: paid,
+                      expectedRevision,
+                      arguments: args,
+                    } as never;
+                    const done = await gateways.operationGateway.invoke(
+                      view,
+                      {
+                        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                        operationId,
+                        input,
+                        idempotencyKey: randomUUID(),
+                        confirmationGrant:
+                          gateways.operationMediation.issueConfirmationGrant(
+                            view,
+                            operationId,
+                            input,
+                          ),
+                      },
+                      gateways.operationMediation.issueInvocation(view, 'UI'),
+                    );
+                    assert.equal(done.outcome, 'succeeded');
+                  }
+                },
+              ),
+          );
+          assert.deepEqual(await entries(before), [
+            `USD ${today()} settlement.exchangeBack: 2000D0=400 7200C0=400`,
+            `USD ${today()} openItem.void: 1950D10000=13900 2000C10000=13900`,
+            `CAD ${today()} currency.exchangeVoid: 1950C13900=13900 1010D13900=13900`,
+          ]);
+          assert.equal(await owed('custom_office_bill', pump), '100 open');
+        },
+      );
+
+      await t.test(
+        'used after its month was closed, the difference is of the first open day',
+        async () => {
+          const last = later(firstOf(0), -1);
+          const gear = await bill('Gear', '100');
+          const paid = await pay('100', paidOn);
+          const at = g.at(
+            MOORING,
+            (await w.documents(type(MOORING)))[0]!.id,
+            done.actionId,
+          );
+          const worked = await at.yes(
+            await at.review({ company: COMPANY, date: last }),
+          );
+          assert.match(worked.text, /Done/u, worked.text);
+          const closing = g.at(
+            MOORING,
+            (await w.documents(type(MOORING)))[0]!.id,
+            shut.actionId,
+          );
+          const closed = await closing.yes(
+            await closing.review({ company: COMPANY, date: last }),
+          );
+          assert.match(closed.text, /Done/u, closed.text);
+          const before = await count();
+          await use('custom_office_allocation', paid, 2, [gear, '100']);
+          assert.deepEqual(await entries(before), [
+            `USD ${firstOf(0)} settlement.exchange: 2000C0=300 7200D0=300`,
+          ]);
+        },
+      );
+
+      await t.test(
+        'income when paid counts what was paid in dollars by itself, and nothing at home twice',
+        async () => {
+          const { rows } = await w.pool.query<{ id: string }>(
+            `SELECT m.principal_id AS id FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
+              WHERE g.permission_id='northstar.ledger:permission.journal_read' AND m.legal_entity_id IS NULL AND m.revoked_at IS NULL AND g.revoked_at IS NULL LIMIT 1`,
+          );
+          const paidRows = await whenPaid(
+            {
+              pool: w.pool,
+              tenantId: w.tenantId,
+              environmentId: w.environmentId,
+              principalId: rows[0]!.id,
+              releaseId: w.releaseId,
+              company: COMPANY,
+            } as never,
+            'paid',
+            first,
+            today(),
+          );
+          const cost = (currency: string) =>
+            paidRows
+              .filter(
+                (row) =>
+                  row.currency === currency &&
+                  row.account === '6000' &&
+                  row.counts === 'yes',
+              )
+              .reduce((sum, { amount }) => sum + amount, 0);
+          const { rows: settled } = await w.pool.query<{ n: string }>(
+            'SELECT sum(amount)::text AS n FROM platform.open_item_settlements WHERE target_entity=$1 AND undone_on IS NULL',
+            [BILL_TYPE],
+          );
+          assert.equal(cost('USD'), -Number(settled[0]!.n));
+          assert.equal(cost('CAD'), -5_000);
         },
       );
 

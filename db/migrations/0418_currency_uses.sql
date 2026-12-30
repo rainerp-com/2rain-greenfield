@@ -79,11 +79,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 
 -- The rows a grant names, as the design's own table holds them now, and what is still owed on
 -- each paper there. The caller never says an amount: it is read here.
-CREATE FUNCTION north_star_internal.currency_uses_stored(released uuid, binding jsonb, ids uuid[])
+CREATE FUNCTION north_star_internal.currency_uses_stored(storage jsonb, binding jsonb, ids uuid[])
 RETURNS TABLE (n integer, id uuid, company uuid, source uuid, target uuid, amount numeric, archived boolean, fresh boolean)
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE storage jsonb; lines jsonb; relation text; BEGIN
-  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+DECLARE lines jsonb; relation text; BEGIN
   SELECT h INTO STRICT lines FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = binding#>>'{application,entityId}';
   relation := 'SELECT r#>>''{relationColumn,physicalName}'' FROM jsonb_array_elements($1) r WHERE r->>''relationId'' = $2';
   DECLARE paying text; paid text; BEGIN
@@ -95,10 +94,9 @@ DECLARE storage jsonb; lines jsonb; relation text; BEGIN
       USING north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), ids; END; END $$;
 
 -- What the record itself says is still owed on it, in minor units.
-CREATE FUNCTION north_star_internal.currency_owed(released uuid, item jsonb, record uuid, currency text) RETURNS bigint
+CREATE FUNCTION north_star_internal.currency_owed(storage jsonb, item jsonb, record uuid, currency text) RETURNS bigint
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE storage jsonb; paper jsonb; owed numeric; BEGIN
-  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
+DECLARE paper jsonb; owed numeric; BEGIN
   SELECT h INTO STRICT paper FROM jsonb_array_elements(storage->'entities') h WHERE h->>'entityId' = item->>'entityId' AND h ? 'legalEntity';
   EXECUTE format('SELECT (h.%I * 10::numeric ^ c.minor_unit) FROM north_star_module.%I h, platform.ledger_currencies c'
     ' WHERE (h.tenant_id, h.environment_id, h.record_id, c.currency_code) = ($1, $2, $3, $4)',
@@ -113,19 +111,22 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 #variable_conflict use_variable
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   g platform.open_item_approval_grants; binding jsonb; applying boolean; company uuid; paying uuid; books platform.ledger_companies; chosen platform.currency_setups;
-  ids uuid[]; paper record; lines jsonb; day date; entry uuid; n integer; one record; BEGIN
+  ids uuid[]; paper record; lines jsonb; day date; entry uuid; n integer; one record; storage jsonb; BEGIN
   PERFORM north_star_internal.ledger_require_writer();
   SELECT * INTO g FROM platform.open_item_approval_grants a WHERE (a.tenant_id, a.environment_id, a.grant_id) = (t, e, grant_key);
   IF NOT FOUND OR g.consumed_xact IS DISTINCT FROM pg_current_xact_id() OR g.release_id IS DISTINCT FROM released
       OR g.capability_id NOT IN ('northstar.openitem:capability.open_item_apply', 'northstar.openitem:capability.open_item_unapply')
       OR g.principal_id IS DISTINCT FROM nullif(current_setting('north_star.principal_id', true), '')::uuid THEN
     RAISE EXCEPTION 'openItemPost.unboundGrant'; END IF;
+  -- Nobody here has another currency: nothing carries a rate, and nothing more is read.
+  IF NOT EXISTS (SELECT FROM platform.currency_setups s WHERE (s.tenant_id, s.environment_id) = (t, e)) THEN RETURN; END IF;
+  storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
   applying := g.capability_id = 'northstar.openitem:capability.open_item_apply';
   binding := north_star_internal.open_item_post_binding(released, g.operation_id, g.capability_id);
   paying := (g.input->>'recordId')::uuid;
   ids := CASE WHEN applying THEN ARRAY(SELECT (l->>'applicationId')::uuid FROM jsonb_array_elements(g.input#>'{arguments,lines}') WITH ORDINALITY o(l, n) ORDER BY o.n)
     ELSE ARRAY(SELECT o.id::uuid FROM jsonb_array_elements_text(g.input#>'{arguments,applicationIds}') WITH ORDINALITY o(id, n) ORDER BY o.n) END;
-  SELECT min(u.company::text)::uuid, count(*) INTO company, n FROM north_star_internal.currency_uses_stored(released, binding, ids) u
+  SELECT min(u.company::text)::uuid, count(*) INTO company, n FROM north_star_internal.currency_uses_stored(storage, binding, ids) u
     WHERE u.source = paying AND u.fresh AND u.archived <> applying;
   IF n <> cardinality(ids) THEN RAISE EXCEPTION 'ledger.settlementDiverged'; END IF;
   SELECT * INTO paper FROM north_star_internal.currency_paper(company, binding#>>'{source,entityId}', paying);
@@ -141,7 +142,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           CASE w.result WHEN 'gain' THEN chosen.gain_account_id WHEN 'loss' THEN chosen.loss_account_id END, grant_key
         FROM north_star_internal.currency_use_shares(company, binding#>>'{source,entityId}', paying, binding#>>'{target,entityId}',
           (SELECT jsonb_agg(jsonb_build_object('target', u.target, 'amount', north_star_internal.ledger_minor_units(u.amount, c.minor_unit)) ORDER BY u.n)
-            FROM north_star_internal.currency_uses_stored(released, binding, ids) u JOIN platform.ledger_currencies c ON c.currency_code = paper.currency)) w;
+            FROM north_star_internal.currency_uses_stored(storage, binding, ids) u JOIN platform.ledger_currencies c ON c.currency_code = paper.currency)) w;
     SELECT max(p.day) INTO day FROM platform.open_item_settlements s
       CROSS JOIN LATERAL (SELECT x.day FROM north_star_internal.currency_paper(company, s.source_entity, s.source_id) x
         UNION ALL SELECT x.day FROM north_star_internal.currency_paper(company, s.target_entity, s.target_id) x) p
@@ -162,11 +163,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   FOR one IN SELECT DISTINCT p.record, p.source, p.entity FROM platform.open_item_settlements s
       CROSS JOIN LATERAL (VALUES (s.source_id, true, s.source_entity), (s.target_id, false, s.target_entity)) p(record, source, entity)
       WHERE (s.tenant_id, s.environment_id) = (t, e) AND CASE WHEN applying THEN s.grant_id ELSE s.undo_grant END = grant_key LOOP
-    IF north_star_internal.currency_owed(released, binding->CASE WHEN one.source THEN 'source' ELSE 'target' END, one.record, paper.currency)
+    IF north_star_internal.currency_owed(storage, binding->CASE WHEN one.source THEN 'source' ELSE 'target' END, one.record, paper.currency)
         IS DISTINCT FROM (SELECT p.left_amount FROM north_star_internal.currency_paper(company, one.entity, one.record) p) THEN
       RAISE EXCEPTION 'ledger.settlementDiverged'; END IF; END LOOP;
   lines := north_star_internal.currency_use_lines(company, grant_key, NOT applying);
   IF lines = '[]' THEN RETURN; END IF;
+  -- A press may go on: with the void of a paper that was just taken off, or with its next use. Its
+  -- papers are held, so the books row is the next lock; where an entry was written before it, or
+  -- a plan stands, there is nothing to add.
+  IF coalesce(current_setting('north_star.ledger_entry_written', true), '') = '' THEN
+    PERFORM north_star_internal.currency_paper_plan(company, NULL, ARRAY(SELECT DISTINCT p.record FROM platform.open_item_settlements s
+      CROSS JOIN LATERAL (VALUES (s.source_id), (s.target_id)) p(record)
+      WHERE (s.tenant_id, s.environment_id) = (t, e) AND CASE WHEN applying THEN s.grant_id ELSE s.undo_grant END = grant_key), NULL); END IF;
   entry := north_star_internal.ledger_write_entry(released, company, 'manual', jsonb_build_object('civil', to_char(day, 'YYYY-MM-DD')), paper.currency,
     (SELECT jsonb_agg(jsonb_build_object('accountId', l->'accountId', 'side', l->'side', 'amount', 0) ORDER BY o.n) FROM jsonb_array_elements(lines) WITH ORDINALITY o(l, n)),
     jsonb_build_object('operationReceiptId', g.invocation_id, 'entryOrdinal', 1, 'grantId', grant_key,
@@ -211,6 +219,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
 DECLARE binding jsonb; applying boolean := g.capability_id = 'northstar.openitem:capability.open_item_apply'; BEGIN
   PERFORM north_star_internal.open_item_verify_legs_v2(g);
   IF NOT applying AND g.capability_id <> 'northstar.openitem:capability.open_item_unapply' THEN RETURN; END IF;
+  IF NOT EXISTS (SELECT FROM platform.currency_setups s WHERE (s.tenant_id, s.environment_id) = (g.tenant_id, g.environment_id)) THEN RETURN; END IF;
   binding := north_star_internal.open_item_post_binding(g.release_id, g.operation_id, g.capability_id);
   IF EXISTS (SELECT FROM platform.open_item_post_dispositions d JOIN platform.ledger_companies c ON (c.tenant_id, c.environment_id, c.company_id) = (d.tenant_id, d.environment_id, d.company_id)
         WHERE (d.tenant_id, d.environment_id, d.entity_id, d.record_id) = (g.tenant_id, g.environment_id, binding#>>'{source,entityId}', (g.input->>'recordId')::uuid)
@@ -358,15 +367,15 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- Before the first entry of a press that will write more than one: the paper and its use, or the
 -- paper and the money that changed its currency. It takes the books row alone, so nothing behind
 -- it is waited for, and says so to the writer.
-CREATE FUNCTION north_star_internal.currency_paper_plan(company uuid, series text, paper uuid, undoing uuid) RETURNS void
+CREATE FUNCTION north_star_internal.currency_paper_plan(company uuid, series text, papers uuid[], undoing uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   IF EXISTS (SELECT FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) = (t, e, pg_current_xact_id())
       AND s.began_at = transaction_timestamp()) THEN RETURN; END IF;
   IF coalesce(current_setting('north_star.ledger_entry_written', true), '') <> '' THEN RAISE EXCEPTION 'ledger.oneEntryPerTransaction'; END IF;
   PERFORM FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) AND c.books_start IS NOT NULL FOR NO KEY UPDATE;
-  IF FOUND THEN INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences, mirrors, currency_paper)
-    VALUES (t, e, company, '{}', CASE WHEN series IS NULL THEN '{}' ELSE ARRAY[series] END, CASE WHEN undoing IS NULL THEN '{}' ELSE ARRAY[undoing] END, paper); END IF; END $$;
+  IF FOUND THEN INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences, mirrors, currency_papers)
+    VALUES (t, e, company, '{}', CASE WHEN series IS NULL THEN '{}' ELSE ARRAY[series] END, CASE WHEN undoing IS NULL THEN '{}' ELSE ARRAY[undoing] END, papers); END IF; END $$;
 
 -- The post of a paper, with what belongs to it in another currency around it. In home money, and
 -- for a company without other currencies, it is the one of before (0375) and nothing else.
@@ -394,11 +403,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     IF (g.input->'arguments' ? 'cashMoved' OR EXISTS (SELECT FROM platform.open_item_approval_grants a WHERE (a.tenant_id, a.environment_id, a.invocation_id, a.consumed_xact)
           = (t, e, g.invocation_id, g.consumed_xact) AND a.capability_id = 'northstar.openitem:capability.open_item_apply'))
         AND EXISTS (SELECT FROM platform.ledger_companies c WHERE (c.tenant_id, c.environment_id, c.company_id) = (t, e, company) AND c.home_currency <> currency) THEN
-      PERFORM north_star_internal.currency_paper_plan(company, binding#>>'{item,number,sequenceId}', item_id, NULL); END IF;
+      PERFORM north_star_internal.currency_paper_plan(company, binding#>>'{item,number,sequenceId}', ARRAY[item_id], NULL); END IF;
   ELSE
     SELECT * INTO x FROM platform.currency_exchanges r WHERE (r.tenant_id, r.environment_id, r.paper_id, r.paper_entity) = (t, e, item_id, binding#>>'{item,entityId}');
     IF x.exchange_id IS NOT NULL THEN
-      PERFORM north_star_internal.currency_paper_plan(x.company_id, NULL, item_id, (SELECT p.entry_id FROM platform.open_item_post_dispositions p
+      PERFORM north_star_internal.currency_paper_plan(x.company_id, NULL, ARRAY[item_id], (SELECT p.entry_id FROM platform.open_item_post_dispositions p
         WHERE (p.tenant_id, p.environment_id, p.entity_id, p.record_id, p.reason_code) = (t, e, x.paper_entity, x.paper_id, 'openItem.issue'))); END IF; END IF;
   PERFORM north_star_internal.open_item_post_alone(grant_key, released, operation, item_id);
   SELECT * INTO d FROM platform.open_item_post_dispositions p WHERE (p.tenant_id, p.environment_id, p.grant_id) = (t, e, grant_key);
@@ -548,12 +557,12 @@ GRANT EXECUTE ON FUNCTION north_star_internal.currency_source_papers(uuid, uuid,
   north_star_internal.currency_source_month_ends(uuid, uuid, bigint, text, date) TO north_star_module_runtime;
 
 REVOKE ALL ON FUNCTION north_star_internal.currency_paper(uuid, text, uuid), north_star_internal.currency_use_shares(uuid, text, uuid, text, jsonb),
-  north_star_internal.currency_use_lines(uuid, uuid, boolean), north_star_internal.currency_uses_stored(uuid, jsonb, uuid[]),
-  north_star_internal.currency_owed(uuid, jsonb, uuid, text), north_star_internal.open_item_settlement_whole(), north_star_internal.open_item_settlement_named(),
+  north_star_internal.currency_use_lines(uuid, uuid, boolean), north_star_internal.currency_uses_stored(jsonb, jsonb, uuid[]),
+  north_star_internal.currency_owed(jsonb, jsonb, uuid, text), north_star_internal.open_item_settlement_whole(), north_star_internal.open_item_settlement_named(),
   north_star_internal.open_item_verify_legs(platform.open_item_approval_grants), north_star_internal.open_item_verify_legs_v2(platform.open_item_approval_grants),
   north_star_internal.currency_credited(uuid, text, uuid, boolean), north_star_internal.currency_paper_worth(uuid, text, uuid, text, date, jsonb),
   north_star_internal.currency_cash_between(uuid, uuid, uuid, text),
-  north_star_internal.currency_paper_exchange(uuid, text, date, jsonb, jsonb), north_star_internal.currency_paper_plan(uuid, text, uuid, uuid),
+  north_star_internal.currency_paper_exchange(uuid, text, date, jsonb, jsonb), north_star_internal.currency_paper_plan(uuid, text, uuid[], uuid),
   north_star_internal.open_item_post_alone(uuid, uuid, text, uuid), north_star_internal.card_home_money(),
   platform.open_item_post(uuid, uuid, text, uuid), platform.open_item_settle(uuid, uuid),
   platform.open_item_settle_preview(uuid, text, uuid, uuid, jsonb) FROM PUBLIC, north_star_runtime, north_star_module_runtime;

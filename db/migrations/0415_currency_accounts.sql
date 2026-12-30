@@ -564,9 +564,9 @@ DECLARE x platform.ledger_entries; home text; turned bigint; every bigint; debit
       OR EXISTS (SELECT FROM jsonb_array_elements(rows) r JOIN north_star_internal.currency_home_shares(debits, rows) s ON s.n = (r->>'n')::integer
         WHERE s.converted IS DISTINCT FROM (r->>'converted')::bigint) THEN RAISE EXCEPTION 'ledger.homeAmountWrong'; END IF; END IF; END $$;
 
-ALTER TABLE north_star_internal.ledger_entry_plans ADD COLUMN currency_paper uuid;
-COMMENT ON COLUMN north_star_internal.ledger_entry_plans.currency_paper IS
-  'CURRENCY-1: the one paper in another currency this plan was made for, with what belongs to it.';
+ALTER TABLE north_star_internal.ledger_entry_plans ADD COLUMN currency_papers uuid[] NOT NULL DEFAULT '{}';
+COMMENT ON COLUMN north_star_internal.ledger_entry_plans.currency_papers IS
+  'CURRENCY-1: the papers in another currency this plan was made for: the one that is issued, or those of one use.';
 CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -579,6 +579,10 @@ AS $$
     THEN s.company_id = company AND original IS NULL AND kind = 'manual' AND north_star_internal.currency_entry_planned(company, provenance)
     WHEN cardinality(s.mirrors) > 0
     THEN s.company_id = company AND north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+    -- CURRENCY-1: a paper that was taken off its use in this very press, whose gain or loss was turned
+    -- back first. It is held already, and in another currency it has no months and no goods.
+    WHEN provenance->>'reasonCode' = 'openItem.void' AND (provenance->>'recordId')::uuid = ANY (s.currency_papers)
+    THEN s.company_id = company AND kind = 'posting' AND original IS NOT NULL
     ELSE coalesce(kind = 'posting' AND (original IS NULL OR provenance->>'reasonCode' = 'stock.shipmentMirror')
       AND s.company_id = company
       AND CASE
@@ -611,13 +615,13 @@ AS $$
           OR (jsonb_array_length(lines) = 2
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.cash' AND l->>'side' = 'C'))
-          -- CURRENCY-1: a payment of a customer; and the one paper this plan was made for, where money
+          -- CURRENCY-1: a payment of a customer; and the paper this plan was made for, where money
           -- stands against what is owed, also through the account in between. Such an entry locks
           -- accounts and balances alone, all behind the books row.
           OR (jsonb_array_length(lines) = 2
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'C')
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds') AND l->>'side' = 'D'))
-          OR (s.currency_paper = (provenance->>'recordId')::uuid AND jsonb_array_length(lines) = 2
+          OR ((provenance->>'recordId')::uuid = ANY (s.currency_papers) AND jsonb_array_length(lines) = 2
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN ('northstar.ledger:role.receivable', 'northstar.ledger:role.payable'))
             AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' IN
               ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds', 'northstar.ledger:role.currency_clearing')))
