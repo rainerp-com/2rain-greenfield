@@ -224,7 +224,11 @@ test(
           byHand = await made(w, company, CHECKED, {
             [checked('mark')]: rowId,
           });
-          assert.deepEqual((await list(company)).counts, [1, 3]);
+          assert.deepEqual(
+            (await list(company)).counts,
+            [1, 3],
+            'what was said by hand is not counted',
+          );
           assert.equal(
             (await find('A new cellar', 'Said to be right')).title,
             'C6',

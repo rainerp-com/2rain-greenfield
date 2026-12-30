@@ -76,7 +76,7 @@
         {
           "file": "test/postgres/odd-entries.test.ts",
           "name": "a mark made by hand is counted, not hidden",
-          "expected": "."
+          "expected": "what was said by hand is not counted"
         }
       ]
     },
