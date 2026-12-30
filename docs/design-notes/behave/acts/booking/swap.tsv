@@ -156,6 +156,7 @@ guard			one transaction, the live release, a declared step	db/migrations/0397_go
 guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease
 guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:71	booking_apply	booking.unsupportedBinding
 guard			the role moves stock: this act would leave stock behind; no way through	db/migrations/0397_going_out.sql:77	booking_apply	booking.stockLinkedRole
+must	the other one (replacementResourceId): not an empty text	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; pressed	db/migrations/0397_going_out.sql:95	-	SEMANTIC_OPERATION_EXECUTION_FAILED
 guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:126	booking_apply	booking.endpointUnavailable
 guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:128	booking_apply	booking.stalePolicy
 guard			declared step, companies apart, rights as they are now	db/migrations/0397_going_out.sql:138	booking_apply	booking.endpointUnavailable
@@ -202,6 +203,7 @@ not this act			a branch of another command, or this act takes no such value and 
 moment			moved, changed, closed, not paid or opened something meanwhile	packages/postgres-provider/src/booking-capability-executor.ts:1212	#unitStock	booking.tryAgain
 guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:1213	#unitStock	booking.stockNotPermitted
 must	the item and both places as they were read (stockItem, stockFrom, stockTo; for the other one stockOut...)	the thing is stock	filled by the review; two codes: not given, or changed since	packages/postgres-provider/src/booking-capability-executor.ts:1240	#unitStock	booking.stockReviewChanged
+must	the item and both places as they were read (stockItem, stockFrom, stockTo; for the other one stockOut...)	the thing is stock	NOT SEEN BY THE SCRIPT (the second code of one line): none of them given	packages/postgres-provider/src/booking-capability-executor.ts:1240	#unitStock	booking.stockReviewRequired
 guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:1278	#stockOf	SEMANTIC_OPERATION_INPUT_INVALID
 guard			rights, release, a yes, one request; or the design lacks what it names	packages/postgres-provider/src/booking-capability-executor.ts:1338	move	SEMANTIC_OPERATION_INPUT_INVALID
 must	the other one (replacementResourceId)	the role moves stock		packages/postgres-provider/src/booking-capability-executor.ts:1454	#stockOf	SEMANTIC_OPERATION_INPUT_INVALID

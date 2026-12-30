@@ -19,3 +19,5 @@ removeMember	2026-12-30 20:46:00	2026-12-30 20:46:03
 recordOutage	2026-12-30 20:46:03	2026-12-30 20:46:06
 chooseUnit	2026-12-30 20:46:06	2026-12-30 20:46:09
 changeCount	2026-12-30 20:46:09	2026-12-30 20:46:12
+note: the 405 places were opened once for all acts, in the first row. The rows of the acts are the moment each was checked for its own musts, stamped and pushed, not the time its places took.
+presses on PostgreSQL, the draw of 30, booking.md	2026-12-30 20:41:10	2026-12-30 20:48:45

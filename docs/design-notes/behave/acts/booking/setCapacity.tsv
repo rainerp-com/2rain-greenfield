@@ -82,6 +82,7 @@ not this act			only told afterwards; a failed read is passed over (executor:1192
 guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:278	standing_step_guard	standing.onlyLists
 guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:286	standing_step_guard	standing.otherStep
 guard			who did it: a program or an assistant never as a person	db/migrations/0363_journal_prepared.sql:309	standing_receipt_guard	standing.otherRequest
+must	which one (resourceId): not an empty text	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; READ.md, B5	db/migrations/0397_going_out.sql:40	-	SEMANTIC_OPERATION_EXECUTION_FAILED
 guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:49	booking_apply	booking.requiresReadCommitted
 guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:52	booking_apply	booking.endpointUnavailable
 guard			one transaction, the live release, a declared step	db/migrations/0397_going_out.sql:54	booking_apply	booking.staleRelease
@@ -96,6 +97,7 @@ guard			a yes, once, for exactly this	db/migrations/0397_going_out.sql:153	booki
 moment			the record changed since the page was read	db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision
 must	the state of the record that was read (expectedRevision)	always	filled by the page; the gateway refuses it first	db/migrations/0397_going_out.sql:159	booking_apply	booking.staleOwnerRevision
 not this act			a class command left the function before, or a branch of another command	db/migrations/0397_going_out.sql:162	booking_apply	booking.ownerStateNotAllowed
+must	how many (quantity): a number	always	NOT SEEN BY THE SCRIPT (PostgreSQL refuses the text): "execution failed", no reason; read	db/migrations/0397_going_out.sql:211	-	SEMANTIC_OPERATION_EXECUTION_FAILED
 must	how many (quantity) and why (reason)	always; 0 or more, in the steps of the unit	one code for two boxes	db/migrations/0397_going_out.sql:213	booking_apply	booking.invalidCapacity
 moment			the capacity was changed since	db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision
 must	the capacity that was read (capacityRevision)	one was said before	left out it counts as 0; nothing on a page gives it	db/migrations/0397_going_out.sql:216	booking_apply	booking.staleRevision
