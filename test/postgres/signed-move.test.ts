@@ -13,6 +13,10 @@ import { draftSlotRetire } from '../../packages/customization/src/signature-slot
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { signedDesign as design } from '../helpers/signed-design.js';
 import { signerOf } from '../helpers/signed-record.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['signed']);
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const GUARD = 'MODULE_TRANSITION_GUARD_REFUSED';

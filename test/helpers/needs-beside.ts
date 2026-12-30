@@ -27,11 +27,14 @@ import { COMPANY } from '../agent/agent-world.js';
 const REFUSED = 'MODULE_TRANSITION_GUARD_REFUSED';
 type Stood = 'met' | 'missing';
 
+/** Somebody else writes there while it is pressed: no page can say so before. */
+const BUSY = /Try again\.$/u;
 /** Whether the reader and the press said the same; why not, in words. */
 export function differs(
   { needs }: Pick<StepNeeds, 'needs'>,
   refused: string | null,
 ): string | null {
+  if (refused !== null && BUSY.test(refused)) return null;
   if (needs.some(({ state }) => state === 'looked' || state === 'unread'))
     return null;
   // What depends on the press itself is said as that, and is not known.
@@ -62,7 +65,6 @@ export function needsBeside(
   assert.ok(!installed, 'once in a file');
   installed = true;
   const stood = new Map<NeedKind, Set<Stood>>();
-  // eslint-disable-next-line @typescript-eslint/unbound-method
   const { invoke } = SemanticOperationGateway.prototype;
   SemanticOperationGateway.prototype.invoke = async function (
     view,

@@ -32,6 +32,10 @@ import {
   SLIP,
   withCreditedBills,
 } from '../helpers/taken-credit-world.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['partsBilled', 'partsBack']);
 
 const rule = (action: string, kind: string, otherwise: string) => ({
   kind: 'guardMove',
@@ -40,6 +44,13 @@ const rule = (action: string, kind: string, otherwise: string) => ({
   requires: { kind },
   otherwise,
 });
+/** A second way to end one, which refuses where Cancel only warns. */
+const giveUp = {
+  kind: 'extendLifecycle',
+  entity: `${NS}entity.${ORDER}`,
+  states: [{ label: 'Given up' }],
+  transitions: [{ label: 'Give up', from: 'Open', to: 'Given up' }],
+};
 /** An order may have an agreed price beside its parts, billed in shares. */
 const agreedList = {
   kind: 'addLineTable',
@@ -336,6 +347,16 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
         },
       );
 
+      await t.test('an action that waits until all of it is back', async () => {
+        const sold = await order('Order back', [
+          { quantity: '10', price: '5', total: '50', perSlip: '3' },
+        ]);
+        const slip = await ship(sold.id);
+        assert.match(await move('give_up', sold.id), /3 EA/u);
+        await partBack(sold.id, slip, '3');
+        assert.equal(await move('give_up', sold.id), 'accepted');
+      });
+
       await t.test(
         'BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them',
         async () => {
@@ -434,6 +455,8 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
       agreedButton,
       rule('Close', 'partsBilled', 'refuse'),
       rule('Cancel', 'partsBack', 'warn'),
+      giveUp,
+      rule('Give up', 'partsBack', 'refuse'),
     ],
   ),
 );

@@ -102,6 +102,10 @@ interface Rests {
   readonly names: readonly unknown[];
   /** Somebody can be allowed it: false where the release has no such read. */
   readonly known: boolean;
+  /** The place on the record that holds a file or a signature. What a signed
+   * paper was made from may be any record, so a signature is told only to
+   * somebody from whom no role keeps anything. */
+  readonly place?: { readonly fieldId: string; readonly signed: boolean };
 }
 export interface NeedsAt {
   readonly view: View;
@@ -201,6 +205,7 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
     const { guard } = thing;
     const paths: readonly BoundValidationPath[] = guard.paths ?? [];
     const totals: readonly BoundValidationAggregate[] = guard.aggregates ?? [];
+    const [evidence] = guard.evidence ?? [];
     return {
       whole: [
         ...paths.map(({ readQueryId }) => readQueryId),
@@ -219,7 +224,10 @@ function restsOfThing(at: NeedsAt, thing: AskedThing): Rests {
           at.titleField(path.targetEntityId, path.readQueryId),
         ),
       ],
-      known: true,
+      known: (guard.evidence?.length ?? 0) < 2,
+      ...(evidence && {
+        place: { fieldId: evidence.fieldId, signed: 'kind' in evidence },
+      }),
     };
   }
   const { condition } = thing;
@@ -360,12 +368,25 @@ export interface Allowed {
   readonly hidden: ReadonlySet<string>;
   /** Whether the figures of a credit limit are theirs to read. */
   readonly creditAmounts: boolean;
+  /** Whether files and signatures of records are theirs to see. */
+  readonly documents: boolean;
+  /** No role of theirs keeps a field, or the records of others, from them. */
+  readonly unrestricted: boolean;
+  /** Places whose paper or signature is not theirs to see. */
+  readonly placesKept: ReadonlySet<string>;
 }
 const allows = (rests: Rests, allowed: Allowed) =>
   rests.known &&
   rests.own.every((one) => allowed.granted.has(one)) &&
   rests.whole.every((one) => allowed.whole.has(one)) &&
-  !namesField(rests.names, allowed.hidden);
+  !namesField(rests.names, allowed.hidden) &&
+  (!rests.place ||
+    (allowed.documents &&
+      !allowed.placesKept.has(rests.place.fieldId) &&
+      (!rests.place.signed || allowed.unrestricted)));
+/** Whether any of these stands on a place for files or a signature. */
+export const placesOf = (all: readonly RestedThing[]) =>
+  all.flatMap(({ of }) => of.place ?? []);
 
 /** Whether the action, or a step it runs, may write what a condition reads:
  * then only the press itself can tell. */

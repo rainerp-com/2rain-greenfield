@@ -10,6 +10,10 @@ import test from 'node:test';
 import { withGoingWorld } from '../helpers/going-out-world.js';
 import { BILL, EXTRA, JOB } from '../helpers/money-asks-design.js';
 import { N } from '../helpers/proof-names.js';
+import { needsBeside } from '../helpers/needs-beside.js';
+
+// OUTSIDE-1-A2: before each press the page says what it still needs.
+needsBeside(['billsPaid']);
 
 test('nothing goes out before it is paid', { timeout: 900_000 }, (t) =>
   withGoingWorld('going-out-paid', async (w) => {

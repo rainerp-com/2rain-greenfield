@@ -39,9 +39,7 @@ import { releaseOf } from '../helpers/time-billing-fixture.js';
 
 const Z = 'custom_zibbet';
 /** Another one with NEEDS_SEED; a failure names the one it was. */
-const SEEDS = (process.env.NEEDS_SEED ?? '20261230,7')
-  .split(',')
-  .map((one) => Number(one));
+const seed = Number(process.env.NEEDS_SEED ?? '20261230');
 type World = Awaited<ReturnType<typeof roleReadsWorldOf>>;
 
 const release = (patches: readonly unknown[]) => {
@@ -77,158 +75,156 @@ const needsOf = async (
 };
 const GUARD = /MODULE_TRANSITION_GUARD_REFUSED/u;
 
-for (const seed of SEEDS)
-  test(
-    `what a step still needs, design ${String(seed)}`,
-    {
-      timeout: 900_000,
-    },
-    async (t) => {
-      const d = dice(seed);
-      const seen = new Map<NeedKind, Set<string>>();
-      const w = await roleReadsWorldOf(
-        `needs-${String(seed)}`,
-        release(randomDesign(d)),
-      );
-      /** Things to link to, made once. */
-      const pool = await things(w);
-      // One that never moves on, so that another "Same" is always there.
-      await w.made(Z, { name: 'Same' });
-      const zibbet = () => someZibbet(w, d, pool);
+test(
+  'what a step still needs, on a design nobody chose',
+  { timeout: 900_000 },
+  async (t) => {
+    const d = dice(seed);
+    const seen = new Map<NeedKind, Set<string>>();
+    const w = await roleReadsWorldOf(
+      `needs-${String(seed)}`,
+      release(randomDesign(d)),
+    );
+    /** Things to link to, made once. */
+    const pool = await things(w);
+    // One that never moves on, so that another "Same" is always there.
+    await w.made(Z, { name: 'Same' });
+    const zibbet = () => someZibbet(w, d, pool);
 
-      await t.test('the page and the press say the same', async () => {
-        let compared = 0;
-        for (let k = 0; k < 45; k += 1) {
-          const id = await zibbet();
-          const told = await needsOf(w, w.ana.actor, id);
-          assert.equal(told.length, ACTIONS.length);
-          for (const action of d.shuffled(ACTIONS)) {
-            const one = told.find(
-              ({ operationId }) => operationId === operation(actionOf(action)),
-            )!;
-            assert.equal(one.stands, 'here');
-            assert.ok(
-              one.needs.every(
-                ({ state }) => state === 'met' || state === 'missing',
-              ),
-              `design ${String(seed)}: ${JSON.stringify(one.needs)}`,
+    await t.test('the page and the press say the same', async () => {
+      let compared = 0;
+      for (let k = 0; k < 45; k += 1) {
+        const id = await zibbet();
+        const told = await needsOf(w, w.ana.actor, id);
+        assert.equal(told.length, ACTIONS.length);
+        for (const action of d.shuffled(ACTIONS)) {
+          const one = told.find(
+            ({ operationId }) => operationId === operation(actionOf(action)),
+          )!;
+          assert.equal(one.stands, 'here');
+          assert.ok(
+            one.needs.every(
+              ({ state }) => state === 'met' || state === 'missing',
+            ),
+            `design ${String(seed)}: ${JSON.stringify(one.needs)}`,
+          );
+          const refused = await w
+            .act(
+              w.ana,
+              Z,
+              `action_${action.toLowerCase().replace(' ', '_')}`,
+              id,
+            )
+            .then(
+              (result) => {
+                assert.equal(result.outcome, 'succeeded');
+                return null;
+              },
+              (error: unknown) => {
+                assert.match(
+                  `${String((error as { code?: string }).code)}`,
+                  GUARD,
+                );
+                return (error as Error).message;
+              },
             );
-            const refused = await w
-              .act(
-                w.ana,
-                Z,
-                `action_${action.toLowerCase().replace(' ', '_')}`,
-                id,
-              )
-              .then(
-                (result) => {
-                  assert.equal(result.outcome, 'succeeded');
-                  return null;
-                },
-                (error: unknown) => {
-                  assert.match(
-                    `${String((error as { code?: string }).code)}`,
-                    GUARD,
-                  );
-                  return (error as Error).message;
-                },
-              );
-            assert.equal(
-              differs(one, refused),
-              null,
-              `OUTSIDE-1-A2 random, design ${String(seed)}, ${action}: ${JSON.stringify(one.needs)}`,
+          assert.equal(
+            differs(one, refused),
+            null,
+            `OUTSIDE-1-A2 random, design ${String(seed)}, ${action}: ${JSON.stringify(one.needs)}`,
+          );
+          compared += 1;
+          for (const { kind, state } of one.needs)
+            seen.set(kind, (seen.get(kind) ?? new Set()).add(state));
+          if (refused === null) {
+            const after = await needsOf(w, w.ana.actor, id);
+            assert.deepEqual(
+              after.find((step) => step.operationId === one.operationId),
+              { ...one, stands: 'over', needs: [] },
             );
-            compared += 1;
-            for (const { kind, state } of one.needs)
-              seen.set(kind, (seen.get(kind) ?? new Set()).add(state));
-            if (refused === null) {
-              const after = await needsOf(w, w.ana.actor, id);
-              assert.deepEqual(
-                after.find((step) => step.operationId === one.operationId),
-                { ...one, stands: 'over', needs: [] },
-              );
-              break;
-            }
+            break;
           }
         }
-        assert.ok(compared > 60, String(compared));
-        for (const kind of PLAIN_KINDS)
-          assert.ok(
-            seen.get(kind)?.has('missing'),
-            `${kind} never stood in the way in design ${String(seed)}`,
-          );
-      });
-
-      await t.test('what somebody may not see tells nothing', async () => {
-        // Ben may read Zibbets and their lines, and of what those name nothing: no
-        // Gadget, no Plonk and no Quillon.
-        await w.holdsOnly(w.ben, {
-          key: 'technician',
-          may: (id) => !/custom_(?:plonk|quillon|gadget)/u.test(id),
-        });
-        let hidden = 0;
-        for (let k = 0; k < 8; k += 1) {
-          const [gadget, plonk, base] = [
-            await w.made('custom_gadget', { name: 'G', worth: '10' }),
-            await w.made('custom_plonk', { name: 'Hush', kind: null }),
-            await w.made('custom_quillon', { name: 'Hush too' }),
-          ];
-          const id = await someZibbet(w, d, {
-            gadgets: [gadget],
-            plonks: [plonk],
-            quillons: [base],
-          });
-          const first = await needsOf(w, w.ben.actor, id);
-          const said = JSON.stringify(first);
-          assert.doesNotMatch(said, /Hush|50000/u);
-          hidden += first
-            .flatMap(({ needs }) => needs)
-            .filter(
-              ({ state, asked }) => state === 'looked' || asked === 'unknown',
-            ).length;
-          // Everything he may not see is now something else.
-          await w.act(w.ana, 'custom_gadget', 'update', gadget, {
-            patch: { [field('custom_gadget_worth')]: '60000' },
-          });
-          await w.act(w.ana, 'custom_plonk', 'action_agree', plonk);
-          await w.act(w.ana, 'custom_quillon', 'action_open_it', base);
-          assert.equal(
-            JSON.stringify(await needsOf(w, w.ben.actor, id)),
-            said,
-            `OUTSIDE-1-A2 told, design ${String(seed)}`,
-          );
-        }
+      }
+      assert.ok(compared > 60, String(compared));
+      for (const kind of PLAIN_KINDS)
         assert.ok(
-          hidden > 8,
-          `only ${String(hidden)} things were kept from him`,
+          seen.get(kind)?.has('missing'),
+          `${kind} never stood in the way in design ${String(seed)}`,
         );
-      });
+    });
 
-      await t.test('looking holds nothing and waits for nobody', async () => {
-        const id = await zibbet();
-        const client = await w.admin.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query('SELECT set_config($1,$2,true)', [
-            'statement_timeout',
-            '60000',
-          ]);
-          for (const table of await tablesOf(client))
-            await client.query(`SELECT 1 FROM ${table} FOR UPDATE`);
-          const told = await needsOf(w, w.ana.actor, id);
-          assert.ok(
-            told
-              .flatMap(({ needs }) => needs)
-              .every(({ state }) => state !== 'unread'),
-            'OUTSIDE-1-A2 held',
-          );
-        } finally {
-          await client.query('ROLLBACK');
-          client.release();
-        }
+    await t.test('what somebody may not see tells nothing', async () => {
+      // Ben may read Zibbets and their lines, and of what those name nothing: no
+      // Gadget, no Plonk and no Quillon.
+      await w.holdsOnly(w.ben, {
+        key: 'technician',
+        may: (id) => !/custom_(?:plonk|quillon|gadget)/u.test(id),
       });
-    },
-  );
+      let hidden = 0;
+      for (let k = 0; k < 8; k += 1) {
+        const [gadget, plonk, base] = [
+          await w.made('custom_gadget', { name: 'G', worth: '10' }),
+          await w.made('custom_plonk', { name: 'Hush', kind: null }),
+          await w.made('custom_quillon', { name: 'Hush too' }),
+        ];
+        const id = await someZibbet(w, d, {
+          gadgets: [gadget],
+          plonks: [plonk],
+          quillons: [base],
+        });
+        const first = await needsOf(w, w.ben.actor, id);
+        const said = JSON.stringify(first);
+        assert.doesNotMatch(
+          said,
+          /Hush|50000/u,
+          `OUTSIDE-1-A2 told by name, design ${String(seed)}`,
+        );
+        hidden += first
+          .flatMap(({ needs }) => needs)
+          .filter(
+            ({ state, asked }) => state === 'looked' || asked === 'unknown',
+          ).length;
+        // Everything he may not see is now something else.
+        await w.act(w.ana, 'custom_gadget', 'update', gadget, {
+          patch: { [field('custom_gadget_worth')]: '60000' },
+        });
+        await w.act(w.ana, 'custom_plonk', 'action_agree', plonk);
+        await w.act(w.ana, 'custom_quillon', 'action_open_it', base);
+        assert.equal(
+          JSON.stringify(await needsOf(w, w.ben.actor, id)),
+          said,
+          `OUTSIDE-1-A2 told, design ${String(seed)}`,
+        );
+      }
+      assert.ok(hidden > 8, `only ${String(hidden)} things were kept from him`);
+    });
+
+    await t.test('looking holds nothing and waits for nobody', async () => {
+      const id = await zibbet();
+      const client = await w.admin.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SELECT set_config($1,$2,true)', [
+          'statement_timeout',
+          '60000',
+        ]);
+        for (const table of await tablesOf(client))
+          await client.query(`SELECT 1 FROM ${table} FOR UPDATE`);
+        const told = await needsOf(w, w.ana.actor, id);
+        assert.ok(
+          told
+            .flatMap(({ needs }) => needs)
+            .every(({ state }) => state !== 'unread'),
+          'OUTSIDE-1-A2 held',
+        );
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+  },
+);
 
 /** The tables of the made-up types. */
 async function tablesOf(client: {

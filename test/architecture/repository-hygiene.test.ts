@@ -627,6 +627,7 @@ const suiteDefinitions = [
       'test/unit/step-edges.test.ts',
       'test/unit/step-field.test.ts',
       'test/unit/step-list.test.ts',
+      'test/unit/step-needs.test.ts',
       'test/unit/step-posting-words.test.ts',
       'test/unit/step-posting.test.ts',
       'test/unit/steps-beside-others.test.ts',

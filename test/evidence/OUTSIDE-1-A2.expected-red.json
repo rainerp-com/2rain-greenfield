@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-A2",
+  "entries": [
+    {
+      "name": "sn-kind-differs",
+      "claim": "The page and the action never differ on a kind (money, signing).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "return RECORD_FACT_ANSWERS[condition.kind](asked as never);",
+      "replacement": "return condition.kind === 'hasLine'\n    ? null\n    : RECORD_FACT_ANSWERS[condition.kind](asked as never);",
+      "test": {
+        "files": ["test/postgres/step-needs-random.test.ts"],
+        "namePattern": "what a step still needs, on a design nobody chose"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-random.test.ts",
+          "name": "the page and the press say the same",
+          "expected": "OUTSIDE-1-A2 random"
+        }
+      ]
+    },
+    {
+      "name": "sn-told-by-the-thing",
+      "claim": "What rests on a record somebody may not read is not told, met or not (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "if (!may.thing) {",
+      "replacement": "if (Object.is(may.thing, 0)) {",
+      "test": {
+        "files": ["test/postgres/step-needs-random.test.ts"],
+        "namePattern": "what a step still needs, on a design nobody chose"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-random.test.ts",
+          "name": "what somebody may not see tells nothing",
+          "expected": "OUTSIDE-1-A2 told"
+        }
+      ]
+    },
+    {
+      "name": "sn-told-by-what-is-left-out",
+      "claim": "A thing that stands there or not tells no value it is asked by (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "one.askedWhen && told.get(one)!.when && !pressed.has(one)",
+      "replacement": "one.askedWhen && !pressed.has(one)",
+      "test": {
+        "files": ["test/postgres/step-needs-random.test.ts"],
+        "namePattern": "what a step still needs, on a design nobody chose"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-needs-random.test.ts",
+          "name": "what somebody may not see tells nothing",
+          "expected": "OUTSIDE-1-A2 told"
+        }
+      ]
+    },
+    {
+      "name": "sn-field-kept",
+      "claim": "A field that is kept from somebody is not even asked (permissions).",
+      "file": "packages/postgres-provider/src/step-needs.ts",
+      "original": "!namesField(rests.names, allowed.hidden)",
+      "replacement": "rests.names.length >= 0",
+      "test": {
+        "files": ["test/unit/step-needs.test.ts"],
+        "namePattern": "what rests on a field"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-needs.test.ts",
+          "name": "what rests on a field that is kept from somebody is not even asked",
+          "expected": "OUTSIDE-1-A2 asked"
+        }
+      ]
+    },
+    {
+      "name": "sn-outside-by-silence",
+      "claim": "A kind that does not say who can bring it is the company’s (permissions).",
+      "file": "packages/canonical-model/src/step-needs.ts",
+      "original": "(NEED_KINDS[kind as NeedKind].outside ?? null)",
+      "replacement": "(NEED_KINDS[kind as NeedKind].outside ?? 'filledIn')",
+      "test": {
+        "files": ["test/unit/step-needs.test.ts"],
+        "namePattern": "a stranger may bring only"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-needs.test.ts",
+          "name": "a stranger may bring only what is filled in, a file, a line or words",
+          "expected": "OUTSIDE-1-A2 outside"
+        }
+      ]
+    }
+  ]
+}
