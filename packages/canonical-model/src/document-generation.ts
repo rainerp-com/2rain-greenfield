@@ -1808,6 +1808,12 @@ function billProblem(
     return `Choose a link of ${source.label} to the ${document.label}'s customer.`;
   if (onLine && (bill.lines.kind !== 'relation' || decl.rules))
     return `${billedLines.label} says a customer for each line, so each line is billed at its amount or a share of it. Take off ${bill.lines.kind === 'relation' ? 'the rules of this button' : 'the billing by what was taken'}, or choose the customer of ${source.label}.`;
+  // Said by a name of its own, so that whoever admits a change sees it.
+  if (
+    !!onLine !==
+    (bill.lines.kind === 'relation' && bill.lines.eachCustomer === true)
+  )
+    return `Choose again who is billed for ${source.label}: the customer of the record, or one of each line.`;
   if (onLine && decl.readyStateIds?.length)
     return `${source.label} has a customer on each line, so it cannot stand in the list of what is ready to bill, which names one customer.`;
   if ('fieldId' in bill.currency) {

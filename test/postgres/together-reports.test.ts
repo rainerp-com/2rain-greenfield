@@ -11,8 +11,10 @@ import { listsTold } from '../../packages/canonical-model/src/engine-sources.js'
 import { TOGETHER_COLUMNS } from '../../packages/canonical-model/src/together-sources.js';
 import { today, withOwnBills } from '../helpers/own-company-bills-world.js';
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
+import { wholeListRows } from '../../packages/runtime/src/whole-list-rows.js';
 import {
   PLACES,
+  placesField,
   placesType,
   togetherReport,
 } from '../helpers/together-designs.js';
@@ -141,7 +143,7 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
           ]);
           assert.ok(
             page.text.includes(
-              `On no shared line: 6500 Paint of ${rental}, -500.00 CAD.`,
+              `On no shared line: 6500 Paint of ${rental}, -500.00 CAD from ${today().slice(0, 4)}-01-01 through ${today()}.`,
             ),
           );
         },
@@ -221,6 +223,60 @@ test('several companies as one', { timeout: 900_000 }, async (t) => {
           ],
         ]);
       });
+      await t.test('a list that is not whole for them: not asked for', () =>
+        w.as(async (view) => {
+          const { queryGateway } = w.app.runtime;
+          const list = {
+            queryId: `northstar.app:query.${PLACES}_list`,
+            fieldIds: [placesField('number'), placesField('stands_on')],
+          };
+          const read = async (may: Partial<typeof queryGateway>) => {
+            let asked = 0;
+            const gateway = {
+              previewEligibility: (...of: never[]) =>
+                queryGateway.previewEligibility(
+                  ...(of as unknown as [never, never, never]),
+                ),
+              previewOwnRecordsOnly: () => Promise.resolve(false),
+              previewWithheldFields: () => Promise.resolve(new Set<string>()),
+              invoke: (...of: never[]) => {
+                asked += 1;
+                return queryGateway.invoke(
+                  ...(of as unknown as [never, never]),
+                );
+              },
+              ...may,
+            };
+            const rows = await wholeListRows(
+              gateway as never,
+              view,
+              list,
+              w.shop,
+            );
+            return [rows === 'many' ? rows : (rows?.length ?? null), asked];
+          };
+          const [whole, asked] = await read({});
+          assert.ok(Number(whole) > 0 && Number(asked) > 0);
+          // Kept to their own records; one of the two fields hidden from them.
+          assert.deepEqual(
+            await read({ previewOwnRecordsOnly: () => Promise.resolve(true) }),
+            [null, 0],
+          );
+          for (const field of list.fieldIds)
+            assert.deepEqual(
+              await read({
+                previewWithheldFields: () => Promise.resolve(new Set([field])),
+              }),
+              [null, 0],
+            );
+          assert.deepEqual(
+            await read({
+              previewWithheldFields: () => Promise.resolve(new Set(['note'])),
+            }),
+            [whole, asked],
+          );
+        }),
+      );
       await t.test('without any one list it rests on, no figure', async () => {
         const away = await w.as(async (view) => {
           const { queries } = view.projections.query.payload as {

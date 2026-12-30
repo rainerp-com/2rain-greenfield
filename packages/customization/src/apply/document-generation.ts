@@ -926,6 +926,7 @@ function billDeclaration(
           describeFieldId: bill.lines.share.describe,
         },
       }),
+      ...(bill.lines.eachCustomer && { eachCustomer: true as const }),
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {

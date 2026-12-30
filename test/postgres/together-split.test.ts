@@ -238,6 +238,55 @@ test('one bill over several companies', { timeout: 900_000 }, async (t) => {
         },
       );
 
+      const fresh = (lines: Parameters<typeof w.paper>[3], issue = true) =>
+        w.paper(BILL, w.shop, { supplier: yard }, lines, {
+          issue,
+          date: today(),
+        });
+      await t.test(
+        'nothing to bill for one of them: the other is billed, and it is said',
+        async () => {
+          const some = await fresh([
+            { item: 'Mast', amount: '350', links: { [MEANT]: quayside } },
+            { item: 'Freight', amount: '0', links: { [MEANT]: isleHere } },
+          ]);
+          const before = (await drafts()).map(({ id }) => id);
+          const done = await press(some.recordId);
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          assert.match(said(done), /1 draft was made/u);
+          assert.match(said(done), /Freight .*is 0\.00 and was not billed/u);
+          assert.deepEqual(
+            (await drafts())
+              .filter(({ id }) => !before.includes(id))
+              .map(({ party, lines }) => [party, lines]),
+            [[quayside, ['350.00']]],
+          );
+        },
+      );
+      await t.test(
+        'a new bill pressed by two at once: billed once',
+        async () => {
+          const both = await fresh([
+            { item: 'Sail', amount: '80', links: { [MEANT]: quayside } },
+            { item: 'Pump', amount: '20', links: { [MEANT]: isleHere } },
+          ]);
+          const before = (await drafts()).length;
+          const done = await Promise.allSettled([
+            press(both.recordId),
+            press(both.recordId),
+          ]);
+          assert.ok(done.some(({ status }) => status === 'fulfilled'));
+          const now = await drafts();
+          assert.equal(now.length, before + 2);
+          for (const amount of ['80.00', '20.00'])
+            assert.equal(
+              now.filter(({ lines }) => lines?.includes(amount)).length,
+              1,
+              amount,
+            );
+        },
+      );
+
       const next = await w.paper(
         BILL,
         w.shop,
@@ -259,6 +308,32 @@ test('one bill over several companies', { timeout: 900_000 }, async (t) => {
           await free();
           assert.equal((await press(next.recordId)).outcome, 'succeeded');
           assert.equal((await drafts()).length, before.length + 2);
+        },
+      );
+      await t.test(
+        'one of them cannot be billed: nobody is, and no draft changes',
+        async () => {
+          await w.press(LINES, next.lineIds[0]!, 'archive');
+          for (const [item, amount, party] of [
+            ['Rebate', '-20', quayside],
+            ['Keel', '250', isleHere],
+          ] as const)
+            await w.succeeded(`${LINES}_create`, {
+              recordId: randomUUID(),
+              legalEntityId: w.shop,
+              values: {
+                [w.id('field', `${LINES}_line_number`)]: '9',
+                [w.id('field', `${LINES}_item`)]: item,
+                [w.id('field', `${LINES}_amount`)]: amount,
+              },
+              relations: {
+                [w.id('relation', `${LINES}_parent`)]: next.recordId,
+                [MEANT]: party,
+              },
+            });
+          const before = await drafts();
+          assert.match(await refused(next.recordId), /Rebate/u);
+          assert.deepEqual(await drafts(), before);
         },
       );
     },

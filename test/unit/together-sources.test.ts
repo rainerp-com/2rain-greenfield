@@ -18,7 +18,10 @@ import {
   TOGETHER_SOURCE,
   togetherSources,
 } from '../../packages/canonical-model/src/together-sources.js';
-import { sumOf } from '../../packages/postgres-provider/src/together-source-read.js';
+import {
+  differenceRows,
+  sumOf,
+} from '../../packages/postgres-provider/src/together-source-read.js';
 import { companyNamesAnd } from '../../packages/postgres-provider/src/together-words.js';
 import {
   baseAuthored,
@@ -126,6 +129,42 @@ void test('what papers had open on a day: a withdrawn one until its day', () => 
       ['B', '50.00'],
     ],
   );
+});
+
+void test('the whole difference has a row wherever the papers do not add up to it', () => {
+  const names = new Map([
+    ['n', 'North'],
+    ['s', 'South'],
+  ]);
+  const rows = (owedByBuyer: string) =>
+    differenceRows(
+      {
+        currency: 'CAD',
+        owed: [],
+        unset: [],
+        goods: null,
+        linked: [
+          {
+            seller: 'n',
+            buyer: 's',
+            taken: owedByBuyer,
+            owedToSeller: '300.00',
+            owedByBuyer,
+            difference: '1.00',
+            papers: [
+              {
+                invoice: { number: 'A', open: '10.00' },
+                bill: { number: 'B', open: '0' },
+              },
+            ],
+          },
+        ],
+      } as never,
+      { names } as never,
+    ).length;
+  // 10.00 of a paper, and 14.00 in all: a credit names no paper.
+  assert.equal(rows('286.00'), 2);
+  assert.equal(rows('290.00'), 1);
 });
 
 void test('amounts add up to the cent, and two companies of one name stay two', () => {

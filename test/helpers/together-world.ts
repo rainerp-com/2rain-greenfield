@@ -99,12 +99,12 @@ export async function harbour(w: OwnBillsWorld, { paint = false } = {}) {
     });
     return recordId;
   };
-  const read = async (report: Json) => {
+  const read = async (
+    report: Json,
+    time = { from: `${today().slice(0, 4)}-01-01`, through: today() },
+  ) => {
     const page = await w.visit(
-      booksReportUrl(w.app.baseUrl, report, w.shop, {
-        from: `${today().slice(0, 4)}-01-01`,
-        through: today(),
-      }),
+      booksReportUrl(w.app.baseUrl, report, w.shop, time),
     );
     return { ...page, rows: reportRows(page.html) };
   };

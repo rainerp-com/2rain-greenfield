@@ -33,7 +33,12 @@ export interface GoodsSold {
   readonly slip: string;
   readonly quantity: string;
   readonly amount: string;
-  readonly credited: string;
+  /** Credit notes for this line, and the income account each took it from. */
+  readonly credits: readonly {
+    readonly day: string;
+    readonly amount: string;
+    readonly against: GoodsAccount | null;
+  }[];
 }
 export interface GoodsPaper {
   readonly invoice: string;
@@ -46,6 +51,9 @@ export interface GoodsPaper {
   readonly standing: readonly [invoice: boolean, bill: boolean];
   readonly sold: readonly GoodsPosted[];
   readonly bought: readonly GoodsPosted[];
+  /** What the bills put on accounts that are no income, no cost and not what is
+   * owed for them: something the buyer keeps, or spreads over months. */
+  readonly kept: readonly { readonly day: string; readonly amount: string }[];
   readonly goods: readonly GoodsSold[];
 }
 export interface GoodsMovement {
@@ -101,7 +109,8 @@ export type GoodsWhy =
   | 'untied'
   /** What they cost may not be read. */
   | 'cost'
-  /** Sent back on one side only, or credited without the goods. */
+  /** Sent back on one side only, or credited without the goods: the sale is out,
+   * what came back is not. */
   | 'returned';
 export interface GoodsLeft {
   readonly seller: string;
@@ -128,7 +137,7 @@ export interface GoodsOut {
   /** The gain that could not follow the goods, in the time that is read. */
   readonly lost: bigint;
   readonly left: readonly GoodsLeft[];
-  /** Sent back on both sides: neither half was taken out, and they cancel. */
+  /** Sent back on both sides: out as well, on its own day. */
   readonly back: readonly GoodsLeft[];
 }
 
@@ -156,8 +165,9 @@ interface Tied {
 interface Judged {
   readonly tied: Tied | null;
   readonly why: GoodsWhy | null;
-  /** Sent back on both sides, at what it was sold for. */
-  readonly back: bigint | null;
+  /** Sent back on both sides, at what it was sold for; `false`: something was
+   * sent back or credited, and not the same on both. */
+  readonly back: bigint | false | null;
 }
 
 export function goodsBetween(
@@ -234,7 +244,7 @@ function worked(
     )
       return none('cost');
     const items = new Map<string, bigint>();
-    let sentBack = 0n;
+    let sentBack: bigint | false = 0n;
     for (const [item, stocked] of totals) {
       if (stocked === 0n) continue;
       const lines = paper.goods.filter((one) => one.item === item);
@@ -262,7 +272,9 @@ function worked(
         return none('untied');
       const billed = sum(lines.map((one) => BigInt(one.amount)));
       if (billed !== stocked) return none('untied');
-      const credited = sum(lines.map((one) => BigInt(one.credited)));
+      const credited = sum(
+        lines.flatMap(({ credits }) => credits.map((c) => BigInt(c.amount))),
+      );
       const all = -sum(taken.map((m) => units(m.quantity)));
       const home = sum(taken.map(back));
       const arrivals = new Set(
@@ -274,18 +286,21 @@ function worked(
           return arrival ? [back(arrival)] : [];
         }),
       );
-      if (home || away || credited) {
+      if (home || away || credited)
         // What came home is credited, and left the other side: exactly that.
-        if (home !== away || credited !== share(billed, home, all))
-          return none('returned');
-        sentBack += credited;
-      }
+        sentBack =
+          sentBack !== false &&
+          home === away &&
+          credited === share(billed, home, all) &&
+          lines.every(({ credits }) => credits.every((c) => c.against))
+            ? sentBack + credited
+            : false;
       items.set(item, stocked);
     }
     return {
       tied: { paper, items },
       why: null,
-      back: sentBack || null,
+      back: sentBack === 0n ? null : sentBack,
     };
   };
   const judged = new Map(facts.papers.map((paper) => [paper, judge(paper)]));
@@ -328,7 +343,7 @@ function worked(
   /** What a movement out carried, and what of it came back since. */
   const carried = new Map<string, { gain: bigint; back: bigint; of: bigint }>();
   /** What an arrival was given, to leave with it when it is sent back. */
-  const given = new Map<string, bigint>();
+  const given = new Map<string, { gain: bigint; paper: GoodsPaper | null }>();
   const waiting = new Map<string, bigint>();
   /** The gain leaves the goods: a cost is lower by it, or nobody can say. */
   const ends = (
@@ -394,7 +409,10 @@ function worked(
           : share(signed, abs(BigInt(step.stocked)), abs(BigInt(step.share)));
       pool.gain += stays;
       const arrival = `${company} ${step.movement}`;
-      given.set(arrival, (given.get(arrival) ?? 0n) + signed);
+      given.set(arrival, {
+        gain: (given.get(arrival)?.gain ?? 0n) + signed,
+        paper,
+      });
       ends(
         company,
         { made: false, against: step.gone },
@@ -423,12 +441,10 @@ function worked(
           ends(company, byMovement.get(origin)!, step.day, -part);
       } else if (quantity < 0n && arrival && given.has(origin)) {
         // Sent back at the cents of its own arrival, so with that one's gain.
-        const part = share(
-          given.get(origin)!,
-          abs(quantity),
-          abs(units(arrival.quantity)),
-        );
-        pool.gain -= part;
+        // Not when only one side says so: then the sale stands as it was.
+        const { gain, paper } = given.get(origin)!;
+        if (!paper || judged.get(paper)!.back)
+          pool.gain -= share(gain, abs(quantity), abs(units(arrival.quantity)));
       }
     } else if (quantity < 0n) {
       const part =
@@ -442,7 +458,7 @@ function worked(
         carried.set(id, { gain: part, back: 0n, of: -quantity });
         if (step.into !== null) {
           waiting.set(step.into, part);
-          given.set(step.into, part);
+          given.set(step.into, { gain: part, paper: null });
         }
         if (!travels(step)) ends(company, step, step.day, part);
       }
@@ -499,51 +515,100 @@ function worked(
       if (income !== 0n || cost !== 0n)
         left.push({ ...named, why: reason, sold: income, bought: cost });
     };
+    /** Neither a cost nor goods: it is too high there, and nobody can say it
+     * better than in the line of the result for just that. */
+    const kept = sum(
+      paper.kept
+        .filter(({ day }) => within(day))
+        .map(({ amount }) => BigInt(amount)),
+    );
+    const takeWhole = () => {
+      for (const one of sold) take(seller, one, -BigInt(one.amount));
+      for (const one of bought) take(buyer, one, -BigInt(one.amount));
+      for (const one of put)
+        if (one.from) take(buyer, one.from, BigInt(one.share));
+      lost += kept;
+    };
+    const costOf = (all: readonly GoodsMovement[]) => {
+      for (const m of all)
+        take(
+          seller,
+          m.reverses === null
+            ? m.against!
+            : byMovement.get(`${seller} ${m.reverses}`)!.against!,
+          BigInt(m.amount),
+        );
+    };
+    const slipsOfAll = paper.goods
+      .filter(({ item }) => !tied || tied.items.has(item))
+      .flatMap((one) => bySlip.get(`${seller} ${one.slip}`) ?? []);
+    const went = slipsOfAll.filter(({ reverses }) => reverses === null);
+    const came = slipsOfAll.filter(({ reverses }) => reverses !== null);
     if (!tied) {
       if (why !== null) leave(why);
-      else if (income !== cost) leave('halves');
+      else if (income !== cost + kept) leave('halves');
       else {
-        for (const one of sold) take(seller, one, -BigInt(one.amount));
-        for (const one of bought) take(buyer, one, -BigInt(one.amount));
-        for (const one of put)
-          if (one.from) take(buyer, one.from, BigInt(one.share));
+        takeWhole();
+        // Goods the buyer keeps as something else: what they cost is known, so
+        // only the gain on them is what could not be taken out.
+        if (
+          kept > 0n &&
+          !cost &&
+          !came.length &&
+          went.length &&
+          went.every((m) => m.against && within(m.day)) &&
+          sum(paper.goods.map(({ amount }) => BigInt(amount))) === income
+        ) {
+          costOf(went);
+          lost += sum(went.map((m) => BigInt(m.amount)));
+        }
       }
       continue;
     }
-    const slips = paper.goods
-      .filter(({ item }) => tied.items.has(item))
-      .flatMap((one) => bySlip.get(`${seller} ${one.slip}`) ?? []);
+    // What came back has days of its own, and is taken out on those.
+    if (home !== null) {
+      const credits = paper.goods
+        .filter(({ item }) => tied.items.has(item))
+        .flatMap((one) => one.credits);
+      const arrivals = new Set(
+        (putBy.get(paper) ?? []).map((a) => `${a.company} ${a.movement}`),
+      );
+      const away = moves.filter((m) =>
+        arrivals.has(`${m.company} ${m.reverses}`),
+      );
+      const days = [...credits, ...came, ...away].map(({ day }) => day);
+      const amount = sum(
+        credits
+          .filter(({ day }) => within(day))
+          .map((one) => BigInt(one.amount)),
+      );
+      const said = { ...named, why: 'returned' as const, sold: amount };
+      if (home !== false && days.every(within)) {
+        for (const one of credits)
+          take(seller, one.against!, BigInt(one.amount));
+        costOf(came);
+        returned.push({ ...said, bought: home });
+      } else if (days.some(within)) left.push({ ...said, bought: 0n });
+    }
     const days = [
       ...paper.sold,
       ...paper.bought,
+      ...paper.kept,
       ...(putBy.get(paper) ?? []),
-      ...slips,
+      ...went,
     ].map(({ day }) => day);
     // Two halves in two times: each time has what it has, and it is said.
     if (!days.every(within)) {
       if (days.some(within)) leave('halves');
       continue;
     }
-    const whole = sum([...tied.items.values()]);
-    const credited = home ?? 0n;
     // What is billed besides the goods has to be a cost there.
-    if (income - whole !== cost || (credited && sold.length !== 1)) {
-      leave(credited ? 'returned' : 'halves');
+    if (income - sum([...tied.items.values()]) !== cost + kept) {
+      leave('halves');
       continue;
     }
-    for (const one of sold) take(seller, one, credited - BigInt(one.amount));
-    for (const one of bought) take(buyer, one, -BigInt(one.amount));
-    for (const one of put) take(buyer, one.from!, BigInt(one.share));
-    for (const m of slips)
-      take(
-        seller,
-        m.reverses === null
-          ? m.against!
-          : byMovement.get(`${seller} ${m.reverses}`)!.against!,
-        BigInt(m.amount),
-      );
-    if (home)
-      returned.push({ ...named, why: 'returned', sold: home, bought: home });
+    takeWhole();
+    costOf(went);
   }
   const held = new Map<string, bigint>();
   for (const [key, { gain }] of pools) {

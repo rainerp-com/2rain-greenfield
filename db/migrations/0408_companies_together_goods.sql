@@ -49,6 +49,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   bought AS MATERIALIZED (SELECT i.invoice_record_id AS invoice, jsonb_agg(v ORDER BY v->>'day') AS lines
       FROM links i JOIN posted p ON (p.company_id, p.record_id) = (i.buying_company_id, i.bill_record_id)
       CROSS JOIN LATERAL jsonb_array_elements(p.lines) v GROUP BY 1),
+  -- And what of them stands on an account that is no income, no cost and not what is owed for a bill.
+  kept AS MATERIALIZED (SELECT i.invoice_record_id AS invoice, jsonb_agg(jsonb_build_object('day', n.accounting_date,
+        'amount', (CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text) ORDER BY n.accounting_date, l.entry_id, l.line_number) AS lines
+      FROM links i JOIN entries n ON (n.company_id, n.record_id) = (i.buying_company_id, i.bill_record_id)
+      JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, n.company_id, n.entry_id)
+      JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, n.company_id, l.account_id)
+      JOIN platform.ledger_core_roles o ON o.role_id = a.kind_role_id
+      WHERE o.role_class NOT IN ('income', 'expense') AND a.kind_role_id <> 'northstar.ledger:role.payable' GROUP BY 1),
   billed AS (SELECT k.selling_company_id AS seller, k.invoice_record_id AS invoice, k.invoice_entity_id AS entity, k.buying_company_id AS buyer,
         jsonb_agg(k.bill_record_id ORDER BY k.made_at, k.bill_record_id) AS bills, bool_or(coalesce(s.stands, false)) AS stands,
         (array_agg(k.bill_entity_id ORDER BY k.replaced_at DESC NULLS FIRST))[1] AS bill_entity,
@@ -56,18 +64,25 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM links k LEFT JOIN stands s ON (s.company_id, s.record_id) = (k.buying_company_id, k.bill_record_id) GROUP BY 1, 2, 3, 4)
   SELECT coalesce(jsonb_agg(jsonb_build_object('invoice', b.invoice, 'entity', b.entity, 'bill', b.bill, 'billEntity', b.bill_entity,
       'seller', b.seller, 'buyer', b.buyer, 'bills', b.bills,
-      'standing', jsonb_build_array(coalesce(s.stands, false), b.stands), 'sold', coalesce(p.lines, '[]'), 'bought', coalesce(q.lines, '[]'),
+      'standing', jsonb_build_array(coalesce(s.stands, false), b.stands), 'sold', coalesce(p.lines, '[]'), 'bought', coalesce(q.lines, '[]'), 'kept', coalesce(u.lines, '[]'),
       'goods', (SELECT coalesce(jsonb_agg(jsonb_build_object('item', m.item, 'slip', g.quantity_line_id, 'quantity', trim_scale(g.quantity)::text,
-            'amount', g.amount_minor::text, 'credited', (SELECT coalesce(sum(r.amount_minor), 0)::text FROM platform.open_item_credited_claims r
-              WHERE (r.tenant_id, r.environment_id, r.line_id) = (t, e, g.line_id) AND r.released_at IS NULL
-                AND EXISTS (SELECT FROM platform.ledger_entries y WHERE (y.tenant_id, y.environment_id, y.company_id, y.record_id, y.reason_code)
-                  = (t, e, b.seller, r.credit_id, 'openItem.issue') AND y.accounting_date <= through_day))) ORDER BY g.line_id), '[]')
+            'amount', g.amount_minor::text, 'credits', (SELECT coalesce(jsonb_agg(jsonb_build_object('day', y.accounting_date, 'amount', r.amount_minor::text,
+                'against', (SELECT CASE WHEN count(*) = 1 THEN min(z.side::text)::jsonb END FROM (SELECT DISTINCT jsonb_build_object('account_id', a.account_id,
+                    'code', a.account_code, 'label', a.label, 'group', a.kind_role_id, 'class', k.role_class) AS side
+                  FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+                  JOIN platform.ledger_core_roles k ON k.role_id = a.kind_role_id
+                  WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, b.seller, y.entry_id) AND k.role_class = 'income') z))
+                ORDER BY y.accounting_date, r.credit_line_id), '[]')
+              FROM platform.open_item_credited_claims r JOIN platform.ledger_entries y ON (y.tenant_id, y.environment_id, y.company_id, y.record_id, y.reason_code)
+                = (t, e, b.seller, r.credit_id, 'openItem.issue') AND y.accounting_date <= through_day
+              WHERE (r.tenant_id, r.environment_id, r.line_id) = (t, e, g.line_id) AND r.released_at IS NULL)) ORDER BY g.line_id), '[]')
           FROM platform.open_item_supplied_lines g CROSS JOIN LATERAL (SELECT f.item_id AS item FROM platform.inventory_movement_facts f
             WHERE (f.tenant_id, f.environment_id, f.company_id, f.source_line_id) = (t, e, b.seller, g.quantity_line_id) LIMIT 1) m
           WHERE (g.tenant_id, g.environment_id, g.legal_entity_id, g.item_id) = (t, e, b.seller, b.invoice)
             AND g.quantity_line_id IS NOT NULL AND g.issued_at IS NOT NULL AND g.released_at IS NULL)) ORDER BY b.invoice), '[]')
     INTO papers FROM billed b LEFT JOIN stands s ON (s.company_id, s.record_id) = (b.seller, b.invoice)
-      LEFT JOIN posted p ON (p.company_id, p.record_id) = (b.seller, b.invoice) LEFT JOIN bought q ON q.invoice = b.invoice;
+      LEFT JOIN posted p ON (p.company_id, p.record_id) = (b.seller, b.invoice) LEFT JOIN bought q ON q.invoice = b.invoice
+      LEFT JOIN kept u ON u.invoice = b.invoice;
   IF jsonb_array_length(papers) > most THEN RETURN '{"kind":"narrow"}'; END IF;
   -- The numbers, as each paper's own type keeps them.
   FOR pair IN SELECT DISTINCT v.entity, v.at FROM jsonb_array_elements(papers) p

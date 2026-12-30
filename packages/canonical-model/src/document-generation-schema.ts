@@ -314,6 +314,8 @@ export interface DocumentGenerationRelationLines {
         readonly describeFieldId: string;
       }
     | undefined;
+  /** TOGETHER-1: the customer is a link of each line; one draft for each. */
+  readonly eachCustomer?: true | undefined;
   /**
    * A7, the `invoiced` operand bound to the line table's update and
    * archive: `notOnInvoice` refuses while the line is on any live invoice
@@ -656,6 +658,7 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
                 describeFieldId: canonicalId,
               })
               .optional(),
+            eachCustomer: z.literal(true).optional(),
             lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
           }),
           z.strictObject({

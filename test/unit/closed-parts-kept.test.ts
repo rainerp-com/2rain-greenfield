@@ -57,6 +57,7 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'guardMove $.**.kind ? (@ == "billsPaid")',
     'addBookingSlotTasks $.**.late',
   ],
+  'TOGETHER-1': ['declareDocumentGeneration $.**.eachCustomer'],
   // A view kept by a comparison; a query, a drawing and a workflow are whole
   // kinds that are never opened (below).
   'CODE-READ-1': ['saveListView $.**.conditions'],

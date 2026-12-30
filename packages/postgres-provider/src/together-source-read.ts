@@ -73,8 +73,9 @@ const statementOf = (kind: GroupedAccount['class']): keyof typeof STATEMENTS =>
 /** Costs and what is owed stand below zero, so that a statement adds up. */
 const signed = (kind: GroupedAccount['class'], amount: string) =>
   kind === 'income' || kind === 'asset' ? amount : negated(amount);
+const isNothing = (amount: string) => /^-?0(?:\.0*)?$/u.test(amount);
 const negated = (amount: string) =>
-  /^-?0(?:\.0*)?$/u.test(amount)
+  isNothing(amount)
     ? amount.replace('-', '')
     : amount.startsWith('-')
       ? amount.slice(1)
@@ -268,7 +269,7 @@ const goodsRows = ({ goods, currency }: CompaniesTogether): SourceRow[] =>
       ['balance', 'j_equity', GAIN_HELD, goods?.held],
     ] as const
   ).flatMap(([statement, group, line, amount]) =>
-    amount === undefined || sumOf(amount, amount) === amount
+    amount === undefined || isNothing(amount)
       ? []
       : [
           {
@@ -290,7 +291,8 @@ const GAIN_HELD = 'Gain between own companies still in the goods';
 const smaller = (one: string, other: string) =>
   sumOf(one, negated(other)).startsWith('-') ? one : other;
 
-function differenceRows(
+/** Exported for its own test: the rows of what does not match. */
+export function differenceRows(
   answer: CompaniesTogether,
   { names }: Members,
 ): SourceRow[] {
@@ -336,8 +338,18 @@ function differenceRows(
       );
       return [
         ...papers,
-        // A credit of one side lowers what is owed and names no paper.
-        ...(one.difference !== null && !papers.length
+        // A credit of one side lowers what is owed and names no paper: the whole
+        // difference has a row wherever the papers do not add up to it.
+        ...(!isNothing(
+          sumOf(
+            (one.papers ?? []).reduce(
+              (all, { invoice, bill }) =>
+                sumOf(all, sumOf(bill.open, negated(invoice.open))),
+              '0',
+            ),
+            sumOf(says[0], negated(says[1])),
+          ),
+        )
           ? [row(seller, buyer, 'papers', says)]
           : []),
         ...(one.taken === null
@@ -391,12 +403,20 @@ function differenceWords(
           `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: nothing is taken out, because ${one.why === 'books' ? 'papers and books do not agree' : 'it stands on more than one account'}.`,
         ];
       return one.difference === null
-        ? []
+        ? one.papers?.length
+          ? [
+              `${String(one.papers.length)} invoices of ${first} to ${second} and their bills are not open for the same, and it comes to the same in all.`,
+            ]
+          : []
         : [
             `${first} has ${one.owedToSeller}${unit} of invoices open at ${second}, ${second} has ${one.owedByBuyer} of them as bills: ${one.difference} differs on ${day}.`,
           ];
     }),
     ...goodsWords(answer, names),
+    ...answer.unset.map(
+      ([one, other]) =>
+        `${names.get(one)!} and ${names.get(other)!} have set no accounts for each other: what stands between them outside their invoices cannot be told.`,
+    ),
   ];
   return firstOf(
     all,
@@ -407,8 +427,6 @@ const LEFT_BECAUSE = {
   halves: 'the two do not come to the same in this time',
   untied: 'the goods are not tied to both papers',
   cost: 'what the goods cost may not be read',
-  returned: 'something was sent back or credited on one side only',
-  back: 'it was sent back on both sides, where its two halves cancel',
 } as const;
 function goodsWords(
   { goods, currency, from, through }: CompaniesTogether,
@@ -422,14 +440,21 @@ function goodsWords(
   return [
     ...goods.left.map((one) => {
       const [first, second] = [names.get(one.seller)!, names.get(one.buyer)!];
-      return one.why === 'unbilled'
-        ? `${first} billed ${second} ${one.sold}${unit} with ${one.number}, and no bill that stands was made from it there.`
-        : `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought!} a cost of ${second}, because ${LEFT_BECAUSE[one.why]}.`;
+      switch (one.why) {
+        case 'unbilled':
+          return `${first} billed ${second} ${one.sold}${unit} with ${one.number}, and no bill that stands was made from it there.`;
+        case 'back':
+          return `Of ${one.number}, goods for ${one.sold}${unit} went back from ${second} to ${first}: that is out as well. What ${second} was credited for them is not known here and stays as it is booked there.`;
+        case 'returned':
+          return `Of ${one.number}, ${first} credited ${second} ${one.sold}${unit}, or goods went back, and the two do not say the same: the sale is out, what came back is not.`;
+        default:
+          return `${first} billed ${second} with ${one.number}: from ${from} through ${through} ${one.sold}${unit} of it stays an income of ${first} and ${one.bought!} a cost of ${second}, credits not counted, because ${LEFT_BECAUSE[one.why]}.`;
+      }
     }),
-    ...(sumOf(goods.lost, goods.lost) === goods.lost
+    ...(isNothing(goods.lost)
       ? []
       : [
-          `${GAIN_LOST}: ${goods.lost}${unit}. The goods went into something else, and what stands there is too high by it.`,
+          `${GAIN_LOST}: ${goods.lost}${unit}. It stands in something that was made of the goods, or in an account that is neither a cost nor goods in stock, and is too high there by it.`,
         ]),
   ];
 }
@@ -456,7 +481,7 @@ function figureWords(answer: CompaniesTogether, members: Members): string[] {
       answer.accounts.flatMap((one) =>
         one.code && !members.placed.get(one.company)!.lines.has(one.code)
           ? [
-              `On no shared line: ${one.code} ${one.label} of ${name(one.company)}, ${signed(one.class, one.amount)}${unit}.`,
+              `On no shared line: ${one.code} ${one.label} of ${name(one.company)}, ${signed(one.class, one.amount)}${unit} from ${answer.from} through ${answer.through}.`,
             ]
           : [],
       ),

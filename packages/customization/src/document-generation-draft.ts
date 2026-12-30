@@ -1189,6 +1189,8 @@ export interface LineBillingTarget {
    * chooses one; absent, the bill has one account for every line. */
   readonly roles?: readonly GenerationChoice[];
   readonly description: string;
+  /** TOGETHER-1: `customer` is a link of each line: one draft for each. */
+  readonly eachCustomer?: true;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
   /** EVERY-LINKED-1: billed in shares, up to a percent typed at each press. */
@@ -1251,6 +1253,7 @@ export function lineBillingMember(
             ...(t.copy && { copy: t.copy }),
             ...(words && !t.share && { words }),
             ...(t.share && { share: t.share }),
+            ...(t.eachCustomer && { eachCustomer: true }),
             ...(roleId !== undefined && { role: { roleId } }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
@@ -1471,6 +1474,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             source: String(header.entityId),
             document: invoice.entityId,
             customer: String(customer.relationId),
+            ...(eachLine(customer) && { eachCustomer: true as const }),
             lines: String(parent.relationId),
             amount: String(amount.fieldId),
             currency: { fieldId: String(code.fieldId) },

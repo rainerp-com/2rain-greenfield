@@ -192,17 +192,17 @@
     },
     {
       "name": "t2-sent-back-on-one-side",
-      "claim": "What came back on one side only is named, and nothing is taken out.",
+      "claim": "Goods that came back on one side only are not taken out, and named.",
       "file": "packages/postgres-provider/src/goods-between.ts",
-      "original": "if (home !== away || credited !== share(billed, home, all))",
-      "replacement": "if (home < away)",
+      "original": "          home === away &&\n",
+      "replacement": "",
       "test": {
         "files": ["test/unit/goods-between.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/goods-between.test.ts",
-          "name": "on one side only: nothing is taken out, and it is named",
+          "name": "on one side only: the sale is out, the return is named",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -255,6 +255,91 @@
           "file": "test/postgres/together-goods.test.ts",
           "name": "who may not read the bills has nothing taken out",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t1-right-asked-in-every-company",
+      "claim": "Every right of the source is asked in each company by itself.",
+      "file": "packages/postgres-provider/src/source-report-run.ts",
+      "original": "const may = await seen({ ask: askIn(company) }, source);",
+      "replacement": "const may = await seen({ ask: askIn(companies[0]!) }, source);",
+      "test": {
+        "files": ["test/postgres/together-reports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "who may read two of three gets the two, and never the name of the third",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "t1-hidden-field-list-not-read",
+      "claim": "A list with a field that is hidden from this person is not read.",
+      "file": "packages/runtime/src/whole-list-rows.ts",
+      "original": "  if (fieldIds.some((fieldId) => kept.has(fieldId))) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/together-reports.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-reports.test.ts",
+          "name": "a list that is not whole for them: not asked for",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t1-voided-bill-no-difference",
+      "claim": "A bill that was voided and made again is one bill.",
+      "file": "packages/postgres-provider/src/own-company-bills.ts",
+      "original": "links.find((l) => payable.openPapers?.has(l.bill)) ?? links[0]!",
+      "replacement": "links[0]!",
+      "test": {
+        "files": ["test/postgres/together-papers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-papers.test.ts",
+          "name": "voided there and made again: no difference",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "t1-nothing-for-one-bills-the-other",
+      "claim": "A customer whose lines are all 0.00 stops nobody else.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "          only === undefined &&\n          !taken &&",
+      "replacement": "          !taken &&",
+      "test": {
+        "files": ["test/postgres/together-split.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "nothing to bill for one of them: the other is billed, and it is said",
+          "expected": "0.00 or blank"
+        }
+      ]
+    },
+    {
+      "name": "t2-return-on-its-own-day",
+      "claim": "What was sent back goes out on its own day, not on that of the sale.",
+      "file": "packages/postgres-provider/src/goods-between.ts",
+      "original": "if (home !== false && days.every(within)) {",
+      "replacement": "if (home !== false) {",
+      "test": {
+        "files": ["test/unit/goods-between.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/goods-between.test.ts",
+          "name": "credited in one month, back in the next: named in both",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

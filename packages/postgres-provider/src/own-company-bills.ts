@@ -1194,21 +1194,30 @@ export function ownCompanyBills(
           : null;
       };
       const papersIn = (currency: string): LinkedPapers[] =>
-        own.flatMap(({ invoice, bill }) => {
-          const [one, other] = [
-            receivable.openPapers?.get(invoice),
-            payable.openPapers?.get(bill),
-          ].map((paper) => (paper?.currency === currency ? paper : undefined));
-          const open = [one, other].map((paper) => paper?.amount ?? '0');
-          return Number(open[0]) === Number(open[1])
-            ? []
-            : [
-                {
-                  invoice: { number: one?.number ?? null, open: open[0]! },
-                  bill: { number: other?.number ?? null, open: open[1]! },
-                },
-              ];
-        });
+        // One row for an invoice, with the bill of it that stands that day: one
+        // that was voided and made again has two links.
+        [...Map.groupBy(own, ({ invoice }) => invoice)].flatMap(
+          ([invoice, links]) => {
+            const bill = (
+              links.find((l) => payable.openPapers?.has(l.bill)) ?? links[0]!
+            ).bill;
+            const [one, other] = [
+              receivable.openPapers?.get(invoice),
+              payable.openPapers?.get(bill),
+            ].map((paper) =>
+              paper?.currency === currency ? paper : undefined,
+            );
+            const open = [one, other].map((paper) => paper?.amount ?? '0');
+            return Number(open[0]) === Number(open[1])
+              ? []
+              : [
+                  {
+                    invoice: { number: one?.number ?? null, open: open[0]! },
+                    bill: { number: other?.number ?? null, open: open[1]! },
+                  },
+                ];
+          },
+        );
       return [...new Set([...to, ...by].map((r) => r.currency))]
         .sort()
         .map((currency) => ({

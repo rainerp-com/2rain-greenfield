@@ -9,8 +9,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
-import { BILL, withOwnBills } from '../helpers/own-company-bills-world.js';
+import {
+  BILL,
+  INVOICE,
+  today,
+  withOwnBills,
+} from '../helpers/own-company-bills-world.js';
 import { placesType, togetherReport } from '../helpers/together-designs.js';
+import { firstOf } from '../helpers/monthly-books-world.js';
 import { harbour } from '../helpers/together-world.js';
 
 type Json = Record<string, unknown>;
@@ -127,6 +133,64 @@ test('papers between companies as one', { timeout: 900_000 }, async (t) => {
           );
         }),
       );
+
+      await t.test('voided there and made again: no difference', async () => {
+        await w.press(BILL, main.bill, 'action_void');
+        assert.match(
+          JSON.stringify((await h.read(DIFFERS)).rows),
+          /linked bill .* not booked/u,
+        );
+        const again = w.drafted(
+          await w.confirm(main.recordId, await w.review(main.recordId)),
+        );
+        await w.issue(BILL, again.billId, undefined, w.rental);
+        const { rows, text } = await h.read(DIFFERS);
+        assert.doesNotMatch(JSON.stringify(rows), /INV-/u);
+        assert.doesNotMatch(text, /differs on|stays an income/u);
+        assert.deepEqual(
+          (await owed()).map((row) => row.at(-1)),
+          ['0.00 CAD', '0.00 CAD'],
+        );
+      });
+
+      await t.test('booked in two months: each month says both', async () => {
+        const before = firstOf(-1);
+        const late = await w.invoiceTo(
+          customer,
+          [{ item: 'Hull', amount: '1000' }],
+          { date: before },
+        );
+        const { billId } = w.drafted(
+          await w.confirm(late.recordId, await w.review(late.recordId)),
+        );
+        const { rows: revision } = await w.pool.query<{ r: number }>(
+          `SELECT revision::int AS r FROM ${w.table(w.id('entity', BILL)).name} WHERE record_id=$1`,
+          [billId],
+        );
+        await w.succeeded(`${BILL}_update`, {
+          recordId: billId,
+          expectedRevision: revision[0]!.r,
+          patch: { [w.id('field', `${BILL}_document_date`)]: today() },
+        });
+        await w.issue(BILL, billId, undefined, w.rental);
+        const last = new Date(Date.parse(firstOf(0)) - 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+        const said = async (from: string, through: string) =>
+          (await h.read(BALANCE, { from, through })).text;
+        assert.match(
+          await said(before, last),
+          / 1000\.00 CAD of it stays an income of .* and 0\.00 a cost of/u,
+        );
+        assert.match(
+          await said(firstOf(0), today()),
+          / 0\.00 CAD of it stays an income of .* and 1000\.00 a cost of/u,
+        );
+        // Both halves in one time: nothing is left to say.
+        assert.doesNotMatch(await said(before, today()), /stays an income/u);
+        await w.press(BILL, billId, 'action_void');
+        await w.press(INVOICE, late.recordId, 'action_void');
+      });
 
       await t.test('two currencies are refused before any figure', async () => {
         await h.entry(

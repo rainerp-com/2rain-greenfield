@@ -106,6 +106,7 @@ const goodsFacts = z.union([
         standing: z.tuple([z.boolean(), z.boolean()]),
         sold: z.array(goodsPosted),
         bought: z.array(goodsPosted),
+        kept: z.array(z.object({ day, amount: minor })),
         goods: z.array(
           z.object({
             item: z.guid(),
@@ -113,7 +114,13 @@ const goodsFacts = z.union([
             quantity: z.string(),
             /** Hundredths, whatever the currency: as the bill keeps them. */
             amount: minor,
-            credited: minor,
+            credits: z.array(
+              z.object({
+                day,
+                amount: minor,
+                against: goodsAccount.nullable(),
+              }),
+            ),
           }),
         ),
       }),
@@ -276,7 +283,7 @@ export interface TogetherLeft {
   readonly buyer: string;
   readonly number: string;
   readonly billNumber: string | null;
-  /** `back`: sent back on both sides, so its two halves cancel. `unbilled`: an
+  /** `back`: sent back on both sides, and out on its own day. `unbilled`: an
    * invoice from which no bill was made that stands. */
   readonly why: GoodsLeft['why'] | 'back' | 'unbilled';
   /** What still stands as income of the one and as cost of the other. */
@@ -522,6 +529,11 @@ export function addTogether(
           : null,
     };
   };
+  /** As the currency writes it; more places than it has are shown, not hidden. */
+  const inCents = (amount: string) => {
+    const found = minorOf(amount, unit?.minor_unit ?? 2);
+    return found === null ? amount : money(found);
+  };
   const linked = linkedOwed.flatMap(
     ({ seller, buyer, rows }): TogetherLinked[] => {
       if (!rows) return [{ seller, buyer, taken: null, why: 'unread' }];
@@ -529,7 +541,12 @@ export function addTogether(
         const between = {
           seller,
           buyer,
-          ...(row.papers?.length && { papers: row.papers }),
+          ...(row.papers?.length && {
+            papers: row.papers.map(({ invoice, bill }) => ({
+              invoice: { ...invoice, open: inCents(invoice.open) },
+              bill: { ...bill, open: inCents(bill.open) },
+            })),
+          }),
         };
         const cents = (amount: string) =>
           minorOf(amount, unit?.minor_unit ?? 2);
@@ -591,7 +608,10 @@ export function addTogether(
           goods: paper.goods.map((one) => ({
             ...one,
             amount: ofHundredths(one.amount, unit?.minor_unit ?? 2),
-            credited: ofHundredths(one.credited, unit?.minor_unit ?? 2),
+            credits: one.credits.map((credit) => ({
+              ...credit,
+              amount: ofHundredths(credit.amount, unit?.minor_unit ?? 2),
+            })),
           })),
         })),
       },

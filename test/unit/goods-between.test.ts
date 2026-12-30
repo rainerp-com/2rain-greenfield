@@ -123,13 +123,14 @@ function world() {
       standing: [true, true],
       sold: [{ ...SALES, day, amount: total }],
       bought: [{ ...BOUGHT, day: billed, amount: total }],
+      kept: [],
       goods: [
         {
           item: 'rope',
           slip: slip.line,
           quantity: String(quantity),
           amount: String(price),
-          credited: '0',
+          credits: [],
         },
       ],
     });
@@ -411,16 +412,21 @@ test('the order in which two people type it', async (t) => {
 });
 
 test('goods sent back between the two', async (t) => {
-  const sentBack = (both: boolean) => {
+  const sentBack = (both: boolean, day = OCT, credited = day) => {
     const w = world();
     w.buy('North', 10, 600_00);
     const { slip, arrival, paper } = w.sells(PAIR, 10, [600_00, 1000_00]);
     w.papers[0] = {
       ...paper,
-      goods: [{ ...paper.goods[0]!, credited: '40000' }],
+      goods: [
+        {
+          ...paper.goods[0]!,
+          credits: [{ day: credited, amount: '40000', against: SALES }],
+        },
+      ],
     };
     // North credits 400.00 and has four back at 240.00.
-    w.post(OCT, -400_00 + 240_00, 240_00);
+    w.post(day, -400_00 + 240_00, 240_00);
     w.moved({
       company: 'North',
       quantity: '4',
@@ -429,39 +435,111 @@ test('goods sent back between the two', async (t) => {
       line: slip.line,
       reverses: slip.movement,
       against: COST,
+      day,
     });
     if (both) {
-      w.post(OCT, 0, -400_00);
+      // They leave South at the cents of their arrival, which had none.
       w.moved({
         company: 'South',
         quantity: '-4',
-        amount: '-40000',
+        amount: '0',
         effect: 'receive',
         reverses: arrival.movement,
+        day,
       });
     }
     return w;
   };
-  await t.test('on both sides: the halves cancel, and it is named', () => {
-    const { result, stock, answer } = sentBack(true).together(...TIME);
-    assert.deepEqual([result, stock], [0, 600_00]);
+  await t.test('on both sides: out as well, and it is named', () => {
+    const { answer, income, cost } = sentBack(true).together(...TIME);
+    // 600.00 of sales and 360.00 of cost are what is left of the sale.
+    assert.deepEqual([income, cost], [-600_00, -360_00]);
+    assert.deepEqual(answer.held, [{ company: 'South', amount: 240_00n }]);
     assert.deepEqual(
       answer.back.map(({ number, sold }) => [number, sold]),
       [['INV-1', 400_00n]],
     );
     assert.deepEqual(answer.left, []);
   });
-  await t.test(
-    'on one side only: nothing is taken out, and it is named',
-    () => {
-      const { answer } = sentBack(false).together(...TIME);
-      assert.deepEqual([answer.out, answer.held], [[], []]);
+  await t.test('sold in October, sent back in November: each its own', () => {
+    const w = sentBack(true, NOV);
+    const october = w.together('2026-10-01', '2026-10-31');
+    assert.deepEqual(
+      [october.income, october.cost, october.result, october.stock],
+      [-1000_00, -600_00, 0, 600_00],
+    );
+    const november = w.together('2026-11-01', '2026-11-30');
+    // The credit of 400.00 and the 240.00 that came home, and nothing else.
+    assert.deepEqual([november.income, november.cost], [400_00, 240_00]);
+    assert.equal(november.result, 0);
+  });
+  await t.test('credited in one month, back in the next: named in both', () => {
+    const w = sentBack(true, '2026-12-10', NOV);
+    for (const [from, through, sold] of [
+      ['2026-11-01', '2026-11-30', 400_00n],
+      ['2026-12-01', '2026-12-31', 0n],
+    ] as const) {
+      const { answer } = w.together(from, through);
+      assert.deepEqual(answer.out, []);
       assert.deepEqual(
-        answer.left.map(({ why, sold }) => [why, sold]),
-        [['returned', 1000_00n]],
+        answer.left.map((one) => [one.why, one.sold]),
+        [['returned', sold]],
       );
-    },
-  );
+    }
+  });
+  await t.test('on one side only: the sale is out, the return is named', () => {
+    const { answer, income, cost, stock } = sentBack(false).together(...TIME);
+    assert.deepEqual([income, cost], [-1000_00, -600_00]);
+    // 240.00 that came home, and what South still says it has.
+    assert.equal(stock, 240_00 + 600_00);
+    assert.deepEqual(
+      answer.left.map(({ why, sold }) => [why, sold]),
+      [['returned', 400_00n]],
+    );
+  });
+});
+
+test('neither a cost nor goods over there', async (t) => {
+  const keeps = (goods: boolean) => {
+    const w = world();
+    w.buy('North', 10, 600_00);
+    const { paper } = w.sells(PAIR, 10, [600_00, 1000_00], { put: 0 });
+    // South books it as something it keeps: 1,000.00 of cost is an asset.
+    w.post(OCT, 1000_00, 1000_00);
+    w.papers[0] = {
+      ...paper,
+      bought: [],
+      kept: [{ day: OCT, amount: '100000' }],
+      ...(!goods && { goods: [] }),
+    };
+    return w.together(...TIME);
+  };
+  await t.test('goods: sales and cost go, the gain of 400.00 is told', () => {
+    const { income, cost, lost, result, stock } = keeps(true);
+    assert.deepEqual([income, cost, lost], [-1000_00, -600_00, 400_00]);
+    assert.deepEqual([result, stock], [400_00, 1000_00]);
+  });
+  await t.test('work: the sale goes, and all of it is told', () => {
+    const { income, cost, lost, result } = keeps(false);
+    assert.deepEqual(
+      [income, cost, lost, result],
+      [-1000_00, 0, 1000_00, 400_00],
+    );
+  });
+});
+
+test('the cost is added after a part was sold: 160.00 of 400.00 is gone', () => {
+  const w = world();
+  w.buy('North', 10, 600_00);
+  w.sells(PAIR, 10, [600_00, 1000_00]);
+  const added = w.steps.pop() as Extract<GoodsStep, { kind: 'added' }>;
+  // Four leave at nothing; then the 1,000.00 comes: 400.00 of it is a cost.
+  w.use('South', 4, 0);
+  w.steps.push({ ...added, stocked: '60000' });
+  w.post(OCT, -400_00, -400_00);
+  const { answer, result, stock } = w.together(...TIME);
+  assert.deepEqual(answer.held, [{ company: 'South', amount: 240_00n }]);
+  assert.deepEqual([result, stock], [-240_00, 360_00]);
 });
 
 test('earlier times', async (t) => {

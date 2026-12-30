@@ -791,7 +791,12 @@ export async function executeBill(
   );
   /** One press for the record, or for one of the customers its lines name. */
   const pressed = {
-    one: async (client: PoolClient, only?: string) => {
+    one: async (
+      client: PoolClient,
+      only?: string,
+      /** Every ID this customer had before it was merged, with its own. */
+      same: ReadonlySet<string | null> = new Set([only ?? null]),
+    ) => {
       if (
         !(await holdBusinessWriteFence(client, {
           ...r.view.pointer,
@@ -878,7 +883,9 @@ export async function executeBill(
       const everyLine = new Set(read.lines.map((line) => line.record_id));
       if (only !== undefined) {
         head.cells.party = only;
-        read.lines = read.lines.filter((line) => line.cells.party === only);
+        read.lines = read.lines.filter((line) =>
+          same.has(line.cells.party ?? null),
+        );
         const its = new Set(read.lines.map((line) => line.record_id));
         for (const id of [...read.unchosen.keys()])
           if (!its.has(id)) read.unchosen.delete(id);
@@ -975,7 +982,7 @@ export async function executeBill(
       const everyRow =
         only === undefined
           ? standingRows
-          : standingRows.filter((row) => row.counterparty_id === only);
+          : standingRows.filter((row) => same.has(row.counterparty_id));
       // STAGE-BILLS-1: a difference is billed beside its line, never as it.
       const differences = everyRow.filter((row) => row.sources[0]?.difference);
       const supplied = everyRow.filter((row) => !row.sources[0]?.difference);
@@ -2621,6 +2628,9 @@ export async function executeBill(
             'What was billed before stays on its open invoice as it was. That invoice cannot be issued until this is corrected and the button is pressed again.',
           ),
         );
+      // TOGETHER-1: all of the customers or none, also when something of this one
+      // could still be taken back.
+      if (only !== undefined && refusals.length) refuseWith(...refusals);
       if (!lines.length && !withdraw.length) {
         notes.push(...(await editedLines([], [])));
         if (party === null && refusals.length === 1 && refusals[0] === nobody)
@@ -2638,7 +2648,14 @@ export async function executeBill(
             nothingLeft: [BILL_RULE_WORDS.noPercent(generation.label)],
           });
         // N6: every live line is zero or blank.
-        if (!taken && skipped && skipped === read.lines.length)
+        // TOGETHER-1: of one of several customers that is nothing to bill, and
+        // each line of it is named among the notes.
+        if (
+          only === undefined &&
+          !taken &&
+          skipped &&
+          skipped === read.lines.length
+        )
           refuseWith(
             ofLine(
               `Every line on ${recordName} is 0.00 or blank; nothing was billed.`,
@@ -3018,12 +3035,28 @@ export async function executeBill(
     );
     const named = ({ name }: (typeof lines)[number]) =>
       briefName(name.trim() === '' ? 'A line' : name);
+    // A customer that was merged into another is that one since.
+    const parties = [
+      ...new Set([
+        ...lines.flatMap((line) => line.party ?? []),
+        ...rows.map((row) => row.counterparty_id),
+      ]),
+    ];
+    const party = storage.relations.find(
+      ({ relationId }) => relationId === bill.counterpartyRelationId,
+    )!.targetEntityId;
+    const merged = parties.length
+      ? await mergedInto(client, storage, party, parties, (run) =>
+          withModuleRuntimeRole(client, run),
+        )
+      : new Map<string, string>();
+    const today = (id: string | null) => (id && merged.get(id)) ?? id;
     // What stands on a bill of one customer is never billed to another as well.
     const moved = lines.filter((line) =>
       rows.some(
         (row) =>
           row.sources[0]?.recordId === line.id &&
-          row.counterparty_id !== line.party,
+          today(row.counterparty_id) !== today(line.party),
       ),
     );
     if (moved.length)
@@ -3032,17 +3065,18 @@ export async function executeBill(
           ? `${moved.map(named).join(' and ')} ${moved.length === 1 ? 'stands' : 'stand'} on a bill of another customer. Void that bill, or remove the line from its draft, before ${moved.length === 1 ? 'it goes' : 'they go'} to somebody else. Nothing was billed.`
           : 'A line of this record stands on a bill of another customer. Nothing was billed.',
       );
-    const customers = [
-      ...new Set([
-        ...lines.flatMap((line) => line.party ?? []),
-        ...rows.map((row) => row.counterparty_id),
-      ]),
-    ].sort();
+    const customers = [...new Set(parties.map((id) => today(id)!))].sort();
     const presses: Awaited<ReturnType<typeof pressed.one>>[] = [];
     const nothing: string[] = [];
     for (const customer of customers)
       try {
-        presses.push(await pressed.one(client, customer));
+        presses.push(
+          await pressed.one(
+            client,
+            customer,
+            new Set(parties.filter((id) => today(id) === customer)),
+          ),
+        );
       } catch (error) {
         const { nothingLeft } = error as { nothingLeft?: readonly string[] };
         if (!nothingLeft) throw error;
@@ -3075,7 +3109,7 @@ export async function executeBill(
         );
         if (stop) refused(`${stop} Nothing was billed.`);
       }
-    const nobody = lines.filter(({ party }) => party === null);
+    const nobody = lines.filter((line) => line.party === null);
     const about = [source.entityId, lineEntity.entityId];
     const drafts = presses.filter((one) => one.drafted).length;
     presses[0]!.said.unshift(
@@ -3098,13 +3132,24 @@ export async function executeBill(
       )
         ? [
             {
-              text: 'Where a customer is one of your own companies, its bill is made there after the invoice is issued, by somebody who may make bills there.',
+              text: 'Where a customer is one of your own companies, its bill is made there after the invoice is issued, by somebody who may make bills there. Whether sales tax stands in the way was looked at only where you may make them.',
               plain:
                 'A customer that is one of your own companies gets its bill there.',
               about: [source.entityId],
             },
           ]
         : []),
+    );
+    // What a customer with nothing to bill had to say is said beside the drafts.
+    const nothingNew = `Nothing new to bill on `;
+    presses[0]!.said.push(
+      ...[...new Set(nothing)]
+        .filter((text) => !text.startsWith(nothingNew))
+        .map((text) => ({
+          text,
+          plain: 'Something of this record was not billed.',
+          about,
+        })),
     );
     return presses;
   };

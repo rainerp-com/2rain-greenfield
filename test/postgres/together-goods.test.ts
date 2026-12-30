@@ -6,6 +6,7 @@
  * taken out is named. The record types are made in Customize by this test.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { ownBillsDesign } from '../helpers/own-company-bills-design.js';
@@ -192,14 +193,14 @@ test('goods between companies as one', { timeout: 900_000 }, async (t) => {
       });
 
       await t.test('the database answers nobody else', async () => {
-        const ask = (companies: readonly string[]) =>
+        const ask = (companies: readonly string[], tenant?: string) =>
           w.as(async (view) => {
             const client = await w.pool.connect();
             try {
               await client.query('BEGIN');
               await client.query(
                 "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
-                [view.tenantId, view.environmentId, view.principalId],
+                [tenant ?? view.tenantId, view.environmentId, view.principalId],
               );
               const { rows } = await client.query<{ a: unknown }>(
                 "SELECT platform.ledger_together_goods($1::uuid[],$2,$3,$4,'2100-01-01')->>'kind' AS a",
@@ -223,6 +224,8 @@ test('goods between companies as one', { timeout: 900_000 }, async (t) => {
           null,
         );
         assert.equal(await ask([w.shop]), null);
+        // The same two, asked from another tenant.
+        assert.equal(await ask([w.shop, w.rental], randomUUID()), null);
       });
 
       await t.test(

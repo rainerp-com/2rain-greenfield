@@ -101,8 +101,9 @@ export const TOGETHER_WHY = {
     'Not taken out: invoice and bill do not come to the same in this time',
   untied: 'Not taken out: the goods are not tied to both papers',
   cost: 'Not taken out: what the goods cost may not be read',
-  returned: 'Not taken out: sent back or credited on one side only',
-  back: 'Sent back on both sides: its halves cancel, so neither is taken out',
+  returned:
+    'What came back is not taken out: sent back or credited on one side only',
+  back: 'Sent back on both sides: taken out, but for what was credited there',
   unbilled: 'No bill that stands was made from this invoice',
   no_invoice: 'The invoice of this bill is not open any more',
   books: 'Nothing taken out: papers and books do not agree',
@@ -276,7 +277,7 @@ export function togetherSources(
       ...shared,
       sourceId: TOGETHER_SOURCE,
       label: 'Several companies as one',
-      row: 'what one account of one company holds, or what two companies do not agree on; income and what is owned above zero, costs and what is owed below, so an income statement ends at the result and a balance sheet at 0.00. It holds both statements: keep one of them. Every company counts whole',
+      row: 'what one account of one company holds, or what two companies do not agree on; income and what is owned above zero, costs and what is owed below, so an income statement ends at the result and a balance sheet at 0.00. It holds both statements: keep one of them. Every company counts whole, and only companies that are active are in it',
       columns: [
         ...of,
         { columnId: T.what, label: 'What it is', value: choice(TOGETHER_WHAT) },
@@ -296,7 +297,7 @@ export function togetherSources(
       ...shared,
       sourceId: TOGETHER_LINES_SOURCE,
       label: 'Posted lines of several companies',
-      row: 'one line of a posted entry of one company, as it stands in its books; nothing is taken out',
+      row: 'one line of a posted entry of one company, as it stands in its books; nothing is taken out. These are the entries of the time shown: a line of a balance sheet holds those before it too, and what is not closed yet has no entry of its own',
       columns: [
         { columnId: T.day, label: 'Day', value: { kind: 'date' } },
         text(T.entry, 'Journal entry'),
