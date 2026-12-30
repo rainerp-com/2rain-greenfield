@@ -106,9 +106,11 @@ import {
   declaresAskedWhen,
   declaresManyConditions,
   declaresNoOther,
+  declaresWordsAgreed,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  WORDS_AGREED_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
@@ -572,6 +574,9 @@ export function postingOperationReaderFloors(
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
   // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
   if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
+  // OUTSIDE-1-A4: a lower runtime would refuse the catalogue as malformed.
+  if (declaresWordsAgreed(revision))
+    declared.push(WORDS_AGREED_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the

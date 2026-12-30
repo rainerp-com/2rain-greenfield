@@ -33,6 +33,7 @@ import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
+import { wordsAgreedFact } from './words-agreed.js';
 import { billsPaidFact } from './bills-paid-fact.js';
 import { noOtherFact } from './same-record.js';
 import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
@@ -220,6 +221,8 @@ export interface FactSubject {
   readonly stops?: ReadonlySet<string>;
   /** SELL-HOME-1: the record whose own step makes this move. */
   readonly pressing?: { readonly entityId: string; readonly recordId: string };
+  /** OUTSIDE-1-A4: the words this very press agrees to, by their digests. */
+  readonly wordsRead?: readonly string[];
 }
 export interface Asked<C> {
   readonly client: PoolClient;
@@ -1014,6 +1017,7 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   linkedHereIn: linkedHereFact,
   countedInFull: countedFact,
   textGiven: textFact,
+  wordsAgreed: (asked) => wordsAgreedFact(asked),
   hasLine: hasLineFact,
   noOther: (asked) => noOtherFact(asked),
   partsBack: partsOutFact,

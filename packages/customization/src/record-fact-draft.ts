@@ -13,6 +13,12 @@ import {
   type AgreeingLinks,
   type OneLink,
 } from '../../canonical-model/src/linked-record-facts.js';
+import {
+  WORDS_AGREED_GUIDANCE,
+  wordsParts,
+  wordsRequirement,
+  type WordsAgreedRequirement,
+} from './words-agreed-draft.js';
 import type { MoveConditionDefinition } from '../../canonical-model/src/move-condition.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
@@ -449,6 +455,8 @@ export const DRAFTER_RECORD_FACTS = {
     .optional(),
   /** Or: a listed number or amount of the record, such as a price. */
   numberGiven: id.optional(),
+  /** Or: these very words are agreed to, by whoever makes the action. */
+  wordsAgreed: z.strictObject(wordsParts).optional(),
   /** Or: a listed list of the record has at least one line. */
   hasLine: id.optional(),
   /** Or: no other record of the type says the same in these listed parts. */
@@ -464,7 +472,8 @@ export const RECORD_FACT_GUIDANCE =
   'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula. textGiven with a listed text field (add an optional text first if there is none) makes this one action need that text, for example a reason: refuse only, never warn. ' +
   TEXT_GIVEN_WORDS +
   ' linkedActive with a listed link refuses the action once the record behind it is archived; line (lines, answers by field and label) also asks for a listed line of it ("the customer must still have an active Customer role"). linksAgree with a listed comparison refuses it unless both links lead to the same record ("only the customer\'s own machine"); saves true asks the same at every save.' +
-  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand.';
+  ' numberGiven does the same with a listed number or amount, such as a price ("an extra without a price is not sent"). hasLine with a listed list of lines makes the action wait until that list has at least one line that is not archived ("an extra without a task is not sent"). noOther (same: listed texts, dates and links; states: listed stages of the type itself) refuses the action while another record of the type says the same and is in one of those stages ("the same supplier invoice is never booked twice"): name every stage in which the other one was already dealt with, also a stage for one that was made void or done by hand. ' +
+  WORDS_AGREED_GUIDANCE;
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
@@ -491,7 +500,7 @@ const OTHER_CHOICES = [
 export function draftedRecordFact(
   req: Readonly<Record<string, unknown>>,
   target: RecordFactOffers | undefined,
-): RecordFactRequirement | null {
+): RecordFactRequirement | WordsAgreedRequirement | null {
   const {
     linkedHereIn,
     countedInFull,
@@ -501,6 +510,7 @@ export function draftedRecordFact(
     linkedActive,
     linksAgree,
     noOther,
+    wordsAgreed,
   } = req;
   const alone = (own: string) =>
     [
@@ -513,6 +523,7 @@ export function draftedRecordFact(
       'linkedActive',
       'linksAgree',
       'noOther',
+      'wordsAgreed',
     ].every((key) => key === own || req[key] === undefined);
   if (linkedActive !== undefined || linksAgree !== undefined) {
     const there = linkedActive as
@@ -540,6 +551,13 @@ export function draftedRecordFact(
           ...(wanted?.saves ? { saves: wanted.saves } : {}),
         }
       : { kind: 'linkedActive', ...there! };
+  }
+  if (wordsAgreed !== undefined) {
+    if (!target || !alone('wordsAgreed'))
+      throw new Error(
+        'Give the words to agree to, and nothing else to wait for.',
+      );
+    return wordsRequirement(wordsAgreed as Record<string, unknown>);
   }
   if (noOther !== undefined) {
     const wanted = noOther as { same: string[]; states: string[] };
@@ -642,6 +660,7 @@ const FACT_KINDS = new Set([
   'linkedActive',
   'linksAgree',
   'noOther',
+  'wordsAgreed',
 ]);
 /** Whether a change other than a rule on an action names one of the facts. */
 export function asksFactElsewhere(change: unknown): boolean {

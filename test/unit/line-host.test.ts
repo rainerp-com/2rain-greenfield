@@ -156,6 +156,7 @@ import {
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   NO_OTHER_OPERATION_READER,
+  WORDS_AGREED_OPERATION_READER,
   NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { LINE_FILL_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/line-fill.js';
@@ -600,6 +601,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     NO_OTHER_OPERATION_READER,
     // OUTSIDE-1-A1.
     ASKED_WHEN_OPERATION_READER,
+    // OUTSIDE-1-A4.
+    WORDS_AGREED_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.
     TAKEN_LIMIT_OPERATION_READER,
     // PAPERS-GAPS-1, in the family of pages.

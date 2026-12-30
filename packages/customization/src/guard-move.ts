@@ -88,6 +88,14 @@ import {
   billsPaidSentence,
   BillsPaidRequirement,
 } from './bills-paid-draft.js';
+import {
+  applyWordsAgreed,
+  wordsAgreedSentence,
+  WordsAgreedRequirement,
+  wordsApart,
+  wordsByTitle,
+  wordsChangedSentence,
+} from './words-agreed-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
@@ -150,8 +158,8 @@ const guardMoveParts = {
   /** The record type whose move is guarded. */
   entity: canonicalId,
   /** A declared move label of the type; every move into its target state is
-   * bound, except by `textGiven` and `numberGiven`, which this one action asks
-   * for. */
+   * bound, except by `textGiven`, `numberGiven` and `wordsAgreed`, which this
+   * one action asks for. */
   action: label,
   requires: z.discriminatedUnion('kind', [
     z.strictObject({
@@ -198,6 +206,8 @@ const guardMoveParts = {
     CountedRequirement,
     /** FORM-GAPS-1: a text this one action asks for, such as a reason. */
     TextGivenRequirement,
+    /** OUTSIDE-1-A4: words a person agrees to at this one action. */
+    WordsAgreedRequirement,
     /** SMALL-GAPS-275: the linked record is still there; two links agree. */
     LinkedActiveRequirement,
     LinksAgreeRequirement,
@@ -614,18 +624,8 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const asked = moves.length
       ? factOffers(source, entityId, (label ??= relationLabels(source)))
       : null;
-    return moves.length &&
-      (links.length ||
-        booked ||
-        lineAnswers.length ||
-        parts ||
-        clocks ||
-        Object.keys(facts).length ||
-        credit ||
-        billsPaid ||
-        (asked && asksMore(asked)) ||
-        files.length ||
-        signatures.length)
+    // OUTSIDE-1-A4: every action can ask to agree to words.
+    return moves.length
       ? [
           {
             entityId,
@@ -695,7 +695,7 @@ function askedThings(source: Source, entityId: string) {
   const machine = activeMachine(source, entityId);
   for (const move of (machine?.transitions ?? []) as Row[])
     for (const one of (move.conditions ?? []) as Row[]) {
-      add([move.transitionId, whatItAsks(one)], one);
+      add([move.transitionId, whatItAsks(wordsApart(one))], one);
     }
   for (const rule of source.formulaRules ?? [])
     if (
@@ -969,6 +969,21 @@ function applyRequirement(authored: Json, patch: Requirement): Outcome | null {
         'This rule says what it found by itself; leave your own sentence empty.',
       );
     const wrong = applyBillsPaid(source, machine, transition, requires);
+    return wrong ? invalid(wrong) : null;
+  }
+  if (requires.kind === 'wordsAgreed') {
+    if (otherwise === 'warn')
+      return invalid(
+        `“${String(transition.label)}” on ${typeLabel} either waits until somebody agreed or it does not. A warning cannot ask for it.`,
+      );
+    if (patch.message !== undefined)
+      return invalid(
+        'This rule says what it found by itself; leave your own sentence empty.',
+      );
+    const wrong = applyWordsAgreed(authored, transition, requires, {
+      action: String(transition.label),
+      type: typeLabel,
+    });
     return wrong ? invalid(wrong) : null;
   }
   if (requires.kind !== 'linkedIn') {
@@ -1254,6 +1269,7 @@ function ownCondition(
         | 'filesGiven'
         | 'creditLimit'
         | 'billsPaid'
+        | 'wordsAgreed'
         | 'whenThen';
     }
   >,
@@ -1571,6 +1587,8 @@ function wholeConditionSentence(
     return creditLimitSentence(source, entityId, actions, condition);
   if (condition.kind === 'billsPaid')
     return billsPaidSentence(source, entityId, actions, condition);
+  if (condition.kind === 'wordsAgreed')
+    return wordsAgreedSentence(type, moves, condition);
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
@@ -1770,7 +1788,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   /** OUTSIDE-1-A1: the same thing, asked of other records before. */
   const asIt = (key: string) => {
     const [of, end, one] = JSON.parse(key) as [string, string, Row];
-    return JSON.stringify([of, end, whatItAsks(one)]);
+    return JSON.stringify([of, end, wordsByTitle(whatItAsks(one))]);
   };
   const askedBefore = new Map(
     [...before].map(([key, one]) => [asIt(key), one]),
@@ -1781,7 +1799,8 @@ export function moveConditionLines(from: Source, to: Source): string[] {
   ) => {
     const was = before.has(key) ? undefined : askedBefore.get(asIt(key));
     return was
-      ? askedChange(from, was.entityId, was.condition, one.condition)
+      ? wordsChangedSentence(was.condition, one.condition) +
+          askedChange(from, was.entityId, was.condition, one.condition)
       : '';
   };
   const lines = [...listed(to)].flatMap(([key, one]) =>

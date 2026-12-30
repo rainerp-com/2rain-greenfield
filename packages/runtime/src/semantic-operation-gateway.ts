@@ -23,6 +23,11 @@ import {
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
 import {
+  WORDS_READ,
+  wordsOf,
+  type WordsAsked,
+} from '../../canonical-model/src/words-agreed.js';
+import {
   emptiedUnseen,
   fieldsWithheldFrom,
   readBackWithoutGuardedFields,
@@ -976,6 +981,15 @@ export interface SemanticOperationExecutor {
     readonly recordId: string;
     readonly company: string | null;
   }): Promise<{ readonly sentence: string | null; readonly seen: string }>;
+  /** OUTSIDE-1-A4: read-only; the words this move asks a person to agree to
+   * for this record and that nobody has agreed to yet. */
+  previewWords?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<readonly WordsAsked[]>;
   /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
    * before this move, as sentences the person may read. */
   previewMoveWarnings?(request: {
@@ -2937,6 +2951,8 @@ export class SemanticOperationGateway {
     stated?: StatedMoment,
     /** BILLED-STANDS-1: the yes to never billing the rest, as it was given. */
     rest?: BilledRestYes,
+    /** OUTSIDE-1-A4: the words the person ticked, by their digests. */
+    words: readonly string[] = [],
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -2959,6 +2975,7 @@ export class SemanticOperationGateway {
       describe,
       stated,
       rest,
+      words,
     );
     return reviewed.grant
       ? {
@@ -2985,6 +3002,7 @@ export class SemanticOperationGateway {
     describe?: DescribeStepDraft,
     stated?: StatedMoment,
     rest?: BilledRestYes,
+    words: readonly string[] = [],
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -3092,6 +3110,7 @@ export class SemanticOperationGateway {
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
       ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
+      ...(words.length ? { [WORDS_READ]: [...words] } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
@@ -3307,6 +3326,44 @@ export class SemanticOperationGateway {
     )
       return null;
     return this.executor.previewCreditFigures({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
+    });
+  }
+
+  /**
+   * OUTSIDE-1-A4: the words a page shows with an empty box before this action.
+   * The confirmed input carries the digests of those that were ticked, and the
+   * writer compares them with the words as they are then. Only for a person who
+   * may make the move, of the record's own company.
+   */
+  async previewWords(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<readonly WordsAsked[]> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !wordsOf(definition.effect).length ||
+      !this.executor?.previewWords
+    )
+      return [];
+    await this.#requireOwn(view, operationId, recordId);
+    if (
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+      'eligible'
+    )
+      return [];
+    return this.executor.previewWords({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as RegisteredTransitionOperationDefinition,
@@ -9529,6 +9586,8 @@ function assertClosedOperationArguments(
     admitted.add(BILLED_REST);
   // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
+  // OUTSIDE-1-A4: the words a person ticked on the page of the record.
+  if (wordsOf(definition.effect).length) admitted.add(WORDS_READ);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

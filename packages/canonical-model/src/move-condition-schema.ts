@@ -9,6 +9,12 @@ import {
   AskedWhenSchema,
   CompiledAskedWhenSchema,
 } from './asked-when-schema.js';
+import {
+  ConsentLocaleSchema,
+  ConsentRevisionSchema,
+  ConsentTextSchema,
+  ConsentTitleSchema,
+} from './consent-schema.js';
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -24,6 +30,17 @@ export const StockLeaves = z.enum(['sale', 'adjustment']);
 /** OUTSIDE-1-A1: of which records it is asked at all; absent, of every one. */
 const asked = { askedWhen: AskedWhenSchema.optional() };
 const compiledAsked = { askedWhen: CompiledAskedWhenSchema.optional() };
+/** OUTSIDE-1-A4: the very words, and which version of them. The digest of all
+ * of this is what a person agrees to, so another action or a new text is
+ * another thing to agree to. */
+const consent = z.strictObject({
+  consentId: id,
+  revision: ConsentRevisionSchema,
+  locale: ConsentLocaleSchema,
+  title: ConsentTitleSchema,
+  text: ConsentTextSchema,
+});
+export type AgreedWords = z.infer<typeof consent>;
 const notBookedParts = {
   kind: z.literal('notBooked'),
   /** SELL-HOME-1: nor has anything else it now, such as a check or a repair. */
@@ -107,6 +124,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     ...asked,
     /** A text field of the move's own record. */
     fieldId: id,
+    otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('wordsAgreed'),
+    ...asked,
+    consent,
     otherwise: z.literal('refuse'),
   }),
   z.strictObject({
@@ -303,6 +326,12 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     ...compiledAsked,
     fieldId: id,
     fieldLabel: z.string().min(1).max(120),
+    otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('wordsAgreed'),
+    ...compiledAsked,
+    consent,
     otherwise: z.literal('refuse'),
   }),
   z.strictObject({

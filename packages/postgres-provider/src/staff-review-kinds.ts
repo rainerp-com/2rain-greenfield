@@ -354,6 +354,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',
+      // OUTSIDE-1-A4: words a person agrees to.
+      'kind=wordsAgreed',
       // OUTSIDE-1-A1: of which records an action asks something at all.
       'askedWhen',
       'nobodyHas',
@@ -655,6 +657,8 @@ const onNoForm = (change: unknown): boolean => {
             'moments',
           ].some((part) => carries(one, part))) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // OUTSIDE-1-A4: words a person agrees to.
+        (one.kind === 'guardMove' && carries(one, 'kind=wordsAgreed')) ||
         ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
           (carries(one, 'within') || carries(one, 'rhythm'))) ||
         (one.kind === 'addRatePlanVersion' &&

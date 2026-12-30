@@ -192,6 +192,12 @@ import type {
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { changeWords, type RecordChangesGateway } from './record-changes.js';
 import { type DuePageGateway } from './due-again.js';
+import { WORDS_READ, wordsReadOf } from '../../../packages/canonical-model/src/words-agreed.js';
+import {
+  wordsQuestion,
+  wordsStillToRead,
+  wordsTicked,
+} from './words-agreed-page.js';
 import {
   BILLED_REST,
   BILLED_STANDS,
@@ -11822,6 +11828,35 @@ async function submitSurfaceRuntimeIntentInContext(
         };
     }
   }
+  /** OUTSIDE-1-A4: the words this action still asks a person to agree to, on a
+   * page of their own before the yes; null once each of them was ticked. */
+  let wordsYes: readonly string[] = operation.transition
+    ? wordsTicked(submission)
+    : [];
+  const wordsBefore = async (): Promise<SurfaceRuntimeResponse | null> => {
+    if (!operation.transition) return null;
+    const still = wordsStillToRead(
+      await gateways.operationGateway.previewWords(
+        view,
+        operation.operationId,
+        submission.recordId ?? '',
+        legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0] ?? null,
+      ),
+      wordsYes,
+    );
+    return (
+      still && {
+        statusCode: 200,
+        html: standalonePage(
+          operation.label,
+          wordsQuestion(operation.label, submission, requestUrl, still),
+        ),
+      }
+    );
+  };
   /** RECORD-FOLLOWS-1: what the confirmation will do to records that follow,
    * read with everything else; the words of a refusal; or null. */
   const followsBefore = async (
@@ -11851,6 +11886,8 @@ async function submitSurfaceRuntimeIntentInContext(
     /** When its units really left or came back: already read, or as typed. */
     stated?: StatedMoment,
   ) => {
+    const words = await wordsBefore();
+    if (words) return words;
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -11892,6 +11929,7 @@ async function submitSurfaceRuntimeIntentInContext(
         drafts.describe,
         at,
         restYes,
+        wordsYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -12621,6 +12659,7 @@ async function submitSurfaceRuntimeIntentInContext(
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
     restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
+    wordsYes = wordsReadOf(input[WORDS_READ]);
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -12866,6 +12905,10 @@ async function submitSurfaceRuntimeIntentInContext(
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }
+  // OUTSIDE-1-A4: also at the yes itself: words that changed since they were
+  // read are shown again, and nothing is agreed to.
+  const words = await wordsBefore();
+  if (words) return words;
   if (
     operation.confirmation === 'humanRequired' &&
     typeof submission.confirmationGrant !== 'string'
@@ -15457,6 +15500,10 @@ function operationInput(
         typeof submission[FIGURES_SEEN] === 'string' &&
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+        // OUTSIDE-1-A4: the words that were ticked, by their digests.
+        ...(operation.transition && wordsTicked(submission).length
+          ? { [WORDS_READ]: wordsTicked(submission) }
           : {}),
       };
 }

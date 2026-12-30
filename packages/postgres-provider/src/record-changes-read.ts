@@ -9,6 +9,10 @@
  * never by its figures: those stand in sections with rights of their own.
  */
 import {
+  agreedWordsSaid,
+  isAgreedEntry,
+} from '../../canonical-model/src/words-agreed.js';
+import {
   PRESS_UNDONE,
   pressUndoneWords,
 } from '../../canonical-model/src/press-undo.js';
@@ -334,6 +338,17 @@ export function changesFrom(input: {
             label: linesMovedWords(newState.value, (id) =>
               input.linkName(own.type.entityId, id),
             ),
+          },
+        });
+        continue;
+      }
+      // OUTSIDE-1-A4: words somebody agreed to, as they were kept then.
+      if (isAgreedEntry(audit)) {
+        rows.push({
+          ...base(own),
+          what: {
+            kind: 'action',
+            label: agreedWordsSaid(audit, newState.value),
           },
         });
         continue;

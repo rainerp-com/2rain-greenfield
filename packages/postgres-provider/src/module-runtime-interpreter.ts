@@ -278,6 +278,13 @@ import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { readStepsInOrder } from './approval-steps-read.js';
 import { rulesAsked } from './asked-when-read.js';
+import { agreedBefore, agreedNow, wordsReadBy } from './words-agreed.js';
+import { consentDigest } from './signature-receipt.js';
+import {
+  WORDS_READ,
+  wordsOf,
+  type WordsAsked,
+} from '../../canonical-model/src/words-agreed.js';
 import type { ReadTotal } from './record-known-read.js';
 import type { CompiledAskedWhen } from '../../canonical-model/src/asked-when-schema.js';
 import { listConditions } from './list-condition-sql.js';
@@ -4467,6 +4474,70 @@ export class PostgresModuleRuntimeInterpreter
           figures.flatMap(({ sentence }) => sentence ?? []).join(' ') || null,
         seen: figures.map(({ seen }) => seen).join('.'),
       };
+    });
+  }
+
+  /**
+   * OUTSIDE-1-A4: the words this move asks for this record now and nobody has
+   * agreed to yet. Of which records they are asked is judged by the press once
+   * it wrote its own values and its steps are done; where one of those can turn
+   * it, the words are shown as well, so that a press is never refused for words
+   * its page did not show.
+   */
+  previewWords(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewWords']>
+    >[0],
+  ): Promise<readonly WordsAsked[]> {
+    const { view, context, definition, recordId, company } = request;
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const { effect } = definition;
+      const entity = requiredEntity(storage, effect.entity.targetId);
+      return withModuleRuntimeRole(client, async () => {
+        // Gone, archived or another company's: the press says that itself.
+        if (
+          !(await loadRawRecord(
+            client,
+            entity,
+            recordId,
+            false,
+            [],
+            false,
+            company,
+          ))
+        )
+          return [];
+        const words = wordsOf(effect);
+        const turns =
+          (effect.argumentFieldIds?.length ?? 0) > 0 ||
+          (effect.linkedSteps?.length ?? 0) > 0;
+        const { asked } = turns
+          ? { asked: words }
+          : await askedHere(
+              client,
+              storage,
+              view,
+              definition,
+              recordId,
+              company,
+              words,
+            );
+        const found: WordsAsked[] = [];
+        for (const { consent } of asked) {
+          const digest = consentDigest(consent);
+          const { title, text } = consent;
+          if (
+            !(await agreedBefore(
+              client,
+              { entityId: entity.entityId, recordId },
+              digest,
+            ))
+          )
+            found.push({ digest, title, text });
+        }
+        return found;
+      });
     });
   }
 
@@ -14792,6 +14863,23 @@ async function prepareMutationOnClient(
         ),
       ],
     };
+  // OUTSIDE-1-A4: a yes to words is kept whole, whatever the design says later.
+  const agreed = agreedNow(request);
+  if (agreed.length)
+    prepared = {
+      ...prepared,
+      changes: [
+        ...prepared.changes,
+        ...agreed.map(({ fieldId, kept: words }) =>
+          Object.freeze({
+            classification: 'INTERNAL' as const,
+            fieldId,
+            newState: valueState(words),
+            oldState: valueState(null),
+          }),
+        ),
+      ],
+    };
   if (!verifying && entity.legalEntity) {
     const { effect } = request.definition;
     // SERVICE-DUE-1: an automation waits as the button does: while one
@@ -20707,6 +20795,7 @@ async function unmetConditionsOf(
   conditions: readonly CompiledMoveCondition[],
   readable: ReadonlySet<string>,
   pressing?: FactSubject['pressing'],
+  wordsRead: readonly string[] = [],
 ): Promise<readonly string[]> {
   if (definition.effect.kind !== 'transitionStateEffect') return [];
   const { given, names } = await conditionSubject(
@@ -20721,7 +20810,7 @@ async function unmetConditionsOf(
   return unmetConditions(
     client,
     storage,
-    pressing ? { ...given, pressing } : given,
+    { ...given, ...(pressing && { pressing }), wordsRead },
     conditions,
     names,
   );
@@ -20831,6 +20920,7 @@ async function requireConditionsMet(
           met,
           holderReads.get(request) ?? new Set(),
           pressedOn.get(request),
+          wordsReadBy(request),
         )
       : [];
     if (fact)
@@ -31805,6 +31895,8 @@ export function parseMutationInput(
         BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
+        // OUTSIDE-1-A4: the words the person ticked.
+        ...(wordsOf(definition.effect).length ? [WORDS_READ] : []),
       ]);
       const args =
         input.arguments === undefined
