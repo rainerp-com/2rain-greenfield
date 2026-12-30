@@ -356,13 +356,13 @@ export async function copiedLines(
   const { only } = lines;
   const { rows } = await client.query<{
     source: string;
-    named: string;
+    spoken: string;
     values: (string | null)[];
   }>(
-    `SELECT source, values, coalesce(number, place::text) AS named FROM (
+    `SELECT source, values, coalesce(line, place::text) AS spoken FROM (
        SELECT ${parent}::text AS source,
               ARRAY[${cells.map((c) => `${c}::text`).join(',')}]::text[] AS values,
-              ${number ? `${number}::text` : 'NULL::text'} AS number,
+              ${number ? `${number}::text` : 'NULL::text'} AS line,
               row_number() OVER (PARTITION BY ${parent} ORDER BY ${number ? `${number}, ` : ''}record_id) AS place
          FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2
@@ -376,13 +376,13 @@ export async function copiedLines(
   );
   const bySource = new Map<string, (string | null)[][]>();
   const strange = new Map<string, string>();
-  for (const { source, values, named } of rows) {
+  for (const { source, values, spoken } of rows) {
     const mine = bySource.get(source) ?? [];
     bySource.set(source, mine);
     lines.map.forEach((pair, k) => {
       const value = becomes(pair, values[k] ?? null);
       if (value === undefined && !strange.has(source))
-        strange.set(source, `Line ${named} ${NO_PARTNER}`);
+        strange.set(source, `Line ${spoken} ${NO_PARTNER}`);
       values[k] = value ?? null;
     });
     mine.push(values);
