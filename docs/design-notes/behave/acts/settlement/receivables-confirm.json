@@ -148,5 +148,25 @@
       "kind": "guard",
       "why": "the design has the fields, links and options this engine names"
     }
+  ],
+  "unseen": [
+    {
+      "at": "packages/postgres-provider/src/commercial-amounts.ts:86, :118",
+      "code": "none: gives nothing back",
+      "kind": "set-up",
+      "why": "which of price, discount or tax rate is missing is not told; the caller raises one refusal for all"
+    },
+    {
+      "at": "packages/postgres-provider/src/record-finish.ts:640, :651, :663",
+      "code": "MODULE_MOVE_BOOKINGS_OPEN | MODULE_RECORD_STILL_HAS",
+      "kind": "moment",
+      "why": "given back as a value, raised at record-state-move.ts:407"
+    },
+    {
+      "at": "packages/postgres-provider/src/docgen-invoiced-guard.ts:610",
+      "code": "DOCGEN_LINE_INVOICED",
+      "kind": "moment",
+      "why": "given back as a value, raised at record-state-move.ts:242"
+    }
   ]
 }

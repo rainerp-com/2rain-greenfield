@@ -140,5 +140,19 @@
       "kind": "guard",
       "why": "the design has the fields, links and options this engine names"
     }
+  ],
+  "unseen": [
+    {
+      "at": "packages/postgres-provider/src/commercial-amounts.ts:86, :118",
+      "code": "none: gives nothing back",
+      "kind": "set-up",
+      "why": "which of price, discount or tax rate is missing is not told; the caller raises one refusal for all"
+    },
+    {
+      "at": "the invoice line in PostgreSQL",
+      "code": "NOT NULL, numeric(38,18)",
+      "kind": "guard",
+      "why": "item, unit and quantity are musts of the order line or the receipt"
+    }
   ]
 }
