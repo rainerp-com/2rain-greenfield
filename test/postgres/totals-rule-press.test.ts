@@ -638,9 +638,11 @@ test(
                 );
                 assert.equal(rowCount, 1);
                 const said = lay('pull', 'frame', pull, of);
-                // It gives up after two seconds. The record is free right after
+                // It gives up after four seconds. The record is free right after
                 // that: whoever takes this for a refusal saves without the width.
-                for (let waits = false; !waits;) {
+                let over = false;
+                void said.then(() => (over = true));
+                for (let waits = false; !waits && !over;) {
                   const { rows } = await pool.query<{ waits: boolean }>(
                     `SELECT EXISTS (SELECT FROM pg_stat_activity
                        WHERE $1 = ANY(pg_blocking_pids(pid))) AS waits`,
@@ -648,7 +650,7 @@ test(
                   );
                   waits = rows[0]!.waits;
                 }
-                letGo = new Promise((then) => setTimeout(then, 3_000)).then(
+                letGo = new Promise((then) => setTimeout(then, 6_000)).then(
                   () => other.query('ROLLBACK'),
                 );
                 assert.match(
