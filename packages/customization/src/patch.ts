@@ -1362,7 +1362,11 @@ const validationPatch: z.ZodObject<
 > = z.strictObject({
   kind: z.literal('addValidation'),
   // TOTALS-RULE-1: a limit on what is taken is a kind of its own.
-  rule: FormulaValidationRuleDefinitionSchema.omit({ taken: true }),
+  rule: FormulaValidationRuleDefinitionSchema.omit({
+    taken: true,
+    // OUTSIDE-1-A1: said by the rule on an action alone.
+    askedWhen: true,
+  }),
   /** FACTS-OF-DATES-1: said where the rule asks about a choice, a link or the
    * record behind one, so whoever admits a change sees it without reading it. */
   whenThen: z.literal(true).optional(),
