@@ -2463,6 +2463,7 @@ export class OperationsAgentSession {
             ...(typeof args.view === 'string' ? { view: args.view } : {}),
             ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
             ...(isRecord(args.parent) ? { parent: args.parent } : {}),
+            ...(args.archived === true ? { archived: true } : {}),
             ...(typeof input.cursor === 'string'
               ? { cursor: input.cursor }
               : {}),
@@ -2760,6 +2761,8 @@ export class OperationsAgentSession {
       filters?: readonly ImmutableJsonValue[];
       parent?: Record<string, ImmutableJsonValue>;
       scope?: 'parentScope' | 'referenceScope';
+      /** The archived ones too, each marked: to find one to bring back. */
+      archived?: true;
       cursor?: string;
     },
     limit: number,
@@ -2797,7 +2800,7 @@ export class OperationsAgentSession {
         arguments: withScope(
           query,
           {
-            includeArchived: false,
+            includeArchived: request.archived === true,
             list: {
               cursor: request.cursor ?? null,
               matchMode: 'substring',
@@ -3784,7 +3787,8 @@ export class OperationsAgentSession {
         operation.readBackQueryId,
       target,
       this.#options.companyId,
-      false,
+      // BOOKS-HANDS-1: what is brought back is archived until then.
+      effectKind(operation) === 'restoreRecordEffect',
       parents[0]?.relationId,
     );
     if (!record)
@@ -4124,6 +4128,9 @@ export class OperationsAgentSession {
       ImmutableJsonValue
     >;
     void _source;
+    const asks: readonly string[] = REVIEW_ASKS;
+    if (Object.keys(others).some((key) => !asks.includes(key)))
+      throw new ToolInputError(choose);
     const { issue, chosen, shown } = await this.#reviewed(
       view,
       step.operation.operationId,
@@ -4195,17 +4202,24 @@ export class OperationsAgentSession {
     const shown: Partial<Record<ReviewAsk, string>> = {};
     for (;;) {
       try {
-        const issue =
-          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
-            view as never,
-            operationId,
-            recordId,
-            this.#options.companyId,
-            application,
-            chosen.cashAccount,
-            true,
-            chosen.endsRecord,
-          );
+        const { operationGateway } = this.#options.runtime;
+        const of = [
+          view as never,
+          operationId,
+          recordId,
+          this.#options.companyId,
+        ] as const;
+        const issue = await (Object.keys(chosen).length
+          ? operationGateway.prepareIssueConfirmation(
+              ...of,
+              application,
+              chosen.cashAccount,
+              true,
+              chosen.endsRecord,
+            )
+          : application
+            ? operationGateway.prepareIssueConfirmation(...of, application)
+            : operationGateway.prepareIssueConfirmation(...of));
         const idle = REVIEW_ASKS.filter(
           (ask) => answers[ask] !== undefined && shown[ask] === undefined,
         );

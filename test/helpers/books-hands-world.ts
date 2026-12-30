@@ -16,6 +16,7 @@ import {
 } from '../../packages/operations-agent/src/session.js';
 import { refusalWords } from '../../apps/web/src/refusal-words.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
+import { PRICE_RULES, PRICE_SETUP } from './line-prices-fixture.js';
 import { booksAuthored, NS, type Json } from './monthly-books-designs.js';
 import { today, type MonthlyBooksWorld } from './monthly-books-world.js';
 
@@ -65,6 +66,21 @@ export function handsChanges(): readonly Json[] {
   assert.ok(payment);
   return [paper, payment as unknown as Json];
 }
+
+export const INVOICE = 'custom_quarry_invoice';
+/** What it is owed, by a paper of its own as well. */
+export const invoiceChange = (): Json =>
+  ({
+    kind: 'changeSet',
+    patches: openDocument(
+      entity(INVOICE),
+      'Quarry invoice',
+      entity('party'),
+      'QI',
+      'debit',
+      'receivable',
+    ),
+  }) as unknown as Json;
 
 /** No screen of the company offers a currency to choose. */
 export function offersNoCurrency(authored: Json): Json {
@@ -188,27 +204,34 @@ export function byHand(w: MonthlyBooksWorld) {
       supplier: string,
       name: string,
       amounts: readonly string[],
-      { currency = 'CAD', company = COMPANY, issued = true } = {},
+      {
+        currency = 'CAD',
+        company = COMPANY,
+        issued = true,
+        type = DOCKET,
+      } = {},
     ) {
       const recordId = randomUUID();
-      await made(`${DOCKET}_create`, {
+      await made(`${type}_create`, {
         recordId,
         legalEntityId: company,
-        values: own(DOCKET, { name, currency, document_date: today() }),
-        relations: { [link(DOCKET, 'supplier')]: supplier },
+        values: own(type, { name, currency, document_date: today() }),
+        relations: {
+          [link(type, type === INVOICE ? 'customer' : 'supplier')]: supplier,
+        },
       });
       for (const [at, amount] of amounts.entries())
-        await made(`${DOCKET}_lines_create`, {
+        await made(`${type}_lines_create`, {
           recordId: randomUUID(),
           legalEntityId: company,
-          values: own(`${DOCKET}_lines`, {
+          values: own(`${type}_lines`, {
             line_number: String(at + 1),
             item: `Stone ${String(at + 1)}`,
             amount,
           }),
-          relations: { [link(`${DOCKET}_lines`, 'parent')]: recordId },
+          relations: { [link(`${type}_lines`, 'parent')]: recordId },
         });
-      if (issued) await w.issue(DOCKET, recordId, undefined, company);
+      if (issued) await w.issue(type, recordId, undefined, company);
       return recordId;
     },
     async payment(
@@ -265,3 +288,7 @@ export const legs = async (w: MonthlyBooksWorld, recordId: string) =>
       [recordId],
     )
   ).rows.map(({ leg }) => leg);
+
+/** Papers whose lines start from a price list: so the design names the lists. */
+export const priceChanges = (): readonly Json[] =>
+  [...PRICE_SETUP, PRICE_RULES[0]!].map((one) => one.draft() as Json);

@@ -417,7 +417,9 @@ export function operationContract(
     ...(validationRules?.length ? { validationRules } : {}),
     readBackQueryId: operation.readBackQueryId,
     target: argumentKeys.includes('expectedRevision')
-      ? 'required: the recordId of an existing record (or {"fromStep": n})'
+      ? operation.effect.kind === 'restoreRecordEffect'
+        ? 'required: the recordId of an archived record; the list query of its type shows those too with arguments {"archived": true}'
+        : 'required: the recordId of an existing record (or {"fromStep": n})'
       : 'none: the host mints the new recordId',
     ...(fields.length > 0
       ? { [usesPatch ? 'patchFields' : 'valueFields']: fields }

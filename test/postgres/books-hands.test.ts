@@ -17,6 +17,7 @@ import {
   legs,
   offersNoCurrency,
   PAID,
+  priceChanges,
   PUT,
 } from '../helpers/books-hands-world.js';
 import {
@@ -33,7 +34,7 @@ const noon = () => `${today()}T00:00:00.000Z`;
 test('the assistant books on made-up papers what a person books, to the cent', async (t) => {
   await withMonthlyBooks(
     'books-hands',
-    handsChanges(),
+    [...handsChanges(), ...priceChanges()],
     async (w) => {
       const supplier = await w.supplier('Slate Hollow');
       const hand = byHand(w);
@@ -53,6 +54,28 @@ test('the assistant books on made-up papers what a person books, to the cent', a
         };
       assert.deepEqual((await context()).default, null);
       assert.match(await a.refused(docket('CAD')), /ask the person/u);
+      // A price list says one, for as long as it is there.
+      const list = randomUUID();
+      await hand.made('price_list_create', {
+        recordId: list,
+        relations: {},
+        values: hand.own('price_list', {
+          code: 'A',
+          name: 'Quarry prices',
+          currency: 'USD',
+          priority: '10',
+          status: `${NS}:option.price_list_status_active`,
+        }),
+      });
+      const priced = assistantOf(w);
+      await priced.look('party', supplier);
+      assert.deepEqual(await context(priced).then((c) => c.default), 'USD');
+      assert.equal(typeof (await priced.plan(docket('USD'))).planId, 'string');
+      assert.match(await priced.refused(docket('CAD')), /CAD is not/u);
+      await hand.made('price_list_archive', {
+        recordId: list,
+        expectedRevision: 1,
+      });
       // The person's word is enough for a real code, never for a made-up one.
       a.session.noteRequest('Book this in ABC');
       assert.match(await a.refused(docket('ABC')), /not a currency code/u);
