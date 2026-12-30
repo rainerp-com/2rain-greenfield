@@ -5,7 +5,7 @@
  * Paint: 10 on the shelf, lots L-1 and L-2 of 5 each. Three slips take 1 of L-1,
  * 2 and 1 of L-2. L-1 is held. One yes to all three: two leave, one says why it
  * stays, so 5 of L-1 and 5 - 3 = 2 of L-2 lie there. Let go, the same yes
- * takes the 1 and nothing twice: 4 and 2.
+ * takes nothing twice, and a new slip takes the 1: 4 and 2.
  * An order of 7 at 4.00 comes to 28.00. Above 20.00 the yard says yes, then the
  * books. The yard has, and one change to many lines writes 56.00.
  * The yes that is asked was for 28.00, so nobody opens 56.00 by it.
@@ -297,7 +297,7 @@ test(
             principal: manager,
           });
           await t.test(
-            'one yes to three slips: held paint stays, with why, and leaves at the next yes once it is let go',
+            'one yes to three slips: held paint stays, with why, and leaves by a new slip once it is let go',
             async () => {
               assert.deepEqual(await lies(), [
                 ['L-1', 5],
@@ -319,9 +319,16 @@ test(
                 ['L-2', 2],
               ]);
               await holds.release();
-              // The same yes once more: the two that left do not leave twice.
+              // The same yes once more: the two that left do not leave twice,
+              // and the slip of the held one is of a time before theirs.
               const again = await ended(await yes(SLIP, `${SLIP}_take`, slips));
-              assert.equal(again.tally[1], 1, JSON.stringify(again));
+              assert.equal(again.tally[1], 0, JSON.stringify(again));
+              assert.match(again.why.join(' '), /already moved at a later/u);
+              const anew = await slip('Wall again', 'L-1', '1');
+              assert.deepEqual(
+                (await ended(await yes(SLIP, `${SLIP}_take`, [anew]))).tally,
+                ['done', 1, 0, 0],
+              );
               assert.deepEqual(await lies(), [
                 ['L-1', 4],
                 ['L-2', 2],

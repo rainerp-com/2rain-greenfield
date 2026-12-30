@@ -6,6 +6,7 @@ export {
   type OperationsAgentSessionOptions,
   type PlanApprover,
   type PlanForApproval,
+  type TouchedRecord,
   type ToolCallRecord,
   type ToolOutcome,
 } from './session.js';

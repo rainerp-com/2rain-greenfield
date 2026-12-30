@@ -35,6 +35,7 @@ import {
   type ModelAdapter,
   type ModelPrices,
   type PlanForApproval,
+  type TouchedRecord,
 } from '@north-star/operations-agent';
 import { FILE_ROWS_LIMITS } from '../../../packages/postgres-provider/src/file-rows.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -1319,7 +1320,10 @@ export function linkedChanges(
 }
 
 /** The records written, and those the answer names. */
-export const namedRecords = (session: OperationsAgentSession, answer: string) =>
+export const namedRecords = (
+  session: OperationsAgentSession,
+  answer: string,
+): TouchedRecord[] =>
   session
     .touchedRecords()
     .filter(
