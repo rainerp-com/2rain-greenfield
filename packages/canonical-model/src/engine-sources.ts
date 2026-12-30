@@ -422,6 +422,10 @@ export interface EngineSourceDeclaration {
     readonly days: number;
     readonly most: number;
   };
+  /** YEAR-SLIPS-1: the list of a company by which the page of a list over this
+   * source says which company it is of, where none of its parts rests on one. No
+   * right to it is asked, and nothing of it is read. */
+  readonly companyBy?: string;
   /** Whether one read may be of several companies. What is taken out between
    * them cannot come from one-company reads added up. */
   readonly companies: 'one' | 'several';

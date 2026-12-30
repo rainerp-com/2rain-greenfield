@@ -29,6 +29,7 @@ import {
   type PaperSum,
   type RowPaperRow,
 } from '../../canonical-model/src/row-paper-read.js';
+import { listsTold } from '../../canonical-model/src/engine-sources.js';
 import { rowPaperRests } from '../../canonical-model/src/row-paper-rests.js';
 import { ROW_PAPER_RIGHTS } from '../../canonical-model/src/row-paper-source.js';
 import { sourceColumnLabel } from '../../canonical-model/src/source-report-words.js';
@@ -781,6 +782,7 @@ export class PostgresRowPapers implements RowPapersGateway {
           recordType: template.entityId,
           seen: last,
           rests: opened.rests,
+          lists: listsTold(opened.rests),
           counts,
           look: drawn.look,
           facts,

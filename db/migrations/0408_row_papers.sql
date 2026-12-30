@@ -244,8 +244,7 @@ DECLARE i record; held text[]; BEGIN
         LEFT JOIN platform.report_papers after ON (after.tenant_id,after.environment_id,after.predecessor)=(p.tenant_id,p.environment_id,p.paper_id)
         LEFT JOIN LATERAL jsonb_array_elements(p.figures) WITH ORDINALITY x(one,place) ON true
         LEFT JOIN LATERAL (SELECT s.facts->'figures'->((x.one->>'f')::integer) AS f) named ON true
-      WHERE NOT asks ? 'records' OR (p.record_type,p.record_id) IN (SELECT w.type,w.record FROM wanted w);
-  END IF; END $$;
+      WHERE NOT asks ? 'records' OR (p.record_type,p.record_id) IN (SELECT w.type,w.record FROM wanted w); END IF; END $$;
 
 -- What stands on these papers, each once, in the order they are asked for; when one of them may not be opened, none is told.
 CREATE FUNCTION platform.report_papers_read(company uuid,released uuid,expected_fence bigint,epoch text,ids uuid[])

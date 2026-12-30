@@ -12,7 +12,11 @@ import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
 } from './engine-sources.js';
-import { isRowPaper, PAPER_COMPANY_QUERY } from './row-papers.js';
+import {
+  isRowPaper,
+  makesRowPapers,
+  PAPER_COMPANY_QUERY,
+} from './row-papers.js';
 
 const P = 'northstar.rowpapers';
 export const ROW_PAPERS_PROVIDER = P;
@@ -154,11 +158,34 @@ const paperTypes = (revision: unknown): readonly string[] =>
     ),
   ].sort();
 
+/** A list by which a page says its company: the one a report with papers stands
+ * beside, or the first there is. */
+const companyList = (revision: unknown): string | undefined => {
+  const lists = designRows(revision, 'queries')
+    .filter(
+      (one) =>
+        one.queryType === 'list' &&
+        one.lifecycle !== 'retired' &&
+        (one.legalEntityScope as { cardinality?: unknown } | undefined)
+          ?.cardinality === 'exactlyOne',
+    )
+    .map((one) => String(one.queryId))
+    .sort();
+  const beside = designRows(revision, 'surfaces').flatMap(({ report }) => {
+    const body = (report as { body?: unknown } | undefined)?.body;
+    return makesRowPapers(body)
+      ? [String((body as { source?: { queryId?: unknown } }).source?.queryId)]
+      : [];
+  });
+  return lists.find((id) => beside.includes(id)) ?? lists[0];
+};
+
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
     const types = paperTypes(revision);
     if (!types.length) return [];
+    const companyBy = companyList(revision);
     const shown = [
       ROW_PAPERS.title,
       ROW_PAPERS.report,
@@ -202,6 +229,7 @@ registerEngineSourceProvider({
           most: MOST_DAYS_BACK,
         },
         companies: 'one',
+        ...(companyBy !== undefined && { companyBy }),
         judged: true,
         ownStep: true,
         narrowedBy: [ROW_PAPERS.record],

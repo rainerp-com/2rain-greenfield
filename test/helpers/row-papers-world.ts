@@ -1,0 +1,152 @@
+/**
+ * YEAR-SLIPS-1: papers for the rows of a report, on types made up for the test
+ * and without a word of money: "Warden" has "Rounds", each on a day and some
+ * hours long. The layout, the report and the list of the papers are made the
+ * way a person makes them in Customize.
+ */
+import assert from 'node:assert/strict';
+
+import {
+  recordColumnId,
+  recordSourceId,
+} from '../../packages/canonical-model/src/record-sources.js';
+import { ROW_PAPERS_SOURCE } from '../../packages/canonical-model/src/row-paper-source.js';
+import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
+import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
+import type {
+  RowPapersAsk,
+  RowPapersGateway,
+} from '../../packages/runtime/src/row-papers.js';
+import { authoredWith, historyRelease, NS } from './change-history-fixture.js';
+import type { withHistoryWorld } from './change-history-world.js';
+import { paperTargets } from './linked-paper-design.js';
+import { sourceReportPatch } from './source-report-designs.js';
+import { readyList } from './source-lists.js';
+
+type Json = Record<string, unknown>;
+export type World = Parameters<Parameters<typeof withHistoryWorld>[0]>[0];
+export const WARDEN = `${NS}:entity.custom_warden`;
+export const ROUNDS = `${NS}:surface.custom_round_list`;
+export const PAPERS_LIST = `${NS}:surface.custom_papers_made_by_reports_list`;
+export const wardenTypes: Json[] = [
+  {
+    kind: 'addRecordType',
+    label: 'Warden',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Hut', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Round',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Day', type: 'date' },
+      { label: 'Hours', type: 'quantity', unit: 'h', scale: 2 },
+      { label: 'Steps', type: 'quantity', unit: 'k steps', scale: 2 },
+      { label: 'Month', type: 'text' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: `${NS}:entity.custom_round`,
+    target: WARDEN,
+    label: 'Warden',
+    required: false,
+  },
+];
+
+/** The changes, each drafted on what the ones before it made. */
+export function wardenDesign(
+  filled: Readonly<Record<string, string>> = { papersLeast: '2' },
+) {
+  const layout = draftDocumentTemplate(
+    paperTargets(authoredWith(wardenTypes)),
+    {
+      kind: 'addDocumentTemplateRevision',
+      entity: WARDEN,
+      templateEdit: {
+        label: 'Hours of a warden',
+        documentKind: 'reportRow',
+        heading: 'Hours walked',
+        companyFields: [`${NS}:field.legal_entity_name`],
+        fields: [
+          `${NS}:field.custom_warden_name`,
+          `${NS}:field.custom_warden_hut`,
+        ],
+        rowLabel: 'By month',
+      },
+    },
+  ) as unknown as Json;
+  const withLayout = [...wardenTypes, layout];
+  const report = sourceReportPatch(
+    authoredWith(withLayout),
+    ROUNDS,
+    { reads: recordSourceId(ROUNDS) },
+    {
+      label: 'Hours by warden',
+      'by0.column': recordColumnId(NS, [`${NS}:relation.custom_round_warden`]),
+      'by1.column': `${NS}:field.custom_round_month`,
+      'figure0.column': `${NS}:field.custom_round_hours`,
+      'figure0.label': 'Hours',
+      'figure1.column': `${NS}:field.custom_round_steps`,
+      'figure1.label': 'Steps',
+      day: `${NS}:field.custom_round_day`,
+      papersLayout: String(layout.templateId),
+      ...filled,
+    },
+  );
+  const withReport = [...withLayout, report];
+  const list = readyList(ROW_PAPERS_SOURCE)(authoredWith(withReport));
+  return { layout, report, all: [...withReport, list] };
+}
+export const wardenRelease = (
+  design: ReturnType<typeof wardenDesign> = wardenDesign(),
+) => historyRelease(design.all);
+export const YEAR = { from: '2026-01-01', through: '2026-12-31' };
+
+export function papersOf(
+  w: World,
+  report: Json,
+  parameters: RowPapersAsk['parameters'] = YEAR,
+  company: string = w.f.scope,
+) {
+  const papers = w.f.app.runtime.documents?.rowPapers;
+  assert.ok(papers, 'the application makes no papers');
+  const ask: RowPapersAsk = {
+    queryId: reportQueryId(String(report.reportId)),
+    company,
+    parameters,
+  };
+  type Actor = Parameters<typeof w.as>[0];
+  const as =
+    <T>(run: (view: Parameters<RowPapersGateway['look']>[0]) => Promise<T>) =>
+    (actor: Actor = 'manager') =>
+      w.as(actor, run);
+  return {
+    ask,
+    papers,
+    look: as((view) => papers.look(view, ask)),
+    standing: as((view) => papers.standing(view, ask)),
+    make: (
+      seen: { readonly digest: string; readonly last: string | null },
+      actor: Actor = 'manager',
+    ) => w.as(actor, (view) => papers.make(view, ask, seen)),
+  };
+}
+
+/** The words a PDF of ours prints: it is written uncompressed. */
+export function pdfWords(bytes: Buffer): string {
+  return [
+    ...bytes.toString('latin1').matchAll(/\[((?:<[0-9a-f]*>|[-\d. ])*)\] TJ/gu),
+  ]
+    .map(([, parts]) =>
+      [...parts!.matchAll(/<([0-9a-f]*)>/gu)]
+        .map(([, hex]) => Buffer.from(hex!, 'hex').toString('latin1'))
+        .join(''),
+    )
+    .join('\n');
+}
