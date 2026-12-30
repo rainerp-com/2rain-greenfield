@@ -223,6 +223,14 @@ test('no question of the books is without a way to answer it', async (t) => {
             `${early},-9.00,Something else\n`,
           ),
         );
+        await done(
+          'postBankLine',
+          await send('postBankLine', {
+            bankAccountId: first,
+            ...line,
+            ...fees,
+          }),
+        );
         const stale = await at('postBankLine').yes(changed);
         assert.match(stale.text, /Something changed .*Nothing was done/u);
         // A line that is on none of them.
@@ -232,14 +240,6 @@ test('no question of the books is without a way to answer it', async (t) => {
           ...fees,
         });
         assert.match(gone.text, /not there any more|not on the list/u);
-        await done(
-          'postBankLine',
-          await send('postBankLine', {
-            bankAccountId: first,
-            ...line,
-            ...fees,
-          }),
-        );
       },
     );
 
