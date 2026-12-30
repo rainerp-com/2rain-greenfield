@@ -113,8 +113,8 @@
       "name": "paper-for-somebody-else",
       "claim": "A paper that is made out to another company makes no draft here.",
       "file": "packages/postgres-provider/src/workflow-papers.ts",
-      "original": "  if (!own || longest(there).length > own.length) return 'other';",
-      "replacement": "  if (to === '') return 'other';",
+      "original": "  if (!own || ",
+      "replacement": "  if (",
       "test": {
         "files": ["test/postgres/workflow-papers.test.ts"]
       },
@@ -254,8 +254,8 @@
       "name": "paper-doubts-with-its-draft",
       "claim": "A draft never stands without its doubts: both are written in one transaction.",
       "file": "packages/postgres-provider/src/workflow-papers.ts",
-      "original": "      if (!compared) return;\n",
-      "replacement": "      if (recordId) return;\n",
+      "original": "      told = await this.#settled(client, call, {",
+      "replacement": "      told = await ((became: Became) => this.#settle(call, became).catch(() => ({ outcome: 'made' as const, recordId, reason: '', doubts: 0 })))({",
       "test": {
         "files": ["test/postgres/workflow-papers.test.ts"]
       },
@@ -264,6 +264,11 @@
           "file": "test/postgres/workflow-papers.test.ts",
           "name": "a stop while it is settled leaves no draft; the next try makes it with every doubt",
           "expected": "a draft stands without its doubts"
+        },
+        {
+          "file": "test/postgres/workflow-papers.test.ts",
+          "name": "its words go with the words of its email, and after a year; that it was read stays",
+          "expected": "another bank account|3|paper_look"
         }
       ]
     },

@@ -558,14 +558,14 @@ test(
               await r.look();
               await startByMail(desk.worker, desk.scope);
               await passes(6);
+              await pool.query(
+                'DROP TRIGGER zz_stop ON platform.file_readings; DROP FUNCTION public.stop_here();',
+              );
               assert.equal((await readings()).get('stopped')!.outcome, null);
               assert.equal(
                 await drafts(),
                 had,
                 'a draft stands without its doubts',
-              );
-              await pool.query(
-                'DROP TRIGGER zz_stop ON platform.file_readings; DROP FUNCTION public.stop_here();',
               );
               desk.later(3_600_000);
               await desk.work();
