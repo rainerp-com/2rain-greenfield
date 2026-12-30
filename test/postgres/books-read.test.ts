@@ -187,17 +187,20 @@ test(
         });
 
         await t.test('whose it is, as far as they may see it', async () => {
-          const one = await query(BARGES, { search: 'Barge 17' });
-          const seventeen = (one.records as Bag[]).find(
-            ({ recordId }) => recordId === ids.get('Barge 17'),
-          )!;
+          // "Barge 170" is found as well, and not all fit in one answer.
+          const found = await toTheEnd((more) =>
+            query(BARGES, { search: 'Barge 17' }, more),
+          );
+          const seventeen = found
+            .flatMap(({ records }) => records as Bag[])
+            .find(({ recordId }) => recordId === ids.get('Barge 17'))!;
           assert.deepEqual(seventeen.links, {
             [HARBOUR_LINK]: {
               [HARBOUR_NAME]: 'Slatequay',
               recordId: harbours.Slatequay,
             },
           });
-          assert.equal(one.keptBack, undefined);
+          assert.equal(found[0]!.keptBack, undefined);
           await withoutRight(w)(HARBOUR_READ, async () => {
             const parts = await toTheEnd((more) => query(BARGES, {}, more));
             const text = JSON.stringify(parts);

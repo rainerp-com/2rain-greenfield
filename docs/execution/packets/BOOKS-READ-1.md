@@ -1,14 +1,14 @@
 # BOOKS-READ-1: what the assistant reads is whole
 
-Status: BUILDING (all owed runs green; two small points of the newest note in work)
-CI tier: pending
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pull request
 
 Branch `packet/BOOKS-READ-1` from `packet/BOOKS-HANDS-1`; merged: `packet/BOOKS-ASK-1` 1573646655 (CODE FINAL AGAIN) and `packet/BOOKS-HANDS-1` e012b682fb (CODE FINAL AGAIN, accepted; since 8920fabe32 only its record and two controls). Design read: `claude/review-BOOKS-READ-1-design`; its four musts and seven rulings are built. No migration, no grant, no block, no page. A company adds nothing for this and sees nothing new.
 
 **RULE ZERO.** Which blocks make this? None is new: the five tools of the assistant read the same lists and reports as a person. Each rule goes by the kind of answer, never by a type, a page or the books. The proof stands on barges, harbours, punts and piers, which only the tests make.
 
 ## For the owner
-The assistant is told the names of linked records that the person sees on that list, and never more. No new table, function, login or right.
+The assistant is told the names of linked records that the person sees on that list, and never more; and of a posted journal its number in the books, if the person may read the books. No new table, login or right, and no new function in the database: the number is read through `ledger_source_days` and `ledger_source_lines`, which are there, by the login that reads them today.
 
 ## What changed
 | | Before | Now |
@@ -23,6 +23,8 @@ The assistant is told the names of linked records that the person sees on that l
 | What is kept from this person | left out | `keptBack`, by name of the field, never the value; "only their own records" where that holds |
 | A wrong shape | "queryId is required" | the same, with a right example made from the operation or query; it stands in the contract too |
 | A search at its limit | "100", as if that were all | "of at least 100, there may be more" |
+| The number of a posted journal (second sitting) | not said, and not to be found | `entryNumber`, in the answer of the post and in the journal's own read |
+| A plan too long for one answer (second sitting) | cut, its ID gone, it could not be run | its ID, its yes, what is next and what each step does stand whole; only details go, and `shortened` names them. The same for its carrying out and reading back |
 
 - **Too big alone:** a row is refused by name, with its largest fields and the cursor that goes on behind it.
 - **The names** count in what a colleague may not see (`used`), stand under their own field so that the black list of the proof finds them, and are told later only to who may read that record then.
@@ -38,21 +40,25 @@ System prompt 4,600 letters, before and after. Tools 5,181, now 5,180; with jobs
 - Figures and progress columns of a list come with its saved views, as before; without a view the links and the stored fields.
 - An account is asked by its ID, which stands under `behind` in the trial balance and the statements.
 - A bank statement as the bank gives it is BANK-LINES-1's.
+- `entryNumber` stands by a journal read by itself, not in a list of journals; a read with `selection` leaves it out. It reads the lines of the journal's one day; not measured on a day with very many.
 
 ## Done when, and where
 - 300 wide records in pages of 1 to 100: `test/agent/business-map.test.ts`; on PostgreSQL with sizes 1 to 100 and a record with 500 lines: `books-read.test.ts`; a ledger with 500 lines: `books-read-report.test.ts`.
 - Rows that came and went, for a list, a source, a report and a search: `books-read-moved.test.ts`. Views: `books-read-views.test.ts`. Rights, colleague and proof: `books-read-proof.test.ts`.
 - Every operation's example passes the plan's own check: `business-map.test.ts`.
+- The number and the long plan: `books-hands.test.ts` (12 journals in one plan; the number beside the ledger's own; a person without the right to the books).
 
 ## Controls (`test/evidence/BOOKS-READ-1.expected-red.json`)
-`rd1-moved-rows`, `rd1-view-wider`, `rd1-name-later`, `rd1-name-to-colleague`, `rd1-books-for-all`: each red for its declared reason, and restored.
+`rd1-moved-rows`, `rd1-view-wider`, `rd1-name-later`, `rd1-name-to-colleague`, `rd1-books-for-all`, `rd1-number-to-colleague`: each red for its declared reason, and restored.
 
-## What ran
-- **On the head with e012b682fb, 30 December, full history:** the 28 PostgreSQL files that were owed (`person-ask`, the ledger, `result-report*`, `staff-chat*`, `workflow-consumer`, `customization-world` and the others of that list), `own-result-doors` again, the six that had been red for want of history, architecture `preflight`, six unit files of the same names: all green. One case of `document-templates` skips itself (it needs `pnpm build`; CI builds). Types of the PostgreSQL project, eslint on the touched file, `check-expected-red`, `regen-shared --check`: green.
-- **One red, cured in the test:** three cases of `person-ask`. Its made-up model sent `companyIds`, which the host gives itself; that was dropped in silence before and is refused now, so nothing was read and there was nothing to warn a colleague of. The two calls no longer send it; no expectation changed; 17 of 17.
-- **Run again on this head, because BOOKS-HANDS-1's code came in after their last run:** the five controls, each red for its declared reason and restored; and 39 files: `books-ask*`, `books-proof*`, `books-hands`, `-walk`, `agent-*`, `ai-*`, `bulk-*`, `company-budget*`, `by-name-narrows-holders`, `booking-edges-moves`, `count-books-costs`, `address-authority`, three `customization-*` that ask the assistant, and the agent, unit, integration and architecture files that touch the session: all green.
-- **Not run again, for only a record and two controls came in since:** the six `books-read*` files beyond what the controls ran, `books-hands-choices`, `business-map`, `source-ask`, `agent-run-talk`, `agent-run-state`, the type project of the rest, the other architecture files.
-- **Not checked:** the PostgreSQL files that have nothing to do with the assistant; the full CI run covers them.
+## What ran (30 December, full history, e012b682fb merged)
+- **Everything the record owed:** 28 PostgreSQL files (`person-ask`, the ledger, `result-report*`, `staff-chat*`, `workflow-consumer`, `customization-world` and the others), `own-result-doors`, the six that had been red for want of history, architecture `preflight`: green. One case of `document-templates` skips itself: it needs `pnpm build`; CI builds.
+- **Again, because BOOKS-HANDS-1's code came in after their last run:** the five controls and 39 files that ask the assistant or touch its session: green but for the sandbox, below.
+- **After the two points of the second sitting:** `books-hands*`, `books-read*`, `books-ask*`, `books-proof*`, `agent-run-*`, `agent-tasks`, `agent-limits-amount`, `ai-*`, `bulk-agent`, `person-ask`, seven agent and unit files, `general-blocks`, `refusal-words`, the sixth control, both type projects, eslint and prettier on the touched files, `check-expected-red`, `regen-shared --check`: green but for the sandbox.
+- **One red, cured in the test:** three cases of `person-ask`. Its made-up model sent `companyIds`, which the host gives itself; that was dropped in silence before and is refused now, so nothing was read and there was nothing to warn a colleague of. The two calls no longer send it; no expectation changed.
+- **One red by chance, cured in the test:** `books-read`, whose it is. Its search finds 18 wide records and one answer holds 12 or 13, in an order that follows random IDs, so Barge 17 stood at times in the second. The test reads to the end now; green twice.
+- **Red in this sandbox only:** three cases of `dependency-boundaries` and one of `repository-hygiene` call `docker ps`, which the stand-in for Docker does not know (`POSTGRES_CONTAINER_GUARD_FAILED: docker ps failed`). CI has Docker; they are not known green here.
+- **Not run after the two points:** the 28 files and `preflight`, for those lines are not in their way; the full CI run covers them.
 
 ## Notes for whoever joins
 - `books-ask` and `books-ask-rights`: three expectations follow the ruling on unknown words. `books-hands-walk`: 16 acts stay with a person, because BOOKS-ASK-1 added "Take it back".
