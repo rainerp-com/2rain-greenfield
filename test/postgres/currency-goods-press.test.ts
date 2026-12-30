@@ -134,5 +134,9 @@ test('goods out and their invoice in one press, beside another currency', async 
       client.release();
     }
   };
-  assert.deepEqual([await planned(1), await planned(0)], [0, 1]);
+  assert.deepEqual(
+    [await planned(1), await planned(0)],
+    [0, 1],
+    'a plan is asked for beside goods that write no entry',
+  );
 });

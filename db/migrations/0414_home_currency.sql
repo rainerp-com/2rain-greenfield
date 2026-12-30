@@ -838,7 +838,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- The same for whoever may post a journal in that company, before there is one.
 CREATE FUNCTION platform.currency_worth_read(company uuid, currency text, day date, amount numeric) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN
+  IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN
     RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;
   RETURN north_star_internal.currency_worth(company, currency, day,
     north_star_internal.ledger_minor_units(amount, (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = currency_worth_read.currency))); END $$;

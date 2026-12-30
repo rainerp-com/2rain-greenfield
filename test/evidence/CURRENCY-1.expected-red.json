@@ -718,7 +718,7 @@
         {
           "file": "test/postgres/currency-goods-press.test.ts",
           "name": "goods out and their invoice in one press, beside another currency",
-          "expected": "1"
+          "expected": "a plan is asked for beside goods"
         }
       ]
     },
@@ -811,7 +811,7 @@
       "name": "currency-worth-asks-the-right",
       "claim": "Only who may post a journal reads what an amount is worth.",
       "file": "db/migrations/0414_home_currency.sql",
-      "original": "  IF NOT north_star_internal.ledger_may(company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  RETURN north_star_internal.currency_worth(",
+      "original": "  IF NOT north_star_internal.ledger_may(currency_worth_read.company, 'northstar.ledger:permission.journal_post', 'northstar.ledger:capability.journal') THEN\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  RETURN north_star_internal.currency_worth(",
       "replacement": "  RETURN north_star_internal.currency_worth(",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]

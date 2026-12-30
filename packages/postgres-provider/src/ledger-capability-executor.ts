@@ -855,6 +855,9 @@ export function manualJournalSummary(
   plan: {
     readonly date: string;
     readonly reverseOn?: string | null;
+    /** CURRENCY-1: only of a journal in another currency than the books. */
+    readonly currency?: string;
+    readonly worth?: CurrencyWorth;
   },
   byItself = false,
 ): string {
@@ -865,7 +868,8 @@ export function manualJournalSummary(
       ? (byItself
           ? ', reversing automatically on '
           : ', to be reversed by hand on ') + plan.reverseOn
-      : '')
+      : '') +
+    (plan.worth ? `. ${worthWords(plan.currency!, plan.worth)}` : '')
   );
 }
 
@@ -1042,16 +1046,15 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         expectedRevision: plan.revision,
         arguments: { postingDigest: plan.postingDigest },
       },
-      summary:
-        manualJournalSummary(
-          plan,
-          plan.reverseOn !== undefined &&
-            (await withTrustedRequestTransaction(
-              this.service.pool,
-              request.context,
-              reversesByItself,
-            )),
-        ) + (plan.worth ? `. ${worthWords(plan.currency, plan.worth)}` : ''),
+      summary: manualJournalSummary(
+        plan,
+        plan.reverseOn !== undefined &&
+          (await withTrustedRequestTransaction(
+            this.service.pool,
+            request.context,
+            reversesByItself,
+          )),
+      ),
       columns: [
         'Account',
         'Debit ' + plan.currency,
@@ -1090,7 +1093,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
             expectedRevision: plan.revision,
             arguments: { postingDigest: plan.postingDigest },
           },
-          summary: `${manualJournalSummary(plan)}. ${worthWords(plan.currency, plan.worth)}`,
+          summary: manualJournalSummary(plan),
           columns: [],
           rows: [],
         }
