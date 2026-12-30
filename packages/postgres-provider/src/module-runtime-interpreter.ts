@@ -10769,12 +10769,23 @@ async function startFromPlaces(
     patch[basisFieldId] = couldNotFollow(movedPlace(rule, relinks), names);
     return input;
   }
-  if (found.value === null && required) {
+  // MUST-FILL-1: a text that must be filled keeps what it holds, whatever its
+  // column allows (a field added later may be empty there), and blanks are
+  // nothing. An old record that holds nothing goes on.
+  const keepsText =
+    follows &&
+    mustHoldText(storage, fieldId) &&
+    holdsNothing(found.value) &&
+    !holdsNothing(before);
+  if (keepsText || (found.value === null && required)) {
     // On a saved record nobody can leave it empty: what stands there stays.
     if (!follows || before === null)
       throw mustBeFilled(found.basis ?? 'Nothing was found');
     const stays = staysFilled(
-      found.basis,
+      // Blanks were found: then the basis is only the name of their place.
+      found.value === null || found.basis === null
+        ? found.basis
+        : nothingInPlaces([{ name: found.basis }], names),
       names,
       rule,
       before as StartingValue['value'],
@@ -13437,13 +13448,28 @@ function frozenFieldLabel(
   );
 }
 
+/** Whether the design says this text must be filled. Never asked of its column:
+ * that of a field added to a type in use may be empty for good. */
+const mustHoldText = (
+  storage: StorageTargetPayloadV1,
+  fieldId: string,
+): boolean =>
+  (storage as Partial<PinnedStorageTarget>).requiredTexts?.has(fieldId) ===
+  true;
+const holdsNothing = (value: unknown): boolean =>
+  value === null ||
+  value === undefined ||
+  (typeof value === 'string' && value.trim() === '');
+
 /**
  * MUST-FILL-1: whatever filled it (a start from a linked record, a copy, a
  * file, a step, a change sent past the form), no write leaves a text that must
  * be filled without a letter. One check on the final values, where every
  * writer passes last (`prepareMutationBody`). What the write does not change,
- * or what held nothing before, is not its doing. A field with a formula is
- * never one of these: the design makes it a field that may be empty.
+ * or what held nothing before, is not its doing. A new record's field that a
+ * person left empty on purpose is not in the patch, and is asked all the same.
+ * A field with a formula is never one of these: the design makes it a field
+ * that may be empty.
  */
 function refuseEmptiedText(
   storage: StorageTargetPayloadV1,
@@ -13451,24 +13477,26 @@ function refuseEmptiedText(
   input: MutationInput,
   prior: RawRecord | null,
 ): void {
-  const required = (storage as Partial<PinnedStorageTarget>).requiredTexts;
-  const nothing = (value: unknown) =>
-    value === null ||
-    value === undefined ||
-    (typeof value === 'string' && value.trim() === '');
-  for (const [fieldId, value] of Object.entries(input.patch)) {
-    if (!required?.has(fieldId) || !nothing(value)) continue;
-    if (prior && nothing(prior.values[fieldId])) continue;
+  const left = prior
+    ? []
+    : (input.leftEmpty ?? []).filter((id) => !Object.hasOwn(input.patch, id));
+  for (const fieldId of [...Object.keys(input.patch), ...left]) {
+    if (!mustHoldText(storage, fieldId) || !holdsNothing(input.patch[fieldId]))
+      continue;
+    if (prior && holdsNothing(prior.values[fieldId])) continue;
     const label = `“${frozenFieldLabel(storage, fieldId)}”`;
     const start = startingValues(definition.inputContract?.resolvedValues).find(
       (rule) => rule.fieldId === fieldId,
     );
     const from = start && input.patch[start.basisFieldId];
+    // Nothing was found: the field's own note says where it was looked for.
+    const why =
+      typeof from === 'string' && !saysChosen(from) ? ` ${from}.` : '';
     throw failure(
       'MODULE_REQUIRED_FIELD_EMPTIED',
       start && typeof from === 'string' && namesOf(start).includes(from)
         ? `${label} starts from “${from}”, which is empty there, but ${label} must be filled.`
-        : `${label} must be filled, but it would be left empty.`,
+        : `${label} must be filled, but it would be left empty.${why}`,
       fieldId,
     );
   }
