@@ -115,7 +115,15 @@ export const PRESSES_THAT_ASK: Readonly<
   'northstar.ledger:capability.ledger_recognition_run': { day: 'date' },
   'northstar.ledger:capability.ledger_recognition_reverse': {},
   'northstar.ledger:capability.general_ledger': {},
+  'northstar.inventory:capability.posting': {},
+  'northstar.booking:capability.commitments': {},
+  'northstar.time:capability.entries': {},
+  'northstar.worklog:capability.entries': {},
 });
+/** Time that is over is never held back: a clock that cannot be stopped would
+ * write down hours nobody worked. */
+const stopsAClock = (operation: Json): boolean =>
+  (operation.timeClock as Json | undefined)?.operation === 'clockOut';
 const capabilityOf = (operation: unknown): string => {
   const effect = (operation as Json | undefined)?.effect as Json | undefined;
   return target(effect?.capability);
@@ -159,8 +167,13 @@ export function readyPressRefusal(
     effect?.kind !== 'registeredCapabilityEffect'
   )
     return 'it only writes down what a person typed';
-  if (operation.confirmation !== 'humanRequired')
+  // An engine's press that needs no yes waits as well; nobody goes past there.
+  if (
+    effect.kind === 'transitionStateEffect' &&
+    operation.confirmation !== 'humanRequired'
+  )
     return 'nobody reads and confirms it';
+  if (stopsAClock(operation)) return 'a running clock can always be stopped';
   if (
     effect.kind === 'registeredCapabilityEffect' &&
     !PRESSES_THAT_ASK[capabilityOf(operation)]
@@ -444,6 +457,14 @@ export function readyBeforeProblem(
         operationId,
         message: `“${label}” cannot wait for a list, because ${why}.`,
       };
+    if (
+      press?.confirmation !== 'humanRequired' &&
+      checks.some(({ mayPass }) => mayPass)
+    )
+      return {
+        operationId,
+        message: `Nobody confirms “${label}”, so there is no place for a reason. Its lists cannot be gone past.`,
+      };
     for (const check of checks) {
       const problem = readyCheckProblem(
         def,
@@ -638,6 +659,8 @@ export function compileListEmpty(
 export interface BoundReadyBefore {
   readonly operationId: string;
   readonly entityId: string;
+  /** The engine of the press: some keep its receipt under this name. */
+  readonly capabilityId?: string;
   readonly label: string;
   /** Which argument of the press is its day; none: the company's today. */
   readonly dayArgument?: string;
@@ -652,6 +675,7 @@ export const bindReadyBefore = (def: unknown): readonly BoundReadyBefore[] =>
     return {
       operationId,
       entityId: pressedTypeOf(def, operation)!,
+      ...(capabilityOf(operation) && { capabilityId: capabilityOf(operation) }),
       label: String(operation.label ?? operationId),
       ...(day && { dayArgument: day }),
       checks: checks.flatMap((check) => compileListEmpty(def, check) ?? []),

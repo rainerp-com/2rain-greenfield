@@ -1,3 +1,4 @@
+import { askAhead, settlePress } from './ready-before.js';
 /**
  * TIME-CLOCK slice 1: the provider half of `time.entry/v1`.
  *
@@ -354,6 +355,14 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       prepared.readBackDefinition !== request.readBackDefinition
     )
       return refused();
+    await askAhead(
+      this.service.pool,
+      request.context,
+      request.view,
+      request.definition.operationId,
+      command.recordId,
+      request.idempotencyKey,
+    );
     const actor = await this.service.actorIssuer.issue(request.context);
     const over =
       binding.operation === 'clockIn'
@@ -386,28 +395,34 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
             "SELECT set_config('north_star.clock_over',$1,true)",
             [over],
           );
-        return (
-          await client.query<{ result: WriterResult }>(
-            // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
-            // writer checks the add permission and the rate read in SQL.
-            binding.operation === 'setRate'
-              ? 'SELECT platform.labour_rate_apply($1,$2,$3,$4,$5,$6) AS result'
-              : 'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
-            [
-              request.view.release.releaseId,
-              request.view.pointer.fence,
-              request.definition.operationId,
-              request.idempotencyKey,
-              command,
-              {
-                ...actor.actor,
-                requestId: actor.requestId,
-                channel: request.channel,
-                policyVersion: request.policyVersion,
-              },
-            ],
-          )
-        ).rows[0]!.result;
+        const { rows } = await client.query<{ result: WriterResult }>(
+          // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
+          // writer checks the add permission and the rate read in SQL.
+          binding.operation === 'setRate'
+            ? 'SELECT platform.labour_rate_apply($1,$2,$3,$4,$5,$6) AS result'
+            : 'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS result',
+          [
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.definition.operationId,
+            request.idempotencyKey,
+            command,
+            {
+              ...actor.actor,
+              requestId: actor.requestId,
+              channel: request.channel,
+              policyVersion: request.policyVersion,
+            },
+          ],
+        );
+        const written = rows[0]!.result;
+        // CLOSE-LIST-1: the lists this press waits for, before it counts.
+        await settlePress(this.service.pool, request.context, client, {
+          operationId: request.definition.operationId,
+          recordId: String(command.recordId),
+          invocationId: written.refused ? undefined : written.invocationId,
+        });
+        return written;
       },
     );
     if (result.refused) return refused(result.refused, result);

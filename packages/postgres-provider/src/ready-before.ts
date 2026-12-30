@@ -43,6 +43,7 @@ import { restsAsker, type RestsAsker } from '../../runtime/src/engine-rests.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import {
   pressUnderWay,
+  type PressUnderWay,
   readyBeforePress as waitsFor,
 } from '../../runtime/src/ready-before-press.js';
 import type { ReadyBeforeGateway } from '../../runtime/src/ready-before-press.js';
@@ -61,6 +62,7 @@ import { companyDays } from './condition-sql.js';
 import { withRecordCompanyPolicyClient } from './current-policy.js';
 import { SourceListRefusal } from './engine-read-common.js';
 import type { Asked, FactAnswer } from './record-facts.js';
+import { insideRecordWrite } from './record-writer-transaction.js';
 import {
   ModuleRuntimeInterpreterError,
   withModuleRuntimeRole,
@@ -418,12 +420,20 @@ interface Writing {
 }
 const writing = new AsyncLocalStorage<Writing>();
 
-const refused = (message: string, operationId: string) =>
-  new ModuleRuntimeInterpreterError(
+const waitingSaid = new WeakSet<object>();
+const refused = (message: string, operationId: string) => {
+  const error = new ModuleRuntimeInterpreterError(
     'MODULE_TRANSITION_GUARD_REFUSED',
     message,
     operationId,
   );
+  waitingSaid.add(error);
+  return error;
+};
+/** Whether this is what a press says while it waits. An engine that puts refusals
+ * into words of its own hands this one on as it is. */
+export const saysItWaits = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && waitingSaid.has(error);
 
 /** The company's own today, by its calendar. */
 const todayOf = async (client: PoolClient, company: string): Promise<string> =>
@@ -567,6 +577,15 @@ export async function readyBeforeMove(
   if (waits) await askReadyBefore(client, view, waits, { recordId, company });
 }
 
+/** Everything rests on a fresh look once the locks are held. */
+async function readsWhatIsCommitted(client: PoolClient): Promise<void> {
+  const { rows } = await client.query<{ level: string }>(
+    "SELECT current_setting('transaction_isolation') AS level",
+  );
+  if (rows[0]?.level !== 'read committed')
+    throw new Error('a press that waits for lists reads what is committed');
+}
+
 /** Around one accepted write: what is asked inside it is kept with it. */
 export interface AskedPress {
   readonly during: <T>(
@@ -585,6 +604,11 @@ export interface AskedPress {
     },
   ) => Promise<void>;
 }
+/** By its name, or by its engine where that is what the receipt names. */
+const waitsOf = (press: PressUnderWay, actionId: string) => {
+  const own = waitsFor(press.view, press.operationId);
+  return own?.capabilityId === actionId ? own : waitsFor(press.view, actionId);
+};
 export function asksOfPress(
   pool: Pool,
   context: TrustedRequestContext,
@@ -601,14 +625,7 @@ export function asksOfPress(
             ? waitsFor(press.view, actionId)
             : undefined;
         if (press && waits) {
-          // Everything rests on a fresh look once the locks are held.
-          const { rows } = await client.query<{ level: string }>(
-            "SELECT current_setting('transaction_isolation') AS level",
-          );
-          if (rows[0]?.level !== 'read committed')
-            throw new Error(
-              'a press that waits for lists reads what is committed',
-            );
+          await readsWhatIsCommitted(client);
           if (typeof recordId === 'string')
             await askReadyBefore(
               client,
@@ -629,15 +646,14 @@ export function asksOfPress(
     settle: (client, { actionId, invocationId, recordId }) =>
       writing.run(here, async () => {
         const press = pressUnderWay();
-        const waits =
-          press?.operationId === actionId
-            ? waitsFor(press.view, actionId)
-            : undefined;
+        // A part of another press waits for its own lists as well.
+        const waits = press && waitsOf(press, actionId);
         if (
           press &&
           waits &&
-          !here.answers.some(({ operation }) => operation === actionId)
+          !here.answers.some(({ operation }) => operation === waits.operationId)
         ) {
+          await readsWhatIsCommitted(client);
           await askReadyBefore(client, press.view, waits, {
             recordId,
             company: await companyOf(pool, client, press.view, {
@@ -653,6 +669,106 @@ export function asksOfPress(
           ]);
       }),
   };
+}
+
+/** What an engine wrote for one press, whose evidence it keeps itself. */
+export interface WrittenPress {
+  readonly operationId: string;
+  /** None: the one the person pressed it on. */
+  readonly recordId?: string | undefined;
+  /** Of the evidence; none where the engine refused. */
+  readonly invocationId?: string | undefined;
+}
+/**
+ * For an engine that keeps its evidence itself: the last thing before its
+ * transaction ends, with its locks held. A press that was made before and only
+ * tells its first answer again is not asked a second time.
+ */
+export async function settlePress(
+  pool: Pool,
+  context: TrustedRequestContext,
+  client: PoolClient,
+  { operationId, recordId, invocationId }: WrittenPress,
+): Promise<void> {
+  const press = pressUnderWay();
+  const record =
+    recordId ?? (press?.input as { recordId?: unknown } | null)?.recordId;
+  if (
+    !press ||
+    !invocationId ||
+    typeof record !== 'string' ||
+    !waitsOf(press, operationId)
+  )
+    return;
+  const { rows } = await client.query<{ now: boolean }>(
+    `SELECT pg_xact_status(((pg_current_xact_id()::text::numeric - mod(pg_current_xact_id()::text::numeric, 4294967296)
+              + xmin::text::numeric)::text)::xid8) = 'in progress' AS now
+       FROM platform.trust_action_invocations WHERE tenant_id = $1 AND environment_id = $2 AND invocation_id = $3`,
+    [context.tenantId, context.environmentId, invocationId],
+  );
+  if (rows[0]?.now)
+    await asksOfPress(pool, context).settle(client, {
+      actionId: operationId,
+      invocationId,
+      recordId: record,
+    });
+}
+/** The same for a part of a press that is written on the press's own connection. */
+export async function settlePart(
+  client: PoolClient,
+  written: WrittenPress,
+): Promise<void> {
+  const here = writing.getStore();
+  const press = pressUnderWay();
+  if (here) return settlePress(here.pool, here.context, client, written);
+  const waits = press && waitsOf(press, written.operationId);
+  // Nobody here can ask, so nobody can say that its lists are empty.
+  if (waits)
+    throw refused(
+      READY_SENTENCES.waits(
+        waits.label,
+        waits.checks.map(({ label }) => READY_SENTENCES.gone(label)),
+      ),
+      waits.operationId,
+    );
+}
+/**
+ * The same press before its engine takes a lock: what would refuse, refuses
+ * without holding anybody up. Not for a press that was made already, which
+ * answers as it did, nor inside another write, which holds its locks by now.
+ */
+export async function askAhead(
+  pool: Pool,
+  context: TrustedRequestContext,
+  view: RequestRuntimeView,
+  operationId: string,
+  recordId: unknown,
+  key: string,
+): Promise<void> {
+  const waits = waitsFor(view, operationId);
+  if (!waits || typeof recordId !== 'string' || insideRecordWrite()) return;
+  await withoutReadSnapshot(() =>
+    withTrustedRequestTransaction(pool, context, (client) =>
+      writing.run({ pool, context, answers: [] }, async () => {
+        const { rowCount } = await client.query(
+          `SELECT FROM platform.semantic_operation_receipts
+            WHERE tenant_id = $1 AND environment_id = $2 AND action_id = ANY ($3) AND idempotency_key = $4`,
+          [
+            context.tenantId,
+            context.environmentId,
+            [operationId, waits.capabilityId ?? operationId],
+            key,
+          ],
+        );
+        if (rowCount) return;
+        const company = await companyOf(pool, client, view, {
+          entityId: waits.entityId,
+          recordId,
+        });
+        await askReadyBefore(client, view, waits, { recordId, company }, true);
+      }),
+    ),
+  );
 }
 
 /** What a person reads before a press that waits: the same question on the same

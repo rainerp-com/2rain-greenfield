@@ -1,0 +1,286 @@
+// postgres-suite: postgres-807 (estimate 120 s)
+/**
+ * CLOSE-LIST-1 on PostgreSQL: the engines that keep the evidence of a press
+ * themselves ask its lists as well. Taking parts from stock, confirming a booking
+ * and starting a clock each wait for a company's own list of chores; what was
+ * refused moved nothing, and the same press again tells its first answer.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import pg from 'pg';
+
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { duringPress } from '../../packages/runtime/src/ready-before-press.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  COMPANY,
+  withAgentWorlds,
+  type AgentWorld,
+} from '../agent/agent-world.js';
+import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
+import {
+  bookingRuleBase,
+  statusValue,
+} from '../helpers/booking-rule-fixture.js';
+import { interval } from '../helpers/booking-slot-ui-world.js';
+import { fabricationAuthored, STEP, WORK } from '../helpers/clocks-fixture.js';
+import { clocksWorld } from '../helpers/clocks-world.js';
+import { applied, patch } from '../helpers/line-host-fixture.js';
+import {
+  ISSUE,
+  MANAGER,
+  prepareLineStockWorld,
+} from '../helpers/line-stock-world.js';
+import type { Json } from '../helpers/monthly-books-designs.js';
+import { withEphemeralPostgres } from '../helpers/postgres.js';
+import {
+  CHORE,
+  choreList,
+  kilnTypes,
+  notDoneYet,
+  readyBefore,
+  tabOf,
+} from '../helpers/ready-before-world.js';
+import { readApp } from '../helpers/time-totals-fixture.js';
+
+const chores = [...kilnTypes(), notDoneYet];
+/** This design with the chores, and one press that waits for them. */
+function waiting(authored: Json, press: string, more: Json = {}): Json {
+  const typed = applied(authored, chores.map(patch));
+  return applied(typed, [
+    patch(
+      readyBefore(
+        press,
+        choreList,
+        tabOf(typed, choreList, 'Not done yet'),
+        more,
+      ),
+    ),
+  ]);
+}
+const released = (authored: Json, base: Json) => {
+  authored.package = base.package;
+  return nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled'),
+    authored,
+    customPermissionBindings(authored),
+  );
+};
+const refusal = async (work: Promise<unknown>): Promise<string> => {
+  try {
+    return `went through: ${JSON.stringify(await work)}`;
+  } catch (error) {
+    return String((error as Error).message);
+  }
+};
+const HELD = /Kiln chore[^:]*: 1 open \(Sweep\)/u;
+type World = Pick<AgentWorld, 'create' | 'invoke'>;
+const chore = (world: World) => world.create(CHORE, { name: 'Sweep' });
+const done = async (world: World, one: { recordId: string }) => {
+  const { outcome } = await world.invoke(`${CHORE}_action_do`, {
+    recordId: one.recordId,
+    expectedRevision: 1,
+  });
+  assert.equal(outcome, 'succeeded');
+};
+const answers = async (pool: pg.Pool, press: string) =>
+  (
+    await pool.query<{ said: string }>(
+      `SELECT concat_ws(' | ', open_rows, reason) AS said FROM platform.ready_before_answers
+        WHERE operation_id LIKE '%' || $1 ORDER BY recorded_at`,
+      [press],
+    )
+  ).rows.map(({ said }) => said);
+
+test('parts are not taken from stock while the list is open', async () => {
+  await withEphemeralPostgres('ready-stock', async ({ connection, pool }) => {
+    const w = await prepareLineStockWorld(connection, pool, 'ready-stock');
+    try {
+      for (const one of chores) await w.ship(one);
+      await w.ship(
+        readyBefore(
+          ISSUE.split('operation.')[1]!,
+          choreList,
+          `${choreList.replace(':surface.', ':list_view.')}_not_done_yet`,
+          {
+            past: 'yes',
+          },
+        ),
+      );
+      const { recordId } = await w.order('RP-1', [
+        { description: 'Hose', qty: '2', item: w.item, price: '85' },
+      ]);
+      const slipOf = async (order: string) => {
+        assert.equal((await w.take(order)).outcome, 'succeeded');
+        return (await w.slips(order)).at(-1)!.id;
+      };
+      const slip = await slipOf(recordId);
+      const one = await chore(w.world);
+      const before = await w.onHand();
+      assert.match(await refusal(w.review(slip).then((r) => w.post(r))), HELD);
+      assert.equal(await w.onHand(), before);
+      assert.deepEqual(await answers(pool, 'slip_take'), []);
+
+      // Past it with a reason, which stands beside the movement of the goods.
+      const { runtime } = w.app;
+      const { checks } = (await runtime.entry.run(MANAGER, (view) =>
+        runtime.readyBefore.standing(view, {
+          operationId: ISSUE,
+          recordId: slip,
+          company: COMPANY,
+          input: {},
+        }),
+      ))!;
+      const [{ key, standing }] = checks as [(typeof checks)[number]];
+      assert.ok(standing.state === 'open' && standing.seen);
+      const past = [{ key, seen: standing.seen, reason: 'The van leaves now' }];
+      const idempotencyKey = randomUUID();
+      const taken = await runtime.entry.run(MANAGER, async (view) => {
+        const during = <T>(work: () => Promise<T>) =>
+          duringPress(
+            { view, operationId: ISSUE, input: {}, past, byPerson: true },
+            work,
+          );
+        const reviewed = await during(() =>
+          runtime.operationGateway.prepareIssueConfirmation(
+            view,
+            ISSUE,
+            slip,
+            COMPANY,
+          ),
+        );
+        return runtime.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: ISSUE,
+            input: reviewed.review.input,
+            confirmationGrant: reviewed.grant,
+            idempotencyKey,
+          },
+          runtime.operationMediation.goingPast(
+            view,
+            runtime.operationMediation.issueInvocation(view, 'UI'),
+            past,
+          ),
+        );
+      });
+      assert.equal(taken.outcome, 'succeeded', JSON.stringify(taken));
+      assert.equal(await w.onHand(), before - 2);
+      assert.deepEqual(await answers(pool, 'slip_take'), [
+        '1 | The van leaves now',
+      ]);
+
+      await done(w.world, one);
+      const next = await w.order('RP-2', [
+        { description: 'Hose', qty: '1', item: w.item, price: '85' },
+      ]);
+      const posted = await w.post(await w.review(await slipOf(next.recordId)));
+      assert.equal(posted.outcome, 'succeeded', JSON.stringify(posted));
+      assert.equal(await w.onHand(), before - 3);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+test('a booking is not confirmed while the list is open', async () => {
+  await withAgentWorlds('ready-booking', async (worlds) => {
+    const base = readApp() as Json;
+    const design = waiting(
+      bookingRuleBase(base) as Json,
+      'custom_visit_equipment_confirm',
+    );
+    const world = await worlds.fresh('ready-booking', released(design, base));
+    const pool = new pg.Pool({ connectionString: world.databaseUrl });
+    try {
+      const unit = await world.create('custom_equipment', {
+        name: 'U-1',
+        status: statusValue('ready'),
+        zone: 'East',
+      });
+      const visit = await world.create('custom_visit', { name: 'Order 1' });
+      const held = await world.invoke('custom_visit_equipment_hold', {
+        recordId: visit.recordId,
+        expectedRevision: visit.revision,
+        arguments: {
+          resourceId: unit.recordId,
+          quantity: '1',
+          interval: interval('09:00', '12:00'),
+        },
+      });
+      const { bookingId } = held.capabilityResult as { bookingId: string };
+      const { revision } = await world.read('custom_visit', visit.recordId);
+      const confirm = (idempotencyKey: string) =>
+        world.invoke(
+          'custom_visit_equipment_confirm',
+          {
+            recordId: visit.recordId,
+            expectedRevision: revision,
+            arguments: { bookingId, bookingRevision: 1 },
+          },
+          { idempotencyKey },
+        );
+      const state = async () =>
+        (
+          await pool.query<{ state: string }>(
+            'SELECT state FROM platform.booking_commitments WHERE booking_id = $1',
+            [bookingId],
+          )
+        ).rows[0]!.state;
+      const one = await chore(world);
+      const was = await state();
+      assert.match(await refusal(confirm(randomUUID())), HELD);
+      assert.equal(await state(), was);
+
+      await done(world, one);
+      const key = randomUUID();
+      assert.equal((await confirm(key)).outcome, 'succeeded');
+      assert.notEqual(await state(), was);
+      // Done is done: a chore of later does not take the answer back.
+      await chore(world);
+      assert.equal((await confirm(key)).outcome, 'succeeded');
+      assert.deepEqual(await answers(pool, 'equipment_confirm'), ['0']);
+    } finally {
+      await pool.end();
+    }
+  });
+});
+
+test('a clock does not start while the list is open, and always stops', async () => {
+  const base = readApp() as Json;
+  const design = waiting(fabricationAuthored() as Json, `${STEP}_clock_in`);
+  assert.throws(
+    () => waiting(fabricationAuthored() as Json, `${STEP}_clock_out`),
+    /a running clock can always be stopped/u,
+  );
+  assert.throws(
+    () =>
+      waiting(fabricationAuthored() as Json, `${STEP}_clock_in`, {
+        past: 'yes',
+      }),
+    /cannot be gone past/u,
+  );
+  const { w } = await clocksWorld('ready-clock', released(design, base));
+  const work = await w.world.create(WORK, { name: 'Gate' });
+  const step = await w.world.create(
+    STEP,
+    { name: 'Weld' },
+    { work: work.recordId },
+  );
+  const press = (verb: 'in' | 'out') =>
+    w.world.invoke(`${STEP}_clock_${verb}`, {
+      recordId: step.recordId,
+      ...(verb === 'in' && { arguments: {} }),
+    });
+  const one = await chore(w.world);
+  assert.match(await refusal(press('in')), HELD);
+  assert.deepEqual(await w.heads(), []);
+  await done(w.world, one);
+  assert.equal((await press('in')).outcome, 'succeeded');
+  assert.equal((await w.heads()).length > 0, true);
+  assert.deepEqual(await answers(w.admin, `${STEP}_clock_in`), ['0']);
+});
