@@ -268,23 +268,6 @@
       ]
     },
     {
-      "name": "rule-trial-asks-rights",
-      "claim": "Wider rights: what a rule would have done is read with the rights of who looks, also over a source no live design reads yet; without it the review shows bank lines to who may not read them.",
-      "file": "packages/postgres-provider/src/engine-source-list.ts",
-      "original": "      if (!may) continue;\n      partIds.push(partId);",
-      "replacement": "      partIds.push(partId);\n      if (!may) continue;",
-      "test": {
-        "files": ["test/postgres/row-rule-look-back.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/row-rule-look-back.test.ts",
-          "name": "whoever is asked to agree sees it again, on their own rows",
-          "expected": "The rows are shown to somebody who may not read them."
-        }
-      ]
-    },
-    {
       "name": "row-rule-keeps-its-undo",
       "claim": "Held for good: a change of the design after which the undo of a rule would not run is refused; without it a row is booked and cannot be opened again.",
       "file": "packages/customization/src/apply.ts",

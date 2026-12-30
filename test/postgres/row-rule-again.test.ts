@@ -116,11 +116,11 @@ test(
           'parts.1.to': '6100',
           'parts.1.how': 'rest',
         };
-        const newLog = async (place: string, company = COMPANY) => {
+        const newLog = async (place: string) => {
           const recordId = randomUUID();
           const done = await w.world.invoke(`${LOG}_create`, {
             recordId,
-            legalEntityId: company,
+            legalEntityId: COMPANY,
             relations: {},
             values: { [`${NS}:field.${LOG}_place`]: place },
           } as never);
@@ -235,7 +235,7 @@ test(
             const odd = await line(may, -85_100, 'RENT UNIT 4');
             const log = await newLog('North pier 7');
             await newLog('Boat shed');
-            const rows = async (company = COMPANY) =>
+            const rows = async (company: string = COMPANY) =>
               (await read(FITS, company)).rows;
             const of = async (id: string) =>
               (await rows()).find(({ rowId }) => rowId === id)?.text;

@@ -3523,7 +3523,11 @@ async function overview(
         ['drafted', 'approved'].includes(patch.state) &&
         service.recordedQuery
           ? ` <a href="/?customize&amp;queryRows=${encodeURIComponent(patch.patchId)}">First rows, if it is a query</a>`
-          : '';
+          : patch.kind === 'declareRowRule' &&
+              ['drafted', 'approved'].includes(patch.state) &&
+              service.draftedRules
+            ? ` <a href="/?customize&amp;ruleRows=${encodeURIComponent(patch.patchId)}">What it would have done</a>`
+            : '';
       return {
         attributes: `data-patch-id="${escapeHtml(patch.patchId)}" data-patch-state="${escapeHtml(patch.state)}"`,
         cells: [

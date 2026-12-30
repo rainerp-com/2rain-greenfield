@@ -382,18 +382,26 @@ export function dayMeant(
  * same characters from the other side: signs, spaces and marks. */
 const BETWEEN_WORDS =
   /[^\u0030-\u0039\u0041-\u005a\u0061-\u007a\u00c0-\u1fff\u2070-\u2fff\u3040-\u{10ffff}]+/gu;
+/** The last of them: one row is asked by every rule of a company. */
+const plained = new Map<string, string>();
 /**
  * A text as its words are compared: small letters without accents, one space
  * between two words. The same steps stand in `condition-sql.ts`.
  */
-export const plainWords = (text: string): string =>
-  text
+export function plainWords(text: string): string {
+  const known = plained.get(text);
+  if (known !== undefined) return known;
+  const plain = text
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/gu, '')
     .toLowerCase()
     .replaceAll('ς', 'σ')
     .replace(BETWEEN_WORDS, ' ')
     .trim();
+  if (plained.size >= 1_000) plained.clear();
+  plained.set(text, plain);
+  return plain;
+}
 
 /**
  * The answer for one row that is at hand (a row of a file, a record on its

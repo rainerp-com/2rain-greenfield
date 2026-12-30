@@ -115,6 +115,14 @@ test(
               { headers: { cookie: 'northstar-demo-actor=manager' } },
             );
             assert.match(trial(await page.text()), /it fits 2/u);
+            // The list of changes leads there, before anybody agrees.
+            const all = await fetch(new URL('/?customize', w.app.baseUrl), {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            });
+            assert.match(
+              await all.text(),
+              new RegExp(`ruleRows=${patch}">What it would have done`, 'u'),
+            );
             const theirs = await fetch(
               new URL(`/?customize&ruleRows=${patch}`, w.app.baseUrl),
               { headers: { cookie: 'northstar-demo-actor=buyer' } },

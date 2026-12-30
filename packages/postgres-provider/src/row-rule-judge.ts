@@ -7,6 +7,7 @@
 import {
   conditionMisses,
   conditionWords,
+  type Condition,
   type ConditionValue,
 } from '../../canonical-model/src/condition.js';
 import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
@@ -160,6 +161,16 @@ const partCurrencies = ({ make }: RowRule): readonly string[] =>
     take.kind === 'amount' ? [take.currency] : [],
   );
 
+/** The words of a term are the same for every row of its source. */
+const wordsOfTerms = new WeakMap<object, WeakMap<object, string>>();
+function termWords(term: Condition, source: ProvidedSource): string {
+  const known = wordsOfTerms.get(source) ?? new WeakMap<object, string>();
+  wordsOfTerms.set(source, known);
+  const words = known.get(term) ?? conditionWords(term, sourceValues(source));
+  known.set(term, words);
+  return words;
+}
+
 /** What of a rule this row does not meet, in words. */
 export const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
   const { direction, amount, when } = rule;
@@ -191,14 +202,12 @@ export const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
   const other = partCurrencies(rule).find((one) => one !== row.currency);
   if (other !== undefined && other !== amount?.currency)
     misses.push(`the rule has a part in ${other}`);
-  if (when) {
-    const values = sourceValues(row.source);
+  if (when)
     misses.push(
       ...conditionMisses(when, valueOf(row), null).map(
-        (one) => `it is not so that ${conditionWords(one, values)}`,
+        (one) => `it is not so that ${termWords(one, row.source)}`,
       ),
     );
-  }
   return misses;
 };
 
