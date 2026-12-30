@@ -9,6 +9,7 @@ import { listsOf } from './books-sources.js';
 import {
   registerEngineSourceProvider,
   registerTellingSource,
+  wholeLists,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
   type EngineValue,
@@ -184,7 +185,7 @@ registerEngineSourceProvider({
           partId: `${P}:part.own`,
           label: 'Connections',
           // Who is told is the engine's to say, beyond that.
-          rests: { queryIds: [host], fieldIds: [] },
+          rests: wholeLists([host]),
         },
       ],
       speaksOf: 'now',
