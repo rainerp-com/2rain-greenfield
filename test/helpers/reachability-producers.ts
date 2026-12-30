@@ -235,6 +235,7 @@ export const reachabilityProducers = [
     'test/unit/enough.test.ts',
     'test/unit/approval-steps-form.test.ts',
     'test/unit/formula-rule.test.ts',
+    'test/unit/ask-from-list.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',

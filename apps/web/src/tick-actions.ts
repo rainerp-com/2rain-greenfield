@@ -5,6 +5,12 @@
  * button: words, fields and figures come from the design, the rows and the
  * engine, and nothing here knows a record type, an engine or a trade.
  */
+import {
+  amountWords,
+  tickTotals,
+  totalWords,
+  type Amount,
+} from '../../../packages/canonical-model/src/amount-totals.js';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -70,7 +76,6 @@ import {
 import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
-import { moneyText } from './list-declaration.js';
 import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { refusalSentence } from './plain-refusals.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
@@ -190,48 +195,6 @@ export const listed = (lines: readonly string[]) =>
 const rowsWord = (n: number) => `${String(n)} ${n === 1 ? 'row' : 'rows'}`;
 
 // ---- Sums --------------------------------------------------------------------
-
-interface Amount {
-  readonly unit: string | null;
-  readonly value: string;
-  readonly money: boolean;
-}
-const SCALE = 12;
-const scaled = (value: string): bigint | null => {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match || (match[3] ?? '').length > SCALE) return null;
-  const digits = BigInt(match[2]! + (match[3] ?? '').padEnd(SCALE, '0'));
-  return match[1] ? -digits : digits;
-};
-const plain = (sum: bigint): string => {
-  const digits = (sum < 0n ? -sum : sum).toString().padStart(SCALE + 1, '0');
-  const part = digits.slice(-SCALE).replace(/0+$/u, '');
-  return `${sum < 0n ? '-' : ''}${digits.slice(0, -SCALE)}${part && `.${part}`}`;
-};
-const amountWords = ({ unit, value, money }: Amount): string => {
-  const shown = money ? moneyText(value) : value;
-  return unit === null
-    ? shown
-    : money
-      ? `${unit} ${shown}`
-      : `${shown} ${unit}`;
-};
-/** One sum for each currency or unit; never one over two of them. */
-export function tickTotals(amounts: readonly Amount[]): readonly Amount[] {
-  const sums = new Map<string, { sum: bigint; of: Amount }>();
-  for (const amount of amounts) {
-    const value = scaled(amount.value);
-    if (value === null) continue;
-    const key = JSON.stringify([amount.unit, amount.money]);
-    const before = sums.get(key);
-    sums.set(key, { sum: (before?.sum ?? 0n) + value, of: amount });
-  }
-  return [...sums]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, { sum, of }]) => ({ ...of, value: plain(sum) }));
-}
-const totalWords = (amounts: readonly Amount[]) =>
-  tickTotals(amounts).map(amountWords).join(' and ');
 
 /** The figure of a row that the design adds up, or null where this person does
  * not see it or it has none. */

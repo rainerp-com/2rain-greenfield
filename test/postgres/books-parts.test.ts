@@ -70,10 +70,17 @@ test(
           const again = await at().yes(review, key);
           assert.match(again.text, /done already/u);
           assert.equal((await accounts('6190')).n, 1);
-          const twice = await at().review(asked);
-          const refused = await at().yes(twice);
-          assert.notEqual(refused.status, 200);
-          assert.doesNotMatch(refused.text, /ledger\.[a-zA-Z]/u);
+          // A number that is in use is never a second account: the review says
+          // which one it changes, before the yes.
+          const twice = await at().review({ ...asked, label: 'Piers' });
+          assert.match(twice.text, /“6190 Moorings” is there already/u);
+          // Another kind than it has is refused in words.
+          const other = await at().yes(
+            await at().review({ ...asked, kind: 'revenue' }),
+          );
+          assert.notEqual(other.status, 200);
+          assert.doesNotMatch(other.text, /ledger\.[a-zA-Z]/u);
+          assert.equal((await accounts('6190')).n, 1);
         });
 
         await t.test('a button gives nobody a right', async () => {

@@ -1,3 +1,11 @@
+import { formPicks, type FieldPicks } from './field-picks.js';
+import {
+  boxWords,
+  MENU_MOST,
+  pickWords,
+  type Pickable,
+} from '../../../packages/canonical-model/src/ask-list.js';
+import { MOST_SENT } from '../../../packages/postgres-provider/src/ask-choices.js';
 import {
   buttonNamed,
   whereButton,
@@ -6933,7 +6941,7 @@ function taxAccounts(page: TaxMain): string {
       ];
     }),
   );
-  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Put account”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
+  return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. ${page.choosesAccount ? 'Choosing one is the same as “Add or change an account (put account)”, with the same right.' : escapeHtml(TAX_WORDS.noAccount)}</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
 /** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
@@ -8941,7 +8949,7 @@ function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
  * ADR-0036 §2 authorises exactly four client behaviours and a scripted combobox
  * is none of them, so the choice was between a native control and nothing.
  */
-const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
+const ENUM_SELECT_MAXIMUM_OPTIONS = MENU_MOST;
 
 /**
  * The compiled surface says what a field IS; this decides what it looks like.
@@ -9249,6 +9257,7 @@ function renderFormFields(
               // held one, or whose value cannot be shown, still saves.
               attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
               ...(describedBy ? { describedBy } : {}),
+              picks: formPicks(context.view, fieldId),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
@@ -9488,6 +9497,32 @@ export interface RenderedFormControl {
   readonly storedValueUnavailable: boolean;
 }
 
+/** The box: a menu of a few, else letters with the browser's own list. A stored
+ * value that is on no list is shown as it is. */
+function pickControl(
+  choices: readonly Pickable[],
+  value: unknown,
+  control: { readonly name: string; readonly attributes: string },
+): string {
+  const { name, attributes } = control;
+  const current = typeof value === 'string' ? value : '';
+  const now = choices.find(({ id }) => id === current);
+  if (choices.length <= MENU_MOST && (now || !current))
+    return `<select${attributes} name="${name}" autocomplete="off"><option value=""></option>${choices
+      .map(
+        (one) =>
+          `<option value="${escapeHtml(one.id)}"${one.id === current ? ' selected' : ''}>${escapeHtml(pickWords(one))}</option>`,
+      )
+      .join('')}</select>`;
+  const list = `picks-${name.replace(/[^\w-]/gu, '-')}`;
+  const carried = choices.length <= MOST_SENT;
+  return `<input type="text"${attributes} name="${name}"${carried ? ` list="${list}"` : ''} value="${escapeHtml(now ? boxWords(now, choices) : current)}" autocomplete="off" placeholder="Letters of its number or name">${
+    carried
+      ? `<datalist id="${list}">${choices.map((one) => `<option value="${escapeHtml(boxWords(one, choices))}">${escapeHtml(pickWords(one))}</option>`).join('')}</datalist>`
+      : ''
+  }`;
+}
+
 /**
  * The typed control for one field. `control.name` and `control.attributes` let a
  * caller with its own submission naming -- the draft document editor -- reuse
@@ -9514,6 +9549,8 @@ export function renderFormControl(
     readonly currencyHeader?: {
       readonly values: Readonly<Record<string, unknown>>;
     };
+    /** BOOKS-EASE-1: the rows a text is picked from. */
+    readonly picks?: FieldPicks[string] | undefined;
   } = {},
 ): RenderedFormControl {
   const name =
@@ -9604,6 +9641,11 @@ export function renderFormControl(
         // kind, not the scale, and a guessed step REJECTS values the field admits.
         return `<input type="number" inputmode="decimal" step="any"${kind} name="${name}" value="${current}" autocomplete="off">`;
       case 'textFieldType':
+        if (control.picks)
+          return pickControl(control.picks, renderedValue, {
+            name,
+            attributes: kind,
+          });
         return `<input type="text"${kind} name="${name}" value="${current}" autocomplete="off">`;
     }
   })();

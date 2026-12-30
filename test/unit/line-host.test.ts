@@ -20,6 +20,7 @@ import {
 import {
   ENGINE_ACTION_SURFACE_READER,
   FULL_PAGE_SURFACE_READER,
+  PICKED_ASK_SURFACE_READER,
   OWN_RIGHT_ACTION_SURFACE_READER,
 } from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -500,6 +501,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     LINK_LATER_OPERATION_READER,
     // BOOKS-PARTS-1, in the family of pages.
     FULL_PAGE_SURFACE_READER,
+    // BOOKS-EASE-1, in the family of pages.
+    PICKED_ASK_SURFACE_READER,
     // REPORT-OPENS-1, in the family of pages.
     REPORT_PAPERS_SURFACE_READER,
     BOOKING_MOMENTS_OPERATION_READER,

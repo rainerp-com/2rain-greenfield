@@ -452,7 +452,8 @@ export async function twoLoaders(shop: Shop) {
         'Put asset in service',
         {
           Description: `Loader L-${String(at + 1)}`,
-          'Purchase: journal entry number': entry,
+          // One pick is the entry and its line.
+          'Purchase: journal entry number': `entry ${entry}, line ${line}`,
           'Purchase: line number of the asset cost': line,
           'In service from (YYYY-MM-DD)': day(1),
           'Useful life in months': '48',

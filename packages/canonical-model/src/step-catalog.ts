@@ -60,6 +60,7 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
+import type { AskList } from './engine-sources.js';
 import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 
 /**
@@ -358,6 +359,15 @@ export interface StepAsk {
   readonly after?: string;
   /** BUTTON-FORMS-1: what is typed here never stands in an address. */
   readonly private?: true;
+  /** BOOKS-EASE-1: it is picked from the rows of a source of
+   * `engine-sources.ts`, in the company of the form, as this person may read
+   * them. Where they may not, a choice is typed as text. What an engine offers
+   * for the same ask goes first; and what is sent is no proof of anything. */
+  readonly from?: AskList;
+  /** BOOKS-EASE-1: the answer is a number or a code that a person can write as
+   * well. Where nothing is offered, or the engine says that its list is not whole
+   * (`StepAsking.partly`), it is written, and the engine judges it. */
+  readonly written?: true;
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {
@@ -439,6 +449,10 @@ export interface StepButton {
   /** BOOKS-PARTS-1: the engine's own act (its capability) that this button asks
    * the arguments of. No page offers that act as a bare command. */
   readonly asksFor?: string;
+  /** BOOKS-EASE-1: the sources its engine betters its offers by, beside those
+   * its questions name (`StepAsk.from`). It does without them where the person
+   * may not read them, or what they rest on is not placed. */
+  readonly offersFrom?: readonly string[];
   /** The company whose rights are asked is the answer to this ask. Until it is
    * answered, the button shows to who holds them in any company of theirs. */
   readonly company?: { readonly ask: string };
@@ -4324,6 +4338,7 @@ function companyAct({
   asks,
   posts,
   undo,
+  offersFrom,
 }: BooksAct): StepCatalogEntry {
   return engine(kind, ['record', 'figures'], {
     notAStep: 'a person fills it in and reads what it does to the company',
@@ -4348,19 +4363,26 @@ function companyAct({
             type = 'text' as const,
             optional,
             most,
+            from,
+            options,
+            after = 'company',
           }): StepAsk => ({
             id,
             label: words,
             type,
             required: !optional,
-            starts: 'empty',
+            starts: 'now',
             ...(type === 'text' && { maximumLength: most ?? 200 }),
-            ...(type === 'choice' && { after: 'company' }),
+            ...((type === 'choice' || type === 'several') && { after }),
+            ...(from && { from }),
+            ...((type === 'choice' || type === 'several') &&
+              !options && { written: true as const }),
           }),
         ),
       ],
       anywhere: true,
       asksFor: capabilityId,
+      ...(offersFrom && { offersFrom }),
       offered: {
         byDesign: ({ part: rows }) => {
           const operation = rows('operations').find(

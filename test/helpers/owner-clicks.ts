@@ -831,7 +831,9 @@ export function ownerClicks(
         within
           .locator('label')
           .filter({ hasText: exactly(label) })
-          .locator('input[type=checkbox], input[type=radio]'),
+          .locator('input[type=checkbox], input[type=radio]')
+          // The box of a row of a table is called by the words of its row.
+          .or(within.getByRole('checkbox', { name: label, exact: true })),
         'box "' + label + '"',
       );
       await box.check();
@@ -935,6 +937,17 @@ export function ownerClicks(
      * wrapping <label>, an aria-label, or a label whose first line is the
      * text. A select takes the option whose visible text is `value`.
      */
+    /** Whether a question of a button is not asked, for its answer is known. */
+    async isKnown(label: string): Promise<boolean> {
+      await settled();
+      const page = main.locator('form[data-step-ask]');
+      return (
+        (await page.count()) === 1 &&
+        (await page.getByLabel(label, { exact: false }).count()) === 0 &&
+        (await page.locator('legend', { hasText: label }).count()) === 0
+      );
+    },
+
     async fill(label: string, value: string, within: Locator = main) {
       note('fill ' + label);
       await settled();
@@ -949,11 +962,20 @@ export function ownerClicks(
         const offered = (await field.locator('option').allInnerTexts()).map(
           text,
         );
+        // An account is known by its number, whatever stands beside it.
+        // A line of an entry by what stands at its end.
+        const numbered = offered.filter(
+          (one) => one.startsWith(value + ' ') || one.endsWith(', ' + value),
+        );
+        const meant =
+          !offered.includes(value) && numbered.length === 1
+            ? numbered[0]!
+            : value;
         assert.ok(
-          offered.includes(value),
+          offered.includes(meant),
           label + ' offers no "' + value + '": ' + JSON.stringify(offered),
         );
-        await field.selectOption({ label: value });
+        await field.selectOption({ label: meant });
       } else {
         // A long closed list is a box with the browser's own suggestion
         // list, which Playwright cannot click. Picking the suggestion whose

@@ -71,7 +71,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
     'A credit line has no quantity. Enter how many the supplier credits, above zero.',
   amountMissing:
     'A credit line has no amount. Enter what the supplier credits for it, above zero.',
-  accountMissing: `This company has no Price difference account yet. Use ${buttonNamed('putAccount')} to add one of the kind purchase_price_variance, for example 5100 Price difference, then try again. ${whereButton('putAccount')}`,
+  accountMissing: `This company has no Price difference account yet. Use ${buttonNamed('putAccount')} to add one of the kind “Price difference”, for example 5100, then try again. ${whereButton('putAccount')}`,
   accountInactive:
     'The account goods received and not yet billed were booked on is no longer active. Make it active before crediting these goods.',
   notInBooks:

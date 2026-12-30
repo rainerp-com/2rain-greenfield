@@ -17,6 +17,7 @@ import {
 } from '../helpers/cost-home-designs.js';
 import { deliver, PEOPLE, valueOf } from '../helpers/cost-home-world.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
+import { engineGateway, placedButton } from '../helpers/engine-press.js';
 import {
   ACCOUNTS_ONLY,
   CHOSEN,
@@ -93,6 +94,47 @@ test(
               );
               assert.deepEqual(await s.stored(), [], 'chosen while closed');
               await openStockDifferences(pool, true, 'openingStock');
+            },
+          );
+
+          await t.test(
+            'the button of the books offers the accounts alone, and says what cannot be undone',
+            async () => {
+              // BATCH-295: FIRST-STOCK-1 meets the button of BOOKS-PARTS-1 and
+              // its lists of BOOKS-EASE-1.
+              const button = engineGateway(w.runtime);
+              const press = {
+                surfaceId: `${ns}surface.legal_entity_detail`,
+                actionId: placedButton(
+                  'setUpStockBooks',
+                  'legal_entity',
+                  'detail',
+                ),
+                company: null,
+                recordId: COMPANY,
+                rowId: null,
+              };
+              const read = (answers: Readonly<Record<string, string>> | null) =>
+                w.runtime.entry.run(w.manager, (view) =>
+                  button.read(view, press, answers),
+                );
+              const form = await read(null);
+              assert.ok(form?.kind === 'ask', JSON.stringify(form));
+              const offers = (id: string) =>
+                form.asks.flatMap((ask) =>
+                  ask.id === id && ask.type !== 'lines'
+                    ? (ask.choices ?? []).map(({ label }) => label)
+                    : [],
+                );
+              assert.deepEqual(offers('operationId'), [ACCOUNTS_ONLY]);
+              assert.equal(offers('inventoryAccount').length, 1);
+              const { costOfSalesAccount: _none, ...chosen } = CHOSEN;
+              const seen = await read({ company: COMPANY, ...chosen });
+              assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+              const said = JSON.stringify(seen.parts);
+              assert.match(said, /This cannot be undone\. From now on every/u);
+              assert.match(said, /Choose the stock accounts before you enter/u);
+              assert.deepEqual(await s.stored(), [], 'read, not chosen');
             },
           );
 

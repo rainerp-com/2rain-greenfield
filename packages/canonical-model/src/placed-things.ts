@@ -17,7 +17,7 @@ import { compareCodeUnits } from './diagnostics.js';
 import { engineParts, type EnginePart } from './engine-parts.js';
 import { engineCatalogue, listsTold } from './engine-sources.js';
 import { monthlyBooksOf } from './monthly-books.js';
-import type { PopupRevision } from './popup-actions.js';
+import { askedSources, type PopupRevision } from './popup-actions.js';
 import { active, rows, target } from './record-fact.js';
 import { hasSource } from './source-list.js';
 import { buttonOffers } from './step-catalog.js';
@@ -237,8 +237,10 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
   }
   // A list or a report names its source by the source's ID, wherever it stands.
   const named = written([others, rows(design, 'reports').filter(active)]);
+  // BOOKS-EASE-1: a question of a button that stands is picked from a source.
+  const asked = new Set(askedSources(others));
   for (const [sourceId, source] of engineCatalogue(design).sources)
-    if (named(sourceId))
+    if (named(sourceId) || asked.has(sourceId))
       for (const { rests } of source.parts)
         for (const id of [...listsTold(rests), ...(rests.operationIds ?? [])])
           kept.add(id);

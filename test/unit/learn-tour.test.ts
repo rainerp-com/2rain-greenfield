@@ -268,7 +268,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
     '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     // AI-BASE-1: “Update the choices below”, beside an ask others depend on.
-    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 3,
+    // BOOKS-EASE-1: “Add up” under ticked rows.
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 4,
+    '<button class="secondary-action ask-leads" name="stepStage" value="edit"': 1,
+    '<button class="sr-only" tabindex="-1" aria-hidden="true" name="stepStage': 1,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.

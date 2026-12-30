@@ -1,4 +1,5 @@
 import { WORKFLOW_PICTURE_STYLES } from './workflow-picture.js';
+import { loadFieldPicks, pickedValue, picksOfForm } from './field-picks.js';
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
@@ -3418,6 +3419,14 @@ async function renderSurfaceRuntimeWithDataInContext(
     : entry?.shared
       ? entry.selected
       : null;
+  // BOOKS-EASE-1: what the boxes of a form are picked from, for its company.
+  if (selection.selected.surfaceRole === 'form')
+    await picksOfForm(
+      view,
+      gateways.rowsOfRecord,
+      companyOfForm(binding, url),
+      formFieldIds(selection.selected),
+    );
   if (binding.query.legalEntityScope && legalEntitySelection.length === 0) {
     return renderSelectedSurface(
       view,
@@ -13093,6 +13102,53 @@ async function submitSurfaceRuntimeIntentInContext(
     const given = askedArguments(asks, submission);
     if (Object.keys(given).length) input = { ...input, arguments: given };
   }
+  // BOOKS-EASE-1: a value that is picked from a list is saved as that value,
+  // however it was typed.
+  const ownCompany = companyOfForm(
+    binding,
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
+  const pickedFrom =
+    selection.selected.surfaceRole === 'form' &&
+    (intent === 'create' || intent === 'update')
+      ? await loadFieldPicks(
+          view,
+          gateways.rowsOfRecord,
+          ownCompany,
+          formFieldIds(selection.selected),
+        )
+      : {};
+  let notPicked: FormFieldRefusal | null = null;
+  // What the record holds already stays as it is, also when its list does not
+  // offer it any more.
+  const held =
+    intent === 'update' && submission.recordId && Object.keys(pickedFrom).length
+      ? await readShownRecord(
+          view,
+          selection.surfaces,
+          gateways,
+          binding.query.sourceEntityId,
+          submission.recordId,
+          ownCompany ?? '',
+        )
+      : null;
+  for (const [fieldId, choices] of Object.entries(pickedFrom)) {
+    const part = input.values ? 'values' : 'patch';
+    const values = input[part] as
+      | Readonly<Record<string, RuntimeViewContract.ImmutableJsonValue>>
+      | undefined;
+    const typed = values?.[fieldId];
+    if (typeof typed !== 'string' || !typed) continue;
+    if (typed === held?.values[fieldId]) continue;
+    const found = pickedValue(choices, typed);
+    if ('value' in found)
+      input = { ...input, [part]: { ...values, [fieldId]: found.value } };
+    else
+      notPicked ??= {
+        ...formFieldRefusal([fieldId], input),
+        message: found.says,
+      };
+  }
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -13136,6 +13192,7 @@ async function submitSurfaceRuntimeIntentInContext(
       ? blankRequiredTextRefusal(operation, input)
       : null;
   if (blankRequired) return drawnAgain(blankRequired);
+  if (notPicked) return drawnAgain(notPicked);
   // LINK-START-1: a link that is only suggested is shown before it is saved.
   const suggested =
     selection.selected.surfaceRole === 'form' && intent === 'create'
@@ -15172,6 +15229,16 @@ function legalEntitySelectionForSurface(
 ): readonly string[] {
   const scope = binding.query.legalEntityScope;
   return scope ? url.searchParams.getAll(scope.operand.parameterId) : [];
+}
+
+/** BOOKS-EASE-1: the company a form of a record is drawn for and saved in, the
+ * same for both; none for a record of no company, or of more than one. */
+function companyOfForm(
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): string | undefined {
+  const all = legalEntitySelectionForSurface(binding, url);
+  return all.length === 1 ? all[0] : undefined;
 }
 
 /** The landing launcher's company, for a page that has none of its own. */

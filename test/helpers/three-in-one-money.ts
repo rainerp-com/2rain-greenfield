@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 
+import { calledAct } from './books-act-press.js';
 import { companyToday, reviewAct, sayYes } from './owner-clicks-journey.js';
 import type { OwnerClicks } from './owner-clicks.js';
 import { issue, ownList } from './three-in-one.js';
@@ -47,12 +48,18 @@ async function openCompany(o: OwnerClicks) {
 /** The deposit form: what it says waits, and each payment it offers. */
 export async function depositPage(o: OwnerClicks, page: Page) {
   await openCompany(o);
-  await o.press('Deposit receipts');
+  await o.press(calledAct('depositReceipts'));
   await o.heading();
   return {
-    says: (await page.locator('[data-step-ask] .form-hint').innerText()).trim(),
+    says: (
+      await page.locator('[data-step-ask] .form-field__hint').innerText()
+    ).trim(),
     offers: (
-      await page.locator('[data-step-several] label').allInnerTexts()
+      await page
+        .locator('[data-step-ticks] input[type=checkbox]')
+        .evaluateAll((boxes) =>
+          boxes.map((box) => box.getAttribute('aria-label') ?? ''),
+        )
     ).map((one) => one.trim()),
   };
 }
@@ -90,7 +97,7 @@ export async function depositPayments(
 /** Undo the one deposit that starts with `entry`, from the list offered. */
 export async function voidDeposit(o: OwnerClicks, page: Page) {
   await openCompany(o);
-  await o.press('Void deposit');
+  await o.press(calledAct('voidDeposit'));
   await o.heading();
   const offered = (
     await page

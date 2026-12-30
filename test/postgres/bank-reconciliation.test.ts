@@ -2822,15 +2822,15 @@ test(
                 !hasYes(early.html),
                 'the Complete review offered Confirm while the month could not complete',
               );
-              // Match with nothing typed: the review lists the candidate.
+              // Match with nothing ticked: the form lists the candidate.
               const blind = decoded(
                 (await prepare('match', { bank: '1000' })).html,
               );
               assert.ok(
                 blind.includes(
-                  `Statement line 1 · 2026-06-02 · 10.00 · Counter deposit: entry ${await number(opening)} · 2026-06-02 · 10.00`,
+                  `Jun 2, 2026 · 10.00 CAD · Counter deposit is Entry ${await number(opening)} of Jun 2, 2026`,
                 ),
-                'the Match review does not list the candidates with date and amount',
+                'the Match form does not list the candidates with date and amount',
               );
               const matchReview = await prepare('match', {
                 bank: '1000',

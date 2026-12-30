@@ -305,6 +305,7 @@ import {
   actsWithoutButton,
   addPlainButtons,
 } from '../../../packages/customization/src/engine-button-draft.js';
+import { pickedOne } from '../../../packages/canonical-model/src/ask-list.js';
 import {
   popupCommand,
   popupOptionId,
@@ -7262,6 +7263,19 @@ function popupEditor(
     const found = prior?.inputs.findIndex((i) => i.binding === id) ?? -1;
     return found < 0 ? at + 1 : found + 1;
   };
+  // BOOKS-EASE-1: every column with a text, once on the page: a person types a
+  // few letters of it. Worked out only where a question can be picked.
+  const listed =
+    engine && o.fields.some(({ type }) => type === 'text')
+      ? pickOffers(o)
+      : null;
+  const pickFrom = (f: PopupOption['fields'][number]) => {
+    const from = prior?.inputs.find((i) => i.binding === f.id)?.from;
+    if (!listed || f.type !== 'text') return '';
+    const box = (name: string, label: string, value: string, list: string) =>
+      `<label>${label} <input name="${name}:${escapeHtml(f.id)}" list="${list}" autocomplete="off" value="${escapeHtml(value)}"></label>`;
+    return `<details data-pick-from${from ? ' open' : ''}><summary>Picked from a list</summary>${box('pick', 'The list and the column that is the answer', from ? listed.wordsOf('answers', from.sourceId, from.columnId) : '', 'pick-answers')}${box('beside', 'What stands beside it, from the same list', from?.beside ? listed.wordsOf('beside', from.sourceId, from.beside) : '', 'pick-beside')}<small class="form-hint">Type a few letters and choose. The person then picks one that they may see on that list, and nothing else is taken. Empty: it is typed.</small></details>`;
+  };
   const fields = o.fields.map((f, at) => {
     const input = prior?.inputs.find((i) => i.binding === f.id);
     const source = input?.source;
@@ -7272,7 +7286,7 @@ function popupEditor(
       : '';
     const legend = `<legend>${escapeHtml(group ? `${group.label}: ${f.label}` : f.label)}</legend>`;
     if (engine && !f.automatic)
-      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}</fieldset>`;
+      return `<fieldset class="panel">${legend}${own}${hidden(`source:${f.id}`, 'entry')}${pickFrom(f)}</fieldset>`;
     const fits = engine
       ? o.sources.filter((s) => takesFrom(f, s))
       : o.sources.filter(
@@ -7294,7 +7308,7 @@ function popupEditor(
             )
             .join('')
         : ''
-    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>` : ''}</fieldset>`;
+    }</select></label>${f.automatic ? `<label>${fixed} <input name="constant:${escapeHtml(f.id)}" maxlength="${f.maximumLength ?? 2000}" value="${escapeHtml(source?.kind === 'constant' ? source.value : '')}"></label>` : ''}${engine ? `${['choice', 'record', 'company'].includes(f.type) ? '<small class="form-hint">Say it by its name, as the form lists it.</small>' : ''}<label><input type="checkbox" name="asked:${escapeHtml(f.id)}" value="yes"${input?.asked ? ' checked' : ''}> The person sees it and may change it</label>${pickFrom(f)}` : ''}</fieldset>`;
   });
   const words = engine
     ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
@@ -7303,9 +7317,50 @@ function popupEditor(
     o.parts?.length || o.everyPage
       ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part && prior?.place !== 'everyPage')}${o.everyPage ? choice(EVERY_PAGE, 'On every page', prior?.place === 'everyPage') : ''}${(o.parts ?? []).map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
       : ''
-  }${fields.join('')}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+  }${fields.join('')}${listed?.html ?? ''}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
 }
 
+/** BOOKS-EASE-1: the columns a question can be picked by, as words: the list,
+ * then the column. What was typed is found among them by its letters. */
+function pickOffers({ lists }: Pick<PopupOption, 'lists'>) {
+  const all = lists?.all() ?? [];
+  const of = (what: 'answers' | 'beside') =>
+    all.flatMap((list) =>
+      list[what].map((column) => ({
+        id: `${list.id} ${column.id}`,
+        label: `${list.label}: ${column.label}`,
+        list: list.id,
+        column: column.id,
+      })),
+    );
+  const [answers, beside] = [of('answers'), of('beside')];
+  const by = { answers, beside };
+  const datalist = (id: string, some: typeof answers) =>
+    `<datalist id="${id}">${some.map((one) => `<option value="${escapeHtml(one.label)}"></option>`).join('')}</datalist>`;
+  return {
+    html: datalist('pick-answers', answers) + datalist('pick-beside', beside),
+    wordsOf: (what: 'answers' | 'beside', list: string, column: string) =>
+      by[what].find((one) => one.list === list && one.column === column)
+        ?.label ?? '',
+    find(
+      what: 'answers' | 'beside',
+      words: string,
+      within?: string,
+    ): (typeof answers)[number] {
+      const some = by[what].filter(({ list }) => !within || list === within);
+      const { one, having } = pickedOne(some, words);
+      if (one) return one;
+      throw new Error(
+        having.length
+          ? `${String(having.length)} columns have “${words}”: ${having
+              .slice(0, 5)
+              .map(({ label }) => label)
+              .join('; ')}. Type more of the one you mean.`
+          : `No list${within ? ' of the answer' : ''} has a column “${words}”. Choose one that is offered.`,
+      );
+    },
+  };
+}
 /** What the form sends where a button stands on every page: no part has this ID. */
 const EVERY_PAGE = 'everyPage';
 /** SCAN-1: whether a scan starts this button too, and for which records. */
@@ -7399,6 +7454,7 @@ function popupSubmission(
   const ordered = o.fields
     .map((field, at) => ({ id: field.id, place: place(field.id, at), at }))
     .sort((a, b) => a.place - b.place || a.at - b.at);
+  let offers: ReturnType<typeof pickOffers> | undefined;
   const inputs = ordered.flatMap(({ id }) => {
     const source = form['source:' + id];
     if (!source) return [];
@@ -7409,7 +7465,27 @@ function popupSubmission(
         ? { asked: true }
         : {}),
     };
-    if (source === 'entry') return [{ binding: id, source, ...own }];
+    if (source === 'entry') {
+      const words = form['pick:' + id]?.trim();
+      if (!words) return [{ binding: id, source, ...own }];
+      offers ??= pickOffers(o);
+      const answer = offers.find('answers', words);
+      const beside = form['beside:' + id]?.trim();
+      return [
+        {
+          binding: id,
+          source,
+          ...own,
+          pick: {
+            list: answer.list,
+            column: answer.column,
+            ...(beside && {
+              beside: offers.find('beside', beside, answer.list).column,
+            }),
+          },
+        },
+      ];
+    }
     return [
       source === 'constant'
         ? {

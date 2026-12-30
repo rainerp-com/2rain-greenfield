@@ -115,6 +115,8 @@ export type SourceRowsOfRecord = (
   readonly more: boolean;
   /** A part of the source is kept from this person: that is said, never what. */
   readonly leftOut: boolean;
+  /** BOOKS-EASE-1: what the engine says of these rows. */
+  readonly said?: readonly string[];
   /** SOURCES-MORE-1: how far back the rows go, where the source grows for good:
    * as far as it can, because they are of one record alone. */
   readonly reaches?: { readonly days: number; readonly since: string };
@@ -275,6 +277,7 @@ export function createSourceListReader(options: {
           : narrowsTo(source, asked.entityId);
       /** The engine itself could not tell a part of it. */
       let untold = false as boolean;
+      let said: readonly string[] | undefined;
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
         throw new SourceListRefusal('SOURCE_LIST_CHANGED');
@@ -292,6 +295,7 @@ export function createSourceListReader(options: {
         async () =>
           (await reader.prepare?.({
             ...at,
+            declared: { ...source, columns },
             sourceId,
             partIds,
             own,
@@ -339,6 +343,8 @@ export function createSourceListReader(options: {
                   own,
                   hidden,
                   remaining,
+                  // The list of a company says in its columns what is read.
+                  declared: { ...source, columns },
                 },
                 sourceId,
                 partIds,
@@ -351,6 +357,7 @@ export function createSourceListReader(options: {
               if (relation.why === undefined) return null;
               throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
             }
+            said = relation.said;
             untold =
               relation.kind === 'rows' &&
               (relation.partly === true || !!relation.unread?.length);
@@ -433,6 +440,7 @@ export function createSourceListReader(options: {
         more: rows.length > most,
         leftOut: partIds.length < source.parts.length,
         ...(untold && { leftOut: true }),
+        ...(said?.length && { said }),
         ...(reaches && { reaches }),
         ...(beside.length && { beside }),
         ...(before?.kind === 'rows' &&
@@ -547,6 +555,7 @@ export function createSourceListReader(options: {
                 own: may.own,
                 hidden: may.hidden,
                 remaining,
+                declared: { ...may.source, columns: may.columns },
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
