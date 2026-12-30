@@ -41,6 +41,7 @@ Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287,
 - **`days` reads as in Excel now** (FORMULAS-1): `days([End], [Start])`, the end first. A formula that stands keeps its meaning and is shown in the new order; nothing we ship was typed in the old one.
 - **What a set writes** (its parts, how many for one) stands on the one list of written fields, so a figure kept from somebody is followed there too.
 - **FIRST-STOCK-1:** its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0408 or 0409.
+- **Who counts as the owner of what goods cost** (`stock_cost_owner`, 0408): a release that names no read at all made everybody one, because "every read" was then empty. It makes nobody one now. No real release was like that. Asked with a robot in `standing-authority`.
 
 ### What two pieces state in full, compared with each piece's own
 | Text | Pieces | The last one |

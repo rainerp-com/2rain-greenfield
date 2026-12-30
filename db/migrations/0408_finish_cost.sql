@@ -98,10 +98,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           nullif(current_setting('north_star.principal_id',true),'')::uuid)
         AND r.role_key='staff-owner' AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=c)
         AND NOT platform.is_ai_employee(m.tenant_id,m.environment_id,m.principal_id))
-    OR NOT EXISTS (SELECT FROM (SELECT DISTINCT q->>'permissionId' AS permission,q->>'sourceEntityId' AS resource
+    OR (NOT EXISTS (SELECT FROM (SELECT DISTINCT q->>'permissionId' AS permission,q->>'sourceEntityId' AS resource
         FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'queries') q
         WHERE q->>'lifecycle'='active' AND q->>'permissionId' IS NOT NULL) every_read
       WHERE NOT north_star_internal.ledger_may(c,every_read.permission,every_read.resource))
+      -- A release that says no read at all makes nobody an owner.
+      AND EXISTS (SELECT FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.query-catalog')->'queries') q
+        WHERE q->>'lifecycle'='active' AND q->>'permissionId' IS NOT NULL))
 $$;
 
 -- 0342 whole, but for a type that is gone: who could read it is told as before,
