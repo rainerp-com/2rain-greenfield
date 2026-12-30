@@ -90,8 +90,23 @@ test(
       const s = await openOrders(w);
       type Order = Awaited<ReturnType<typeof s.ordered>>;
       const lists = readyToCheck(w.app.baseUrl, INVOICE);
-      const left = async ({ id }: Order) =>
-        lists.rowsOf(await lists.list('left'), id);
+      /** The list works out a page in two seconds and says of what is left "Open
+       * the record" (`PAGE_MS`, held by ready-to-bill.test.ts). What it says when
+       * it has the time is asked here, not how fast this machine is. */
+      const left = async ({ id }: Order) => {
+        const clock = performance.now.bind(performance);
+        const began = clock();
+        const slow = t.mock.method(
+          performance,
+          'now',
+          () => began + (clock() - began) / 20,
+        );
+        try {
+          return lists.rowsOf(await lists.list('left'), id);
+        } finally {
+          slow.mock.restore();
+        }
+      };
       const cents = ({ units }: Order) =>
         Promise.all(units.map(({ line }) => s.cents(line)));
       /** The sentences of Generate, before the rows of its table. */
