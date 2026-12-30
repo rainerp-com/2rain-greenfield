@@ -105,7 +105,11 @@ worldTest(
     const kinds = async () =>
       (await w.eraseDesk.identity.decisionKinds()).map(({ kind }) => kind);
     assert.equal((await kinds()).includes('eraseByRule'), false);
-    assert.equal(await outcomeOf(w.prepare()), 'erasing.notOpenedHere');
+    assert.equal(
+      await outcomeOf(w.prepare()),
+      'erasing.notOpenedHere',
+      'without the installer’s word',
+    );
     const job = await w.doneJob(AGO(100));
     assert.equal(await outcomeOf(w.hold(w.ana, job)), 'erasing.notOpenedHere');
     await w.word(true);
@@ -260,7 +264,7 @@ worldTest('signed by one of two it stays a draft', async (w) => {
   await w.doneJob(AGO(100));
   const id = await w.prepare();
   await w.sign(w.ana, id);
-  assert.equal((await w.ruleRow(id)).state, 'half');
+  assert.equal((await w.ruleRow(id)).state, 'half', 'one yes of two');
   assert.equal(await w.night(new Date()), 'nothing');
   assert.equal((await w.listed(w.ana)).length, 0);
   // Not by the same person again, and not by somebody who cannot approve.
@@ -338,6 +342,7 @@ worldTest(
         ),
       ),
       'erasing.onlyForward',
+      'a stopped rule lives again without a yes',
     );
     const again = await w.prepare();
     await w.sign(w.ana, again);
@@ -380,6 +385,7 @@ worldTest(
     assert.deepEqual(
       [rule.state, rule.waits, rule.holds_now!.days, rule.holds_now!.stages],
       ['live', true, 30, [DONE]],
+      'fewer days than were signed',
     );
     assert.deepEqual(
       Object.entries(
@@ -432,6 +438,7 @@ worldTest(
     assert.equal(
       await outcomeOf(w.sign(w.ana, id)),
       'decision target unavailable',
+      'a rule that changed since it was read',
     );
     const live = await w.holds();
     await w.goLive(

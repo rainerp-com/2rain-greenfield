@@ -110,6 +110,7 @@ nightTest('seven runs in one day are one night', async (w) => {
     assert.equal(
       await w.night(new Date(first.getTime() + n * 1000)),
       'already',
+      'a second run of one day',
     );
   assert.deepEqual(await seen(w, rule, job), [1, false]);
 });
@@ -123,14 +124,22 @@ nightTest(
     assert.equal(await w.row(rule, job), undefined);
     await w.change(JOB, job, { [WANTED]: '2020-01-01' }, at);
     at = await w.nights(at, 1);
-    assert.deepEqual(await seen(w, rule, job), [1, false]);
+    assert.deepEqual(
+      await seen(w, rule, job),
+      [1, false],
+      'set back, it stands its first night',
+    );
     at = await w.nights(at, 6);
     assert.deepEqual(await seen(w, rule, job), [7, false]);
     // There and back between two nights: the values are the same, the history is not.
     await w.change(JOB, job, { [WANTED]: '2030-01-01' }, at);
     await w.change(JOB, job, { [WANTED]: '2020-01-01' }, at);
     at = await w.nights(at, 1);
-    assert.deepEqual(await seen(w, rule, job), [1, false]);
+    assert.deepEqual(
+      await seen(w, rule, job),
+      [1, false],
+      'there and back between two nights',
+    );
     // A change of something else is no change of what made it due.
     await w.change(JOB, job, { [PHONE]: '555 0199' }, at);
     at = await w.nights(at, 1);
@@ -165,14 +174,18 @@ nightTest(
     const { staff } = w;
     assert.equal(await outcomeOf(w.hold(staff, job)), 'erasing.unavailable');
     await w.clerk(staff, false);
-    assert.equal(await outcomeOf(w.hold(staff, job)), 'erasing.mayNotHold');
+    assert.equal(
+      await outcomeOf(w.hold(staff, job)),
+      'erasing.mayNotHold',
+      'without the right to hold',
+    );
     assert.equal((await w.listed(staff)).length, 0);
     await w.clerk(staff, true);
     assert.equal(await outcomeOf(w.hold(staff, job, ' ')), 'erasing.sayWhy');
     const hold = await w.hold(staff, job, 'The customer went to court');
     assert.deepEqual((await w.row(rule, job))!.waits, 'Do not erase');
     at = await w.nights(at, 1);
-    assert.deepEqual(await seen(w, rule, job), [0, false]);
+    assert.deepEqual(await seen(w, rule, job), [0, false], 'held in the night');
     assert.deepEqual(await seen(w, rule, other), [8, true]);
     assert.equal(await w.held(staff, job), 'Do not erase');
     const [row] = (await w.listed(staff)).filter(({ item }) => item === job);
@@ -233,10 +246,14 @@ nightTest(
     const rule = await w.holds();
     await w.nights(soon(), 1);
     assert.ok(await w.row(rule, west));
-    assert.equal(await w.row(rule, east), undefined);
+    assert.equal(
+      await w.row(rule, east),
+      undefined,
+      'a record of another company in the list',
+    );
     // Who may press in the other company sees nothing of this one.
     await w.clerk(w.staff, true, w.east);
-    assert.deepEqual(await w.listed(w.staff), []);
+    assert.deepEqual(await w.listed(w.staff), [], 'told to another company');
     const both = await w.holds(RULES.jobs, [w.west, w.east]);
     await w.nights(daysFrom(soon(), 1), 1);
     assert.deepEqual(
@@ -287,6 +304,7 @@ nightTest(
         [null, 'a bill', 8, true],
         ['an approval waits', null, 0, false],
       ],
+      'what rests on each record',
     );
     assert.equal(await w.held(w.ana, plain), null);
     assert.equal(await w.held(w.ana, billed), 'a bill');
@@ -316,7 +334,11 @@ nightTest(
       number: 'C1',
     });
     assert.equal(await w.held(w.ana, job, paper), null);
-    assert.match((await w.held(w.ana, job, photo))!, /invoice C1/u);
+    assert.match(
+      (await w.held(w.ana, job, photo)) ??
+        'the file without a tick is held by nothing',
+      /invoice C1/u,
+    );
     // A signature, a customer's answer and "Do not erase" hold the ticked one.
     await w.engineRow('contact_decisions', { version_id: paper });
     assert.equal(await w.held(w.ana, job, paper), 'a customer answered on it');
@@ -359,7 +381,11 @@ nightTest(
     assert.equal((await w.ruleRow(again)).state, 'live');
     assert.equal(await w.night(at), 'ran');
     const row = await w.ruleRow(again);
-    assert.deepEqual([row.state, row.stop_reason], ['stopped', 'many']);
+    assert.deepEqual(
+      [row.state, row.stop_reason],
+      ['stopped', 'many'],
+      'more in one night than the yes said',
+    );
     assert.match(row.stop_said!, /^25 records in one night, and 20 were said/u);
     assert.deepEqual(
       (await w.news())!.brakes.map(({ what }) => what),
@@ -375,7 +401,11 @@ nightTest(
     const job = await w.doneJob(AGO(100));
     const rule = await w.holds();
     assert.equal(await w.night(soon()), 'ran');
-    assert.equal(await w.night(daysFrom(new Date(), 365)), 'clock');
+    assert.equal(
+      await w.night(daysFrom(new Date(), 365)),
+      'clock',
+      'a clock a year ahead',
+    );
     assert.deepEqual(await seen(w, rule, job), [1, false]);
     // Every night waits until an owner looked, also with the right time.
     assert.equal(await w.night(daysFrom(new Date(), 1)), 'waits');
@@ -440,7 +470,11 @@ nightTest(
       await w.admin.query(`UPDATE ${table} SET stray='x' WHERE record_id=$1`, [
         job,
       ]);
-      assert.equal(await w.night(daysFrom(at, 2)), 'unanswered');
+      assert.equal(
+        await w.night(daysFrom(at, 2)),
+        'unanswered',
+        'a filled column no design ever had',
+      );
       assert.match((await w.shownRule())!.lastNight!.said!, /\.stray$/u);
     } finally {
       await w.admin.query(`ALTER TABLE ${table} DROP COLUMN stray`);

@@ -56,12 +56,16 @@ test('every table and column has an answer; what has none is named', async () =>
         `CREATE TABLE platform.kennel_visits (tenant_id uuid, dog text, seen timestamptz, at_place point);
          ALTER TABLE platform.time_entry_words ADD COLUMN whispered jsonb`,
       );
-      assert.deepEqual(await missing(), [
-        'platform.kennel_visits',
-        'platform.kennel_visits.at_place',
-        'platform.kennel_visits.dog',
-        'platform.time_entry_words.whispered',
-      ]);
+      assert.deepEqual(
+        await missing(),
+        [
+          'platform.kennel_visits',
+          'platform.kennel_visits.at_place',
+          'platform.kennel_visits.dog',
+          'platform.time_entry_words.whispered',
+        ],
+        'a table, two columns of it and a new column',
+      );
       await client.query(
         `SELECT north_star_internal.erasing_answer('kennel_visits', NULL, false, 'a test', 'dog', '', '', 'at_place')`,
       );
@@ -102,7 +106,17 @@ test('every table and column has an answer; what has none is named', async () =>
           WHERE r.rolcanlogin AND NOT r.rolsuper AND f.pronamespace = 'north_star_internal'::regnamespace
             AND f.proname LIKE 'erasing%' AND has_function_privilege(r.oid, f.oid, 'EXECUTE')`,
       );
-      assert.deepEqual(reach, []);
+      // The list of what is due, for the person it asks for, as lists are read.
+      assert.deepEqual(
+        reach,
+        [
+          {
+            rolname: 'north_star_module_runtime',
+            x: 'north_star_internal.erasing_due_rows(uuid)',
+          },
+        ],
+        'what a login reaches',
+      );
     } finally {
       client.release();
     }

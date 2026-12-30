@@ -1404,6 +1404,13 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 
       ORDER BY 3 DESC, o.record_id NULLS LAST, o.held_at LIMIT 1) h ON true
    WHERE (y.may OR north_star_internal.standing_is_owner(y.t, y.e, y.p)) AND (of_rule IS NULL OR l.rule_id = of_rule) ORDER BY l.due_at, l.item_id
 $$;
+-- The same rows for the same person, for the login that reads the lists of a page:
+-- it reaches this schema and not `platform`.
+CREATE FUNCTION north_star_internal.erasing_due_rows(c uuid) RETURNS TABLE (item uuid, entity text, rule uuid, design_rule text, due_at timestamptz, nights integer,
+  ready_on date, waits text, rests text, why text, may_hold boolean)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT l.item, l.entity, l.rule, l.design_rule, l.due_at, l.nights, l.ready_on, l.waits, l.rests, l.why, l.may_hold FROM platform.erasing_listed(c, NULL) l WHERE l.kind = 'record'
+$$;
 -- One record: its holds, and whether this person may press. For the page of the press.
 CREATE FUNCTION platform.erasing_of_record(entity text, record uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -1518,6 +1525,7 @@ DO $$ DECLARE fn regprocedure; BEGIN
 GRANT EXECUTE ON FUNCTION platform.erasing_rule_prepare(text, uuid[], text[]), platform.erasing_rule_stop(uuid), platform.erasing_look(), platform.erasing_shown(text), platform.erasing_preview(text, uuid[]),
   platform.erasing_listed(uuid, uuid), platform.erasing_of_record(text, uuid), platform.erasing_hold(text, uuid, text), platform.erasing_hold_off(uuid, text), platform.erasing_held(text, uuid, uuid),
   platform.erasing_news() TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.erasing_due_rows(uuid) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.erasing_note_due(uuid, uuid), platform.erasing_note_write(uuid, uuid, bigint, jsonb, jsonb) TO north_star_activation_verifier;
 GRANT EXECUTE ON FUNCTION platform.erasing_offered(uuid, uuid) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION platform.erasing_night(), platform.erasing_outside_due(), platform.erasing_outside_kept(uuid, uuid, bigint), platform.erasing_outside_differs(uuid, uuid) TO north_star_workflow_worker;

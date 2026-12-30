@@ -211,8 +211,6 @@ import {
 import {
   declaresErasings,
   erasingsOf,
-  erasingNoteOf,
-  type ErasingNote,
 } from '../../../packages/canonical-model/src/erasing.js';
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
@@ -240,6 +238,7 @@ import {
   type ErasingGateway,
   type ErasingNews,
   type ErasingPress,
+  type ErasingRuleShown,
 } from './erasing-page.js';
 import {
   outsideDoorWords,
@@ -20581,12 +20580,12 @@ export async function renderErasing(
 const ruleOfPage = (
   view: RuntimeViewContract.RequestRuntimeView,
   erasingId: string,
-): ErasingNote['rules'][string] =>
+): ErasingRuleShown =>
   (
-    view.projections.surface.payload as {
-      readonly erasingWords?: ErasingNote['rules'];
+    view.projections.surface.payload as unknown as {
+      readonly erasingWords: Readonly<Record<string, ErasingRuleShown>>;
     }
-  ).erasingWords![erasingId]!;
+  ).erasingWords[erasingId]!;
 const entityLabelOf = (
   view: RuntimeViewContract.RequestRuntimeView,
   entityId: string,

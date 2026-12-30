@@ -88,6 +88,7 @@ import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
+import './erasing-read.js';
 import './find-read.js';
 import './notice-read.js';
 import './approval-read.js';

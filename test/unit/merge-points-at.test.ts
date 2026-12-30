@@ -132,6 +132,8 @@ const HISTORY: Answers = {
     document_versions personal_inbox`),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
+  'whether and when its words are due to go: a merged record keeps its row, its history and its own “Do not erase”, so it is listed and held like any other':
+    words(`erasing_holds erasing_list`),
   'a small copy of a file for outside; the worker takes it away once its record is archived':
     words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
@@ -191,6 +193,7 @@ const NO_RECORD = [
     inventory_projection_discrepancies module_fold_function_ddl_witnesses
     module_storage_attempt_claims module_storage_backfill_checkpoints
     module_storage_catalog_receipts module_storage_element_applications
+    erasing_columns erasing_tables
     module_storage_elements module_storage_generations
     module_storage_reference_counts module_storage_root_membership
     module_storage_tightening_debt schema_migrations
@@ -243,6 +246,8 @@ const NO_RECORD = [
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     outside_doors outside_notes outside_plans outside_sessions
+    erasing_counters erasing_nights erasing_notes erasing_outside erasing_rules
+    erasing_settings erasing_told
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
@@ -436,6 +441,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'ownCompanyBills',
+      'erasings',
       'outsidePages',
       'outsideViews',
       'package',

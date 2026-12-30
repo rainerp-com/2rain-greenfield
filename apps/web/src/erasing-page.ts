@@ -11,6 +11,7 @@ import type {
 export type {
   ErasingGateway,
   ErasingNews,
+  ErasingRuleShown,
 } from '../../../packages/postgres-provider/src/erasing.js';
 import { escapeHtml as h } from './html.js';
 import { refusalWords } from './refusal-words.js';

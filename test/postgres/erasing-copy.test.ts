@@ -241,6 +241,7 @@ copyTest(
     assert.deepEqual(
       [(await w.ruleRow(rule)).state, (await w.ruleRow(rule)).stop_reason],
       ['stopped', 'restored'],
+      'a rule that was stopped after the backup',
     );
     assert.equal(await w.night(new Date(Date.now() + 2000)), 'nothing');
     // A hold somebody presses before the copy is taken over is kept as well.
@@ -251,7 +252,10 @@ copyTest(
     const holds = async (job: string) =>
       (await w.ofRecord(w.ana, job))!.holds.map(({ reason }) => reason);
     assert.deepEqual(await holds(early!), ['A quarrel']);
-    assert.match((await holds(late!))[0]!, /Taken over from the copy/u);
+    assert.match(
+      (await holds(late!))[0] ?? 'the hold after the backup is gone',
+      /Taken over from the copy/u,
+    );
     assert.deepEqual(await holds(freed!), []);
     assert.deepEqual(await holds(between), ['A quarrel']);
     // Both go on together after the last line of the copy.
@@ -283,7 +287,11 @@ copyTest(
     assert.notEqual(await outcomeOf(w.sign(w.ben, half)), 'ok');
     assert.equal(await w.night(new Date(Date.now() + 1000)), 'nothing');
     for (const id of [rule, half])
-      assert.equal((await w.ruleRow(id)).stop_reason, 'restored');
+      assert.equal(
+        (await w.ruleRow(id)).stop_reason,
+        'restored',
+        'a rule after a restore',
+      );
   },
 );
 

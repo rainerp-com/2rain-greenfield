@@ -140,6 +140,7 @@ const all: readonly Step[] = [
     days: '10',
   },
 ];
+export const SHOP_CHANGES = all;
 export const erasingShop = shopWith(...all);
 /** The same shop with a type and a field it did not have before, so that going
  * back to the shop above leaves both behind. */
