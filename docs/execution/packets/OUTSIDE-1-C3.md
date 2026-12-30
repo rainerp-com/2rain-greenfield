@@ -5,6 +5,7 @@ CI tier: pull request
 Branch `packet/OUTSIDE-1-C3` from `packet/OUTSIDE-1-C1` 8ed56e9cd0. Pieces C4 and C3 of `docs/design-notes/OUTSIDE-1-SITE.md`, and the points of the read of C1 and C2. Critical: outside access, company separation, migration.
 
 ## FOR THE OWNER, checked against migration `0414` (its number is provisional)
+**Second round, after the read of 04943a5852: no new right, login, function, table or setting.** `outside_plan_seeks` and `outside_read` keep the order of the records under a name of its own, `sorted`; `outside_site_now` says "shortly" while the pages of an open door are written anew.
 **Everything stays closed.** The login has no password, no installation starts the process, no host is written, and the word `outsideDoor` is stored for no company, seed or demo. Tests alone start the site.
 - **No new right for any login, person or role, and no new table.** The visitor's login has the same five functions. One of them, `outside_records`, is stated again with one thing more it can be asked: `asked`, the words of a search and what was chosen. The one without it is gone. The role that reads the records got nothing.
 - **Helpers in the database, which no login may run:** `outside_offered` (names in the terms what a field can say), `outside_plan_seeks` (writes into the plan of a door how a view is ordered, narrowed and searched), `outside_searchable`, `outside_narrows`, `outside_told_narrows` (what of it a page is told) and `outside_asked` (turns what was asked into conditions for the reader).
@@ -16,7 +17,8 @@ Branch `packet/OUTSIDE-1-C3` from `packet/OUTSIDE-1-C1` 8ed56e9cd0. Pieces C4 an
 
 ## Built
 - **The read's shoulds 1 to 10.** (1) `site` runs alone under its account and no setting accepts it otherwise: one list, `SERVICES_ALONE`, says so with the reason. `room` of batch 291 has its own check for the same; at the join it becomes one line of that list, and its check goes. (2) A closed list of settings; started by hand the site refuses any other database setting. (3) A last catch, and an error while sending ends that answer alone. (4) Whole words for people outside. (5) The terms name the words of such a choice. (6) `outside_site` asks twice; test and control for it and for `outside_page`. (7) Pictures by their field. (8) The link moves to the first column that is there. (9) `strict-transport-security`, `script-src 'none'`. (10) The site says when others can read a key file; an old key reads until the end of its day.
-- **C4, limits.** 120 pages and 600 pictures a minute for an address, 600 and 3,000 for an IPv6 network of 48 bits; four pages and two pictures at once in the database, and one of each in a rush that lasts (more than three seconds of its time, of which half a second comes back each second); 50 wait a second, ten pages of one address among them; 500 connections, 50 of one address; ten seconds to ask, a minute to take an answer; a stop ends in ten seconds; a database that is silent gives "Back shortly". Over it: 429, "Too many at once. Try again in a minute.", the same page for everything. Counts are in memory and gone after their minute.
+- **The read of this packet.** Must 1: with an order of the records the fields stand in the order of the design, those of linked records among them, on the site as in the preview. Must 2: a free place goes in turn: an address with nothing else running or waiting comes first, then whose network and whose address used the database least in this minute, then who came first; out of a full queue goes the last of the network and address with the most in it. Whoever comes waits three seconds, and all questions of one answer share two seconds, which the database itself keeps. Shoulds 1 to 4: "shortly" between two designs; the longest address (19,738 letters) is worked out from the limits of names, choices and search, and fits the header; staff measured beside searches; the words after the question mark in the runbook. Should 5 is the joiner's.
+- **C4, limits.** 120 pages and 600 pictures a minute for an address, 600 and 3,000 for an IPv6 network of 48 bits; four pages and two pictures at once in the database, and one of each in a rush that lasts (more than three seconds of its time, of which half a second comes back each second); 50 wait three seconds, ten pages of one address among them; 500 connections, 50 of one address; ten seconds to ask, a minute to take an answer; a stop ends in ten seconds; a database that is silent gives "Back shortly". Over it: 429, "Too many at once. Try again in a minute.", the same page for everything. Counts are in memory and gone after their minute.
 - **C3.** Order by a shown text, number, amount, day or time; up to four shown choices or yes-or-no fields; a search of up to five words in eighty letters in the shown texts of the record itself; "Show more" with an address of its own purpose. All without script. A value that is left out is treated as an empty one.
 
 ## Differs from the design, and why
@@ -31,28 +33,29 @@ Branch `packet/OUTSIDE-1-C3` from `packet/OUTSIDE-1-C1` 8ed56e9cd0. Pieces C4 an
 ## Open, the owner's: before a real site opens (from the read of C1; none is decided here)
 Which domain, neither the staff's nor the contacts', by a rule in code or by a signed line · how long a host that is let go waits, and who says yes to a change of host · whether the yes names the host · that the company's name and look go out without a yes · five minutes for pictures after a door is closed · "shortly" telling that a site is there · password, certificate, account, who runs the process and who is told when it stops · the first storing of `outsideDoor`.
 
-## Ran and passed on the last text (sandbox, Node 22.22.2, PostgreSQL 16)
-- **PostgreSQL, 26 files, 237 cases**, at most three at once: all sixteen `outside-*`, two of them new (`outside-more` 7, `outside-more-preview` 4), `application-grants`, `migrations`, `trust-substrate`, `staff-chat-deployed`, `staff-housekeeping`, `staff-housekeeping-work`, `staff-worker-link`, `staff-worker-link-w2`, `staff-worker-wake`, `three-in-one-service`. After most of them only `site-limits.ts` changed (the rush that lasts); the files that start the site and serve its pages ran again after it.
-- **The browser** (`outside-site-browser`, installed Chromium, no script allowed): more, a choice and a search by the form alone, at 1,280 and 360 points.
-- **Unit and integration files that name a changed file**, 54 files, 715 cases: 713 green at once, two cured and green since (a list of the form's fields; a test of a slow reader that read too early). `site-limits` 12 is new.
-- **Architecture suite:** all 55 files. Red as known: three in `dependency-boundaries` and one in `repository-hygiene`, which need a real Docker, and two in `test-lock-observability`, for this sandbox runs as root. Four others were red and are cured: three of `general-blocks` (three words of an address entered under `general`) and the numbers of the shards.
-- **Controls, 74, each red for its own reason and back:** the 15 of this packet; 37 of the older pieces whose quoted lines moved to `0414`; 22 whose test or code file changed.
-- Both parts of the types, lint whole, prettier of the changed files, the schema snapshot made anew and compared, the application and demo release checks, language coverage, `regen-shared --check`, `check-expected-red.sh` (8,881), new document names, `ci-checkout`.
+## Ran and passed on the last text of the second round (sandbox, Node 22.22.2, PostgreSQL 16)
+- **PostgreSQL, 18 files**, at most three at once: all sixteen `outside-*` (the browser with the installed Chromium among them), `application-grants`, `migrations`. The others of the first round (`trust-substrate`, `staff-*`, `three-in-one-service`) touch nothing that changed and did not run again.
+- **Unit:** seven files that name a changed file. ARCHITECTURE
+- **Beside a rush that lasts** (`site-limits`, the clock of the test, two minutes each): one address and one network that ask all they may, evenly or all at once, pages and pictures, of 0.2 and of 2 seconds: whoever asks once in two seconds got 60 of 60 in all sixteen cases, with one question of each kind at a time. By who came first they do not.
+- **Controls, 27, each red for its own reason and back:** the 17 of this packet but `c3-ordered-by-a-field-not-shown` and `c3-site-beside-another-service`, whose files did not change; new are `c3-order-of-records-over-fields` and `c4-whoever-came-first`; and the twelve of C1 on the site.
+- Both parts of the types, lint whole, prettier, the schema snapshot made anew, the application and demo release checks, language coverage, `regen-shared --check`, `check-expected-red.sh` (8,883), new document names.
 
 ## Times, middle and 95 of 100, in ms, 5,000 records in one view (target of section 14: the server within 300, six at once)
-| | one at a time | six at once |
-|---|---|---|
-| Database: page, next page | 53 (79), 75 (88) | 98 (134), 112 (153) |
-| Database: a search that finds a few, or nothing | 120 (147), 144 (181) | 160 (243), 201 (327) |
-| The site: page, next page, search | 144 (194), 164 (214), 200 (248) | 195 (346), 212 (386), 251 (475) |
+| | one at a time | six at once | six at once without a pause |
+|---|---|---|---|
+| Database: page, next page | 34 (39), 31 (45) | 48 (65), 54 (73) | |
+| Database: a search that finds a few, or nothing | 51 (72), 76 (93) | 85 (128), 97 (140) | |
+| The site: page, next page, search | 77 (92), 72 (93), 114 (129) | 101 (172), 108 (182), 131 (238) | 94 (232), 102 (277), 126 (366) |
 
-**The target is met in the middle and not in 95 of 100 with six at once**, on this sandbox of four processors where the test, the site and the database share the machine. Six at once without a pause are a rush that lasts: 301 to 333 in the middle, up to 859.
+Two seconds of quiet stand between the sixes of the middle column; without a pause they are a rush that lasts, and that is the figure for section 14: **met for a page and a next page, missed for a search.** This machine is faster than the one of the first round, so the two rounds cannot be compared, and what the new turn costs or gains is not shown by them. It is to be proved on the server of a real site (C13).
 
-## Staff beside visitors (the list of machines, the site as a process of its own, 10,000 calls in a minute)
-Alone 135 to 140 (164 to 186) ms. Beside calls from one address 142 (180), from a thousand addresses 142 (172): one to three of 100 slower; the design allows ten. Of the calls 120 and 744 were answered, the rest read the sentence. `scripts/dev/measure-outside-site.ts` measures both.
+## Staff beside visitors (the list of machines, the site as a process of its own, 10,000 calls a minute, 30 seconds each)
+Alone 71 to 76 (86 to 92) ms. Beside calls for the first page from one address 73 (90), from a thousand 76 (97); **beside searches over 5,000 records from a thousand addresses 73 (86).** The design allows a tenth more; the largest is 8 of 100 over the quickest run alone. Answered were 120, 723 and 294 of 5,000. `scripts/dev/measure-outside-site.ts` measures both.
 
 ## Not checked, and known
-- On a slow machine a rush that lasts can turn away one of six honest visitors for a minute's try again, for nobody waits longer than a second. The figures are to be looked at again on the server of a real site.
+- An IPv4 address is its own network, so many IPv4 addresses of one owner count as many visitors; thousands of addresses are for the server in front.
+- An address that asks for several pictures of a page at once gets them one after the other behind those who have none, in a rush.
+- A page or a list (not the site itself) asked for in the moment a design is written anew is still "not here" once.
 - Loading on a slowed phone and a screen reader (C13); a server in front of the site was only played by a header from a named address.
 - More than 5,000 records in one view.
 
