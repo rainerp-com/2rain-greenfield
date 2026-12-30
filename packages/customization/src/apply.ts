@@ -6,10 +6,8 @@ import {
   roleReadsProblem,
   workflowBesideRoleProblem,
 } from '../../canonical-model/src/role-reads.js';
-import {
-  firstPageProblem,
-  firstPageSources,
-} from '../../canonical-model/src/first-page.js';
+import { firstPageSources } from '../../canonical-model/src/first-page.js';
+import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
@@ -638,7 +636,7 @@ export function applyCustomizationPatches(
       );
     const page = recorded
       ? null
-      : firstPageProblem(
+      : pagesProblem(
           authored,
           new Set(gone.filter((id) => givenBefore?.has(id))),
         );

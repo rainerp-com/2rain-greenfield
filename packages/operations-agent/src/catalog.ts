@@ -8,6 +8,11 @@
  * these functions return compact summaries and, for selected ids only, one
  * compact contract.
  */
+import {
+  isOpenItemIssue,
+  isOpenItemTargetIssue,
+} from '../../canonical-model/src/open-item.js';
+import { openItemListOf } from '../../canonical-model/src/open-item-lists.js';
 import type { BoundCondition } from '../../canonical-model/src/condition.js';
 import type {
   ImmutableJsonValue,
@@ -23,7 +28,9 @@ import {
   type OperationReversibility,
 } from '../../canonical-model/src/reversibility.js';
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import {
+  letsGoOfOthers,
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -299,6 +306,22 @@ export function effectKind(operation: RegisteredOperationDefinition): string {
   return effect?.kind ?? 'unknown';
 }
 
+/** Does the owner want a person warned of something before this move? */
+export const warnsBeforeMove = (
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean =>
+  letsGoOfOthers(catalog, operation) ||
+  // SELL-HOME-1: which slip its stock still needs.
+  stockBesideMove(catalog, operation.effect) !== null ||
+  (operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.conditions?.some(
+      (c) =>
+        c.otherwise === 'warn' ||
+        // SELL-HOME-1: who has it is said before the yes, a refusal too.
+        (c.kind === 'notBooked' && c.nobodyHas === true),
+    ) === true);
+
 /** Plain words for what an operation does, from its compiled effect. */
 export function describeEffect(
   operation: RegisteredOperationDefinition,
@@ -394,7 +417,9 @@ export function operationContract(
     ...(validationRules?.length ? { validationRules } : {}),
     readBackQueryId: operation.readBackQueryId,
     target: argumentKeys.includes('expectedRevision')
-      ? 'required: the recordId of an existing record (or {"fromStep": n})'
+      ? operation.effect.kind === 'restoreRecordEffect'
+        ? 'required: the recordId of an archived record; the list query of its type shows those too with arguments {"archived": true}'
+        : 'required: the recordId of an existing record (or {"fromStep": n})'
       : 'none: the host mints the new recordId',
     ...(fields.length > 0
       ? { [usesPatch ? 'patchFields' : 'valueFields']: fields }
@@ -421,13 +446,27 @@ export function operationContract(
               ? operation.documentSend.action === 'sent'
                 ? 'required: {"sentOn": "YYYY-MM-DD", "way": "email" | "post" | "byHand" | "other", "sentTo": "to whom, in words"}; ask the person for what they did not say'
                 : 'required: {"reason": "why it was not sent after all"}; the host adds which recorded send is taken back and shows it to the person'
-              : 'operation-specific arguments object (optional)',
+              : openItemArguments(operation),
         }
       : {}),
     ...(assigned.size > 0 ? { assignedByServer: [...assigned] } : {}),
     hostSupplies:
       'recordId for creates, the company (legalEntityId), expectedRevision, the idempotency key and any confirmation grant',
   };
+}
+
+/** BOOKS-HANDS-1: what the arguments are, by the kind of act the operation is. */
+function openItemArguments(operation: RegisteredOperationDefinition): string {
+  const binding = 'openItem' in operation ? operation.openItem : undefined;
+  const list = openItemListOf(binding);
+  if (list) return `required: ${list.shape}; each record looked up first`;
+  if (binding && (isOpenItemIssue(binding) || isOpenItemTargetIssue(binding)))
+    return `${
+      isOpenItemTargetIssue(binding)
+        ? 'required: {"source": "<record id of the credit it uses>"}, and '
+        : 'none, or '
+    }{"account": "<number or name>"} where money goes through one of several cash or bank accounts; the person says which, never you. Amounts and accounts are read by the host`;
+  return 'operation-specific arguments object (optional)';
 }
 
 function compactField(field: {
@@ -449,11 +488,13 @@ function compactField(field: {
         ? 'decimal as a string, e.g. "12.5"'
         : kind === 'integer'
           ? 'integer as a string, e.g. "1"'
-          : kind === 'dateTime'
-            ? 'ISO-8601 UTC instant; a business date is its midnight-UTC instant (see erp_discover context today)'
-            : kind === 'text' && field.bounds.maximumLength !== null
-              ? `text (max ${String(field.bounds.maximumLength)})`
-              : kind,
+          : kind === 'date'
+            ? 'a day, YYYY-MM-DD'
+            : kind === 'dateTime'
+              ? 'ISO-8601 UTC instant; a business date is its midnight-UTC instant (see erp_discover context today)'
+              : kind === 'text' && field.bounds.maximumLength !== null
+                ? `text (max ${String(field.bounds.maximumLength)})`
+                : kind,
     required: field.required,
     ...(field.enumOptionIds.length > 0
       ? { options: [...field.enumOptionIds] }

@@ -16,6 +16,7 @@ import {
   type ProvidedSource,
 } from './engine-sources.js';
 import { figuresInList } from './figure-columns.js';
+import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import type { RecordPart } from './record-parts.js';
@@ -112,6 +113,8 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     if (source === PAGE_FIGURES)
       for (const { columnId } of columns) figures.add(columnId);
     else if (!isPageEntry(source)) sources.add(source);
+  // CHAT-BLOCK-1: a part of a page of people that shows rows by their form.
+  for (const source of formSourcesOnPages(definition)) sources.add(source);
   // CODE-FLOW-1: a workflow reads an engine's rows, or a figure.
   for (const { grants } of workflows)
     for (const id of grants?.reads ?? []) {

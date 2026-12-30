@@ -773,6 +773,13 @@ function normalizeParsed(
           compareCodeUnits(left.roleKey, right.roleKey),
         ),
       }),
+    // PAGES-1: likewise; the parts keep the company's order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.ownPages && {
+        ownPages: [...authored.ownPages].sort((left, right) =>
+          compareCodeUnits(left.pageId, right.pageId),
+        ),
+      }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.companyLook && { companyLook: { ...authored.companyLook } }),

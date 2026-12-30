@@ -675,6 +675,9 @@ function scanForBypass(
     // SCAN-1: the window that reads a code with the camera, sent by the app server
     // alone. It shows no record and has no way to ask for one.
     'apps/web/src/scan-camera.ts',
+    // BULK-1: the same button done to all records that match, imported only by
+    // surface-runtime.ts and component-registry.ts; no surface authority.
+    'apps/web/src/bulk-pages.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and
@@ -727,10 +730,20 @@ function scanForBypass(
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).
     'apps/web/src/customize-posting-rule.ts',
-    // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
-    // exception"): the assistant panel, local demo only, one panel on every
-    // app page. It renders no surface and reads no business data itself.
-    'apps/web/src/assistant-panel.ts',
+    // CHAT-BLOCK-1: the parts that show rows of a source by their form, drawn
+    // by the registry for a record page and a role's page, and the place at the
+    // side that holds such parts. No surface authority of their own, and no
+    // business data: the script asks the door of the source as the person.
+    'apps/web/src/live-parts.ts',
+    'apps/web/src/side-place.ts',
+    // PAGES-1: any page of the company's own around its parts, and an answer
+    // to a frame of ours. The parts are drawn by SurfaceRuntime and its
+    // registry; this file reads nothing.
+    'apps/web/src/own-page.ts',
+    // PAGES-1: the scripts of a company's own page. They ask one yes-or-no in a
+    // dialog of two buttons and place what the server drew; no form, no press
+    // and no business data is theirs.
+    'apps/web/src/own-page-client.ts',
   ]);
   const allowedSurfaceConsumers = new Set<string>([
     paths.controlSemantics,

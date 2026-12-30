@@ -61,9 +61,17 @@ import {
 import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
+  formSourcesOnPages,
   firstPageRoles,
   firstPagesOf,
 } from '../../canonical-model/src/first-page.js';
+import {
+  OWN_PAGE_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
+  declaresSidePages,
+  declaresOwnPages,
+  ownPagesOf,
+} from '../../canonical-model/src/own-page.js';
 import {
   COMPANY_LOOK_SURFACE_READER,
   companyLookOf,
@@ -422,6 +430,8 @@ import {
   LAYOUT_SAME_NAME_SURFACE_READER,
   asksSameName,
   holdsParts,
+  FORM_PART_SURFACE_READER,
+  holdsFormParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -1442,6 +1452,7 @@ export function lowerBaseProjectionPayloads(
   // FIRST-PAGE-1: the pages of the roles, and the days stages are due by.
   if (
     declaresFirstPages(verificationPackageRevision) ||
+    declaresOwnPages(verificationPackageRevision) ||
     declaresStepDeadlines(verificationPackageRevision)
   ) {
     const surface = plans.find(
@@ -1452,6 +1463,10 @@ export function lowerBaseProjectionPayloads(
       ...(declaresFirstPages(verificationPackageRevision) && {
         firstPages: firstPagesOf(verificationPackageRevision),
         firstPageRoles: firstPageRoles(verificationPackageRevision),
+      }),
+      // PAGES-1: and the pages of the company's own.
+      ...(declaresOwnPages(verificationPackageRevision) && {
+        ownPages: ownPagesOf(verificationPackageRevision),
       }),
       ...(declaresStepDeadlines(verificationPackageRevision) && {
         stepDeadlines: bindStepDeadlines(verificationPackageRevision),
@@ -2919,11 +2934,17 @@ function surfaceManifestPayload(
     madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
+    declaresOwnPages(original) ? OWN_PAGE_SURFACE_READER : 0,
+    declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    // CHAT-BLOCK-1: an older reader refuses the way such a part shows its rows.
+    holdsFormParts(original.surfaces) || formSourcesOnPages(original).length
+      ? FORM_PART_SURFACE_READER
+      : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

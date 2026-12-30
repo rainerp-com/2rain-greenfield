@@ -321,6 +321,13 @@ export function engineSourceReader(provider: string): EngineSourceReader {
   return reader;
 }
 
+/** CHAT-BLOCK-1: whether rows can be asked of this engine at all. One whose
+ * rows are live at a door of its own has no reader, and then only that door. */
+export const givesRows = (provider: string): boolean => {
+  const reader = readers.get(provider);
+  return Boolean(reader?.source ?? reader?.prepare);
+};
+
 /** Whether an engine registered an answer of its own about one record; any other
  * source is read like a list, narrowed to the record. */
 export const tellsOfOneRecord = (sourceId: string): boolean =>

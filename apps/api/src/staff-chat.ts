@@ -124,6 +124,9 @@ export function staffChat(
   checking.unref();
   return {
     mount: {
+      name: endpoint.name,
+      sideOnly: true as const,
+      forms: endpoint.forms,
       handle: endpoint.handle,
       notice: NOTICE,
       /** The panel is drawn only where the chat is open, for whom it is. */

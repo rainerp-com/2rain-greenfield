@@ -71,6 +71,7 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
+import { answerAskEngine, personAsks } from './person-asks.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
@@ -92,6 +93,7 @@ import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
+import './work-log-source-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';
@@ -151,6 +153,18 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
+import { AgentLimitsOfPerson } from './agent-limits.js';
+import {
+  ownMoneyOf,
+  type OwnMoney,
+} from '../../canonical-model/src/approval-amount.js';
+import {
+  amountLabel,
+  ORDER_TOTAL_LABEL,
+} from '../../customization/src/move-approval-draft.js';
+import { aiLimitEngines } from './ai-limits-action.js';
+import { bulkJobEngines } from './bulk-jobs-action.js';
+import { BulkJobsOfCompany } from './bulk-jobs.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
@@ -541,10 +555,26 @@ export function composeServingGateways(
       }),
     );
     let queries: CompanyQueryDesign | undefined;
+    const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
       companyQueries: () =>
         (queries ??= companyQueryDesign(openAccounts().definition)),
+      /** AI-BASE-1: worked out for a type once, when somebody first asks. */
+      ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
+        const known = money.get(entityId);
+        if (known) return known;
+        const { definition } = openAccounts();
+        const found = ownMoneyOf(definition as never, entityId).map((one) => ({
+          ...one,
+          label:
+            one.amount.kind === 'orderTotal'
+              ? ORDER_TOTAL_LABEL
+              : amountLabel(definition, one.id),
+        }));
+        money.set(entityId, found);
+        return found;
+      },
       operationGateway: new SemanticOperationGateway(
         policy,
         interpreter,
@@ -973,6 +1003,9 @@ export function composeServingGateways(
     return page;
   };
   answerCompanyQueriesOf(queryGateway, companyQueries as never);
+  /** AI-BASE-1: the amounts of money of a type that a limit of the AI may go by. */
+  const ownMoney = async (view: RequestRuntimeView) =>
+    (await servingFor(view.release.releaseId)).ownMoney;
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({
@@ -1020,11 +1053,15 @@ export function composeServingGateways(
     beside: {
       [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
         untold: 0,
-        elsewhere: (await workflowAnswers.open(view)).rows.filter(
-          (one) =>
-            one.company !== company ||
-            !partIds.includes(one.record.recordTypeId),
-        ).length,
+        elsewhere:
+          (await workflowAnswers.open(view)).rows.filter(
+            (one) =>
+              one.company !== company ||
+              !partIds.includes(one.record.recordTypeId),
+          ).length +
+          (await personAsks(runtimePool, view).open()).rows.filter(
+            (one) => one.company !== company,
+          ).length,
       }),
       // The same worklist and right as the record's page asks.
       [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
@@ -1192,6 +1229,7 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
+    answerAskEngine(runtimePool),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
@@ -1274,6 +1312,35 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    // AI-BASE-1: the local demo only, as the runs they are about.
+    ...(options.localDemoIdentity
+      ? aiLimitEngines(
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ),
+          async (view) => (await servingFor(view.release.releaseId)).ownMoney,
+        )
+      : []),
+    // BULK-1: where the jobs are.
+    ...(options.localDemoIdentity
+      ? bulkJobEngines((view, companyId) => {
+          const person = trustedContextForRequestRuntimeView(view);
+          const jobs = new BulkJobsOfCompany(runtimePool, person, companyId);
+          return {
+            list: () => jobs.list(),
+            stop: (jobId) => jobs.stop(jobId),
+            mayChange: () =>
+              new AgentLimitsOfPerson(
+                runtimePool,
+                person,
+                companyId,
+              ).mayChange(),
+          };
+        })
+      : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
@@ -1290,6 +1357,7 @@ export function composeServingGateways(
     workflowAnswers,
     companyCivilDays,
     companyQueries,
+    ownMoney,
     policy,
     timeClock,
     viewer,
@@ -1328,11 +1396,15 @@ export interface ServingRelease {
   readonly releaseRoot: string;
 }
 
+/** AI-BASE-1: with what the pages call it. */
+export type NamedOwnMoney = OwnMoney & { readonly label: string };
+
 interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
+  readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
   readonly storageTarget: StorageTargetPayloadV1;

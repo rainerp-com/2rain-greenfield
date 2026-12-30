@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "packet": "BOOKS-HANDS-1",
+  "entries": [
+    {
+      "name": "bh1-account-picked",
+      "claim": "Money that several bank accounts could take goes through none until a person said which. The mutant takes the first of them.",
+      "file": "packages/operations-agent/src/review-asks.ts",
+      "original": "  if (said === undefined) return { refused: `${says}. ${how}` };",
+      "replacement": "  if (said === undefined) return { choice: choices[0]! };",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "the assistant books on made-up papers what a person books, to the cent",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-account-by-part",
+      "claim": "An account is meant by its whole number or name, never by a part of it, or money leaves another bank. The mutant takes a part.",
+      "file": "packages/operations-agent/src/review-asks.ts",
+      "original": "names.some((name) => plain(name) === words)",
+      "replacement": "names.some((name) => plain(name).includes(words))",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "an account under a new name is the same one; a closed one is none",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-account-dropped",
+      "claim": "An account that was named where nothing is to choose is refused, never dropped: the person believes that it was used. The mutant drops it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "        if (idle.length)\n",
+      "replacement": "        if (idle.length > REVIEW_ASKS.length)\n",
+      "test": {
+        "files": ["test/postgres/books-hands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands.test.ts",
+          "name": "the assistant books on made-up papers what a person books, to the cent",
+          "expected": "planId"
+        }
+      ]
+    },
+    {
+      "name": "bh1-currency-unsaid",
+      "claim": "Where a company uses two currencies and nothing says which, no paper is made in one of them before the person said it. The mutant takes the word of the assistant.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "if (this.#lastCurrencies.size === 1 && this.#lastCurrencies.has(code))",
+      "replacement": "if (this.#lastCurrencies.size <= 1)",
+      "test": {
+        "files": ["test/postgres/books-hands-choices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "nothing says it: asked once for the chat",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "the bank account that was named says it",
+          "expected": "planId"
+        },
+        {
+          "file": "test/postgres/books-hands-choices.test.ts",
+          "name": "two that disagree are asked about",
+          "expected": "planId"
+        }
+      ]
+    }
+  ]
+}

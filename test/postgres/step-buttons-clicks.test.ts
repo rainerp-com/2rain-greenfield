@@ -481,7 +481,7 @@ test(
                 'Hours at the kiln',
               );
               const asked = await page
-                .locator('main label.field')
+                .locator('main .form-field > label')
                 .allInnerTexts();
               assert.deepEqual(
                 asked.map((label) => label.trim()),

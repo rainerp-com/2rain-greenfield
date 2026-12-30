@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2673;
+const CLASSIFIED = 2680;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -821,6 +821,8 @@ const CLASSIFIED = 2673;
  * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
+  // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
+  'ask-own-person-answers',
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)

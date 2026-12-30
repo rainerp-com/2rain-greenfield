@@ -5,6 +5,7 @@
  * connection. A row that is not told of leaves no trace, not even in a count.
  */
 import {
+  WORKFLOW_ASKS_PART,
   WORKFLOW_COLUMN,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_SOURCE_PROVIDER,
@@ -17,6 +18,7 @@ import {
   type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
+import { personAsks } from './person-asks.js';
 import { actLabel, stepWords, stopWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
@@ -30,7 +32,8 @@ import {
 type SourceAsk = Pick<
   EnginePrepareAsk,
   'view' | 'company' | 'sourceId' | 'partIds' | 'only'
->;
+> &
+  Partial<Pick<EnginePrepareAsk, 'pool'>>;
 const TOO_MANY = { kind: 'tooMany' } as const;
 const recordIdOf = (value: string) => value.split(' ').at(-1)!;
 
@@ -60,12 +63,39 @@ async function openRows(
   const records = only?.by?.values.map(recordIdOf);
   const title = titles(answers, view, company);
   const rows: { rowId: string; version: string; values: EngineRow }[] = [];
-  for (const record of records ?? [undefined]) {
+  // One kind never hides the other: what is too many to read is said by name.
+  const unread: string[] = [];
+  const types = partIds.filter((one) => one !== WORKFLOW_ASKS_PART);
+  // Questions to this very person; they are about no record.
+  if (ask.pool && partIds.includes(WORKFLOW_ASKS_PART) && !records) {
+    const asked = await personAsks(ask.pool, view).open(company);
+    if (asked.more) unread.push(WORKFLOW_ASKS_PART);
+    for (const one of asked.more ? [] : asked.rows)
+      if (!only?.rowIds || only.rowIds.includes(one.askId))
+        rows.push({
+          rowId: one.askId,
+          version: 'open',
+          values: {
+            [WORKFLOW_COLUMN.record]: null,
+            [WORKFLOW_COLUMN.title]: null,
+            [WORKFLOW_COLUMN.act]: 'Answer a question',
+            [WORKFLOW_COLUMN.says]: one.question,
+            [WORKFLOW_COLUMN.asker]: one.askedBy,
+            [WORKFLOW_COLUMN.workflow]: null,
+            [WORKFLOW_COLUMN.since]: one.askedAt,
+          },
+        });
+  }
+  for (const record of types.length ? (records ?? [undefined]) : []) {
     const found = await answers.open(view, {
       company,
       ...(record && { record }),
     });
-    if (found.more) return TOO_MANY;
+    if (found.more) {
+      if (partIds.length === types.length) return TOO_MANY;
+      unread.push(...types);
+      break;
+    }
     for (const one of found.rows) {
       if (
         !partIds.includes(one.record.recordTypeId) ||
@@ -83,13 +113,14 @@ async function openRows(
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
             : one.says,
+          [WORKFLOW_COLUMN.asker]: one.workflowId,
           [WORKFLOW_COLUMN.workflow]: one.workflowId,
           [WORKFLOW_COLUMN.since]: one.proposedAt,
         },
       });
     }
   }
-  return { kind: 'rows', rows };
+  return { kind: 'rows', rows, ...(unread.length > 0 && { unread }) };
 }
 
 const ENDED: Readonly<Record<string, string>> = {

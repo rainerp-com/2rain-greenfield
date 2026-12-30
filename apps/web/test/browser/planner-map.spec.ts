@@ -6,9 +6,9 @@ import {
   SURFACE_CLIENT_SCRIPT,
 } from '../../src/surface-client.js';
 import {
-  ASSISTANT_PANEL_CSP_HASH,
-  ASSISTANT_PANEL_SCRIPT,
-} from '../../src/assistant-panel.js';
+  LIVE_PARTS_CSP_HASH,
+  LIVE_PARTS_SCRIPT,
+} from '../../src/live-parts-client.js';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
@@ -61,9 +61,9 @@ mapTest(
       svg = region.locator('[data-map-drag]');
     await expect(svg.locator('a')).toHaveCount(2);
     const scripts = await page.locator('script').allTextContents();
-    expect(scripts).toEqual([SURFACE_CLIENT_SCRIPT, ASSISTANT_PANEL_SCRIPT]);
+    expect(scripts).toEqual([SURFACE_CLIENT_SCRIPT, LIVE_PARTS_SCRIPT]);
     const csp = response?.headers()['content-security-policy'];
-    for (const hash of [SURFACE_CLIENT_CSP_HASH, ASSISTANT_PANEL_CSP_HASH])
+    for (const hash of [SURFACE_CLIENT_CSP_HASH, LIVE_PARTS_CSP_HASH])
       expect(csp).toContain(hash);
     const sidebar = await page.locator('aside,nav').first().elementHandle();
     const heading = region.locator('h1'),

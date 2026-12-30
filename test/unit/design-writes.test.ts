@@ -116,10 +116,12 @@ const STEP_EXEMPT: Exempt = {
     'fillInTime putBreakBack approveHours takeHoursBack',
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
+  'what an owner lets the AI do, and what a colleague answers it: kept by the engine, never on a record':
+    'addAiLimit liftAiLimit answerAsk',
   'the clock says it': 'clockIn clockOut',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
-    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
+    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera stopBulkJob',
 };
 test('every step of the catalogue is on the list, or has a reason', () => {
   ruledOn(Object.keys(STEP_CATALOG), STEP_WRITES, STEP_EXEMPT, 'a step');
@@ -174,7 +176,7 @@ const SECTION_EXEMPT: Exempt = {
   'it says of the design itself what it is, or how it was tried':
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
-    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts stepDeadlines',
+    'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts ownPages stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'a person types or uploads it':

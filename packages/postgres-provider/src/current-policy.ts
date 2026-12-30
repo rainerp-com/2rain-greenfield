@@ -1,4 +1,7 @@
-import { recordWriterPolicyClient } from './record-writer-transaction.js';
+import {
+  recordWriterPolicyClient,
+  recordWriterRights,
+} from './record-writer-transaction.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   CURRENT_POLICY_DECISION_VERSION,
@@ -381,6 +384,24 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         : reusable && readSnapshotAcceptsReads(this.pool)
           ? null
           : invocationDecisionReadOf(request);
+    // BULK-1: a record of a piece of a bulk job, on the client that writes it:
+    // one live read for the record. Never for an AI employee or work with
+    // nobody present, never under a grant ceiling, as above.
+    const ofRecord =
+      agent || standing || !lockedClient || this.grantCeiling
+        ? undefined
+        : recordWriterRights(this.pool, context);
+    const recordGrants =
+      ofRecord && lockedClient
+        ? async () =>
+            liveGrantsFor(
+              await ofRecord.read(
+                () => liveEpoch(lockedClient, context),
+                () => readLiveGrantsAtEpoch(lockedClient, context),
+              ),
+              context,
+            )
+        : null;
     const sharedGrants = invocationRead
       ? async () =>
           liveGrantsFor(
@@ -391,15 +412,15 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
             ),
             context,
           )
-      : null;
+      : recordGrants;
     if (!binding || missingOperation || scope.status === 'invalid') {
       return Object.freeze({
         decision: 'DENY' as const,
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
-        policyVersion: lockedClient
-          ? await livePolicyVersion(lockedClient, context)
-          : sharedGrants
-            ? policyVersion((await sharedGrants()).epoch)
+        policyVersion: sharedGrants
+          ? policyVersion((await sharedGrants()).epoch)
+          : lockedClient
+            ? await livePolicyVersion(lockedClient, context)
             : await this.#readVersion(context),
       });
     }
@@ -911,7 +932,12 @@ export function operationRoleNarrowing(
   return { deny: narrowing.deny, excluded: narrowing.excluded ?? null };
 }
 
-async function livePolicyVersion(
+const livePolicyVersion = async (
+  client: PoolClient,
+  context: PolicyContext,
+): Promise<string> => policyVersion(await liveEpoch(client, context));
+
+async function liveEpoch(
   client: PoolClient,
   context: PolicyContext,
 ): Promise<string> {
@@ -924,7 +950,7 @@ async function livePolicyVersion(
          ) AS policy_version`,
     [context.tenantId, context.environmentId],
   );
-  return policyVersion(result.rows[0]?.policy_version);
+  return result.rows[0]?.policy_version ?? '0';
 }
 
 export class PostgresSemanticQueryDenialRecorder implements SemanticQueryDenialRecorder {

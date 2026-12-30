@@ -1,4 +1,4 @@
-// postgres-suite: postgres-746 (estimate 300 s)
+// postgres-suite: postgres-822 (estimate 300 s)
 /**
  * CODE-FLOW-1: a change of the design stops what waits and says so; the second
  * trade waits for a record to be saved, and proposes an edit of it.

@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  startComposedApplication,
+  type ComposedApplicationServerOptions,
+} from '../../apps/api/src/composition-root.js';
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -58,7 +61,11 @@ export interface Page {
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
 function fieldsOf(html: string): Record<string, string> {
-  const form = /<form method="post">[\s\S]*?<\/form>/u.exec(html)?.[0] ?? '';
+  // One without an address of its own, or that of the ticked rows.
+  const form =
+    /<form method="post"(?:>| action="[^"]*"[^>]*>(?=<input type="hidden" name="tickButton"))[\s\S]*?<\/form>/u.exec(
+      html,
+    )?.[0] ?? '';
   const found: Record<string, string> = {};
   for (const [tag] of form.matchAll(/<input[^>]*>/gu)) {
     const name = attribute(tag, 'name');
@@ -78,6 +85,10 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
+  more: Pick<
+    ComposedApplicationServerOptions,
+    'assistantModel' | 'assistantRunsAtOnce'
+  > = {},
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -93,11 +104,13 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
+          databaseUrl,
         });
       } finally {
         await app.close();
@@ -244,6 +257,7 @@ async function worldOf(
   return {
     app,
     pool,
+    databaseUrl,
     world,
     tenantId,
     environmentId,
@@ -463,4 +477,5 @@ async function worldOf(
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
+  readonly databaseUrl: string;
 };
