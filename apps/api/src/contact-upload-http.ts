@@ -10,6 +10,7 @@ import {
 import { DocumentRequestError } from '../../../packages/runtime/src/document-gateway.js';
 import { check, cookieValue, csrf, digest, json } from './staff-protocol.js';
 import type { ContactRealm } from './contact-identity.js';
+import { WHOLE_ID } from '../../../packages/canonical-model/src/record-id.js';
 
 // X14 slice 2 · Submit files on the contact origin. PostgreSQL resolves the
 // session, grant, recipient and company inside every call; this process never
@@ -17,7 +18,6 @@ import type { ContactRealm } from './contact-identity.js';
 // separate scanner process inspected the staged copy and publication rechecked
 // the live grant.
 const sessionCookie = '__Host-contact-session';
-const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const contentTypes = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 
 export const contactUploadScript = `
@@ -118,7 +118,7 @@ export function contactUploads(
           typeof category === 'string' &&
           category.length <= 180 &&
           typeof key === 'string' &&
-          uuid.test(key) &&
+          WHOLE_ID.test(key) &&
           name.length >= 1 &&
           name.length <= 180,
       );
