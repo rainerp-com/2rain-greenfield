@@ -6467,6 +6467,85 @@ function withStandInNames(
 
 /** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
 
+/** PAGES-1: how a part stands on a page of the company's own: its place, and
+ * what a tile or a bar pressed does to the lists of that page. */
+export interface OwnPartMarks {
+  readonly mark: (key: string) => string;
+  readonly tile?: (key: string) => string;
+  readonly bar?: (key: string) => BarLink;
+  /** Why no bar of it filters a list of the page. */
+  readonly note?: () => string | null;
+}
+/** The attributes of a link on a bar; null where it leads nowhere. */
+type BarLink = (point: ChartPoint) => string | null;
+type PartGroup = 'tiles' | 'charts' | 'links' | 'panel';
+
+/** One part of a first page, or of a page of the company's own. */
+export function firstPagePart(
+  part: FirstPageShown,
+  view: SurfaceComponentContext['view'],
+  own?: OwnPartMarks,
+): readonly [PartGroup, string] {
+  const mark = (key: string) =>
+    own?.mark(key) ?? `data-first-page-part="${escapeHtml(key)}"`;
+  const tile = (
+    key: string,
+    label: string,
+    href: string,
+    value: string,
+    more = '',
+  ) =>
+    `<li><a class="launcher-tile" href="${escapeHtml(href)}" ${mark(key)}${own?.tile?.(key) ?? ''}><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
+  const words = own?.note?.();
+  switch (part.kind) {
+    case 'card':
+      return [
+        'tiles',
+        tile(
+          part.key,
+          part.label,
+          part.href,
+          part.value ?? 'Unavailable',
+          part.note,
+        ),
+      ];
+    case 'list':
+      if (part.drawing !== undefined)
+        return [
+          'panel',
+          `<section class="panel" ${mark(part.key)}><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
+        ];
+      return [
+        'panel',
+        `<div ${mark(part.key)}>${renderQueuePreview(
+          part.tile,
+          (record, fieldId, value) =>
+            displayFieldValue(view, record, fieldId, value),
+          {
+            table: 'review-pairs',
+            open: 'Open the list',
+            none: 'No records.',
+            unavailable:
+              'These records are unavailable. Open the list to try again.',
+          },
+        )}</div>`,
+      ];
+    case 'report':
+      // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
+      if (part.chart?.parts.length)
+        return [
+          'charts',
+          `<section class="panel first-page-chart" ${mark(part.key)}><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map(), own?.bar?.(part.key))}${words ? `<p data-own-bars-apart>${escapeHtml(words)}</p>` : ''}</section>`,
+        ];
+    // falls through
+    default:
+      return [
+        'links',
+        `<a ${part.kind === 'create' && own ? `data-own-open="${escapeHtml(part.href)}" ` : ''}class="${part.kind === 'create' ? 'primary-action' : 'secondary-action'}" ${mark(part.key)} href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a>`,
+      ];
+  }
+}
+
 /** FIRST-PAGE-1: a role's page; parts of one kind in a row stand together. */
 export function firstPageBody(
   title: string,
@@ -6479,66 +6558,9 @@ export function firstPageBody(
   missing: { readonly failed: boolean; readonly noCompany: boolean },
   view: SurfaceComponentContext['view'],
 ): string {
-  const tile = (
-    key: string,
-    label: string,
-    href: string,
-    value: string,
-    more = '',
-  ) =>
-    `<li><a class="launcher-tile" href="${escapeHtml(href)}" data-first-page-part="${escapeHtml(key)}"><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
-  const one = (part: FirstPageShown): readonly [string, string] => {
-    switch (part.kind) {
-      case 'card':
-        return [
-          'tiles',
-          tile(
-            part.key,
-            part.label,
-            part.href,
-            part.value ?? 'Unavailable',
-            part.note,
-          ),
-        ];
-      case 'list':
-        if (part.drawing !== undefined)
-          return [
-            'panel',
-            `<section class="panel" data-first-page-part="${escapeHtml(part.key)}"><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
-          ];
-        return [
-          'panel',
-          `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(
-            part.tile,
-            (record, fieldId, value) =>
-              displayFieldValue(view, record, fieldId, value),
-            {
-              table: 'review-pairs',
-              open: 'Open the list',
-              none: 'No records.',
-              unavailable:
-                'These records are unavailable. Open the list to try again.',
-            },
-          )}</div>`,
-        ];
-      case 'report':
-        // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
-        if (part.chart?.parts.length)
-          return [
-            'charts',
-            `<section class="panel first-page-chart" data-first-page-part="${escapeHtml(part.key)}"><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map())}</section>`,
-          ];
-      // falls through
-      default:
-        return [
-          'links',
-          `<a class="${part.kind === 'create' ? 'primary-action' : 'secondary-action'}" data-first-page-part="${escapeHtml(part.key)}" href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a>`,
-        ];
-    }
-  };
   const groups: { group: string; html: string[] }[] = [];
   for (const part of parts) {
-    const [group, html] = one(part);
+    const [group, html] = firstPagePart(part, view);
     const last = groups.at(-1);
     if (last?.group === group && group !== 'panel') last.html.push(html);
     else groups.push({ group, html: [html] });
@@ -10362,6 +10384,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     adjustableFilters.some(
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ) ||
+    state.holds !== undefined ||
     state.referenceScope !== undefined;
   const formHidden = [
     ...declaredListParameters(state, base, { page: 1 }).entries(),
@@ -10407,7 +10430,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             '',
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
-  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
+  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, holds: undefined, referenceScope: undefined, page: 1, search: '' }).toString()}`;
   // UI-POLISH-1: one control row -- search, filters, sort, Apply, then
   // Export at its end. On a phone the row folds behind one "Filter"
   // disclosure that counts what narrows the List, so records come first; on
@@ -10417,7 +10440,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     adjustableFilters.filter(
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ).length +
-    (state.referenceScope !== undefined ? 1 : 0);
+    (state.referenceScope !== undefined ? 1 : 0) +
+    (state.holds?.length ?? 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
   const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
@@ -10434,6 +10458,18 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
                 : ''
             }`
       } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
+  // PAGES-1: and one that is kept to a value of a column.
+  const held = state.holds?.length
+    ? `<span class="muted" role="status" data-only-with>${escapeHtml(
+        state.holds
+          .map(({ field, value }) => {
+            const heading =
+              columns.find((column) => column.field === field)?.label ?? '';
+            return `Only where ${heading} is ${input.present({ values: {} } as SemanticRecordDto, field, value)}.`;
+          })
+          .join(' '),
+      )}</span>`
     : '';
   // And a file with a gap says so before it is sent to another program. It has
   // every column of the view, also one this person hid on the page.
@@ -10469,13 +10505,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     fileGaps ||
     fileQuotes ||
     onlyThese ||
+    held ||
     programSaid ||
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
     undeclaredPins
-      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
+      ? `<div class="list-notes">${programSaid}${onlyThese}${held}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut =
@@ -11933,6 +11970,8 @@ function reportChartHtml(
 function reportFigures(
   chart: ReportChart,
   rows: ReadonlyMap<string, string>,
+  /** PAGES-1: a bar that filters the lists of the page it stands on. */
+  own?: BarLink,
 ): string {
   const h = escapeHtml;
   const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
@@ -11942,6 +11981,9 @@ function reportFigures(
   // SCREENS-UPGRADE-1: a mark leads to its own row, where that row is on this
   // page; pointed at or reached by key it says what it is.
   const mark = (point: ChartPoint, html: string) => {
+    const filters = own?.(point);
+    if (filters)
+      return `<a ${filters} aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`;
     const row = point.group === undefined ? undefined : rows.get(point.group);
     return row
       ? `<a href="#${h(row)}" aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`

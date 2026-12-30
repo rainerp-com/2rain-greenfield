@@ -289,7 +289,10 @@ test('the company says by when, and makes a page, in Customize', async () => {
     /Loading: 3 working days after it began \(Monday, Tuesday, Wednesday, Thursday, Friday\)\. Before: Loading: 2 working days/u,
   );
   // The office's page now starts with what is late; the form shows it as it is.
-  await open('The first page of a role', 'Office (has a page now)');
+  await open(
+    'A page of your own, or the first of a role',
+    'Office (has a page now)',
+  );
   const place = (n: number) =>
     page.locator(`select[name="parts:${String(n)}"]`);
   assert.equal(await place(1).inputValue(), PART.newRound);

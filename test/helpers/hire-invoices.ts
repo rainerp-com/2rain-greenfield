@@ -209,3 +209,31 @@ export async function hireInvoices({
       }),
   };
 }
+
+/** What `ask` answers while nobody may read the invoices, then while nobody may
+ * read their lines: either right alone keeps their amounts back. */
+export async function withoutInvoices<T>(
+  { pool }: Pick<Hires, 'pool'>,
+  ask: () => Promise<T>,
+): Promise<readonly [T, T]> {
+  const without = async (permission: string) => {
+    const change = async (to: string) =>
+      (
+        await pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=${to} WHERE permission_id=$1`,
+          [`northstar.app:permission.${permission}`],
+        )
+      ).rowCount;
+    if (!(await change('transaction_timestamp()')))
+      throw new Error(`No right was taken away: ${permission}`);
+    try {
+      return await ask();
+    } finally {
+      await change('NULL');
+    }
+  };
+  return [
+    await without('custom_hire_invoice_read'),
+    await without('custom_hire_invoice_lines_read'),
+  ];
+}

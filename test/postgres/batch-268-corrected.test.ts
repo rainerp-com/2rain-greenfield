@@ -14,8 +14,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { CHARGED_AGAIN_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
-import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
+import {
+  withoutInvoices,
+  hireInvoices,
+  publishedEarlier,
+} from '../helpers/hire-invoices.js';
 import { generateOf, preparing } from '../helpers/prepared-bills.js';
 import {
   confirm,
@@ -255,6 +260,13 @@ test(
             await done((await put(on, 'never')).press());
             await step(on, TOOLS, 'start', at(5));
             await on.elapsed(14 * DAY + HOUR);
+            says((await on.prepare()).shown, AGAIN);
+            for (const unseen of await withoutInvoices({ pool }, async () =>
+              on.prepare().then(({ shown }) => shown),
+            )) {
+              says(unseen, CHARGED_AGAIN_UNSEEN);
+              assert.doesNotMatch(unseen, /30\.00 of|210\.00/u);
+            }
             // Nine days are 270.00, and 180.00 of the invoice still stands.
             says(await on.generate(), AGAIN);
             assert.deepEqual((await cents(on)).sort(), ['21000', '9000']);

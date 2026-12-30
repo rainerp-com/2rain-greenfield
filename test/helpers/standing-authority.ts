@@ -90,7 +90,11 @@ export async function giveRole(
 }
 
 /** The product's own decision route on the identity and verifier logins. */
-export function decisionDesk(connection: pg.PoolConfig, scope: ScheduleScope) {
+export function decisionDesk(
+  connection: pg.PoolConfig,
+  scope: ScheduleScope,
+  { kind, outcome } = { kind: STANDING_AUTHORITY_DECISION, outcome: 'grant' },
+) {
   const identityPool = new pg.Pool({
     ...connection,
     user: 'north_star_identity',
@@ -109,8 +113,8 @@ export function decisionDesk(connection: pg.PoolConfig, scope: ScheduleScope) {
   const review = (owner: SignedInOwner, company: string, authority: string) =>
     identity.review(
       {
-        kind: STANDING_AUTHORITY_DECISION,
-        outcome: 'grant',
+        kind,
+        outcome,
         company,
         targets: [authority],
       },
@@ -128,16 +132,17 @@ export function decisionDesk(connection: pg.PoolConfig, scope: ScheduleScope) {
       async (client) =>
         (
           await client.query<{ id: MintedUuid }>(
-            `SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '5 minutes','grant') AS id`,
+            `SELECT platform.staff_issue_decision($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+interval '5 minutes',$9) AS id`,
             [
               scope.tenantId,
               scope.environmentId,
               digest(owner.handle),
               owner.principalId,
               company,
-              STANDING_AUTHORITY_DECISION,
+              kind,
               [authority],
               reviewed.digest,
+              outcome,
             ],
           )
         ).rows[0]!.id,
@@ -147,7 +152,7 @@ export function decisionDesk(connection: pg.PoolConfig, scope: ScheduleScope) {
     applyStaffDecision(verifier, realm, {
       proof_id: proof,
       company_id: company,
-      decision_kind: STANDING_AUTHORITY_DECISION,
+      decision_kind: kind,
     });
   return {
     identity,

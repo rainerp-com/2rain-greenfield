@@ -13,6 +13,7 @@ import './history.js';
 import './journals.js';
 import './papers.js';
 import './presses.js';
+import './price-of-time.js';
 import './stock.js';
 import './supply.js';
 import './time.js';
@@ -23,5 +24,6 @@ export {
   answersOfRecord,
   type EngineRecordAt,
 } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
+export type { PriceOfTimeGateway } from './price-of-time.js';
 export type { FiguresOfRecord } from '../../../../packages/postgres-provider/src/engine-figure-read.js';
 export type { SourceRowsOfRecord } from '../../../../packages/postgres-provider/src/engine-source-list.js';

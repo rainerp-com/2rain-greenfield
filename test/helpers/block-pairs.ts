@@ -224,6 +224,9 @@ export const BLOCKS = {
       'saveStaffRole',
       'declareRoleReads',
       'declareFirstPage',
+      // OUTSIDE-1: who may see what of a type, for people without a role.
+      'declareOutsideView',
+      'declareOutsidePage',
     ],
     engines: [],
   },
@@ -426,7 +429,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
       'together',
       'Every type gets a list and a page.',
       CU + 'targets.ts',
-      'customizationTargets(definition: {',
+      'export function customizationTargets(',
     ],
     [
       'role',

@@ -91,6 +91,16 @@ import {
   PICK_LIST_PARAMETER,
   pickChoiceFor,
 } from './daily-stock.js';
+import {
+  asksInOurFrame,
+  awayFromFrame,
+  drawAs,
+  drawnAs,
+  frameSources,
+  inOurFrame,
+} from './own-page.js';
+import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import type {
@@ -157,6 +167,7 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
   renderMyResult,
@@ -518,7 +529,14 @@ export function createSurfaceRuntimeServer(
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      return fill ? withFormFillOffer(page) : page();
+      const answer = () => (fill ? withFormFillOffer(page) : page());
+      // PAGES-1: the record beside a company's own page asks in a frame of ours.
+      // A drawing's frame is answered by a rule of its own.
+      return gateways &&
+        asksInOurFrame(request.headers) &&
+        url.searchParams.get(DRAWING) !== 'frame'
+        ? drawAs('frame', answer)
+        : answer();
     };
     const probe = options.requestWork;
     void (probe
@@ -558,6 +576,26 @@ async function handleRequest(
     `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
+  // PAGES-1: only a page asked for by a frame of our own site may stand in one,
+  // and only our own site may hold it.
+  const framed = drawnAs() === 'frame';
+  if (framed) {
+    response.setHeader(
+      'content-security-policy',
+      String(response.getHeader('content-security-policy'))
+        .replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+        .replace('script-src ', `script-src '${OWN_FRAME_CSP_HASH}' `),
+    );
+    const asked = new URL(request.url ?? '/', 'http://surface-runtime.local');
+    if (
+      asked.pathname !== '/' ||
+      !asked.searchParams.has('surface') ||
+      WHOLE_WINDOW_ONLY.some((name) => asked.searchParams.has(name))
+    ) {
+      writeHtml(response, awayFromFrame(asked.pathname + asked.search));
+      return;
+    }
+  }
 
   if (request.method !== 'GET' && (request.method !== 'POST' || !gateways)) {
     // One code had two sentences here, branching on whether gateways are
@@ -1782,6 +1820,29 @@ async function handleRequest(
       );
       return;
     }
+    // OUTSIDE-1: a page for people outside, as staff see it before anybody.
+    if (
+      gateways?.outsideRecords &&
+      url.searchParams.has(OUTSIDE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      // It is drawn as people outside will get it: a script of ours stands only
+      // in the band for staff, which puts it there itself.
+      livePages.delete(response);
+      const said = submission?.outsideDoor;
+      const press = said === 'open' || said === 'close' ? said : undefined;
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderOutsidePreview(view, url, gateways, press),
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -2329,7 +2390,7 @@ async function handleRequest(
             )
           : rendered;
     const page = withLocalDemoIdentity(
-      gateways?.timeClock && request.method === 'GET'
+      !framed && gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(
             result,
             url,
@@ -2338,24 +2399,29 @@ async function handleRequest(
             takeTimeClockOutcome(request, response),
           )
         : result,
-      demoActors,
+      framed ? null : demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
     );
-    if (origins && request.headers.host === origins.app.host && page.mapPage) {
-      response.setHeader(
-        'content-security-policy',
-        response.getHeader('content-security-policy') +
-          '; frame-src ' +
-          origins.maps.origin,
-      );
-    }
-    if (page.holdsDrawing)
-      response.setHeader(
-        'content-security-policy',
-        `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
-      );
+    const policy = String(response.getHeader('content-security-policy'));
+    response.setHeader(
+      'content-security-policy',
+      (page.ownPage
+        ? policy.replace('script-src ', `script-src '${OWN_PAGE_CSP_HASH}' `)
+        : policy) +
+        frameSources([
+          ...(origins &&
+          request.headers.host === origins.app.host &&
+          page.mapPage
+            ? [origins.maps.origin]
+            : []),
+          ...(page.holdsDrawing || page.ownPage ? ["'self'"] : []),
+        ]),
+    );
     const toured =
-      roleGuide && request.method === 'GET' && page.statusCode === 200
+      !framed &&
+      roleGuide &&
+      request.method === 'GET' &&
+      page.statusCode === 200
         ? await withTourOnPage(
             entry,
             request,
@@ -2367,7 +2433,8 @@ async function handleRequest(
         : page;
     writeHtml(
       response,
-      assistant &&
+      !framed &&
+        assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
         ? withAssistantPanel(toured, assistant.notice)
@@ -2463,6 +2530,17 @@ function sameOriginRequest(request: IncomingMessage): boolean {
     return false;
   }
 }
+
+/** PAGES-1: pages that are never answered in a frame, whatever else their
+ * address says. */
+const WHOLE_WINDOW_ONLY = [
+  'customize',
+  'staff-names',
+  'importFile',
+  'guide',
+  'assistant',
+  OUTSIDE_PARAMETER,
+];
 
 /** AI-NEW-RECORD-1: the longest request the Builder's assistant reads. */
 const ASSISTANT_REQUEST_LIMIT = 2000;
@@ -3349,6 +3427,8 @@ function writeHtml(
 ): void {
   const staff = staffResponses.get(response);
   if (staff) result = withStaffSession(result, staff);
+  if (drawnAs() === 'frame' && !result.download)
+    result = { ...result, html: inOurFrame(result.html) };
   if (livePages.has(response))
     result = { ...result, html: withPageScript(result.html) };
   response.statusCode = result.statusCode;

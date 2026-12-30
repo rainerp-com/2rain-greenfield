@@ -732,6 +732,16 @@ declaration(
   'entityId',
   id('entity.bookkeeping_draft'),
 ).lifecycle = 'retired';
+const shownOutside = applied(repairOrders, [
+  {
+    kind: 'declareOutsideView',
+    entity: id('entity.custom_repair_order'),
+    audience: 'everyone',
+    fields: [id('field.custom_repair_order_name')],
+    stages: [id('state.custom_repair_order_done')],
+  },
+]) as Base;
+const OUTSIDE_VIEW = String((shownOutside.outsideViews as Base[])[0]!.viewId);
 const withoutRepairList = structuredClone(repairOrders);
 declaration(
   withoutRepairList,
@@ -2104,6 +2114,34 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: countsForAssemblies.entity,
   },
+  // OUTSIDE-1: the record type that is shown outside identifies it.
+  declareOutsideView: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareOutsideView',
+      entity: id('entity.custom_repair_order'),
+      audience: 'everyone',
+      fields: [id('field.custom_repair_order_name')],
+      lines: [id('field.custom_repair_order_lines_qty')],
+      stages: [id('state.custom_repair_order_done')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // OUTSIDE-1: a view the destination does not have cannot stand on a page.
+  declareOutsidePage: {
+    source: shownOutside,
+    conflict: repairOrders,
+    change: {
+      kind: 'declareOutsidePage',
+      audience: 'everyone',
+      title: 'What we repaired',
+      parts: [`cards ${OUTSIDE_VIEW}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: OUTSIDE_VIEW,
+  },
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
     source: repairOrders,
@@ -2958,6 +2996,65 @@ test('upgrade replay of a line fill identifies a destination that retired its so
     ),
     JSON.stringify(conflict),
   );
+});
+
+// OUTSIDE-1: the lines a view shows are carried, and a field of them that the
+// destination took away is named, though the record type itself is there.
+test('upgrade replay of a view shown outside carries its lines and finds a line field that went', () => {
+  const QTY = id('field.custom_repair_order_lines_qty');
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(patch(change));
+  const gone = structuredClone(repairOrders);
+  declaration(gone, 'fields', 'fieldId', QTY).lifecycle = 'retired';
+  const conflict = inspectReplay(gone, [recorded], repairOrders);
+  assert.equal(conflict.status, 'replayConflict');
+  assert.ok(
+    conflict.findings.some(
+      (f) =>
+        f.patchKind === 'declareOutsideView' &&
+        f.code === 'RETIRED_TARGET' &&
+        f.subject === QTY,
+    ),
+    JSON.stringify(conflict),
+  );
+  const [view] = (applied(repairOrders, [recorded]) as Base).outsideViews as {
+    parts: unknown[];
+  }[];
+  assert.deepEqual(view!.parts.at(-1), {
+    kind: 'lines',
+    relationId: id('relation.custom_repair_order_lines_parent'),
+    parts: [{ kind: 'field', fieldId: QTY }],
+  });
+});
+
+// A field of a linked record is one word in the change, and both of its IDs
+// are found: the link, and the field at its end.
+test('upgrade replay of a view shown outside finds a link or a linked field that went', () => {
+  const [LINK, NAME] = [
+    id('relation.custom_repair_order_lines_item'),
+    id('field.item_name'),
+  ];
+  const { change } = cases.declareOutsideView;
+  const recorded = customization.preparePatchForRecording(
+    patch({ ...change, lines: [`${LINK}>${NAME}`] }),
+  );
+  const same = inspectReplay(repairOrders, [recorded], repairOrders);
+  assert.notEqual(same.status, 'replayConflict', JSON.stringify(same));
+  for (const [section, key, subject] of [
+    ['relations', 'relationId', LINK],
+    ['fields', 'fieldId', NAME],
+  ] as const) {
+    const gone = structuredClone(repairOrders);
+    declaration(gone, section, key, subject).lifecycle = 'retired';
+    const conflict = inspectReplay(gone, [recorded], repairOrders);
+    assert.equal(conflict.status, 'replayConflict');
+    assert.ok(
+      conflict.findings.some(
+        (f) => f.code === 'RETIRED_TARGET' && f.subject === subject,
+      ),
+      JSON.stringify(conflict),
+    );
+  }
 });
 
 // BILLING-BINDINGS-1B2 fix round 1 (review nit, design §5.1): a possession

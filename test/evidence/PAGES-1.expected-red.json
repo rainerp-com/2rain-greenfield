@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "packet": "PAGES-1",
+  "entries": [
+    {
+      "name": "pages1-page-without-a-role",
+      "claim": "A company's own page is there only for a person who holds one of its roles in that company; for anybody else it is as if it did not exist.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    .filter(({ roles }) => roles.some((role) => held.includes(role)))\n",
+      "replacement": "    .filter(() => held !== undefined)\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "a page of another role, and one that is not there, are the s"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "a page of another role, and one that is not there, are the same answer",
+          "expected": "200 !== 404"
+        }
+      ]
+    },
+    {
+      "name": "pages1-list-kept-from-a-role",
+      "claim": "A list that rests on a field kept from the person is not on the page, not even by its name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  if (!seen) return null;\n  const list = seen instanceof Error ? surface.list! : seen.list;\n",
+      "replacement": "  if (!seen)\n    return {\n      ...listAt(view, part, surface, company, said, surface.list!),\n      seen: { own: surface, list: surface.list!, shown: undefined },\n    };\n  const list = seen instanceof Error ? surface.list! : seen.list;\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "a role that is kept from a field does not meet what rests on"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "a role that is kept from a field does not meet what rests on it, not by name",
+          "expected": "expected to not match the regular expression /Urgent"
+        }
+      ]
+    },
+    {
+      "name": "pages1-words-of-a-hidden-field",
+      "claim": "A field or view that is kept from a person is not named above a list they were sent, and nothing is said to narrow a list that shows all.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const list = seen instanceof Error ? surface.list! : seen.list;\n",
+      "replacement": "  const list = surface.list!;\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "a person who may not see the field is not told by what the"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "a person who may not see the field is not told by what the sender’s list was narrowed",
+          "expected": "words over a list that shows all"
+        }
+      ]
+    },
+    {
+      "name": "pages1-hidden-in-another-company",
+      "claim": "A field of records that all companies share, kept from a person in one of their companies, is not named above such a list on a page of another company either.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  return company && (surface.list?.source || query.legalEntityScope)\n",
+      "replacement": "  return company && query !== undefined\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "nor is one who may not see it in another company, where all "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "nor is one who may not see it in another company, where all companies share the records",
+          "expected": "words over a list that shows all"
+        }
+      ]
+    },
+    {
+      "name": "pages1-state-of-another-company",
+      "claim": "How a list was read in one company says nothing of it on the page of another.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      given.getAll(parameter).some((one) => one !== company));\n",
+      "replacement": "      false);\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "one company for the whole page: the state and the record of "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "one company for the whole page: the state and the record of another are dropped",
+          "expected": "a state of B narrowed A"
+        }
+      ]
+    },
+    {
+      "name": "pages1-record-of-another-company",
+      "claim": "A record of another company never stands beside the page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  if (named.some((one) => one !== company)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "one company for the whole page: the state and the record of "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "one company for the whole page: the state and the record of another are dropped",
+          "expected": "expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pages1-frame-of-another-site",
+      "claim": "Only a frame of our own site is answered with a page of ours in it.",
+      "file": "apps/web/src/own-page.ts",
+      "original": "  headers['sec-fetch-dest'] === 'iframe' &&\n  headers['sec-fetch-site'] === 'same-origin';",
+      "replacement": "  headers['sec-fetch-dest'] === 'iframe';",
+      "test": {
+        "files": ["test/unit/own-page-drawn.test.ts"],
+        "namePattern": "only a frame of our own site is one"
+      },
+      "kills": [
+        {
+          "file": "test/unit/own-page-drawn.test.ts",
+          "name": "only a frame of our own site is one",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "pages1-second-press-unasked",
+      "claim": "A press is never sent over one that has no answer yet without a question.",
+      "file": "apps/web/src/own-page-client.ts",
+      "original": "    if (running && !(await ask(",
+      "replacement": "    if (false && !(await ask(",
+      "test": {
+        "files": ["test/postgres/own-pages-clicks.test.ts"],
+        "namePattern": "two quick presses: the first one’s answer is not lost withou"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages-clicks.test.ts",
+          "name": "two quick presses: the first one’s answer is not lost without a question",
+          "expected": "dialog\\.own-ask"
+        }
+      ]
+    }
+  ]
+}

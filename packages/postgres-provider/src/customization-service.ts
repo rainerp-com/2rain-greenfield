@@ -185,6 +185,12 @@ import {
   type ContentAddressedArtifact,
   type StorageTargetPayloadV1,
 } from '@north-star/compiler';
+import {
+  declaresOutsideViews,
+  newFormerCostProblem,
+} from '../../canonical-model/src/outside-view.js';
+import { formerCostsOf } from './former-starting-values.js';
+import { writeOutsideNotes } from './outside-door.js';
 import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
@@ -3450,17 +3456,34 @@ export class PostgresCustomizationService {
       }
     | undefined;
 
-  async #liveOffers(context: TrustedRequestContext, revisionId: MintedUuid) {
-    const key = `${context.tenantId}/${context.environmentId}/${revisionId}`;
+  async #liveOffers(
+    context: TrustedRequestContext,
+    revisionId: MintedUuid,
+    fence: bigint | number | string,
+  ) {
+    // OUTSIDE-1: the same design after a rollback may offer less, for what was
+    // live in between.
+    const key = `${context.tenantId}/${context.environmentId}/${revisionId}/${String(fence)}`;
     const held = this.#offers;
     if (held?.key === key) return held;
     const definition = parseNormalizedApplicationPackageJson(
       await this.#desiredState(context, revisionId),
     ) as unknown as Parameters<typeof customizationTargets>[0];
-    const { targets, whole } = readOffers(definition);
+    const { targets, whole } = readOffers(definition, {
+      costs: await this.#formerCosts(context),
+    });
     const live = Object.freeze({ key, definition, targets });
     if (whole) this.#offers = live;
     return live;
+  }
+
+  /** OUTSIDE-1: what held an item's cost in any release that was live. */
+  async #formerCosts(context: TrustedRequestContext) {
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => formerCostsOf(client, context),
+    );
   }
 
   async #targetsAndDefinition(actor?: TrustedRequestContext): Promise<{
@@ -3473,6 +3496,7 @@ export class PostgresCustomizationService {
     const { definition, targets } = await this.#liveOffers(
       context,
       active.revisionId,
+      pointer.fence,
     );
     const roles = await this.#permissionRoles(context);
     const options = targets.popupActions ?? [];
@@ -4151,6 +4175,25 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_BILLING_BINDING_INVALID',
         message: share,
       };
+    // OUTSIDE-1: asked of the change being saved, for no design knows alone
+    // what its fields held in the releases before it.
+    if (declaresOutsideViews(normalized)) {
+      const costs = await this.#formerCosts(context);
+      const live = parseNormalizedApplicationPackageJson(
+        prepared.live.normalizedDefinitionBytes,
+      );
+      const once = newFormerCostProblem(live, normalized, costs);
+      if (once)
+        return {
+          status: 'refused',
+          code: 'CUSTOMIZE_OUTSIDE_VIEW_INVALID',
+          message: once.rule,
+          ...memberWhere(
+            provisional,
+            ({ kind }) => kind === 'declareOutsideView',
+          ),
+        };
+    }
     // TICK-ACT-1, BUTTON-ACTS-1: applying a stored button never fails for what it
     // does, so that later changes and upgrades go on; a new one is refused here,
     // on the design it leads to.
@@ -4615,8 +4658,13 @@ export class PostgresCustomizationService {
         change.kind === 'changeSet'
           ? new Set(
               (
-                (await this.#liveOffers(context, active.revisionId)).definition
-                  .operations ?? []
+                (
+                  await this.#liveOffers(
+                    context,
+                    active.revisionId,
+                    active.pointer.fence,
+                  )
+                ).definition.operations ?? []
               ).map((one) => String(one.operationId)),
             )
           : null;
@@ -5361,6 +5409,20 @@ export class PostgresCustomizationService {
       throw staffReviewSqlRefusal(error);
     });
     return rows?.[0]?.staff_withdraw_review_request === true;
+  }
+
+  /** OUTSIDE-1: what each release that went live shows outside; how many. */
+  async writeOutsideNotes(verifier: pg.Pool): Promise<number> {
+    const context = await this.#context();
+    return writeOutsideNotes(
+      verifier,
+      this.connection.runtimePool,
+      context,
+      async (revisionId) =>
+        parseNormalizedApplicationPackageJson(
+          await this.#desiredState(context, revisionId as MintedUuid),
+        ),
+    );
   }
 
   /**

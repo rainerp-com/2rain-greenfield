@@ -164,6 +164,7 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/own-page.test.ts',
     'test/unit/design-writes.test.ts',
     'test/unit/source-report-choice.test.ts',
     'test/unit/stored-release-reads-shipped.test.ts',
@@ -228,6 +229,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
+    'test/unit/outside-page-stored.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -287,6 +289,7 @@ export const reachabilityProducers = [
     'test/unit/tax-catalog-bindings.test.ts',
     'test/unit/visible-text.test.ts',
     'test/unit/company-query-who.test.ts',
+    'test/unit/outside-door.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -348,6 +351,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/picture.test.ts',
     'test/unit/rate-asks.test.ts',
+    'test/unit/outside-view-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -406,6 +410,7 @@ export const reachabilityProducers = [
     'test/unit/stock-tracking-screen.test.ts',
     'test/unit/tax-report-page.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/own-page-drawn.test.ts',
     'test/unit/ready-made-set-sources.test.ts',
     'test/unit/stock-source-own-documents.test.ts',
     'test/unit/gathered-cost.test.ts',
@@ -471,6 +476,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
+    'test/unit/pressed-words.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -531,6 +537,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
+    'test/unit/outside-page.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -591,6 +598,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/small-picture.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

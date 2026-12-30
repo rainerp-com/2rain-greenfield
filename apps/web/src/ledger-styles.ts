@@ -343,6 +343,8 @@ body.customize-page{display:block;padding:0;overflow-wrap:anywhere}
 .data-table-wrap tbody tr:last-child td{border-bottom:0}
 .data-table-wrap tbody tr:hover td{background:var(--sunk)}
 .data-table-wrap td:has(.cell-numeric),.data-table-wrap [data-cell-kind=number]{text-align:right}
+/* What an engine says under its value wraps; one line of it hid the value. */
+.data-table-wrap [data-figure-note]{display:inline-block;max-width:36ch;white-space:normal}
 .record-link{color:var(--accent-text);font-weight:500}
 .data-table-wrap td[data-column-priority="0"] .record-link{white-space:nowrap}
 .data-panel>.data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}

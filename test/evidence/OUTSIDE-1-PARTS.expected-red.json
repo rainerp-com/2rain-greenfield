@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-PARTS",
+  "entries": [
+    {
+      "name": "outside-parts-asks-kept",
+      "claim": "Beside a picture the rights of the lines and of the links are still asked.",
+      "file": "db/migrations/0410_outside_lines.sql",
+      "original": "  SELECT coalesce(jsonb_object_agg(i.key, i.value->'asks'), '{}') INTO NEW.asks FROM jsonb_each(items) i WHERE NEW.shown ? i.key AND i.value ? 'asks';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-parts.test.ts"],
+        "namePattern": "^(?:the right to files takes the page off, a right of the lines or of a link that part alone)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-parts.test.ts",
+          "name": "the right to files takes the page off, a right of the lines or of a link that part alone",
+          "expected": "custom_jobs_lines"
+        }
+      ]
+    },
+    {
+      "name": "outside-parts-signed-in-words",
+      "claim": "An owner reads the lines and the linked records of a view that shows a picture too.",
+      "file": "db/migrations/0411_outside_pictures.sql",
+      "original": "\n          || north_star_internal.outside_said_beside(d.signed, g.key), '; '",
+      "replacement": ", '; '",
+      "test": {
+        "files": ["test/postgres/outside-parts.test.ts"],
+        "namePattern": "^(?:one view gives its fields, a picture, lines and what both link to, and an owner reads all of it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-parts.test.ts",
+          "name": "one view gives its fields, a picture, lines and what both link to, and an owner reads all of it",
+          "expected": "and the lines of each record"
+        }
+      ]
+    },
+    {
+      "name": "outside-parts-linked-anyway-in-words",
+      "claim": "An owner reads before the yes that a linked record is shown without a yes of its own.",
+      "file": "db/migrations/0411_outside_pictures.sql",
+      "original": "WHEN EXISTS (SELECT FROM i WHERE i.v->>'kind' = 'linked') THEN '. A linked",
+      "replacement": "WHEN false THEN '. A linked",
+      "test": {
+        "files": ["test/postgres/outside-parts.test.ts"],
+        "namePattern": "^(?:one view gives its fields, a picture, lines and what both link to, and an owner reads all of it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-parts.test.ts",
+          "name": "one view gives its fields, a picture, lines and what both link to, and an owner reads all of it",
+          "expected": "A linked record is shown there also"
+        }
+      ]
+    },
+    {
+      "name": "outside-parts-off-before-the-yes",
+      "claim": "Whoever signs without a right reads before the yes what stays off.",
+      "file": "db/migrations/0412_outside_customer.sql",
+      "original": "jsonb_build_object('views', views, 'off', (SELECT coalesce(",
+      "replacement": "jsonb_build_object('views', views, 'off', '[]'::jsonb, 'none', (SELECT coalesce(",
+      "test": {
+        "files": ["test/postgres/outside-parts.test.ts"],
+        "namePattern": "^(?:what stays off because the signer lacks a right is said before the yes, and is not signed)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-parts.test.ts",
+          "name": "what stays off because the signer lacks a right is said before the yes, and is not signed",
+          "expected": "Stays off with this yes"
+        }
+      ]
+    },
+    {
+      "name": "outside-parts-another-door",
+      "claim": "A door that breaks a whole look does not hold up the others.",
+      "file": "packages/postgres-provider/src/outside-pictures.ts",
+      "original": "turn = turn !== null && named ? after(turn) : randomUUID();",
+      "replacement": "turn = named ? turn : null;",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "^(?:a look that breaks as a whole goes on at another door and another company)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "a look that breaks as a whole goes on at another door and another company",
+          "expected": "waits behind|broke \\d+ of 600"
+        }
+      ]
+    }
+  ]
+}

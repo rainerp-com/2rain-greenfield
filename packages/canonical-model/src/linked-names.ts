@@ -10,7 +10,10 @@
  */
 import type { DocumentTemplateRevision } from './document-template-schema.js';
 import type { PaperDefinition } from './linked-paper.js';
+import { placeToken } from './link-label.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
+
+export { placeToken };
 
 /** An older reader would print the field of the wrong record, or nothing. */
 export const LINKED_NAME_SURFACE_READER = 257;
@@ -33,13 +36,6 @@ export const isLinkedPlace = <T extends Place>(
   place: T,
 ): place is LinkedPlace<T> => place.via !== undefined;
 export const isOwnPlace = (place: Place): boolean => place.via === undefined;
-
-/**
- * One place by its links and its field: what a form, the drafter and the list
- * of parts left out call it. No ID holds the sign between them.
- */
-export const placeToken = ({ via, fieldId }: Place): string =>
-  [...(via ?? []).map(({ relationId }) => relationId), fieldId].join('>');
 
 export const printsLinkedNames = (
   revision: Pick<DocumentTemplateRevision, 'layout'>,
@@ -233,6 +229,8 @@ export function linkedChoices(
   entityId: string,
   company: boolean,
   linkLabel: (relationId: string) => string,
+  /** How many links away. */
+  hops: 1 | 2 = 2,
 ): readonly LinkedChoice[] {
   // The type's own list, else the one that shows most of its records.
   const listFor = (target: string) => {
@@ -272,7 +270,7 @@ export function linkedChoices(
               ]
             : [];
         }),
-        ...(here.length < 2 ? from(target, here, said) : []),
+        ...(here.length < hops ? from(target, here, said) : []),
       ];
     });
   return from(entityId, [], []);

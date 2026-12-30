@@ -160,6 +160,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareMonthlyBooks',
   'declareOwnCompanyBills',
   'declareOrderedCost',
+  'declareOutsideView',
+  'declareOutsidePage',
   'declareMadePlan',
   'declareCostPlan',
   'declareStartingValue',
@@ -451,6 +453,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
+ * and OUTSIDE-1, no part of a design, asked by the door itself (migration
+ * `outside_door`): without it no page of a company opens to anybody outside:
+ *   outsideDoor    an owner may open pages for people outside with a passkey
  * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
@@ -478,6 +483,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'directDelivery',
   'billArrivalAlone',
   'takeOffFiles',
+  'outsideDoor',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
