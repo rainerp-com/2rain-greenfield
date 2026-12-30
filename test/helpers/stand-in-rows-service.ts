@@ -84,6 +84,8 @@ export class StandInAccount {
   pageSize = 500;
   /** The last day it shows whole; null: it shows no day whole. */
   wholeTo: string | null | undefined;
+  /** The first day it shows, whatever day it was asked for. */
+  wholeFrom: string | undefined;
   constructor(name: string) {
     this.name = name;
   }
@@ -104,7 +106,8 @@ export class StandInAccount {
       ({ state }) => (state ?? 'settled') === 'settled',
     );
   }
-  page(from: string, today: string, after: string | null): Answer {
+  page(asked: string, today: string, after: string | null): Answer {
+    const from = this.wholeFrom ?? asked;
     const cents = (value: number) => (value / 100).toFixed(2);
     const all = [...this.movements.values()].filter(({ day }) => day >= from);
     const at = Number(after ?? 0);

@@ -38,15 +38,17 @@ CREATE TABLE platform.outside_takers (
   -- What the person who makes the connection has to hold beside the owner's seat.
   permission_id text, resource_id text,
   -- (company, account) holds what the rows go into; (company, account) why it takes none now;
-  -- (connection, asking) takes them; (company, release, fence) who reads them.
-  hold_function text, ready_function text, take_function text, read_function text,
+  -- (connection, asking) takes them; (company, release, fence) who reads them; (company)
+  -- shows what a row stands on or may be: key, day, amount, words. The act by which a person
+  -- answers a row is a button, so it is registered beside the buttons (registerRowsTaker).
+  hold_function text, ready_function text, take_function text, read_function text, show_function text,
   CHECK ((permission_id IS NULL) = (resource_id IS NULL)),
-  CHECK (num_nulls(hold_function, ready_function, take_function, read_function) IN (0, 4))
+  CHECK (num_nulls(hold_function, ready_function, take_function, read_function, show_function) IN (0, 5))
 );
 INSERT INTO platform.outside_takers VALUES
   ('northstar.bank:source.lines','money','northstar.ledger:permission.bank_reconcile','northstar.ledger:capability.bank',
-    'bank_rows_hold','bank_rows_ready','bank_rows_take','bank_lines_may'),
-  ('northstar.outside:source.rows','quantity',NULL,NULL,NULL,NULL,NULL,NULL);
+    'bank_rows_hold','bank_rows_ready','bank_rows_take','bank_lines_may','bank_rows_shown'),
+  ('northstar.outside:source.rows','quantity',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 
 CREATE TABLE platform.outside_feeds (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
@@ -64,7 +66,7 @@ CREATE TABLE platform.outside_feeds (
   ask_all boolean NOT NULL DEFAULT false, asked_all boolean NOT NULL DEFAULT false,
   last_good_at timestamptz,
   broken_since timestamptz,
-  broken_why text CHECK (broken_why IN ('keyRefused','lapsed','notReached','busy','contract','otherAccount','otherCurrency','personLeft','accountTakesNone')),
+  broken_why text CHECK (broken_why IN ('keyRefused','lapsed','notReached','busy','contract','otherAccount','otherCurrency','personLeft','accountTakesNone','companyEnded','endless')),
   broken_detail text CHECK (char_length(broken_detail) <= 100),
   -- The balance less all settled rows, as the first finished asking had it, and what the last one lacks.
   balance_start numeric, balance_lacks numeric, balance_since timestamptz,
@@ -94,6 +96,8 @@ CREATE TABLE platform.outside_fetches (
   ticket uuid UNIQUE, ticket_until timestamptz,
   whole_first date, whole_last date, balance numeric,
   begun_at timestamptz NOT NULL DEFAULT clock_timestamp(), ended_at timestamptz,
+  -- Since when page follows page. A stop of an hour, ours or the service's, begins it anew.
+  going_since timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tenant_id, environment_id, fetch_id),
   CHECK ((ticket IS NULL) = (ticket_until IS NULL)), CHECK ((state = 'asking') = (ended_at IS NULL)),
   CHECK (state = 'asking' OR ticket IS NULL),
@@ -353,6 +357,21 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND EXISTS (SELECT FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (i.tenant_id, i.environment_id, i.import_id)
         AND l.live AND l.day BETWEEN x.first_day AND x.last_day)
 $$;
+-- A connection that still goes on and changed lines of this coming-in, or brought again what
+-- it had changed or withdrawn. What it brought cannot be taken back before it is ended.
+CREATE FUNCTION north_star_internal.bank_connection_since(coming uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT f.label FROM platform.bank_imports i
+    JOIN platform.bank_imports x ON (x.tenant_id, x.environment_id, x.company_id, x.account_id, x.currency_code, x.state) = (i.tenant_id, i.environment_id, i.company_id, i.account_id, i.currency_code, 'stands')
+      AND x.import_id <> i.import_id AND x.recorded_at >= i.recorded_at
+    JOIN platform.outside_feeds f ON f.connection_id = x.connection_id AND f.ended_at IS NULL
+    WHERE (i.tenant_id, i.environment_id, i.import_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
+      AND (EXISTS (SELECT FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id, l.gone_import_id) = (i.tenant_id, i.environment_id, i.import_id, x.import_id))
+        OR EXISTS (SELECT FROM platform.bank_lines g JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.import_id) = (x.tenant_id, x.environment_id, x.import_id)
+            AND ((l.day, l.amount) = (g.day, g.amount) OR l.bank_number = g.bank_number)
+          WHERE (g.tenant_id, g.environment_id, g.gone_import_id) = (i.tenant_id, i.environment_id, i.import_id)))
+    ORDER BY x.recorded_at DESC, x.import_id LIMIT 1
+$$;
 -- From 0412: not what a living connection brought.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_take_back(company uuid, args jsonb, invocation uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
@@ -376,6 +395,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT count(*) INTO bound FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id)
     AND l.live AND north_star_internal.bank_line_bound(l.line_id);
   IF bound > 0 THEN RAISE EXCEPTION 'bank.linesBound: %', bound; END IF;
+  later := north_star_internal.bank_connection_since(i.import_id);
+  IF later IS NOT NULL THEN RAISE EXCEPTION 'bank.importConnectionFirst: %', later; END IF;
   -- A later one stands on a line of this: that one goes first, or its line would be nobody's.
   IF EXISTS (SELECT FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id)
       AND l.gone_import_id IS NOT NULL) THEN
@@ -573,6 +594,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'back', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.gone_import_id) = (t, e, i.import_id)),
       'again', north_star_internal.bank_counted_since(i.import_id),
       -- A later one that brought such a line again: that one goes first.
+      'connectionFirst', north_star_internal.bank_connection_since(i.import_id),
       'cameAgain', north_star_internal.bank_came_again(i.import_id)); END IF;
   -- Before a reconciliation is discarded: how many typed lines go with it, and what came later
   -- and counted them as here.
@@ -671,15 +693,17 @@ $$;
 
 -- When a line goes, by whatever way, the row that stood on it waits; when it stands up
 -- again, or another line stands for it, the row goes with it. A coming-in of the connection
--- itself that a person takes back was left by that person.
+-- itself that a person takes back was left by that person; a row of another connection that
+-- stood on such a line was left by nobody, and waits.
 CREATE FUNCTION north_star_internal.bank_lines_rows_follow() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF NOT NEW.live THEN
-    UPDATE platform.outside_rows r SET stand = CASE WHEN r.state <> 'settled' THEN r.state WHEN own THEN 'left' ELSE 'waits' END,
-        why = CASE WHEN r.state = 'settled' AND NOT own THEN 'gone' END,
-        left_by = CASE WHEN r.state = 'settled' AND own THEN NEW.gone_principal_id END, left_at = CASE WHEN r.state = 'settled' AND own THEN clock_timestamp() END,
+    UPDATE platform.outside_rows r SET stand = CASE WHEN r.state <> 'settled' THEN r.state WHEN o.taken_of = r.connection_id THEN 'left' ELSE 'waits' END,
+        why = CASE WHEN r.state = 'settled' AND o.taken_of IS DISTINCT FROM r.connection_id THEN 'gone' END,
+        left_by = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN NEW.gone_principal_id END,
+        left_at = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN clock_timestamp() END,
         stands_on = CASE WHEN r.state = 'settled' THEN r.stands_on END
-      FROM (SELECT NEW.gone_reason = 'takenBack' AND i.way = 'connection' AS own FROM platform.bank_imports i
+      FROM (SELECT CASE WHEN NEW.gone_reason = 'takenBack' THEN i.connection_id END AS taken_of FROM platform.bank_imports i
         WHERE (i.tenant_id, i.environment_id, i.import_id) = (NEW.tenant_id, NEW.environment_id, NEW.import_id)) o
       WHERE (r.tenant_id, r.environment_id, r.stands_on) = (NEW.tenant_id, NEW.environment_id, NEW.line_id);
     RETURN NULL; END IF;
@@ -701,13 +725,15 @@ CREATE INDEX bank_lines_replacing ON platform.bank_lines (tenant_id, environment
 -- holds the account and has asked every wall; two of them stand on the tables as well.
 CREATE FUNCTION north_star_internal.bank_rows_write(f platform.outside_feeds, x platform.outside_fetches, invocation uuid, work jsonb, who uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE made uuid := gen_random_uuid(); reason text; BEGIN
+DECLARE made uuid := gen_random_uuid(); reason text; first date; BEGIN
   IF jsonb_array_length(work) = 0 THEN RETURN; END IF;
-  -- Its days are those the service showed whole, never the first and last of its rows.
+  -- Its days are those the service showed whole, never the first and last of its rows; and
+  -- none before the connection's first day, whose rows never become lines.
+  IF x.whole_last >= f.first_day THEN first := greatest(x.whole_first, f.first_day); END IF;
   INSERT INTO platform.bank_imports (tenant_id, environment_id, company_id, import_id, account_id, currency_code, way, connection_id,
       first_day, last_day, whole, closing_balance, closing_day, lines_came, lines_here, principal_id, invocation_id)
     SELECT f.tenant_id, f.environment_id, f.company_id, made, f.account_id, f.currency_code, 'connection', f.connection_id,
-      x.whole_first, x.whole_last, x.whole_first IS NOT NULL, x.balance, CASE WHEN x.balance IS NOT NULL THEN
+      first, CASE WHEN first IS NOT NULL THEN x.whole_last END, first IS NOT NULL, x.balance, CASE WHEN x.balance IS NOT NULL THEN
         north_star_internal.business_day(f.tenant_id, f.environment_id, f.company_id, clock_timestamp()) END,
       (SELECT count(*) FROM jsonb_array_elements(work) w WHERE w->>'act' <> 'gone'), 0, who, invocation;
   FOREACH reason IN ARRAY ARRAY['changed', 'gone'] LOOP
@@ -878,16 +904,26 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND f.source_id = 'northstar.bank:source.lines'
 $$;
 
+-- What the rows of this company stand on, or may be: for the general list.
+CREATE FUNCTION north_star_internal.bank_rows_shown(company uuid) RETURNS TABLE (key uuid, day date, amount bigint, words text)
+LANGUAGE sql STABLE ROWS 100000 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT l.line_id, l.day, l.amount, l.words FROM platform.bank_lines l
+    WHERE (l.tenant_id, l.environment_id, l.company_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
+      AND l.line_id IN (SELECT coalesce(r.stands_on, r.may_be) FROM platform.outside_rows r WHERE (r.tenant_id, r.environment_id, r.company_id) = (l.tenant_id, l.environment_id, l.company_id))
+$$;
+
 -- ---------------------------------------------------------------------------
 -- The rows process: what is due, one ticket, one answer.
 -- ---------------------------------------------------------------------------
+-- Twenty for each service, so one with many that are late keeps no other service waiting.
 CREATE FUNCTION platform.outside_due() RETURNS TABLE (tenant_id uuid, environment_id uuid, company_id uuid, connection_id uuid, connector_id text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT f.tenant_id, f.environment_id, f.company_id, f.connection_id, f.connector_id FROM platform.outside_feeds f
+  SELECT q.tenant_id, q.environment_id, q.company_id, q.connection_id, q.connector_id FROM (
+    SELECT f.*, row_number() OVER (PARTITION BY f.connector_id ORDER BY f.next_at, f.connection_id) AS nth FROM platform.outside_feeds f
     JOIN platform.connections c ON c.connection_id = f.connection_id
     WHERE f.ended_at IS NULL AND c.status = 'active' AND f.next_at <= clock_timestamp()
       AND NOT EXISTS (SELECT FROM platform.outside_fetches x WHERE x.connection_id = f.connection_id AND x.ticket_until > clock_timestamp())
-    ORDER BY f.next_at, f.connection_id LIMIT 20 $$;
+    ) q WHERE q.nth <= 20 ORDER BY q.next_at, q.connection_id $$;
 
 -- The days from the first one wanted to the one before the last good asking that no
 -- finished asking showed whole.
@@ -904,6 +940,13 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
     WHERE (f.tenant_id, f.environment_id, f.connection_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
 $$;
 
+-- Why a connection may not be asked now, or its answer kept; NULL: it may.
+CREATE FUNCTION north_star_internal.outside_not_now(f platform.outside_feeds, ready_function text) RETURNS text
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  RETURN CASE WHEN NOT north_star_internal.connection_company_live(f.company_id) THEN 'companyEnded'
+    WHEN NOT north_star_internal.outside_person(f.company_id, f.source_id, f.made_by) THEN 'personLeft'
+    ELSE north_star_internal.outside_call(ready_function, f.company_id, f.account_id) END; END $$;
+
 -- One ticket for one page; NULL: nothing is asked now.
 CREATE FUNCTION platform.outside_begin(connection uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -915,8 +958,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO x FROM platform.outside_fetches y WHERE y.connection_id = f.connection_id AND y.state = 'asking' FOR UPDATE;
   IF x.ticket_until > clock_timestamp() THEN RETURN NULL; END IF;
   SELECT * INTO k FROM platform.outside_takers y WHERE y.source_id = f.source_id;
-  why := CASE WHEN NOT north_star_internal.outside_person(f.company_id, f.source_id, f.made_by) THEN 'personLeft'
-    ELSE north_star_internal.outside_call(k.ready_function, f.company_id, f.account_id) END;
+  why := north_star_internal.outside_not_now(f, k.ready_function);
   IF why IS NOT NULL THEN PERFORM north_star_internal.outside_break(connection, why, NULL, clock_timestamp() + interval '6 hours'); RETURN NULL; END IF;
   IF x.fetch_id IS NULL THEN
     from_day := CASE WHEN f.last_good_at IS NULL OR f.ask_all THEN f.first_day ELSE greatest(f.first_day, least(
@@ -924,7 +966,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     INSERT INTO platform.outside_fetches (tenant_id, environment_id, company_id, connection_id, from_day, bookmark_first)
       VALUES (t, e, f.company_id, f.connection_id, from_day, CASE WHEN f.ask_all THEN NULL ELSE f.bookmark END) RETURNING * INTO x;
     IF f.ask_all THEN UPDATE platform.outside_feeds y SET bookmark = NULL WHERE y.connection_id = f.connection_id; f.bookmark := NULL; END IF; END IF;
-  UPDATE platform.outside_fetches y SET ticket = gen_random_uuid(), ticket_until = clock_timestamp() + interval '10 minutes'
+  UPDATE platform.outside_fetches y SET ticket = gen_random_uuid(), ticket_until = clock_timestamp() + interval '10 minutes',
+      going_since = CASE WHEN f.asked_at > clock_timestamp() - interval '1 hour' THEN y.going_since ELSE clock_timestamp() END
     WHERE (y.tenant_id, y.environment_id, y.fetch_id) = (t, e, x.fetch_id) RETURNING * INTO x;
   UPDATE platform.outside_feeds y SET asked_at = clock_timestamp() WHERE y.connection_id = f.connection_id;
   RETURN jsonb_build_object('ticket', x.ticket, 'connector', f.connector_id, 'account', f.account_there, 'currency', f.currency_code,
@@ -978,8 +1021,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF c.status <> 'active' OR f.ended_at IS NOT NULL THEN RAISE EXCEPTION 'outside.ended'; END IF;
   SELECT * INTO x FROM platform.outside_fetches y WHERE (y.tenant_id, y.environment_id, y.ticket) = (t, e, page_ticket) FOR UPDATE;
   IF NOT FOUND OR x.ticket_until <= now_at THEN RAISE EXCEPTION 'outside.ticketOver'; END IF;
-  why := CASE WHEN NOT north_star_internal.outside_person(f.company_id, f.source_id, f.made_by) THEN 'personLeft'
-    ELSE north_star_internal.outside_call(k.ready_function, f.company_id, f.account_id) END;
+  why := north_star_internal.outside_not_now(f, k.ready_function);
   IF why IS NOT NULL THEN
     UPDATE platform.outside_fetches y SET ticket = NULL, ticket_until = NULL WHERE (y.tenant_id, y.environment_id, y.fetch_id) = (t, e, x.fetch_id);
     PERFORM north_star_internal.outside_break(f.connection_id, why, NULL, now_at + interval '6 hours');
@@ -1064,6 +1106,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.outside_fetches y SET pages = y.pages + 1, rows_came = y.rows_came + came, ticket = NULL, ticket_until = NULL
     WHERE (y.tenant_id, y.environment_id, y.fetch_id) = (t, e, x.fetch_id) RETURNING * INTO x;
   IF (said->>'more')::boolean THEN
+    -- A day of pages without an end is no answer: said, and begun again a day later.
+    IF x.going_since <= now_at - interval '24 hours' THEN
+      UPDATE platform.outside_fetches y SET state = 'failed', why = 'endless', ended_at = now_at WHERE (y.tenant_id, y.environment_id, y.fetch_id) = (t, e, x.fetch_id);
+      UPDATE platform.outside_feeds y SET bookmark = x.bookmark_first WHERE y.connection_id = f.connection_id;
+      PERFORM north_star_internal.outside_break(f.connection_id, 'endless', NULL, now_at + interval '1 day');
+      RETURN jsonb_build_object('state', 'broken', 'why', 'endless'); END IF;
     -- Forty pages in one go; the rest a minute later.
     IF x.pages % 40 = 0 THEN UPDATE platform.outside_feeds y SET next_at = now_at + interval '1 minute' WHERE y.connection_id = f.connection_id; END IF;
     RETURN jsonb_build_object('state', CASE WHEN x.pages % 40 = 0 THEN 'later' ELSE 'more' END); END IF;
@@ -1112,6 +1160,10 @@ DECLARE f platform.outside_feeds; BEGIN
     RAISE EXCEPTION 'outside.denied' USING ERRCODE = '42501'; END IF;
   RETURN f; END $$;
 
+-- Ten years back at most: each day from the first one on is looked at, whenever the list is read.
+CREATE FUNCTION north_star_internal.outside_earliest(company uuid) RETURNS date
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT (north_star_internal.business_day(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, clock_timestamp()) - interval '10 years')::date $$;
 CREATE FUNCTION platform.outside_put(company uuid, connection uuid, said jsonb, sealed_kek text, sealed_nonce bytea, sealed_ciphertext bytea) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -1121,6 +1173,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF said->>'accountId' IS NOT NULL THEN account := north_star_internal.bank_uuid(said->'accountId'); END IF;
   IF s.connector_id IS NULL OR s.brings <> k.brings OR (k.brings = 'money') <> (account IS NOT NULL) OR (account IS NULL) <> (said->>'currency' IS NULL)
      OR north_star_internal.bank_civil_date(said->>'fromDay') IS NULL THEN RAISE EXCEPTION 'outside.input'; END IF;
+  IF (said->>'fromDay')::date < north_star_internal.outside_earliest(company) THEN RAISE EXCEPTION 'outside.tooFarBack'; END IF;
   why := north_star_internal.outside_call(k.ready_function, company, account);
   IF why IS NOT NULL THEN RAISE EXCEPTION 'outside.%', why; END IF;
   <<add>> BEGIN
@@ -1152,6 +1205,8 @@ DECLARE f platform.outside_feeds := north_star_internal.outside_mine(company, co
     =(f.tenant_id,f.environment_id,f.company_id,f.connection_id,'key') AND s.retired_at IS NULL;
   INSERT INTO platform.connection_secret_slots(tenant_id,environment_id,company_id,connection_id,slot,version,kek_id,nonce,ciphertext)
     VALUES (f.tenant_id,f.environment_id,f.company_id,f.connection_id,'key',next_version,sealed_kek,sealed_nonce,sealed_ciphertext);
+  -- What is asked with the old key right now answers for the old key: its ticket is over.
+  UPDATE platform.outside_fetches x SET ticket = NULL, ticket_until = NULL WHERE x.connection_id = f.connection_id AND x.state = 'asking';
   UPDATE platform.outside_feeds x SET next_at = clock_timestamp(), tries = 0, key_left_since = clock_timestamp(), key_gone_by = NULL, key_gone_at = NULL
     WHERE x.connection_id = f.connection_id; END $$;
 
@@ -1198,6 +1253,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         AND north_star_internal.outside_person(company, k.source_id, p) AND north_star_internal.outside_call(k.ready_function, company, a.account_id) IS NULL)),
     'currencies', (SELECT jsonb_agg(u.currency_code ORDER BY u.currency_code) FROM platform.ledger_currencies u),
     'today', to_char(north_star_internal.business_day(t, e, company, clock_timestamp()), 'YYYY-MM-DD'),
+    'earliest', to_char(north_star_internal.outside_earliest(company), 'YYYY-MM-DD'),
     'feed', (SELECT jsonb_build_object('label', f.label, 'service', s.label, 'account', f.account_there, 'fills', a.account_code || ' ' || a.label, 'ended', f.ended_at IS NOT NULL,
           'why', f.broken_why, 'keyLeft', f.key_left_since IS NOT NULL, 'keyEnds', s.key_ends, 'keyVersion', (SELECT coalesce(max(v.version), 0) FROM platform.connection_secret_slots v WHERE (v.connection_id, v.slot) = (f.connection_id, 'key')),
           'waits', (SELECT count(*) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id AND r.stand = 'waits'))
@@ -1227,7 +1283,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF allowed = '{}' THEN IF only_asks THEN RETURN; END IF; RAISE EXCEPTION 'outside.denied' USING ERRCODE = '42501'; END IF;
   IF only_asks THEN row_id := 'may'; RETURN NEXT; RETURN; END IF;
   RETURN QUERY SELECT f.connection_id::text, f.label, s.label, '…' || right(f.account_there, 4), a.account_code || ' ' || a.label, f.first_day,
-      CASE WHEN f.ended_at IS NOT NULL THEN 'ended' WHEN c.status = 'draft' THEN 'passkey' WHEN f.broken_why IS NOT NULL THEN 'broken' WHEN f.last_good_at IS NULL THEN 'first' ELSE 'works' END,
+      CASE WHEN f.ended_at IS NOT NULL THEN 'ended' WHEN c.status = 'draft' THEN 'passkey' WHEN c.status = 'paused' THEN 'paused' WHEN c.status = 'revoked' THEN 'stopped'
+        WHEN f.broken_why IS NOT NULL THEN 'broken' WHEN f.last_good_at IS NULL THEN 'first' ELSE 'works' END,
       f.broken_why, f.broken_detail, f.broken_since, CASE WHEN f.last_good_at IS NOT NULL THEN north_star_internal.business_day(t, e, company, f.last_good_at) END,
       m.many::numeric, m.day, CASE WHEN f.balance_start IS NOT NULL THEN round(f.balance_lacks / 10::numeric ^ u.minor_unit, u.minor_unit) END, f.currency_code,
       w.many::numeric, round(w.amount / 10::numeric ^ u.minor_unit, u.minor_unit), w.unseen::numeric, CASE WHEN f.key_left_since IS NULL THEN 'no' ELSE 'yes' END, s.key_ends,
@@ -1247,23 +1304,28 @@ RETURNS TABLE (row_id text, label text, day date, words text, amount numeric, cu
   here_day date, here_amount numeric, here_words text, not_shown text, left_by text, changed_on date)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); allowed text[]; BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); allowed text[]; taker platform.outside_takers; BEGIN
   SELECT coalesce(array_agg(k.source_id), '{}') INTO allowed FROM platform.outside_takers k WHERE north_star_internal.outside_may_read(k.source_id, company, released, pinned_fence);
   IF allowed = '{}' THEN IF only_asks THEN RETURN; END IF; RAISE EXCEPTION 'outside.denied' USING ERRCODE = '42501'; END IF;
   IF only_asks THEN row_id := 'may'; RETURN NEXT; RETURN; END IF;
-  RETURN QUERY SELECT r.row_id::text, f.label, r.day, r.words, round(r.amount / 10::numeric ^ u.minor_unit, u.minor_unit), f.currency_code, r.quantity, r.unit, r.state, r.stand, r.why,
-      l.day, round(l.amount / 10::numeric ^ u.minor_unit, u.minor_unit), l.words, CASE WHEN r.not_shown THEN 'yes' ELSE 'no' END,
-      (SELECT p.display_name FROM platform.staff_accounts p WHERE (p.tenant_id, p.environment_id, p.principal_id) = (t, e, r.left_by)), north_star_internal.business_day(t, e, company, r.changed_at)
-    FROM platform.outside_rows r JOIN platform.outside_feeds f ON f.connection_id = r.connection_id
-    LEFT JOIN platform.ledger_currencies u ON u.currency_code = f.currency_code
-    LEFT JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, coalesce(r.stands_on, r.may_be))
-    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND f.source_id = ANY (allowed); END $$;
+  -- Each taker shows what its rows stand on by the function it registered.
+  FOR taker IN SELECT * FROM platform.outside_takers k WHERE k.source_id = ANY (allowed) LOOP
+    RETURN QUERY EXECUTE format($list$SELECT r.row_id::text, f.label, r.day, r.words, round(r.amount / 10::numeric ^ u.minor_unit, u.minor_unit), f.currency_code, r.quantity, r.unit, r.state, r.stand, r.why,
+        l.day, round(l.amount / 10::numeric ^ u.minor_unit, u.minor_unit), l.words, CASE WHEN r.not_shown THEN 'yes' ELSE 'no' END,
+        (SELECT p.display_name FROM platform.staff_accounts p WHERE (p.tenant_id, p.environment_id, p.principal_id) = ($1, $2, r.left_by)), north_star_internal.business_day($1, $2, $3, r.changed_at)
+      FROM platform.outside_rows r JOIN platform.outside_feeds f ON f.connection_id = r.connection_id
+      LEFT JOIN platform.ledger_currencies u ON u.currency_code = f.currency_code
+      LEFT JOIN %s l ON l.key = coalesce(r.stands_on, r.may_be)
+      WHERE (r.tenant_id, r.environment_id, r.company_id) = ($1, $2, $3) AND f.source_id = $4$list$,
+      CASE WHEN taker.show_function IS NULL THEN '(SELECT NULL::uuid AS key, NULL::date AS day, NULL::bigint AS amount, NULL::text AS words LIMIT 0)'
+        ELSE format('north_star_internal.%I($3)', taker.show_function) END) USING t, e, company, taker.source_id; END LOOP; END $$;
 
 -- Nothing to PUBLIC; each function to the one login of the owner's list.
 DO $access$ DECLARE routine regprocedure; BEGIN
   FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON p.pronamespace = n.oid
     WHERE n.nspname IN ('north_star_internal','platform') AND (left(p.proname,8) = 'outside_' OR left(p.proname,11) = 'connection_'
-      OR p.proname IN ('bank_rows_hold','bank_rows_ready','bank_rows_write','bank_rows_take','bank_rows_answer','bank_rows_told','bank_day_closed','bank_lines_rows_follow')) LOOP
+      OR p.proname IN ('bank_rows_hold','bank_rows_ready','bank_rows_write','bank_rows_take','bank_rows_answer','bank_rows_told','bank_day_closed','bank_lines_rows_follow',
+        'bank_rows_shown','bank_connection_since')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.outside_due(), platform.outside_begin(uuid), platform.outside_answer(uuid,jsonb),
   platform.connection_secret_read(uuid,uuid,text) TO north_star_rows_worker;

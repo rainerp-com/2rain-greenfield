@@ -114,11 +114,13 @@ test(
         await w.pool.query(
           "UPDATE platform.outside_feeds SET next_at = clock_timestamp() - interval '1 second'",
         );
-        await registerOutsideRowsWork({
+        const worker = registerOutsideRowsWork({
           keyring,
           adapters: services.adapters,
           transport: services.transport,
-        })(rowsPool).poll();
+        })(rowsPool);
+        await worker.poll();
+        await worker.settled();
       };
       const rows = (surface: keyof typeof LISTS) =>
         w.app.runtime.entry
@@ -201,6 +203,11 @@ test(
               account: '',
             });
             assert.match(wrong.says, /Choose the account here/u);
+            const far = await press('feeds', 'connectRows', {
+              ...typed,
+              from: '1900-01-01',
+            });
+            assert.match(far.says, /Choose a first day from \d{4}-/u);
             const filled = await press('feeds', 'connectRows', typed);
             assert.match(
               filled.review,
@@ -340,6 +347,25 @@ test(
             await pass();
             const [works] = await rows('feeds');
             assert.equal(works!.values[OUTSIDE_FEEDS.stands], 'works');
+            assert.deepEqual(await rows('told'), []);
+            // An answer that cannot be read is a break as well, and told once.
+            const unread = {
+              change: (answer: Record<string, unknown>) => ({
+                ...answer,
+                bookmark: 'a zero sign \u0000',
+              }),
+            };
+            for (let nth = 0; nth < 2; nth += 1) {
+              services.state.turns.push(unread);
+              await pass();
+              const [one, ...others] = await rows('told');
+              assert.deepEqual(others, []);
+              assert.match(
+                String(one!.values[NOTICE.words]),
+                /cannot be used.*by file meanwhile/u,
+              );
+            }
+            await pass();
             assert.deepEqual(await rows('told'), []);
             assert.match(
               String(works!.values[OUTSIDE_FEEDS.key]),

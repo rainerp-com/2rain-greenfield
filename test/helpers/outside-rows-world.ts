@@ -37,6 +37,7 @@ export interface FeedRow {
   readonly waits_amount: string | null;
   readonly not_shown: string;
   readonly last_good: Date | null;
+  readonly broken_since: Date | null;
   readonly key_left: string;
 }
 export interface OutsideRow {
@@ -96,6 +97,7 @@ async function open(w: Bank) {
     return made;
   };
   const rowsPool = login(ROWS_WORKER_LOGIN);
+  const connectorPool = login('north_star_connector_worker');
   const runtime = login('north_star_runtime');
   const reader = login('north_star_module_runtime');
   for (const service of SERVICES)
@@ -106,7 +108,9 @@ async function open(w: Bank) {
   await pool.query("SELECT platform.claim_staff_store_mode('demo')");
 
   /** A person with the owner's seat, who may also match lines. */
-  const ownerSeat = async (grants = [RECONCILE]) => {
+  const ownerSeat = async (
+    grants: Parameters<Bank['person']>[0] = [RECONCILE],
+  ) => {
     const principal = await w.person(grants);
     await giveOwnerSeat(pool, [...ids, principal], 'Olive Owner');
     return principal;
@@ -193,6 +197,7 @@ async function open(w: Bank) {
     services,
     keyring,
     rowsPool,
+    connectorPool,
     runtime,
     sealed,
     press,
@@ -216,7 +221,9 @@ async function open(w: Bank) {
           "UPDATE platform.outside_feeds SET next_at = clock_timestamp() - interval '1 second' WHERE connection_id = $1",
           [connectionId],
         );
-      await worker(options).poll();
+      const made = worker(options);
+      await made.poll();
+      await made.settled();
     },
     async feed(company: string, connectionId: string, who = owner) {
       return (
@@ -259,7 +266,9 @@ async function open(w: Bank) {
     },
     async close() {
       await signer.close();
-      await Promise.all([rowsPool.end(), runtime.end(), reader.end()]);
+      await Promise.all(
+        [rowsPool, connectorPool, runtime, reader].map((made) => made.end()),
+      );
     },
   };
 }

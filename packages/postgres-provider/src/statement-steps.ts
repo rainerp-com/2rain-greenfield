@@ -183,6 +183,11 @@ function sentenceOf(
         'refused',
         'A connection brought these lines, and would bring them again. End it first.',
       );
+    case 'bank.importConnectionFirst':
+      return refused(
+        'refused',
+        `The connection “${detail ?? ''}” changed lines of this one, or brought them again. End that connection first, then take back what it brought, and then this.`,
+      );
     case 'bank.rowsChanged':
       return refused('changed');
     case 'bank.rowUnavailable':
@@ -1172,6 +1177,7 @@ export function statementEngines(options: {
       lastDay: string | null;
       ofReconciliation: boolean;
       ofConnection: boolean;
+      connectionFirst: string | null;
       lines: number;
       total: string;
       bound: number;
@@ -1188,6 +1194,8 @@ export function statementEngines(options: {
     if (seen.ofConnection)
       return sentenceOf('bank.importOfConnection', undefined, 0);
     if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
+    if (seen.connectionFirst)
+      return sentenceOf('bank.importConnectionFirst', seen.connectionFirst, 0);
     if (seen.cameAgain)
       return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
     return reviewed(

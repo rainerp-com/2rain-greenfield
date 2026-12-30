@@ -49,6 +49,8 @@ interface Told {
   }[];
   readonly currencies: readonly string[];
   readonly today: string;
+  /** The first day that may be wanted. */
+  readonly earliest: string;
   readonly feed: null | {
     readonly label: string;
     readonly service: string;
@@ -87,6 +89,10 @@ const REFUSED: Readonly<Record<string, readonly [string, string?]>> = {
   'outside.input': [
     'refused',
     'Something filled in cannot be used. Nothing was changed.',
+  ],
+  'outside.tooFarBack': [
+    'refused',
+    'The first day lies more than ten years back. Nothing was changed.',
   ],
   'outside.accountThereTaken': [
     'refused',
@@ -287,6 +293,8 @@ export function outsideRowsEngines({
       return ask('Choose the account here that it fills.');
     if (service.money && !seen.currencies.includes(currency))
       return ask('Fill in the currency of the account, such as CAD.');
+    if (given.from! < seen.earliest)
+      return ask(`Choose a first day from ${seen.earliest} on.`);
     const key = unsealed(given.key);
     if (!key || key.version !== 1) return ask('Type the key again.');
     const said = {

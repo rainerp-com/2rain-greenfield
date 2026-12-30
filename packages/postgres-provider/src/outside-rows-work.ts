@@ -6,8 +6,8 @@
  *
  * - No transaction is open while a service is asked. If this process dies in
  *   between, the ticket runs out and the same page is asked again.
- * - One call at a time for each service; several services side by side, so a slow one
- *   holds up no other.
+ * - One call at a time for each service, and each service has a round of its own: a new
+ *   one of the others begins while a slow one is still under way.
  *
  * CLOSED. No app starts it, and nothing here binds a transport: without one it asks
  * the database nothing, so no connection is called broken for it. No setting can
@@ -142,6 +142,17 @@ const NOT_REACHED: ReadonlySet<string> = new Set([
 const refusalOf = (error: unknown): string =>
   error instanceof Error ? error.message : '';
 
+/** The database could not read the answer as data (class 22): a zero sign, half a sign,
+ * a number out of range. That is the answer's fault, and the same page would come again. */
+const isUnreadable = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^22[0-9A-Z]{3}$/u.test(code);
+};
+
+export interface OutsideRowsWorker extends ScheduledWorker {
+  /** When every round that `poll` began is over. */
+  settled(): Promise<void>;
+}
 export interface OutsideRowsOptions {
   readonly keyring: SecretKeyringStatus;
   readonly adapters: readonly RowsInAdapter[];
@@ -162,7 +173,9 @@ export function registerOutsideRowsWork({
   );
   if (registered.size !== adapters.length || !adapters.every(readsOnly))
     throw new Error('an adapter only reads, and has an ID of its own');
-  return (pool: Pool): ScheduledWorker => {
+  return (pool: Pool): OutsideRowsWorker => {
+    /** The round of each service that is under way. */
+    const rounds = new Map<string, Promise<void>>();
     const keys = new SecretResolver(keyring, rowsKeyStore(pool));
     const outside = transport?.(keys);
 
@@ -251,7 +264,9 @@ export function registerOutsideRowsWork({
           const said = refusalOf(error);
           // Ended or overtaken while the service answered: nothing is kept.
           if (said === 'outside.ended' || said === 'outside.ticketOver') return;
-          const [, why] = /^outside\.contract: ([a-z]+)$/u.exec(said) ?? [];
+          const why = isUnreadable(error)
+            ? 'unreadable'
+            : /^outside\.contract: ([a-z]+)$/u.exec(said)?.[1];
           if (!why) throw error;
           state = await hand(due, ticket.ticket, { kind: 'contract', why });
         }
@@ -270,16 +285,23 @@ export function registerOutsideRowsWork({
               .rows,
         );
         const services = Map.groupBy(due, ({ connector_id }) => connector_id);
-        await Promise.all(
-          [...services.values()].map(async (feeds) => {
-            for (const feed of feeds)
-              try {
-                await one(feed);
-              } catch (error) {
-                report(`OUTSIDE_ROWS_FAILED ${errorKind(error)}\n`);
-              }
-          }),
-        );
+        const round = async (feeds: readonly Due[]) => {
+          for (const feed of feeds)
+            try {
+              await one(feed);
+            } catch (error) {
+              report(`OUTSIDE_ROWS_FAILED ${errorKind(error)}\n`);
+            }
+        };
+        for (const [service, feeds] of services)
+          if (!rounds.has(service))
+            rounds.set(
+              service,
+              round(feeds).finally(() => rounds.delete(service)),
+            );
+      },
+      async settled() {
+        while (rounds.size) await Promise.all(rounds.values());
       },
     };
   };

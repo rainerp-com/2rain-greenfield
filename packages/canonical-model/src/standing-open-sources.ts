@@ -17,6 +17,7 @@ import {
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
+import { registerRowsTaker } from './outside-source-ids.js';
 import { active, rows, type Json } from './record-fact.js';
 
 export const UNPOSTED_PROVIDER = 'northstar.unposted';
@@ -41,6 +42,11 @@ export const BANK_LEFT = {
 } as const;
 /** BANK-LINES-1: every line that came, and what came in with it. */
 export const BANK_LINES_SOURCE = `${BANK_PROVIDER}:source.lines`;
+// BANK-LINK-1: rows of a connection may become such lines; a person answers the others.
+registerRowsTaker({
+  source: BANK_LINES_SOURCE,
+  answer: { label: 'Answer', does: 'answerRow' },
+});
 export const BANK_LINES = {
   account: `${BANK_PROVIDER}:column.line_account`,
   day: `${BANK_PROVIDER}:column.line_day`,

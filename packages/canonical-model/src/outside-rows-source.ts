@@ -17,6 +17,7 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_PROVIDER,
   OUTSIDE_ROWS_SOURCE,
+  rowsTakers,
 } from './outside-source-ids.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { active, rows, type Json } from './record-fact.js';
@@ -72,6 +73,8 @@ export const OUTSIDE_FEED_STANDS = {
   first: 'It was not asked yet',
   passkey: 'It waits for the owner’s passkey',
   broken: 'It brings nothing now',
+  paused: 'Paused: it is not asked',
+  stopped: 'Stopped: it is not asked. End it to connect the account again',
   ended: 'Ended',
 } as const;
 /** Why a connection brings nothing, and what to do. A statement can be brought in
@@ -90,6 +93,9 @@ export const OUTSIDE_FEED_WHY = {
   personLeft:
     'The person who made it is no longer the owner, or may not match lines any more. End it and make it again.',
   accountTakesNone: 'The account it fills takes no more lines.',
+  companyEnded: 'The company it fills is no longer active. It is not asked.',
+  endless:
+    'The service went on for a day and never came to an end, so nothing became a line. It is asked again once a day.',
 } as const;
 export const OUTSIDE_ROW_STATES = {
   pending: 'Pending',
@@ -304,7 +310,7 @@ registerEngineSourceProvider({
                 ],
               },
             ],
-            buttons: [{ label: 'Answer', does: 'answerRow' }],
+            buttons: rowsTakers().map(({ answer }) => answer),
           },
         ],
       },

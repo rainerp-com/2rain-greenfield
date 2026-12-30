@@ -749,6 +749,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'bank.importTakenBack': 'This statement was taken back already.',
   'bank.importOfConnection':
     'A connection brought these lines, and would bring them again. End it first.',
+  'bank.importConnectionFirst':
+    'A connection changed lines of this one, or brought them again. End that connection first, then take back what it brought, and then this.',
   'bank.rowAnswer':
     'This is no answer for this row. Read it again, and answer once more.',
   'bank.dayClosed':
@@ -758,6 +760,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This account already fills another account. End that connection first.',
   'outside.accountHereTaken':
     'Another connection fills this account in that currency. End that one first.',
+  'outside.tooFarBack': 'The first day lies more than ten years back.',
   'outside.accountTakesNone':
     'This account takes no lines. Say first that it does.',
   'outside.askedJustNow':
