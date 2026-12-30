@@ -289,7 +289,7 @@ export const readyBeforeKind = defineChangeKind({
     code: 'CUSTOMIZE_READY_BEFORE_INVALID',
     repairable: true,
     rules: [
-      'declareReadyBefore names a step (the ID of an action a person confirms on a record of one company, or of closing or reopening the books), a listed list and its view. until, link, who and due are listed for that list; link only where it leads to the type of the record the press is on. Lists listed with why cannot be used. The same press and list again changes the check; remove "yes" takes it off. It is refused when it changes nothing, for a move the system or a customer makes, and for more than 12 lists before one press.',
+      'declareReadyBefore names a step (the ID of an action a person confirms on a record of one company, of an engine's press on one (taking stock, booking, starting a clock), or of closing or reopening the books), a listed list and its view. until, link, who and due are listed for that list; link only where it leads to the type of the record the press is on. Lists listed with why cannot be used. The same press and list again changes the check; remove "yes" takes it off. It is refused when it changes nothing, for a move the system or a customer makes, for stopping a clock, with past where nobody confirms the step, and for more than 12 lists before one press.',
     ],
   },
   // The step that waits: it goes with the type of its record.

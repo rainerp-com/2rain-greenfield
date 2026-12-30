@@ -3811,7 +3811,8 @@ export class PostgresInventoryPostingService {
       if (isUnitTransfer(posting)) await posting.unit.within?.(client);
       // CLOSE-LIST-1: the lists this press, and a booking made with it, wait for.
       await settlePress(this.pool, context, client, {
-        operationId: action,
+        operationId:
+          action === this.registration.capabilityId ? undefined : action,
         recordId: isDocumentPosting(posting)
           ? posting.request.recordId
           : isUnitTransfer(posting)

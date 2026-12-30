@@ -128,6 +128,40 @@
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "ready-before-stock-asks-with-its-locks",
+      "claim": "Goods never leave without the lists having been asked in the very transaction that moves them.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        invocationId: trust.invocationId,\n      });\n      if (isUnitTransfer(posting) && booking",
+      "replacement": "        invocationId: undefined,\n      });\n      if (isUnitTransfer(posting) && booking",
+      "test": {
+        "files": ["test/postgres/ready-before-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-doors.test.ts",
+          "name": "parts are not taken from stock while the list is open",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ready-before-booking-asks-with-its-locks",
+      "claim": "A booking is never confirmed without the lists having been asked in its own transaction.",
+      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
+      "original": "      invocationId: applied.refused ? undefined : applied.invocationId,",
+      "replacement": "      invocationId: undefined,",
+      "test": {
+        "files": ["test/postgres/ready-before-doors.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-before-doors.test.ts",
+          "name": "a booking is not confirmed while the list is open",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

@@ -667,7 +667,8 @@ export function asksOfPress(
 
 /** What an engine wrote for one press, whose evidence it keeps itself. */
 export interface WrittenPress {
-  readonly operationId: string;
+  /** None, where the evidence names only the engine: the one that was pressed. */
+  readonly operationId?: string | undefined;
   /** None: the one the person pressed it on. */
   readonly recordId?: string | undefined;
   /** Of the evidence; none where the engine refused. */
@@ -682,13 +683,15 @@ export async function settlePress(
   pool: Pool,
   context: TrustedRequestContext,
   client: PoolClient,
-  { operationId, recordId, invocationId }: WrittenPress,
+  { operationId: named, recordId, invocationId }: WrittenPress,
 ): Promise<void> {
   const press = pressUnderWay();
+  const operationId = named ?? press?.operationId;
   const record =
     recordId ?? (press?.input as { recordId?: unknown } | null)?.recordId;
   if (
     !press ||
+    !operationId ||
     !invocationId ||
     typeof record !== 'string' ||
     !waitsFor(press.view, operationId)
@@ -715,7 +718,8 @@ export async function settlePart(
   const here = writing.getStore();
   const press = pressUnderWay();
   if (here) return settlePress(here.pool, here.context, client, written);
-  const waits = press && waitsFor(press.view, written.operationId);
+  const waits =
+    press && waitsFor(press.view, written.operationId ?? press.operationId);
   // Nobody here can ask, so nobody can say that its lists are empty.
   if (waits)
     throw refused(
