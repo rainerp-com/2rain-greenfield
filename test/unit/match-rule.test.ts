@@ -92,6 +92,12 @@ describe('waitsFor', () => {
       waitsWords({ why: 'outsideDays', apart: 95 }, money),
       'Another answer fits this amount too, 95 days apart and so outside the days you allow.',
     );
+    assert.equal(
+      waitsWords({ why: 'namesSomebody', name: 'Birch Ltd' }, money),
+      'The text names Birch Ltd, so it may not be money between your own accounts.',
+    );
+    for (const why of ['mirrorAsks', 'otherSide'] as const)
+      assert.match(waitsWords({ why }, money), /person|other account/u);
   });
 });
 

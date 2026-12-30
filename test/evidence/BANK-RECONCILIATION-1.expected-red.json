@@ -178,7 +178,7 @@
     {
       "name": "bank-match-voided-deposit",
       "claim": "Wrong amount (review defect 4): a match locks the deposit row its void locks and refuses a voided deposit's entries; without the check the entry of a voided deposit is matched and could be completed.",
-      "file": "db/migrations/0415_online_payments.sql",
+      "file": "db/migrations/0416_online_payments.sql",
       "original": "    IF m.nets AND m.deposit THEN RAISE EXCEPTION 'bank.depositVoided'; END IF;\n    IF m.nets THEN RAISE EXCEPTION 'bank.entryReversed'; END IF; END LOOP;",
       "replacement": "    NULL; END LOOP;",
       "test": {
@@ -205,7 +205,7 @@
     {
       "name": "bank-deposit-before-receipt",
       "claim": "Wrong amount (review defect 5): a deposit cannot be dated before its latest receipt; without the check undeposited funds is negative between the two dates.",
-      "file": "db/migrations/0415_online_payments.sql",
+      "file": "db/migrations/0416_online_payments.sql",
       "original": "  IF day < (SELECT max((p->>'date')::date)",
       "replacement": "  IF false AND day < (SELECT max((p->>'date')::date)",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "bank-deposit-permission",
       "claim": "Wider grant: a deposit checks its own permission bank_deposit; widening it to accept bank_reconcile as well lets a reconcile-only principal post a deposit.",
-      "file": "db/migrations/0415_online_payments.sql",
+      "file": "db/migrations/0416_online_payments.sql",
       "original": "    'northstar.ledger:permission.bank_deposit', released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal','payout']);",
       "replacement": "    CASE WHEN north_star_internal.ledger_may((input->>'recordId')::uuid, 'northstar.ledger:permission.bank_reconcile', 'northstar.ledger:capability.bank') THEN 'northstar.ledger:permission.bank_reconcile' ELSE 'northstar.ledger:permission.bank_deposit' END, released, expected_fence, operation, request_key, channel,\n    policy_version, input, ARRAY['depositId','date','bankAccountId','receipts','expectedTotal','payout']);",
       "test": {

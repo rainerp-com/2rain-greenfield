@@ -603,6 +603,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan-read.test.ts',
     'test/unit/statement-file.test.ts',
     'test/unit/payment-service.test.ts',
+    'test/unit/bank-matched-customize.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

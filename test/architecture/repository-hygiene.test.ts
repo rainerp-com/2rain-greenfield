@@ -70,6 +70,7 @@ const suiteDefinitions = [
       'test/unit/approved-linked-step.test.ts',
       'test/unit/bank-completion-review.test.ts',
       'test/unit/bank-deposit-review.test.ts',
+      'test/unit/bank-matched-customize.test.ts',
       'test/unit/bank-receipt-selection.test.ts',
       'test/unit/bank-statement-csv.test.ts',
       'test/unit/batch-268-join.test.ts',

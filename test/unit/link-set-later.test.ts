@@ -270,12 +270,13 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',
-    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
-    // journal it writes, marks ready and posts, all in one transaction.
-    'packages/postgres-provider/src/money-move-step.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction; so does
+    // the yes to a match of the two lines that are that money (BANK-MATCH-1).
+    'packages/postgres-provider/src/own-money-journal.ts',
     // The one yes to a match (BANK-MATCH-1) covers the Issue and the use of the
     // payments it makes, and to its undo what takes them back, over the figures
     // that were read. By itself (closed, nothing calls it) nobody reads them: it

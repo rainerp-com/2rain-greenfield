@@ -78,6 +78,10 @@ export function recordFactSubmission(
       ? { kind: 'noOther', same, states: states.map((one) => one.label) }
       : null;
   }
+  if (form.requires === 'bankMatched') {
+    const link = target.banked?.find((one) => one.relationId === form.banked);
+    return link ? { kind: 'bankMatched', link: link.relationId } : null;
+  }
   if (form.requires === 'hasLine') {
     const list = target.lists?.find((one) => one.relationId === form.list);
     return list ? { kind: 'hasLine', lines: list.relationId } : null;
@@ -235,6 +239,13 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
           },
         ]
       : []),
+    ...(target.banked ?? []).map((link): RecordFactForm => ({
+      legend: `an action on ${target.label} waits until the bank shows the money of ${link.label}`,
+      about: `Before an action on ${target.label}, it is looked at whether what ${link.here ? `every ${link.label} that links to it` : `its ${link.label}`} booked is matched with lines of the bank.`,
+      requires: 'bankMatched',
+      given: ['banked', link.relationId],
+      boxes: [],
+    })),
     ...(target.lists ?? []).map((list): RecordFactForm => ({
       legend: `an action on ${target.label} needs a line under “${list.label}”`,
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,

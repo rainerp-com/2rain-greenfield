@@ -8800,7 +8800,10 @@ async function ticksFor(
   const actions = await tickActionsHere(view, gateways, surface, company);
   // What a row stands for: itself, or the record its engine names.
   const source = sourceOfList(view, surface.list);
-  type Standing = Parameters<typeof tickBox>[0] & { readonly rowId: string };
+  type Standing = Omit<Parameters<typeof tickBox>[0], 'stands'> & {
+    readonly rowId: string;
+    readonly stands?: string;
+  };
   const stand = records.flatMap((record): readonly Standing[] => {
     if (!source) return [{ rowId: record.recordId, ...record }];
     const named = standsForRecord(source, record);
@@ -8812,6 +8815,10 @@ async function ticksFor(
             rowId: record.recordId,
             revision: 0,
             ...named,
+            ...(source.eachRow && {
+              recordId: record.recordId,
+              stands: named.recordId,
+            }),
             turn: turnInSource(source, record, records),
           },
         ]

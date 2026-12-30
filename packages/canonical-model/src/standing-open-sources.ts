@@ -53,6 +53,29 @@ export const BANK_LINES = {
   matched: `${BANK_PROVIDER}:column.line_matched`,
   company: `${BANK_PROVIDER}:column.line_company`,
 } as const;
+/** BANK-MATCH-1: the lines nobody matched yet, each with what the finder says of it. */
+export const BANK_FITS_SOURCE = `${BANK_PROVIDER}:source.lines_and_fits`;
+export const BANK_FITS = {
+  account: `${BANK_PROVIDER}:column.fits_account`,
+  day: `${BANK_PROVIDER}:column.fits_day`,
+  words: `${BANK_PROVIDER}:column.fits_words`,
+  amount: `${BANK_PROVIDER}:column.fits_amount`,
+  currency: `${BANK_PROVIDER}:column.fits_currency`,
+  stands: `${BANK_PROVIDER}:column.fits_stands`,
+  company: `${BANK_PROVIDER}:column.fits_company`,
+  /** Worked out for the rows of a page alone. */
+  left: `${BANK_PROVIDER}:column.fits_left`,
+  guess: `${BANK_PROVIDER}:column.fits_best_guess`,
+  sure: `${BANK_PROVIDER}:column.fits_sure`,
+  why: `${BANK_PROVIDER}:column.fits_why`,
+  others: `${BANK_PROVIDER}:column.fits_other_answers`,
+} as const;
+export const BANK_FIT_SURE = {
+  exact: 'Fits exactly',
+  difference: 'Fits but for a small difference',
+  ask: 'Look at it',
+  none: 'Nothing fits',
+} as const;
 export const BANK_LINE_STANDS = {
   none: 'On no reconciliation yet',
   open: 'On one that is open',
@@ -354,6 +377,8 @@ registerEngineSourceProvider({
     const L = BANK_LINES;
     const S = BANK_STATEMENTS;
     const M = BANK_MATCHES;
+    const G = BANK_FITS;
+    const shown = { known: 'shown' as const, empty: true as const };
     const day = (columnId: string, label: string) => ({
       columnId,
       label,
@@ -415,6 +440,68 @@ registerEngineSourceProvider({
                   L.matched,
                 ],
                 totals: [L.amount],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        sourceId: BANK_FITS_SOURCE,
+        label: 'Lines and what fits',
+        row: 'One line of a statement that is not matched yet, and what it most likely stands for.',
+        explains:
+          'What fits is worked out for the lines of the page you see: among the entries of the books, the invoices and bills nobody booked a payment for, and the other accounts of the company. Only what you may read counts, and nothing is matched by looking.',
+        columns: [
+          text(G.account, 'Account'),
+          day(G.day, 'Day'),
+          { ...text(G.words, 'Words'), empty: true },
+          money(G.amount, 'Amount', G.currency),
+          text(G.currency, 'Currency'),
+          {
+            columnId: G.stands,
+            label: 'Where it stands',
+            value: choice(BANK_LINE_STANDS),
+          },
+          companyColumn(G.company, own),
+          { ...money(G.left, 'Left', G.currency), ...shown },
+          { ...text(G.guess, 'Best guess'), ...shown },
+          {
+            columnId: G.sure,
+            label: 'How sure',
+            value: choice(BANK_FIT_SURE),
+            ...shown,
+          },
+          { ...text(G.why, 'Why'), ...shown },
+          {
+            columnId: G.others,
+            label: 'Other answers',
+            value: { kind: 'count', unit: 'answers' },
+            ...shown,
+          },
+        ],
+        standsFor: { columnId: G.company },
+        eachRow: true,
+        ...common,
+        narrowedBy: [G.company],
+        order: [
+          { columnId: G.day, direction: 'descending' },
+          { columnId: G.account, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'Lines and what fits',
+            views: [
+              {
+                label: 'All',
+                columns: [G.day, G.account, G.words, G.amount, G.guess, G.why],
+              },
+            ],
+            buttons: [
+              { label: 'Match', does: 'matchLine' },
+              {
+                label: 'Match what fits exactly',
+                does: 'matchLine',
+                together: 'each',
               },
             ],
           },

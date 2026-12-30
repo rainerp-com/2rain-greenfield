@@ -321,6 +321,8 @@ test('it is closed for a signed-in owner until its own review', () => {
     'throughLines',
     // JOB-GAPS-276: beside it, what an action needs on the record.
     'kind=hasLine',
+    // BANK-MATCH-1: what waits until the bank showed its money.
+    'kind=bankMatched',
     'kind=noOther',
     'kind=numberGiven',
     'kind=filesGiven',

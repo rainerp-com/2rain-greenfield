@@ -17,6 +17,10 @@
  * answer lies outside the days; or a name is only a piece of a longer known one.
  * What proves is read strictly, whole numbers and whole names; what raises a
  * doubt is read as widely as people write: "INVOICE 1001" for INV-1001.
+ *
+ * An amount may be an equal one on an own account that this one came from or
+ * went to (`mirror`). It is an answer by itself, beside nothing, and the amount
+ * alone proves nothing there: both texts have to name the other side.
  */
 export interface Wanted {
   /** Whole cents, with its sign. */
@@ -41,6 +45,14 @@ export interface OpenAmount {
   readonly ruled?: boolean;
   /** How often it, or its party, was chosen before for a text like this one. */
   readonly before?: number;
+  /** The other side of the same money: what its own text says, and what this
+   * side is called. It is named only where each text names the other side. */
+  readonly mirror?: {
+    readonly text: string;
+    readonly names: readonly string[];
+    /** It is never booked without a person. */
+    readonly asks?: true;
+  };
 }
 
 export interface FindOptions {
@@ -55,6 +67,9 @@ export interface FindOptions {
   /** Names that are known beside those of what is open. A longer one of them that
    * the text begins to say takes a shorter one its proof. */
   readonly knownNames?: readonly string[];
+  /** What the own accounts are called, also where nothing equal stands on them:
+   * a longer one counts as above, and none of them is somebody. */
+  readonly ownNames?: readonly string[];
   /** Something open was not given (kept from the person, or too many). */
   readonly notAllGiven?: boolean;
   /** Steps the search may take, for all parties together. */
@@ -89,6 +104,12 @@ export type Unsure =
       readonly name: string;
       readonly longer: string;
     }
+  /** The other side of own money, and the text names somebody else. */
+  | { readonly why: 'namesSomebody'; readonly name: string }
+  /** The other side of own money that a person always says yes to. */
+  | { readonly why: 'mirrorAsks' }
+  /** Seen from its other side it is not the only answer, or not sure. */
+  | { readonly why: 'otherSide' }
   /** An equal answer is open, but not within the days. */
   | { readonly why: 'outsideDays'; readonly apart: number }
   | { readonly why: 'several'; readonly answers: number }
@@ -411,6 +432,12 @@ export function findParts(
   const rows = inOrder.flatMap((one): Row[] => {
     if (Math.sign(cents(one.amount)) !== sign) return [];
     const apart = dayNumber(one.day) - at;
+    const { mirror } = one;
+    const named =
+      namesIn(one.names ?? []).length > 0 &&
+      (!mirror ||
+        reader({ ...wanted, text: mirror.text }).namesIn(mirror.names).length >
+          0);
     return [
       {
         open: one,
@@ -421,13 +448,15 @@ export function findParts(
           ? 'rule'
           : numberIn(one.numbers ?? [])
             ? 'number'
-            : namesIn(one.names ?? []).length
+            : named
               ? 'name'
               : null,
       },
     ];
   });
   const near = rows.filter(({ inDays }) => inDays);
+  // The other side of own money is an answer alone and no part of a set.
+  const addable = near.filter(({ open: { mirror } }) => !mirror);
   const answer = (
     set: readonly Row[],
     how: Answer['how'] = 'whole',
@@ -463,9 +492,11 @@ export function findParts(
   const fits = (set: readonly Row[]) =>
     set.length > 0 && Math.abs(total - sum(set)) <= allowed;
 
-  for (const row of rows) if (fits([row])) keep(answer([row]));
+  const whole = (row: Row) =>
+    row.open.mirror ? row.size === total : fits([row]);
+  for (const row of rows) if (whole(row)) keep(answer([row]));
   const parties = new Map<string, Row[]>();
-  for (const row of near)
+  for (const row of addable)
     if (row.open.party != null)
       parties.set(row.open.party, [
         ...(parties.get(row.open.party) ?? []),
@@ -482,14 +513,14 @@ export function findParts(
     if (fits(own)) keep(answer(own));
   }
   // What the text itself names, however many and whoever they belong to.
-  const byNumber = near.filter(({ namedBy }) => namedBy === 'number');
+  const byNumber = addable.filter(({ namedBy }) => namedBy === 'number');
   if (byNumber.length > 1 && fits(byNumber)) keep(answer(byNumber));
   const several =
-    near.length > SEVERAL_PARTIES_FROM
+    addable.length > SEVERAL_PARTIES_FROM
       ? { sets: [], all: false }
-      : smallSets(near, total, 0);
+      : smallSets(addable, total, 0);
   several.sets.forEach((set) => keep(answer(set)));
-  for (const row of near)
+  for (const row of addable)
     if (row.size > total + allowed && row.namedBy !== null)
       keep(answer([row], 'piece'));
 
@@ -551,6 +582,7 @@ export function findParts(
   const known = [
     ...new Set([
       ...(options.knownNames ?? []),
+      ...(options.ownNames ?? []),
       ...inOrder.flatMap(({ names }) => names ?? []),
     ]),
   ];
@@ -563,6 +595,12 @@ export function findParts(
       (one) => saysMore(name, one) && !own.has(words(one)),
     );
     if (longer !== undefined) return ask({ why: 'longerName', name, longer });
+  }
+  const mirror = daysOf.get(best.parts[0]!.id)!.open.mirror;
+  if (mirror) {
+    const [somebody] = namesIn(options.knownNames ?? []);
+    if (somebody !== undefined)
+      return ask({ why: 'namesSomebody', name: somebody });
   }
   if (best.how === 'piece') return ask({ why: 'piece' });
   if (!isNear(best)) {
@@ -611,6 +649,7 @@ export function findParts(
   )
     return ask({ why: 'otherLine' });
   if (!isNamed(best)) return ask({ why: 'notNamed' });
+  if (mirror?.asks) return ask({ why: 'mirrorAsks' });
   if (options.notAllGiven) return ask({ why: 'notAllGiven' });
   if (best.parties === 'several' && !several.all)
     return ask({ why: 'notAllTried' });
@@ -619,13 +658,14 @@ export function findParts(
   const partyOf = (id: string) => daysOf.get(id)!.open.party ?? null;
   const own = new Set(best.parts.map(({ id }) => partyOf(id)));
   const ours = ({ open: { party } }: Row) => party != null && own.has(party);
-  const maybe = rows.filter((row) => row.namedBy !== null || ours(row));
+  const could = rows.filter((row) => row.namedBy !== null || ours(row));
+  const maybe = could.filter(({ open: one }) => !one.mirror);
   const sets = maybe.every(({ inDays }) => inDays)
     ? { sets: [], all: true }
     : // Of many old ones some always come near by chance: a set only to the cent.
       smallSets(maybe, total, 0);
   const outside = [
-    ...maybe.filter((row) => fits([row])).map((row) => [row]),
+    ...could.filter((row) => whole(row)).map((row) => [row]),
     ...sets.sets,
   ]
     .filter(

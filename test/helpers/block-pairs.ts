@@ -2212,6 +2212,7 @@ export const CHOICES = {
     linksAgree: ['link+rule'],
     numberGiven: ['record+rule', 'stage+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
@@ -2241,6 +2242,7 @@ export const CHOICES = {
     linkedActive: ['link+rule', 'line+rule'],
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
+    bankMatched: ['link+rule', 'stage+rule', 'rule+books'],
     noOther: ['record+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
     // GOING-OUT-1: asked again when what it booked or takes from stock goes.
@@ -2273,6 +2275,7 @@ export const CHOICES = {
   },
   /** Which engines say that something happened (`registerEngineFactProvider`). */
   'engine says': {
+    'packages/canonical-model/src/bank-matched.ts': ['books+auto'],
     'packages/canonical-model/src/booking.ts': ['booking+auto'],
     'packages/canonical-model/src/time-clock.ts': ['time+auto'],
   },

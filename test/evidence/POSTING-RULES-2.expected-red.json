@@ -77,7 +77,7 @@
     {
       "name": "prs2-deposit-candidates-rule-mirror",
       "claim": "Wrong amount (review H2 scenario B): the deposit form does not offer a posting rule's reversed post or its mirror as an undeposited receipt.",
-      "file": "db/migrations/0415_online_payments.sql",
+      "file": "db/migrations/0416_online_payments.sql",
       "original": "        AND NOT north_star_internal.posting_rule_entry_undone(x)\n",
       "replacement": "        AND true\n",
       "test": {

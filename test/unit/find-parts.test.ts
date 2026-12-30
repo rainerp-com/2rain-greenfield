@@ -454,6 +454,109 @@ describe('findParts', () => {
     assert.ok(met.one > 10 && met.several > 10, JSON.stringify(met));
   });
 
+  describe('the other side of own money', () => {
+    const TO = 'TRANSFER TO SAVINGS';
+    const savings = (more: Partial<OpenAmount> = {}) =>
+      open('savings', -40000, {
+        party: null,
+        names: ['Savings'],
+        mirror: { text: 'TRANSFER FROM CHEQUING', names: ['Chequing'] },
+        ...more,
+      });
+    const why = (
+      rows: readonly OpenAmount[],
+      text = TO,
+      options?: FindOptions,
+    ) => find(-40000, text, rows, options);
+
+    it('is exact only where each text names the other side', () => {
+      assert.equal(why([savings()]).sure, 'exact');
+      for (const [text, back] of [
+        [TO, 'DEPOSIT'],
+        ['PAYMENT', 'TRANSFER FROM CHEQUING'],
+        ['PAYMENT', 'DEPOSIT'],
+      ] as const)
+        assert.deepEqual(
+          why([savings({ mirror: { text: back, names: ['Chequing'] } })], text)
+            .unsure,
+          { why: 'notNamed' },
+          text,
+        );
+    });
+
+    it('is a rival of an entry or a paper of the same amount, named or not', () => {
+      const bill = open('bill', -40000, { names: ['Birch Ltd'] });
+      assert.equal(why([bill], 'BIRCH LTD').sure, 'exact');
+      assert.deepEqual(why([bill, savings()], 'BIRCH LTD').unsure, {
+        why: 'several',
+        answers: 2,
+      });
+      const [second] = [savings({ names: ['Till'] })].map((one) => ({
+        ...one,
+        id: 'till',
+      }));
+      assert.deepEqual(why([savings(), second!]).unsure, {
+        why: 'several',
+        answers: 2,
+      });
+    });
+
+    it('stands alone and to the cent: in no set, with no difference', () => {
+      const most = { allowedDifference: 250 };
+      const small = open('small', -100, { party: 'p' });
+      assert.deepEqual(
+        why([savings(), small], TO, most).answers.map(({ parts }) =>
+          parts.map(({ id }) => id),
+        ),
+        [['savings']],
+      );
+      assert.deepEqual(why([savings({ amount: -40100 })], TO, most).unsure, {
+        why: 'nothing',
+      });
+    });
+
+    it('asks where the text names somebody, a longer account or another number, or it is far away', () => {
+      assert.deepEqual(
+        why([savings()], 'BIRCH LTD SAVINGS', { knownNames: ['Birch Ltd'] })
+          .unsure,
+        { why: 'namesSomebody', name: 'Birch Ltd' },
+      );
+      assert.deepEqual(
+        why([savings()], 'TO SAVINGS RESERVE', {
+          ownNames: ['Savings', 'Savings Reserve 2'],
+        }).unsure,
+        {
+          why: 'longerName',
+          name: 'Savings',
+          longer: 'Savings Reserve 2',
+        },
+      );
+      const other = open('other', -7000, { numbers: ['BILL-1001'] });
+      assert.deepEqual(why([savings(), other], 'TO SAVINGS 1001').unsure, {
+        why: 'namesAnother',
+        number: 'BILL-1001',
+      });
+      const far = { ...savings({ day: '2026-04-03' }), id: 'far' };
+      assert.deepEqual(why([savings(), far]).unsure, {
+        why: 'outsideDays',
+        apart: 12,
+      });
+      assert.deepEqual(why([far]).unsure, {
+        why: 'days',
+        apart: 12,
+        allowed: 5,
+      });
+    });
+
+    it('between two companies a person is always asked', () => {
+      const { text, names } = savings().mirror!;
+      assert.deepEqual(
+        why([savings({ mirror: { text, names, asks: true } })]).unsure,
+        { why: 'mirrorAsks' },
+      );
+    });
+  });
+
   it('puts what was chosen before first, and still asks', () => {
     const found = find(85000, 'PAYMENT', [
       open('a', 85000),
