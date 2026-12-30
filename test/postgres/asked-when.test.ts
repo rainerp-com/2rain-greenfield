@@ -1,4 +1,4 @@
-// postgres-suite: postgres-1 (estimate 120 s)
+// postgres-suite: postgres-878 (estimate 60 s)
 /**
  * OUTSIDE-1-A1 on PostgreSQL: a thing an action asks only of some records, by
  * an amount, a day, the lines, the record a line names and the record a link
@@ -238,14 +238,22 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
           const one = await zibbet();
           await line(one, '1', cheap);
           const last = await line(one, '1', dear);
-          assert.match(await press('zibbet', one, 'send'), NO_PLONK);
+          assert.match(
+            await press('zibbet', one, 'send'),
+            NO_PLONK,
+            'OUTSIDE-1-A1 guard',
+          );
           // A line that was taken off is no line any more.
           const { revision } = await world.read('custom_zibbet_lines', last);
           await world.invoke('custom_zibbet_lines_archive', {
             recordId: last,
             expectedRevision: revision,
           });
-          assert.equal(await press('zibbet', one, 'send'), 'succeeded');
+          assert.equal(
+            await press('zibbet', one, 'send'),
+            'succeeded',
+            'OUTSIDE-1-A1 taken off',
+          );
           const two = await zibbet({}, { plonk: await plonk() });
           await line(two, '1', dear);
           assert.equal(await press('zibbet', two, 'send'), 'succeeded');
@@ -267,7 +275,11 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
           assert.match(await press('zibbet', empty, 'send'), NO_REASON);
           const bare = await zibbet();
           await line(bare, '1');
-          assert.match(await press('zibbet', bare, 'send'), NO_PLONK);
+          assert.match(
+            await press('zibbet', bare, 'send'),
+            NO_PLONK,
+            'OUTSIDE-1-A1 guard unknown',
+          );
         });
 
         await t.test('by what the action itself writes', async () => {
@@ -351,7 +363,11 @@ test('asked only when', { timeout: 900_000 }, async (t) => {
               (result) => String(result.outcome),
               (error: unknown) => (error as Error).message,
             );
-          assert.match(said, /“Note” must be filled in/u);
+          assert.match(
+            said,
+            /“Note” must be filled in/u,
+            'OUTSIDE-1-A1 own steps',
+          );
           const { values } = await world.read('custom_plonk', agreed);
           assert.ok(
             Object.values(values).includes(`${NS}:state.custom_plonk_asked`),

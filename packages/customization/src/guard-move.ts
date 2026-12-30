@@ -726,21 +726,19 @@ export function applyGuardMove(
   const bare = askingNothing(authored, patch.entity);
   const refused = applyRequirement(bare, patch);
   if (refused) return refused;
-  const adds = [
-    ...askedThings(bare as unknown as Source, patch.entity),
-  ].flatMap(([key, [one]]) =>
-    // The text for a reason belongs to who lets a record through.
-    one!.kind === 'textGiven' &&
-    patch.requires.kind !== 'textGiven' &&
-    patch.requires.kind !== 'numberGiven'
+  const whole = askedThings(bare as unknown as Source, patch.entity);
+  const adds = [...whole].flatMap(([key, [one]]) =>
+    // Who lets a record through does it with a reason, whatever the record is.
+    (one!.kind === 'textGiven' &&
+      patch.requires.kind !== 'textGiven' &&
+      patch.requires.kind !== 'numberGiven') ||
+    (one!.otherwise === 'warn' && patch.otherwise !== 'warn')
       ? []
-      : one!.otherwise === 'warn' && patch.otherwise !== 'warn'
-        ? []
-        : [key],
+      : [key],
   );
   const before = askedThings(source, patch.entity);
   const type = entityLabel(source, patch.entity);
-  if (!adds.every((key) => before.has(key))) {
+  if (![...whole.keys()].every((key) => before.has(key))) {
     if (askedWhen === null)
       return invalid(
         `“${patch.action}” on ${type} does not ask this, so there is nothing to ask of every record again.`,

@@ -2585,9 +2585,17 @@ interface DraftContext {
  * was not offered.
  */
 function guardMoveMember(
-  req: Record<string, unknown>,
+  { askedWhen, ...req }: Record<string, unknown>,
   targets: CustomizationTargets,
 ): unknown {
+  const member = guardMoveRequirement(req, targets);
+  // OUTSIDE-1-A1: the same member as the form writes, whatever it asks.
+  return askedWhen === undefined ? member : { ...member, askedWhen };
+}
+function guardMoveRequirement(
+  req: Record<string, unknown>,
+  targets: CustomizationTargets,
+): Record<string, unknown> {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
   const otherwise =

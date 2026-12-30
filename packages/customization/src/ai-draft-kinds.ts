@@ -1,3 +1,5 @@
+import { ASKED_WHEN_GUIDANCE } from './asked-when-draft.js';
+import { AskedWhenSchema } from '../../canonical-model/src/asked-when-schema.js';
 import { RecordPartEntrySchema } from '../../canonical-model/src/record-parts.js';
 import { AuthoredLogicBlockSchema } from '../../canonical-model/src/logic-block.js';
 import { StockLeaves } from '../../canonical-model/src/move-condition.js';
@@ -364,6 +366,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     when: RecordFact.optional(),
     then: RecordFact.optional(),
     message: z.string().min(1).max(240).optional(),
+    /** Of which records it is asked at all; null: of every one again. */
+    askedWhen: AskedWhenSchema.nullable().optional(),
   }),
   addUploadCategory: z.strictObject({
     kind: z.literal('addUploadCategory'),
@@ -573,7 +577,9 @@ export const DRAFTER_KINDS = {
       CREDIT_LIMIT_GUIDANCE +
       ' ' +
       BILLS_PAID_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, noOther, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, numberGiven, hasLine, noOther, creditLimit, billsPaid or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. filesGiven with a listed files field makes the action need a file there ("In order needs a photo"), with nothing else to wait for and no warning. Omit message unless the person gave their own sentence. ' +
+      ASKED_WHEN_GUIDANCE +
+      ' Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

@@ -26,6 +26,7 @@ import {
   moveConditionProblem,
 } from '../../packages/canonical-model/src/move-condition.js';
 import type { KnownNow } from '../../packages/canonical-model/src/record-known.js';
+import { askedOfRecords } from '../../apps/web/src/customize-screen.js';
 import { guardableMachineIds } from '../../packages/compiler/src/workflows.js';
 import {
   conditionOfRows,
@@ -33,7 +34,12 @@ import {
 } from '../../packages/customization/src/condition-draft.js';
 import {
   applyCustomizationPatches,
+  CHOOSE_CUSTOMIZATION_KINDS_TOOL,
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
   parseCustomizationPatch,
+  type CustomizationTargets,
 } from '../../packages/customization/src/index.js';
 import {
   guardAskedLines,
@@ -170,10 +176,26 @@ test('a line above the value asks, whichever line it is, and the same line must 
   const dear = compiled(DEAR());
   const lines = (...worth: readonly (string | null)[]) =>
     new Map([[LINES, worth.map((one) => row({ [WORTH]: cad(one) }))]]);
-  assert.equal(askedNow(dear, row({}), lines('10', '50000'), DAY), false);
-  assert.equal(askedNow(dear, row({}), lines('10', '50000.01'), DAY), true);
-  assert.equal(askedNow(dear, row({}), lines('60000', '10'), DAY), true);
-  assert.equal(askedNow(dear, row({}), lines(), DAY), false, 'no line');
+  assert.equal(
+    askedNow(dear, row({}), lines('10', '50000'), DAY),
+    false,
+    'OUTSIDE-1-A1 line',
+  );
+  assert.equal(
+    askedNow(dear, row({}), lines('10', '50000.01'), DAY),
+    true,
+    'OUTSIDE-1-A1 line',
+  );
+  assert.equal(
+    askedNow(dear, row({}), lines('60000', '10'), DAY),
+    true,
+    'OUTSIDE-1-A1 line',
+  );
+  assert.equal(
+    askedNow(dear, row({}), lines(), DAY),
+    false,
+    'OUTSIDE-1-A1 line none',
+  );
   const both = compiled(
     someLine(
       allOf(
@@ -201,7 +223,7 @@ test('a line above the value asks, whichever line it is, and the same line must 
   assert.equal(
     askedNow(both, row({}), pairs([hired, '50'], [sold, '500']), DAY),
     false,
-    'one line is hired, another dear',
+    'OUTSIDE-1-A1 line same',
   );
   assert.equal(
     askedNow(both, row({}), pairs([hired, '50'], [hired, '500']), DAY),
@@ -215,17 +237,33 @@ test('what cannot be told is asked, never left out', () => {
   );
   const at = (value: KnownNow) =>
     askedNow(fee, row({ [field('custom_zibbet_fee')]: value }), new Map(), DAY);
-  assert.equal(at(cad('100')), false);
-  assert.equal(at(cad('100.01')), true);
-  assert.equal(at(cad(null)), true, 'empty');
-  assert.equal(at(cad('5', 'USD')), true, 'another currency');
-  assert.equal(at({ value: null, unread: 'failed' }), true, 'not read');
-  assert.equal(askedNow(fee, row({}), new Map(), DAY), true, 'not there');
+  assert.equal(at(cad('100')), false, 'OUTSIDE-1-A1 unknown');
+  assert.equal(at(cad('100.01')), true, 'OUTSIDE-1-A1 unknown');
+  assert.equal(at(cad(null)), true, 'OUTSIDE-1-A1 unknown empty');
+  assert.equal(at(cad('5', 'USD')), true, 'OUTSIDE-1-A1 unknown currency');
+  assert.equal(
+    at({ value: null, unread: 'failed' }),
+    true,
+    'OUTSIDE-1-A1 unknown read',
+  );
+  assert.equal(
+    askedNow(fee, row({}), new Map(), DAY),
+    true,
+    'OUTSIDE-1-A1 unknown there',
+  );
   const dear = compiled(DEAR());
   const lines = (...of: readonly KnownNow[]) =>
     new Map([[LINES, of.map((one) => row({ [WORTH]: one }))]]);
-  assert.equal(askedNow(dear, row({}), new Map(), DAY), true, 'no list read');
-  assert.equal(askedNow(dear, row({}), lines(cad('1'), cad(null)), DAY), true);
+  assert.equal(
+    askedNow(dear, row({}), new Map(), DAY),
+    true,
+    'OUTSIDE-1-A1 unknown list',
+  );
+  assert.equal(
+    askedNow(dear, row({}), lines(cad('1'), cad(null)), DAY),
+    true,
+    'OUTSIDE-1-A1 unknown',
+  );
   assert.equal(
     askedNow(
       dear,
@@ -234,7 +272,7 @@ test('what cannot be told is asked, never left out', () => {
       DAY,
     ),
     true,
-    'the record of a line is archived',
+    'OUTSIDE-1-A1 unknown archived',
   );
 });
 
@@ -250,9 +288,9 @@ test('a day beside today is the day of the company', () => {
       new Map(),
       day,
     );
-  assert.equal(on('2027-01-05', DAY), true);
-  assert.equal(on('2027-01-06', DAY), false);
-  assert.equal(on('2027-01-06', null), true, 'no day is known');
+  assert.equal(on('2027-01-05', DAY), true, 'OUTSIDE-1-A1 day');
+  assert.equal(on('2027-01-06', DAY), false, 'OUTSIDE-1-A1 day');
+  assert.equal(on('2027-01-06', null), true, 'OUTSIDE-1-A1 day unknown');
 });
 
 test('it stands beside a condition of the action and beside a guard rule alike', () => {
@@ -461,6 +499,80 @@ test('the rows of the form say it, and show it again', () => {
   );
 });
 
+test('the assistant and the form write the same change', async () => {
+  const offered = customizationTargets(
+    normalized(BASE) as never,
+  ) as CustomizationTargets;
+  const target = offered.guardMoves!.find((one) => one.entityId === ZIBBET)!;
+  const action = target.moves.find(({ label }) => label === 'Send')!;
+  const when = allOf(TOTAL_ABOVE('1000'), someLine(HIRED));
+  const answers = [
+    { name: CHOOSE_CUSTOMIZATION_KINDS_TOOL, input: { kinds: ['guardMove'] } },
+    {
+      name: DRAFT_CUSTOMIZATION_TOOL,
+      input: {
+        kind: 'guardMove',
+        entity: ZIBBET,
+        action: action.operationId,
+        textGiven: NOTE.field,
+        askedWhen: when,
+      },
+    },
+  ];
+  const drafted = await draftPatchFromRequest(
+    {
+      modelId: 'asked-when-scripted',
+      next() {
+        const answer = answers.shift();
+        return Promise.resolve({
+          text: '',
+          toolCalls: answer ? [{ id: 'c' + answer.name, ...answer }] : [],
+        });
+      },
+    },
+    'Ask for a note only when a line is hired and it is over 1,000',
+    offered,
+  );
+  assert.ok(
+    'status' in drafted && drafted.status === 'parsed',
+    JSON.stringify(drafted),
+  );
+  assert.deepEqual(drafted.patch, parsed(asks(NOTE, when)));
+
+  const form = {
+    kind: 'guardMove',
+    entityId: ZIBBET,
+    operationId: action.operationId,
+    requires: 'textGiven',
+    askedOf: 'some',
+  };
+  assert.equal(askedOfRecords(target, { ...form, askedOf: '' }), null);
+  assert.deepEqual(askedOfRecords(target, { ...form, askedOf: 'every' }), {
+    askedWhen: null,
+  });
+  const page = askedOfRecords(target, form);
+  assert.ok(page && 'ask' in page);
+  // What was chosen before goes along, and every value can be named.
+  assert.match(page.ask, /name="requires" value="textGiven"/u);
+  assert.match(page.ask, /Zibbet lines, on a line: Gadget: Worth/u);
+  const said = {
+    ...form,
+    askedSaid: 'yes',
+    asked_match: 'all',
+    asked_test_1_of: field('custom_zibbet_total'),
+    asked_test_1_is: 'moreThan',
+    asked_test_1_a: '1000',
+    asked_test_1_currency: 'CAD',
+    asked_test_2_of: `${LINES}/${WAY}`,
+    asked_test_2_is: 'is',
+    asked_test_2_a: 'hired',
+  };
+  assert.deepEqual(askedOfRecords(target, said), { askedWhen: when });
+  const empty = askedOfRecords(target, { ...form, askedSaid: 'yes' });
+  assert.ok(empty && 'ask' in empty);
+  assert.match(empty.ask, /role="alert"/u);
+});
+
 test('it is closed for whoever signs in, also where rules on an action are open', () => {
   const plain = parsed(
     asks({ kind: 'linkedIn', link: relation('x'), states: ['Agreed'] }),
@@ -476,7 +588,7 @@ test('it is closed for whoever signs in, also where rules on an action are open'
   );
   const open = new Set(['guardMove', 'changeSet']);
   assert.equal(everyKindOpened(plain, open), true);
-  assert.equal(everyKindOpened(some, open), false);
+  assert.equal(everyKindOpened(some, open), false, 'OUTSIDE-1-A1 closed');
   assert.equal(everyKindOpened(again, open), false);
   assert.equal(partWaits(some, open), false, 'no name opens it');
 });
