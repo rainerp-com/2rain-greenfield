@@ -68,3 +68,10 @@ One function of the database instead of rights to write, on these conditions, wo
 - **Customize allows it:** "An order is saved only when its floor is no more than the total of its deposits" is an ordinary rule there, over a sum and over a count. So it is cured.
 - **What is kept back now** from a new record of the linked type: what the total adds up, the fields it counts by, its period, and the link itself; of a count the link alone. A period has to be filled in, so there an app makes none and asks. A total over a record's own lines keeps nothing back, nor does one that no rule reads.
 - Test in `app-alone` (12 now), on two made-up types through Customize; control `door-2-a-total-lets-it-through`.
+
+## After the read of a64f8f412d: S1-1c
+- **The fault:** "Checked" on an order starts from the customer's, and where there is none from the job's. An app that may make jobs wrote "Checked: Yes" there, and a colleague's order was saved by it. Only the first place was closed.
+- **The cure, in `gateIds`:** where a rule on saving, a move or a button looks at a field, asks whether a link is filled in, or reads through a link, and that field or link starts from others, all that it may start from counts too, in every place (`startingValueReads`). `proofFields` uses the same list, so an app never writes such a field, waited for or not.
+- **Wider than the read asked, on the safe side:** a rule on what the platform writes beside such a value (where it came from, what was looked up) counts as one on the value.
+- **For the reader:** a source on the record above a line counts here as well, though it is the same draft; an app could not write it before either. Not asked by `gateIds`: the lists behind a price from price lists (`proofFields` keeps those from an app; a form for strangers on a price list has to ask by itself), and the second link of a path of two links.
+- Test in `app-alone` (13 now), through Customize: a yes-or-no field and a link, in the first, second and third place, with a rule on saving and with one at a move. Control `door-2-a-start-lets-it-through`.

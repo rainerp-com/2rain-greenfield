@@ -1,6 +1,16 @@
 # DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
 
-## Where this stands: the third round, 30 December 2026
+## Where this stands: the fourth round, 30 December 2026
+The read of a64f8f412d (`claude/review-DOOR-2-code-r3`) asked for two small musts. Both are cured. **No new function, login, right, table or migration; everything stays closed.**
+1. **S1-1c, a starting value, in every place it is asked** (`DOOR-2-SLICE-1.md`, at its end). `gateIds` in `app-alone.ts` is exported now; the webstore asks it for each field and each link of a form.
+2. **T-1.** `test/unit/named-records.test.ts` is SCAN-1's again, byte for byte as on main. Ours is `test/unit/fields-naming-records.test.ts`, in the three lists. **For the join:** nothing left to choose in that file.
+3. **The cheap tests of its shoulds:** two links to records that the person may not open, both told and neither by its name; a move that got steps later; the control on a link that is not told names the sentence that is missing.
+4. **Written down, not built** (shoulds 1 to 3 of that read): a link that moves from one hidden record to another shows no change; a read of the links that fails counts as "no links"; the design does not say what the place of a goods receipt names.
+
+**Run for this round** (Node 22.22.2, PostgreSQL 16): `program-app-ask` 16 steps, `-acts` 4, `-do` 13; units `app-alone` 13 (one new), `named-records` 1, `fields-naming-records` 1; @@ARCH@@ types, eslint, prettier, `regen-shared --check`: green. What comes out on the application as we ship it is the same, byte for byte.
+Controls, each red and restored: new `door-2-a-start-lets-it-through`; `a-link-that-is-not-told`; the nine others on `app-alone.ts`. One of those, `an-app-opens-the-gate`, had not named two tests that came after it, and would have failed at the join; it names them now.
+
+## The third round, 30 December 2026
 The read of bccdf71e3a (`claude/review-DOOR-2-code-r2`) asked for two musts and six small things. They are built, here in short, each at length in the record of its slice.
 1. **S4-1, the yes shows what a new record is linked to** (`DOOR-2-SLICE-4.md`, section 7).
 2. **S1-1b, a total or a count over linked records** (`DOOR-2-SLICE-1.md`, at its end). Customize allows such a rule, so the must stands.
@@ -8,14 +18,9 @@ The read of bccdf71e3a (`claude/review-DOOR-2-code-r2`) asked for two musts and 
 4. **Written down, not built:** an ask that nobody can answer any more is not told to the owner; the order of locks in `program_ask_open` (at worst one of two tries again); Undo of a change takes the first change action of a type that has two; "50 at a time" is not said in the list; the sentence where somebody changed the same field.
 5. **After that:** slice 3 of `DOOR-1.md` ("It is told"), which wants a design read first. DOOR-LOCKS-1 before the door faces the internet.
 
-**Run for this round** (Node 22.22.2, PostgreSQL 16 in the sandbox), on the files as they are:
-- PostgreSQL, steps passed: `program-app-ask` 16 (two new), `-do` 13, `-told` 5, `-acts` 4, `-rights` 8, `program-apps` 10, `program-door` 24, `connection-core` 58 tests; `workflow-proposals` 10, `-told` 10, `-kept` 4, `-clicks` 4, `workflow-told-doors` 6, `workflow-words-kept` 3, `role-reads-approvals` 11 tests, `role-shared-parties` 13, `role-shared-form` 12.
-- Units: `app-alone` 12, `named-records` 1, `program-door`, `link-set-later`, `company-rule`, `company-rule-press`. The architecture tests, but for the two that need Docker and `test-lock-observability`.
-- Types, eslint, prettier, `regen-shared --check`: green; the schema snapshot is written anew.
-- Controls, each red and restored: `door-2-` `the-list-shuts` (owed from before), new `a-link-that-is-not-told`, `a-total-lets-it-through`, `a-stolen-key-goes-on-asking`, `an-id-that-nobody-looks-up`, and again, because their lines moved, `an-app-ticks-the-box`, `undo-over-a-person`, `a-line-under-anyones`, `an-ask-outlives-its-app`, `a-yes-to-what-was-not-read`.
-- **Under load, and green alone:** `workflow-proposals-kept`, `-clicks` and `company-rule-press` ran out of time once while five others ran on the same four cores.
+**Run for that round:** 16 PostgreSQL files, five unit files, the architecture tests but for three, types and lint, and ten controls red and restored; each with its counts in this file as it stood at a64f8f412d.
 
-Status: CODE FINAL in four slices, each with its own record; all four are read twice; the difference from bccdf71e3a (CODE FINAL DOOR-2 THIRD) is still to be read. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
+Status: CODE FINAL in four slices, each with its own record; read three times; the difference of `app-alone.ts`, its test and the file names from a64f8f412d (CODE FINAL DOOR-2 FOURTH) is still to be read. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
 In slices, each closed and read by itself: **1 what an app may do alone, and the yes to it** (`DOOR-2-SLICE-1.md`); **2 Do** (`DOOR-2-SLICE-2.md`); **3 the stop, what this app did, the word on a draft** (`DOOR-2-SLICE-3.md`); **4 Ask** (`DOOR-2-SLICE-4.md`).
 
 ## For the owner: what would be new (nothing lands before your yes)
