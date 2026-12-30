@@ -56,7 +56,13 @@ On Node 22.24.0 (the machine has no 22.22.2) and PostgreSQL 16. No AI service wa
 - Neighbours green: `bulk-jobs`, `person-ask`, `ai-five-together`, `agent-limits-amount`, `agent-run-store`, `ai-employee`, `trust-substrate`, `source-rights-everywhere`, `role-choices-source-report`, `open-documents`, `ai-limits-button`, `source-list-clicks`; without a database the lists that ask for every new step, table, source or offer, and the drafter; the architecture tests, less those of GitHub and Docker; `regen-shared --check`; `check-expected-red`; the schema snapshot.
 - Pins taken again for the new offers in Customize: `company-rule-pins.json` (`targets`, `prompt`); the drafter keeps its size.
 - Types: no error in the whole tree.
-- Not run: the full run, which is GitHub's, and the matrix tests that need Docker.
+- After the code read, on Node 22.24.0 and Docker's PostgreSQL 16: `books-proof` (12 cases), `books-proof-own`, `books-proof-back`, `books-ask`, `books-ask-rights`, `books-gaps-money`, `person-ask` green; `bulk-agent` red in the one case named below; `source-ask`, `report-authorization`, `ask-figures` and the lists of tables green; the architecture tests of blocks, tables and controls; types, lint, `regen-shared --check`; `bp1-other-source` red as declared; the other three new controls and `bp1-figure-for-all`, whose text moved, are still running.
+- Not run: `check-records.sh` (this machine has a part of the history only); the full run, which is GitHub's, and the matrix tests that need Docker.
+
+## Open after the code read
+- The other shoulds of the code read were not asked for. So an answer by a kept link, or of a source that judges its rows, reads “Not shown to you” to whoever asked it too.
+- A list page always ends today: past 2,000 newer rows it says “too many”. An older act stands on its record's page, and is taken back there.
+- A question to a colleague goes by what a report reads today; a figure that was read earlier in the same chat, before the report got another source, is not told apart there.
 
 ## Found in the base, not changed here
 - **"Turn back" on a journal is refused at its yes where journals carry a job or shop mark** (`journal-turn-back.ts`: `issueConfirmationGrant` wants a review of the gateway for those). Not a figure is wrong; the press fails. The trail's button meets the same there.
