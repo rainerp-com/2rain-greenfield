@@ -371,6 +371,23 @@ test(
             },
           );
 
+          await t.test('the paper itself stands on its draft', async () => {
+            const { rows } = await pool.query(
+              'SELECT 1 FROM platform.document_versions WHERE tenant_id = $1 AND record_id = $2 AND field_id = $3',
+              [
+                desk.tenantId,
+                (await readings()).get('thirty')!.record_id,
+                field(`${SLIP}_paper`),
+              ],
+            );
+            assert.equal(rows.length, 1);
+            const files = await pool.query(
+              'SELECT 1 FROM platform.document_versions WHERE tenant_id = $1',
+              [desk.tenantId],
+            );
+            assert.equal(files.rowCount, 17, 'one for each draft, no other');
+          });
+
           await t.test(
             'the same bytes are read once, however often they come',
             async () => {
@@ -413,7 +430,9 @@ test(
                 J(all.get('strange')!.marks),
                 /an address we do not have for them/u,
               );
-              const twins = ['dated', 'twin'].map((one) => all.get(one)!.marks!);
+              const twins = ['dated', 'twin'].map(
+                (one) => all.get(one)!.marks!,
+              );
               assert.equal(twins.flat().length, 1, J(twins));
               assert.match(
                 J(twins),
@@ -545,5 +564,4 @@ test(
     );
   },
 );
-void field;
 void relation;

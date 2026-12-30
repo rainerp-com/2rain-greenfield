@@ -28,6 +28,11 @@ import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/w
 import { PostgresWorkflowExecution } from '../../packages/postgres-provider/src/workflow-execution.js';
 import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/workflow-gateway.js';
 import {
+  documentAttachPermission,
+  DOCUMENT_PERMISSIONS,
+} from '../../packages/canonical-model/src/documents.js';
+import { DEMO_DOCUMENT_SCANNER } from '../../packages/postgres-provider/src/document-content.js';
+import {
   WorkflowPapers,
   type PaperReaderServices,
 } from '../../packages/postgres-provider/src/workflow-papers.js';
@@ -86,7 +91,33 @@ export async function flowDesk(
   const bindings = types.flatMap((type) =>
     ['create', 'read'].map((action) => rightOf(type, action)),
   );
-  const papers = reader && new WorkflowPapers(runtimePool, reader);
+  // One that reads papers may put them on what it makes.
+  if (reader)
+    bindings.push(
+      ...types
+        .map((type) => rightOf(type, 'attach', type))
+        .map((one) => ({
+          ...one,
+          permissionId: documentAttachPermission(one.resourceId),
+        })),
+      ...(['view', 'upload'] as const).map((action) => ({
+        action,
+        permissionId: DOCUMENT_PERMISSIONS[action],
+        resourceId: 'northstar.documents:resource.attachments',
+      })),
+      {
+        action: 'read',
+        permissionId: 'northstar.runtime:permission.legal-entity-read-scope',
+        resourceId: 'northstar.runtime:scope.legal-entity',
+      },
+    );
+  const scans = rolePool(databaseUrl, 'north_star_document_scanner', 1);
+  const papers =
+    reader &&
+    new WorkflowPapers(runtimePool, {
+      files: { pool: scans, scanner: DEMO_DOCUMENT_SCANNER },
+      ...reader,
+    });
   const gateway = new PostgresWorkflowGateway(
     runtimePool,
     INVENTORY_WRITE_INVARIANTS,
@@ -183,7 +214,7 @@ export async function flowDesk(
   const work = async () => {
     await consumer.claim(scope);
     for (let pass = 0; pass < 24; pass += 1) {
-      await execution.tick(scope).catch((e)=>{ if(process.env.DBG) for (const x of e.errors??[e]) console.error('DBG', x.stack, x.cause?.stack??''); throw e; });
+      await execution.tick(scope);
       await papers?.settled();
       const { rows } = await pool.query(
         "SELECT 1 FROM platform.workflow_runs WHERE tenant_id=$1 AND status='RUNNABLE' LIMIT 1",
@@ -338,7 +369,7 @@ export async function flowDesk(
       return rows;
     },
     async close() {
-      await Promise.all([worker.end(), runtimePool.end()]);
+      await Promise.all([worker.end(), runtimePool.end(), scans.end()]);
       await customization.close();
       await runtime.close();
     },

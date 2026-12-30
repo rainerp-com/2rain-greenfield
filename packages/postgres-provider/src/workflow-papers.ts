@@ -12,7 +12,7 @@
  * This file names no record type, no field and no trade: a company said all of
  * it in the grant that was approved (`paper-fill.ts`).
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type {
@@ -42,7 +42,10 @@ import {
   doubtWords,
   type RecordWithLinesGateway,
 } from '../../runtime/src/record-with-lines.js';
-import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
+import {
+  documentDeadline,
+  DocumentRequestError,
+} from '../../runtime/src/document-gateway.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -55,7 +58,12 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { designWords } from './design-words.js';
-import { documentDigest, type DocumentScanner } from './document-content.js';
+import {
+  documentDigest,
+  validateDocumentContent,
+  type DocumentScanner,
+} from './document-content.js';
+import { scanStage } from './document-scan-stage.js';
 import { fileIntake } from './file-intake.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -80,6 +88,9 @@ export interface PaperReaderServices {
     readonly mostMicros: number;
   };
   readonly scanner: Pick<DocumentScanner, 'scan'>;
+  /** What puts the paper on its draft: the login that writes a verdict, and who
+   * gives it. Without it a draft says that its file is not on it. */
+  readonly files?: { readonly pool: Pool; readonly scanner: DocumentScanner };
 }
 
 /** What one call of a run is, and with whose rights it goes. */
@@ -110,6 +121,8 @@ export class PaperNotYet extends Error {}
 class Refused extends Error {}
 
 const READ_MS = 120_000;
+/** The bytes are looked at again within the pass: that must be short. */
+const LOOK_MS = 20_000;
 const AT_ONCE = 3;
 /** What is over a limit is looked at again after this long. */
 const LOOK_AGAIN_MS = 60_000;
@@ -242,12 +255,13 @@ export class WorkflowPapers {
     try {
       const why = noAnswer(begun.answer);
       if (why) throw new Refused(why);
-      const input = await this.#checked(found);
+      const input = await this.#checked(found, LOOK_MS);
       return await this.#record(
         call,
         target,
         admitPaper(target, [input], begun.answer),
         digest,
+        found,
       );
     } catch (error) {
       if (
@@ -279,7 +293,7 @@ export class WorkflowPapers {
       let said: string | null = null;
       let cost: number | null = 0;
       try {
-        const input = await this.#checked(found);
+        const input = await this.#checked(found, READ_MS);
         cost = null;
         const turnOf = await model.read({
           system,
@@ -321,10 +335,13 @@ export class WorkflowPapers {
     );
   }
 
-  async #checked({ bytes, name, type }: Found): Promise<FileReadInput> {
+  async #checked(
+    { bytes, name, type }: Found,
+    within: number,
+  ): Promise<FileReadInput> {
     const input = await fileIntake(this.services.scanner)(
       { bytes, fileName: name, declaredType: type },
-      AbortSignal.timeout(READ_MS),
+      AbortSignal.timeout(within),
     );
     if (input.pages > FORM_FILL_LIMITS.pdfPages)
       throw new FileReadRefusal(
@@ -411,6 +428,7 @@ export class WorkflowPapers {
     target: PaperTarget,
     read: PaperAnswer,
     digest: string,
+    found: Found,
   ): Promise<PaperTold> {
     const beside = (id: string) =>
       read.fields.find(({ fieldId }) => fieldId === id)?.value ?? null;
@@ -450,7 +468,7 @@ export class WorkflowPapers {
         one.targetEntity.targetId,
       ]),
     );
-    const { given: named, marks: found } = await paperGiven(
+    const { given: named, marks: unnamed } = await paperGiven(
       target,
       answer,
       (id, label, words) =>
@@ -477,7 +495,7 @@ export class WorkflowPapers {
       call,
       target,
       named,
-      found,
+      unnamed,
     );
     marks.push(...left);
 
@@ -525,7 +543,12 @@ export class WorkflowPapers {
       );
 
     let doubtful: string | null = null;
+    /** Known from the look: a paper is staged for the very record it makes. */
+    let recordOf: string | null = null;
+    let stage: string | null = null;
+    let withoutFile: string | null = null;
     const writer = call.writer(async (client, recordId) => {
+      recordOf = recordId;
       for (const condition of sameRules(
         call.operations,
         call.fill.recordTypeId,
@@ -540,6 +563,8 @@ export class WorkflowPapers {
         if (said !== 'no')
           doubtful = `Whether it is here already could not be asked: ${said} is not on it.`;
       }
+      if (stage)
+        withoutFile = await this.#putFile(client, call, recordId, stage);
     });
     const request = {
       entityId: call.fill.recordTypeId,
@@ -571,7 +596,16 @@ export class WorkflowPapers {
           label,
         );
     if (doubtful) mark(doubtful);
+    if (call.fill.file && recordOf) {
+      const staged = await this.#stageFile(call, recordOf, found);
+      if ('stage' in staged) stage = staged.stage;
+      else withoutFile = staged.why;
+    }
     const made = await writer.make(call.robot, request, seen.seen);
+    if (withoutFile)
+      mark(
+        `The file is not on this draft; it stands with its email. ${withoutFile}`,
+      );
     if (made.status === 'made')
       return this.#settle(call, {
         outcome: 'made',
@@ -589,6 +623,100 @@ export class WorkflowPapers {
     if (made.status === 'refused') throw new Refused(made.reason);
     // Somebody changed what it rests on between the two: a later pass looks anew.
     throw new PaperNotYet();
+  }
+
+  /**
+   * The bytes are kept for the record that is about to be made, as an open form
+   * of a person keeps them, and are free again if nothing comes of it. Whatever
+   * hinders it is told on the draft: a paper is never lost for its file.
+   */
+  async #stageFile(
+    call: PaperCall,
+    recordId: string,
+    { bytes, name, type }: Found,
+  ): Promise<{ readonly stage: string } | { readonly why: string }> {
+    const { files } = this.services;
+    const { fieldId, categoryId } = call.fill.file!;
+    if (!files) return { why: 'Files are not kept here yet.' };
+    const deadline = documentDeadline(AbortSignal.timeout(LOOK_MS));
+    try {
+      const contentType = await validateDocumentContent(
+        bytes,
+        type,
+        deadline.signal,
+      );
+      const stage = randomUUID();
+      await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(call.robot),
+        (client) =>
+          client.query(
+            "SELECT platform.stage_document_upload($1,$2,$3,$4,$5,$6,$7,$8,$9,NULL,'formCreate')",
+            [
+              call.company,
+              call.fill.recordTypeId,
+              recordId,
+              stage,
+              fieldId,
+              categoryId,
+              name
+                .trim()
+                .replace(/[\\/\p{Cc}\p{Cf}]/gu, '_')
+                .slice(-180) || 'file',
+              contentType,
+              bytes,
+            ],
+          ),
+        'read committed',
+      );
+      const clean = await scanStage(
+        files.pool,
+        files.scanner,
+        call.robot,
+        stage,
+        documentDigest(bytes),
+        bytes,
+        contentType,
+        deadline,
+      );
+      return clean ? { stage } : { why: 'It did not pass the safety check.' };
+    } catch (error) {
+      const why = fileWhy(error);
+      if (why === null) throw moved(error) ? new PaperNotYet() : error;
+      return { why };
+    }
+  }
+
+  /** In the transaction of the record: both stand, or neither. A file that is
+   * refused undoes itself alone. Null: it is on the record. */
+  async #putFile(
+    client: PoolClient,
+    call: PaperCall,
+    recordId: string,
+    stage: string,
+  ): Promise<string | null> {
+    await client.query('SAVEPOINT paper_file');
+    try {
+      await client.query(
+        "SELECT platform.apply_form_documents($1,$2,'create','[]',$3,$4,$5)",
+        [
+          call.fill.recordTypeId,
+          recordId,
+          JSON.stringify([
+            { fieldId: call.fill.file!.fieldId, stageId: stage },
+          ]),
+          call.robot.release.releaseId,
+          this.services.files!.scanner.policyVersion,
+        ],
+      );
+      await client.query('RELEASE SAVEPOINT paper_file');
+      return null;
+    } catch (error) {
+      const why = fileWhy(error);
+      if (why === null) throw moved(error) ? new PaperNotYet() : error;
+      await client.query('ROLLBACK TO SAVEPOINT paper_file');
+      return why;
+    }
   }
 
   /**
@@ -966,6 +1094,21 @@ const noAnswer = (answer: string): string | null => {
   return kept.stopped === 'limit'
     ? 'This paper has more on it than is read in one go. Enter it by hand, or ask for it in parts.'
     : 'The reader declined to read this paper. Enter it by hand.';
+};
+/** A right, the design or the staged file moved meanwhile: another pass. */
+const moved = (error: unknown) =>
+  (error instanceof DocumentRequestError && error.status === 409) ||
+  (error as { readonly code?: unknown }).code === 'D0409';
+/** Why a file was not kept, in the words of the file store; null: a fault. */
+const fileWhy = (error: unknown): string | null => {
+  if (error instanceof DocumentRequestError)
+    return error.status === 409 ? null : error.message;
+  const code = error instanceof Error && 'code' in error ? error.code : null;
+  if (code === 'D0404')
+    return 'This workflow may not add files to a record of this kind.';
+  return typeof code === 'string' && /^D0(413|415|422)$/u.test(code)
+    ? (error as Error).message
+    : null;
 };
 /** "30" and "30.00" are one figure; what is no figure is like none. */
 const sameFigure = (ours: unknown, theirs: string) => {

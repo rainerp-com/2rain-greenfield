@@ -41,6 +41,7 @@ export const REED_TYPES = [
   SLIP,
   BUNDLE,
 ];
+const PAPER = 'northstar.app:category.custom_reed_slip_paper';
 export const reedDesign: readonly object[] = [
   type('Reed grower', [
     text('Name', { required: true }),
@@ -63,6 +64,7 @@ export const reedDesign: readonly object[] = [
   type('Reed slip', [
     text('Number', { required: true }),
     { label: 'Slip date', type: 'date' },
+    text('Remark'),
   ]),
   {
     kind: 'addLineTable',
@@ -74,6 +76,32 @@ export const reedDesign: readonly object[] = [
       { label: 'Price', ...cad },
       { label: 'Amount', ...cad },
     ],
+  },
+  {
+    kind: 'addDocumentField',
+    schemaVersion: 'northstar.document-field/v1',
+    type: 'files',
+    entityId: entity(SLIP),
+    fieldId: field(`${SLIP}_paper`),
+    label: 'Paper',
+    maxCount: 3,
+    required: false,
+    allowedCategoryIds: [PAPER],
+  },
+  {
+    kind: 'addUploadCategory',
+    schemaVersion: 'northstar.document-category/v1',
+    entityId: entity(SLIP),
+    fieldId: field(`${SLIP}_paper`),
+    categoryId: PAPER,
+    label: 'Slip',
+    contentTypes: ['application/pdf'],
+    maxBytes: 5_000_000,
+    maxCount: 3,
+    required: false,
+    retentionClass: 'northstar.documents:retention.manual',
+    visibility: 'internal',
+    documentExpiryDate: null,
   },
   link(SLIP, 'Grower', 'reed_grower'),
   link(SLIP, 'Cutting', 'reed_cutting'),
@@ -137,6 +165,7 @@ export const reedFill = (over: object = {}) => ({
     relation(`${BUNDLE}_sort`),
     relation(`${BUNDLE}_cut`),
   ],
+  file: { fieldId: field(`${SLIP}_paper`), categoryId: PAPER },
   mostADay: 200,
   sharePercent: 50,
   sender: {
