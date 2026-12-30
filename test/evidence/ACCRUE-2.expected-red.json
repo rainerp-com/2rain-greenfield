@@ -21,6 +21,11 @@
           "file": "test/postgres/no-bill-yet-done.test.ts",
           "name": "the first bill never named the work, was taken back and entered again with it: last month holds 1,140.00 and not 2,280.00",
           "expected": "228000"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
         }
       ]
     },
@@ -43,6 +48,16 @@
           "file": "test/postgres/no-bill-yet-done.test.ts",
           "name": "an old record of another day, two that could be meant, or a bill of another amount: looked at first, each is named, and a person says that it is something else",
           "expected": "Look first -"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "one small bill that names no work and was taken back: entries that are posted stand, and one answer about it counts for all work of the supplier",
+          "expected": "Look first -"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "the entry is posted and the old bill was for the same work: said so, the opposite is offered",
+          "expected": "no row stands"
         }
       ]
     },
@@ -60,6 +75,11 @@
           "file": "test/postgres/no-bill-yet-hours.test.ts",
           "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
           "expected": "Not here 1200.00"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "The input did not match the regular expression"
         },
         {
           "file": "test/postgres/no-bill-yet-hours.test.ts",
@@ -82,6 +102,11 @@
           "file": "test/postgres/no-bill-yet-taken-back.test.ts",
           "name": "our own entry for the old bill still stands: the new one is looked at first and names it, until the opposite is posted",
           "expected": "the new bill is offered beside our entry for the old one"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-taken-back.test.ts",
+          "name": "a bill on two cost accounts that was booked and taken back on one day: our entry for each account is found, and nothing is offered beside them",
+          "expected": "the new bill is offered beside our entry on one of the accounts"
         }
       ]
     },

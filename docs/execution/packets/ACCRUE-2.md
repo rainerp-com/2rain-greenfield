@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 
-Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/review-ACCRUE-2-code-1`: one must, five shoulds); all are taken. No migration, database function, table, login or right of a person is new or changed.
+Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/review-ACCRUE-2-code-1`: one must, five shoulds); all are taken. No database function, table, login or right of a person is new; those of ACCRUE-1 have other names (below).
 
 **FOR THE OWNER, in plain words.** When something is taken back or archived and entered again, "Expected and not here" no longer offers its cost a second time. Finished work that surely is the same is taken off, and "Everything" says so. For hours it is never decided: a pay that was taken back and booked again looks the same as a wrong day set right. Where nobody can know it, the row says "Look first", names each old one with its amount, and nothing can be drafted. To read the list of finished work a person now also needs the right to see whose bill a bill is; whoever may not see that is shown no such list. Everything stays closed: no company can add these rules yet.
 
@@ -22,6 +22,11 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/re
 | Should 3 | Work that was taken off whole stands under "Everything" as "Not expected 0.00", with its reason and the answer "is something else: both are owed" | `no-bill-yet-done`, `ac2-says-so` |
 | Should 4 | A bill on two cost accounts, booked and taken back on one day: our entry for each account is found | `no-bill-yet-taken-back`, `ac2-two-accounts` |
 
+**Names (two commits of their own, only renaming).** `main` has another engine called "expected": what is likely to come. This piece is `northstar.no_bill_yet` now: its provider, constants, files (`no-bill-yet.ts`, `-source`, `-work`, `-read`, `-action`, `-post`), helpers, tests, controls, change kind (`declareNoBillYet`), buttons (`draftNoBillYet`, `answerNoBillYet`, `sayNoBillYet`), refusals and lock key. The words on the pages stay.
+- **One name is not as ordered:** the IDs of the source, its columns, parts and states begin with `northstar.nobillyet:`. The grammar of an ID allows no "_" before the colon, and with it Customize offered the list no more, without a word (the PostgreSQL tests found it).
+- **In the database** `main` has no table or function of these names, so none would be hit. The lock key `northstar.expected:` is main's too and had to go. All of 0414 follows, for `expected_…` would be read as part of main's engine: tables `no_bill_yet_words`, `no_bill_yet_takes`; functions `no_bill_yet_read`, `_say`, `_take`, `_draft`, `_lock`, `_journal`, `_entry`, `_gone`, `_immutable`. No company has them. The file is `0414_no_bill_yet.sql`.
+- **Proof** against `origin/main` f8fca1f721: no file of this piece is there; no name, key, ID or file in this piece holds "expected" any more but the revision `expectedRevision` of every write; and `main` holds "no_bill_yet" in no spelling.
+
 ## Decisions
 - Should 2 says "the same month or the next". I took the month before as well: a job entered again with its right, earlier day would else be offered twice without a word.
 - A row that was taken off whole is shown once for a work, at the first open month-end, and not at each: many would fill the 2,000 rows a list may have.
@@ -30,7 +35,6 @@ Base: `packet/ACCRUE-1` at f99393592c (accepted). Read at 9bc28ba5a2 (`claude/re
 - "Look first" for work and hours has a way out on "Say what it is": "… is something else: both are owed", "… was not in the books on …". It is kept as the word `apart` of 0414.
 - A finished job cannot be archived through its page while a bill names it, so in the tests that archiving is a storage step; calling it off goes through the page.
 - A bill that was booked and taken back on one day leaves no line in the books; our entry for it is found by what was drafted.
-- One control of ACCRUE-1 (`ac1-two-lists`) quotes the same line at its new indent. One unit test lists the new link.
 
 ## Known limits
 - A day in the books that is changed on the pay record itself, not entered again, changes December too: it goes by what the record says today. That is right, and nothing on the row says that it was another day before.

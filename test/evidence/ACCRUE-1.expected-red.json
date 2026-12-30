@@ -293,7 +293,12 @@
         },
         {
           "file": "test/postgres/no-bill-yet-hours.test.ts",
-          "name": "the pay record is archived and entered again: last month is not offered 1,200.00 a second time; where nobody can know it, it is looked at first",
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -312,6 +317,16 @@
           "file": "test/postgres/no-bill-yet-hours.test.ts",
           "name": "it is drafted once; pay that is booked in the next month changes nothing, pay booked in this one does",
           "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "the pay record is archived and entered again on a later day: last month is neither offered 1,200.00 a second time nor taken away, a person says which it is",
+          "expected": "it is taken for known what nobody can know"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-hours.test.ts",
+          "name": "our own entry of 1,200.00 is posted and right, then the wrong day of the pay is set right: the entry stands and the row asks",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -334,6 +349,11 @@
           "file": "test/postgres/no-bill-yet-done.test.ts",
           "name": "the record of the work is archived and made anew, its bill of 1,140.00 names the old one: last month holds 1,140.00 and not 2,280.00",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/no-bill-yet-done.test.ts",
+          "name": "two real jobs of one day and one name, the billed one is called off: the other one is shown with the reason, and is owed once a person says that it is something else",
+          "expected": "what was taken off whole leaves no trace"
         }
       ]
     },
