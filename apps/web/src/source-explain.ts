@@ -76,7 +76,13 @@ export function explainedHtml(
       : said.length
         ? ''
         : '<p>No line changed by more than that.</p>'
-  }${[...(passedOver ? [CHANGE_WORDS.passedOver] : []), ...said]
+  }${[
+    // Where nothing was left to ask, each line says so itself.
+    ...(passedOver && lines.some(({ why }) => why.kind !== 'notShown')
+      ? [CHANGE_WORDS.passedOver]
+      : []),
+    ...said,
+  ]
     .map((one) => `<p>${h(one)}</p>`)
     .join('')}</section>`;
 }

@@ -512,7 +512,7 @@ export interface ExplainedLine {
 }
 export interface SourceExplained {
   readonly lines: readonly ExplainedLine[];
-  /** A column was passed over that is not shown to this person. */
+  /** A column it could be taken apart by is not shown to this person. */
   readonly passedOver: boolean;
   readonly said: readonly string[];
 }

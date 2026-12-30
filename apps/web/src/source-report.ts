@@ -444,7 +444,10 @@ export function sourceReportHtml(
               .join('')
     }${empty ? '' : explainedHtml(engine, page.explained, lineName, hrefOf)}<details><summary>How it is made</summary><ul>${sourceReportWords(
       engine.source,
-      engine.choices,
+      // What is kept from the reader is not even named.
+      page.explained?.passedOver
+        ? { ...engine.choices, explain: undefined }
+        : engine.choices,
       engine.theirs,
     )
       .map((one) => `<li>${h(one)}</li>`)
