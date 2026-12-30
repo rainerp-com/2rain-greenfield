@@ -396,7 +396,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     AND l.live AND north_star_internal.bank_line_bound(l.line_id);
   IF bound > 0 THEN RAISE EXCEPTION 'bank.linesBound: %', bound; END IF;
   later := north_star_internal.bank_connection_since(i.import_id);
-  IF later IS NOT NULL THEN RAISE EXCEPTION 'bank.importConnectionFirst: %', later; END IF;
+  IF later <> '' THEN RAISE EXCEPTION 'bank.importConnectionFirst: %', later; END IF;
   -- A later one stands on a line of this: that one goes first, or its line would be nobody's.
   IF EXISTS (SELECT FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.import_id) = (t, e, i.import_id)
       AND l.gone_import_id IS NOT NULL) THEN

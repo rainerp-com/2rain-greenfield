@@ -118,8 +118,8 @@
       "name": "rows-of-another-company",
       "claim": "The rows of a company are told in that company alone (company separation).",
       "file": "db/migrations/0414_outside_rows.sql",
-      "original": "    WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company) AND f.source_id = ANY (allowed)",
-      "replacement": "    WHERE (r.tenant_id, r.environment_id) = (t, e) AND f.source_id = ANY (allowed)",
+      "original": "      WHERE (r.tenant_id, r.environment_id, r.company_id) = ($1, $2, $3) AND f.source_id = $4",
+      "replacement": "      WHERE (r.tenant_id, r.environment_id) = ($1, $2) AND f.source_id = $4",
       "test": {
         "files": ["test/postgres/outside-rows-walls.test.ts"]
       },
@@ -234,7 +234,7 @@
       "name": "rows-days-shown-whole",
       "claim": "A coming-in claims only the days that the service showed whole (money; silent harm: a like payment of a later file is dropped).",
       "file": "db/migrations/0414_outside_rows.sql",
-      "original": "      x.whole_first, x.whole_last, x.whole_first IS NOT NULL, x.balance,",
+      "original": "      first, CASE WHEN first IS NOT NULL THEN x.whole_last END, first IS NOT NULL, x.balance,",
       "replacement": "      (SELECT min(r.day) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id), (SELECT max(r.day) FROM platform.outside_rows r WHERE r.connection_id = f.connection_id), true, x.balance,",
       "test": {
         "files": ["test/postgres/outside-rows-walls.test.ts"]
@@ -383,6 +383,57 @@
           "file": "test/postgres/outside-rows-pages.test.ts",
           "name": "the key stands on no page, sealed or not, and nowhere in clear in the database",
           "expected": "falsy"
+        }
+      ]
+    },
+    {
+      "name": "rows-left-by-nobody",
+      "claim": "A row that stands on a line another connection brought waits when that is taken back, and is not called left by a person (money; silent harm: a payment is in no list and nothing says so).",
+      "file": "db/migrations/0414_outside_rows.sql",
+      "original": "WHEN o.taken_of = r.connection_id THEN 'left' ELSE 'waits' END,\n        why = CASE WHEN r.state = 'settled' AND o.taken_of IS DISTINCT FROM r.connection_id THEN 'gone' END,\n        left_by = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN NEW.gone_principal_id END,\n        left_at = CASE WHEN r.state = 'settled' AND o.taken_of = r.connection_id THEN clock_timestamp() END,",
+      "replacement": "WHEN o.taken_of IS NOT NULL THEN 'left' ELSE 'waits' END,\n        why = CASE WHEN r.state = 'settled' AND o.taken_of IS NULL THEN 'gone' END,\n        left_by = CASE WHEN r.state = 'settled' AND o.taken_of IS NOT NULL THEN NEW.gone_principal_id END,\n        left_at = CASE WHEN r.state = 'settled' AND o.taken_of IS NOT NULL THEN clock_timestamp() END,",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "taking back what an ended connection brought leaves the row of the next one waiting",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-no-day-before-the-first",
+      "claim": "A coming-in claims no day before the first one wanted, whose rows never become lines (money; silent harm: a second equal payment of a later file is dropped).",
+      "file": "db/migrations/0414_outside_rows.sql",
+      "original": "  IF x.whole_last >= f.first_day THEN first := greatest(x.whole_first, f.first_day); END IF;",
+      "replacement": "  first := x.whole_first;",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "days before the first one wanted are never claimed, so a later file still asks at its edge",
+          "expected": "Expected values"
+        }
+      ]
+    },
+    {
+      "name": "rows-other-account",
+      "claim": "An answer for another account is not kept (money).",
+      "file": "db/migrations/0414_outside_rows.sql",
+      "original": "  IF kind = 'rows' AND said->>'account' IS DISTINCT FROM f.account_there THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/outside-rows-walls.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-rows-walls.test.ts",
+          "name": "M4: another account or currency, more digits or a wrong form: nothing of the page is kept",
+          "expected": "Expected values"
         }
       ]
     }
