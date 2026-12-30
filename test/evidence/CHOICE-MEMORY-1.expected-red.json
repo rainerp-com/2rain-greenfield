@@ -94,13 +94,13 @@
       "original": "                    ELSE 'program' END`;",
       "replacement": "                    ELSE 'person' END`;",
       "test": {
-        "files": ["test/postgres/choice-memory.test.ts"]
+        "files": ["test/postgres/choice-memory-forget.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/choice-memory.test.ts",
-          "name": "what the assistant writes never wins over a correction by a person",
-          "expected": "Guess"
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "a choice only the program wrote is no row, and one too far back says so",
+          "expected": "Oil"
         }
       ]
     },
@@ -169,6 +169,74 @@
           "file": "test/postgres/choice-memory-forget.test.ts",
           "name": "without one list, each in turn, no other choice",
           "expected": "a record you cannot open"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-sent-unchanged",
+      "claim": "A field that a form sends with the value it had is no choice.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "THEN (${told('newState')})${as} IS DISTINCT FROM (${told('oldState')})${as}",
+      "replacement": "THEN true",
+      "test": {
+        "files": ["test/postgres/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "a form that sends what nobody touched makes no choice",
+          "expected": "the old one came back"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-chat-is-no-person",
+      "claim": "What the assistant writes in a chat is never called chosen by a person.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "    !NO_PERSON.includes(channel) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "what the assistant writes never wins over a correction by a person",
+          "expected": "the assistant is called a person"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-forgotten-row",
+      "claim": "What was forgotten leaves the list before its rows are counted.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "  const left = groups.filter((one) => !gone.has(one));",
+      "replacement": "  const left = groups.filter((one) => gone.size >= 0 && one.id !== '');",
+      "test": {
+        "files": ["test/postgres/choice-memory-forget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "a company reads what was chosen before, forgets one, and is told what comes next",
+          "expected": "too far back"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-correction-in-between",
+      "claim": "A yes to what the form had proposed is no new choice, also after a correction in between.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            samePlaceValue(input.proposed[fieldId], current)) ||",
+      "replacement": "            false) ||",
+      "test": {
+        "files": ["test/postgres/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "a correction between the proposal and the save wins over the yes",
+          "expected": "Chosen by a person"
         }
       ]
     }

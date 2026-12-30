@@ -2,6 +2,8 @@ import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
+  mayBeProposed,
+  PROPOSED_INPUT,
   proposedStarts,
 } from '../../canonical-model/src/starting-value-schema.js';
 import type { ChosenTold } from '../../canonical-model/src/starting-value.js';
@@ -9503,6 +9505,12 @@ function assertClosedOperationArguments(
     mayBeLeftEmpty(contract).length
   )
     admitted.add(LEFT_EMPTY_INPUT);
+  // CHOICE-MEMORY-1: and what its form had proposed.
+  if (
+    definition.effect.kind === 'createRecordEffect' &&
+    mayBeProposed(contract).length
+  )
+    admitted.add(PROPOSED_INPUT);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)

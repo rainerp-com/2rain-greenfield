@@ -9,6 +9,7 @@ import type { PoolClient } from 'pg';
 
 import {
   CHOICES,
+  CHOICES_LIMIT,
   CHOICES_PROVIDER,
   choicePartId,
 } from '../../canonical-model/src/choice-source.js';
@@ -29,7 +30,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   choicesOfRecords,
-  countedRecords,
+  choiceRows,
   choiceTold,
   type MemoryAsked,
   type RememberedChoice,
@@ -37,9 +38,9 @@ import {
 import {
   registerEngineSourceReader,
   type EngineRelation,
+  type EngineRow,
   type EngineShownAt,
 } from './engine-source-reads.js';
-import { sqlText } from './engine-typed-rows.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -116,9 +117,16 @@ export const isOfField = (rowId: string, fieldId: string): boolean =>
   rowId.startsWith(`${fieldKey(fieldId)}.`);
 
 /** One row in words, and what a press on it needs to know. */
-export interface DescribedChoice {
+export type DescribedChoice = InWords & (Counted | TooFarBack);
+interface InWords {
   readonly same: readonly { readonly name: string; readonly value: string }[];
   readonly choice: string;
+}
+/** So many records are the same that this choice was not found among them. */
+interface TooFarBack {
+  readonly stored: null;
+}
+interface Counted {
   readonly told: ChosenTold;
   /** What the fields it goes by say, as they are compared. */
   readonly said: readonly (string | null)[];
@@ -145,7 +153,7 @@ export async function describeChoices(
           rowId: string;
           field: RememberingField;
           found: Awaited<ReturnType<typeof choicesOfRecords>>[number];
-          told: ChosenTold;
+          told: ChosenTold | null;
         }[] = [];
         for (const [fieldId, field] of fields) {
           const rows = rowIds.filter((rowId) => isOfField(rowId, fieldId));
@@ -158,14 +166,15 @@ export async function describeChoices(
           const told = await choiceTold(
             asked,
             view,
-            found.map(({ stored }) => stored),
+            found.flatMap(({ stored }) => (stored ? [stored] : [])),
           );
+          let next = 0;
           all.push(
-            ...found.map((one, n) => ({
+            ...found.map((one) => ({
               rowId: rowIdOf(fieldId, one.recordId),
               field,
               found: one,
-              told: told[n]!,
+              told: one.stored && told[next++]!,
             })),
           );
         }
@@ -180,7 +189,10 @@ export async function describeChoices(
         linkTo && found.raw[n] ? [{ type: linkTo, id: found.raw[n] }] : [],
       ),
       ...(rule.linkTo
-        ? found.all.map(({ choice }) => ({ type: rule.linkTo!, id: choice }))
+        ? [found, ...found.all].map(({ choice }) => ({
+            type: rule.linkTo!,
+            id: choice,
+          }))
         : []),
     ]),
     ({ type }) => type,
@@ -207,8 +219,8 @@ export async function describeChoices(
         : !rule.remembers!.choices ||
           Object.hasOwn(rule.remembers!.choices, choice),
     );
-    const after = possible.find(({ choice }) => choice !== found.stored.choice);
-    described.set(rowId, {
+    const after = possible.find(({ choice }) => choice !== found.choice);
+    const words = {
       same: rule.remembers!.same.map(({ name, linkTo, options }, n) => {
         const value = found.raw[n]!;
         return {
@@ -218,13 +230,21 @@ export async function describeChoices(
             : (options?.[value] ?? value),
         };
       }),
-      choice: wordsOf(found.stored.choice),
-      told,
-      said: found.said,
-      stored: found.stored,
-      next: possible[0]?.choice === found.stored.choice,
-      afterwards: after ? wordsOf(after.choice) : null,
-    });
+      choice: wordsOf(found.choice),
+    };
+    described.set(
+      rowId,
+      found.stored && told
+        ? {
+            ...words,
+            told,
+            said: found.said,
+            stored: found.stored,
+            next: possible[0]?.choice === found.choice,
+            afterwards: after ? wordsOf(after.choice) : null,
+          }
+        : { ...words, stored: null },
+    );
   }
   return described;
 }
@@ -239,60 +259,45 @@ registerEngineSourceReader({
     const company = at.companies[0]!.company;
     const may: MayRead = { storage, own: byType(at.own) };
     asked.set(view, may);
-    const values: unknown[] = [];
-    const bind = (value: unknown) => `$${String(values.push(value))}`;
-    const texts: string[] = [];
+    const rows: { rowId: string; values: EngineRow }[] = [];
     for (const [fieldId, field] of rememberingFields(view)) {
       if (!partIds.includes(choicePartId(fieldId))) continue;
-      const counted = countedRecords(
-        memoryOf(client, view, may, company, field),
-        values,
-      );
       const { same } = field.rule.remembers!;
       const link = same.findIndex(({ kind }) => kind === 'link');
-      const about =
-        link < 0
-          ? null
-          : { of: same[link]!.linkTo!, column: counted.same[link]!.column };
+      const type = link < 0 ? null : same[link]!.linkTo!;
       const narrowed =
         only?.by?.columnId === CHOICES.about
           ? only.by.values.flatMap((one) => {
-              const [type, id] = one.split(' ');
-              return type === about?.of ? [id] : [];
+              const [of, id] = one.split(' ');
+              return of === type ? [id!] : [];
             })
           : null;
       if (narrowed && !narrowed.length) continue;
-      const parts = counted.same.map(({ said }) => said);
-      texts.push(`SELECT ${sqlText(rowIdOf(fieldId, ''))} || min(${counted.id}::text) AS row_id,
-              ${sqlText(fieldId)}::text AS field,
-              ${about ? `${sqlText(`${about.of} `)} || min(${about.column}::text)` : 'NULL::text'} AS about
-         FROM ${counted.from}
-        WHERE ${[
-          ...counted.where,
-          ...parts.map((said) => `${said} IS NOT NULL`),
-          ...(narrowed
-            ? [`${about!.column} = ANY(${bind(narrowed)}::uuid[])`]
-            : []),
-        ].join(' AND ')}
-        GROUP BY ${[...parts, counted.chosen].join(', ')}`);
+      const found = await choiceRows(
+        memoryOf(client, view, may, company, field),
+        link < 0 ? null : link,
+        narrowed,
+        CHOICES_LIMIT,
+      );
+      if (!found || rows.length + found.length > CHOICES_LIMIT)
+        return { kind: 'tooMany' };
+      for (const one of found)
+        rows.push({
+          rowId: rowIdOf(fieldId, one.recordId),
+          values: {
+            [CHOICES.field]: fieldId,
+            [CHOICES.about]:
+              type === null || one.about === null
+                ? null
+                : `${type} ${one.about}`,
+          },
+        });
     }
-    if (!texts.length) return { kind: 'rows', rows: [] };
-    const union = texts.join('\nUNION ALL\n');
     return {
-      kind: 'statement',
-      text: only?.rowIds
-        ? `SELECT * FROM (${union}) x WHERE x.row_id = ANY(${bind(only.rowIds)}::text[])`
-        : union,
-      values,
-      columns: {
-        field: CHOICES.field,
-        ...(texts.length &&
-        [...rememberingFields(view).values()].some(({ rule }) =>
-          rule.remembers!.same.some(({ kind }) => kind === 'link'),
-        )
-          ? { about: CHOICES.about }
-          : {}),
-      },
+      kind: 'rows',
+      rows: only?.rowIds
+        ? rows.filter(({ rowId }) => only.rowIds!.includes(rowId))
+        : rows,
     };
   },
   shown: async (at, _sourceId, rows) => {
@@ -310,11 +315,18 @@ registerEngineSourceReader({
           [CHOICES.same]: one.same
             .map(({ name, value }) => `${name}: ${value}`)
             .join('; '),
-          [CHOICES.choice]: one.choice,
-          [CHOICES.times]: String(one.told.times),
-          [CHOICES.last]: one.told.last,
-          [CHOICES.by]: one.told.by,
-          [CHOICES.next]: String(one.next),
+          ...(one.stored
+            ? {
+                [CHOICES.choice]: one.choice,
+                [CHOICES.times]: String(one.told.times),
+                [CHOICES.last]: one.told.last,
+                [CHOICES.by]: one.told.by,
+                [CHOICES.next]: String(one.next),
+              }
+            : {
+                [CHOICES.choice]: `${one.choice} (too far back: not counted and not proposed)`,
+                [CHOICES.next]: 'false',
+              }),
         },
       ]),
     );

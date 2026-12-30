@@ -134,7 +134,58 @@ const form = (
   );
 const reasonOf = (found: readonly SuggestedStart[]) =>
   found.find(({ fieldId }) => fieldId === REASON);
-/** By somebody who is no person at the keyboard. */
+/** A form sends every field of the record, also those nobody touched. */
+const wholeForm = async (
+  s: Shop,
+  id: string,
+  touched: Record<string, unknown>,
+) => {
+  const { values, revision } = await s.read(SLIPS, id);
+  const all = ['name', 'reason', 'place', 'bay', 'fee', 'remark'];
+  return {
+    recordId: id,
+    expectedRevision: revision,
+    patch: Object.fromEntries(
+      all.map((key) => {
+        const fieldId = field(`${SLIPS}_${key}`);
+        const value = values[fieldId] ?? null;
+        return [
+          fieldId,
+          Object.hasOwn(touched, key)
+            ? touched[key]
+            : // Stored as "12.50", an amount is sent as "12.5".
+              key === 'fee' && value !== null
+              ? String(Number(value))
+              : value,
+        ];
+      }),
+    ),
+  };
+};
+const saveForm = async (
+  s: Shop,
+  id: string,
+  touched: Record<string, unknown>,
+  channel: 'UI' | 'AGENT' = 'UI',
+) => {
+  const input = await wholeForm(s, id, touched);
+  const done = await s.w.run(s.w.ana.actor, (view) => {
+    const { operationMediation, operationGateway } = s.w.world.runtime;
+    return operationGateway.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: `${N}operation.${SLIPS}_update`,
+        input: input as never,
+        idempotencyKey: randomUUID(),
+        confirmationGrant: null,
+      },
+      operationMediation.issueInvocation(view, channel, COMPANY),
+    );
+  });
+  assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+};
+/** By the assistant in a chat: in the name of the person who talks to it. */
 const byAssistant = (s: Shop, customer: string, values: object) =>
   s.w.run(s.w.ana.actor, async (view) => {
     const { operationMediation, operationGateway } = s.w.world.runtime;
@@ -225,14 +276,141 @@ test('what the assistant writes never wins over a correction by a person', async
   await s.create(SLIPS, { reason: 'Guess' }, { customer });
   await s.create(SLIPS, { reason: 'Corrected' }, { customer });
   const made = await byAssistant(s, customer, { [REASON]: 'Guess' });
-  const [value] = await told(s, made);
-  assert.equal(value, 'Guess');
+  assert.deepEqual(
+    await told(s, made),
+    ['Guess', FILLED_UNCHECKED],
+    'the assistant is called a person',
+  );
   const proposed = reasonOf(await form(s, customer))!;
   assert.deepEqual([proposed.value, proposed.told?.times], ['Corrected', 1]);
   // Left blank by the assistant, it gets the correction and is not counted.
   const blank = await byAssistant(s, customer, {});
   assert.deepEqual(await told(s, blank), ['Corrected', FILLED_UNCHECKED]);
   assert.equal(reasonOf(await form(s, customer))?.told?.times, 1);
+  // A person opens the draft and saves it as it is: that is the yes.
+  await saveForm(s, blank, {});
+  assert.deepEqual(await told(s, blank), ['Corrected', CHECKED]);
+  assert.equal(reasonOf(await form(s, customer))?.told?.times, 2);
+  await saveForm(s, made, {});
+  assert.deepEqual(await told(s, made), ['Guess', CHECKED]);
+  assert.equal(reasonOf(await form(s, customer))?.value, 'Corrected');
+  // Changed by the assistant, it is nobody's choice again.
+  await saveForm(s, blank, { reason: 'Its own' }, 'AGENT');
+  assert.deepEqual(await told(s, blank), ['Its own', FILLED_UNCHECKED]);
+  assert.equal(reasonOf(await form(s, customer))?.told?.times, 1);
+});
+
+test('what the assistant wrote with a yes of a person on it counts as checked', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const made = await byAssistant(s, customer, { [REASON]: 'Agreed' });
+  assert.equal(reasonOf(await form(s, customer)), undefined);
+  // As the change of an AI employee stands that somebody approved.
+  const client = await s.w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL session_replication_role = replica');
+    const { rowCount } = await client.query(
+      `UPDATE platform.trust_business_change_documents SET approving_human_id = $2 WHERE record_id = $1`,
+      [made, s.w.ana.principal],
+    );
+    assert.equal(rowCount, 1);
+    const plan = await client.query<{ name: string }>(
+      `SELECT a.attname AS name FROM pg_attribute a
+        WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped`,
+      [`north_star_module."${s.tableOf(SLIPS)}"`],
+    );
+    const words = [];
+    for (const { name } of plan.rows) {
+      const { rowCount: here } = await client.query(
+        `SELECT FROM north_star_module."${s.tableOf(SLIPS)}" WHERE record_id = $1 AND "${name}"::text = $2`,
+        [made, FILLED_UNCHECKED],
+      );
+      if (here) words.push(name);
+    }
+    assert.equal(words.length, 1);
+    await client.query(
+      `UPDATE north_star_module."${s.tableOf(SLIPS)}" SET "${words[0]!}" = $2 WHERE record_id = $1`,
+      [made, CHECKED],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+  const agreed = reasonOf(await form(s, customer));
+  assert.deepEqual([agreed?.value, agreed?.told?.times], ['Agreed', 1]);
+  // Never the newest: a choice of a person comes before it.
+  await s.create(SLIPS, { reason: 'Mine' }, { customer });
+  await byAssistant(s, customer, { [REASON]: 'Agreed' });
+  assert.equal(reasonOf(await form(s, customer))?.value, 'Mine');
+});
+
+test('a form that sends what nobody touched makes no choice', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  const place = 'Quay';
+  const old = await s.create(
+    SLIPS,
+    { reason: 'Old', place, fee: '12.5' },
+    { customer },
+  );
+  const last = await s.create(
+    SLIPS,
+    { reason: 'New', place, fee: '13' },
+    { customer },
+  );
+  const now = async () => {
+    const found = await form(s, customer, { [field(`${SLIPS}_place`)]: place });
+    const fee = found.find(({ fieldId }) => fieldId === field(`${SLIPS}_fee`));
+    return [
+      reasonOf(found)?.value,
+      reasonOf(found)?.told?.times,
+      Number(fee?.value),
+    ];
+  };
+  assert.deepEqual(await now(), ['New', 1, 13]);
+  await saveForm(s, old, { remark: 'Paid' });
+  assert.deepEqual(await now(), ['New', 1, 13], 'the old one came back');
+  // Sent unchanged by the assistant, it stays the choice of the person.
+  await saveForm(s, last, { remark: 'Seen' }, 'AGENT');
+  assert.deepEqual(await told(s, last), ['New', CHOSEN]);
+  assert.deepEqual(await now(), ['New', 1, 13]);
+  // Really changed on the old one, it is the newest.
+  await saveForm(s, old, { reason: 'Newer' });
+  assert.deepEqual(await now(), ['Newer', 1, 13]);
+});
+
+test('a correction between the proposal and the save wins over the yes', async () => {
+  const s = await shop();
+  const customer = await s.customer();
+  await s.create(SLIPS, { reason: 'First' }, { customer });
+  const shown = reasonOf(await form(s, customer))!.value;
+  assert.equal(shown, 'First');
+  await s.create(SLIPS, { reason: 'Corrected' }, { customer });
+  const save = async (reason: string, proposed?: object) => {
+    const recordId = randomUUID();
+    const done = await s.invoke(s.w.ana, `${SLIPS}_create`, {
+      recordId,
+      legalEntityId: COMPANY,
+      values: { [field(`${SLIPS}_name`)]: 'Late', [REASON]: reason },
+      relations: { [CUSTOMER]: customer },
+      ...(proposed && { proposed }),
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+    return told(s, recordId);
+  };
+  assert.deepEqual(await save('First', { [REASON]: shown }), [
+    'First',
+    CHECKED,
+  ]);
+  assert.equal(reasonOf(await form(s, customer))?.value, 'Corrected');
+  // Another value than the one shown is a choice.
+  assert.deepEqual(await save('Third', { [REASON]: shown }), ['Third', CHOSEN]);
+  assert.equal(reasonOf(await form(s, customer))?.value, 'Third');
+  // Only a field that remembers has a proposal.
+  await assert.rejects(
+    save('Third', { [field(`${SLIPS}_remark`)]: 'x' }).then(() => undefined),
+  );
 });
 
 test('an empty field is not the same, a text is whatever its capitals, an amount is remembered', async () => {

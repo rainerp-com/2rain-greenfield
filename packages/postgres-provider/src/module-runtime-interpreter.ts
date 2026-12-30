@@ -31,6 +31,8 @@ import {
   pricedValues,
   LEFT_EMPTY_INPUT,
   mayBeLeftEmpty,
+  mayBeProposed,
+  PROPOSED_INPUT,
   proposedStarts,
   startingEvidence,
   startingValueFields,
@@ -116,7 +118,7 @@ import {
   type WorkResourceRow,
   type WorkRow,
 } from './work-plan-read.js';
-import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
+import { standingAuthorityOf } from '@north-star/runtime';
 import { madeByPerson } from './line-maker.js';
 import {
   askedInPress,
@@ -124,10 +126,12 @@ import {
   questionKey,
   choiceTold,
   sameValues,
+  writerOf,
   type AskedInPress,
   type MemoryAsked,
   type RememberedChoice,
   type SameOf,
+  type Writer,
 } from './choice-memory.js';
 import {
   companyRoleKey,
@@ -1059,6 +1063,8 @@ interface MutationInput {
   /** LINK-START-1: what a person left empty on purpose on the form of a new
    * record: blank means "fill it in", this means "none". */
   leftEmpty?: readonly string[];
+  /** CHOICE-MEMORY-1: what the form of a new record had proposed, by field. */
+  proposed?: Readonly<Record<string, ImmutableJsonValue>>;
 }
 
 interface StartedLink {
@@ -1090,9 +1096,7 @@ interface StartReads {
       readonly company: string | null;
     },
   ) => Promise<readonly OwnRecordsPlan[] | null>;
-  /** Who gives the values: a person; the assistant, with a person's yes to it;
-   * or it, a timed step or a flow alone. */
-  readonly writer: 'person' | 'checked' | 'program';
+  readonly writer: Writer;
   readonly scope: MemoryAsked['scope'];
   /** What was asked of earlier choices in this press. */
   readonly choices: AskedInPress;
@@ -2641,6 +2645,8 @@ export class PostgresModuleRuntimeInterpreter
    */
   #startReads(
     request: Pick<SemanticOperationExecutionRequest, 'view' | 'context'>,
+    /** By which way in it is written; null: it is only read. */
+    channel: TrustedInvocationChannel | null,
   ): StartReads {
     // One press asks once per type, field and company, and reads a linked
     // record once, whatever number of lines it makes.
@@ -2700,11 +2706,7 @@ export class PostgresModuleRuntimeInterpreter
     return {
       may,
       whole,
-      writer: agentDelegationOf(context)?.approvingHumanId
-        ? 'checked'
-        : agentDelegationOf(context) || standingAuthorityOf(context)
-          ? 'program'
-          : 'person',
+      writer: writerOf(context, channel),
       scope: context,
       choices: askedInPress() ?? new Map(),
       records: new Map(),
@@ -2886,7 +2888,7 @@ export class PostgresModuleRuntimeInterpreter
           systemInput:
             contract && company !== null ? { contract, value: company } : null,
         };
-        const reads = this.#startReads(request);
+        const reads = this.#startReads(request, null);
         return withModuleRuntimeRole(client, async () => {
           const found: SuggestedStart[] = [];
           for (const rule of proposedStarts(definition.inputContract)) {
@@ -2987,7 +2989,7 @@ export class PostgresModuleRuntimeInterpreter
       request.context,
       async (client) => {
         const storage = await this.#loadPinnedStorageTarget(client, request);
-        const reads = this.#startReads(request);
+        const reads = this.#startReads(request, null);
         return withModuleRuntimeRole(client, async () => {
           const asked = await memoryAsked(
             client,
@@ -3048,7 +3050,7 @@ export class PostgresModuleRuntimeInterpreter
             definition,
             records,
             company,
-            this.#startReads(request),
+            this.#startReads(request, null),
           ),
         );
       },
@@ -3301,7 +3303,7 @@ export class PostgresModuleRuntimeInterpreter
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
-          const startReads = this.#startReads({ view, context });
+          const startReads = this.#startReads({ view, context }, channel);
           await askAhead(
             client,
             scope.storage,
@@ -5006,7 +5008,7 @@ export class PostgresModuleRuntimeInterpreter
             Boolean(op.inputContract?.quantityEntries?.length),
         ));
     const prepareMutation = this.#preparing(request, policyVersion);
-    const startReads = this.#startReads(request);
+    const startReads = this.#startReads(request, request.channel);
     const args = [
       request.view.release.releaseId,
       request.view.pointer.fence,
@@ -9975,7 +9977,13 @@ async function startFromPlaces(
     if (setNow) filledIn(fill, fieldId);
     say(
       reads?.writer === 'person'
-        ? !prior && samePlaceValue(await wouldFill(), current)
+        ? !prior &&
+          // What the form had proposed is no new choice, also when it would
+          // propose another one by now.
+          ((input.proposed &&
+            Object.hasOwn(input.proposed, fieldId) &&
+            samePlaceValue(input.proposed[fieldId], current)) ||
+            samePlaceValue(await wouldFill(), current))
           ? CHECKED
           : CHOSEN
         : reads?.writer === 'checked'
@@ -30285,11 +30293,13 @@ export function parseMutationInput(
       assertAllowedKeys(input, [
         ...contract.closedArgumentKeys,
         ...(mayBeLeftEmpty(contract).length ? [LEFT_EMPTY_INPUT] : []),
+        ...(mayBeProposed(contract).length ? [PROPOSED_INPUT] : []),
       ]);
       return validateMutationInput(
         contract,
         {
           ...leftEmptyOf(contract, input),
+          ...proposedOf(contract, input),
           expectedRevision: null,
           patch: immutableRecord(input.values, 'values'),
           recordId,
@@ -30411,6 +30421,17 @@ function leftEmptyOf(
       'what is left empty on purpose is not a field that is filled in',
     );
   return { leftEmpty: Object.freeze([...(named as string[])]) };
+}
+
+/** What the form had proposed; it can only make a value count for less. */
+function proposedOf(
+  contract: RegisteredOperationInputContract,
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+): Pick<MutationInput, 'proposed'> {
+  if (input[PROPOSED_INPUT] === undefined) return {};
+  const proposed = immutableRecord(input[PROPOSED_INPUT], PROPOSED_INPUT);
+  assertAllowedKeys(proposed, mayBeProposed(contract));
+  return { proposed };
 }
 
 /** A typed price without the zeros that say nothing, read once from its end. */

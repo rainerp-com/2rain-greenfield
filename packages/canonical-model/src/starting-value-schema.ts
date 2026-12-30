@@ -432,6 +432,20 @@ export const mayBeLeftEmpty = (
     )
     .map(({ fieldId }) => fieldId);
 
+/**
+ * CHOICE-MEMORY-1: the key of a new record's input that says what the form had
+ * proposed, by field. A person who saves that very value checked it, also when
+ * somebody else corrected the choice in between.
+ */
+export const PROPOSED_INPUT = 'proposed';
+export const mayBeProposed = (
+  contract:
+    { readonly resolvedValues?: readonly object[] | undefined } | undefined,
+): readonly string[] =>
+  (startingValues(contract?.resolvedValues) as readonly CompiledStartingValue[])
+    .filter(({ remembers }) => remembers !== undefined)
+    .map(({ fieldId }) => fieldId);
+
 /** The links the form suggests and nothing fills in. */
 export const suggestedStarts = (
   contract:

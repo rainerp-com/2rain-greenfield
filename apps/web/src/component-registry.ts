@@ -1025,8 +1025,8 @@ interface SurfaceValidationRefusal {
     readonly leftEmpty?: readonly string[];
     /** LINK-START-1: what was chosen for the person, each with its sentence. */
     readonly suggested?: Readonly<Record<string, string>>;
-    /** CHOICE-MEMORY-1: those of them that were chosen before. */
-    readonly remembered?: readonly string[];
+    /** CHOICE-MEMORY-1: what was proposed as chosen before, by field. */
+    readonly remembered?: Readonly<Record<string, unknown>>;
     /** ROLE-SHARED-2: a record that is called the same, to be read first. */
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
@@ -7895,21 +7895,22 @@ const takesMark = (takes: string | undefined, label: string) =>
     ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
     : '';
 
-/** The person has seen what is suggested, so that it is not asked again. */
-const seenMarks = (context: SurfaceComponentContext, id: string): string =>
-  [
-    SUGGESTION_SEEN,
-    ...(context.feedback &&
-    'validation' in context.feedback &&
-    context.feedback.validation.remembered?.includes(id)
-      ? [PROPOSAL_SEEN]
-      : []),
-  ]
-    .map(
-      (mark) =>
-        `<input type="hidden" name="${mark}${escapeHtml(id)}" value="yes">`,
-    )
-    .join('');
+/** The person has seen what is suggested, so that it is not asked again; and
+ * what was proposed, also when the form comes back for another reason. */
+const seenMarks = (context: SurfaceComponentContext, id: string): string => {
+  const shown =
+    context.feedback && 'validation' in context.feedback
+      ? context.feedback.validation
+      : undefined;
+  const mark = (name: string, value: string) =>
+    `<input type="hidden" name="${name}${escapeHtml(id)}" value="${escapeHtml(value)}">`;
+  const proposed = shown?.remembered?.[id];
+  return `${shown?.suggested?.[id] === undefined ? '' : mark(SUGGESTION_SEEN, 'yes')}${
+    proposed === undefined || proposed === null
+      ? ''
+      : mark(PROPOSAL_SEEN, String(proposed as string | number | boolean))
+  }`;
+};
 
 function renderRelationPicker(
   context: SurfaceComponentContext,
@@ -7952,8 +7953,7 @@ function renderRelationPicker(
     suggested === undefined
       ? startsAsNote(context.view, picker.relationId)
       : suggested;
-  const seen =
-    suggested === undefined ? '' : seenMarks(context, picker.relationId);
+  const seen = seenMarks(context, picker.relationId);
   const starts = startNote
     ? `<p class="form-field__hint" data-starts-as>${escapeHtml(startNote)}</p>${
         context.surface.tickPress
@@ -9059,7 +9059,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${proposed === undefined ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${record ? '' : seenMarks(context, fieldId)}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';

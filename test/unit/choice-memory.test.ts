@@ -32,6 +32,8 @@ import {
   startingValueChangeSentences,
   startingValueOffers,
 } from '../../packages/customization/src/starting-value-offers.js';
+import { writerOf } from '../../packages/postgres-provider/src/choice-memory.js';
+import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import {
   changeSet,
   entity,
@@ -247,6 +249,34 @@ test('the words that stay on a record tell nothing of the others', () => {
     chosenWords({ times: 40, more: true, last: '2027-05-03', by: 'A. Person' }),
     'chosen at least 40 times before, last on 2027-05-03 by A. Person',
   );
+});
+
+test('one rule says who gives a value: by the way in, and by who signs', async () => {
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${String(n)}`;
+  const signed = (agent?: object) =>
+    new AuthenticatedRequestEntryAdapter(() =>
+      Promise.resolve({
+        tenantId: id(1),
+        environmentId: id(2),
+        principalId: id(3),
+        ...(agent && { agent }),
+      } as never),
+    ).enter({ headers: {} } as never);
+  const person = await signed();
+  for (const channel of ['UI', 'API', 'IMPORT'] as const)
+    assert.equal(writerOf(person, channel), 'person');
+  // A chat signs in the name of whoever talks to it.
+  for (const channel of ['AGENT', 'SYSTEM', 'WORKFLOW', null] as const)
+    assert.equal(writerOf(person, channel), 'program');
+  const employee = (approvingHumanId: string | null) =>
+    signed({
+      issuanceId: id(4),
+      humanId: id(5),
+      companyId: id(6),
+      approvingHumanId,
+    });
+  assert.equal(writerOf(await employee(null), 'UI'), 'program');
+  assert.equal(writerOf(await employee(id(5)), 'AGENT'), 'checked');
 });
 
 test('the list of what was chosen comes ready with "Forget", over every type that remembers', () => {
