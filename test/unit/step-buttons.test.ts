@@ -281,7 +281,8 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
       'northstar.approvals:source.waiting',
       ['row', 'row', 'each', 'each'],
     ],
-    [flows(), 'northstar.workflow:source.open', ['row', 'row']],
+    [flows(), 'northstar.workflow:source.open', ['row', 'row', 'row']],
+    [kilns, 'northstar.workflow:source.open', ['row']],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -345,6 +346,15 @@ const clocked = [
   },
 ];
 DESIGNS.push(applied(kilns, ...clocked), byClock());
+/** ASK-PERSON-1: without workflows, with the list of what is asked. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === 'northstar.workflow:source.open',
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -705,6 +715,11 @@ for (const entry of entries)
         said,
         /The button gives nobody a right\. Whoever may open a page it stands on sees it/u,
       );
+    else if (entry.button.ownerOnly)
+      assert.match(
+        said,
+        /The button gives nobody a right\. Only an owner of the business/u,
+      );
     else if (entry.button.rightsByRow)
       assert.match(
         said,
@@ -745,9 +760,13 @@ for (const entry of entries)
     if (needs && !entry.button.rightsByRow)
       assert.match(said, /the exact right of what was chosen is asked again/u);
     // No operation carries the right of an act that only reads, nor of one whose
-    // right each row names: its engine alone says no (`may`; `ledger-file-button`
-    // takes that right away in the database).
-    for (const gateway of own || needs || entry.button.readsOnly
+    // right each row names, or an owner's own: its engine alone says no (`may`;
+    // `ledger-file-button` and `ai-limits-button` take that right away in the
+    // database).
+    for (const gateway of own ||
+    needs ||
+    entry.button.readsOnly ||
+    entry.button.ownerOnly
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -2477,6 +2496,17 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.ownerOnly) {
+      // By an owner's own hand and no other way; its page is a live query.
+      assert.deepEqual(
+        [entry.proposable, entry.ticked, entry.onRow, entry.family],
+        [undefined, undefined, undefined, 'engine'],
+        entry.kind,
+      );
+      assert.match(engines[0]!, /mayChange\(\)/u, entry.kind);
+      assert.equal(rests.length, 0, entry.kind);
+      continue;
+    }
     if (button.button.readsOnly) {
       // It writes nothing: it rests on a live query, whose right it takes, and
       // its engine reaches for nothing that writes.

@@ -22,7 +22,7 @@ const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_c
   time_entry_heads time_entry_revisions work_log_entries work_log_records`;
 /** Files and the small copies of them, work in progress and the running of the
  * platform: no company's use. */
-const NO_COMPANYS_USE = `capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
+const NO_COMPANYS_USE = `bulk_job_records capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
   document_upload_staging document_versions file_import_changes file_import_records file_import_returns outside_pictures personal_inbox staff_authentication_audit
   task_journal_dismissals task_journals workflow_condition_gaps workflow_condition_states workflow_date_registrations
   workflow_instances workflow_record_waits`;

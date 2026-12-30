@@ -295,7 +295,7 @@ test('it is taken off by hand, and the role opens Today again', async () => {
   await form.getByRole('button', { name: 'Continue' }).click();
   await page.waitForLoadState('load');
   assert.equal(
-    await page.locator('input[name="title"]').inputValue(),
+    await page.locator('main input[name="title"]').inputValue(),
     'Yard today',
   );
   assert.match(

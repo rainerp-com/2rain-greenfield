@@ -28,6 +28,16 @@ import {
   tickPages,
   type TickRunGateway,
 } from './tick-actions.js';
+import type { LimitNames } from '../../../packages/operations-agent/src/limit-words.js';
+import {
+  BULK_ALL,
+  BULK_JOB,
+  bulkable,
+  bulkPages,
+  type BulkCompanyJob,
+  type BulkJobs,
+} from './bulk-pages.js';
+import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import {
@@ -69,6 +79,8 @@ import {
   type StepButtonGateway,
 } from './step-button.js';
 import { linkTurn, OPENED_BY } from './ask-fields.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -225,7 +237,7 @@ import {
   leftOutNote,
   LOOKS_LIKE_ID,
   outsideRecordParts,
-  placeOf,
+  placeOf as outsidePlaceOf,
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
 import {
@@ -252,6 +264,7 @@ import {
 } from '../../../packages/canonical-model/src/first-page.js';
 import {
   declaresOwnPages,
+  declaresSidePages,
   ownPagesOf,
   type OwnPage,
 } from '../../../packages/canonical-model/src/own-page.js';
@@ -1536,7 +1549,25 @@ export interface SurfaceRuntimeGateways {
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
+  /** BULK-1: the same for all records that match; only in the local demo. */
+  readonly bulkJobs?: BulkJobs | null;
+  /** The same as an owner of the business sees them, on the company's page. */
+  readonly companyJobs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  /** CHAT-BLOCK-1: the sources whose rows are live for the person of this
+   * request, each with its door. What is not in it has no part on a page. */
+  readonly live?: () => Promise<LiveSources>;
+  /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
+  readonly aiLimits?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
+  readonly aiLimitNames?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<LimitNames>;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2282,9 +2313,29 @@ async function readKnownParts(
       },
       sourcesOf(parts),
     ),
-    pagePartAnswers(own, gateways, parts),
+    pagePartAnswers(
+      own,
+      gateways,
+      // What is shown by its form is asked for by the script, at its door.
+      parts.map(({ entries: all }) => ({
+        entries: all.filter(({ show }) => !isSourceForm(show)),
+      })),
+    ),
   ]);
-  return { known: [...engines, ...entries], shows };
+  const formed = sourcesOf(
+    parts.map(({ entries: all }) => ({
+      entries: all.filter(({ show }) => isSourceForm(show)),
+    })),
+  );
+  const served = formed.size ? await gateways.live?.() : undefined;
+  const live = [...formed].flatMap((source): RecordPartAnswer[] => {
+    const one = served?.of(
+      source,
+      at.view.engines?.sources.find(({ sourceId }) => sourceId === source),
+    );
+    return one ? [{ source, columns: [], rows: [], say: [], live: one }] : [];
+  });
+  return { known: [...engines, ...entries, ...live], shows };
 }
 
 async function documentEditorPage(
@@ -2742,16 +2793,16 @@ function answerStart(
       (scan.on === 'page' &&
         answers.length === 1 &&
         scan.fills === stepAskId(button.surface, answers[0]![0])));
-  if (!byScan) {
-    if (target.kind !== 'engineAction' && target.kind !== 'tickedRows')
-      return Promise.resolve({
-        html: '',
-        statusCode: 303,
-        location: start.page,
-      });
-    const opened = turnedLink(start.address, start.turn ?? randomUUID());
-    if (!start.turn)
-      return Promise.resolve({ html: '', statusCode: 303, location: opened });
+  // A Task keeps its own state from the moment it opens; all else is one turn,
+  // so that the browser's Back key after the yes finds it done.
+  const turns = target.kind === 'engineAction' || target.kind === 'tickedRows';
+  if (!byScan && !turns)
+    return Promise.resolve({ html: '', statusCode: 303, location: start.page });
+  const opened = turnedLink(start.address, start.turn ?? randomUUID());
+  if (turns && !start.turn)
+    return Promise.resolve({ html: '', statusCode: 303, location: opened });
+  const stepKey = linkTurn(view, opened)?.key ?? '';
+  if (!byScan)
     return submitSurfaceRuntimeIntent(
       view,
       start.page,
@@ -2759,7 +2810,7 @@ function answerStart(
         ? {
             stepButton: start.actionId,
             stepStage: 'edit',
-            stepKey: linkTurn(view, opened)?.key ?? '',
+            stepKey,
             [OPENED_BY]: opened,
             ...(start.row !== null && { stepRow: start.row }),
           }
@@ -2775,7 +2826,6 @@ function answerStart(
       true,
       { ...start, mark: FILL },
     );
-  }
   return submitSurfaceRuntimeIntent(
     view,
     start.page,
@@ -2783,6 +2833,8 @@ function answerStart(
       ? {
           stepButton: start.actionId,
           stepStage: answers.length ? 'review' : 'open',
+          stepKey,
+          [OPENED_BY]: opened,
           ...Object.fromEntries(
             answers.map(([id, value]) => [`${ANSWER}${id}`, value]),
           ),
@@ -2995,11 +3047,14 @@ async function renderSurfaceRuntimeWithDataInContext(
   if (drawnAs() !== 'piece') {
     const scanned = await answerScan(view, askedUrl.searchParams, gateways);
     if (scanned) return scanned;
-    const ownPage =
-      drawnAs() === undefined && askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
+    if (drawnAs() === undefined) {
+      if (askedUrl.searchParams.has(SIDE_PARAMETER))
+        return renderSideParts(view, askedUrl, gateways, reads?.finishReads);
+      const ownPage = askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
         ? await renderOwnPage(view, askedUrl, gateways, reads?.finishReads)
         : null;
-    if (ownPage) return ownPage;
+      if (ownPage) return ownPage;
+    }
     const opened =
       answerStart(view, requestUrl, gateways) ??
       (await answerCode(view, requestUrl, gateways));
@@ -4473,7 +4528,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
           data.records,
         );
-        if (ticks) data = { ...data, ticks };
+        const bulk =
+          ticks &&
+          (await bulkFor(
+            view,
+            gateways,
+            selection,
+            binding,
+            url,
+            ticks.actions,
+            data.result?.listCoverage?.totalCount ?? 0,
+          ));
+        if (ticks) data = { ...data, ticks: bulk ? { ...ticks, bulk } : ticks };
       }
       if (
         data.status === 'READY' &&
@@ -9236,6 +9302,134 @@ async function ticksFor(
   }
   return { actions, rows };
 }
+/** BULK-1: the company a job over this list belongs to: the list's own, or, for
+ * records every company shares, the one the person works in now. */
+async function bulkCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): Promise<string | null> {
+  return (
+    tickCompany(binding, url) ??
+    (binding.query.legalEntityScope
+      ? null
+      : ((
+          await landingCompanyContext(
+            view,
+            selection,
+            gateways.queryGateway,
+            url,
+          )
+        )?.selectedRecordId ?? null))
+  );
+}
+/** What the bar of a list needs for all records that match. */
+async function bulkFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  actions: readonly CompiledTickAction[],
+  matching: number,
+) {
+  const { bulkJobs } = gateways;
+  const may = bulkable(actions);
+  if (!bulkJobs || may.length === 0 || selection.selected.list?.source)
+    return undefined;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (company === null) return undefined;
+  const jobs = await bulkJobs.mine(view, company);
+  return {
+    actions: may,
+    matching,
+    jobs: jobs.filter(
+      ({ description }) => description.queryId === binding.query.queryId,
+    ),
+    labelOf: (fieldId: string) =>
+      fieldLabel(fieldId, binding.query.sourceEntityId, selection.selected),
+  };
+}
+/** Every step of a job over all records of a list, at the list's own address. */
+async function submitBulk(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const { list } = selected;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (
+    !gateways.bulkJobs ||
+    company === null ||
+    !list ||
+    list.source ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: binding.query.legalEntityScope ? [company] : [],
+  };
+  const entityId = binding.query.sourceEntityId;
+  const page = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  return bulkPages(
+    {
+      view,
+      draw: tickDraw(view),
+      jobs: gateways.bulkJobs,
+      actions: bulkable(
+        await tickActionsHere(
+          view,
+          gateways,
+          selected,
+          tickCompany(binding, url) ?? null,
+        ),
+      ),
+      company,
+      // The rows of the page, its search, view and filters: as a tab counts them.
+      list: {
+        queryId: binding.query.queryId,
+        list: declaredListArguments(list, readDeclaredListState(list, url), {
+          mode: 'count',
+          now: gateways.clock?.() ?? new Date(),
+          queryId: binding.query.queryId,
+          scopeArguments: legalEntityScopeArguments(binding, url),
+        }) as Record<string, never>,
+      },
+      entityId,
+      labelOf: (fieldId) => fieldLabel(fieldId, entityId, selected),
+      hrefOf: (recordId) =>
+        page ? surfaceHref(page, recordId, false, context) : null,
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
+}
 /** Every step of an action on ticked rows, at the list's own address. */
 async function submitTicked(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -10381,14 +10575,17 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, TICK_BUTTON)) {
+  // The button that was pressed decides; the ticked rows only go along.
+  const bulk =
+    Object.hasOwn(submission, BULK_ALL) || Object.hasOwn(submission, BULK_JOB);
+  if (bulk || Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     // A link opened the form and did its work: every way back from here is the
     // list as it stood, without the button and what was filled in.
     const sent = new URL(requestUrl, 'http://surface-runtime.local');
     const url = new URL(readButtonLink(sent)?.page ?? sent, sent);
-    return submitTicked(
+    return (bulk ? submitBulk : submitTicked)(
       view,
       gateways,
       selection,
@@ -20949,7 +21146,7 @@ export async function renderOutsidePreview(
     header?: SemanticRecordDto,
   ): OutsideValue => {
     const { fieldId } = part;
-    const label = one.labels[placeOf(part)] ?? fieldId;
+    const label = one.labels[outsidePlaceOf(part)] ?? fieldId;
     const from =
       part.kind === 'linked'
         ? linked.get(part.relationId)?.get(record.recordId)
@@ -21324,7 +21521,7 @@ export async function renderOutsidePreview(
 /** A program runs for each: a third says where it is. */
 const MOST_DRAWINGS_ON_A_PAGE = 2;
 
-interface FirstPageGateways {
+interface FirstPageGateways extends Pick<SurfaceRuntimeGateways, 'live'> {
   readonly queryGateway: SemanticQueryGateway;
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -21399,6 +21596,19 @@ async function shownPart(
   drawingsBefore: number,
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
+  if (stored.kind === 'known') {
+    const declared = view.engines?.sources.find(
+      ({ sourceId }) => sourceId === stored.source,
+    );
+    const label = declared?.label;
+    const live = (await gateways.live?.())?.of(stored.source, declared);
+    if (!live || live.form.kind !== stored.show) return null;
+    if (!company) return 'noCompany';
+    // The source is gone from the design: nothing says what this would be.
+    return label === undefined
+      ? null
+      : { kind: 'known', key, label, source: stored.source, live, company };
+  }
   const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
   if (!part) return null;
   const surface = surfaces.find((one) => one.surfaceId === part.surface);
@@ -21818,6 +22028,15 @@ async function companyOfPage(
 const ownPagesFor = (
   view: RuntimeViewContract.RequestRuntimeView,
   held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => !side);
+/** The panels at the right for one of these roles, by their names. */
+const panelsFor = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => side);
+const peoplesPages = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
 ): readonly OwnPage[] =>
   ownPagesOf(view.projections.surface.payload)
     .filter(({ roles }) => roles.some((role) => held.includes(role)))
@@ -21849,6 +22068,145 @@ async function ownPagesInMenu(
     .read(view as never, rememberedCompany(view) ?? null)
     .catch(() => []);
   return ownPagesFor(view, held).filter(({ menu }) => menu !== undefined);
+}
+
+/** CHAT-BLOCK-1: what this person's role arranged for the panel, told to the
+ * place that draws it. Asked only where the design has such a page. Who has
+ * several such roles has the one whose name comes first. */
+export async function loadSidePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { heldRoles }: Pick<SurfaceRuntimeGateways, 'heldRoles'>,
+): Promise<void> {
+  if (!heldRoles || !declaresSidePages(view.projections.surface.payload))
+    return;
+  const held = await heldRoles
+    .read(view as never, rememberedCompany(view) ?? null)
+    .catch(() => []);
+  const page = panelsFor(view, held)[0];
+  if (!page) return;
+  tellSide({
+    asks: `/?${new URLSearchParams({ [SIDE_PARAMETER]: page.pageId }).toString()}`,
+    title: page.title,
+    company: rememberedCompany(view),
+    parts: page.parts.flatMap((part): readonly SidePart[] => {
+      if (part.kind !== 'known')
+        return [{ place: placeOnPage(sidePartKey(part)) }];
+      const declared = view.engines?.sources.find(
+        ({ sourceId }) => sourceId === part.source,
+      );
+      // An engine that is gone gives nothing.
+      return declared?.form?.kind === part.show
+        ? [{ source: part.source, title: declared.label, declared }]
+        : [];
+    }),
+  });
+}
+const SIDE_PARAMETER = 'side';
+const sidePartKey = (part: OwnPage['parts'][number]): string =>
+  part.kind === 'words' ? `words ${part.text}` : pagePartKey(part);
+
+/** The parts of a panel that the server draws, for the company of the page the
+ * person is on: each asked with their rights, as on any page. */
+async function renderSideParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse> {
+  const answer = (
+    statusCode: number,
+    body: string,
+  ): SurfaceRuntimeResponse => ({
+    statusCode,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Beside the page</title></head><body><div data-side-parts>${body}</div></body></html>`,
+  });
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const search = url.searchParams.get('at') ?? '';
+  const company =
+    (
+      await assistantCompany(view, gateways.queryGateway, {
+        surfaceId: new URLSearchParams(search).get('surface'),
+        search,
+      }).catch(() => null)
+    )?.companyId ?? null;
+  const held = (await gateways.heldRoles?.read(view as never, company)) ?? [];
+  const page = panelsFor(view, held).find(
+    ({ pageId }) => pageId === url.searchParams.get(SIDE_PARAMETER),
+  );
+  if (!page) return answer(404, '');
+  const now = gateways.clock?.() ?? new Date();
+  const pages = ownPagesFor(view, held);
+  const shown: { readonly key: string; readonly html: string }[] = [];
+  const parts: FirstPageShown[] = [];
+  const line = (words: string) => `<p role="status">${words}</p>`;
+  for (const part of page.parts) {
+    if (part.kind === 'known') continue;
+    const key = sidePartKey(part);
+    if (part.kind === 'words') {
+      shown.push({
+        key,
+        html: `<div class="own-words">${pageWords(part.text)}</div>`,
+      });
+      continue;
+    }
+    if (part.kind === 'page') {
+      const to = pages.find(({ pageId }) => pageId === part.pageId);
+      if (to)
+        shown.push({
+          key,
+          html: `<a class="secondary-action" href="${escapeHtml(ownPageHref(to.pageId, company))}">${escapeHtml(to.title)}</a>`,
+        });
+      continue;
+    }
+    try {
+      const one = await shownPart(
+        view,
+        part,
+        selection.surfaces,
+        company,
+        gateways,
+        now,
+        // A drawing has no room here: its list says where it stands.
+        MOST_DRAWINGS_ON_A_PAGE,
+      );
+      if (one === 'noCompany')
+        shown.push({
+          key,
+          html: line('Choose a company to see this.'),
+        });
+      else if (one) parts.push(one);
+    } catch (error) {
+      // Its kind alone: a message could hold something of a record.
+      console.error('SIDE_PART_UNREAD', {
+        surfaceId: part.surface,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      shown.push({
+        key,
+        html: line('A part of this could not be read just now.'),
+      });
+    }
+  }
+  await finishReads?.();
+  for (const part of await withReportCharts(view, parts, company, gateways)) {
+    const [group, html] = firstPagePart(part, view);
+    shown.push({
+      key: part.key,
+      html: group === 'tiles' ? `<ul>${html}</ul>` : html,
+    });
+  }
+  return answer(
+    200,
+    shown
+      .map(({ key, html }) => {
+        const place = placeOnPage(key);
+        // Whatever names something inside it names it here: the page it stands
+        // beside can hold the same part.
+        return `<div data-side-part="${place}">${atPlace(html, { place: `side-${place}`, address: '/', surfaceId: '', reads: new Set(), opens: () => null })}</div>`;
+      })
+      .join(''),
+  );
 }
 /** The page of the company's own that a request shows. */
 const shownOwnPage = new WeakMap<object, string>();
@@ -22239,7 +22597,7 @@ async function renderOwnPage(
     } catch (error) {
       // Its kind alone: a message could hold something of a record.
       console.error('OWN_PAGE_PART_UNREAD', {
-        surfaceId: part.surface,
+        surfaceId: 'surface' in part ? part.surface : part.source,
         error: error instanceof Error ? error.name : 'unknown',
       });
       // It never takes the page with it. Which one it is is not said to
@@ -24030,6 +24388,7 @@ export async function loadShellMenu(
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
   });
+  await loadSidePanel(view, gateways);
 }
 
 /** The list's surface when it has no record, archived ones included. */
@@ -24135,6 +24494,17 @@ export interface AssistantCompany {
   readonly label: string;
 }
 
+/** CHAT-BLOCK-1: the type whose records a page of the release shows. */
+export function typeOfPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaceId: string,
+): string | undefined {
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) => one.surfaceId === surfaceId,
+  );
+  return (surface && surfaceSourceEntityId(view, surface)) ?? undefined;
+}
+
 export async function assistantCompany(
   view: RuntimeViewContract.RequestRuntimeView,
   queryGateway: SemanticQueryGateway,
@@ -24168,6 +24538,14 @@ export async function assistantCompany(
     : undefined;
   const landing = landingSurface(manifest.navigation, manifest.surfaces);
   if (page.surfaceId && !own) return null;
+  // A role's page says its company itself.
+  const named = own ? null : url().searchParams.get('company');
+  if (named) {
+    const found = (await openAccountsCompanies(view, queryGateway)).find(
+      ({ recordId }) => recordId === named,
+    );
+    return found ? { companyId: found.recordId, label: found.label } : null;
+  }
   if (own) {
     const query = registeredSemanticQueryFromPinnedView(
       view,

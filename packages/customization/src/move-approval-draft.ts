@@ -315,7 +315,7 @@ export function moveApprovalTargets(
           ...choice,
           label:
             choice.fieldId === undefined
-              ? 'Total with taxes and charges'
+              ? ORDER_TOTAL_LABEL
               : amountLabel(definition, choice.fieldId),
         }),
       );
@@ -336,8 +336,11 @@ export function moveApprovalTargets(
     .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 }
 
+/** The total an order page works out, which is no field of the design. */
+export const ORDER_TOTAL_LABEL = 'Total with taxes and charges';
+
 /** What the pages call an amount or a total of a record. */
-function amountLabel(definition: unknown, fieldId: string): string {
+export function amountLabel(definition: unknown, fieldId: string): string {
   const from = definition as Record<string, readonly Json[] | undefined>;
   const label = String(
     [from.fields, from.rollups, from.derivedTotals]

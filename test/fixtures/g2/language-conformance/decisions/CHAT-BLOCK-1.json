@@ -1,0 +1,12 @@
+{
+  "packet": "CHAT-BLOCK-1",
+  "rationale": {
+    "unobserved": "The way a part of a page shows the rows of a source (as a talk, by where each stands, or to tick off), and a page of the company's own that is the panel at the right of every page. No first-party package puts such a part on a page or arranges the panel, so the coverage packages do not observe them. firstPageChoices offers a source only by the form it declares, and applyFirstPage and ownPageProblem are the one check; test/unit/live-parts.test.ts and test/unit/side-page.test.ts take every way through apply, normalization, compilation, the refusals and the words, and test/postgres/live-parts.test.ts and side-page-clicks.test.ts through a release and a browser. Observe them here when a first-party package declares one."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.firstPages[].parts[].show",
+    "authoredLanguage:$.ownPages[].parts[].show",
+    "authoredLanguage:$.ownPages[].side",
+    "authoredLanguage:$.ownPages[].side.$presence"
+  ]
+}

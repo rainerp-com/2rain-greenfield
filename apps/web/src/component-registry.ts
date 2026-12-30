@@ -11,6 +11,8 @@ import type {
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import { conditionRows } from './customize-condition.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { renderLivePart } from './live-parts.js';
 import {
   FILES_MEMBER,
   NOTICES_MEMBER,
@@ -43,6 +45,7 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { bulkButtons, bulkStandings, type BulkJob } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
@@ -962,6 +965,14 @@ export type SurfaceDataRenderState =
         readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
         /** Several companies are shown: a yes is for one of them. */
         readonly chooseCompany?: true;
+        /** BULK-1: the buttons that may also be pressed for all that match, how
+         * many do, and this person's jobs over this list. */
+        readonly bulk?: {
+          readonly actions: readonly CompiledTickAction[];
+          readonly matching: number;
+          readonly jobs: readonly BulkJob[];
+          readonly labelOf: (fieldId: string) => string;
+        };
       };
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
@@ -2130,7 +2141,7 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (ticks)
     return slotPanel(
       context,
-      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}${ticks.bulk ? bulkButtons(ticks.bulk.actions, ticks.bulk.matching) : ''}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>${ticks.bulk ? bulkStandings(ticks.bulk.jobs, ticks.bulk.labelOf) : ''}`,
       'bulk-actions-slot',
     );
   return slotPanel(
@@ -6684,6 +6695,19 @@ export function firstPagePart(
           },
         )}</div>`,
       ];
+    case 'known':
+      return [
+        'panel',
+        `<section class="panel" ${mark(part.key)} aria-label="${escapeHtml(part.label)}"><h2>${escapeHtml(part.label)}</h2>${renderLivePart(
+          {
+            ...part.live,
+            source: part.source,
+            title: part.label,
+            page: `?company=${part.company}`,
+          },
+          `live-${part.key}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+        )}</section>`,
+      ];
     case 'report':
       // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
       if (part.chart?.parts.length)
@@ -7652,9 +7676,23 @@ export function renderKnownPart(
   const answers =
     context.data?.status === 'READY' ? (context.data.known ?? []) : [];
   const html = entries
-    .map((entry) => {
-      const answer = answers.find((one) => one.source === entry.source);
+    .map((entry, at) => {
+      const formed = isSourceForm(entry.show);
+      const answer = answers.find(
+        (one) => one.source === entry.source && !one.live === !formed,
+      );
       if (!answer) return '';
+      if (answer.live)
+        return answer.live.form.kind === entry.show
+          ? `${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${renderLivePart(
+              {
+                ...answer.live,
+                source: entry.source,
+                title: entry.heading ?? title,
+              },
+              `live-${partId}-${String(at)}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+            )}`
+          : '';
       // What the company placed says that something is not shown; a default
       // says that it could not be read, for nobody can tell that from none.
       const quiet =

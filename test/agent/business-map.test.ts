@@ -449,6 +449,7 @@ function guardedSession(
         [`${NS}:field.party_contact_summary`]: 'Old',
         [`${NS}:field.party_name`]: 'Before',
       } as Record<string, string | boolean>,
+      withheldFieldIds: [] as string[],
     },
     invoked: [] as string[],
     afterInvoke: () => {},
@@ -1431,6 +1432,29 @@ test("X16: the card and the Did row speak the business's words: the record's rol
   assert.doesNotMatch(
     JSON.stringify([card.reasons, step.effect]),
     /party|declared|operation/iu,
+  );
+  // The record as a person can check it; a name they may not see is left out.
+  assert.match(step.targetText!, / · Lethbridge Millwork$/u);
+  const seen = state.record;
+  state.record = {
+    ...seen,
+    withheldFieldIds: [`${NS}:field.party_name`],
+  };
+  await session.call('erp_plan', {
+    intents: [{ operationId: 'party_archive', target: PARTY }],
+  });
+  const hidden = presented.at(-1)!.steps[0]!;
+  assert.doesNotMatch(JSON.stringify(hidden.targetText), /Millwork|0000/u);
+  state.record = {
+    ...seen,
+    withheldFieldIds: Object.keys(seen.values),
+  };
+  await session.call('erp_plan', {
+    intents: [{ operationId: 'party_archive', target: PARTY }],
+  });
+  assert.equal(
+    presented.at(-1)!.steps[0]!.targetText,
+    'Customer without a name',
   );
 });
 

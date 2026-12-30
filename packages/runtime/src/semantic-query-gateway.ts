@@ -4096,6 +4096,7 @@ function sharedRecordResult(
  * a viewer's own rows) would tell something that is hidden.
  */
 const NAMES_ONLY_LIST_KEYS: ReadonlySet<string> = new Set([
+  'afterRecordId',
   'cursor',
   'fieldFilters',
   'matchMode',
@@ -5217,9 +5218,17 @@ const parsedQueryCatalogsByPayload = new WeakMap<
   ReadonlyMap<string, RegisteredSemanticQueryDefinition>
 >();
 
-function serializedQueryCatalog(payload: unknown): string | undefined {
+/** BULK-1: the rows of one piece have a view each over one frozen payload, so
+ * its text is made once for that very object. */
+const serializedCatalogs = new WeakMap<object, string>();
+
+function serializedQueryCatalog(payload: object): string | undefined {
+  const known = serializedCatalogs.get(payload);
+  if (known !== undefined) return known;
   try {
-    return JSON.stringify(payload);
+    const text = JSON.stringify(payload);
+    if (Object.isFrozen(payload)) serializedCatalogs.set(payload, text);
+    return text;
   } catch {
     return undefined;
   }

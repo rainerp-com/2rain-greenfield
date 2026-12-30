@@ -27,6 +27,7 @@ import {
   buttonContract,
   buttonPlace,
   buttonStands,
+  flatAsks,
   type CompiledPopup,
   type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
@@ -236,7 +237,8 @@ export interface StepAsking {
     readonly answers: StepAnswers;
     readonly says: string;
   };
-  /** An ask that this person is not asked, each with what stands in its place:
+  /** An ask that this person is not asked, each with what stands in its place
+   * (empty: nothing does, and it is not shown):
    * whatever is sent for it is the engine's to refuse. */
   readonly closed?: StepAnswers;
   /** What is wrong with what was filled in. */
@@ -509,6 +511,8 @@ export interface StepAskShown {
   readonly of?: StepAskedRecord;
   /** What is typed here stands on no other page and in no address. */
   readonly private?: true;
+  /** What others offer depends on it, so it can be brought up to date. */
+  readonly decides?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -874,10 +878,10 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    const { company, readsOnly } = entry.button;
+    const { company, readsOnly, ownerOnly } = entry.button;
     // Its engine asks the exact right of what was answered; and no operation
-    // carries the right to read.
-    if (target.needs === 'any' || readsOnly)
+    // carries the right to read, or an owner's own.
+    if (target.needs === 'any' || readsOnly || ownerOnly)
       return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
@@ -1218,6 +1222,7 @@ export function createStepButtonGateway(options: {
       if (Object.hasOwn(closed, ask.id)) continue;
       if (ask.type === 'lines') {
         const lines = linesIn(ask, answers);
+        if (!lines.length && ask.optional) continue;
         if (!lines.length)
           return {
             at: ask.id,
@@ -1256,6 +1261,11 @@ export function createStepButtonGateway(options: {
     problemAt: string | undefined,
   ): StepAnswer & { readonly kind: 'ask' } => {
     const worded = wordedAsks(button);
+    const deciding = new Set(
+      flatAsks(button.entry.button.asks).map(({ ask }) =>
+        ask.type === 'lines' ? undefined : ask.after,
+      ),
+    );
     const one = (
       ask: StepAsk,
       label: string,
@@ -1268,6 +1278,7 @@ export function createStepButtonGateway(options: {
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
       ...(ask.takes && { takes: ask.takes }),
+      ...(key === ask.id && deciding.has(key) && { decides: true as const }),
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
@@ -1286,7 +1297,7 @@ export function createStepButtonGateway(options: {
       ...(problem !== null && problemAt !== undefined && { problemAt }),
       ...(asking.closed && {
         closed: worded.top.flatMap(({ ask, label }) =>
-          Object.hasOwn(asking.closed!, ask.id)
+          asking.closed![ask.id]
             ? [{ label, says: asking.closed![ask.id]! }]
             : [],
         ),

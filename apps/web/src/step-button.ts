@@ -411,14 +411,18 @@ export function stepPage(
           under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
-      const drawnAsk = (ask: StepAskShown) =>
-        askField({
+      const drawnAsk = (ask: StepAskShown) => {
+        const { box, under } = field(ask);
+        return askField({
           id: domId(ask.id),
           label: ask.label,
           required: ask.required,
           width: widthOf(ask),
-          ...field(ask),
+          box,
+          // AI-BASE-1: what others offer goes by this answer.
+          under: `${under}${ask.decides ? '<button class="secondary-action" name="stepStage" value="edit" formnovalidate data-step-offers>Update the choices below</button>' : ''}`,
         });
+      };
       const drawnLines = (
         ask: Extract<(typeof answer.asks)[number], { type: 'lines' }>,
       ) => {

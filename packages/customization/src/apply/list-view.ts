@@ -329,11 +329,16 @@ export function sourcePageQuery(
     readonly parts: readonly {
       readonly rests: { readonly queryIds: readonly string[] };
     }[];
+    /** ASK-PERSON-1: the lists by which such a page can say it. */
+    readonly companyBy?: readonly string[];
   },
   queries: readonly Json[],
 ): string | undefined {
   const byId = new Map(queries.map((one) => [String(one.queryId), one]));
-  const rests = source.parts.flatMap((part) => part.rests.queryIds);
+  const rests = [
+    ...source.parts.flatMap((part) => part.rests.queryIds),
+    ...(source.companyBy ?? []),
+  ];
   return (
     rests.length
       ? rests

@@ -157,6 +157,7 @@ import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
 import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
+import { offeredForms, type ServesForm } from './offered-forms.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
   fieldComparisonValidationDraft,
@@ -1631,6 +1632,9 @@ export interface DraftingOptions<T> {
    * created by the members before it (a board or map on a new record type).
    */
   readonly definition?: Readonly<Record<string, unknown>>;
+  /** CHAT-BLOCK-1: what a page of this server shows by its form, also after an
+   * earlier member; absent, nothing. */
+  readonly servesForm?: ServesForm | undefined;
   /** Rules generated from the workflow compiler, stated with the SDK. */
   readonly workflowRules?: readonly string[];
   /**
@@ -2434,7 +2438,7 @@ async function draftWithKinds<T>(
       : '');
   const context: DraftContext = {
     targetsAfter: options.definition
-      ? targetsAfter(options.definition)
+      ? targetsAfter(options.definition, options.servesForm)
       : undefined,
     definitionAfter: options.definition
       ? definitionAfter(options.definition)
@@ -2880,7 +2884,10 @@ function definitionAfter(definition: Readonly<Record<string, unknown>>) {
   };
 }
 
-function targetsAfter(definition: Readonly<Record<string, unknown>>) {
+function targetsAfter(
+  definition: Readonly<Record<string, unknown>>,
+  serves: ServesForm | undefined,
+) {
   return (prior: readonly unknown[]): CustomizationTargets | null => {
     const patches: CustomizationPatch[] = [];
     for (const member of prior) {
@@ -2890,10 +2897,14 @@ function targetsAfter(definition: Readonly<Record<string, unknown>>) {
     }
     const applied = applyCustomizationPatches(definition, patches);
     return applied.status === 'applied'
-      ? customizationTargets(
-          applied.authored as unknown as Parameters<
-            typeof customizationTargets
-          >[0],
+      ? offeredForms(
+          customizationTargets(
+            applied.authored as unknown as Parameters<
+              typeof customizationTargets
+            >[0],
+          ),
+          applied.authored,
+          serves,
         )
       : null;
   };

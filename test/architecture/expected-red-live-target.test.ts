@@ -811,17 +811,19 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2822;
+const CLASSIFIED = 2829;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1; recounted by HARDEN-1): 15 GRANT, 9 DO blocks (7 dynamic SQL,
+ * round 1; recounted by HARDEN-1): 15 GRANT, 10 DO blocks (8 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
  */
 const PINNED_UNCLASSIFIED = [
   'as-closed-sql', // DO block (it adds the steps' own name to staff_part_waits; nothing later rewrites it)
+  // ASK-PERSON-1: it changes a body by its text, in a DO; read by hand, and run red.
+  'ask-own-person-answers',
   'bank-explicit-only', // DO-block UPDATE (0201 bank engine grant rows explicit-only; nothing later rewrites them)
   'batch-257-send-recorded-by-a-robot', // DO-block trigger list (0245: the sends' rows)
   'batch-257-tracking-yes-by-a-robot', // DO-block trigger list (0245: the tracking switch's row)

@@ -441,7 +441,8 @@ const isScale = (value: unknown, maximum: number): value is number =>
 const isReadAs = (value: unknown): value is ReadAs | undefined =>
   value === undefined || (READ_AS as readonly unknown[]).includes(value);
 
-function parseTerm(value: unknown, depth: number): DerivedTerm | null {
+/** The one expression language; `null`: this is none. */
+export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
   if (!isRecord(value) || depth >= MAXIMUM_DERIVED_DEPTH + 1) return null;
   // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
   const calculation = parseCalculationTerm<DerivedTerm>(

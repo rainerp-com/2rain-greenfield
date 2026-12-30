@@ -62,7 +62,11 @@ import {
 } from '../../packages/canonical-model/src/resource-timeline.js';
 import { NEW_BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/new-beside.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
-import { OWN_PAGE_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
+import {
+  OWN_PAGE_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
+} from '../../packages/canonical-model/src/own-page.js';
+import { FORM_PART_SURFACE_READER } from '../../packages/canonical-model/src/record-parts.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -589,10 +593,12 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
-    // PAGES-1, in the family of pages.
-    OWN_PAGE_SURFACE_READER,
     // CASH-BASIS-1, in the family of pages.
     SOURCE_CHOICE_SURFACE_READER,
+    // PAGES-1, in the family of pages.
+    OWN_PAGE_SURFACE_READER,
+    FORM_PART_SURFACE_READER,
+    SIDE_PAGE_SURFACE_READER,
     // BILL-FIRST-1.
     STOCK_BACK_OPERATION_READER,
     LINKED_STEP_GOODS_OPERATION_READER,

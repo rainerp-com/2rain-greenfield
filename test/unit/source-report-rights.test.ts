@@ -61,6 +61,8 @@ void test('every list a source rests on is asked whole', () => {
     'northstar.stock',
     'northstar.stockworth',
     'northstar.unposted',
+    // ASK-PERSON-1: what is asked of the person looking rests on no list.
+    'northstar.workflow',
   ]);
 });
 

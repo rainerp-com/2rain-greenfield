@@ -8,11 +8,13 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  ASSISTANT_AFFIRMATIVE,
-  ASSISTANT_PANEL_CSP_HASH,
-  ASSISTANT_PANEL_SCRIPT,
-  withAssistantPanel,
-} from '../../apps/web/src/assistant-panel.js';
+  LIVE_PARTS_CSP_HASH,
+  LIVE_PARTS_SCRIPT,
+  PLAIN_YES,
+} from '../../apps/web/src/live-parts-client.js';
+import { servedBy, withSidePlace } from '../../apps/web/src/side-place.js';
+import { AI_CHAT_FORMS } from '../../packages/canonical-model/src/ai-chats-source.js';
+import { DEFAULT_SIDE_PLACE } from '../../packages/canonical-model/src/side-place-defaults.js';
 import {
   createAssistantEndpoint,
   loopbackAuthorities,
@@ -431,23 +433,35 @@ test('a conversation past its spend cap answers plainly and calls no model', asy
 
 test('the panel is added to a full page only, with its script pinned by hash', () => {
   assert.equal(
-    ASSISTANT_PANEL_CSP_HASH,
-    `sha256-${createHash('sha256').update(ASSISTANT_PANEL_SCRIPT).digest('base64')}`,
+    LIVE_PARTS_CSP_HASH,
+    `sha256-${createHash('sha256').update(LIVE_PARTS_SCRIPT).digest('base64')}`,
   );
-  const page = withAssistantPanel({
+  const side = {
+    place: DEFAULT_SIDE_PLACE,
+    served: servedBy([
+      {
+        name: 'assistant',
+        forms: AI_CHAT_FORMS,
+        handle: () => Promise.resolve(false),
+      },
+    ]),
+  };
+  const withSide = (result: { statusCode: number; html: string }) =>
+    withSidePlace(result, side);
+  const page = withSide({
     statusCode: 200,
     html: '<html><body><main>x</main></body></html>',
   });
-  assert.match(page.html, /data-assistant-panel/u);
+  assert.match(page.html, /data-side-place/u);
   // No inline style: the styles are a content-hash stylesheet.
   assert.doesNotMatch(page.html, /<style|style="/u);
   assert.match(
     page.html,
-    /<link rel="stylesheet" href="\/assets\/assistant-panel-[0-9a-f]+\.css">/u,
+    /<link rel="stylesheet" href="\/assets\/side-place-[0-9a-f]+\.css">/u,
   );
   assert.ok(
     page.html.includes(
-      `<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>`,
+      `<script data-live-script>${LIVE_PARTS_SCRIPT}</script>`,
     ),
   );
   for (const result of [
@@ -455,21 +469,21 @@ test('the panel is added to a full page only, with its script pinned by hash', (
     { statusCode: 200, html: '<tr>fragment</tr>' },
     { statusCode: 500, html: '<html><body></body></html>' },
   ])
-    assert.equal(withAssistantPanel(result), result);
+    assert.equal(withSide(result), result);
   // In the shell the toggle is a top-bar button before the account menu, so
   // it never floats over a page's own controls; elsewhere it floats.
-  const shell = withAssistantPanel({
+  const shell = withSide({
     statusCode: 200,
     html: '<html><body><header class="topbar"><details class="shell-account"></details></header></body></html>',
   });
   assert.match(
     shell.html,
-    /assistant-toggle--inline[^>]*>Assistant<\/button><details class="shell-account">/u,
+    /side-toggle--inline[^>]*>Assistant<\/button><details class="shell-account">/u,
   );
-  assert.doesNotMatch(shell.html, /assistant-toggle--floating/u);
-  assert.match(page.html, /assistant-toggle--floating/u);
+  assert.doesNotMatch(shell.html, /side-toggle--floating/u);
+  assert.match(page.html, /side-toggle--floating/u);
   // Model text never becomes markup: the script writes text nodes only.
-  assert.doesNotMatch(ASSISTANT_PANEL_SCRIPT, /innerHTML|insertAdjacentHTML/u);
+  assert.doesNotMatch(LIVE_PARTS_SCRIPT, /innerHTML|insertAdjacentHTML/u);
 });
 
 test('Stop ends the run before the next model call; the reply says what happened', async () => {
@@ -675,7 +689,8 @@ test('X1: the plan card names the operation, the record as the host read it, and
   ]);
   const [amend, location, post, cancel] = await shownSteps(model);
   assert.match(amend!.text, /^Amend ordered quantity: /u);
-  assert.match(amend!.target, /^P-2016 \(/u);
+  // Its number and name, never its id.
+  assert.equal(amend!.target, 'P-2016 · Lethbridge Millwork');
   assert.deepEqual(
     amend!.inputs.map(({ field, value }) => [field, value]),
     [['purchase order line ordered quantity', '"10.25"']],
@@ -774,7 +789,7 @@ test('X2: only a whole, plain yes approves a plan typed into the panel', () => {
     'Go ahead',
     'confirm',
   ])
-    assert.ok(ASSISTANT_AFFIRMATIVE.test(yes.trim()), yes);
+    assert.ok(PLAIN_YES.test(yes.trim()), yes);
   for (const no of [
     "Okay, don't ship it",
     'Yes, but change the quantity first',
@@ -783,7 +798,7 @@ test('X2: only a whole, plain yes approves a plan typed into the panel', () => {
     'no',
     'yes but only the first line',
   ])
-    assert.ok(!ASSISTANT_AFFIRMATIVE.test(no.trim()), no);
+    assert.ok(!PLAIN_YES.test(no.trim()), no);
 });
 
 test('X10: a request naming another host is refused before its same-origin metadata is trusted', async () => {
@@ -887,7 +902,15 @@ test('X15: the suggested customize command quotes the request as one shell word;
         targets: () =>
           Promise.resolve({ choiceFields: [], lists: [], recordTypes: [] }),
       } as never),
-    { assistant: { handle: () => Promise.resolve(false) } },
+    {
+      live: [
+        {
+          name: 'assistant',
+          forms: AI_CHAT_FORMS,
+          handle: () => Promise.resolve(false),
+        },
+      ],
+    },
   );
   await new Promise<void>((done) => page.listen(0, '127.0.0.1', done));
   try {
@@ -895,7 +918,7 @@ test('X15: the suggested customize command quotes the request as one shell word;
     const html = await (
       await fetch(`http://127.0.0.1:${String(port)}/?customize`)
     ).text();
-    assert.match(html, /data-assistant-panel/u);
+    assert.match(html, /data-side-place/u);
   } finally {
     page.close();
   }
@@ -1377,7 +1400,14 @@ test("X9: the conversation works in the page's proved company, names it on the c
     }
     assert.equal(alpha.plan?.planId, RECORD);
     assert.equal(beta.plan?.planId, RECORD);
-    assert.deepEqual(beta.plan?.steps, alpha.plan?.steps);
+    // The same steps; only the link names the company that it opens in.
+    const steps = (plan: unknown, company: string) =>
+      JSON.stringify((plan as { steps: unknown }).steps).replaceAll(
+        `legal_entity_scope=${company}`,
+        '',
+      );
+    assert.match(JSON.stringify(beta.plan?.steps), /scope=company-b/u);
+    assert.equal(steps(beta.plan, 'company-b'), steps(alpha.plan, 'company-a'));
     assert.notEqual(beta.plan?.digest, alpha.plan?.digest);
     // A page that settles on no company: nothing runs.
     const none = await ask('?surface=s', beta.id);

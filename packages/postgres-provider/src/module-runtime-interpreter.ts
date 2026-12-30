@@ -27017,7 +27017,12 @@ async function listSharedRecords(
   // of the few that hold one record, asks for each of its own by the index
   // instead: it reads their lines, never those of the whole company.
   const kept = figures?.keep ? figuresToKeep(figures) : null;
+  /** BULK-1: whoever goes through a whole list reads it behind a record. The
+   * figures of the rows before that one are not worked out again, as they would
+   * be for all of them together. */
+  const behind = list.query.afterRecordId !== undefined;
   const forAll =
+    !behind &&
     (kept !== null || progress?.openOnly === true) &&
     !(list.query.recordIds
       ? list.query.recordIds.length <= FEW_RECORDS
@@ -27138,6 +27143,13 @@ async function listSharedRecords(
         values,
         [...list.query.recordIds],
       )}::uuid[])`,
+    );
+  if (list.query.afterRecordId)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} > ${parameter(
+        values,
+        list.query.afterRecordId,
+      )}::uuid`,
     );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
@@ -27355,6 +27367,7 @@ async function listSharedRecords(
             engine: engine?.selected ?? [],
             limit: list.query.effectivePageSize + 1,
             offset: list.query.pageOffset,
+            uncounted: behind,
           },
           {
             select: listSelectList(
@@ -27427,7 +27440,7 @@ async function listSharedRecords(
   const countValues = [...values];
   const countRow =
     counted ??
-    (!byRow && (!shortFirstPage || viewCounts || summed)
+    (!byRow && ((!shortFirstPage && !behind) || viewCounts || summed)
       ? (
           await client.query<Record<string, string>>(
             `SELECT ${[
@@ -27444,9 +27457,10 @@ async function listSharedRecords(
           )
         ).rows[0]
       : undefined);
-  const totalCount = shortFirstPage
-    ? found.length
-    : Number(countRow?.total_count ?? '0');
+  const totalCount =
+    shortFirstPage || behind
+      ? found.length
+      : Number(countRow?.total_count ?? '0');
   if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
     throw failure(
       'MODULE_LIST_RESULT_INVALID',
@@ -27957,6 +27971,8 @@ function listPageByRowSql(
     readonly engine: EngineFigurePlan['selected'];
     readonly limit: number;
     readonly offset: number;
+    /** Nobody asks how many there are: the rows end with the page. */
+    readonly uncounted: boolean;
   },
   page: { readonly select: string; readonly figures: () => string },
   values: unknown[],
@@ -27999,7 +28015,11 @@ function listPageByRowSql(
       ...read.engine.map(({ sql, as }) => keep(sql, as)),
     ].join(', ')}
       ${read.from}
-     WHERE ${read.where}
+     WHERE ${read.where}${
+       read.uncounted
+         ? ` ORDER BY ${read.order.map(({ sql, direction }) => `${sql} ${direction}`).join(', ')} LIMIT ${String(read.limit)}`
+         : ''
+     }
   ), list_counts AS (
     SELECT ${[
       'count(*)::text AS total_count',

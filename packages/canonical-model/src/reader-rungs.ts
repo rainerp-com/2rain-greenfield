@@ -146,8 +146,12 @@ import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
-import { OWN_PAGE_SURFACE_READER } from './own-page.js';
+import {
+  OWN_PAGE_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
+} from './own-page.js';
 import { OUTSIDE_VIEW_SURFACE_READER } from './outside-view.js';
+import { FORM_PART_SURFACE_READER } from './record-parts.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import {
@@ -573,9 +577,11 @@ export const SURFACE_READER_RUNGS = rungTable({
   ENOUGH_SURFACE_READER,
   EXPECTED_SURFACE_READER,
   EXPECTED_PLAN_SURFACE_READER,
+  FORM_PART_SURFACE_READER,
   FIRST_PAGE_SURFACE_READER,
   OWN_PAGE_SURFACE_READER,
   OUTSIDE_VIEW_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
   STEP_DEADLINE_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,
   BOOKING_LIVE_SURFACE_READER,
