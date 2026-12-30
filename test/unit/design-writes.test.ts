@@ -587,6 +587,17 @@ const EXAMPLE = {
             toFieldId: into('short'),
           },
         },
+        moreLines: [
+          {
+            map: [takes('made_more')],
+            backLinkRelationId: linkTo('more_back'),
+            shortfall: {
+              neededFieldId: from('more_needed'),
+              haveFieldId: from('more_have'),
+              toFieldId: into('more_short'),
+            },
+          },
+        ],
         ownLine: {
           map: [takes('own_line')],
           unit: {
@@ -1674,7 +1685,7 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
+    'added address day_copied exchanged expected_high expected_likely expected_low filled follows form form_line made_more more_short own_line own_unit part_each part_quantity pressed quantity short spare tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',
