@@ -300,6 +300,142 @@
           "expected": "It is made and booked"
         }
       ]
+    },
+    {
+      "name": "row-exact-asks-what-is-open",
+      "claim": "Booked twice: a rule books a row with nobody reading it only where nothing open could be it; without the question the rent is booked beside its open bill.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "  const found = find();\n",
+      "replacement": "  const found = null as ReturnType<typeof find>;\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "whatever is open and could be the row instead makes it ask, however old it is",
+          "expected": "this row|these"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-asks-own-money",
+      "claim": "Booked wrongly: money between two own accounts is no cost, so a line with its other side open is never exact.",
+      "file": "packages/postgres-provider/src/row-bank-beside.ts",
+      "original": "  if (move)\n",
+      "replacement": "  if (move && move.other)\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "whatever is open and could be the row instead makes it ask, however old it is",
+          "expected": "this row|these"
+        }
+      ]
+    },
+    {
+      "name": "row-refused-stops-no-other",
+      "claim": "Lost bookings: a row that is refused in the middle stops no other, and the answer names it.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "              says.push(\n",
+      "replacement": "              if (why) break;\n              says.push(\n",
+      "test": {
+        "files": ["test/postgres/row-make-all.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-all.test.ts",
+          "name": "a row that is refused in the middle stops no other, and is named with the reason",
+          "expected": "2 rows are booked"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-where-it-was-looked-at",
+      "claim": "Nobody asked: a rule goes by itself only in a company for which somebody saw what it would have done.",
+      "file": "db/migrations/0416_row_makes.sql",
+      "original": "    AND EXISTS (SELECT FROM platform.row_rule_looks l WHERE",
+      "replacement": "    AND NOT EXISTS (SELECT FROM platform.row_rule_looks l WHERE false AND",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "not before it was looked at for this company; then what is exact, told as its own",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-in-their-own-run",
+      "claim": "Nobody asked: only in an open run of the person whose rights hold.",
+      "file": "db/migrations/0416_row_makes.sql",
+      "original": "= (t, e, company, made#>>'{proof,run}', 'open', person))\n",
+      "replacement": "= (t, e, company, made#>>'{proof,run}', 'open', person) OR true)\n",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "only in an open run of the person it is done for",
+          "expected": "A person is asked"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-counts-the-run",
+      "claim": "Limits passed by: what the run booked before counts in the company's limit; else ten rents pass a limit for one.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "          [...run.done, ...mine],",
+      "replacement": "          [...run.done],",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "the limits of the AI count what the run did, each deed written down first",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "row-alone-asks-the-account",
+      "claim": "Nobody asked: a company that said for an account that a person is asked, or up to which amount, is held to it.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        asksAPerson ??\n",
+      "replacement": "        (asksAPerson && null) ??\n",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "what the company said of the account holds over the rule",
+          "expected": "asks a person above"
+        }
+      ]
+    },
+    {
+      "name": "row-exact-again-behind-the-locks",
+      "claim": "Booked twice: a row is looked at whole once more when nobody else can book; a bill that came since is found.",
+      "file": "packages/postgres-provider/src/row-make-all.ts",
+      "original": "        if (now) return now.digest === digest;\n        const [why] = again.left;\n        if (why) throw new RowRefusal('refused', why.why);\n        return false;",
+      "replacement": "        void now;\n        void digest;\n        return true;",
+      "test": {
+        "files": ["test/postgres/row-make-itself.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-itself.test.ts",
+          "name": "a bill that comes after the look is found behind the locks, and nothing is booked",
+          "expected": "Late Paper"
+        }
+      ]
     }
   ]
 }

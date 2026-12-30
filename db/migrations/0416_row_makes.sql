@@ -174,7 +174,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       AND i.channel <> 'UI');
   IF itself AND NOT (north_star_internal.row_rule_alone(released, company, made->'rule')
       AND EXISTS (SELECT FROM platform.agent_runs a WHERE (a.tenant_id, a.environment_id, a.company_id, a.run_id::text, a.status, a.owner_principal_id)
-        = (t, e, company, made#>>'{proof,run}', 'open', person))) THEN
+        = (t, e, company, made#>>'{proof,run}', 'open', person))
+      -- What a person took back, no rule makes again.
+      AND NOT EXISTS (SELECT FROM platform.row_makes m WHERE (m.tenant_id, m.environment_id, m.company_id, m.thing, m.row_key)
+        = (t, e, company, made->>'thing', made->>'rowKey') AND NOT m.live)) THEN
     RAISE EXCEPTION 'rowMake.asksAPerson'; END IF;
   INSERT INTO platform.row_makes (tenant_id, environment_id, company_id, make_id, thing, row_key, source_id, record_type_id, record_id,
       books, rule_id, rule, proof, by_itself, release_id, principal_id, request_id)
@@ -231,21 +234,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WHERE m.record_type_id IN (SELECT s.record_type_id FROM seen s)
 $$;
 
--- Which of these rows something stands made of, and of which types; without rows: what this person made in the last day, so
+-- What was made of these rows, of which types, and whether it stands or was undone; without rows: what this person made in the last day, so
 -- that a form that comes twice is known again. A type this person may not read is told without its name.
-CREATE FUNCTION platform.row_makes_live(company uuid, released uuid, of_thing text, keys text[])
-RETURNS TABLE (make_id uuid, thing text, row_key text, record_type_id text)
+CREATE FUNCTION platform.row_makes_of(company uuid, released uuid, of_thing text, keys text[])
+RETURNS TABLE (make_id uuid, thing text, row_key text, record_type_id text, live boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   person uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; BEGIN
   IF person IS NULL OR north_star_internal.is_not_a_person(t, e, person) THEN RETURN; END IF;
-  RETURN QUERY WITH found AS MATERIALIZED (SELECT m.make_id, m.thing, m.row_key, m.record_type_id FROM platform.row_makes m
-      WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, $1) AND m.live AND CASE WHEN $4 IS NULL
-        THEN m.principal_id = person AND m.made_at > clock_timestamp() - interval '1 day' ELSE m.thing = $3 AND m.row_key = ANY ($4) END),
+  RETURN QUERY WITH found AS MATERIALIZED (SELECT m.make_id, m.thing, m.row_key, m.record_type_id, m.live FROM platform.row_makes m
+      WHERE (m.tenant_id, m.environment_id, m.company_id) = (t, e, $1) AND CASE WHEN $4 IS NULL
+        THEN m.live AND m.principal_id = person AND m.made_at > clock_timestamp() - interval '1 day' ELSE m.thing = $3 AND m.row_key = ANY ($4) END),
     types AS MATERIALIZED (SELECT DISTINCT f.record_type_id FROM found f),
     seen AS MATERIALIZED (SELECT k.record_type_id FROM types k WHERE north_star_internal.row_make_reader($2, $1, k.record_type_id))
-    SELECT f.make_id, f.thing, f.row_key, s.record_type_id FROM found f LEFT JOIN seen s ON s.record_type_id = f.record_type_id
+    SELECT f.make_id, f.thing, f.row_key, s.record_type_id, f.live FROM found f LEFT JOIN seen s ON s.record_type_id = f.record_type_id
       -- Who may read nothing of it here learns nothing of a row either.
       WHERE EXISTS (SELECT FROM seen) OR $4 IS NULL; END $$;
 
@@ -556,11 +559,11 @@ REVOKE ALL ON FUNCTION north_star_internal.row_makes_guard(), north_star_interna
   north_star_internal.row_make_whole(), north_star_internal.row_make_reader(uuid,uuid,text), north_star_internal.row_makes_source(uuid,uuid),
   north_star_internal.bank_line_made(uuid,boolean), north_star_internal.bank_line_told(uuid), north_star_internal.bank_make_tied(),
   platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
-  north_star_internal.row_rule_alone(uuid,uuid,jsonb), platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_live(uuid,uuid,text,text[]),
+  north_star_internal.row_rule_alone(uuid,uuid,jsonb), platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_of(uuid,uuid,text,text[]),
   platform.bank_rows_open(uuid,uuid,bigint,text[]), platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) FROM PUBLIC;
 -- Those on the owner's list.
 GRANT EXECUTE ON FUNCTION platform.row_make_keep(uuid,uuid,jsonb), platform.row_make_undo(uuid,uuid,uuid,boolean), platform.row_rule_accounts(uuid,uuid,text[]),
-  platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_live(uuid,uuid,text,text[]), platform.bank_rows_open(uuid,uuid,bigint,text[]),
+  platform.row_rule_looked(uuid,uuid,jsonb), platform.row_makes_of(uuid,uuid,text,text[]), platform.bank_rows_open(uuid,uuid,bigint,text[]),
   platform.bank_row_hold(uuid,uuid,bigint,text,text,uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.row_makes_source(uuid,uuid) TO north_star_module_runtime;
 

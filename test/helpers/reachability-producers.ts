@@ -543,6 +543,7 @@ export const reachabilityProducers = [
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
     'test/unit/agent-task-list.test.ts',
+    'test/unit/open-beside.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -669,6 +670,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/find-parts.test.ts',
     'test/unit/declare-row-rule-customize.test.ts',
+    'test/unit/row-rules-shut.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

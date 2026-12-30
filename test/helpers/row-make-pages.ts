@@ -56,7 +56,11 @@ export async function rowMakePages(
     );
     return made!.id;
   };
-  const pathOf = async (surface: string, more = {}, company = COMPANY) =>
+  const pathOf = async (
+    surface: string,
+    more = {},
+    company: string = COMPANY,
+  ) =>
     `/?${new URLSearchParams({
       surface,
       [await w.app.runtime.entry.run(

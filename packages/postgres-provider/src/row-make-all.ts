@@ -36,7 +36,7 @@ import { AgentLimitsOfPerson } from './agent-limits.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import { RowRefusal, type RowAsked, type RowHost } from './row-hosts.js';
 import { type RowPlan, rowRefusal, typeLabel } from './row-make.js';
-import { livesOf, madeOfRows } from './row-makes-live.js';
+import { madeOfRows, makesOf } from './row-makes-of.js';
 import { isTooMany } from './row-make-read.js';
 import {
   accountCodes,
@@ -319,10 +319,13 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
           case 'one': {
             const rule = rules.find(({ ruleId }) => ruleId === fit.ruleId)!;
             const row = own.get(rule.sourceId)!;
-            if (made.has(key))
+            const before = made.get(key);
+            if (before)
               left.push({
                 row,
-                why: 'Something was made of it already, so a person looks at it.',
+                why: before.stands.length
+                  ? 'Something was made of it already, so a person looks at it.'
+                  : 'What a rule or a person made of it was undone, so a person books it.',
               });
             else meant.push({ row, rule, misses: all });
           }
@@ -404,36 +407,33 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
                 )
               );
             });
-      // ---- What a rule may, and where it goes: once for each rule --------------
-      const ofRule = new Map<
-        string,
-        { readonly why: string | null; readonly goesTo: readonly string[] }
-      >();
-      const ruleOf = async (rule: RowRule) => {
-        const known = ofRule.get(rule.ruleId);
-        if (known) return known;
-        const codes = accountCodes(
-          rule,
-          entryBindingOf(view, rule.make.entityId),
-        );
-        const told = {
-          goesTo: codes,
-          why: !(await mayRule(view, company, rule))
-            ? `You may not do all that “${rule.label}” does here.`
-            : accountsProblem(
-                codes,
-                codes.length
-                  ? await rowAccounts(pool, view, company, codes)
-                  : new Map<string, RowAccount>(),
-              ),
-        };
-        ofRule.set(rule.ruleId, told);
-        return told;
+      // ---- What a rule may, and where it goes: once for all rows ----------------
+      const used = [...new Set(meant.map(({ rule }) => rule))];
+      const codesOf = new Map(
+        used.map((rule) => [
+          rule.ruleId,
+          accountCodes(rule, entryBindingOf(view, rule.make.entityId)),
+        ]),
+      );
+      const codes = [...new Set([...codesOf.values()].flat())];
+      const accounts = codes.length
+        ? await rowAccounts(pool, view, company, codes)
+        : new Map<string, RowAccount>();
+      /** Rules that make the same by the same steps need the same rights. */
+      const may = new Map<string, Promise<boolean>>();
+      const stops = async (rule: RowRule): Promise<string | null> => {
+        const { entityId, then, lines } = rule.make;
+        const key = JSON.stringify([entityId, then, lines?.relationId]);
+        const asked = may.get(key) ?? mayRule(view, company, rule);
+        may.set(key, asked);
+        return (await asked)
+          ? accountsProblem(codesOf.get(rule.ruleId)!, accounts)
+          : `You may not do all that “${rule.label}” does here.`;
       };
       const free: typeof meant = [];
       for (const next of meant) {
         const { row, rule } = next;
-        const { why } = await ruleOf(rule);
+        const why = await stops(rule);
         const [wait] = why === null ? await waitsOf(row, rule) : [];
         if (why ?? wait) left.push({ row, why: why ?? wait!.says });
         else free.push(next);
@@ -449,7 +449,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
             currency: row.currency,
             words: row.words,
             on: row.day,
-            goesTo: (await ruleOf(rule)).goesTo,
+            goesTo: codesOf.get(rule.ruleId)!,
           });
       const beside = host?.beside && (await host.beside(view, company, asked));
       for (const { row, rule, misses } of free) {
@@ -505,6 +505,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
         }
       }
     }
+    left.sort((a, b) => ((a.row.day ?? '') < (b.row.day ?? '') ? -1 : 1));
     return { ready, left, none, unread };
   };
 
@@ -607,7 +608,7 @@ export function rowsAtOnce(options: RowsAtOnceOptions): {
     },
     did: async (view, { company }, requestKey) => {
       if (!company) return null;
-      const mine = (await livesOf(pool, view, company, null, null)).filter(
+      const mine = (await makesOf(pool, view, company, null, null)).filter(
         ({ make, thing, row }) =>
           make ===
           openedRecordKey(rowKeyOf(requestKey, thing, row), 'row make'),

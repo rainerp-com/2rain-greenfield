@@ -16,7 +16,7 @@ import {
   type RowFitsDetail,
 } from '../../canonical-model/src/row-make-source.js';
 import { fitsRows } from '../../canonical-model/src/row-rule.js';
-import { madeOfRows } from './row-makes-live.js';
+import { madeOfRows } from './row-makes-of.js';
 import { withinTime } from '../../runtime/src/request-deadline.js';
 import {
   type EnginePrepareAsk,
@@ -135,7 +135,7 @@ async function rowsAndRules(ask: EnginePrepareAsk): Promise<EngineRelation> {
     ]);
     for (const [rowId, { of: reads, row }] of rowsHere) {
       const { source, values } = row;
-      const types = made.get(rowId) ?? [];
+      const types = made.get(rowId)?.stands ?? [];
       const open = meant.filter(
         (rule) =>
           reads.has(rule.sourceId) && !types.includes(rule.make.entityId),
