@@ -1,8 +1,10 @@
 /**
  * BUILT-IN-OUT-1: the two censuses a person reviews, of the application as it
- * SHIPS. The same questions about the frozen design of before the built-in
+ * SHIPS, with every part of its engines on a page (BOOKS-PARTS-1). The same questions about the frozen design of before the built-in
  * orders went are in `reversibility-census` and `g2-module-conformance`.
  */
+// With every part of the engines placed: what a company can have, all of it.
+import '../helpers/use-books-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

@@ -125,9 +125,13 @@ export function enginePartPlan(
   if (!acts.length && page !== undefined)
     return `“${label}” has no buttons, so it stands on no page. Leave the page out.`;
   const placed = placedThingsOf(design);
+  // A design of before the parts has them all: it says which are to stay, for
+  // the version that asks (`acts-that-go.ts`).
   const things = placed
     ? thingsOf(design, part).filter((one) => placed.includes(one) !== show)
-    : [];
+    : show
+      ? thingsOf(design, part)
+      : [];
   const made = lists.map((sourceId) => ({
     sourceId,
     list: madeList(reads, sourceId),
@@ -182,7 +186,12 @@ export function enginePartPlan(
     list?.lifecycle === 'retired' ? [String(list.surfaceId)] : [],
   );
   const make = made.flatMap(({ sourceId, list }) => (list ? [] : [sourceId]));
-  if (!buttons.length && !back.length && !make.length && !things.length)
+  if (
+    !buttons.length &&
+    !back.length &&
+    !make.length &&
+    !(placed && things.length)
+  )
     return `“${label}” is there already.`;
   return { part, buttons, lists: back, things, along, make };
 }

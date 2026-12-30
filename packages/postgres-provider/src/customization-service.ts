@@ -1,3 +1,9 @@
+import { recordUpgradeRefusal } from './upgrade-refusal.js';
+import {
+  actsThatGoSentence,
+  onlyKeepsActs,
+  partsInTasks,
+} from '../../customization/src/acts-that-go.js';
 import { holdReviewClaim, type HeldReviewClaim } from './review-claim.js';
 import type { OpenCustomerLinks } from '../../canonical-model/src/documents.js';
 import { readOpenCustomerLinks } from './open-customer-links.js';
@@ -1334,7 +1340,7 @@ export type UpgradePreparation =
     }
   | Exclude<DraftOutcome, { status: 'drafted' }>;
 
-type UpgradeRefusal = Exclude<
+export type UpgradeRefusal = Exclude<
   UpgradePreparation,
   { status: 'drafted' | 'current' }
 > & {
@@ -1433,30 +1439,6 @@ export function upgradeLogFields(upgrade: UpgradePreparation) {
       ? { baseReleaseRoot: upgrade.baseReleaseRoot }
       : {}),
   };
-}
-
-export async function recordUpgradeRefusal(
-  pool: pg.Pool,
-  context: TrustedRequestContext,
-  diagnostic: UpgradeRefusal,
-): Promise<UpgradeRefusal> {
-  await withTrustedRequestTransaction(pool, context, (client) =>
-    client.query(
-      `INSERT INTO platform.customization_upgrade_refusals
-          (tenant_id, environment_id, source_release_id, base_root, diagnostic) VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT (tenant_id, environment_id, source_release_id, base_root)
-          DO UPDATE SET diagnostic = EXCLUDED.diagnostic, recorded_at = clock_timestamp(), resolved = false
-          WHERE customization_upgrade_refusals.diagnostic IS DISTINCT FROM EXCLUDED.diagnostic OR customization_upgrade_refusals.resolved`,
-      [
-        context.tenantId,
-        context.environmentId,
-        diagnostic.sourceReleaseId,
-        diagnostic.baseReleaseRoot,
-        diagnostic,
-      ],
-    ),
-  );
-  return diagnostic;
 }
 
 export interface CustomizationStatus {
@@ -1923,6 +1905,9 @@ export class PostgresCustomizationService {
         UPGRADE_CODES_V1[finding.code],
         { findings: [finding], blocked: [] },
       );
+    const goes = actsThatGoSentence(sourceDefinition, candidateDefinition);
+    if (goes)
+      throw new CustomizationServiceRefusal('WHOLE_PACKAGE_FAILURE', goes);
     await this.#assertActiveRestrictionRoles(
       admin,
       context,
@@ -3755,8 +3740,16 @@ export class PostgresCustomizationService {
     const context = await this.#context(actor);
     const active = await this.#active(context);
     if (active.releaseId !== releaseId) return;
-    await this.#assertCurrentBase(context, active);
+    // Whoever has to keep the buttons of a page first may open it for that.
+    if (!partsInTasks(await this.#liveDesign(context, active)).length)
+      await this.#assertCurrentBase(context, active);
     await this.#live(context, active);
+  }
+
+  async #liveDesign(context: TrustedRequestContext, active: ReleaseState) {
+    return parseNormalizedApplicationPackageJson(
+      (await this.#live(context, active)).normalizedDefinitionBytes,
+    );
   }
 
   /** The host supplies the generation from the reviewed, signed-in view.
@@ -3907,11 +3900,13 @@ export class PostgresCustomizationService {
     const prepare = async (input: CustomizationPatch) => {
       const admitted = await this.#admitChange(context, active, input);
       if (admitted.status !== 'admitted') return admitted;
-      await this.#assertCurrentBase(context, active);
       const live = await this.#live(context, active);
       const design = parseNormalizedApplicationPackageJson(
         live.normalizedDefinitionBytes,
       );
+      // BOOKS-PARTS-1: the new version waits for exactly this change.
+      if (!onlyKeepsActs(design, admitted.change))
+        await this.#assertCurrentBase(context, active);
       // CODE-SCREEN-1: whether a drawing goes with its list is asked here and
       // never again; the columns of a list nobody arranged go into the change.
       const drawing = draftedDrawing(

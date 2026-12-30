@@ -12,6 +12,7 @@ import {
 } from '../../../canonical-model/src/placed-things.js';
 import { active, rows } from '../../../canonical-model/src/record-fact.js';
 import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
+import { partsInTasks } from '../acts-that-go.js';
 import { applyEnginePart } from '../apply/declare-engine-part.js';
 import {
   enginePartPages,
@@ -32,6 +33,8 @@ export interface EnginePartOffer {
   readonly about: string;
   /** Sources whose ready list is made with it. */
   readonly make: readonly string[];
+  /** The page has its acts as Tasks, which the next version does not bring. */
+  readonly keeps?: true;
 }
 
 /** What a person or the assistant says of it. */
@@ -56,6 +59,7 @@ type Row = Readonly<Record<string, unknown>>;
 
 export function enginePartOffers(definition: Row): EnginePartOffer[] {
   const reads = new PartReads(definition);
+  const inTasks = partsInTasks(definition);
   return enginePartPages(reads).flatMap(({ part, page }) =>
     [true, false].flatMap((show) => {
       const asked = {
@@ -72,6 +76,10 @@ export function enginePartOffers(definition: Row): EnginePartOffer[] {
               label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
               about: part.about,
               make: plan.make,
+              ...(show &&
+                inTasks.some(
+                  (one) => one.part === part && one.page === page?.surfaceId,
+                ) && { keeps: true as const }),
             },
           ];
     }),
