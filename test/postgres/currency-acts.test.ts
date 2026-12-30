@@ -303,10 +303,7 @@ test(
               ),
             company: COMPANY,
           });
-          assert.deepEqual(asked, [
-            'northstar.currency:source.rates',
-            'northstar.currency:source.open_papers',
-          ]);
+          assert.deepEqual(asked, ['northstar.currency:source.rates']);
         },
       );
       await t.test(

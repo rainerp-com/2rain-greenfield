@@ -416,6 +416,11 @@
           "file": "test/postgres/currency-settle.test.ts",
           "name": "the walls: no use without its row, no difference without its use, no rate borrowed from a paper",
           "expected": "a use stands that says nothing"
+        },
+        {
+          "file": "test/postgres/currency-settle.test.ts",
+          "name": "income when paid counts what was paid in dollars by itself, and nothing at home twice",
+          "expected": "strictly equal"
         }
       ]
     },
@@ -551,7 +556,7 @@
         {
           "file": "test/postgres/currency-settle.test.ts",
           "name": "a bill in dollars paid from the bank in the money of the books",
-          "expected": "belongs to a payment"
+          "expected": "is booked by documents only"
         }
       ]
     },

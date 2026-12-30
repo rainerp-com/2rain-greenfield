@@ -552,6 +552,15 @@ that a rate and its gain or loss come together (CURRENCY-1; IAS 21).
   months, money in advance, and every kind of entry that is not on the writer's closed list.
 - **Money that changes currency** between two own accounts is two entries that name each other, through
   `currency_clearing`, with one home amount: what really left or arrived. It is neither gain nor loss.
+  A payment through an account in home money is the same two entries, one of them the payment's own; they are taken
+  back only with that payment.
+- **A use has its gain or loss.** Beside each use of a paper in another currency stands what each of the two papers let go
+  of at home (`open_item_settlements`). The difference is one entry of home money only for each act and paying paper,
+  `settlement.exchange`, of the later day of the papers and never in a closed month. Taking a use back turns its stored
+  cents round on the day of the press, `settlement.exchangeBack`. A use asks for no rate.
+- **A credit** has the rate of the paper it is for, and takes the home cents which that paper still carries.
+- **§6, one plan more.** A paper with its use, or with its two entries, writes several entries under one plan that names
+  those papers; the writer takes nothing else under it.
 - **§6.** The month's end is one press for a day before today. For each currency it books lines of home money only, and
   what of it is turned back the next day. It is proven from the row the press stored, and books only what is missing.
 - **§8.** Close asks for it, by a guard of its own. **§9.** Reports add up at home, or in the one currency they are asked

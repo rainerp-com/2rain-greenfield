@@ -20,6 +20,7 @@ import {
   currencyFigureId,
   OPEN_ABROAD,
   OPEN_ABROAD_SOURCE,
+  OPEN_ABROAD_SOURCE,
 } from '../../packages/canonical-model/src/currency-sources.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
 import {
@@ -46,6 +47,7 @@ import {
   withMonthlyBooks,
   type Json,
 } from '../helpers/monthly-books-world.js';
+import { oneListAway } from '../helpers/one-list-away.js';
 import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { whenPaid } from '../helpers/when-paid-world.js';
@@ -651,6 +653,24 @@ test(
                 ].map((column) => String(values[column])),
               );
           assert.deepEqual(await beside(), [['0.00', '0.00', 'CAD']]);
+          // Who may read everything but one list, each in turn: never another figure.
+          const { asked } = await oneListAway({
+            admin: w.pool,
+            gateway: w.app.runtime.queryGateway,
+            run: (work) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              ),
+            company: COMPANY,
+          });
+          for (const one of [
+            OPEN_ABROAD_SOURCE,
+            ...(['carried', 'rate', 'gained'] as const).map((figure) =>
+              currencyFigureId(figure, BILL_TYPE),
+            ),
+          ])
+            assert.ok(asked.includes(one), asked.join(' '));
         },
       );
 
