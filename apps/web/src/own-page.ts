@@ -352,6 +352,9 @@ export const OWN_PAGE_STYLESHEET_HREF = registerStaticAsset(
 .own-page .launcher-tile[aria-current]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .own-page [aria-busy=true]{opacity:.7}
 .own-words{max-width:70ch}
+.own-try h2{margin:0 0 4px}
+.launcher-tiles .own-try [data-try-said] ul{display:block;margin:4px 0;background:none;border:0;border-radius:0}
+.launcher-tiles .own-try [data-try-said] li{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 0}
 .own-words h2{margin:0 0 8px}
 .own-words p,.own-words ul{margin:0 0 8px}
 .own-panel{flex:0 0 min(46%,640px);position:sticky;top:64px;height:calc(100vh - 80px);display:flex;flex-direction:column;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--sheet);overflow:hidden}

@@ -19,8 +19,9 @@ import { askError, askField, askFields, askHint } from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
 import { control, widthOf, type BoxNames } from './step-button.js';
 
-const FIND = 'find';
-const PRESS = 'press';
+// No ask begins so: these two are the form's own.
+const FIND = '_find';
+const PRESS = '_press';
 const ASK = 'ask';
 const prefixOf = (place: string) => `try.${place}.`;
 
@@ -109,7 +110,7 @@ export function tryItPart(
       '',
     )}</tbody></table>${problem?.at === each.id ? askError(problem.says, `${names.id(each.id)}-error`) : ''}${each.lines.length < each.most ? `<button class="secondary-action" name="${h(prefix + PRESS)}" value="more" formnovalidate>More lines</button>` : ''}${askHint(`${String(each.most)} lines at most.`)}</fieldset>`;
   const search = [...shown.once, ...heads].some(({ type }) => type === 'record')
-    ? `<span class="ask-search"><input type="search" name="${h(prefix + FIND)}" value="${h(page.find)}" aria-label="Search what can be chosen"><button class="secondary-action" name="${h(prefix + PRESS)}" value="find" formnovalidate>Search</button></span>`
+    ? `<span class="ask-search"><input type="search" name="${h(prefix + FIND)}" value="${h(page.find)}" aria-label="Search what can be chosen" placeholder="Search what can be chosen"><button class="secondary-action" name="${h(prefix + PRESS)}" value="find" formnovalidate>Search</button></span>`
     : '';
   const along = [...page.address]
     .filter(([name]) => !name.startsWith(prefix))
@@ -122,11 +123,11 @@ export function tryItPart(
     ? `<div role="status" data-try-said>${said.once.length ? `<p>${h(words(said.once))}</p>` : ''}<ul>${said.lines
         .map(
           (line) =>
-            `<li data-try-answer="${line.as}"><strong>${h(line.words)}</strong> ${h(words(line.asked))}</li>`,
+            `<li data-try-answer="${line.as}"><strong>${h(line.words)}</strong> <span>${h(words(line.asked))}</span></li>`,
         )
         .join(
           '',
         )}</ul><p>Asked at <time datetime="${h(said.at)}">${h(wallTime(said.at, said.zone))}${said.zone ? '' : ' UTC'}</time>.</p></div>`
     : '';
-  return `<section class="launcher-tile own-try" data-own-try data-own-place="${h(place)}" data-first-page-part="${h(page.key)}" aria-labelledby="${h(place)}-title"><h2 id="${h(place)}-title">${h(part.title ?? shown.label)}</h2><p>${h(shown.about)}</p><form method="get" action="/">${along}${search}${askFields(once + lines, true)}<p class="ask-actions"><button class="primary-action" name="${h(prefix + PRESS)}" value="${ASK}">Ask</button></p></form>${answer}</section>`;
+  return `<section class="panel own-try" data-own-try data-own-place="${h(place)}" data-first-page-part="${h(page.key)}" aria-labelledby="${h(place)}-title"><h2 id="${h(place)}-title">${h(part.title ?? shown.label)}</h2><p>${h(shown.about)}</p><form method="get" action="/">${along}${askFields(once + search + lines, true)}<p class="ask-actions"><button class="primary-action" name="${h(prefix + PRESS)}" value="${ASK}">Ask</button></p></form>${answer}</section>`;
 }

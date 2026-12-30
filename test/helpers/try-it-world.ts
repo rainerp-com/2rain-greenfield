@@ -23,6 +23,7 @@ import { freeQuestionId } from '../../packages/canonical-model/src/booking-free-
 import { OFFICE, officeRole } from './first-page-fixture.js';
 import {
   entity,
+  field,
   permission,
   roleReadsRelease,
   TECHNICIAN,
@@ -185,4 +186,18 @@ export const asksPage = (more: Row = {}) => ({
 });
 export const tryItRelease = (...more: readonly unknown[]) =>
   roleReadsRelease(...TYPES, asksPage(), ...more);
+/** What a visitor may see one day, so that there are pages to open. */
+export const forEveryone = {
+  kind: 'declareOutsideView',
+  entity: entity(ZIBBET),
+  audience: 'everyone',
+  title: 'Our Zibbets',
+  onlyWhen: field(`${ZIBBET}_on_the_site`),
+  fields: [field(`${ZIBBET}_name`)],
+};
+export const onTheSite = {
+  kind: 'addField',
+  entity: entity(ZIBBET),
+  field: { label: 'On the site', type: 'yesNo' },
+};
 export { OFFICE, TECHNICIAN };

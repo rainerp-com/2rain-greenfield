@@ -233,7 +233,7 @@ export function engineQuestionsGateway(options: {
     const asked = [...groups.values()].filter(
       (group) => (compareDecimal(group.howMany, String(part.most)) ?? 1) <= 0,
     );
-    const said = new Map<number, SaidAs>();
+    const answersAt = new Map<number, unknown>();
     if (asked.length) {
       const about: EngineAsked = {
         once: Object.fromEntries(
@@ -255,7 +255,7 @@ export function engineQuestionsGateway(options: {
           problem: { at: answered.problem.ask, says: answered.problem.says },
         };
       asked.forEach((group, i) => {
-        for (const at of group.at) said.set(at, saidAs(answered.lines[i]));
+        for (const at of group.at) answersAt.set(at, answered.lines[i]);
       });
     }
     const words = (one: EngineGivenAsk, id: string): QuestionAsked[] => {
@@ -282,23 +282,21 @@ export function engineQuestionsGateway(options: {
         at: new Date().toISOString(),
         zone,
         once: once.flatMap((one) => words(one, one.id)),
-        lines: filled.map((at) => {
-          const as = said.get(at) ?? 'unsure';
-          return {
-            asked: each.asks.flatMap((one) => words(one, idIn(at, one.id))),
-            as,
-            words: part.says[as],
-          };
-        }),
+        lines: filled.map((at) => ({
+          asked: each.asks.flatMap((one) => words(one, idIn(at, one.id))),
+          ...sentenceOf(part, answersAt.get(at)),
+        })),
       },
     };
   };
 }
 
-/** Yes, no, or that it cannot be said: whatever an engine gives beside the two
- * is not told, and not that it gave something. */
-const saidAs = (one: unknown): SaidAs =>
-  one === 'yes' || one === 'no' ? one : 'unsure';
+/** The company's sentence for what an engine gave. Whatever it is beside yes and
+ * no is not told, and not that it gave something. */
+function sentenceOf({ says }: TryPart, given: unknown) {
+  const as: SaidAs = given === 'yes' || given === 'no' ? given : 'unsure';
+  return { as, words: says[as] };
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 

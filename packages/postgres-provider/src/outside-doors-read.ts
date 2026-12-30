@@ -9,8 +9,14 @@ import {
   DOORS,
   DOORS_PROVIDER,
 } from '../../canonical-model/src/outside-doors-source.js';
-import { OUTSIDE_AUDIENCES } from '../../canonical-model/src/outside-view-schema.js';
-import { registerEngineSourceReader } from './engine-source-reads.js';
+import {
+  OUTSIDE_AUDIENCES,
+  type OutsideAudience,
+} from '../../canonical-model/src/outside-view-schema.js';
+import {
+  registerEngineSourceReader,
+  type EngineRelation,
+} from './engine-source-reads.js';
 import {
   createOutsideDoorsGateway,
   type OutsideDoorShown,
@@ -42,33 +48,45 @@ const stateOf = (door: OutsideDoorShown['door']): string => {
     : DOOR_STATES.closed;
 };
 
+/** One row for each group of people whose pages this person may be told of. */
+export async function doorRows(
+  shownTo: (audience: OutsideAudience) => Promise<OutsideDoorShown | null>,
+): Promise<Extract<EngineRelation, { readonly kind: 'rows' }>['rows']> {
+  const rows = [];
+  for (const audience of OUTSIDE_AUDIENCES) {
+    const shown = await shownTo(audience);
+    // Not opened in this installation, or not a company of this person.
+    if (!shown) continue;
+    const { door } = shown;
+    const state = stateOf(door);
+    const why = door && (door.stopReason ?? door.dark);
+    rows.push({
+      rowId: audience,
+      values: {
+        [DOORS.people]: DOOR_PEOPLE[audience],
+        [DOORS.state]: state,
+        [DOORS.since]: door?.openedAt ?? null,
+        [DOORS.by]: door?.openedBy ?? null,
+        [DOORS.ended]: door?.stoppedAt ?? null,
+        [DOORS.why]:
+          why && state !== DOOR_STATES.open ? (WHY[why] ?? null) : null,
+        [DOORS.leftOut]:
+          door?.leftOut.map(({ label }) => label).join(', ') || null,
+      },
+    });
+  }
+  return rows;
+}
+
 registerEngineSourceReader({
   provider: DOORS_PROVIDER,
   prepare: async ({ view, company, pool }) => {
     const doors = createOutsideDoorsGateway(pool);
-    const rows = [];
-    for (const audience of OUTSIDE_AUDIENCES) {
-      const shown = await doors.shown(view as never, company, audience);
-      // Not opened in this installation, or not a company of this person.
-      if (!shown) continue;
-      const { door } = shown;
-      const state = stateOf(door);
-      const why = door && (door.stopReason ?? door.dark);
-      rows.push({
-        rowId: audience,
-        values: {
-          [DOORS.people]: DOOR_PEOPLE[audience],
-          [DOORS.state]: state,
-          [DOORS.since]: door?.openedAt ?? null,
-          [DOORS.by]: door?.openedBy ?? null,
-          [DOORS.ended]: door?.stoppedAt ?? null,
-          [DOORS.why]:
-            why && state !== DOOR_STATES.open ? (WHY[why] ?? null) : null,
-          [DOORS.leftOut]:
-            door?.leftOut.map(({ label }) => label).join(', ') || null,
-        },
-      });
-    }
-    return { kind: 'rows', rows };
+    return {
+      kind: 'rows',
+      rows: await doorRows((audience) =>
+        doors.shown(view as never, company, audience),
+      ),
+    };
   },
 });

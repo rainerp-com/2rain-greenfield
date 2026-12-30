@@ -13,21 +13,32 @@ import { placeOf } from '../../apps/web/src/own-page.js';
 import { freeQuestionId } from '../../packages/canonical-model/src/booking-free-question.js';
 import { registerEngineSourceProvider } from '../../packages/canonical-model/src/engine-sources.js';
 import { registerEngineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import {
+  DOOR_PEOPLE,
+  DOOR_STATES,
+  DOORS,
+  DOORS_SOURCE,
+} from '../../packages/canonical-model/src/outside-doors-source.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { entity } from '../helpers/role-reads-fixture.js';
+import { entity, shop } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import {
   ASKS_PAGE,
   asksPage,
   BABBLES,
+  forEveryone,
   GLINT,
   glint,
   glintAsked,
   OFFICE,
+  onTheSite,
   QUILLON,
   SAID,
   TRIP,
   tryItRelease,
+  TYPES,
   VORPAL,
   ZIBBET,
 } from '../helpers/try-it-world.js';
@@ -37,10 +48,12 @@ registerEngineSourceProvider(glint);
 registerEngineSourceReader(glint);
 
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
+const LISTED = [onTheSite, forEveryone, readyList(DOORS_SOURCE)];
+const design = shop(...TYPES, asksPage(), ...LISTED).authored;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 const ids: Record<string, string> = {};
 before(async () => {
-  const release = tryItRelease();
+  const release = tryItRelease(...LISTED);
   w = await roleReadsWorldOf('try-it', release);
   for (const name of ['Amber', 'Birch'])
     ids[name] = await w.made(ZIBBET, { name });
@@ -76,6 +89,14 @@ before(async () => {
 after(() => app?.close());
 beforeEach(() => w.holdsOnly(w.ben, { key: OFFICE, may: () => true }));
 
+/** The list a company made over a source, as its design holds it. */
+const surfaceOver = (sourceId: string): string =>
+  (
+    design.surfaces as {
+      surfaceId: string;
+      list?: { source?: { sourceId: string } };
+    }[]
+  ).find(({ list }) => list?.source?.sourceId === sourceId)!.surfaceId;
 const FREE = freeQuestionId(entity(ZIBBET));
 const HOURS = freeQuestionId(entity(VORPAL));
 const place = (question: string) => placeOf(`try ${question}`);
@@ -90,7 +111,7 @@ const asked = async (
     own: ASKS_PAGE,
     company,
     ...Object.fromEntries(
-      Object.entries({ press: 'ask', ...typed }).map(([name, value]) => [
+      Object.entries({ _press: 'ask', ...typed }).map(([name, value]) => [
         prefix + name,
         value,
       ]),
@@ -103,7 +124,7 @@ const asked = async (
   const html = await response.text();
   const part =
     html
-      .split('<section class="launcher-tile own-try"')
+      .split('<section class="panel own-try"')
       .find((one) => one.includes(`data-own-place="${place(question)}"`)) ?? '';
   return {
     status: response.status,
@@ -113,7 +134,7 @@ const asked = async (
     part,
     said: [
       ...part.matchAll(
-        /data-try-answer="(\w+)"><strong>([^<]*)<\/strong> ([^<]*)</gu,
+        /data-try-answer="(\w+)"><strong>([^<]*)<\/strong> <span>([^<]*)</gu,
       ),
     ].map(([, as, words, about]) => ({ as, words, about })),
     problem: /data-field-error><span[^>]*>Error: <\/span>([^<]*)/u.exec(
@@ -142,7 +163,7 @@ const as = ({ said }: Awaited<ReturnType<typeof asked>>) =>
   said.map((one) => one.as);
 
 test('the page draws each question by what it asks, and answers nothing before it is asked', async () => {
-  const page = await asked(FREE, { press: '' });
+  const page = await asked(FREE, { _press: '' });
   assert.equal(page.status, 200);
   assert.doesNotMatch(page.main, /data-own-failed/u);
   assert.match(page.part, /Is a Zibbet free\?/u);
@@ -151,7 +172,7 @@ test('the page draws each question by what it asks, and answers nothing before i
   assert.doesNotMatch(page.part, /Of the other company/u);
   assert.deepEqual(page.said, []);
   // The made-up one is drawn by the same block, by its own kinds of ask.
-  const third = await asked(GLINT, { press: '' });
+  const third = await asked(GLINT, { _press: '' });
   assert.match(third.part, /Is it warm/u);
   assert.match(third.part, /type="date"/u);
   assert.match(third.part, /In the sun/u);
@@ -308,17 +329,65 @@ test('what cannot be asked is said at its box', async () => {
 
 test('asking saves nothing, holds nothing and books nothing', async () => {
   const written = async () => {
+    // Counted, not read from the statistics, which come late.
+    const tables = [
+      'booking_commitments',
+      'booking_history',
+      'booking_receipts',
+      'booking_resources',
+      'record_creation_occurrences',
+      'semantic_operation_receipts',
+      'trust_business_change_documents',
+      'trust_outbox',
+    ];
     const { rows } = await w.admin.query<{ said: string }>(
-      `SELECT string_agg(relname || ' ' || (n_tup_ins + n_tup_upd + n_tup_del), ',' ORDER BY relname) AS said
-         FROM pg_stat_user_tables WHERE relname ~ '^booking_|receipt|occurrence|change_document|outbox|custom_(zibbets|trips)'`,
+      `SELECT concat_ws(',',${tables.map((name) => `(SELECT count(*) || ' ' || coalesce(max(xmin::text::bigint),0) FROM platform.${name})`).join(',')}) AS said`,
     );
     return rows[0]!.said;
   };
-  await w.admin.query('SELECT pg_stat_force_next_flush()');
   const before = await written();
   assert.deepEqual(as(await zibbets(...LATER, [ids.Birch!])), ['yes']);
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
   assert.equal(await written(), before);
+});
+
+test('the pages open outside stand in an ordinary list, for whoever works there', async () => {
+  const list = surfaceOver(DOORS_SOURCE);
+  const read = () =>
+    w.run(w.ben.actor, (view) =>
+      readSourceView(w.world.runtime.queryGateway, view, list, 'All', COMPANY),
+    );
+  // Nobody opened this part in the installation: there is nothing to tell.
+  assert.deepEqual((await read()).rows, []);
+  await w.admin.query(
+    `INSERT INTO platform.staff_relying_parties(tenant_id,environment_id,rp_id,identity_origin,application_origin)
+     VALUES ($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101') ON CONFLICT DO NOTHING`,
+    [w.tenant, w.environment],
+  );
+  // As the installer's command writes it down.
+  await w.admin.query(
+    `INSERT INTO north_star_internal.staff_change_admissions (tenant_id,environment_id,change_kind,opened,ruling)
+     VALUES ($1,$2,'outsideDoor',true,'test ruling: the owner on outsideDoor')`,
+    [w.tenant, w.environment],
+  );
+  assert.deepEqual(
+    (await read()).rows.map(({ values }) => [
+      values[DOORS.people],
+      values[DOORS.state],
+    ]),
+    [
+      [DOOR_PEOPLE.everyone, DOOR_STATES.never],
+      [DOOR_PEOPLE.customer, DOOR_STATES.never],
+    ],
+  );
+  // It rests on no list, so no right that is taken away changes it.
+  const { asked: listed } = await oneListAway({
+    admin: w.admin,
+    gateway: w.world.runtime.queryGateway,
+    run: (work) => w.run(w.ben.actor, work),
+    company: COMPANY,
+    sources: ['northstar.outside:source.doors'],
+  });
+  assert.ok(listed);
 });
 
 test('the database keeps it closed in the real sign-in, alone and in a set, whatever is opened', async () => {
