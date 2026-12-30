@@ -65,7 +65,8 @@ export interface BooksAct {
   readonly proposed?: true;
 }
 
-const ledger = (name: string) => `northstar.ledger:capability.ledger_${name}`;
+const LEDGER = 'northstar.ledger';
+const ledger = (name: string) => `${LEDGER}:capability.ledger_${name}`;
 const day = (id: string, label: string, optional?: true): BooksAsk => ({
   id,
   label,
