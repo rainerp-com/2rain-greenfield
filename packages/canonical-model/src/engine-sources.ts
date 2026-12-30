@@ -324,6 +324,9 @@ export interface EngineSourceDeclaration {
    * row is only read.
    */
   readonly standsFor?: EngineColumnRef;
+  /** EXPLAIN-1: the column, of kind `record`, that names what a row came from,
+   * where it stands for no record itself: it says what the row is called. */
+  readonly cameFrom?: EngineColumnRef;
   /** BOOKS-ASK-1: each row IS a record of this type, and the row's own ID is the
    * record's: no column names it. */
   readonly rowOf?: string;
@@ -658,7 +661,11 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'rests on no right';
   const kindOf = (columnId: string) =>
     columns.find((column) => column.columnId === columnId)?.value.kind;
-  if (standsFor && kindOf(standsFor.columnId) !== 'record')
+  if (
+    [standsFor, source.cameFrom].some(
+      (one) => one && kindOf(one.columnId) !== 'record',
+    )
+  )
     return 'stands for a record that no column names';
   if (source.actsWhen && kindOf(source.actsWhen.columnId) !== 'yesNo')
     return 'keeps acts from rows by a column that says neither yes nor no';

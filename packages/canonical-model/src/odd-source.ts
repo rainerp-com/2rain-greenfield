@@ -46,14 +46,15 @@ export interface OddDetail {
   readonly rightLists: Readonly<Record<string, string>>;
 }
 
-/** The column that names the record a row opens: the one its source names, else
- * its only one of records with a name. */
+/** The column that names the record a row opens: the one its source names, for
+ * itself or for what it came from, else its only one of records. */
 export const opensColumn = (
   source: ProvidedSource,
 ): EngineColumnDeclaration | undefined => {
   const records = source.columns.filter(({ value }) => value.kind === 'record');
+  const { columnId: named } = source.standsFor ?? source.cameFrom ?? {};
   return (
-    records.find(({ columnId }) => columnId === source.standsFor?.columnId) ??
+    records.find(({ columnId }) => columnId === named) ??
     (records.length === 1 ? records[0] : undefined)
   );
 };

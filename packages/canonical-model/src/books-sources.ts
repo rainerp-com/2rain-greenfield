@@ -470,6 +470,9 @@ export const booksSources = (
       speaksOf: 'period',
       stoodAt: BOOKS_BALANCES_SOURCE,
       together: { columnId: BOOKS_COLUMNS.entry },
+      ...(paperOfLine.length > 0 && {
+        cameFrom: { columnId: BOOKS_COLUMNS.record },
+      }),
       takesBack: {
         columnId: BOOKS_COLUMNS.takesBack,
         alike: [BOOKS_COLUMNS.code],
