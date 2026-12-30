@@ -9215,6 +9215,8 @@ interface PinnedStorageTarget extends StorageTargetPayloadV1 {
    * version the frozen set is cached under).
    */
   fieldLabels?: ReadonlyMap<string, string>;
+  /** MUST-FILL-1: the text fields of the pinned definition that must be filled. */
+  requiredTexts?: ReadonlySet<string>;
   definitionDigest?: string;
   /** CROSS-RECORD-RULES S1: present when a guard guardMove wrote is pinned. */
   guardLabels?: GuardMoveLabels;
@@ -13435,6 +13437,43 @@ function frozenFieldLabel(
   );
 }
 
+/**
+ * MUST-FILL-1: whatever filled it (a start from a linked record, a copy, a
+ * file, a step, a change sent past the form), no write leaves a text that must
+ * be filled without a letter. One check on the final values, where every
+ * writer passes last (`prepareMutationBody`). What the write does not change,
+ * or what held nothing before, is not its doing. A field with a formula is
+ * never one of these: the design makes it a field that may be empty.
+ */
+function refuseEmptiedText(
+  storage: StorageTargetPayloadV1,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+  prior: RawRecord | null,
+): void {
+  const required = (storage as Partial<PinnedStorageTarget>).requiredTexts;
+  const nothing = (value: unknown) =>
+    value === null ||
+    value === undefined ||
+    (typeof value === 'string' && value.trim() === '');
+  for (const [fieldId, value] of Object.entries(input.patch)) {
+    if (!required?.has(fieldId) || !nothing(value)) continue;
+    if (prior && nothing(prior.values[fieldId])) continue;
+    const label = `“${frozenFieldLabel(storage, fieldId)}”`;
+    const start = startingValues(definition.inputContract?.resolvedValues).find(
+      (rule) => rule.fieldId === fieldId,
+    );
+    const from = start && input.patch[start.basisFieldId];
+    throw failure(
+      'MODULE_REQUIRED_FIELD_EMPTIED',
+      start && typeof from === 'string' && namesOf(start).includes(from)
+        ? `${label} starts from “${from}”, which is empty there, but ${label} must be filled.`
+        : `${label} must be filled, but it would be left empty.`,
+      fieldId,
+    );
+  }
+}
+
 /** UNIVERSAL-CALCULATIONS-2 (d): the posted-document rules of an entity. */
 function postedRulesFor(
   view: SemanticOperationExecutionRequest['view'],
@@ -15785,6 +15824,7 @@ async function prepareMutationBody(
         ),
       );
     refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+    if (!verifying) refuseEmptiedText(storage, request.definition, input, null);
     // POSTED-FREEZE-1: a line created under a posted or issued document.
     await refuseFrozenValueWrite(client, request, storage, entity, input, null);
     return {
@@ -16161,6 +16201,7 @@ async function prepareMutationBody(
     }
   }
   refuseDerivedOverflow(quantityOverflow, quantityZoneMismatch);
+  if (!verifying) refuseEmptiedText(storage, request.definition, input, prior);
   const changes =
     kind === 'updateRecordEffect'
       ? [
@@ -31227,18 +31268,22 @@ export async function loadPinnedStorageTarget(
     retired = declaredDateTimeFields(bytes).retired;
     if (guarded) guardLabels = guardMoveLabels(bytes);
   }
-  const { slice: logicBlockDefinition, fieldLabels } =
-    await pinnedLogicBlockDefinition(
-      client,
-      request,
-      manifest.normalizedDefinitionDigest,
-    );
+  const {
+    slice: logicBlockDefinition,
+    fieldLabels,
+    requiredTexts,
+  } = await pinnedLogicBlockDefinition(
+    client,
+    request,
+    manifest.normalizedDefinitionDigest,
+  );
   observeValidation('schemaValidated');
   return {
     ...validated,
     retiredDateTimeFields: retired,
     logicBlockDefinition,
     fieldLabels,
+    requiredTexts,
     definitionDigest: String(manifest.normalizedDefinitionDigest),
     ...(guardLabels ? { guardLabels } : {}),
   };
@@ -31257,6 +31302,7 @@ async function pinnedLogicBlockDefinition(
 ): Promise<{
   readonly slice: LogicBlockDefinitionSlice;
   readonly fieldLabels: ReadonlyMap<string, string>;
+  readonly requiredTexts: ReadonlySet<string>;
 }> {
   const { rows } = await client.query<{ desired_state: Buffer }>(
     `SELECT revision.desired_state FROM platform.tenant_releases AS release
@@ -31311,6 +31357,16 @@ async function pinnedLogicBlockDefinition(
         })
       : NO_BLOCKS,
     fieldLabels,
+    requiredTexts: new Set(
+      (parsed.fields ?? [])
+        .filter(
+          (field) =>
+            field.presence === 'required' &&
+            field.lifecycle !== 'retired' &&
+            field.fieldType.kind === 'textFieldType',
+        )
+        .map(({ fieldId }) => fieldId),
+    ),
   });
   if (pinnedDefinitions.size >= 32) pinnedDefinitions.clear();
   pinnedDefinitions.set(digest as string, result);
@@ -31321,6 +31377,7 @@ const pinnedDefinitions = new Map<
   {
     readonly slice: LogicBlockDefinitionSlice;
     readonly fieldLabels: ReadonlyMap<string, string>;
+    readonly requiredTexts: ReadonlySet<string>;
   }
 >();
 

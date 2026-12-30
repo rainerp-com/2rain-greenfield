@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "packet": "MUST-FILL-1",
+  "entries": [
+    {
+      "name": "must-fill-last-check",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Whatever fills a field by itself, no write leaves a text empty that must be filled.",
+      "original": "    if (!required?.has(fieldId) || !nothing(value)) continue;\n",
+      "replacement": "    if (required !== undefined || !nothing(value)) continue;\n",
+      "test": { "files": ["test/postgres/must-fill.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a start from a linked record that holds blanks",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a change and an action sent past the form",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/must-fill.test.ts",
+          "name": "a line",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}
