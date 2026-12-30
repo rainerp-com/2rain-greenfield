@@ -14,6 +14,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
   creditAmountText,
+  creditHoldBeside,
   type CompiledCreditLimit,
   type CreditCurrency,
   type CreditElsewhere,
@@ -188,6 +189,7 @@ export async function readCustomerLimit(
   readonly limit: bigint | null;
   readonly currency: string | null;
   readonly name: string | null;
+  readonly onHold: boolean;
 }> {
   const of = at(storage, rule.customerEntityId);
   const values: (string | null)[] = [customer];
@@ -197,13 +199,16 @@ export async function readCustomerLimit(
   };
   const currency = currencySql(of, rule.limitCurrency, next);
   const mine = of.owned ? `AND ${of.company} = ${next(company)}` : '';
+  const holdFieldId = creditHoldBeside(rule.limitFieldId);
   const { rows } = await client.query<{
+    held: boolean;
     limit: string | null;
     currency: string | null;
     name: string | null;
   }>(
     `SELECT ${of.column(rule.limitFieldId)}::text AS limit, ${currency} AS currency,
-            ${rule.customerNameFieldId ? of.column(rule.customerNameFieldId) : 'NULL'}::text AS name
+            ${rule.customerNameFieldId ? of.column(rule.customerNameFieldId) : 'NULL'}::text AS name,
+            ${holdFieldId ? `coalesce(${of.column(holdFieldId)}, false)` : 'false'} AS held
        FROM ${of.table} t WHERE ${of.here} AND ${of.id} = $1::uuid ${mine}`,
     values,
   );
@@ -214,6 +219,7 @@ export async function readCustomerLimit(
     limit: limitUnits(row?.limit),
     currency: code ? code.toUpperCase() : null,
     name: row?.name?.trim() || null,
+    onHold: row?.held === true,
   };
 }
 

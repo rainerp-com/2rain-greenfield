@@ -186,7 +186,7 @@
       "name": "x6-w5-count",
       "claim": "A tab count follows the viewer binding.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
+      "original": "...(viewerFilters ?? []).map((filter) =>\n            viewerFilter(filter, operands),\n          ),",
       "replacement": "...[],",
       "test": {
         "files": ["test/postgres/viewer-filters.test.ts"],

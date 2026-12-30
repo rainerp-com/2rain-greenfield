@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -5,7 +6,6 @@ import {
   CanonicalModelError,
   normalizeApplicationPackage,
 } from '../../../packages/canonical-model/src/index.js';
-import { composedApplicationDefinition } from '../../../packages/domain/src/app/builder.js';
 
 type Json = Record<string, unknown>;
 const ns = 'northstar.app';
@@ -48,7 +48,7 @@ function refused(mutate: (app: ReturnType<typeof application>) => void) {
   assert.fail('the declaration was accepted');
 }
 
-test('the composed application declares its Lists and they normalize unchanged', () => {
+test('the frozen design declares its Lists and they normalize unchanged', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );
@@ -937,7 +937,7 @@ test('SUPPLY-WARNINGS: a List progress supply, its views and its row actions are
     );
 });
 
-test('REPLENISHMENT: Stock by item and the Buying worklist read items in one company, with figures their statement adds up', () => {
+test('REPLENISHMENT, frozen design: Stock by item and the Buying worklist read items in one company, with figures their statement adds up', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );
@@ -1173,7 +1173,7 @@ test('REPLENISHMENT: Stock by item and the Buying worklist read items in one com
     ]);
 });
 
-test('LOCATIONS: the Location List shows each location type and inventory status and filters by either', () => {
+test('LOCATIONS, frozen design: the Location List shows each location type and inventory status and filters by either', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );

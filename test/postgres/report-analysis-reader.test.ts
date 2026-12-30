@@ -1,4 +1,5 @@
 // postgres-suite: postgres-382 (estimate 316 s)
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 import { reportAnalysisCase } from '../helpers/report-analysis-case.js';
 

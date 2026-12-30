@@ -2,12 +2,8 @@ import { JOURNAL_INQUIRY_CAPABILITY } from '../../packages/canonical-model/src/l
 import assert from 'node:assert/strict';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
 
-import {
-  narrowAcknowledgementToDeclared,
-  readUnboundPermissionAcknowledgementFor,
-} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { acknowledgementFor } from './acknowledgement-for.js';
 import {
   canonicalize,
   normalizeApplicationPackage,
@@ -266,17 +262,13 @@ function compileAfter(
   parent: ReturnType<typeof parseCompiledApplication>['bootstrap'],
   extraBindings: readonly CustomPermissionBinding[] = [],
 ) {
-  const authoredPath = resolve('apps/web/release/app.authored.json');
   const normalized = normalizeApplicationPackage(authored);
   const normalizedDefinitionBytes = new TextEncoder().encode(
     canonicalize(normalized),
   );
-  const acknowledgement = narrowAcknowledgementToDeclared(
-    readUnboundPermissionAcknowledgementFor(
-      authoredPath,
-      normalized.package.packageId,
-    ),
-    new Set(normalized.permissions.map((p) => p.permissionId)),
+  const acknowledgement = acknowledgementFor(
+    normalized.permissions.map((p) => p.permissionId),
+    normalized.package.packageId,
   );
   const compiled = compileApplicationRelease(
     {

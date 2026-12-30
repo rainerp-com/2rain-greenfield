@@ -245,6 +245,7 @@ import { clockStartProblem } from '../../canonical-model/src/clock-starts.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
+import { gatheredCostDeclarationProblem } from '../../canonical-model/src/gathered-cost.js';
 import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { laterLinkProblem } from '../../canonical-model/src/link-later.js';
@@ -727,7 +728,10 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // FREIGHT-COST-1: a cost comes only from a supplier bill that posts.
-  const stockCostProblem = stockCostDeclarationProblem(packageRevision);
+  // MADE-COST-1: nor go into what is made by a line that is none.
+  const stockCostProblem =
+    stockCostDeclarationProblem(packageRevision) ??
+    gatheredCostDeclarationProblem(packageRevision);
   if (stockCostProblem)
     return failure(
       [

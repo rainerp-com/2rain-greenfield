@@ -81,6 +81,14 @@ const COST_SOURCES: ReadonlySet<string> = new Set(
 /** A type whose read is asked only to work out what taken stock cost. */
 export const isStockCostSource = (entityId: string): boolean =>
   COST_SOURCES.has(entityId.split(':entity.')[1] ?? '');
+/** Whether a read of a stock action is asked because it says what goods cost: of
+ * a built-in record, or of the company's own that bring goods in at a cost. */
+export const readsStockCost = (read: {
+  readonly resourceId: string | null;
+  readonly costSource?: true;
+}): boolean =>
+  read.resourceId !== null &&
+  (read.costSource === true || isStockCostSource(read.resourceId));
 
 /** The record types a list tick opens, each with the fields it shows. */
 const SHARED_LISTS = {

@@ -5,7 +5,7 @@
  * worked out a second way. It writes nothing, and it knows no report.
  */
 import {
-  MOVED_FOR,
+  MOVED_BY_ROLE,
   STOCK_CAME_IN_SOURCE,
   STOCK_AT_DAY_SOURCE,
   STOCK_COLUMNS as C,
@@ -23,7 +23,6 @@ import {
 } from './engine-source-reads.js';
 import {
   fulfillmentColumn,
-  fulfillmentOption,
   fulfillmentTable,
   quoteFulfillmentIdentifier as q,
   stockHoldBinding,
@@ -103,8 +102,18 @@ function movements(at: EngineReadAt, cameIn = false): EngineRelation {
     (e) => e.entityId === slip?.targetEntityId,
   );
   if (!slip || !paper) throw new Error('A movement stands on no slip');
-  const role = (name: string) =>
-    `WHEN ${s.bind(fulfillmentOption(s.movement, 'inventory_movement_posting_role', name))}::text THEN '${name}'`;
+  // Every role this release has, by its whole name: a company's own documents
+  // bring roles of their own (`receive`, `issue`), another release has none.
+  const roles = (
+    s.movement.columns.find(
+      (c) =>
+        c.canonicalFieldId === `${s.ns}:field.inventory_movement_posting_role`,
+    )?.fieldContract.enumOptionIds ?? []
+  ).flatMap((optionId) => {
+    const why =
+      MOVED_BY_ROLE[optionId.split(':option.inventory_posting_role_')[1] ?? ''];
+    return why ? [`WHEN ${s.bind(optionId)}::text THEN '${why}'`] : [];
+  });
   const day = s.day(s.m('effective_at'));
   return {
     kind: 'statement',
@@ -113,7 +122,7 @@ function movements(at: EngineReadAt, cameIn = false): EngineRelation {
           coalesce(t.${q(fulfillmentColumn(paper, 'inventory_transaction_number'))}::text,m.record_id::text) AS slip,
           ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,${s.m('tracking_number')}::text AS number,
           ${s.m('quantity_delta')} AS quantity,
-          CASE ${s.m('posting_role')}::text ${Object.keys(MOVED_FOR).map(role).join(' ')} END AS for_what,
+          CASE ${s.m('posting_role')}::text ${roles.join(' ')} END AS for_what,
           nullif(btrim(${s.m('reason_narrative')}::text),'') AS reason,
           CASE WHEN ${s.m('reversal_of_movement_id')} IS NOT NULL THEN 'yes' ELSE 'no' END AS takes_back
         FROM ${s.from} LEFT JOIN north_star_module.${q(paper.physicalTableName)} t
@@ -196,8 +205,14 @@ async function lotsNow(ask: EnginePrepareAsk): Promise<EngineRelation> {
       row.undated ? [`${row.item_id} ${row.number!}`] : [],
     ),
   ).size;
+  // A value that is kept from this person is not told as no value.
+  const kept =
+    wants(C.value) &&
+    found.length > 0 &&
+    (worth === null || [...worth.values()].some((one) => one.kept));
   return {
     kind: 'rows',
+    ...(kept && { partly: true as const }),
     rows: found.map((row) => {
       const [currency, value] =
         lotValue(worth?.get(row.item_id), row.quantity)?.split(' ') ?? [];

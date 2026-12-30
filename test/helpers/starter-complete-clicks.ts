@@ -18,14 +18,17 @@ const RELEASE_WAIT = 480_000;
 export const said = async (page: Page) =>
   (await page.locator('main').innerText()).replace(/\s+/gu, ' ').trim();
 
-/** Every step with where it is, as the page shows it. */
+/** Every step with where it is, as the page shows it; without the other ways of
+ * working, which nobody took here (BILL-FIRST-1). */
 export async function shownSteps(
   page: Page,
   starter = 'distribution',
 ): Promise<Record<string, string>> {
   return Object.fromEntries(
     await page
-      .locator(`[data-starter-id="${starter}"] [data-starter-step]`)
+      .locator(
+        `[data-starter-id="${starter}"] [data-starter-step]:not([data-starter-choice])`,
+      )
       .evaluateAll((lines) =>
         lines.map((line) => [
           line.getAttribute('data-starter-step') ?? '',
@@ -75,6 +78,8 @@ export async function takeRound(
   await page.goto(`${baseUrl}/?customize`);
   if (!(await starterForm(page).count())) return null;
   const steps = await tickedSteps(page);
+  // What is left is another way of working, which nobody takes for a company.
+  if (!steps.length) return null;
   const seconds = async (name: string) => {
     const from = Date.now();
     const text = await pressAndRead(page, name);

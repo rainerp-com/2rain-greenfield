@@ -11,6 +11,7 @@
  * on one transaction. Each silent-harm claim has a case named in
  * test/evidence/X30-APPROVAL-BLOCK.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

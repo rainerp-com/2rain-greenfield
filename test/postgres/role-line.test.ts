@@ -5,6 +5,7 @@
  * company and sees that list by a tick. What the person may not see refuses
  * the save in words that say so and tell no value.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

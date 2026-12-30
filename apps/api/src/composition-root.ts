@@ -32,7 +32,6 @@ import { registerScheduledReversalWork } from '@north-star/postgres-provider/led
 import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
 import { registerBookingDueWork } from '@north-star/postgres-provider/booking-capability-executor';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '@north-star/postgres-provider/inventory-provider-error-mappings';
-import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { INVENTORY_WRITE_INVARIANTS } from '@north-star/postgres-provider/inventory-write-invariants';
 import {
   AGENT_KEY_FILE_VARIABLE,
@@ -58,7 +57,6 @@ import {
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
-import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '@north-star/web/sales-section';
 
 import { rolePool } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
@@ -114,8 +112,6 @@ export interface ComposedApplicationServerOptions {
    */
   readonly seedProfile?: ComposedApplicationSeedProfile;
   readonly tenantSlug?: string;
-  /** The approval demo fixture opts in; tenant absence/default remains off. */
-  readonly purchaseOrdersRequireApproval?: true;
   /**
    * The assistant panel's model (AGENT-3). Tests pass a scripted model; by
    * default the panel reads the key file named by NORTH_STAR_AGENT_KEY_FILE
@@ -236,44 +232,6 @@ export async function startComposedApplication(
       runtime,
       options.seedProfile ?? 'demo',
     );
-    if (options.purchaseOrdersRequireApproval) {
-      const declared = await runtime.entry.run(
-        {},
-        (view) =>
-          parsePinnedOperationCatalog(view.projections.operation.payload).find(
-            (operation) =>
-              operation.operationId ===
-              'northstar.app:operation.purchase_order_release',
-          )?.effect,
-      );
-      if (declared?.kind === 'transitionStateEffect' && !declared.approval) {
-        const service = await customize();
-        const draft = await service.draft(
-          {
-            kind: 'changeSet',
-            patches: [
-              {
-                kind: 'requireApproval',
-                entity: 'northstar.app:entity.purchase_order',
-                action: 'Release order',
-                requesterMayDecide: true,
-              },
-              {
-                kind: 'requireApproval',
-                entity: 'northstar.app:entity.purchase_order_line',
-                changes: true,
-                whileIn: ['Released'],
-                requesterMayDecide: true,
-              },
-            ],
-          },
-          'declarativeEditor',
-        );
-        if (draft.status !== 'drafted') throw new Error(JSON.stringify(draft));
-        await service.approve(draft.patchId);
-        await service.activate(draft.patchId);
-      }
-    }
     if (runtime.identityMode === 'LOCAL_DEMO') {
       const shared = {
         immediateEdits: firstPartyImmediateEdits(),
@@ -399,7 +357,6 @@ export async function startComposedApplication(
     server = createSurfaceRuntimeServer(
       runtime.entry,
       {
-        applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
         companyCivilDays: runtime.companyCivilDays,
         addresses: runtime.addresses,
         recordTemplates: runtime.recordTemplates,

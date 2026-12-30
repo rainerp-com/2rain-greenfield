@@ -6,6 +6,7 @@
  * week, 400.00, a started day, 100.00, and the delivery, 25.00: 525.00. The undo
  * finds that invoice by the charges alone and voids it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

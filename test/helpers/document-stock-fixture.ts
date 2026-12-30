@@ -15,7 +15,7 @@ import {
   normalizedBytes,
   projectionPayload,
 } from '../compiler/helpers.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { withoutCommerceReaders } from './without-stated-total.js';
 import type { Authored } from './open-item-fixture.js';
 import { withoutCapabilityMoves } from './without-capability-moves.js';
@@ -406,10 +406,13 @@ export function stockIssueApplication(
           ]
         : []),
     ]) {
-      app.operations.find(
+      const posts = app.operations.find(
         (o: Authored) =>
           o.operationId === 'northstar.app:operation.' + operationId,
-      ).stockBinding = {
+      );
+      // The built-in receipt is of the frozen design only (BUILT-IN-OUT-1).
+      if (!posts && family === 'goods_receipt') continue;
+      posts.stockBinding = {
         bindingVersion: 'stockAccounting/v1',
         familyId: 'northstar.app:entity.' + family,
         effect,

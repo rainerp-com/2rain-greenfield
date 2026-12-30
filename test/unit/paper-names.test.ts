@@ -3,6 +3,7 @@
  * form and the drafter offer, that both write the same paper, that the form
  * opens it again, and what the form, an import and the compiler refuse alike.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

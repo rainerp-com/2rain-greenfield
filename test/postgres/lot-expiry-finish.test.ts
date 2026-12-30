@@ -4,6 +4,7 @@
  * asked for its day on the page that puts it into stock, at the same cost and
  * with the same entry as without one. A day that cannot be kept posts nothing.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

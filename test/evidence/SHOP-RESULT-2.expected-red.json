@@ -79,7 +79,7 @@
     {
       "name": "goods-finished-once",
       "claim": "A job that took parts for two shops goes into stock at its cost, not at twice that: each line counts the goods of its own shop.",
-      "file": "db/migrations/0376_numbers_many.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "            AND coalesce(north_star_internal.stock_mark(c,m.movement_id),'[]')=coalesce(north_star_internal.ledger_dimension_split(n.members)->'dimensions','[]')\n",
       "replacement": "",
       "test": {
@@ -106,7 +106,7 @@
     {
       "name": "goods-finish-asks-for-the-job",
       "claim": "Parts whose cost names a shop but not the job still refuse the finish; otherwise the goods cost too little.",
-      "file": "db/migrations/0348_bill_price.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "          AND d.members @> '[{\"dimensionId\":\"costObject\"}]') AND",
       "replacement": "          AND d.members @> '[]') AND",
       "test": {
@@ -177,7 +177,7 @@
     {
       "name": "goods-credit-by-shop",
       "claim": "The price difference of a credit stands on the shop each of its goods came in for, also where two of them cancel out.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "CASE WHEN apart IS NOT NULL THEN apart WHEN difference=0",
       "replacement": "CASE WHEN false THEN apart WHEN difference=0",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "goods-later-cost-follows",
       "claim": "A cost that arrives later counts, for goods already gone, on the shop that took them.",
-      "file": "db/migrations/0330_goods_marks.sql",
+      "file": "db/migrations/0405_tax_in_cost.sql",
       "original": "          north_star_internal.stock_mark(c,m.movement_id) AS marks,sum(z.carried::numeric) AS part",
       "replacement": "          NULL::jsonb AS marks,sum(z.carried::numeric) AS part",
       "test": {

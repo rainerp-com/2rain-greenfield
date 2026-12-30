@@ -385,7 +385,8 @@ async function requireStillKept(
  * posted reads back its own movements, so a retry signs the same bytes even
  * after the unit was edited. A Return reads the stored hand-over, never the
  * unit's current locations. Null: a Return of a unit whose hand-over moved no
- * stock (it left before its role was linked), so there is none to bring back.
+ * stock (it left before its role was linked), so there is none to bring back;
+ * and the way out of a unit that is own equipment.
  */
 export async function readCustodyImage(
   client: PoolClient,
@@ -393,6 +394,14 @@ export async function readCustodyImage(
   b: CustodyBinding,
   subject: CustodySubject,
 ): Promise<CustodyImage | null> {
+  // MADE-COST-1: own equipment is in no stock, so nothing leaves it.
+  if (subject.phase === 'out' && subject.repeats === undefined) {
+    const { rows } = await client.query<{ stands: boolean }>(
+      'SELECT north_star_internal.own_equipment_stands($1,$2) AS stands',
+      [b.header.entityId, subject.unitId],
+    );
+    if (rows[0]!.stands) return null;
+  }
   let image = await storedTransfer(
     client,
     ctx,

@@ -4,6 +4,7 @@
  * links to it. The design is the configured company of THREE-IN-ONE-1; the
  * figures themselves are proven by test/postgres/totals-kept.test.ts.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

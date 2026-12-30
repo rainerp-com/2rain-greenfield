@@ -101,7 +101,7 @@ test('a starter step is refused to a non-author, before its links are live, beyo
         'goods-receipts: closed',
         'supplier-bills: closed',
         'supplier-payments: closed',
-        'sales-orders: open',
+        'sales-orders: closed',
         'customer-payments: closed',
       ]);
       const base = field(opened.html, 'previewBase');

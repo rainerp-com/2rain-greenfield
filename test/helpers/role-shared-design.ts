@@ -60,6 +60,12 @@ export const sharedDesign: readonly object[] = [
   type('Claim', 'entityOwned', []),
   link('custom_claim', 'Insurer', 'custom_insurer'),
   link('custom_claim', 'Underwriter', 'custom_underwriter'),
+  // Work of one company for a contact: it makes that company use the contact.
+  type('Order', 'entityOwned', []),
+  {
+    ...link('custom_order', 'Customer', 'party'),
+    recipientScope: 'tenantShared',
+  },
   {
     kind: 'addField',
     entity: entity('party'),

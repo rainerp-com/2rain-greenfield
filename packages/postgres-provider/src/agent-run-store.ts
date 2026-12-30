@@ -1,5 +1,5 @@
 /**
- * AI-BASE-1: where the runs of the AI are kept (migration 0404).
+ * AI-BASE-1: where the runs of the AI are kept (migration 0408).
  *
  * A run is loaded by folding its events. A change is folded first, on the
  * locked run, and written only if the fold takes it; so what may follow what is

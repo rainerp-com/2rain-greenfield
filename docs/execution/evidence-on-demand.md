@@ -123,17 +123,26 @@ When everything that changed since a full run on the same base is tests, test
 helpers, expected-red controls, packet records or documents (Markdown), the next push of the pull
 request, or marking it ready or reopening it, does not run full again. It runs the quick jobs, the changed tests, the
 tests that reach a changed helper, and every file of each database shard that was
-red or never finished. The `Select CI tier` job prints the decision and the reason.
+red or never finished. Another red job that only runs its files (a named database
+suite, a browser job, the performance budget) is repeated whole, as the job it is
+(CI-ONCE-4). So is any job that ran nothing: its download failed or it was skipped (not shard 1).
+The `Select CI tier` job prints the decision and the reason.
+
+Ask before you push: `node .github/scripts/pr-narrow-reuse.mjs --ask <pr>` says what a
+push of your local HEAD would run, and why. It pushes nothing, starts nothing and moves no branch,
+`origin/main` neither; one loose commit stays, which Git clears by itself. Of a pull request from a
+fork it says that it cannot tell.
 
 It still runs full when any other file changed, main moved, a red or unfinished
-job is not a plain database shard, a helper is named in a script or a workflow,
-the files take more than 25 minutes, or anything is unclear. A red run in the
+job has a step that says more than its files (the reason names it), a helper is named in a script or a workflow,
+the files beside the quick jobs take more than 25 minutes, or anything is unclear. A red run in the
 merge queue counts as a full run: cure its reds the same way.
 
 CI-ONCE-2 adds two things:
 
 - A small push while a full run of 30 minutes or more is going waits for it and then
-  repeats only what was not green. A younger run is replaced, as before.
+  repeats only what was not green. A younger run is replaced, and stopped at once by
+  the run that started it (CI-GATE-1).
 - A pull request from `packet/<ID>` gets its full run only when the Status line of
   `docs/execution/packets/<ID>.md` says BUILT or CODE FINAL. Until then it is treated as a draft.
 
@@ -147,7 +156,8 @@ chance a second time, in any batch, is a defect: cure it, do not repeat it.
 When main has not moved since the pull request's own green CI, the queue's commit
 holds the same files on the same main. Its gate then says yes at once and names the
 run; after the landing main runs the security scans only (CI-ONCE-2). Every night at
-10:17 UTC main runs full once, unless that commit had its green night run. The
+10:17 UTC main runs full once, unless that commit had its green night run. One that
+begins more than three hours late, on a commit the queue itself ran whole and green, runs the quick jobs and scans only (CI-GATE-1). The
 orchestrator's watcher reports a red night run; it is read the same morning and cured before the next landing. The queue runs full when main moved,
 when these files were red in the queue and no later run repeated them green, when a Critical change had only a quick
 run, or on any doubt. So let one pull request land before the next starts its full run.

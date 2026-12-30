@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { completeTask, returnToRecord } from './complete-task.js';
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';

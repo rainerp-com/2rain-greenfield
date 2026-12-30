@@ -11,6 +11,7 @@
  *   Y taken while one is out, 19                   10.00
  *   Y taken after the return, 1                     0.00
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

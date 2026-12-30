@@ -130,8 +130,19 @@ export async function staffFulfilledSale(
   const ns = 'northstar.app:';
   const local = 'custom_dispatch_orders';
   const stock = deriveLineStockIds(ns + 'entity.' + local + '_lines');
-  const before = await active();
-  assert.deepEqual(before.flows, []);
+  // Goods are taken at a cost only where something brings them in at one: the
+  // application as it ships has nothing of its own that does.
+  const first = await active();
+  const supplyFirst =
+    opening !== 'installed' &&
+    !first.definition.entities.some(
+      ({ entityId }) => entityId === ns + 'entity.goods_receipt',
+    );
+  assert.deepEqual(first.flows, []);
+  const supplied = supplyFirst
+    ? await publishSupplyForSale(f, session, null)
+    : null;
+  const before = supplied ? await active() : first;
   assert.equal(
     before.permissions.some(
       (p: { permissionId: string }) =>
@@ -242,8 +253,10 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
       approvalThroughPublicationMs: Math.round(published - submittedAt),
     }),
   );
+  const settledBy = ({ flows }: typeof model) =>
+    flows.map((flow) => flow.settledStockOperationId);
   assert.deepEqual(
-    model.flows.map((flow) => flow.settledStockOperationId),
+    settledBy(model).filter((one) => !settledBy(before).includes(one)),
     [stock.takeOperationId],
     'approved demand missing from the serving release',
   );
@@ -334,9 +347,10 @@ WHERE tenant_id=$1 AND environment_id=$2 AND staff_review_patch_id=$3`,
     await grantPayment(ns + 'permission.' + permission);
   }
   const incoming =
-    opening !== 'installed'
+    supplied ??
+    (opening !== 'installed'
       ? await publishSupplyForSale(f, session, stock.takeOperationId)
-      : null;
+      : null);
   const scope = [tenantId, environmentId, f.company];
   // The fixture supplies one temporary, company-scoped bookkeeping role.
   // The owner starts the books and creates the accounts on the released

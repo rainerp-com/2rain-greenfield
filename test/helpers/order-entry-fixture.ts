@@ -1,3 +1,4 @@
+import { requireOrderApproval } from './require-order-approval.js';
 import { closeFixtureApp, trackFixtureRequests } from './close-fixture-app.js';
 import {
   seedInventoryValuation,
@@ -77,12 +78,17 @@ export async function withOrderEntryFixture(
         port: 0,
         seedProfile,
         tenantSlug: 'order-entry',
-        ...(purchaseOrdersRequireApproval
-          ? { purchaseOrdersRequireApproval: true as const }
-          : {}),
       });
       trackFixtureRequests(app.server);
       try {
+        if (purchaseOrdersRequireApproval)
+          await requireOrderApproval({
+            ...(compiledApplication === undefined
+              ? {}
+              : { compiledApplication }),
+            databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+            tenantSlug: 'order-entry',
+          });
         await run({
           ...(await seed(app, pool, lookupVolume, orderVolume)),
           containerName,
@@ -325,8 +331,10 @@ async function seed(
     balance: await stored('posted_stock_balance'),
   });
   const initialStock = await stockSnapshot();
-  assert.equal((await stored('sales_order')).length, 0);
-  assert.equal((await stored('purchase_order')).length, 0);
+  // The shipped application has neither; only the frozen design does.
+  for (const order of ['sales_order', 'purchase_order'])
+    if (target.entities.some((one) => one.entityId === `${ns}:entity.${order}`))
+      assert.equal((await stored(order)).length, 0);
   const listOrders = await createListOrders(orderVolume);
   async function createListOrders(count: number) {
     if (count === 0) return [];

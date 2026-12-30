@@ -6,6 +6,7 @@
  * places; each line is judged by itself; and somebody of another company is
  * not named.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

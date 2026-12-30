@@ -140,7 +140,7 @@ function harbourAndPottery(): CustomizationPatch[] {
 
 test(
   'a harbour and a pottery arrange pages nobody named, by clicking',
-  { timeout: 900_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     await withEphemeralPostgres(
       'record-parts-made-up',

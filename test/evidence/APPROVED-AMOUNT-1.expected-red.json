@@ -112,16 +112,16 @@
       "original": "  await amountKept?.();\n",
       "replacement": "  void amountKept;\n",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"]
+        "files": ["test/postgres/approved-amount-old-order.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/approved-amount.test.ts",
+          "file": "test/postgres/approved-amount-old-order.test.ts",
           "name": "a released purchase order: whoever may amend a line does not move its total",
           "expected": "APPROVED-AMOUNT-1 order: 900.00 became 1,800.00 by an amendment"
         },
         {
-          "file": "test/postgres/approved-amount.test.ts",
+          "file": "test/postgres/approved-amount-old-order.test.ts",
           "name": "an order closed short, 900.00 to 540.00, is inside what was approved",
           "expected": "APPROVED-AMOUNT-1 after closing: 720.00 was saved on an approval of 900.00"
         }
@@ -134,7 +134,10 @@
       "original": "          await requireAmountAsApproved(",
       "replacement": "          void (() => requireAmountAsApproved)(",
       "test": {
-        "files": ["test/postgres/approved-amount.test.ts"]
+        "files": [
+          "test/postgres/approved-amount.test.ts",
+          "test/postgres/approved-amount-old-order.test.ts"
+        ]
       },
       "kills": [
         {
@@ -143,7 +146,7 @@
           "expected": "APPROVED-AMOUNT-1 next step: an order was made at 1,020.00 on an approval of 980.00"
         },
         {
-          "file": "test/postgres/approved-amount.test.ts",
+          "file": "test/postgres/approved-amount-old-order.test.ts",
           "name": "an order at 900.01, or at 540.00 in another currency, is not",
           "expected": "APPROVED-AMOUNT-1 bound: 900.01 passed for an approved 900.00"
         }

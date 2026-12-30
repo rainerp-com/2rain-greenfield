@@ -45,7 +45,7 @@ export const billPriceApplication = (authored = billPriceDesign()) => ({
 });
 
 /** BILL-PRICE-1 beside MAKE-STOCK-1: such a job says what it makes and how many. */
-export function makingDesign(): Json {
+export function makingDesign(from = billPriceDesign()): Json {
   const local = JOBS.split('.').at(-1)!;
   const says = [
     {
@@ -59,10 +59,7 @@ export function makingDesign(): Json {
       entity: JOBS,
       field: { label: 'How many', type: 'decimal', scale: 2 },
     },
-  ].reduce<Json>(
-    (release, patch) => changed(release, patch),
-    billPriceDesign(),
-  );
+  ].reduce<Json>((release, patch) => changed(release, patch), from);
   return changed(
     says,
     draftRecordAdditions(says, JOBS, {

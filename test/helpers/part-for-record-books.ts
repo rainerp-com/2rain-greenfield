@@ -58,10 +58,11 @@ export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
     values: Json,
     links: Record<string, string>,
     total: string,
+    currency = 'CAD',
   ) => {
     const { recordId } = await w.world.create(
       type,
-      { name: 'Bill', currency: 'CAD', document_date: companyDay() },
+      { name: 'Bill', currency, document_date: companyDay() },
       type === JOB_INVOICE
         ? { customer: w.customer }
         : { supplier: w.supplier },

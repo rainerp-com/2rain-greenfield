@@ -6,6 +6,7 @@
  * only when they are sent again. A credit without a quantity frees nothing; a
  * void one counts again. The generated walk is `bill-taken-credits-walk`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

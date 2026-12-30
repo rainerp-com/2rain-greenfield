@@ -7,6 +7,7 @@
  * list (test/helpers/combined-business-gaps.ts) and observes the gaps that
  * show at composition.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

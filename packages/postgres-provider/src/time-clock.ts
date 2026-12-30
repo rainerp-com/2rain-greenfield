@@ -603,7 +603,10 @@ export type TimeClockOwnClockOutResult =
 export interface PayRateRow {
   readonly lineId: string;
   readonly workerEntityId: string;
-  readonly workerRecordId: string;
+  /** MADE-COST-1: null, whoever does the work. */
+  readonly workerRecordId: string | null;
+  /** What it is for beside the person: a choice or a record, by its field. */
+  readonly matches?: Readonly<Record<string, string>>;
   /** The person's linked sign-in name; null when they never had one. */
   readonly personName: string | null;
   readonly effectiveFrom: string;

@@ -1,4 +1,5 @@
 // postgres-suite: postgres-131 (estimate 497 s)
+import '../helpers/use-orders-design.js';
 import { draftBeforeCompanyAccessIndex } from '../helpers/archived-runtime-process.js';
 import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';

@@ -4,6 +4,7 @@
  * lists the first hundred, says how many there are, and any other is typed;
  * "not on hand" is said only of a number that was looked up and is not there.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -208,7 +208,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
       )
       .sort();
   assert.deepEqual(callers('issueOrdinaryGrant'), [
-    'apps/api/src/measure-page.ts',
     'apps/web/src/board.ts',
     'apps/web/src/document-editor.ts',
     // TAKEN-LINE-1: after the yes that named each line, the order line's own
@@ -245,6 +244,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
+    // MADE-COST-1: the one stock document of a piece that becomes own equipment,
+    // or comes back, bound to the digest of the amounts and accounts the person
+    // read; resolved and asserted at their yes, in the transaction of the whole.
+    'packages/postgres-provider/src/own-equipment-step.ts',
     // TICK-ACT-1: "Prepare what is due", for the Generate charges of one record
     // each, over the figures just worked out; the page it was on is deleted.
     'packages/postgres-provider/src/prepare-due-action.ts',
@@ -260,6 +263,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // MADE-COST-1: the one yes to what a job's cost puts on its account, or takes
+    // back, and to how a company gathers it, over what the database worked out
+    // and the person read; it is compared again before anything is written.
+    'packages/postgres-provider/src/gathered-cost-step.ts',
     // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
     // digest of the very lines that were read.
     'packages/postgres-provider/src/journal-turn-back.ts',

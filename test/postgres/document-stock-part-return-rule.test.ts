@@ -4,6 +4,7 @@
  * and from any writer: what is back never exceeds what went out. In a company
  * without stock books, where costs may be partly unknown.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

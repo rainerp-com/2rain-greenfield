@@ -1,11 +1,14 @@
 /**
- * AI-UNDO-1 slice 2: the reversibility declaration derived from the
- * first-party release. The compiler emits it in the agent-discovery chunk
+ * On the FROZEN design of before the built-in orders went; the census of the
+ * application as it ships is in `shipped-design-censuses`.
+ *
+ * AI-UNDO-1 slice 2: the reversibility declaration derived from the release. The compiler emits it in the agent-discovery chunk
  * (reader floor 5) under the cut, unadopted compiler-semantic profile v3
  * (ADR-0047); the assistant routes record types no capability owns through
  * it, and a release without it asks. This census
  * is what the act-at-once set is reviewed from.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -64,7 +67,7 @@ function firstPartyDeclaration(
 
 const local = (id: string) => id.split(/[.:]/u).pop()!;
 
-test('every first-party operation carries a declaration, and the canonical reader parses it', () => {
+test('every operation of the frozen design carries a declaration, and the canonical reader parses it', () => {
   const declaration = firstPartyDeclaration();
   // DOCUMENT-POSTING: Books' journal draft and lines (eight record
   // operations), Mark ready, Reopen and the post (none/outward).
@@ -240,9 +243,10 @@ test('profile v4 is v3 plus the stored search key and nothing else', () => {
     };
   };
   const file = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: Application[];
+    application?: Application;
+    applications?: Application[];
   };
-  const head = file.applications.at(-1)!;
+  const head = file.applications?.at(-1) ?? file.application!;
   assert.equal(
     head.releaseManifest.compilerSemanticProfileVersion,
     COMPILER_SEMANTIC_PROFILE_V4_VERSION,
@@ -289,10 +293,12 @@ test('the adopted v4 head carries the declaration at floor 5; the v2 entries bef
     };
   };
   const file = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: Application[];
+    application?: Application;
+    applications?: Application[];
   };
-  const entries = file.applications;
-  assert.ok(entries.length > 1);
+  // One entry after a pre-tenant re-baseline (ADR-0066), more after it.
+  const entries = file.applications ?? [file.application!];
+  assert.ok(entries.length > 0);
   for (const entry of entries)
     assert.deepEqual(agentCapability(entry.releaseManifest), {
       capabilityId: 'northstar.runtime:capability.agent-discovery',
@@ -420,7 +426,7 @@ test('the head compiled under the v2 profile carries no declaration', () => {
 // First-party types are capability-owned, so their fields ask unless the
 // owner declares them (packages/domain/src/app/immediate-edits.ts); this
 // census measures what the derivation alone would allow, for the record.
-test('census: the plain edits the derivation alone would let act at once, per operation', () => {
+test('census of the frozen design: the plain edits the derivation alone would let act at once, per operation', () => {
   const declaration = firstPartyDeclaration();
   const act = new Map<string, string[]>();
   for (const operation of declaration.operations)

@@ -6,6 +6,7 @@
  * order is billed, booked, charged, clocked and logged. The figures are what
  * each does alone, to the cent and the piece, and all of it is taken back.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

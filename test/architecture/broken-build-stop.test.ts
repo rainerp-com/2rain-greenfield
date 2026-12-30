@@ -87,8 +87,11 @@ test('only red types or a red build stop the run', () => {
       `${result}: types ${typecheck}, build ${build}`,
     );
   }
-  // No other job, and no other part of the workflow, cancels a run.
-  assert.equal(workflow.match(/\/cancel"/gu)?.length, 1);
+  // Nothing else cancels a run, but the job that started a full run which a
+  // newer push replaced (CI-GATE-1; ci-tiers.test.ts holds when).
+  assert.equal(workflow.match(/\/cancel"/gu)?.length, 2);
+  for (const id of ['fail-fast', 'promote'])
+    assert.equal(job(id).match(/\/cancel"/gu)?.length, 1, id);
 });
 
 test('after a good build every static check runs, whatever was red before it', () => {

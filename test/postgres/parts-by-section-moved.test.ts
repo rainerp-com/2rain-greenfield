@@ -3,6 +3,7 @@
  * PARTS-BY-SECTION-1 on PostgreSQL: a line goes to another section, by the yes
  * its page takes, and its cost goes along once, on that day.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

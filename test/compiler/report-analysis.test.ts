@@ -1,9 +1,9 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import test from 'node:test';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import {
   DEFAULT_AGE_BANDS,
   ReportChoicesSchema,

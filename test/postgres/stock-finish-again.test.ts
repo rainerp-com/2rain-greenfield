@@ -188,25 +188,25 @@ test(
             assert.deepEqual(await w.held(rail), ['1', '80.00']);
           });
 
-          await t.test('a taxed bill is refused in words', async () => {
-            const deck = await w.item('DECK');
-            const job = await made('Job 7', deck);
-            const bill = await w.outsideBill(job, '45');
-            const id = await w.finished(job, deck, '1');
-            await pool.query(
-              `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,record_id,
+          await t.test(
+            'a bill with tax counts for what it stands at on the job',
+            async () => {
+              const deck = await w.item('DECK');
+              const job = await made('Job 7', deck);
+              const bill = await w.outsideBill(job, '45');
+              const id = await w.finished(job, deck, '1');
+              await pool.query(
+                `INSERT INTO platform.document_tax_assessments(tenant_id,environment_id,assessment_id,company_id,document_entity_id,record_id,
                  invocation_id,direction,effect,currency_code,tax_point,tax_point_source,scale,subtotal,tax_total,grand_total)
                SELECT tenant_id,environment_id,gen_random_uuid(),company_id,$2,$1,gen_random_uuid(),'input','charge','CAD',accounting_date,'documentDate',2,45,2.25,47.25
                  FROM platform.ledger_entries WHERE record_id=$1`,
-              [bill, entity(OUTSIDE)],
-            );
-            const books = await w.ledger();
-            await assert.rejects(
-              w.putIn(id),
-              /has sales tax\. Whether tax on such a cost belongs in the value of stock is a question for your accountant/u,
-            );
-            assert.deepEqual(await w.ledger(), books);
-          });
+                [bill, entity(OUTSIDE)],
+              );
+              // TAX-IN-COST-1: the job holds the bill's 45.00, never its claimed tax.
+              await w.putIn(id);
+              assert.deepEqual(await w.held(deck), ['1', '125.00']);
+            },
+          );
 
           await t.test('a day before a cost it takes', async () => {
             const lamp = await w.item('LAMP');

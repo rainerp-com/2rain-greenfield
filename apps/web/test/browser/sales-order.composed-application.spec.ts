@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { randomUUID } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';

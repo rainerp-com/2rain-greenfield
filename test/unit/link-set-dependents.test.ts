@@ -335,6 +335,8 @@ test('each never entry alone keeps its link from being offered (S2 review G5, R3
     'operations[].booking.resourceEligibility.relationId',
     'openItems[].counterpartyRelationId',
     'openItemPostings[].receiptComparison.orderAccountRelationId',
+    // BILL-FIRST-1: whom an arrival without an order came from.
+    'openItemPostings[].receiptComparison.arrivalAccountRelationId',
     'openItemPostings[].counterRole.recognition.creditsRelationId',
     // SHOP-RESULT-1A: what an issued line or paper is booked for.
     'openItemPostings[].counterRole.dimensionLinks[].lineRelationId',

@@ -85,7 +85,7 @@ The last row is a fault that nobody was told of, so it has a control.
 - **Between two jobs there is no order.** Receipts of 1 to 5 May are posted first; an issue of 2 May in a second job is then refused, and named.
 - **Adjustments and counts of a company that keeps its stock in the books cannot be posted by a job**: each is refused with "Nobody has read yet what this would book", since a person reads its figures first. That was so before and is not a matter of order. Transfers can.
 
-## For the owner: everything new in the database (migration `0406_bulk_jobs.sql`)
+## For the owner: everything new in the database (migration `0410_bulk_jobs.sql`)
 
 Two new tables. No login can read or write them directly. No new login, role, permission or right on a table.
 

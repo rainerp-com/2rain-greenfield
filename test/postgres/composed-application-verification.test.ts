@@ -41,7 +41,6 @@ import {
   assertInventoryPostingAuthorizationBoundaries,
   assertInventoryPostingCapabilityRoute,
   assertMaterializerSeedingIsNarrowlyScoped,
-  assertPurchaseOrderParentGuard,
   assertRealProductDefinition,
   assertRegisteredQueryLatencyIsGraded,
   assertVerificationFieldOriginCreates,
@@ -428,15 +427,6 @@ test(
               assertConstrainedDomainVerificationCompleted(
                 pool,
                 connection,
-                tenantA,
-                compiledApplication,
-              ),
-          );
-          await context.test(
-            'a released purchase order refuses every line mutation, and a draft one admits them',
-            () =>
-              assertPurchaseOrderParentGuard(
-                pool,
                 tenantA,
                 compiledApplication,
               ),

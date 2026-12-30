@@ -5,6 +5,7 @@
  * phone. A shared "Job site" named by its Address, its line table "People"
  * whose first text is a Phone, and a company's own "Visit" that links to it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

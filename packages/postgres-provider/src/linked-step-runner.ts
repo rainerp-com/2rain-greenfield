@@ -1227,6 +1227,8 @@ async function setValueOf(
   { setField }: CompiledLinkedStep,
   company: string | null,
 ): Promise<string | boolean | null | undefined> {
+  // BILL-FIRST-1: a day of the record is worked out when its turn comes.
+  if (setField?.value.kind === 'field') return undefined;
   if (setField?.value.kind !== 'today') return setField?.value.value;
   const { rows } = await withModuleRole(() =>
     client.query<{ day: string | null }>(

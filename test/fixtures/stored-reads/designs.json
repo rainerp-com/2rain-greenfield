@@ -2,7 +2,7 @@
   "shipped": "97a12e33753b0ada0dbbe52b62d60ac024848ae470b43faf4f5dd1e13aef158e",
   "designs": {
     "booked visit, a cost object": {
-      "releaseRoot": "03645b08c5a9b3600d3f2c4173d64dea92d7c0f0cc1c93e24eb2aa371cc9abdf",
+      "releaseRoot": "0e545e0354ddc736923f6678400b836f932f20a0dfc7b0e5c1b7d409f73c10e8",
       "reads": {
         "ledgerCostObjects": {
           "sources": [
@@ -321,7 +321,7 @@
       }
     },
     "booked visit, a dimension": {
-      "releaseRoot": "c7dac169fa71f0fbb2ad3a108147052798d6c8c954e2e2650669fa2e11825b2b",
+      "releaseRoot": "daeba3d5ac75945484f2c48a45a448e1570532c78195ab55b07794fec494ae8c",
       "reads": {
         "ledgerCostObjects": {
           "sources": [],
@@ -678,7 +678,7 @@
       }
     },
     "three in one": {
-      "releaseRoot": "b3457363e8ea6ebee74891558a46c24b9c46b810268cd8907b6cdb94c8327f28",
+      "releaseRoot": "daee7a5b7b8c57989224d79ab83c2d83ba72ddbb8b1bf2a0328ed333f1e578ce",
       "reads": {
         "ledgerCostObjects": {
           "sources": [
@@ -2042,7 +2042,16 @@
                 "lines": {
                   "kind": "relation",
                   "relation": "northstar.app:relation.custom_sales_orders_lines_parent",
-                  "amount": "northstar.app:field.custom_sales_orders_lines_amount"
+                  "amount": "northstar.app:field.custom_sales_orders_lines_amount",
+                  "words": {
+                    "into": "northstar.app:field.custom_customer_invoices_lines_item",
+                    "own": "northstar.app:field.custom_sales_orders_lines_description",
+                    "link": {
+                      "relation": "northstar.app:relation.custom_sales_orders_lines_product",
+                      "name": "northstar.app:field.item_name",
+                      "code": "northstar.app:field.item_sku"
+                    }
+                  }
                 },
                 "earned": { "kind": "pressDay" }
               },
@@ -2384,7 +2393,8 @@
                   "label": "Amount",
                   "type": "money",
                   "currency": { "kind": "stored", "fieldLabel": "Currency" }
-                }
+                },
+                { "label": "Quantity", "type": "decimal", "scale": 9 }
               ]
             },
             {
@@ -2427,7 +2437,8 @@
               },
               "creditsLines": {
                 "invoice": "northstar.app:relation.custom_credit_notes_invoice",
-                "line": "northstar.app:relation.custom_credit_notes_lines_invoice_line"
+                "line": "northstar.app:relation.custom_credit_notes_lines_invoice_line",
+                "quantity": "northstar.app:field.custom_credit_notes_lines_quantity"
               },
               "states": {
                 "draft": "northstar.app:state.custom_credit_notes_draft",
@@ -2856,7 +2867,16 @@
             "lines": {
               "kind": "relation",
               "relation": "northstar.app:relation.custom_jobs_lines_parent",
-              "amount": "northstar.app:field.custom_jobs_lines_charge"
+              "amount": "northstar.app:field.custom_jobs_lines_charge",
+              "words": {
+                "into": "northstar.app:field.custom_customer_invoices_lines_item",
+                "own": "northstar.app:field.custom_jobs_lines_description",
+                "link": {
+                  "relation": "northstar.app:relation.custom_jobs_lines_product",
+                  "name": "northstar.app:field.item_name",
+                  "code": "northstar.app:field.item_sku"
+                }
+              }
             },
             "earned": { "kind": "pressDay" }
           },
@@ -3134,6 +3154,17 @@
               "location": "northstar.app:relation.custom_fleet_units_kept_at",
               "outLocation": "northstar.app:relation.custom_fleet_units_out_at",
               "trackingNumber": "northstar.app:field.custom_fleet_units_name"
+            }
+          }
+        },
+        {
+          "kind": "addBookingSlotTasks",
+          "slotId": "northstar.app:slot.custom_rental_orders_unit",
+          "revision": "northstar.app:revision.bk_1755d7ff31b93d79ffab2aa232efe27e129ea77a4f2c1ed88da2c7bd685b45ad",
+          "choices": {
+            "period": {
+              "start": "northstar.app:field.custom_rental_orders_starts_at",
+              "end": "northstar.app:field.custom_rental_orders_ends_at"
             }
           }
         },
@@ -3503,6 +3534,24 @@
           ]
         },
         {
+          "kind": "guardMove",
+          "entity": "northstar.app:entity.custom_fleet_units",
+          "action": "Send to repair",
+          "requires": { "kind": "notBooked" },
+          "otherwise": "warn"
+        },
+        {
+          "kind": "guardMove",
+          "entity": "northstar.app:entity.custom_jobs",
+          "action": "Close",
+          "requires": {
+            "kind": "linkedIn",
+            "link": "northstar.app:relation.custom_jobs_fleet_unit",
+            "states": ["Available"],
+            "whenEmpty": "allow"
+          }
+        },
+        {
           "kind": "saveStaffRole",
           "role": {
             "roleKey": "technician",
@@ -3562,7 +3611,7 @@
       ]
     },
     "combined rental, repair and distribution": {
-      "releaseRoot": "2cfd8f227c3b6518202902d624ba2df78735e1807d7b2193d53bd00199ef0ae9",
+      "releaseRoot": "221ca418a0f2a0a63e09b71c55386aedcdf3ab90241af15e0630c281118f9f43",
       "reads": {
         "ledgerCostObjects": null,
         "ledgerDimensions": null,

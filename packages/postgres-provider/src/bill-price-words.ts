@@ -1,5 +1,5 @@
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
-import { readRecordLabels } from './record-labels.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import { bankDecimal } from './bank-completion-review.js';
 import { resultMarkNames, type ResultMark } from './result-marks.js';
 
@@ -13,19 +13,33 @@ export interface PriceDifference {
     readonly item: string;
     readonly quantity: string;
     readonly unit: string;
-    readonly receivedPrice: string;
-    readonly billPrice: string;
+    /** Both are missing where only tax makes the line cost another amount. */
+    readonly receivedPrice?: string | null;
+    readonly billPrice?: string | null;
+    /** The whole difference: of the price, and the tax not claimed back. */
     readonly amount: string;
+    /** TAX-IN-COST-1: of it, the line's tax that is not claimed back. */
+    readonly tax?: string;
     readonly stocked: string;
     readonly gone: readonly {
       readonly entity: string | null;
       readonly record: string | null;
       readonly amount: string;
+      /** TAX-IN-COST-1: a record this person cannot open; it is not named. */
+      readonly recordClosed?: true;
       /** SHOP-RESULT-2: the shop, department or place that take was booked for. */
       readonly dimensions?: readonly ResultMark[];
     }[];
   }[];
 }
+
+/** TAX-IN-COST-1: what of a bill's tax the goods cost, for whoever reads the bill. */
+export const taxInCostSentence = (
+  minor: string,
+  currency: string,
+  scale: number,
+) =>
+  `${currency} ${bankDecimal(minor, scale)} of tax is not claimed back and is part of what the goods cost.`;
 
 /** A stored price without closing zeros, with the currency's own decimals. */
 export function priceText(value: string, scale: number): string {
@@ -50,10 +64,14 @@ export function priceDifferenceSentence(
   const gone = amount - stocked;
   const less = amount < 0n;
   const on = line.gone
-    .filter((g) => (g.record !== null || g.dimensions) && g.amount !== '0')
+    .filter(
+      (g) =>
+        (g.record !== null || g.recordClosed || g.dimensions) &&
+        g.amount !== '0',
+    )
     .map(
       (g) =>
-        `${money(BigInt(g.amount))}${g.record === null ? '' : ` on ${recordName(g.record)}`}` +
+        `${money(BigInt(g.amount))}${g.record === null ? (g.recordClosed ? ` on ${UNOPENABLE_RECORD}` : '') : ` on ${recordName(g.record)}`}` +
         (g.dimensions ? ` for ${g.dimensions.map(markName).join(', ')}` : ''),
     );
   const parts = [
@@ -68,9 +86,12 @@ export function priceDifferenceSentence(
         ]
       : []),
   ];
+  // Only the tax: the price is the one the goods came in at.
+  if (line.receivedPrice == null || line.billPrice == null)
+    return `${item}: ${parts.join(', ')}.`;
   return (
     `${item}: ${priceText(line.quantity, 0)} ${line.unit}, received at ${currency} ${priceText(line.receivedPrice, scale)} each, ` +
-    `billed at ${currency} ${priceText(line.billPrice, scale)}. The difference is ${money(amount)} ${less ? 'less' : 'more'}: ${parts.join(', ')}.`
+    `billed at ${currency} ${priceText(line.billPrice, scale)}. ${line.tax === undefined ? 'The difference' : `With ${money(BigInt(line.tax))} of tax not claimed back the difference`} is ${money(amount)} ${less ? 'less' : 'more'}: ${parts.join(', ')}.`
   );
 }
 

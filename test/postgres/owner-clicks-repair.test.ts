@@ -118,11 +118,12 @@ test('an owner alone builds a repair job by clicking and runs it with an invited
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, entry);
         };
-        await goLive(await clickRecordDesign(o, JOB_DESIGN), 'Jobs');
+        // Goods come in at a cost first; only then can a job take them at one.
         for (const design of SUPPLY_DESIGNS) {
           assert.ok(design.kind === 'record');
           await goLive(await clickRecordDesign(o, design), design.entry);
         }
+        await goLive(await clickRecordDesign(o, JOB_DESIGN), 'Jobs');
         await goLive(await clickRoleDesign(o, TECHNICIAN));
         await assertOwnApprovals(f.pool, realm, 4);
         clock.mark('designs and role');

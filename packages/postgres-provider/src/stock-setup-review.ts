@@ -450,6 +450,29 @@ export interface TaskReviewContext {
   }[];
 }
 
+/**
+ * MADE-COST-1: a company that switches on the action that puts what it makes
+ * into stock is offered to take its own hours and overhead into the cost, as
+ * the recommended way. Nothing is chosen for it; null for any other action.
+ */
+export function costsOffered(
+  operations: unknown,
+  operationId: string,
+): string | null {
+  const gathers = (
+    Array.isArray(operations)
+      ? (operations as Record<string, unknown>[]).find(
+          (one) => one.operationId === operationId,
+        )
+      : undefined
+  )?.documentPosting as
+    { gathers?: { lines?: readonly unknown[] } } | undefined;
+  if (!gathers?.gathers) return null;
+  return gathers.gathers.lines?.length
+    ? 'What is made here takes its parts and bills into its cost. Recommended: also the hours your own people work on it and your overhead, waiting on an account of their own until it is finished. Press “How cost is gathered” on one of those records and choose the accounts; none is chosen for you, and until then those costs stay out.'
+    : 'What is made here takes its parts and bills into its cost, and nothing else. Recommended, if your own people make it: let whoever changes the design turn on “What goes into the cost” for that record type; then hours and overhead can be in it too.';
+}
+
 const shownAccount = (slot: ReviewedSlot) =>
   slot.account
     ? `${slot.account.code} · ${slot.account.name} · ${slot.kind}${slot.state === 'kept' ? ' (already set)' : ''}`
@@ -580,7 +603,17 @@ export function stockSetupTaskInputReview(pool: Pool) {
             : '';
         shown[input] = shownAccount(slot);
       }
-      return { kind: 'reviewed', inputs: bound, shown };
+      const notice = costsOffered(
+        (view.projections.operation.payload as { operations?: unknown } | null)
+          ?.operations,
+        prepared.action.operationId,
+      );
+      return {
+        kind: 'reviewed',
+        inputs: bound,
+        shown,
+        ...(notice && { notice }),
+      };
     },
   };
 }

@@ -22,6 +22,7 @@ import {
   companyMoveSentence,
   NO_NAMES,
 } from '../../../packages/postgres-provider/src/company-move-words.js';
+import { ownEquipmentSentence } from '../../../packages/postgres-provider/src/own-equipment-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
@@ -95,6 +96,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billing: 'coverageChanged',
     bulk: 'ending gone restTaken state undone',
     companyMove: 'changed',
+    ownEquipment: 'changed',
     intercompany: 'billDiffers changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
@@ -126,6 +128,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   right: {
     agent: 'notYours unavailable',
+    ownEquipment: 'unavailable',
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
@@ -221,6 +224,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     ai_employee: 'historyImmutable',
     bulk: 'kept',
     companyMove: 'half tried',
+    ownEquipment: 'half tried',
     intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
@@ -228,7 +232,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     assistant: 'settlementRefused spendingIsolation spendingKept',
     bank: 'appendOnly postedLinesBound',
     billClaim:
-      'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired postingRequired reversalMismatch voidIncomplete',
+      'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired reversalMismatch voidIncomplete',
     billing: 'chargeImmutable issuedChargesUnmatched',
     booking:
       'evidenceMismatch historyImmutable invalidAvailabilityAnswer invalidImport releaseNeedsReadCommitted requiresReadCommitted scopeRequired unexpectedModuleWrite',
@@ -402,6 +406,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is no exchange rate for these currencies on that day. Enter one first.',
   'ledger.rateStale':
     'The last exchange rate for these currencies is more than five days older than that day. Enter a newer one first.',
+  'ledger.settlementsUnknown':
+    'A payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. Nothing is told, because a figure without it would be too small. Ask whoever changes the design.',
+  'ledger.goodsNotSaid':
+    'This report does not say when goods count: when paid for, or when sold or used. Say it in Customize, on this report.',
   'ledger.consolidationMixedCurrency':
     'These companies keep their books in different currencies, so they cannot be added up. Choose companies with one currency.',
   'ledger.intercompanyAccountKind':
@@ -547,6 +555,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItemPost.creditMarkUnknown': `It cannot be read which record a line of that invoice was booked for. ${BOOKKEEPER}.`,
   'openItemPost.creditOtherPrice':
     'That bill had another price than its goods came in at, so its lines cannot be credited one by one. Enter what the supplier gives back as an ordinary credit note.',
+  'openItemPost.creditTaxInCost':
+    'Tax on that bill is not claimed back and is part of what its goods cost, so its lines cannot be credited one by one. Enter what the supplier gives back as an ordinary credit note.',
   'openItemPost.creditOverInvoice': `Together the credits would be more than the invoice. ${CREDIT}`,
   'openItemPost.creditOverLine': `Together the credits of a line would be more than was billed on it. ${CREDIT}`,
   'openItemPost.creditOverQuantity': `A line credits a larger quantity than was billed on it. ${CREDIT}`,
@@ -605,13 +615,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The bill has no line for goods that arrived. Add one, or use an ordinary bill.',
   'billClaim.liveSettlement':
     'A bill stands for these goods. Void that bill first.',
+  'billClaim.postingRequired':
+    'This press also moves goods that are not on this bill. Issue the bill on its own.',
   'billClaim.quantityExceedsRemaining':
     'A line bills more than arrived and is not billed yet. Lower its quantity.',
   'billClaim.quantityInvalid': 'A line needs a quantity above 0.',
   'billClaim.reliefExceeded':
     'A line bills more than arrived and is not billed yet. Lower its quantity.',
-  'billClaim.taxNotClaimed':
-    'A tax on this bill is not claimed back in full, and the bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits.',
   'supplierCredit.accountInactive': `The account for goods received and not yet billed is switched off. ${BOOKKEEPER} to switch it on.`,
   'supplierCredit.accountMissing': `This company has no active account for a difference in price. ${BOOKKEEPER} to add one.`,
   'supplierCredit.amountMissing':
@@ -634,6 +644,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This credit has to be booked, and its date is outside the books. Correct the date.',
   'supplierCredit.quantityMissing':
     'Every line of the credit needs a quantity above 0.',
+  'supplierCredit.returnTwoBills':
+    'These goods were billed on two bills with sales tax. Send back at most what one bill has left, and the rest on another return after it.',
   'supplierCredit.stockNotInBooks':
     'This company does not keep its stock in the books, so a credit for goods sent back has nothing to correct. Use an ordinary credit note.',
   'supplierCredit.supplierDiffers':
@@ -814,6 +826,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.disposalDate':
     'Type a day from the day it went into service up to today.',
   'fixedAsset.disposed': 'This asset was sold or scrapped already.',
+  'fixedAsset.fromStock':
+    'This asset came out of stock. Press “Back into stock” on the unit.',
   'fixedAsset.fullyDepreciated': 'This asset is depreciated in full already.',
   'fixedAsset.futurePeriod':
     'That month has not begun yet. Choose an earlier one.',
@@ -880,6 +894,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What this arrival cost cannot be read any more, so it cannot be booked. Ask your bookkeeper to check it.',
   'stockAccounting.deliveredCost':
     'Goods that go straight to the customer leave at exactly what they came at. Read the arrival again and confirm it again.',
+  'stockAccounting.heldInList':
+    'The books cannot take these goods now: their month is closed, or an account for them is missing. Nothing was done. Ask your bookkeeper, then do it again.',
   'stockAccounting.heldReversal':
     'This arrival still waits for the books. Release it first, then take it back.',
   'stockAccounting.liveEntry':
@@ -1289,6 +1305,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_COUNT_EXPECTED_STALE:
     'Stock moved here since it was counted. Count again.',
   INVENTORY_COUNT_REASON_REQUIRED: 'Say why the count differs.',
+  INVENTORY_COUNTED_LATER:
+    'A later count of the same stock is posted already. Put this one away; if something is still wrong, count again.',
   INVENTORY_DOCUMENT_APPROVAL_REQUIRED:
     'This needs the yes of a person. Open the review and confirm it.',
   INVENTORY_DOCUMENT_COST_CURRENCY:
@@ -1675,12 +1693,19 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The typed amounts do not add up to the amount to add. Make them equal.',
   'stockFinish.allDone':
     'All of this record is finished already. If more were made, raise the number on the record first.',
+  'stockFinish.afterToday': 'That day is still to come. Name an earlier one.',
   'stockFinish.beforeCost':
     'A cost of this record has a later date. Date the finish that day or later.',
+  'stockFinish.beforePress':
+    'The cost of this record was put aside or finished on a later day. Name that day or a later one.',
+  'stockFinish.chosenFrom':
+    'Something else is chosen from a later day. Name that day or a later one.',
   'stockFinish.closed':
     'The books are closed for the day this would be posted on. Ask who may reopen them.',
   'stockFinish.currencies':
     'The cost of this record stands in more than one currency, so it cannot be put on one item. Ask your bookkeeper.',
+  'stockFinish.hoursWithoutRate':
+    'Some hours have no cost rate of work. Add one, or leave hours out of the cost.',
   'stockFinish.tooMany':
     'That is more than is still to finish on this record. Finish fewer, or raise the number on the record first.',
   'stockFinish.undoEarlier':
@@ -1689,6 +1714,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Take all of this finish out again, not a part of it.',
   'stockFinish.usedFor':
     'Say how many the cost so far was for: at least what you finish now, and at most what is still to finish. Leave it empty for all of them.',
+  'stockFinish.waitsMore':
+    'More waits here than this record still has of cost. Give it back first.',
+  'ownEquipment.closed':
+    'The books are closed for today. Ask who may reopen them.',
+  'ownEquipment.ready':
+    'It cannot be ready for use before the day it becomes equipment.',
+  'ownEquipment.wearDue':
+    'Post its wear up to the month before this one first.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(
@@ -1769,7 +1802,9 @@ function elsewhere(error: Error): string | null {
         billPriceSentence(message) ??
         stockCostSentence(message) ??
         stockFinishSentence(message) ??
-        openingBillSentence(message)
+        openingBillSentence(message) ??
+        ownEquipmentSentence(message) ??
+        null
       );
   }
 }

@@ -58,8 +58,11 @@ export interface KeptRecord {
 export interface KeptReads {
   /** The held figures, each by its id. */
   readonly figures: (kept: KeptRecord) => Promise<ReadonlyMap<string, string>>;
-  /** Whether the person may open records of the linked type there. */
-  readonly mayOpen: (entityId: string, company: string) => Promise<boolean>;
+  /** Whether the person may open this very record there (OWN-NAMES-1). */
+  readonly mayOpen: (
+    linked: { readonly entityId: string; readonly recordId: string },
+    company: string,
+  ) => Promise<boolean>;
 }
 /** Asked once every value that follows the write is written. */
 export type KeptAfter = () => Promise<void>;
@@ -184,10 +187,17 @@ export async function requireNotKept(
       // the link refuses it as an unknown one.
       return rule.linkedStateIds.includes(now?.state ?? '') ? now!.state : null;
     };
-    const words = async (own: string | null, linked: string) =>
+    const words = async (
+      own: string | null,
+      linked: string,
+      recordId: string,
+    ) =>
       keptWhileWords(labels, entityId, rule, {
         own,
-        linked: (await reads.mayOpen(rule.linkedEntityId, company))
+        linked: (await reads.mayOpen(
+          { entityId: rule.linkedEntityId, recordId },
+          company,
+        ))
           ? linked
           : null,
       });
@@ -264,7 +274,7 @@ export async function requireNotKept(
             if (state !== null)
               throw refuse(
                 KEPT_SENTENCES.figures(
-                  await words(record.state, state),
+                  await words(record.state, state, linkedId),
                   figureLabels(labels, changed),
                 ),
               );
@@ -281,7 +291,7 @@ export async function requireNotKept(
       if (linkedId === null) continue;
       const state = await standing(linkedId);
       if (state === null) continue;
-      const said = await words(own, state);
+      const said = await words(own, state, linkedId);
       throw refuse(
         kept ? KEPT_SENTENCES.refused(said) : KEPT_SENTENCES.joins(said),
       );

@@ -6,6 +6,7 @@
  * a line that waits for a job waits for the one that was linked last. Hires and
  * jobs are a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 

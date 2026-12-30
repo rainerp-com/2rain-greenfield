@@ -359,7 +359,7 @@ export const STEPS: readonly Step[] = [
       record('Till session', [dec('Opening float'), dec('Counted cash'), dec('Expected cash')]),
       lifecycle(ent('till_session'), ['Open', 'Closed'], [['Close', 'Open', 'Closed']]),
     ] }) },
-  { id: 'K04 the till session totals the cash payments taken in it (a link on the built-in payment)', kind: 'addLink', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built, or to a built-in document such as a sales or purchase order, or a shared built-in record such as an item or location (optional only, to a record type you built)', keep: false,
+  { id: 'K04 the till session totals the cash payments taken in it (a link on the built-in payment)', kind: 'addLink', drafter: true, expect: 'unsupported', text: 'A link can be added when a record type is first created, or later to a record type or line table you built, or to a shared built-in record such as an item or location (optional only, to a record type you built)', keep: false,
     build: () => ({ kind: 'addLink', entity: fp('entity', 'customer_payment'), label: 'Till session', target: ent('till_session'), required: false }) },
   { id: 'K05 a field on the built-in payment (card last four, terminal)', kind: 'addField', drafter: true, expect: 'refused', text: 'CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET: northstar.app:entity.customer_payment is read or written as a whole by a platform capability (plan §10.6), so it cannot be customized.', keep: false,
     build: () => addField(fp('entity', 'customer_payment'), { label: 'Card last four', type: 'text' }) },

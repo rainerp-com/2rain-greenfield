@@ -1,3 +1,4 @@
+import { comparisonKey } from '../../canonical-model/src/receipt-comparison.js';
 /**
  * STARTER-INSTALL-1: a starter is data, an ordered list of the choices a
  * person makes on the Builder's own forms. This module turns one step into
@@ -5,7 +6,9 @@
  * It drafts nothing and grants nothing: the choices go through the same
  * preview, save, review and approval as any other the Builder makes.
  */
+import { LINE_STOCK_SENTENCES } from './apply/line-stock.js';
 import { slug, lineTableEntityId, recordTypeEntityId } from './apply/shared.js';
+import { takesAtCost } from './line-stock.js';
 import {
   draftLinkedDocument,
   draftReceiptPayable,
@@ -89,6 +92,14 @@ export type StarterStep = StarterStepBase &
         readonly kind: 'parts';
         readonly second?: string;
         readonly prefix?: string;
+        /** BILL-FIRST-1: its name is that of a record type it makes, so a
+         * person may give it another one. */
+        readonly named?: true;
+        /** What the second name is of. */
+        readonly secondLabel?: string;
+        /** Another way of working: a company takes it on purpose, so it is
+         * never ticked for it. */
+        readonly choice?: true;
         /** The steps whose records its parts name. */
         readonly needs: readonly string[];
         /** It has to come before this step; once that is live it is left out. */
@@ -99,6 +110,8 @@ export type StarterStep = StarterStepBase &
       }
   );
 type PartsStep = Extract<StarterStep, { kind: 'parts' }>;
+const makesTypes = (step: PartsStep) =>
+  step.named === true || step.second !== undefined;
 
 export interface StarterDefinition {
   readonly id: string;
@@ -356,10 +369,8 @@ export function savedStarterStep(
     return link(entity, charge.account) &&
       link(line, charge.target) &&
       link(line, charge.product!) &&
-      compared?.orderAccountRelationId ===
-        charge.comparison!.orderAccountRelationId &&
-      compared.orderUnitPriceFieldId ===
-        charge.comparison!.orderUnitPriceFieldId
+      compared !== undefined &&
+      comparisonKey(compared) === comparisonKey(charge.comparison!)
       ? names
       : null;
   }
@@ -476,6 +487,8 @@ export interface StarterStepProgress {
   readonly renames: boolean;
   /** It is reviewed by itself. */
   readonly alone?: true;
+  /** Another way of working: ticked by nobody but a person. */
+  readonly choice?: true;
   /** What the step waits for, or why it stopped. */
   readonly reason?: string;
   readonly patchId?: string;
@@ -512,17 +525,28 @@ export function starterProgress(
     read.set(change, members);
     return members;
   };
+  const chosen = new Set(
+    starter.steps.flatMap((one) =>
+      one.kind === 'parts' && one.choice ? [one.id] : [],
+    ),
+  );
   const steps = starter.steps.map((step): StarterStepProgress => {
     const shared = {
       id: step.id,
       about: step.about,
-      renames: step.kind !== 'parts' || step.second !== undefined,
+      renames: step.kind !== 'parts' || makesTypes(step),
       ...(step.kind === 'parts' && step.alone && { alone: true as const }),
+      // What goes with such a step is one too, until that step is taken.
+      ...((chosen.has(step.id) ||
+        starterLinks(step).some((id) => chosen.has(id) && !live.has(id))) && {
+        choice: true as const,
+      }),
       ...(starterNames(step).second !== undefined && {
         secondLabel:
-          step.kind === 'settlement' || step.kind === 'parts'
+          (step.kind === 'parts' && step.secondLabel) ||
+          (step.kind === 'settlement' || step.kind === 'parts'
             ? 'Payment application record name'
-            : 'Invoice record name',
+            : 'Invoice record name'),
       }),
     };
     label.set(step.id, step.name);
@@ -532,7 +556,7 @@ export function starterProgress(
         ...shared,
         state: 'closed',
         names: starterNames(step),
-        reason: `Opens once ${missing.map((id) => label.get(id)!).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} live.`,
+        reason: opensOnce(missing.map((id) => label.get(id)!)),
       };
     if (step.kind === 'parts') {
       const at = design
@@ -584,6 +608,7 @@ export function starterProgress(
       }
       if (!saved.live) own.push({ ...saved, names });
     }
+    const waits = costWaits(starter, step, design, label);
     // An open request outranks a newer draft: it is what is being decided.
     const state = (one: StarterChange): StarterState =>
       one.request ? (REQUEST_STATES[one.request.status] ?? 'refused') : 'saved';
@@ -597,10 +622,47 @@ export function starterProgress(
           patchId: shown.patchId,
           ...(shown.request && { reason: shown.request.sentence }),
         }
-      : { ...shared, state: 'open', names: starterNames(step) };
+      : waits !== undefined
+        ? {
+            ...shared,
+            state: 'closed',
+            names: starterNames(step),
+            reason: waits,
+          }
+        : { ...shared, state: 'open', names: starterNames(step) };
   });
   return { steps, live };
 }
+
+/**
+ * Why a step that takes stock at its cost cannot be taken yet: nothing in the
+ * design brings goods in at one (COST-HOME-1). It names the starter's own step
+ * that does, or says in words what to add first.
+ */
+function costWaits(
+  starter: StarterDefinition,
+  step: StarterStep,
+  design: Readonly<Record<string, unknown>> | undefined,
+  label: ReadonlyMap<string, string>,
+): string | undefined {
+  if (
+    step.kind !== 'record' ||
+    step.stock !== 'demandAndTakeWithCost' ||
+    !design ||
+    takesAtCost(design)
+  )
+    return undefined;
+  const brings = starter.steps.find(
+    (one) =>
+      one.kind === 'record' && one.stock === 'receiveAgainstSupplyWithCost',
+  );
+  return brings
+    ? opensOnce([label.get(brings.id) ?? brings.name])
+    : LINE_STOCK_SENTENCES.costSource;
+}
+
+const opensOnce = (names: readonly string[]): string =>
+  `Opens once ${names.join(' and ')} ${names.length === 1 ? 'is' : 'are'} live.`;
 
 /** Where a step made of parts is: in the live design, or in a saved change. */
 function partsProgress(
@@ -624,21 +686,25 @@ function partsProgress(
   });
   const usual = starterNames(step);
   const parts = partsNow(live, step.parts);
+  const types = step.second === undefined ? 1 : 2;
   /** The names a saved change gives the types this step makes. */
   const given = (change: unknown): readonly StarterNames[] =>
-    step.second === undefined
+    !makesTypes(step)
       ? [usual]
-      : stretches(change, 2).flatMap((one) => {
+      : stretches(change, types).flatMap((one) => {
           const created = createdRecordTypes(namespace, one);
           const prefix = membersOf(one).find(
             (m) => m.kind === 'declareOpenItem',
           )?.numbering as { prefix?: string } | undefined;
-          return created.length === 2 && prefix?.prefix
+          return created.length === types &&
+            (step.prefix === undefined || prefix?.prefix)
             ? [
                 {
                   name: created[0]!.label,
-                  second: created[1]!.label,
-                  prefix: prefix.prefix,
+                  ...(step.second !== undefined && {
+                    second: created[1]!.label,
+                  }),
+                  ...(step.prefix !== undefined && { prefix: prefix!.prefix! }),
                 },
               ]
             : [];
@@ -646,6 +712,12 @@ function partsProgress(
   let left: readonly string[] | null | undefined;
   /** A step that makes record types is read back from what it made. */
   const holds = ({ change }: StarterChange, names: StarterNames) => {
+    if (step.named) {
+      // Nothing of it is there yet, so it can be drafted again and compared.
+      const mine = starterPartsLeft(design, place(names), parts);
+      const saved = mine && membersIn(change);
+      return !!saved && mine!.every((member) => saved.has(member));
+    }
     if (step.second === undefined) {
       // Null is an answer too: it cannot be drafted, whatever waits.
       if (left === undefined)
@@ -655,7 +727,7 @@ function partsProgress(
     }
     return parts.every((part) => starterPartMadeBy(place(names), part, change));
   };
-  if (step.second === undefined) {
+  if (!makesTypes(step)) {
     if (parts.every((part) => starterPartThere(design, place(usual), part)))
       return { shown: { state: 'live' } };
   } else

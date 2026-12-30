@@ -5,6 +5,7 @@
  * stands again with the difference beside it. A clause lost in between, such as
  * what goods sent back to a supplier added, is found here.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -248,6 +249,17 @@ const LATER: Readonly<Record<string, readonly string[]>> = {
   'company_moves.sql': [
     'AND (x.role_id,x.side,x.amount)=(CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)',
     "THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END,CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END,abs(f.minor)))))",
+  ],
+  // The last goods of an item take along what is rounding, to the cent (0405).
+  'tax_in_cost.sql': [
+    '-- once every unit is gone.',
+    'GROUP BY 1,worth.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND worth.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta',
+    'OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-worth.minor)),',
+  ],
+  // A piece that became own equipment, or came back, has an entry of its own that names it: both lines stand again beside that (MADE-COST-1).
+  'made_cost.sql': [
+    "WHERE f.effect IN ('count','correction','adjustment') AND (f.minor IS NULL OR (f.minor<>0 AND NOT EXISTS (",
+    'WHERE (z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l',
   ],
 };
 

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "LIST-SPEED-1",
+  "entries": [
+    {
+      "name": "ls1-other-company-counted",
+      "claim": "A figure worked out once for every record adds the rows of the company that is asked for and of no other (silent harm: an item that must be bought leaves the list because another company has it).",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "IS NULL${legalEntityReadScopeJoinConjunction(entity, readScope, values, rowsAlias)}\n     GROUP BY",
+      "replacement": "IS NULL\n     GROUP BY",
+      "test": {
+        "files": ["test/postgres/figure-lists.test.ts"],
+        "namePattern": "^LIST-SPEED-1: a list works its figures out by an index, on a type no code names$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/figure-lists.test.ts",
+          "name": "another company’s stock moves no row in or out",
+          "expected": "items to buy went missing"
+        }
+      ]
+    }
+  ]
+}

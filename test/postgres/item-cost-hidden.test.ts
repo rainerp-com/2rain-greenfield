@@ -6,6 +6,7 @@
  * staff login (the demo buyer with a smaller role, never the owner) and real
  * pages.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

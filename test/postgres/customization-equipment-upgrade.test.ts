@@ -1,4 +1,5 @@
 // postgres-suite: postgres-571 (estimate 240 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -12,6 +13,7 @@ import {
   archivedRuntimeRead,
 } from '../helpers/archived-runtime-process.js';
 import {
+  applyCustomizationPatches,
   customizationTargets,
   draftLayoutRevision,
 } from '../../packages/customization/src/index.js';
@@ -52,14 +54,27 @@ test(
               [old.identity.tenantId, old.identity.environmentId],
             )
             .then((r) => r.rows);
+        // The upgrade also brings a field on the purchase order.
+        const noted = applyCustomizationPatches(compatibility.authored, [
+          {
+            kind: 'addField',
+            entity: 'northstar.app:entity.purchase_order',
+            screens: 'record',
+            field: { type: 'text', label: 'Dock note' },
+          },
+        ]);
+        assert.equal(noted.status, 'applied');
         const successor = platformLabelVariant(
           'Stock identifier',
           false,
           undefined,
           compatibility.release,
           false,
-          true,
-          compatibility.authored,
+          false,
+          {
+            ...noted.authored,
+            package: compatibility.authored.package,
+          } as typeof compatibility.authored,
         );
         const target = () =>
           service.service

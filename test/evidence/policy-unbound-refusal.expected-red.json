@@ -20,7 +20,7 @@
         },
         {
           "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the rule runs at language v0 too \u2014 the shell demo builds under its acknowledgement and refuses an unacknowledged permission by name",
+          "name": "unbound-permission acknowledgement: the rule runs at language v0 too — the shell demo builds under its acknowledgement and refuses an unacknowledged permission by name",
           "expected": "a v0 package declaring an unacknowledged permission must refuse compilation"
         },
         {
@@ -53,7 +53,7 @@
         },
         {
           "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the rule runs at language v0 too \u2014 the shell demo builds under its acknowledgement and refuses an unacknowledged permission by name",
+          "name": "unbound-permission acknowledgement: the rule runs at language v0 too — the shell demo builds under its acknowledgement and refuses an unacknowledged permission by name",
           "expected": "a v0 package declaring an unacknowledged permission must refuse compilation"
         },
         {
@@ -111,29 +111,14 @@
       "original": "      {\n        \"action\": \"create\",\n        \"permissionId\": \"northstar.app:permission.party_create\",\n        \"resource\": \"northstar.app:entity.party\"\n      },\n",
       "replacement": "",
       "test": {
-        "files": ["test/compiler/g2-module-conformance.test.ts"],
-        "namePattern": "unbound-permission acknowledgement"
+        "files": ["test/compiler/shipped-design-censuses.test.ts"],
+        "namePattern": "^census: every right"
       },
       "kills": [
         {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
+          "file": "test/compiler/shipped-design-censuses.test.ts",
+          "name": "census: every right the shipped application gives, and the check that binds it",
           "expected": "COMPILER_PERMISSION_EVALUATOR_UNBOUND.*northstar\\.app:permission\\.party_create"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: a permission the composed application declares and nothing acknowledges refuses the release by name",
-          "expected": "the refusal must name exactly the one unacknowledged permission and nothing else"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the release entry point governs unconditionally, so casting around its required parameter is refused rather than ungoverned",
-          "expected": "compiled"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: a recorded revision is governed by the checked-in list narrowed to its own census, which can only shrink it",
-          "expected": "narrowing keeps exactly the evaluator bindings the revision declares"
         }
       ]
     },
@@ -144,66 +129,31 @@
       "original": "        \"permissionId\": \"northstar.app:permission.stock_count_update\",\n        \"resource\": \"northstar.app:entity.stock_count\"\n      }\n    ],",
       "replacement": "        \"permissionId\": \"northstar.app:permission.stock_count_update\",\n        \"resource\": \"northstar.app:entity.stock_count\"\n      },\n      {\n        \"action\": \"read\",\n        \"permissionId\": \"northstar.app:permission.stock_count_probe_stale\",\n        \"resource\": \"northstar.app:entity.stock_count\"\n      }\n    ],",
       "test": {
-        "files": ["test/compiler/g2-module-conformance.test.ts"],
-        "namePattern": "unbound-permission acknowledgement"
+        "files": ["test/compiler/shipped-design-censuses.test.ts"],
+        "namePattern": "^census: every right"
       },
       "kills": [
         {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
+          "file": "test/compiler/shipped-design-censuses.test.ts",
+          "name": "census: every right the shipped application gives, and the check that binds it",
           "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE.*northstar\\.app:permission\\.stock_count_probe_stale"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: a permission the composed application declares and nothing acknowledges refuses the release by name",
-          "expected": "the refusal must name exactly the one unacknowledged permission and nothing else"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the release entry point governs unconditionally, so casting around its required parameter is refused rather than ungoverned",
-          "expected": "compiled"
         }
       ]
     },
     {
       "name": "governed-package-key-renamed",
-      "claim": "A one-character typo in the checked-in list's package key must stop the release build itself, not only a later test: the loader refuses before compiling, so the real release script's --check on an untouched copy of the inputs goes red, and every test that reads the composed package's entries through the loader dies with it. Every control that reads the composed package's entries through the loader dies with it, including the release entry point's admission assertion and the narrowing control.",
+      "claim": "A one-character typo in the checked-in list's package key must stop the release build itself, not only a later test: the loader refuses before compiling, so nothing that reads the shipped package's entries through the loader goes on without them.",
       "file": "apps/web/release/unbound-permission-acknowledgement.json",
       "original": "    \"northstar.app:package.application\": [",
       "replacement": "    \"northstar.app:package.applicatio\": [",
       "test": {
-        "files": ["test/compiler/g2-module-conformance.test.ts"],
-        "namePattern": "unbound-permission (acknowledgement|release script)"
+        "files": ["test/compiler/shipped-design-censuses.test.ts"],
+        "namePattern": "^census: every right"
       },
       "kills": [
         {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission release script: check:app-release on an untouched copy of the release inputs is green",
-          "expected": "names no entries for package northstar\\.app:package\\.application;"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
-          "expected": "names no entries for package northstar\\.app:package\\.application;"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: a permission the composed application declares and nothing acknowledges refuses the release by name",
-          "expected": "names no entries for package northstar\\.app:package\\.application;"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the checked-in document is read strictly and a package with no key is refused before any compile",
-          "expected": "the checked-in list must key the composed application package"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the release entry point governs unconditionally, so casting around its required parameter is refused rather than ungoverned",
-          "expected": "names no entries for package northstar\\.app:package\\.application;"
-        },
-        {
-          "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: a recorded revision is governed by the checked-in list narrowed to its own census, which can only shrink it",
+          "file": "test/compiler/shipped-design-censuses.test.ts",
+          "name": "census: every right the shipped application gives, and the check that binds it",
           "expected": "names no entries for package northstar\\.app:package\\.application;"
         }
       ]

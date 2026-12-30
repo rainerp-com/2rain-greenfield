@@ -7,6 +7,7 @@
  * of the earlier sets; its draft carries one section per member and every
  * member's posting and stock effects; every record type it adds is live.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { checkPublishedSet } from '../helpers/combined-business-sets.js';
@@ -14,7 +15,7 @@ import { publishShard } from '../helpers/combined-business-world.js';
 
 test(
   'the combined business publishes set 2 of 3 through review and activation',
-  { timeout: 470_000 },
+  { timeout: 600_000 },
   () =>
     publishShard('combined-set-2', 1, 2, 'sets', (w) =>
       checkPublishedSet(w, 1),

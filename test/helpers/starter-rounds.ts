@@ -85,12 +85,18 @@ export function company(starter: StarterDefinition, design = shippedDesign()) {
     put,
     state,
     design: () => at,
+    /** Without the other ways of working that are only offered (BILL-FIRST-1). */
     states: () =>
-      Object.fromEntries(progress().steps.map((step) => [step.id, step.state])),
+      Object.fromEntries(
+        progress()
+          .steps.filter((step) => !step.choice || step.state === 'live')
+          .map((step) => [step.id, step.state]),
+      ),
     /** What is ticked when the page opens: all that is open together. */
     ticked(leaveOut: readonly string[] = []): readonly StarterStepProgress[] {
       const open = progress().steps.filter(
-        (step) => step.state === 'open' && !leaveOut.includes(step.id),
+        (step) =>
+          step.state === 'open' && !step.choice && !leaveOut.includes(step.id),
       );
       const together = open.filter((step) => !step.alone);
       return together.length ? together : open.slice(0, 1);

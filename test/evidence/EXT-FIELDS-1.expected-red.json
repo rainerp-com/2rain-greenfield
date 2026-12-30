@@ -227,7 +227,7 @@
       "name": "ext-agreed-price-copied-by-a-button",
       "claim": "What a button copies of an agreed price onto a record of the owner is withheld with it.",
       "file": "packages/runtime/src/agreed-prices.ts",
-      "original": "    ...copiesOf(view),\n",
+      "original": "    ...copies,\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/agreed-prices.test.ts"]

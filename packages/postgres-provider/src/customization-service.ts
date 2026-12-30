@@ -61,7 +61,7 @@ import {
 } from './staff-review-kinds.js';
 import { getSystemErrorMap, isDeepStrictEqual } from 'node:util';
 
-import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
 import {
   CanonicalModelError,
   canonicalAuthoredProjection,
@@ -191,6 +191,7 @@ import { newTickedButtonProblem } from '../../customization/src/ticked-button.js
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { workflowScheduleFieldTargets } from '../../canonical-model/src/workflow-schedule.js';
 import { workflowConditionFieldTargets } from '../../canonical-model/src/workflow-condition.js';
+import { givesOldStart } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   STRUCTURE_SENTENCES,
   structureBindings,
@@ -2972,6 +2973,7 @@ export class PostgresCustomizationService {
               // The compiler's own conditionOnRecord binder.
               workflowConditionFieldTargets:
                 workflowConditionFieldTargets(definition),
+              workflowOldStart: givesOldStart(definition),
             }
           : {}),
       },
@@ -2985,7 +2987,7 @@ export class PostgresCustomizationService {
           receiptReadable: refund.receiptReadable,
           supplierMoney: refund.supplierMoney,
         }),
-        workflowRules: workflowAuthoringRules(),
+        workflowRules: workflowAuthoringRules(givesOldStart(definition)),
         // SIGN-SLOT-CUSTOMIZE S3: the next consent revision is the server's.
         consentRevisionFloor: async (consentId: string) => {
           const plan = await this.nextConsentRevision(consentId, 0, actor);
@@ -3165,6 +3167,11 @@ export class PostgresCustomizationService {
           )
         ).rows,
     );
+    // One whose start nothing here gives any more stands idle, and says so.
+    const receiptsGone =
+      workflows.some(
+        ({ eventType }) => eventType === RECEIPT_POSTED_EVENT.eventType,
+      ) && !givesOldStart((await this.#targetsAndDefinition(actor)).definition);
     const live = workflows.map(
       ({
         eventType,
@@ -3179,6 +3186,8 @@ export class PostgresCustomizationService {
         ...workflow
       }) => ({
         ...workflow,
+        ...(receiptsGone &&
+          eventType === RECEIPT_POSTED_EVENT.eventType && { idle: true }),
         body: shownWorkflowBody(bundle),
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType

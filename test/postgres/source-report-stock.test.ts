@@ -8,16 +8,18 @@
  * another company hold none of it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { ROWS_COLUMN } from '../../packages/canonical-model/src/source-report.js';
 import { STOCK_COLUMNS as K } from '../../packages/canonical-model/src/stock-sources.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   managerIsOwner,
   openDailyStock,
 } from '../helpers/daily-stock-world.js';
 import { baseAuthored } from '../helpers/monthly-books-designs.js';
-import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
+import { ownStockDesign, withOwnStock } from '../helpers/own-stock-world.js';
 import {
   FIRED,
   KILN_COLUMNS,
@@ -28,12 +30,11 @@ import {
 import {
   lotsReport,
   reportRows,
-  servedWith,
   sourceReportPatch,
   sourceReportUrl,
   STOCK_LIST,
 } from '../helpers/source-report-designs.js';
-import { trackedStockWorld, words } from '../helpers/tracked-stock-world.js';
+import { words } from '../helpers/tracked-stock-world.js';
 
 const NS = 'northstar.app';
 const S = 'northstar.stock:source.';
@@ -119,20 +120,24 @@ const TILL = sourceReportPatch(
 );
 
 test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
-  await withOrderEntryFixture(
-    async (f) => {
-      const w = await trackedStockWorld(f);
+  await withOwnStock(
+    'stock-reports',
+    ownStockDesign([LOTS, MOVED, DAY, FREE, FIRINGS, TILL]),
+    async (w) => {
       const scope = {
-        tenantId: f.app.runtime.identity.tenantId,
-        environmentId: f.app.runtime.identity.environmentId,
+        tenantId: w.runtime.identity.tenantId,
+        environmentId: w.runtime.identity.environmentId,
       };
-      await managerIsOwner(f as never, f.pool, scope);
-      await openDailyStock(f.pool, scope, ['lotExpiry']);
-      const filter = await w.item('batch', 'Filter');
+      await managerIsOwner({ app: w } as never, w.pool, scope);
+      await openDailyStock(w.pool, scope, ['lotExpiry']);
+      const filter = await w.item('FILTER-1', {
+        name: 'Filter',
+        tracking: `${NS}:option.item_tracking_batch`,
+      });
       const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
       const day = async (after: number) =>
         (
-          await f.pool.query<{ day: string }>(
+          await w.pool.query<{ day: string }>(
             `SELECT (north_star_internal.inventory_business_period($1,clock_timestamp())+$2::int)::text AS day`,
             [scope.tenantId, after],
           )
@@ -140,10 +145,10 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
       const open = async (
         report: Record<string, unknown>,
         asked: Record<string, string> = {},
-        company: string = f.scope,
+        company: string = COMPANY,
       ) => {
         const response = await fetch(
-          sourceReportUrl(f.app.baseUrl, report, STOCK_LIST, company, asked),
+          sourceReportUrl(w.origin, report, STOCK_LIST, company, asked),
           manager,
         );
         const html = await response.text();
@@ -153,31 +158,8 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
       const ofFilter = (rows: readonly string[][]) =>
         rows.filter((row) => row.some((cell) => cell.startsWith('Filter')));
 
-      const order = await w.buy([[filter, '12', '4.9']]);
-      const line = order.lines[0]!;
-      const arrived = await w.task(
-        w.purchasePage(order.orderId),
-        'receive_lines_known',
-        {
-          receive_lines_location: f.location,
-          receive_lines_currency: 'CAD',
-          [`receive_lines_quantity@${line}`]: '12',
-          [`receive_lines_cost@${line}`]: '4.9',
-          [`receive_lines_numbers@${line}`]: 'F-1',
-        },
-      );
-      await arrived.confirm();
-      const sale = await w.sell([[filter, '5']]);
-      const sold = sale.lines[0]!;
-      const left = await w.task(w.salesPage(sale.orderId), 'ship_lines', {
-        ship_lines_location: f.location,
-        ship_lines_reference_kind: `${NS}:option.shipment_shipping_reference_kind_tracking`,
-        ship_lines_reference: 'TRK-1',
-        [`ship_lines_quantity@${sold}`]: '5',
-        [`ship_lines_numbers@${sold}~F-1`]: '5',
-      });
-      await left.confirm();
-      assert.deepEqual(await w.stock(filter), { 'F-1': '7' });
+      await w.arrives(filter, [['F-1', '12', '4.9']]);
+      await w.takes(filter, '5', 'F-1');
 
       await t.test('what moved ties to where it stood', async () => {
         const [today, tomorrow] = [await day(0), await day(1)];
@@ -217,8 +199,6 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
       await t.test('there, held and free', async () => {
         const [row] = ofFilter((await open(FREE)).rows);
         assert.deepEqual(row?.slice(1), ['7 EA', '0 EA', '7 EA']);
-        const more = await w.sell([[filter, '3']]);
-        assert.ok(more.orderId);
       });
 
       await t.test(
@@ -229,11 +209,11 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
           assert.deepEqual(ofFilter(before.rows), []);
           assert.doesNotMatch(words(before.html), /no last day/u);
           const ends = await day(10);
-          await f.app.runtime.entry.run(manager, async (view) => {
-            const { dailyStock } = f.app.runtime;
+          await w.runtime.entry.run(manager, async (view) => {
+            const { dailyStock } = w.runtime;
             assert.equal(
               await dailyStock.setPart(view, {
-                company: f.scope,
+                company: COMPANY,
                 part: 'lotExpiry',
                 itemId: filter,
                 on: true,
@@ -246,10 +226,10 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
             words(undated.html),
             /1 lot that is there has no last day: a list by days does not show it\./u,
           );
-          await f.app.runtime.entry.run(manager, async (view) =>
+          await w.runtime.entry.run(manager, async (view) =>
             assert.equal(
-              await f.app.runtime.dailyStock.setDate(view, {
-                company: f.scope,
+              await w.runtime.dailyStock.setDate(view, {
+                company: COMPANY,
                 itemId: filter,
                 lot: 'F-1',
                 expires: ends,
@@ -287,11 +267,11 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
           assert.match(said, /The kiln was cold on Sunday\./u);
           assert.doesNotMatch(html, /data-report-ties="no"/u);
           // Its own right is asked before anything is read.
-          const { queryGateway } = f.app.runtime;
-          const seen = await f.app.runtime.entry.run(manager, (view) =>
+          const { queryGateway } = w.runtime;
+          const seen = await w.runtime.entry.run(manager, (view) =>
             queryGateway.askRests(
               view,
-              f.scope,
+              COMPANY,
             )({ queryIds: [KILN_RESTS_ON], fieldIds: [] }),
           );
           assert.ok(seen);
@@ -332,13 +312,13 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
             words(whole.html),
             /Not everything is shown|Something else can count/u,
           );
-          const { rowCount } = await f.pool.query(
+          const { rowCount } = await w.pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at=transaction_timestamp()
               WHERE tenant_id=$1 AND permission_id=$2 AND revoked_at IS NULL`,
             [scope.tenantId, `${NS}:permission.party_read`],
           );
           assert.ok(rowCount);
-          await f.pool.query(
+          await w.pool.query(
             'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
             [scope.tenantId],
           );
@@ -366,27 +346,25 @@ test('BOOKS-REPORT-1: reports on stock', { timeout: 600_000 }, async (t) => {
       );
 
       await t.test('another company sees none of it', async () => {
-        const other = await f.create(
-          'legal_entity',
-          {
-            code: 'SECOND',
-            name: 'Second company',
-            status: `${NS}:option.legal_entity_status_active`,
-            is_default: false,
-          },
-          {},
-          false,
+        const other = randomUUID();
+        w.succeeded(
+          await w.world.invoke('legal_entity_create', {
+            recordId: other,
+            relations: {},
+            values: {
+              [`${NS}:field.legal_entity_code`]: 'SECOND',
+              [`${NS}:field.legal_entity_name`]: 'Second company',
+              [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+              [`${NS}:field.legal_entity_is_default`]: false,
+            },
+          }),
         );
         for (const report of [LOTS, DAY, FREE, MOVED]) {
-          const { html, rows } = await open(report, {}, other.recordId);
+          const { html, rows } = await open(report, {}, other);
           assert.deepEqual(ofFilter(rows), []);
           assert.doesNotMatch(words(html), /Filter/u);
         }
       });
     },
-    'demo',
-    0,
-    0,
-    servedWith(LOTS, MOVED, DAY, FREE, FIRINGS, TILL),
   );
 });

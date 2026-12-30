@@ -32,6 +32,8 @@ export const LAYOUT_PARTS_SURFACE_READER = 276;
 /** ROLE-SHARED-2: a form that asks whether the name is there already. An older
  * runtime refuses the key. Provisional; renumbered at integration. */
 export const LAYOUT_SAME_NAME_SURFACE_READER = 290;
+/** The two orders are in no shipped application. They stay for a stored release
+ * from before, which is read and checked again with its own changes. */
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
   'item',
   'location',

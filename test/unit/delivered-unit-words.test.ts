@@ -94,7 +94,7 @@ test('a unit that this does not hand over is named, and one that moves no stock 
       line({ outcome: 'return', operation: 'return', stock: null }),
       names,
     ),
-    /This moves no stock: the unit went out before its role moved stock\./u,
+    /This moves no stock: the unit went out before its role moved stock, or as own equipment\./u,
   );
 });
 

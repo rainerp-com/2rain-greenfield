@@ -7,12 +7,13 @@
 const SELECTED = "needs.select.outputs.promote == 'false'";
 // CI-ONCE-2: the security scans also run on main after a landing, alone.
 const SCANS = `${SELECTED} || needs.select.outputs.landed == 'true'`;
+const FULL_ONLY = `${SELECTED} && needs.select.outputs.tier == 'full'`;
 // What each job condition of ci.yml means on a full run (tier full, promote
 // false, nothing failed). A condition that is not here is unknown: throw.
 const FULL_RESULT = new Map([
   [undefined, 'success'],
   [SELECTED, 'success'],
-  [`${SELECTED} && needs.select.outputs.tier == 'full'`, 'success'],
+  [FULL_ONLY, 'success'],
   ["${{ !cancelled() && needs.select.outputs.promote != 'true' }}", 'success'],
   ['always()', 'success'],
   ["needs.select.outputs.promote == 'true'", 'skipped'],
@@ -30,6 +31,52 @@ const FULL_RESULT = new Map([
 // either skipped there or one of the two judges.
 export const runsOnQuick = (job) =>
   [undefined, SELECTED, SCANS].includes(job.condition);
+
+// CI-ONCE-4: a full-only job that a quick run may repeat whole, when the select
+// job names it in `repeat`. The id in the condition must be the job's own.
+const repeatCondition = (id) =>
+  `${SELECTED} && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), '${id}'))`;
+export const repeatsWhole = (job) =>
+  !job.matrix && job.condition === repeatCondition(job.id);
+
+// Steps that say nothing by themselves: they fetch, install and keep evidence.
+const PLUMBING =
+  /^(?:bash -c "\$DOWNLOAD" download one|corepack enable|bash scripts\/ci-install\.sh|node --import tsx test\/helpers\/begin-reachability-run\.ts|node --import tsx test\/helpers\/older-commits\.ts [\w -]+)$/u;
+const PLUMBING_ACTION =
+  /^(?:actions\/(?:checkout|setup-node|upload-artifact)@[0-9a-f]{40} # v4|\.\/\.github\/actions\/install-chromium)$/u;
+const SUITE = /^corepack pnpm (test:[\w:-]+)$/u;
+
+/** Each step of a job: name, what it runs or uses, and its condition. */
+export function readSteps(job) {
+  const at = job.body.indexOf('    steps:\n');
+  if (at < 0) return [];
+  return `\n${job.body.slice(at + '    steps:\n'.length)}`
+    .split(/\n {6}- /u)
+    .slice(1)
+    .map((text) => {
+      const one = (key) =>
+        new RegExp(`^(?: {8})?${key}: (.+)$`, 'mu').exec(text)?.[1];
+      return {
+        name: one('name') ?? one('uses') ?? one('run') ?? 'without a name',
+        run: one('run'),
+        uses: one('uses'),
+        condition: one('if'),
+      };
+    });
+}
+
+/** The one package script a job runs, or the step that says more than that. */
+export function onlySuite(job) {
+  let script;
+  for (const { name, run, uses, condition } of readSteps(job)) {
+    if (uses && !run && PLUMBING_ACTION.test(uses)) continue;
+    if (run && !condition && PLUMBING.test(run)) continue;
+    const suite = !condition && SUITE.exec(run ?? '')?.[1];
+    if (!suite || script) return { ownStep: name };
+    script = suite;
+  }
+  return script ? { script } : { ownStep: 'none that runs a suite' };
+}
 
 /** Every job of ci.yml: id, name template, condition, matrix and text. */
 export function readCiJobs(workflow) {
@@ -98,7 +145,9 @@ function readMatrix(id, lines) {
 /** Job name -> conclusion for a green full run that tested `mergeSha`. */
 export function fullRunJobs(workflow, mergeSha) {
   const expected = new Map();
-  for (const { id, name, condition, matrix } of readCiJobs(workflow)) {
+  for (const job of readCiJobs(workflow)) {
+    const { id, name, matrix } = job;
+    const condition = repeatsWhole(job) ? FULL_ONLY : job.condition;
     if (!FULL_RESULT.has(condition))
       throw new Error(`${id}: unknown job condition ${condition}`);
     for (const value of matrix?.values ?? [null]) {

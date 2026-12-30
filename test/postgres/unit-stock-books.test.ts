@@ -6,6 +6,7 @@
  * Also here: what the person reviewed is what moves, the booking and the stock
  * share one instant, and a release that changes the link waits for the unit.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';

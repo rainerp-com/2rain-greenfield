@@ -4,6 +4,7 @@
  * company that keeps its stock in the books; units followed by serial number,
  * units held for an order, and one item short here and found there.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

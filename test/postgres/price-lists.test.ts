@@ -1,4 +1,5 @@
 // postgres-suite: postgres-290 (estimate 369 s)
+import '../helpers/use-orders-design.js';
 import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';

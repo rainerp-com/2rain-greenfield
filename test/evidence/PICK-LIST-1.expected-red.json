@@ -26,11 +26,11 @@
       "original": "      WHERE (x.tenant_id,x.environment_id,x.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)",
       "replacement": "      WHERE (x.tenant_id,x.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())",
       "test": {
-        "files": ["test/postgres/pick-sheet.test.ts"]
+        "files": ["test/postgres/pick-sheet-lots.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/pick-sheet.test.ts",
+          "file": "test/postgres/pick-sheet-lots.test.ts",
           "name": "a second company has its own choice, records and stock, and nothing of the first",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -43,11 +43,11 @@
       "original": "        if (await own(queryId))",
       "replacement": "        if (false as boolean)",
       "test": {
-        "files": ["test/postgres/pick-sheet.test.ts"]
+        "files": ["test/postgres/pick-sheet-lots.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/pick-sheet.test.ts",
+          "file": "test/postgres/pick-sheet-lots.test.ts",
           "name": "who may not see all of it reads a sentence and no list",
           "expected": "Expected values to be strictly deep-equal"
         }
@@ -60,11 +60,11 @@
       "original": "      if (!(await may(queryId)) || (await own(queryId))) return NO_STOCK;",
       "replacement": "      if (await own(queryId)) return NO_STOCK;",
       "test": {
-        "files": ["test/postgres/pick-sheet.test.ts"]
+        "files": ["test/postgres/pick-sheet-lots.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/pick-sheet.test.ts",
+          "file": "test/postgres/pick-sheet-lots.test.ts",
           "name": "who may not see all of it reads a sentence and no list",
           "expected": "reservation_list"
         }
@@ -77,11 +77,11 @@
       "original": "      AND north_star_internal.stock_part_person(c) IS NOT NULL ORDER BY s.entity_id",
       "replacement": "      ORDER BY s.entity_id",
       "test": {
-        "files": ["test/postgres/pick-sheet.test.ts"]
+        "files": ["test/postgres/pick-sheet-lots.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/pick-sheet.test.ts",
+          "file": "test/postgres/pick-sheet-lots.test.ts",
           "name": "a second company has its own choice, records and stock, and nothing of the first",
           "expected": "Expected values to be strictly deep-equal"
         }

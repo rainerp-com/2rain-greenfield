@@ -10,6 +10,7 @@
  * | freight at the mark-up of the table, 30 %  |  22.00 |  28.60 |
  * | a delivery, 10 % more than the carrier asks|  80.00 |  88.00 |
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

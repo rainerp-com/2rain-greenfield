@@ -5,6 +5,7 @@
  * rent beside a total; a job that is done after the order was closed frees what
  * waited for it; and "Close" against "Generate charges" bills everything once.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 

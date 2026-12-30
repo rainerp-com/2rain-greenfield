@@ -56,9 +56,9 @@
     },
     {
       "name": "jg-cost-price-followed-onto-lines",
-      "file": "packages/runtime/src/agreed-prices.ts",
+      "file": "packages/canonical-model/src/design-writes.ts",
       "claim": "A price made of an item's cost, copied by a fill, stays withheld on the new line from a person who may not read costs.",
-      "original": "    ...operations.map(filledOf),\n",
+      "original": "  writer(found, by, { on, amounts: true }).pairs(rows(fill, 'amounts'));\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/job-gaps-276.test.ts"]
@@ -107,7 +107,7 @@
     },
     {
       "name": "jg-closed-in-sign-in",
-      "file": "db/migrations/0403_record_codes.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "claim": "The database, not only the worker, keeps amounts of a fill closed for a signed-in owner until their own review.",
       "original": "      ('declareLineFill','$.**.amounts'),\n",
       "replacement": "",
