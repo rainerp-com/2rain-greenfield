@@ -88,6 +88,8 @@ test(
             await said(but(4, '0.00'), /has to be more than nothing/u);
             await said(but(4, '-5.00'), /has to be more than nothing/u);
             await said(but(4, 'USD 5'), /The file says USD here/u);
+            // CURRENCY-1: home money is no question of a rate, so its own fault is said.
+            await said(but(4, '10.123'), /decimals/u);
             const twice = await w.read(INVOICE, [HEAD, good, good]);
             assert.match(twice.text, /3 .*The same Number as row 2/u);
             const four = await w.read(INVOICE, [good.slice(0, 4)]);

@@ -958,9 +958,11 @@ test(
               currency,
             ],
           );
-        const RECONCILE = ['legal_entity_read', 'bookkeeping_bank_reconcile'];
+        // The page itself is shown to who may read the journals.
+        const READS = ['legal_entity_read', 'bookkeeping_draft_read'];
+        const RECONCILE = [...READS, 'bookkeeping_bank_reconcile'];
         /** A line of 1.50 less than its entry, matched by who holds only the right of the bank;
-         * and one of the whole of it, matched by who has only the tick of the month. */
+         * and what who has the tick of the month reads of the whole of it, and of a difference. */
         const byRight = async (
           account: string,
           currency: string,
@@ -976,6 +978,7 @@ test(
                 .filter(
                   ({ says }) => /Entry/u.test(says) && says.includes(whole),
                 )
+                .slice(0, 1)
                 .map(({ name }) => name);
             return {
               id,
@@ -984,7 +987,7 @@ test(
             };
           };
           const short = await pressed(`SHORT ${currency}`, cents - 150);
-          await g.holdsOnly('buyer', null, ['legal_entity_read']);
+          await g.holdsOnly('buyer', null, READS);
           assert.deepEqual(
             await short.names(),
             [],
@@ -1006,12 +1009,26 @@ test(
           assert.equal(await w.entries(), at + 1);
 
           const even = await pressed(`EVEN ${currency}`, cents);
-          await g.holdsOnly(
-            'buyer',
-            COMPANY,
-            ['legal_entity_read'],
-            ['prepareMonth'],
-          );
+          // The tick alone opens the figure of a match, and of nothing else.
+          const ticks = await g.holdsOnly('buyer', COMPANY, READS, [
+            'prepareMonth',
+          ]);
+          const told = (operation: string) =>
+            w.asOwner(
+              "SELECT platform.currency_worth_read($1,$2,$3,1.5,$4) FROM set_config('north_star.principal_id',$5,true)",
+              [
+                COMPANY,
+                currency,
+                DAY,
+                `${NS}:operation.bookkeeping_bank_${operation}`,
+                ticks,
+              ],
+            );
+          await told('match');
+          for (const other of ['line_post', 'deposit'])
+            await assert.rejects(told(other), /ledger\.unavailable/u, other);
+          // Its page is shown to a role that has the button by name beside the tick.
+          await g.holdsOnly('buyer', COMPANY, RECONCILE, ['prepareMonth']);
           const seen = await even.read();
           assert.match(
             seen.text,
@@ -1023,17 +1040,13 @@ test(
             /Matched, USD Left after it, USD/u.test(seen.text),
             worth !== null,
           );
-          assert.match(
-            await yes(linesAt, seen.html, undefined, 'buyer'),
-            /The line is matched/u,
-          );
-          // The tick matches and books nothing, as before, in any currency.
+          // The tick books no difference, as before, in any currency.
           const kept = await pressed(`KEPT ${currency}`, cents - 150);
           assert.match((await kept.read()).text, /your role does not do that/u);
           assert.equal(await w.entries(), at + 3);
         };
         await t.test(
-          'CURRENCY-1: who holds only the right of the bank matches with a small difference, and by the tick without one, in a company of one currency',
+          'CURRENCY-1: who holds only the right of the bank matches with a small difference, and is told none by the tick, in a company of one currency',
           () => byRight(bank, 'CAD', 8100, null),
         );
 

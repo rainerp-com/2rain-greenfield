@@ -1144,6 +1144,115 @@ test(
       );
 
       await t.test(
+        'what a workflow proposes says its rate before the yes, and is booked at it alone',
+        async () => {
+          const recordId = await held(BERTH, 'USD');
+          const at = await entries();
+          const digest = 'a'.repeat(64);
+          const proposalId = randomUUID();
+          const act = `${NS}:operation.${BERTH}_action_keep`;
+          const input = {
+            recordId,
+            arguments: { [`${NS}:field.${BERTH}_kept_on`]: day },
+          };
+          // Only what the database holds of the workflow is made up, for this test alone.
+          const row = {
+            proposal_id: proposalId,
+            run_id: randomUUID(),
+            release_id: w.releaseId,
+            workflow_id: 'made-up',
+            company_id: COMPANY,
+            record_type: `${NS}:entity.${BERTH}`,
+            record_id: recordId,
+            cursor: 1,
+            act,
+            plan: { release: w.releaseId, input, says: 'Keep it.', seen: [] },
+            digest,
+            status: 'open',
+            proposed_at: `${day}T10:00:00Z`,
+            seen_now: [],
+            reads: [],
+          };
+          const functions = await w.asOwner<{
+            name: string;
+            asks: string;
+            gives: string;
+            was: string;
+          }>(
+            `SELECT proname AS name, pg_get_function_arguments(oid) AS asks, pg_get_function_result(oid) AS gives, pg_get_functiondef(oid) AS was
+               FROM pg_proc WHERE pronamespace='platform'::regnamespace AND proname=ANY($1)`,
+            [['workflow_proposal_rows', 'workflow_take_proposal']],
+          );
+          assert.equal(functions.length, 2);
+          try {
+            for (const { name, asks, gives } of functions)
+              await w.asOwner(
+                `CREATE OR REPLACE FUNCTION platform.${name}(${asks}) RETURNS ${gives} LANGUAGE sql VOLATILE SECURITY DEFINER
+                   SET search_path = pg_catalog, pg_temp AS $held$ SELECT * FROM jsonb_to_recordset('${JSON.stringify(
+                     name === 'workflow_take_proposal'
+                       ? [{ answer: 'taken', seen: [] }]
+                       : [row],
+                   )}'::jsonb) AS x(${/^TABLE\((.*)\)$/su.exec(gives)![1]!}) $held$`,
+              );
+            const answers = w.app.runtime.workflowAnswers;
+            const as = <T>(work: (view: never) => Promise<T>) =>
+              w.app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) => work(view as never),
+              );
+            const read = async () => {
+              const seen = await as((view) => answers.read(view, proposalId));
+              assert.ok(
+                seen?.status === 'review',
+                `${String(seen?.status)} ${String((seen as { error?: unknown })?.error)}`,
+              );
+              return seen;
+            };
+            const seen = await read();
+            assert.equal(
+              seen.does.worth,
+              `Booked as USD 40.00 at 1.35 of ${day}: CAD 54.00.`,
+            );
+            // The page says it.
+            const page = await as((view) =>
+              w.app.runtime.engines.of('sayYes')!.read(
+                view,
+                {
+                  entityId: null,
+                  recordId: null,
+                  rowId: proposalId,
+                  company: COMPANY,
+                },
+                {},
+                { filled: true, search: {} },
+              ),
+            );
+            assert.match(JSON.stringify(page), /at 1\.35 of [\d-]+: CAD 54/u);
+            assert.equal(await entries(), at, 'the look left something');
+            await rate(day, '1.25');
+            try {
+              const late = await as((view) =>
+                answers.yes(view, proposalId, seen.digest),
+              );
+              assert.equal(late?.status, 'changed');
+              assert.equal(await entries(), at, 'booked at a rate nobody read');
+            } finally {
+              await rate(day, '1.35');
+            }
+            const { digest: again } = await read();
+            const done = await as((view) =>
+              answers.yes(view, proposalId, again),
+            );
+            assert.equal(done?.status, 'answered');
+            assert.equal(await entries(), at + 1);
+            assert.equal(await last(), 'USD: 2300D4000=5400 4900C4000=5400');
+          } finally {
+            for (const { was } of functions) await w.asOwner(was);
+          }
+        },
+      );
+
+      await t.test(
         'a job over 200 records in the money of the books goes through a limit that is not reached; one in dollars is left for a person',
         async () => {
           // A customer of its own for each, who may owe 10,000.00.
