@@ -39,3 +39,4 @@ How to work
 | AI-SEND-1 | slice 1 on the join: "What comes next, for whoever goes on" and the three small things under point (a). Nothing of slices 2 and 3 | CODE FINAL AI-SEND-1 slice 1 on the join |
 | OUTSIDE-1-A8 | only the closing checks your record names as open | CODE FINAL OUTSIDE-1-A8 |
 | YEAR-SLIPS-1 | part C, with every ruling of the last note's review written into the record in the first commit; no second design read | CODE FINAL YEAR-SLIPS-1 |
+| DOOR-1 | the newest note on the branch (a real order, not the stop): two musts, the shoulds it names, and the control that was not run again | CODE FINAL DOOR-2 THIRD |
