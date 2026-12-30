@@ -71,7 +71,27 @@
         {
           "file": "test/postgres/together-split.test.ts",
           "name": "one press: a draft for each, and nothing is posted",
-          "expected": "x"
+          "expected": "openItem.supplyDuplicate"
+        },
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "pressed again, and by two at once: billed once",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "meant for somebody else since: refused, until it is off its bill",
+          "expected": "\"outcome\":\"succeeded\""
+        },
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "the ways that are there make the other half: both sides",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "one company is registered for tax: refused whole, no draft is left",
+          "expected": "openItem.supplyDuplicate"
         }
       ]
     },
@@ -88,7 +108,12 @@
         {
           "file": "test/postgres/together-split.test.ts",
           "name": "meant for somebody else since: refused, until it is off its bill",
-          "expected": "The input did not match the regular expression"
+          "expected": "\"outcome\":\"succeeded\""
+        },
+        {
+          "file": "test/postgres/together-split.test.ts",
+          "name": "the ways that are there make the other half: both sides",
+          "expected": "openItem.noLines"
         }
       ]
     },
@@ -105,7 +130,7 @@
         {
           "file": "test/postgres/together-split.test.ts",
           "name": "one company is registered for tax: refused whole, no draft is left",
-          "expected": "x"
+          "expected": "\"outcome\":\"succeeded\""
         }
       ]
     }

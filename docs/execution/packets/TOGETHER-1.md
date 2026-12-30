@@ -42,23 +42,24 @@ The design review is `reviews/TOGETHER-1-design.md` on `claude/review-TOGETHER-1
 - One shared line keeps income and costs apart: the group follows the kind of the account, never the name of the line.
 
 ## 3. Who is in it, and who sees it
-- **A company is in it when its list holds a row.** The owner puts one in by placing its first account and takes it out by removing its rows. A company this person may read, with books and without a row, is named: "Not in it, because none of its accounts stands on a shared line: X."
-- Of those in it the person gets the ones where they may open the statements AND the whole list of lines, asked live by the block and again by the database (0380), before and after the read. Is one missing: "Not everything is shown to you…" (the one sentence every block uses), no name, no number, no amount. Differences WITH that company are not told either: what is owed to it stays in the books of the one that is owed, as for any outsider.
-- Fewer than two left: refused, "This adds up two companies or more that you may read."
-- **A company of somebody else can never be put in:** companies come from the rows of this tenant's own list, never from a request, and the database refuses any company outside the trusted tenant. Tested both ways.
+- **A company is in it when its list holds a row.** That list is read only where this person passed every right: the statements, the entries, and the whole list with both its fields. Of any other company nothing is looked up, not even whether it has rows.
+- **"Not everything is shown to you" goes by the rights alone:** it stands whenever the tenant has a live company in which this person lacks one of them, in the list or not, or sees only a part of its list. The page is the same to the letter whether that company has rows or none. No name, number or amount.
+- A company this person may read, with books and without a row, is named: "Not in it, because none of its accounts stands on a shared line: X."
+- Fewer than two left: refused in words. **A company of somebody else can never be put in:** companies come from the rows of this tenant, never from a request, and the database refuses any other.
 - **Two currencies: refused before any figure,** with each readable company and its currencies. Nothing is converted.
 
 ## 4. What cannot be taken out
-Each stays in the figures and is a row of the third source, and a sentence under the statement when there is one.
+Each stays in the figures and is a row of the third source. **The engine says it as a sentence with every read**, whatever the report filters, sorts or shows: an account without a line, a company not in it, and through when each company's books are closed too.
 | Case | What is said |
 |---|---|
-| the pair's accounts differ | North says South owes it 512.50, South says 500.00: 12.50 differs. The balance sheet has it as a line of its own, "Differs between North and South" |
-| an invoice and its bill are not open for the same | both numbers, both amounts, the difference; the smaller one is taken out |
-| an invoice without a bill there, or a bill still a draft | the invoice number, its amount, "no booked bill" |
-| papers and books of a company disagree, or stand on several accounts | the amounts, and why nothing was taken out |
+| the pair's accounts differ | North says South owes it 512.50, South says 500.00: 12.50 differs; a line of its own in the balance sheet |
+| an invoice and its linked bill are not open for the same | both numbers, both amounts, the difference; the smaller one is taken out |
+| a linked bill that is a draft | the invoice number, its amount, "no linked bill that is booked" |
+| papers and books disagree, or stand on several accounts | the amounts, and why nothing was taken out |
 | papers this person may not read whole | "could not be read", never 0.00 |
 | two companies that set no accounts for each other | said once for the pair |
-Amounts are whole cents and nothing is rounded. Per paper: `openOf` (open amounts at a day) also gives each paper, from the read that is made today.
+| what one billed the other in the time shown | slice 1: "North billed South 1,000.00 …. This income, its cost and any gain still in the goods are not taken out" |
+| an invoice from which no bill was made | slice 1: one standing sentence that these are not known here |
 
 ## 5. One bill over several companies
 Blocks make it for one other company per bill today (`declareDocumentGeneration`, target `bill`, customer from a link of the bill). For B **and** C it cannot. Widened, for every record with lines: **the customer may come from a link on the billed LINE.** One press reads the lines, leaves out those without a customer, and makes one DRAFT invoice for each customer. All of them or none, in one transaction.
@@ -68,15 +69,16 @@ Blocks make it for one other company per bill today (`declareDocumentGeneration`
 - **Tax:** untouched. A taxed invoice, or a registration in either company, is refused by 0383 and 0385, in their words.
 - The paying company keeps the whole cost and has the invoices as income; slice 2 takes both out. Whether such income should lower the cost instead is the accountant's question.
 
-## 6. Slice 2: income, costs and goods between the companies
-**Exact, taken out:**
-- *Income and costs of linked papers (0385):* the income of A's issued invoice and the cost of B's issued bill, from their entries, by the day of each. Do they fall in two periods, each period says the other half as a difference.
-- *Goods.* A's income 1,000.00, A's cost of the goods 600.00 and the 400.00 between them. In B the goods stand at a moving average for each item (0164). So A's 400.00 is a part of the value of that item, and each movement out takes the same share of it as of the value: this is arithmetic, also when B bought the same item elsewhere. All on the shelf: sales 0.00, stock 600.00. All sold for 1,300.00: sales 1,300.00, cost 600.00. Half sold: sales 650.00, cost 300.00, stock 300.00. The last movement out takes the last cents.
-- *Goods moved at cost* (INTERCO-STOCK-1) have no 400.00 in them: nothing to do.
-- *A return by a mirror of the same documents* turns each part back.
-
-**Named as not taken out, with its amount and paper:** goods whose cost in A or whose arrival in B is not tied to the lines of the two papers; a return that is only a credit note (0385 links no credits); goods made into something else (the 400.00 that went into it is said); goods sold on to a third own company (C); a cost that was changed later; an income posted without a paper; equipment sold between them.
-**One new function that only reads**, for `north_star_runtime`: `platform.ledger_together_goods(companies, released, fence, epoch, since, through)`: the entries of linked papers and the movements of the items in them, behind the same gate as 0380, in every company. Provisional 0434. The owner is asked before it lands.
+## 6. Slice 2: income, costs and goods between the companies (design, by must 5)
+**What is there to tie goods to papers.** Selling side: a bill of what was taken holds the slip line of each of its lines. Buying side: a bill made by 0385 cannot clear an arrival (its lines may only copy links shared by all companies), so the one stored tie is **"Add cost to stock" from that bill**. No such tie on one of the sides: named, not guessed.
+1. **Income and cost of linked papers** go out together, by the day of each, when both are booked by the last day. Is one of the two outside the time shown, both stay and it is said.
+2. **Goods.** The gain is what the bill put into the buyer's stock less what the goods cost the seller. It stands in that item's stock and moves by the moving average the books use; the last piece takes the last cents.
+3. **It travels.** A movement whose other side is a cost lowers that cost. One that is itself a sale to an own company takes its part along, so goods had from a third own company or sold back count at what the first one paid.
+4. **What cannot follow the goods** (made into something else, moved to an account that is no cost) has a line of its own in the result: "Gain between own companies that could not be taken out". Sales are taken out all the same, the stock is too high by that amount and is said to be.
+5. **Returns.** Returned on both sides for the same quantity: that part of the sale is not taken out on either side, because its halves cancel, and it is named. On one side only: nothing of that line is taken out, and it is named.
+6. **Earlier periods.** Stock is lowered by the gain still in it on the last day; a period's cost changes only by what left in it; the rest is a line in equity, "Gain between own companies still in the goods".
+7. **An own company this person may not read** gets neither taken out nor told: only the sentence of section 3.
+One function that only reads, provisional 0434; its row stands above for the owner.
 
 ## 7. Once-only, two at once, undo, a changed design
 - The reports write nothing. One report is one statement of the database for the books; the papers are read right after, and are taken out only where they agree with the books (0380's rule), so a posting in between is said, not counted.
