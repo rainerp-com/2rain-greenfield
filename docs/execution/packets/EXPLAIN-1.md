@@ -1,15 +1,15 @@
 # EXPLAIN-1: what changed, and what is odd
 
-Status: BUILDING (slice 1 is built; slice 2 waits for BATCH-291 to be joined)
+Status: CODE FINAL (all three slices are built; not read yet; everything stays closed)
 CI tier: pull request
-Branch `packet/EXPLAIN-1` from packet/BOOKS-ASK-1 157364665e, merged again at 3c77403a71, and packet/BOOKS-EXAM-1 at cc4fb1caf3 for the exam's data. Reads only. Design read: REVISE at 9160e02d6c (`claude/review-EXPLAIN-1-design`); its five musts (M1 to M5) and rulings are written in below.
+Branch `packet/EXPLAIN-1` from packet/BOOKS-ASK-1 157364665e, merged again at 3c77403a71, packet/BOOKS-EXAM-1 at cc4fb1caf3 for the exam's data, and packet/BATCH-291 at 2781bbb8e2 (joined; section 6). Reads only. Design read: REVISE at 9160e02d6c (`claude/review-EXPLAIN-1-design`); its five musts (M1 to M5) and rulings are written in below.
 
 **A company adds this by** ticking "say what changed" on any report with two columns, or by placing the list "Odd entries". **It sees then** the lines over its limit, each with its largest causes, and the entries worth a look. **Without it** a report stays as it is.
 
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? The report block, widened by one option; one more source of the shared catalogue, shown by the ordinary list, report, card and workflow; a record type of the company's own for "it is right". The proof is a made-up type without money (kettles, by litres). No code names a type, an account or the books.
 
 ## For the owner: new functions, logins, rights, tables
-**None.** No migration. Everything is read by the logins and rights reports and lists have today. New and **closed** until a review of its own: one kind of change (`declareOddRule`) and one button (`sayRight`), which makes a record by that type's own create step and right; where that step asks for a yes, the button gives it for the one record the person read and agreed to (`odd-right-action.ts` is new on the closed list of such places, please read it). **To know:** anybody a company lets make that record can say of an entry that it is right, also of their own. It never disappears: it is counted on the list and stands in a view of its own, with name and reason.
+**None of this packet.** No migration of its own (those of the lanes it stands on came with new numbers, section 6). Everything is read by the logins and rights reports and lists have today. New and **closed** until a review of its own: one kind of change (`declareOddRule`) and one button (`sayRight`), which makes a record by that type's own create step and right; where that step asks for a yes, the button gives it for the one record the person read and agreed to (`odd-right-action.ts` is new on the closed list of such places, please read it). **To know:** anybody a company lets make that record can say of an entry that it is right, also of their own. It never disappears: it is counted on the list and stands in a view of its own, with name and reason.
 
 ## 1. "Say what changed": an option of the report (`explain`), slice 2
 - **Limits:** for each figure its own, in money or quantity by currency or unit, in percent of the size of the other column, and whether `both` or `either` has to be passed. Over is more than the limit, never equal. Percent of nothing is not worked out: money decides alone; if only a percent is set, the line counts as over and says "nothing before". A figure or currency without a limit is not explained, and the report says so.
@@ -46,33 +46,35 @@ A rule has a name, a source (`now` or `period`; not each person's own, judged, o
 ## 4. Rights, companies, changes of the design
 One company at a time, by the readers that ask it today; another company gets no row, name or count. What the company's own design takes away is refused in words; what an engine takes away leaves the option or the rule idle, alone. The assistant gets the page's answer as finished figures, writes from these alone and works out nothing.
 
-## 5. Slice 1, as it is built
+## 5. As it is built
 - **One source, "Odd entries", for all rules** (not one for each source): one list, one button, each rule a part. A row says its rule, day, figure, what it is, what it was compared with; the other columns stay on the entry that opens. 20 rules in one design.
 - **`twice` takes empty answers as alike** when at least one of its columns is filled in: a journal has no supplier, and two of them are still twice. For `together` and `side` an empty answer is not compared.
 - **"Taken back" goes by columns the source names** (`takesBack.alike`, the account for the ledger) with those of the rule: the last one before it on them, as brackets close. A source that hides a name inside a row says with which word (`keptAs`), so that two hidden names are never one.
-- Files of its own: `odd-rules.ts`, `odd-source.ts`, `odd-names.ts`, `odd-source-read.ts`, `odd-right-action.ts`, `declare-odd-rule.ts` (form and change), `odd-rule-words.ts`. In shared files only lines were added.
-- **Slice 2 begun, no shared file touched:** `source-explain.ts`: over the limit, which cause, parts that make the difference, what does not hold together. Its test is `source-explain.test.ts`.
+- **Slices 2 and 3:** the option is `explain` of the stored report, so an older program refuses the release: surface reader **310**. Files: `source-explain*.ts`, `customize-source-explain.ts`, `source-answer-changes.ts`; for slice 1 `odd-*.ts`, `declare-odd-rule.ts`.
+- **A page of its own:** where the report leaves no time for its causes, it stands whole and links to "what changed" alone, which reads each time once. The assistant asks that page by itself.
+- **The assistant** gets the lines over the limit, their causes and the rest as finished figures with the page's sentences, also for a report of two lists. Its proof names both lists and every column a cause came from. A stored report whose cause columns are gone stands and says so.
+- **Controls**, all eight red as declared and restored on the finished code: `xp1-kept-column`, `xp1-part-of-a-list`, `xp1-old-mark`, `xp1-said-in-silence`, `xp1-taken-back`, `xp1-hidden-is-same`, `xp1-rest-loses-a-cause`, `xp1-cause-without-a-right`.
 
 | Done when | Where |
 |---|---|
 | Both planted mistakes of the exam, at most five false alarms: 2 of 2, **4 false alarms** in all six months (two are the exam's own corrections, one a refund, one two equal bank amounts on one day) | `odd-entries-exam.test.ts` |
-| A type that is no money (casks by litres): each kind of rule, the marks, two people at once, a changed entry, another company, a missing right, taken off | `odd-entries.test.ts` |
+| A type that is no money (casks by litres): each kind of rule, the marks, two people at once, a changed entry, another company, a missing right, taken off; by clicking | `odd-entries.test.ts`, `odd-entries-clicks.test.ts` |
 | The books: once for each entry, taken back and booked again, a copied slip, a hidden name; **20 rules over 100,000 rows: 1.8 to 2.0 s of the 5 s a list has** | `odd-entries-books.test.ts` |
-| Set up, listed, read and said to be right by clicking | `odd-entries-clicks.test.ts` |
-| The form and the assistant give the same change; every refusal; idle or refused when the design changes | `declare-odd-rule-customize.test.ts` |
+| "Say what changed" to the cent, on a cider house in litres: two months and two lists, page, file, assistant, another company, a missing right; by clicking | `report-explain.test.ts`, `report-explain-clicks.test.ts` |
+| The database against a plain model on drawn rows; 100,000 rows, 40 lines over the limit, 8 columns to try: about 1.2 s | `report-explain-sql.test.ts` |
+| The books with 100,000 entries, to the cent against the lines themselves: with the report 3.7 to 4.5 s of its 5 s, on a page of their own 2.0 to 2.3 s | `report-explain-books.test.ts` |
+| Without a database: limits, causes, forms, refusals, the reader, idle when the design changes | `source-explain.test.ts`, `declare-odd-rule-customize.test.ts` |
 
-**Controls**, all six red as declared and restored: `xp1-kept-column`, `xp1-part-of-a-list`, `xp1-old-mark`, `xp1-said-in-silence`, `xp1-taken-back`, `xp1-hidden-is-same`.
+## 6. The merge of BATCH-291, by hand, and what was found beside it
+- **Marks on posted lines:** REPORT-TWO-1's columns (0417) stay; BOOKS-ASK-1's migration 0412 and its column are dropped, its tests ask the others. The lanes' other migrations are now 0420 `agent_runs`, 0421 `agent_limits`, 0422 `person_asks`, 0423 `bulk_jobs`, 0424 `agent_trail`, unchanged in what they do.
+- **A record given with its lines** (LINES-AT-ONCE-1) is now asked of the company's limits for the assistant, its lines counted, and has one proof; where a run works alone it is not offered. The two older controls that pointed at moved code point at the new place.
+- **Found and cured: every report on the books grew slow after its fifth reading** on one connection, from 1 s to 9 s for 100,000 entries: PostgreSQL then takes one plan for all days. `books-source-read.ts` now asks, for its own reading alone, for a plan of the days read, without compiling. Main reads the ledger through the same kind of function without this, so it needs the cure too.
+- **Found, not cured:** the closed list of places that give a yes (`link-set-later`) lacks `agent-trail-action.ts` of BOOKS-PROOF-1 and stays red until its lane lists it. `refusal-words` misses sentences for `agent.noProof` and `agent.proofKept`; the build with declarations stops at `assistant-endpoint.ts` `namedRecords` (TS2742). A report by "Paper" without "What it came from" names no paper. A unit reads "UNIT_L" on lists of records.
 
-**What ran** (Node 22.22.2, PostgreSQL 16): both type projects, eslint, prettier, `regen-shared --check`; the files above; `books-ask` 33, `source-report-books` 9, `books-proof-back` 5; `source-lists` 12, `source-rights-everywhere` 1; the architecture tests, less those that need Docker; every part of `test:unit:core` (reds cured and run again; `unit-parts` stays red: 13 files of the lanes merged here have no time).
-**Found beside it, not cured:** the closed list of places that give such a yes (`link-set-later`) lacks `agent-trail-action.ts` of BOOKS-PROOF-1, and stays red until its lane lists it. `refusal-words` misses sentences for `agent.noProof` and `agent.proofKept`, and the build with declarations stops at `assistant-endpoint.ts` `namedRecords` (TS2742); both are in the base. A report on the books by "Paper" without "What it came from" names no paper. A unit reads "UNIT_L" on every list of records.
-**Limits:** "only" of a rule asks choices and yes or no; other conditions fit the design, not the form. A kind of rule looks at one source. The list opens with 62 days; older slips need more days, set on the list.
+**What ran after the merge** (Node 22.22.2, PostgreSQL 16): both type projects, eslint, prettier, `regen-shared --check`; the files above; 33 neighbours in `test/postgres` (books, reports, two lists, sources, live parts, side pages, staff chat, runs, bulk, asks, workflows), all green; UNITS. The architecture tests, less those that need Docker.
+**Limits:** two lists that are too long for their time are not taken apart ("Choose a shorter period"). A report with a start and an end is not asked again alone for the assistant. "Only" of an odd rule asks choices and yes or no; a kind of rule looks at one source; the list opens with 62 days. **Left out:** what is missing in one month and there twice in the next (ACCRUE-1); two lists whose cause columns do not meet; causes of causes; rules learnt by the AI; price against quantity.
 
-## 6. What is left
-- **Slice 2,** when BATCH-291 is joined and merged here: the option for two times, then for two lists; controls: a cause lost from the rest, a colleague without the right to the job who gets a cause.
-- **Slice 3:** the assistant and the proof with causes; a report with 8 columns to try over 100,000 entries.
-- **Left out:** what is missing in one month and there twice in the next (ACCRUE-1); two lists whose cause columns do not meet; causes of causes; rules learnt by the AI; price against quantity.
-
-## Test it yourself (local demo, ten minutes)
+## Test it yourself (local demo, fifteen minutes)
 1. Customize: a record type "Checked entry" for one company, with a text "Mark" that must be filled in and is unique within each company, and a text "Reason".
-2. Customize, "Worth a look", over "Posted lines of the books": the same twice; Debit less credit; Day; alike in account number, customer or supplier, and job; 0 days. "It is right" goes on Checked entry. Approve, activate, then add the list "Odd entries" in one press.
-3. Post one journal twice on one day. It stands there once. Press "It is right", give a reason: it stands under "Said to be right" with your name.
+2. Customize, "Worth a look", over "Posted lines of the books": the same twice; Debit less credit; Day; alike in account number, customer or supplier, and job; 0 days. "It is right" goes on Checked entry. Approve, activate, then add the list "Odd entries" in one press. Post one journal twice on one day. It stands there once. Press "It is right", give a reason: it stands under "Said to be right" with your name.
+3. Open a report with rows by account or customer, choose a second time under "Beside it", tick "Say what changed", limit 100 CAD and 10 percent, keep the columns the form proposes, activate. Under the report stands "What changed": each line over the limit with its causes and "the rest". Add them up: they make the difference. Then ask the assistant "why did this change?" and then "how do you know?".
