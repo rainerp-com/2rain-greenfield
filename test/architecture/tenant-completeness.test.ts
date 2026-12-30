@@ -68,6 +68,7 @@ test('the checked manifest classifies every current table exactly once', () => {
       'platform.tax_starter_components',
       'platform.tax_starter_rates',
       'platform.trust_immutable_write_guard',
+      'platform.wear_ways',
     ],
   );
   assert.equal(

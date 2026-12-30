@@ -728,6 +728,8 @@ registerEnginePart({
   acts: [
     'chooseAssetAccounts',
     'putAssetInService',
+    // WEAR-1: by an engine half of its own, over the act above.
+    'chooseWear',
     'depreciateAssets',
     'disposeOfAsset',
   ],

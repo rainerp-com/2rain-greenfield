@@ -163,9 +163,9 @@
     {
       "name": "mc-wear-before-the-way-back",
       "claim": "Own equipment never goes back into stock with months of wear that nobody posted.",
-      "file": "db/migrations/0406_made_cost.sql",
-      "original": "IF posted<>greatest(least(k-1,a.life_months),0) THEN",
-      "replacement": "IF false THEN",
+      "file": "db/migrations/0428_ways_of_wear.sql",
+      "original": "$b$least(k-1,north_star_internal.fixed_asset_last_month(a))$b$",
+      "replacement": "$b$posted$b$",
       "test": {
         "files": ["test/postgres/own-equipment.test.ts"]
       },
