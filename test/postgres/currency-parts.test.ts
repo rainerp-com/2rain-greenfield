@@ -354,12 +354,15 @@ test(
             }
           };
           await forge(500);
-          await assert.rejects(
-            checked(),
-            /homeAmountWrong/u,
-            'a credit is worth more than its paper carried',
-          );
-          await forge(-500);
+          try {
+            await assert.rejects(
+              checked(),
+              /homeAmountWrong/u,
+              'a credit is worth more than its paper carried',
+            );
+          } finally {
+            await forge(-500);
+          }
           await checked();
         },
       );
