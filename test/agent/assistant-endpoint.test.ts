@@ -13,6 +13,7 @@ import {
   PLAIN_YES,
 } from '../../apps/web/src/live-parts-client.js';
 import { servedBy, withSidePlace } from '../../apps/web/src/side-place.js';
+import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { AI_CHAT_FORMS } from '../../packages/canonical-model/src/ai-chats-source.js';
 import { DEFAULT_SIDE_PLACE } from '../../packages/canonical-model/src/side-place-defaults.js';
 import {
@@ -2047,6 +2048,82 @@ test('LINES-AT-ONCE-1: the card holds every difference, and the first of them ar
   } finally {
     server.close();
   }
+});
+
+test('BATCH-293: a limit on the lines counts for a record that is made with its lines', async () => {
+  const line = 'northstar.app:entity.sales_order_line';
+  const lineCreate = 'northstar.app:operation.sales_order_line_create';
+  const said = async (limit: Partial<AiLimit>, lines: number) => {
+    const asked: string[] = [];
+    let made = 0;
+    const session = new OperationsAgentSession({
+      runtime: withWriter({
+        look: () => Promise.resolve(lookOf()),
+        make: () => {
+          made += 1;
+          return Promise.resolve(lookOf());
+        },
+      }) as never,
+      personHeaders: { cookie: 'northstar-demo-actor=buyer' },
+      companyId: 'company',
+      approve: ({ reasons = [] }) => {
+        asked.push(...reasons);
+        return Promise.resolve(false);
+      },
+      immediateEdits: [],
+      limits: {
+        read: () =>
+          Promise.resolve([
+            {
+              limitId: 'one',
+              kinds: 'all',
+              recordTypeIds: 'all',
+              how: 'never',
+              when: 'always',
+              above: null,
+              ...limit,
+            },
+          ]),
+        somebodyThere: () => true,
+      },
+    });
+    const { content } = await session.call('erp_plan', {
+      intents: [
+        {
+          ...LINES_PLAN.intents[0],
+          lines: [
+            {
+              operationId: 'sales_order_line_create',
+              rows: Array.from({ length: lines }, () => ({})),
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(made, 0);
+    return [
+      (content as { reason?: string }).reason ?? null,
+      asked.includes('Your company wants a person to say yes to this.'),
+    ];
+  };
+  const never = 'Your company does not let the AI do this.';
+  assert.deepEqual(await said({ recordTypeIds: [line] }, 2), [never, false]);
+  assert.deepEqual(
+    await said(
+      { recordTypeIds: [line], steps: [lineCreate], stepsThen: [lineCreate] },
+      2,
+    ),
+    [never, false],
+  );
+  // A record and nine lines are ten acts; with ten lines they are many at once.
+  const many = { kinds: ['bulk'], how: 'ask' } as const;
+  assert.equal((await said(many, 9))[1], false);
+  assert.equal((await said(many, 10))[1], true);
+  // And a limit on something else says nothing of it.
+  assert.equal(
+    (await said({ recordTypeIds: ['northstar.app:entity.item'] }, 2))[0],
+    null,
+  );
 });
 
 test('LINES-AT-ONCE-1: after a lost answer the same key is looked up before anything is planned anew', async () => {
