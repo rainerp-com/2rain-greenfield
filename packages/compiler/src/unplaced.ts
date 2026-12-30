@@ -17,6 +17,9 @@ const LISTS: Readonly<Record<string, readonly [string, string]>> = {
   [PROJECTION_FAMILY_IDS.surfaceManifest]: ['surfaces', 'surfaceId'],
 };
 
+/** The catalogues that say of each thing whether it is retired. */
+export const LISTED_FAMILIES: ReadonlySet<string> = new Set(Object.keys(LISTS));
+
 /** The menu without them; a group that has nothing left goes too. */
 const pruned = (entries: readonly Row[], closed: ReadonlySet<string>): Row[] =>
   entries.flatMap((entry) => {

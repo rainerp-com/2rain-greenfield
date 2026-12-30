@@ -135,6 +135,23 @@
           "expected": "Expected values to be strictly equal"
         }
       ]
+    },
+    {
+      "name": "bp1-left-out-and-nobody-notices",
+      "claim": "A new release may leave out only what a part closes. The mutant stores one that left out another page.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "            (id) => !unplaced.has(id),\n",
+      "replacement": "            (id) => id === '' && !unplaced.has(id),\n",
+      "test": {
+        "files": ["test/unit/placed-things.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/placed-things.test.ts",
+          "name": "a new release that leaves out a page no part closes is not stored",
+          "expected": "PLACED_THING_RETIRED"
+        }
+      ]
     }
   ]
 }
