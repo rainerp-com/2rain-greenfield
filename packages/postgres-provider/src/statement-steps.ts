@@ -166,6 +166,11 @@ function sentenceOf(
         'refused',
         `“${detail ?? 'Another statement'}” came later and changed lines of this one. Take that one back first.`,
       );
+    case 'bank.importCameAgain':
+      return refused(
+        'refused',
+        `“${detail ?? 'Another statement'}” came later and brought lines that this one had changed or withdrawn. They would stand twice. Take that one back first, or discard the reconciliation it was typed for; bring it in again afterwards.`,
+      );
     case 'bank.importTakenBack':
       return refused('refused', 'This statement was taken back already.');
     case 'bank.importOfReconciliation':
@@ -490,10 +495,12 @@ export function statementEngines(options: {
     text: string,
     account: Account,
     places: number,
-  ): bigint | null => {
+  ): bigint | null | 'twoWays' => {
     const units = plainMinor(text, places);
-    return units !== null && account.owes ? -units : units;
+    return typeof units === 'bigint' && account.owes ? -units : units;
   };
+  const twoWays = (text: string) =>
+    `“${text}” can be read two ways, as thousands or as decimals. Write it without a mark between the thousands, like 1200.00.`;
   const tableOf = (
     title: string,
     lines: readonly FoundLine[],
@@ -785,7 +792,12 @@ export function statementEngines(options: {
           })),
         };
     } else {
-      const read = layoutOf(sheet.rows, answers, account);
+      let read: ReturnType<typeof layoutOf>;
+      try {
+        read = layoutOf(sheet.rows, answers, account);
+      } catch (error) {
+        return refusedFile(withFile, error);
+      }
       const columns = read.names.map((name) => ({ id: name, label: name }));
       asking = {
         ...withFile,
@@ -827,6 +839,8 @@ export function statementEngines(options: {
     ] as const) {
       if (!answers[id]) continue;
       const units = balanceOf(answers[id], account, places);
+      if (units === 'twoWays')
+        return { ...asking, problem: twoWays(answers[id]) };
       if (units === null)
         return {
           ...asking,
@@ -856,6 +870,16 @@ export function statementEngines(options: {
     if (!plain) return refused('notAllowed');
     if (plain.refused) return sentenceOf(plain.refused, plain.detail, places);
     const unsure = UNSURE.filter(({ verdict }) => plain.found[verdict]);
+    // One answer decides all of a kind, so nobody gives one for lines that the
+    // form cannot show: each has to be seen, with a tick of its own.
+    const unseen = unsure
+      .map(({ verdict }) => plain.found[verdict]!)
+      .find(({ count, lines }) => count > lines.length);
+    if (unseen)
+      return {
+        ...asking,
+        problem: `${unseen.count.toLocaleString('en-US')} lines of this file have to be compared with lines that are here, one by one, and a form shows at most ${String(unseen.lines.length)}. Bring in a file of a shorter time. Nothing was kept.`,
+      };
     const says = Object.fromEntries(
       unsure.flatMap(({ ask: one }): [string, unknown][] =>
         answers[one]
@@ -1103,6 +1127,7 @@ export function statementEngines(options: {
       bound: number;
       back: number;
       again: readonly string[];
+      cameAgain: string | null;
     }>(view, thing.company, { importId: thing.rowId });
     if (!seen) return refused('notAllowed');
     if (seen.refused) return refused('notFound');
@@ -1111,6 +1136,8 @@ export function statementEngines(options: {
     if (seen.ofReconciliation)
       return sentenceOf('bank.importOfReconciliation', undefined, 0);
     if (seen.bound) return sentenceOf('bank.linesBound', String(seen.bound), 0);
+    if (seen.cameAgain)
+      return sentenceOf('bank.importCameAgain', seen.cameAgain, 0);
     return reviewed(
       view,
       operation,
@@ -1239,6 +1266,13 @@ export function statementEngines(options: {
     if (!filled) return asking;
     const from = balanceOf(answers.opening!, account, places);
     const to = balanceOf(answers.closing!, account, places);
+    if (from === 'twoWays' || to === 'twoWays')
+      return {
+        ...asking,
+        problem: twoWays(
+          from === 'twoWays' ? answers.opening! : answers.closing!,
+        ),
+      };
     if (from === null || to === null)
       return {
         ...asking,

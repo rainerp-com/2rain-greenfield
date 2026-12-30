@@ -150,6 +150,11 @@ test(
                 COMPANY,
               ),
           );
+        const account = (code: string, name: string) =>
+          w.asOwner(
+            'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+            [COMPANY, randomUUID(), code, 'northstar.ledger:role.cash', name],
+          );
         const base = { company: COMPANY, account: '1010', currency: 'cad' };
         const may =
           'Account 7,,,\r\nWhen,What,Out,In\r\n03/14/2026,Rope,"1,250.10",\r\n03/15/2026,Hire,,900.00\r\n03/15/2026,Hire,,900.00\r\n';
@@ -351,6 +356,9 @@ test(
             };
             const wrong = await send({ ...as, opening: '29' });
             assert.match(wrong.text, /1\.00 is missing/u);
+            // A thousand that is typed with a mark is asked, not read as one.
+            const thousand = await send({ ...as, opening: '1,030' });
+            assert.match(thousand.text, /“1,030” can be read two ways/u);
             const review = await send({ ...as, opening: '30' });
             assert.equal(review.status, 200, review.text.slice(0, 900));
             assert.match(review.text, /Owed at the end, CAD 100\.40/u);
@@ -568,6 +576,43 @@ test(
               done.html.slice(-1500),
             );
             assert.equal((await lines()).rows.length, was - 2);
+
+            // What a file had withdrawn came in again by a later one: that one goes first.
+            await account('1030', 'Third bank');
+            const third = { ...base, account: '1030', ...columns };
+            const file = (rows: string) =>
+              `When,What,Out,In\r\n05/01/2026,x,1.00,\r\n${rows}05/09/2026,y,1.00,\r\n`;
+            for (const [name, rows, missing] of [
+              ['first.csv', '05/04/2026,Fuel,80.00,\r\n', ''],
+              ['wrong.csv', '05/05/2026,Hat,3.00,\r\n', 'gone'],
+              ['right.csv', '05/04/2026,Fuel,80.00,\r\n', 'stays'],
+            ] as const) {
+              const came = await send(
+                { ...third, missing },
+                file(rows),
+                'manager',
+                name,
+              );
+              assert.match(
+                (await press('bringInStatement').yes(came)).text,
+                /lines came in/u,
+                came.text.slice(0, 900),
+              );
+            }
+            const wrong = (await read()).find(
+              ({ text }) => text[BANK_STATEMENTS.name] === 'wrong.csv',
+            )!;
+            const twice = await http.review(
+              path,
+              back.actionId,
+              { reason: 'wrong' },
+              wrong.rowId,
+            );
+            assert.match(
+              twice.html,
+              /right\.csv.{1,8}came later and brought lines that this one had changed or withdrawn/u,
+              twice.html.slice(-1500),
+            );
           },
         );
 
@@ -589,6 +634,92 @@ test(
             );
             s.diagnostic(
               `read and reviewed ${String(Math.round(read - from))} ms, written ${String(Math.round(performance.now() - read))} ms`,
+            );
+          },
+        );
+
+        await t.test(
+          'more questions than a form can show are answered by nobody',
+          async () => {
+            await account('1020', 'Second bank');
+            const on = { ...base, account: '1020' };
+            const file = (word: string, count: number) =>
+              `When,What,Out,In\r\n${Array.from({ length: count }, (_, at) => `03/02/2026,${word} ${String(at)},${String(at + 1)}.00,\r\n`).join('')}`;
+            const first = await send({ ...on, ...columns }, file('Shop', 201));
+            await press('bringInStatement').yes(first);
+            const many = await send({ ...on, again: 'same' }, file('Pay', 201));
+            assert.equal(many.status, 422);
+            assert.match(
+              many.text,
+              /201 lines of this file have to be compared with lines that are here.*at most 200/u,
+            );
+            assert.doesNotMatch(many.text, /They are the same lines/u);
+            const all = await send({ ...on, again: 'same' }, file('Pay', 200));
+            assert.match(all.text, /Nothing in this file is new/u);
+          },
+        );
+
+        await t.test(
+          'before a discard the later files are named that counted its typed lines',
+          async () => {
+            await account('1040', 'Fourth bank');
+            const NS = 'northstar.app:';
+            const actor = {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            };
+            const input = (name: string) => ({
+              path: ['arguments', name],
+              value: { source: 'input', inputId: name },
+            });
+            const read = () =>
+              w.app.runtime.entry.run(actor, (view) =>
+                w.app.runtime.taskInputReview.review(
+                  view as never,
+                  {
+                    steps: [
+                      {
+                        operation: {
+                          targetId: `${NS}operation.bookkeeping_bank_discard`,
+                        },
+                        bindings: [input('bankAccountId'), input('currency')],
+                      },
+                    ],
+                  },
+                  COMPANY,
+                  { bankAccountId: '1040', currency: 'CAD' },
+                ),
+              );
+            // Nothing to say: the ledger tells what it refuses.
+            assert.equal(await read(), null);
+            await g.done('bookkeeping_bank_statement', {
+              recordId: COMPANY,
+              expectedRevision: 1,
+              arguments: {
+                bankAccountId: '1040',
+                currency: 'CAD',
+                periodStart: '2026-03-01',
+                periodEnd: '2026-03-31',
+                openingBalance: '0',
+                closingBalance: '-5.00',
+                statementCsv:
+                  'Date,Amount,Description\n2026-03-02,-5.00,Rope\n',
+              },
+            });
+            assert.equal(await read(), null);
+            const came = await send(
+              { ...base, ...columns, account: '1040' },
+              'When,What,Out,In\r\n03/02/2026,Rope,5.00,\r\n04/02/2026,Oil,6.00,\r\n',
+              'manager',
+              'april.csv',
+            );
+            assert.match(
+              (await press('bringInStatement').yes(came)).text,
+              /1 lines came in\. 1 were here already/u,
+            );
+            const said = await read();
+            assert.match(
+              said?.kind === 'reviewed' ? said.notice! : '',
+              /go with it: 1\. .*because they were here: april\.csv\. Bring them in again/u,
             );
           },
         );

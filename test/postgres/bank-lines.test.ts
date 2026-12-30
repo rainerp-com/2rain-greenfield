@@ -362,6 +362,124 @@ test(
       );
 
       await t.test(
+        'taking a file back never puts a line there twice: the later file that brought it goes first',
+        async () => {
+          const back = (company: string, importId: unknown) =>
+            w.step(who, 'statement', company, {
+              act: 'takeBack',
+              importId,
+              reason: 'wrong file',
+            });
+          const told = async (company: string, importId: unknown) =>
+            (await w.review(who, company, { importId })) as unknown as {
+              cameAgain: string | null;
+            };
+          // The wrong file does not show FUEL, and it is said to be gone. The right one brings it.
+          const c = await fresh();
+          await c.bring([
+            line(May(1), -1, 'x'),
+            line(May(4), -8000, 'FUEL'),
+            line(May(10), -1, 'y'),
+          ]);
+          const edges = [line(May(1), -1, 'x'), line(May(10), -1, 'y')];
+          const wrong = await c.bring([...edges, line(May(5), -300, 'Hat')], {
+            fileName: 'wrong.csv',
+            says: { missing: 'gone' },
+          });
+          assert.equal(wrong.said, 'done');
+          assert.equal(
+            (await told(c.id, wrong.made!.importId)).cameAgain,
+            null,
+          );
+          const right = [...edges, line(May(4), -8000, 'Fuel 7')];
+          const came = await c.bring(right, {
+            fileName: 'right.csv',
+            says: { missing: 'stays' },
+          });
+          assert.equal(came.said, 'done');
+          assert.equal(
+            (await told(c.id, wrong.made!.importId)).cameAgain,
+            'right.csv',
+          );
+          assert.equal(
+            (await back(c.id, wrong.made!.importId)).said,
+            'bank.importCameAgain: right.csv',
+          );
+          const fuel = async () =>
+            (await c.stand()).filter((one) => one.includes('-80.00')).length;
+          assert.equal(await fuel(), 1);
+          // In the order it says, nothing is lost and nothing stands twice.
+          assert.equal((await back(c.id, came.made!.importId)).said, 'done');
+          assert.equal((await back(c.id, wrong.made!.importId)).said, 'done');
+          assert.equal(await fuel(), 1);
+          assert.equal(
+            (await c.bring(right, { says: { again: 'same' } })).said,
+            'bank.nothingNew',
+          );
+
+          // It changed from 100.00 to 110.00, and an older file brings 100.00 again as another line.
+          const d = await fresh();
+          await d.bring([line(May(2), -10000, 'Hotel', 'H7')]);
+          const changed = await d.bring([line(May(2), -11000, 'Hotel', 'H7')], {
+            fileName: 'changed.csv',
+            says: { changed: 'changed' },
+          });
+          const older = await d.bring([line(May(2), -10000, 'Hotel', 'H7')], {
+            fileName: 'older.csv',
+            says: { changed: 'other' },
+          });
+          assert.deepEqual([changed.said, older.said], ['done', 'done']);
+          assert.equal(
+            (await back(d.id, changed.made!.importId)).said,
+            'bank.importCameAgain: older.csv',
+          );
+          // Also where that later line was changed since: what stands for it is that line.
+          const g = await fresh();
+          const ends = [line(May(1), -1, 'x'), line(May(9), -1, 'y')];
+          await g.bring([...ends, line(May(4), -8000, 'FUEL')]);
+          const no = await g.bring([...ends, line(May(5), -2, 'z')], {
+            says: { missing: 'gone' },
+          });
+          await g.bring([line(May(4), -8000, 'FUEL', 'F9')], {
+            fileName: 'yes.csv',
+          });
+          const more = await g.bring([line(May(4), -8500, 'FUEL', 'F9')], {
+            fileName: 'more.csv',
+            says: { changed: 'changed' },
+          });
+          assert.equal(more.said, 'done');
+          assert.equal(
+            (await back(g.id, no.made!.importId)).said,
+            'bank.importCameAgain: yes.csv',
+          );
+
+          // The bank's own number on another day is that line too.
+          const n = await fresh();
+          await n.bring([
+            line(May(1), -1, 'x'),
+            line(May(4), -8000, 'FUEL', 'F4'),
+            line(May(9), -1, 'y'),
+          ]);
+          const without = await n.bring(
+            [
+              line(May(1), -1, 'x'),
+              line(May(9), -1, 'y'),
+              line(May(3), -2, 'z'),
+            ],
+            { says: { missing: 'gone' } },
+          );
+          const moved = await n.bring([line(May(6), -8000, 'FUEL', 'F4')], {
+            fileName: 'moved.csv',
+          });
+          assert.deepEqual([without.said, moved.said], ['done', 'done']);
+          assert.equal(
+            (await back(n.id, without.made!.importId)).said,
+            'bank.importCameAgain: moved.csv',
+          );
+        },
+      );
+
+      await t.test(
         'the balances of a file have to agree with its lines, also with those that stand',
         async () => {
           const c = await fresh();

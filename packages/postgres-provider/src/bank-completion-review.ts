@@ -87,6 +87,11 @@ interface CompletionReview {
   readonly unmatchedLines?: number;
 }
 
+interface DiscardReview {
+  readonly lines?: number;
+  readonly again?: readonly string[];
+}
+
 const ARGUMENTS = ['bankAccountId', 'currency', 'outstanding'] as const;
 /** At most this many items are named one by one; the rest are counted. */
 export const SHOWN_ITEMS = 50;
@@ -541,6 +546,61 @@ export function bankCompletionTaskInputReview(pool: Pool) {
         shown,
         carried: { [reviewInput]: token },
       };
+    },
+  };
+}
+
+/**
+ * BANK-LINES-1: before a reconciliation is discarded, which statements came
+ * later and counted its typed lines as here already. Those lines go with it, so
+ * they have to come in again. Nothing to say leaves the review as it was; what
+ * the ledger refuses, it refuses itself.
+ */
+export function bankDiscardTaskInputReview(pool: Pool) {
+  return {
+    suggestions: async () => null,
+    async review(
+      view: RequestRuntimeView,
+      action: BoundAction,
+      company: string,
+      inputs: Readonly<Record<string, string>>,
+    ): Promise<TaskInputReview | null> {
+      const inputOf = bankStepInputs(view, action, BANK_CAPABILITY_IDS.discard);
+      if (!inputOf) return null;
+      const typed: Record<string, string> = {};
+      for (const argument of ['bankAccountId', 'currency']) {
+        const input = inputOf.get(argument);
+        if (input && inputs[input] !== undefined)
+          typed[argument] = inputs[input];
+      }
+      const page = bankArgumentsFromPage('discard', typed, () => []);
+      if ('refusal' in page) return null;
+      const review = await withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ r: DiscardReview | null }>(
+              'SELECT platform.bank_lines_review($1,$2,$3,$4) AS r',
+              [
+                company.toLowerCase(),
+                view.release.releaseId.toLowerCase(),
+                view.pointer.fence,
+                JSON.stringify({ discard: page.arguments }),
+              ],
+            )
+          ).rows[0]?.r ?? null,
+      ).catch(() => undefined);
+      if (review === undefined)
+        return refused('The reconciliation could not be read. Try again.');
+      return review?.again?.length
+        ? {
+            kind: 'reviewed',
+            inputs: {},
+            shown: {},
+            notice: `Lines typed for this reconciliation go with it: ${String(review.lines)}. These statements came later and did not bring them, because they were here: ${review.again.join(', ')}. Bring them in again afterwards.`,
+          }
+        : null;
     },
   };
 }

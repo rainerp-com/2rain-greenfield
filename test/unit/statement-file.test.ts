@@ -13,6 +13,7 @@ import {
   heldText,
   heldTextOfRows,
   ofxText,
+  plainMinor,
   readOfx,
   readSeen,
   statementColumns,
@@ -336,9 +337,129 @@ test('OFX that is cut off, holds two accounts or no currency is refused whole', 
     /no currency “XQZ”/u,
   );
   refuses(
-    () => ofx('<STMTTRN><DTPOSTED>20261103<TRNAMT>1.005'),
+    () => ofx('<STMTTRN><DTPOSTED>20261103<TRNAMT>1.0055'),
     /is no amount in CAD/u,
     1,
+  );
+});
+
+test('OFX: what a line says of itself is never passed over', () => {
+  const dollars = (tag: string, more = '') =>
+    ofx(
+      line(3) +
+        line(4, `<${tag}><CURRATE>1.37<CURSYM>${more || 'USD'}</${tag}>`),
+    );
+  refuses(() => dollars('CURRENCY'), /Line 2 is in USD, not in CAD/u, 2);
+  refuses(
+    () => ofx(line(3, '<CURRENCY><CURRATE>1.37<ORIGCURRENCY><CURSYM>CAD')),
+    /a currency of its own/u,
+    1,
+  );
+  // In the currency of the file, or only told what it was before.
+  assert.deepEqual(amounts(dollars('CURRENCY', 'cad')), ['300', '400']);
+  assert.deepEqual(amounts(dollars('ORIGCURRENCY')), ['300', '400']);
+  for (const action of ['REPLACE', 'DELETE'])
+    refuses(
+      () =>
+        ofx(
+          line(3) +
+            line(4, `<CORRECTFITID>T3<CORRECTACTION>${action}<NAME>Hotel`),
+        ),
+      /Line 2 corrects or deletes an earlier line \(number T3\)/u,
+      2,
+    );
+  assert.equal(ofx(line(3, '<CORRECTFITID></CORRECTFITID>')).lines.length, 1);
+});
+
+test('a thousand is never read as one: 1,200 is refused by its line, or asked', () => {
+  const amount = (text: string) => () =>
+    ofx(`${line(3)}<STMTTRN><DTPOSTED>20261103<TRNAMT>${text}`);
+  for (const text of ['-1,200', '1,200', '1.200', '(1,200)', '$1,200'])
+    refuses(amount(text), /Line 2: .* can be read two ways/u, 2);
+  assert.deepEqual(amounts(amount('-1,20')()), ['300', '-120']);
+  refuses(
+    () => ofx(line(3), END.replace('1100.05', '-1,100')),
+    /The balance “-1,100” of this file can be read two ways/u,
+  );
+  for (const [text, decimals, minor] of [
+    ['1,200', 2, 'twoWays'],
+    ['1.200', 2, 'twoWays'],
+    ['1,200', 3, 'twoWays'],
+    // A currency of three decimals writes them; thousands never begin with 0.
+    ['1.200', 3, 1200n],
+    ['0,200', 2, 20n],
+    ['1200', 2, 120000n],
+    ['1200,500', 2, 120050n],
+    ['1,200.00', 2, 120000n],
+    ['1,200,000', 2, null],
+    ['1,000', 0, 'twoWays'],
+  ] as const)
+    assert.equal(plainMinor(text, decimals), minor, `${text} ${decimals}`);
+});
+
+test('a hostile file of 4 MB is answered within two seconds', () => {
+  const size = 4 * 1024 * 1024;
+  const full = (piece: string) => piece.repeat(Math.floor(size / piece.length));
+  const quick = (what: string, work: () => unknown) => {
+    const from = performance.now();
+    work();
+    const took = performance.now() - from;
+    assert.ok(took < 2000, `${what}: ${String(Math.round(took))} ms`);
+  };
+  const last = '</STMTRS></OFX>';
+  // Every tag that is looked for, over and over and never closed.
+  for (const tag of ['LEDGERBAL', 'CURRENCY', 'STMTTRN', 'BALAMT', '/OFX'])
+    for (const [where, text] of [
+      ['in a line', HEAD + line(3) + full(`<${tag}>`) + END],
+      [
+        'after the list',
+        `${HEAD}${line(3)}</BANKTRANLIST>${full(`<${tag}>`)}${last}`,
+      ],
+    ] as const)
+      quick(`${tag} ${where}`, () => {
+        try {
+          readOfx(text, places);
+        } catch (error) {
+          assert.ok(error instanceof StatementFileError);
+        }
+      });
+  refuses(
+    () =>
+      readOfx(
+        `${HEAD}${line(3)}</BANKTRANLIST>${full('<LEDGERBAL>')}${last}`,
+        places,
+      ),
+    /says its balance twice/u,
+  );
+  refuses(
+    () => ofx(line(3), END.replace('</STMTRS>', '')),
+    /ends before its end/u,
+  );
+  // Far more rows than a statement has, before any cell is tried.
+  const short = Array.from({ length: 1_000_000 }, (_, at) => ({
+    row: at + 1,
+    cells: ['1', '1'],
+  }));
+  quick('a million rows', () =>
+    refuses(() => proposeLayout(short), /at most 20,000 lines/u),
+  );
+  // A day that is a whole cell of times, each looking like the end of one.
+  const cell = `${' 1:11'.repeat(6000)}\n`;
+  const rows = [
+    { row: 1, cells: ['Date', 'Description', 'Amount'] },
+    ...Array.from({ length: Math.floor(size / cell.length) }, (_, at) => ({
+      row: at + 2,
+      cells: [cell, cell.slice(0, 5), '1.00'],
+    })),
+  ];
+  quick('a day of times', () => {
+    assert.equal(layoutFits(plain, rows), true);
+    assert.deepEqual(proposeLayout(rows).open, ['columns']);
+    refuses(() => statementOfTable(rows, plain, 2), /is no day/u, 2);
+  });
+  assert.equal(
+    statementDay(`2026-11-03 14:05${' '.repeat(60)}x`, 'yearFirst'),
+    null,
   );
 });
 
@@ -392,6 +513,12 @@ test('a paper is refused whole: a line that cannot be read, two accounts, no ans
     /Line 1 \(Rope\): its amount/u,
     1,
   );
+  refuses(
+    at({ lines: [{ ...one, amount: '-1,200' }] }),
+    /Line 1 \(Rope\): its amount “-1,200” can be read two ways/u,
+    1,
+  );
+  assert.equal(at({ closing: '1,200' })().printed.closing, '');
   refuses(at({ accounts: 2 }), /exactly one account/u);
   // A balance that is no figure is none: it is asked, never guessed.
   assert.equal(at({ opening: 'see page 2' })().printed.opening, '');

@@ -5,6 +5,7 @@
  * the file by its row. Amounts are exact: whole minor units, plus for money in.
  */
 import {
+  equal,
   normalize,
   parseAmount,
   parseStoredNumber,
@@ -20,6 +21,8 @@ export const STATEMENT_LIMITS = Object.freeze({
   lines: 20_000,
   words: 500,
   number: 200,
+  /** Nobody writes a day longer; past this a cell is none, unread. */
+  day: 40,
   fileBytes: 4 * 1024 * 1024,
 });
 
@@ -99,7 +102,9 @@ const iso = (year: string, month: number, day: number) => {
 /** A day in the style that was said; null for anything else. A month in words
  * and a year in front leave nothing open, so they are read in every style. */
 export function statementDay(text: string, style: DayStyle): string | null {
-  const value = text.trim().replace(/[T ]\d{1,2}:\d{2}(?::\d{2})?.*$/u, '');
+  const written = text.trim();
+  if (written.length > STATEMENT_LIMITS.day) return null;
+  const value = written.replace(/[T ]\d{1,2}:\d{2}(?::\d{2})?.*$/u, '');
   const year = /^(\d{4})([-/.]?)(\d{2})\2(\d{2})$/u.exec(value);
   if (year) return iso(year[1]!, Number(year[3]), Number(year[4]));
   const lower = value.toLowerCase().replaceAll(/[,.]/gu, ' ');
@@ -198,8 +203,10 @@ export function proposeLayout(table: StatementRows): {
   readonly layout: Partial<StatementLayout>;
   readonly open: readonly LayoutQuestion[];
 } {
-  const columns = statementColumns(table);
   const rows = linesIn(table);
+  // Before every cell is tried in every way there is.
+  if (rows.length > STATEMENT_LIMITS.lines) tooMany();
+  const columns = statementColumns(table);
   const cellsOf = ({ at }: Column) =>
     rows.flatMap(({ cells }) => (textOf(cells[at]) ? [cells[at]!] : []));
   const styles = (Object.keys(DAY_STYLES) as DayStyle[]).map((style) => ({
@@ -430,12 +437,22 @@ export function ownNumbers(
       : line,
   );
 }
-/** An amount written by a tag of a file, in minor units; null where it is none. */
-export function plainMinor(text: string, places: number): bigint | null {
-  const value =
-    parseAmount(
-      text,
-      text.includes(',') && !text.includes('.') ? 'comma' : 'dot',
-    )?.value ?? null;
-  return value && toMinorUnits(value, places);
+/** An amount outside a column whose style was said (by a tag of a file, from a
+ * paper, or typed), in minor units; null where it is none. `twoWays` where one
+ * separator stands before three digits: 1,200 is a thousand and more, or 1.20.
+ * Thousands never begin with a nothing, and a currency of three decimals writes
+ * them after a point, so these two are clear. */
+export function plainMinor(
+  text: string,
+  places: number,
+): bigint | null | 'twoWays' {
+  const [dot, comma] = [parseAmount(text, 'dot'), parseAmount(text, 'comma')];
+  const read = text.includes(',') && !text.includes('.') ? comma : dot;
+  if (!read) return null;
+  if (dot && comma && !equal(dot.value, comma.value)) {
+    const thousands = read === dot ? comma : dot;
+    if (!thousands.leadingZero && !(places === 3 && read === dot))
+      return 'twoWays';
+  }
+  return toMinorUnits(read.value, places);
 }

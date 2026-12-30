@@ -192,6 +192,7 @@ import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import { supplierReturnReview } from './supplier-return-review.js';
 import {
   bankCompletionTaskInputReview,
+  bankDiscardTaskInputReview,
   bankMatchTaskInputReview,
   composedTaskInputReview,
 } from './bank-completion-review.js';
@@ -881,6 +882,7 @@ export async function createComposedApplicationRuntime(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),
         bankMatchTaskInputReview(runtimePool),
+        bankDiscardTaskInputReview(runtimePool),
         bankDepositTaskInputReview(runtimePool),
         intercompanyTaskInputReview(runtimePool),
         fixedAssetTaskInputReview(runtimePool),

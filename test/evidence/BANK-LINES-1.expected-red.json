@@ -103,6 +103,23 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "bl1-never-twice-on-take-back",
+      "claim": "Taking a file back does not put a line up again beside the same line that a later file brought (money; silent harm: one payment stands twice).",
+      "file": "db/migrations/0412_bank_lines.sql",
+      "original": "  IF later IS NOT NULL THEN RAISE",
+      "replacement": "  IF false AND later IS NOT NULL THEN RAISE",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "taking a file back never puts a line there twice: the later file that brought it goes first",
+          "expected": "bank.importCameAgain"
+        }
+      ]
     }
   ]
 }

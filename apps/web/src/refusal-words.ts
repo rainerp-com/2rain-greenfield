@@ -736,6 +736,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This account takes no statement lines. Say first that it does.',
   'bank.balancesRequired':
     'Lines that were read from a paper need both balances. Write them down.',
+  'bank.importCameAgain':
+    'A later statement brought lines that this one had changed or withdrawn, so they would stand twice. Take that one back first.',
   'bank.importOfReconciliation':
     'These lines were typed for a reconciliation. Discard that one, and they go with it.',
   'bank.importReplacedSince':

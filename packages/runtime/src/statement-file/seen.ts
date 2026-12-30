@@ -151,6 +151,11 @@ export function readSeen(
         statementDay(written, 'yearFirst') ??
         refuseStatement(`${where}: its day could not be read.`, row);
       const amount = plainMinor(figure, places);
+      if (amount === 'twoWays')
+        return refuseStatement(
+          `${where}: its amount “${figure.trim()}” can be read two ways, as thousands or as decimals.`,
+          row,
+        );
       if (amount === null)
         return refuseStatement(
           `${where}: its amount could not be read as one in ${currency}.`,
@@ -165,8 +170,9 @@ export function readSeen(
       ];
     },
   );
+  // One that is no figure, or can be read two ways, is asked.
   const printed = (figure: string) =>
-    plainMinor(figure, places) === null ? '' : figure.trim();
+    typeof plainMinor(figure, places) === 'bigint' ? figure.trim() : '';
   return {
     lines,
     empty,
