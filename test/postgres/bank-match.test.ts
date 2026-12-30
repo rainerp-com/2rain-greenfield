@@ -1002,7 +1002,11 @@ test(
             await asks({}, 'exact', 'the company said nothing of it');
             const itself = { difference: true };
             await asks({ itself }, 'ask', 'it was not sure');
-            await asks({ itself: {} }, 'exactWithDifference', 'a difference');
+            await asks(
+              { itself: {} },
+              'exactWithDifference',
+              'the company let it book no gap',
+            );
             await asks({ itself: {} }, 'exact', 'a difference called exact');
             await asks(
               { itself: { ...itself, upTo: '497.49' } },

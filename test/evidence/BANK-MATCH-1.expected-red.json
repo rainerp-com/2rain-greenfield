@@ -200,7 +200,7 @@
         {
           "file": "test/postgres/bank-match.test.ts",
           "name": "pressed by no person it books only what the company said, up to its amount",
-          "expected": "bank\\\\.asksAPerson"
+          "expected": "the company let it book no gap"
         }
       ]
     }
