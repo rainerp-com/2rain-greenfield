@@ -411,6 +411,7 @@ const suiteDefinitions = [
       'test/unit/mirror-refusal.test.ts',
       'test/unit/module-provider-error-mappings.test.ts',
       'test/unit/money-asks.test.ts',
+      'test/unit/money-text.test.ts',
       'test/unit/monthly-books.test.ts',
       'test/unit/move-approval-form.test.ts',
       'test/unit/move-kind.test.ts',
