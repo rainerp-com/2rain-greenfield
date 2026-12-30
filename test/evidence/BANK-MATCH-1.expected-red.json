@@ -456,7 +456,7 @@
         {
           "file": "test/postgres/bank-match-own-money.test.ts",
           "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
-          "expected": "without northstar.ledger:permission.intercompany_post there the line is not told"
+          "expected": "without northstar.ledger:permission.intercompany_post there the line is told"
         }
       ]
     },
@@ -473,7 +473,7 @@
         {
           "file": "test/postgres/bank-match-own-money.test.ts",
           "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
-          "expected": "without northstar.ledger:permission.bank_reconcile there the line is not told"
+          "expected": "without northstar.ledger:permission.bank_reconcile there the line is told"
         }
       ]
     }
