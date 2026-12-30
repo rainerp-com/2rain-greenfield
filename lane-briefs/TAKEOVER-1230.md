@@ -29,7 +29,7 @@ How to work
 | SAY-ENTRY-1 | merge packet/BOOKS-HANDS-1 at e012b682fb (accepted), then what your record names as owed | CODE FINAL SAY-ENTRY-1 |
 | BOOKS-IN-1 | test the last commit and finish part 1, then stop for its read | CODE FINAL BOOKS-IN-1 PART 1 |
 | BOOKS-EASE-1 | the five steps of your record; slices 1 and 2 are closed first, by themselves | CODE FINAL BOOKS-EASE-1 SLICE 1, then CODE FINAL BOOKS-EASE-1 |
-| BOOKS-START-1 | slice 1; merge packet/BOOKS-PARTS-1 at 6d55fb11a6 or a newer accepted head | CODE FINAL BOOKS-START-1 SLICE 1 |
+| BOOKS-START-1 | slice 1 was read at d713bc26d7: REVISE. Read whole: branch claude/review-BOOKS-START-1-code-1, file reviews/BOOKS-START-1-code-1.md. Cure musts 1 to 4, each with the test it names, and take shoulds 1, 2, 3, 5, 7, 8, 9, 10 and 12; 4, 6 and 11 go into the design of slice 2 in one line each. The migration becomes 0420 (provisional). If must 4 needs a new or changed ledger function, it goes on the list FOR THE OWNER. Then stop; slice 2 waits | CODE FINAL BOOKS-START-1 SLICE 1 AGAIN |
 | BILL-IN-1 | the three shoulds, then slice D (its design first, in 30 lines, without waiting) | DESIGN READY BILL-IN-1 D, then CODE FINAL BILL-IN-1 D |
 | TAX-BOXES-1 | the two-sided code with its page and tests, the shared files, the record | CODE FINAL TAX-BOXES-1 |
 | COUNT-SPEED-1 | the runs and measurements the record and the five musts ask for | CODE FINAL COUNT-SPEED-1 |
