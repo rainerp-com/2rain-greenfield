@@ -20,7 +20,7 @@
 ---
 
 ## 1. How this was found
-Main `412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8`. `RAN` = I started the shipped application on an empty PostgreSQL and pressed its own pages. `READ` = in the code. The design under test was made with the functions behind the Builder's own forms (`openDocument`, `draftSettlement`): "Cleaning invoice", "Customer payment", "Payment use". It ran once without books and once with them. Every `file:line` of the leaks stands in `OWED.json`, looked up by a script.
+Main `412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8`. `RAN` = I started the shipped application on an empty PostgreSQL, with the company it seeds for the demo sign-in, and pressed its own pages or called the operations behind them (section 6: the operations). `READ` = in the code. The design under test was made with the functions behind the Builder's own forms (`openDocument`, `draftSettlement`): "Cleaning invoice", "Customer payment", "Payment use". It ran once without books and once with them. Every `file:line` of the leaks stands in `OWED.json`, looked up by a script.
 
 Lane: engines `open-item` and `settlement`; kinds `declareOpenItem`, `declareOpenItemApplication`, `declareOpenItemCarryIn`, `declareHeldMoney`, `declareDueTerms`.
 
