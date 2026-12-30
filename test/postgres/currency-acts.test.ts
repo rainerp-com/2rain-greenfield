@@ -154,6 +154,24 @@ test(
           );
           const late = await on(setUp.actionId).yes(second);
           assert.notEqual(late.status, 200, 'the second was not told');
+          // And the ledger itself, for whoever is past the button's own reading.
+          const behind = await w.world
+            .invoke('bookkeeping_currency_setup', {
+              recordId: COMPANY,
+              expectedRevision: 1,
+              arguments: {
+                homeCurrency: 'CAD',
+                currencies: 'USD',
+                gainAccount: '7100',
+                lossAccount: '7200',
+                expectedSetup: '',
+              },
+            } as never)
+            .then(
+              () => 'the second was not told',
+              (error: unknown) => (error as Error).message,
+            );
+          assert.match(behind, /^ledger\.priorChanged/u);
           assert.deepEqual(await told(), {
             home: 'CAD',
             from: 'said',
