@@ -5,8 +5,8 @@ JOIN-RULES-1230.md of this folder is binding; read it first. Make the NEW branch
 ## The pieces, all accepted, in this order
 1. BOOKS-PARTS-1 47254d6ee0. Other work waits for it: first and by itself, pushed at once.
 2. BOOKS-EASE-1 dcf22ad80c.
-3. CLOSE-LIST-1 043d19e087.
-4. WEAR-1 ffbd2de1fc.
+3. CLOSE-LIST-1 d1b81b90e3.
+4. WEAR-1 8be8feed12.
 5. COST-RATE-1 1f3ca4191d.
 6. COST-LATER-1 c153c53c8f.
 Not here: BOOKS-START-1, BOOKS-IN-1B, CURRENCY-1, TAX-BOXES-1, YEAR-SLIPS-1, LOOK-ONLY-1.
