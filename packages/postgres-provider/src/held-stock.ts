@@ -20,14 +20,18 @@ import { InventoryPostingError } from './inventory-posting-error.js';
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 
-/** The places of a release, and which link says what one lies in. */
+/** The places of a release, and which link says what one lies in: from a place
+ * to a place. A company's own link on a place goes to a type it built, whatever
+ * its name is. */
 const placesIn = (target: StorageTargetPayloadV1) => {
   const place = target.entities.find(({ entityId }) =>
     STOCK_PART.place.is(entityId),
   );
   const inside = target.relations.find(
-    ({ relationId, sourceEntityId }) =>
-      sourceEntityId === place?.entityId && relationId.endsWith('_parent'),
+    ({ relationId, sourceEntityId, targetEntityId }) =>
+      sourceEntityId === place?.entityId &&
+      targetEntityId === place?.entityId &&
+      relationId.endsWith('_parent'),
   );
   return { place, inside };
 };

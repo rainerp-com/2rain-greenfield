@@ -43,6 +43,24 @@ const role = (roleKey: string, label: string) => ({
 });
 const DRAFTS = `${ns}list_view.custom_${ORDER}_list_still_a_draft`;
 const CHANGES: readonly unknown[] = [
+  // A place names its cost place, by a link that sounds like "lies in".
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Cost places',
+        companyOwnership: 'tenantShared',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'addLink',
+        entity: entity('location'),
+        label: 'Parent',
+        target: entity('custom_cost_places'),
+      },
+    ],
+  },
   {
     kind: 'saveListView',
     surface: `${ns}surface.${ORDER}_list`,

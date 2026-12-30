@@ -7,8 +7,12 @@
  * starts the company's own workflow for it, once, and it reads 28.00. That is
  * above 20.00, so after the yard the books say yes, and only then it opens.
  * 5 + 7 = 12: nothing is missing any more.
+ * Sand: 5 in a bin of the yard, 5 promised. The yard is held, so 0 can be used
+ * and 5 are missing, although a place of this company also has a link "Parent"
+ * to its cost places.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
@@ -150,57 +154,66 @@ test(
                 (error: { code?: string }) => String(error.code ?? error),
               );
 
-          const first = await w.order(
-            'Shelf',
-            [{ item: paint, quantity: '10', rate: '1' }],
-            true,
-          );
-          await ask(first.recordId);
-          const [yard] = await waiting(first.recordId);
-          assert.equal(await says('yard', yard!.id), 'decided');
-          assert.deepEqual(
-            await waiting(first.recordId),
-            [],
-            'the books are asked for 10.00',
-          );
-          assert.equal(await press(first.recordId), 'succeeded');
-          const arrival = await w.world.create(
-            ARRIVAL,
-            {
-              name: 'Truck',
-              currency: 'CAD',
-              received_at: {
-                schemaVersion: 'northstar.date-time-value/v1',
-                civil: `${companyDay(-1)}T12:00`,
-              },
-            },
-            { source: first.recordId, location: w.main },
-          );
-          for (const [at, lot] of ['L-1', 'L-2'].entries())
-            await w.world.create(
-              `${ARRIVAL}_lines`,
-              {
-                line_number: String(at + 1),
-                description: 'Entry',
-                arrived: '5',
-                unit: 'EA',
-                unit_cost: '1',
-                lot_or_serial: lot,
-              },
-              {
-                parent: arrival.recordId,
-                product: paint,
-                origin: first.lines[0]!,
-                stock_location: w.main,
-              },
+          /** Bought at 1.00 and in at this place, an entry for each lot of 5. */
+          const delivered = async (
+            name: string,
+            item: string,
+            place: string,
+            lots: readonly (string | null)[],
+          ) => {
+            const order = await w.order(
+              name,
+              [{ item, quantity: String(5 * lots.length), rate: '1' }],
+              true,
             );
-          await w.move(ARRIVAL, arrival.recordId, 'mark_ready');
-          await w.receive(arrival.recordId);
-          await w.move(ORDER, first.recordId, 'close');
+            await ask(order.recordId);
+            const [yard] = await waiting(order.recordId);
+            assert.equal(await says('yard', yard!.id), 'decided');
+            assert.deepEqual(
+              await waiting(order.recordId),
+              [],
+              'the books are asked for 10.00 or less',
+            );
+            assert.equal(await press(order.recordId), 'succeeded');
+            const arrival = await w.world.create(
+              ARRIVAL,
+              {
+                name: 'Truck',
+                currency: 'CAD',
+                received_at: {
+                  schemaVersion: 'northstar.date-time-value/v1',
+                  civil: `${companyDay(-1)}T12:00`,
+                },
+              },
+              { source: order.recordId, location: place },
+            );
+            for (const [at, lot] of lots.entries())
+              await w.world.create(
+                `${ARRIVAL}_lines`,
+                {
+                  line_number: String(at + 1),
+                  description: 'Entry',
+                  arrived: '5',
+                  unit: 'EA',
+                  unit_cost: '1',
+                  ...(lot && { lot_or_serial: lot }),
+                },
+                {
+                  parent: arrival.recordId,
+                  product: item,
+                  origin: order.lines[0]!,
+                  stock_location: place,
+                },
+              );
+            await w.move(ARRIVAL, arrival.recordId, 'mark_ready');
+            await w.receive(arrival.recordId);
+            await w.move(ORDER, order.recordId, 'close');
+          };
+          await delivered('Shelf', paint, w.main, ['L-1', 'L-2']);
           await m.sale('Twelve', [[paint, '12']], companyDay(5));
 
-          /** The row of the paint in "What to order", as its page reads it. */
-          const missing = async () => {
+          /** The row of a thing in "What to order", as its page reads it. */
+          const missing = async (item = paint) => {
             const { rows } = await runtime.entry.run(MANAGER, (view) =>
               readSourceView(
                 runtime.queryGateway,
@@ -211,7 +224,7 @@ test(
               ),
             );
             const row = rows.find(({ values }) =>
-              String(values[TO_ORDER.item]).endsWith(paint),
+              String(values[TO_ORDER.item]).endsWith(item),
             );
             return (
               row && {
@@ -367,34 +380,44 @@ test(
             },
           );
 
+          /** One piece leaves on the slip of a job at this place. */
+          const taken = async (
+            name: string,
+            item: string,
+            place: string,
+            trackingNumber?: string,
+          ) => {
+            const { recordId } = await w.world.create(
+              JOB,
+              { name },
+              { location: place },
+            );
+            const line = await w.world.create(
+              `${JOB}_lines`,
+              { line_number: '1', description: 'Part', needed: '1' },
+              { parent: recordId, product: item },
+            );
+            await w.move(JOB, recordId, 'open');
+            const slip = w.succeeded(
+              await w.press(STOCK.takeOperationId, {
+                recordId,
+                quantities: [
+                  {
+                    lineId: line.recordId,
+                    quantity: '1',
+                    ...(trackingNumber && { trackingNumber }),
+                  },
+                ],
+              }),
+            );
+            return w.confirmTake(slip.recordId);
+          };
           await t.test(
             'held paint leaves by no slip, the other lot does',
             async () => {
               await holds.hold({ item: paint, lot: 'L-1' });
-              const taken = async (name: string, trackingNumber: string) => {
-                const { recordId } = await w.world.create(
-                  JOB,
-                  { name },
-                  { location: w.main },
-                );
-                const line = await w.world.create(
-                  `${JOB}_lines`,
-                  { line_number: '1', description: 'Part', needed: '1' },
-                  { parent: recordId, product: paint },
-                );
-                await w.move(JOB, recordId, 'open');
-                const slip = w.succeeded(
-                  await w.press(STOCK.takeOperationId, {
-                    recordId,
-                    quantities: [
-                      { lineId: line.recordId, quantity: '1', trackingNumber },
-                    ],
-                  }),
-                );
-                return w.confirmTake(slip.recordId);
-              };
-              await assert.rejects(taken('Wall', 'L-1'), HELD);
-              await taken('Fence', 'L-2');
+              await assert.rejects(taken('Wall', paint, w.main, 'L-1'), HELD);
+              await taken('Fence', paint, w.main, 'L-2');
               const { rows } = await pool.query<{ lot: string; left: string }>(
                 `SELECT ${moved('tracking_number')} AS lot, trim_scale(sum(${moved('quantity_delta')}))::text AS left
                  FROM ${movements.name} WHERE ${moved('item_id')}::text=$1 GROUP BY 1 ORDER BY 1`,
@@ -407,6 +430,47 @@ test(
                   ['L-2', '4'],
                 ],
               );
+            },
+          );
+
+          await t.test(
+            'a place of the company has a link “Parent” to its cost places: a held yard holds the bin in it all the same',
+            async () => {
+              await holds.release();
+              const yard = await w.place('YARD');
+              const costs = await w.made('custom_cost_places', {
+                name: 'Hall 2',
+              });
+              const bin = w.succeeded(
+                await w.world.invoke('location_create', {
+                  recordId: randomUUID(),
+                  values: {
+                    [field('location_code')]: 'BIN',
+                    [field('location_name')]: 'BIN',
+                    [field('location_type')]: `${ns}option.warehouse`,
+                  },
+                  relations: {
+                    [relation('location_parent')]: yard,
+                    [relation('custom_location_parent')]: costs,
+                  },
+                }),
+              ).recordId;
+              const sand = await w.item('SAND', {
+                lead_time_days: '7',
+                preferred_supplier_id: w.supplier,
+              });
+              await delivered('Sand', sand, bin, [null]);
+              await m.sale('Five', [[sand, '5']], companyDay(5));
+              assert.equal(await missing(sand), undefined);
+              await holds.hold({ place: yard });
+              assert.deepEqual(
+                await missing(sand),
+                { need: '5', usable: '0', coming: '0' },
+                'what lies in a bin of the held yard was counted as free',
+              );
+              await assert.rejects(taken('Path', sand, bin), HELD);
+              await holds.release();
+              await taken('Path', sand, bin);
             },
           );
         } finally {

@@ -35,6 +35,23 @@
           "expected": "without the list of items"
         }
       ]
+    },
+    {
+      "name": "b291-a-place-lies-in-a-place",
+      "claim": "What a place lies in is read from the link to a place alone, so a company's own link whose name ends in \"parent\" never takes its place, and goods in a held yard do not leave in silence. The mutant asks only for the name.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "      targetEntityId === place?.entityId &&\n",
+      "replacement": "      targetEntityId !== undefined &&\n",
+      "test": {
+        "files": ["test/postgres/batch-291-one-company.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-291-one-company.test.ts",
+          "name": "a place of the company has a link “Parent” to its cost places: a held yard holds the bin in it all the same",
+          "expected": "what lies in a bin of the held yard was counted as free"
+        }
+      ]
     }
   ]
 }
