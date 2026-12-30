@@ -41,7 +41,10 @@ function harbourNotes(authored: Json): void {
           .filter((one) => JSON.stringify(one).includes('bookkeeping_draft'))
           .map((one) => {
             const made = own(one);
-            return 'entityId' in made && 'storage' in made
+            // Some lists of a design name pages by their id alone.
+            return typeof made === 'object' &&
+              'entityId' in made &&
+              'storage' in made
               ? {
                   ...made,
                   companyOwnership: 'entityOwned',
