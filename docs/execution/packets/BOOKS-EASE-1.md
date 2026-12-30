@@ -4,10 +4,11 @@ Status: BUILT
 CI tier: pull request
 Branch `packet/BOOKS-EASE-1` from BOOKS-PARTS-1 5745cb5c6 (its slices 1 and 3 accepted), with BUTTON-FORMS-1 274ca0cd1a merged in: its form is the one that is widened.
 
-**For the owner's list, new.** Migration `0408_books_ease.sql` (number provisional): two functions that only read, for the login `north_star_runtime`. No table, role, login or right is new; no function of the ledger changes.
+**For the owner's list, new.** Migration `0408_books_ease.sql` (number provisional): three functions that only read, for the login `north_star_runtime`. No table, role, login or right is new; no function of the ledger changes.
 - `platform.ledger_account_list`: number, name, kind and in use of the accounts of one company. It asks inside whether the person may read the journals of that company.
 - `platform.ledger_intercompany_steps`: the steps between this company and another own one that were not taken back. It asks inside whether the person may post such a step in both companies.
-- **Told to more people:** in the forms, who may read the journals of a company sees number, name and kind of its accounts. What an account holds only with the right to the statements, as before.
+- `platform.ledger_bought_things`: what was bought on an account of things you keep and is not in use yet: day, account, amount, entry; the newest 500. It asks inside for the right to read the journals and the right to choose such things.
+- **Told to more people:** in the forms, and in any list or report a company makes of it, who may read the journals of a company sees number, name and kind of its accounts. What an account holds only with the right to the statements, as before.
 
 **RULE ZERO, the test.** Blocks: the button block with its one form (`ask-fields.ts`), the source catalogue (`engine-sources.ts`), a record's own form. All widened, none new. A company builds the same: any button of the catalogue, also its own on its own type, asks this way, and it says in Customize that a text is picked from a list, one of an engine or one of its own. No block names an account, a bank or a page. **The page's script does nothing new (ADR-0036).**
 
@@ -16,10 +17,12 @@ Branch `packet/BOOKS-EASE-1` from BOOKS-PARTS-1 5745cb5c6 (its slices 1 and 3 ac
 2. **The box.** At most 5 choices: a menu (`MENU_MOST`, one number with a record's form). More: letters of number or name, with the browser's own list under them. The server finds the one that is meant; several come back as a menu; none is said beside the box. Above 500 (`MOST_SENT`) no list is sent along and the server alone looks the letters up.
 3. **Ticked rows** are a table with "Add up"; the review says how many and how much, one sum for each currency. The yes is to these rows with these amounts.
 4. **Days** by the calendar, a sensible one set; a review writes "Dec 29, 2026". The box follows the language of the browser: no company has a way of its own to write days here.
-5. **Sources "Accounts of the books" and "Currencies of the books"** (`accounts-source.ts`), also for lists and reports: they do not hang on the statements, nor on how much is posted. Too much to add up now: names without amounts, and it is said. "The books have not started" is said apart from "you may not see it".
-6. **The books ask only what they do not know** (`books-act-asks.ts`): closed through now, the name an account has now, missing papers by name, the total of a deposit, the version of the starter. Plain words first, the bookkeeping word in brackets.
-7. **A field of a record is picked** (`EngineSourceDeclaration.fills`, `field-picks.ts`): the account and the currency of what posts as a journal, the account of the budget; found by what the design declares, never by name, so also on a type a company made. A stored value that is on no list is shown as it is.
-8. **In Customize**, at a text question of a button: "Picked from a list": the list and column that is the answer, and one that stands beside it. By hand, by the assistant's draft (`pick`), taken off by emptying it. **Only what is on that list for this person is taken**, asked again at the yes. Who may not see it gets one same sentence whatever was sent, and the engine gets nothing. A change that takes the list or column away names the button to whoever approves. Reader number 294 (`PICKED_ASK_SURFACE_READER`, provisional). In the real sign-in it stays closed with every button of an engine (`STAFF_PARTS_CLOSED`, `kind=engineAction`).
+5. **No question is an empty menu** (`StepAsk.written`, `StepAsking.partly`). Where a list has nothing for this person the answer is typed, and that is said; where an engine says its list is only a part, what is not on it goes on as written and the ledger judges it. A number is then taken only as that number.
+6. **The review names what was picked** by the words of the list as it is at that moment, and the yes is to those words: another line under the same number asks for a new look, one that is gone is refused.
+7. **Sources "Accounts of the books" and "Currencies of the books"** (`accounts-source.ts`), also for lists and reports: they do not hang on the statements, nor on how much is posted. Too much to add up now: names without amounts, and it is said. "The books have not started" is said apart from "you may not see it".
+8. **The books ask only what they do not know** (`books-act-asks.ts`): closed through now, the name an account has now, missing papers by name, the total of a deposit, the version of the starter. Plain words first, the bookkeeping word in brackets.
+9. **A field of a record is picked** (`EngineSourceDeclaration.fills`, `field-picks.ts`): the account and the currency of what posts as a journal, the account of the budget; found by what the design declares, never by name, so also on a type a company made. A stored value that is on no list is shown as it is and can be saved again; another one cannot come in its place.
+10. **In Customize**, at a text question of a button: "Picked from a list": the list and column that is the answer, and one that stands beside it. By hand, by the assistant's draft (`pick`), taken off by emptying it. **Only what is on that list for this person is taken**, asked again at the yes. Who may not see it gets one same sentence whatever was sent, and the engine gets nothing. A change that takes the list or column away names the button to whoever approves. Reader number 294 (`PICKED_ASK_SURFACE_READER`, provisional). In the real sign-in it stays closed with every button of an engine (`STAFF_PARTS_CLOSED`, `kind=engineAction`).
 
 ## The fifteen jobs, clicked in Chromium (`books-ease-jobs`), from the page where each begins
 Typed before → now, and of these copied from another screen (codes, numbers, a day written as text, a version) before → now. Before is counted from the questions of the old forms (`books-act-names.json`).
@@ -43,7 +46,8 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 
 ## Limits, asked and refused
 - A list is read when the form opens, at the review and at the yes; of two people the ledger decides, as before.
-- Who may not see a list of ours types, as before, and the form says why. The assistant's tools are not touched.
+- Who may not see a list of ours types, as before, and the form says why. Only a company's own pick has nothing to type in its place: an empty or kept list of theirs is said, and the question stays closed.
+- Not all stands on a list: the newest 500 things bought, 5,000 steps between companies, 50 deposits. The rest is written. The assistant's tools are not touched.
 - A bank line names up to five entries of its amount; the others are found or typed. Only one line and one entry that fit each other alone are ticked beforehand.
 - In Customize the answer is a column with a text. A list over 20,000 rows is none to pick from, and it is said.
 - "Move money" of a design that exists keeps its text for the currency, with the three currencies under it: another kind of question would put its buttons to rest.
@@ -53,6 +57,17 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 - Two things bought in one entry read alike: their line stands beside them. One "taken back" was sent with the day the form had filled in, and refused: such a day falls away (`alone`).
 - "Move money" on a company's own page asked which company. The reader of lists did not hand a company's own list its columns (`engine-source-list.ts`).
 - A test for kept amounts was empty after a busier test before it: its control found that.
+
+## The read of slices 1 and 2 (REVISE at 7abb20d37d), cured
+- **Must 1, a to f:** each in `books-ease-written` with a person who may not see the list and with what stands on none of it: a thing bought before 600 others, a thing that goes, a cheque of a month that is finished, a month 30 back, account 1,050, an older deposit, an older step.
+- **Must 2:** there too: two open statements, then another file under the same line number.
+- **Must 3:** `supplier-credit` takes the name from the catalogue. `role-shared-parties` was green and stays as it was: it stands on the design `use-orders-design`, whose button keeps its old name, "Match statement lines".
+- Shoulds: all taken. A closing says "not known here" where it is not known; the free box of matching stays while a line has more entries; a currency is compared; the right in the other company is asked once for each company; no currency for who may not see amounts; each list is read once for a look; Enter goes on.
+
+## For the joiner
+- 0408 is taken: after batch 291 this is 0420 or later. Change it in the record, the lists and the controls, and make the snapshot again. Run `lock-rights` and `outside-visitor` once: the visitor's login gets none of the three functions.
+- Batch 290 adds "Only the accounts, no stock action yet": "Stock action to enable" of this form has to offer it, and the review has to say what cannot be undone. Give fields of the login's own page (`staff-kind-fields.json`) one more look.
+- Make by program: the shipped design, `golden-renders.json`, `company-rule-pins.json`, the lists of suites.
 
 ## Gates
 @GATES@

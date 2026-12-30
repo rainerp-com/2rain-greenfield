@@ -185,7 +185,7 @@
         {
           "file": "test/unit/ask-from-list.test.ts",
           "name": "of a list that is only a part, what is not on it goes on as written",
-          "expected": "4711"
+          "expected": "'ask' !== 'review'"
         }
       ]
     },

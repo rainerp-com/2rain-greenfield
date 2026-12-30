@@ -175,7 +175,10 @@ export async function withMadeUp<T>(
     /** BOOKS-EASE-1: the reader of the sources its questions name. */
     readonly rowsOfRecord?: SourceRowsOfRecord;
     /** What its engine offers, and which of it is only a part. */
-    readonly offers?: Pick<StepAsking, 'choices' | 'partly' | 'starts'>;
+    readonly offers?: Pick<
+      Partial<StepAsking>,
+      'choices' | 'partly' | 'starts'
+    >;
     /** The ask whose answer is the company of the form. */
     readonly companyAsk?: string;
     readonly inputs?: (
