@@ -19,27 +19,45 @@ import {
   neverAlone,
   ROW_RULE_OPERATION_READER,
   rowActs,
+  type RowField,
   rowRulesIn,
+  type RowTake,
 } from '../../packages/canonical-model/src/row-rule.js';
 import { rowRuleProblem } from '../../packages/canonical-model/src/row-rule-problem.js';
 import {
   BANK_LEFT_SOURCE,
+  BANK_LINE_THING,
   BANK_LINES_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
 import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
-import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import {
+  engineCatalogue,
+  engineSourceIndex,
+} from '../../packages/canonical-model/src/engine-sources.js';
+import {
+  fitRowId,
+  ofFitRow,
+} from '../../packages/canonical-model/src/row-make-ids.js';
+import {
+  ROW_FITS_SOURCE,
+  ROW_MAKES_SOURCE,
+  type RowFitsDetail,
+} from '../../packages/canonical-model/src/row-make-source.js';
+import { learntRule } from '../../packages/customization/src/row-rule-learnt.js';
 import { statePrecondition } from '../../packages/customization/src/apply/editor.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { rowRuleOffers } from '../../packages/customization/src/change-kinds/declare-row-rule.js';
 import { writtenParts } from '../../packages/customization/src/row-rule-parts.js';
 import { readyList } from '../helpers/source-lists.js';
 import {
+  BY_HAND,
   CHECK,
   CHECKS,
   FEE,
   FUEL,
   harbour,
   LOAN,
+  LOG,
   RENT,
   typeOf,
 } from '../helpers/row-rule-designs.js';
@@ -142,6 +160,138 @@ test('the approver reads the rule whole, and what it was before', () => {
     /“Rent” is taken off\. What it made stays/u,
   );
   assert.deepEqual(customization.rowRuleSentences(said, said), []);
+  // The last rule goes: its list is offered no more, unless it stands.
+  const list = readyList(ROW_MAKES_SOURCE)(said as never);
+  assert.match(
+    customization.rowRuleSentences(said, base).join(),
+    /Put the list “What was made from rows” on a page first/u,
+  );
+  for (const [from, to] of [
+    [authored(RENT, list), { kind: 'declareRowRule', rule: RENT_ID }],
+    [authored(RENT, FUEL), { kind: 'declareRowRule', rule: RENT_ID }],
+  ] as const) {
+    const next = customization.applyCustomizationPatches(from, [parse(to)]);
+    assert.equal(next.status, 'applied', JSON.stringify(next));
+    assert.doesNotMatch(
+      customization
+        .rowRuleSentences(from, (next as { authored: Json }).authored)
+        .join(),
+      /Put the list/u,
+    );
+  }
+});
+
+test('a later change that takes the undo of a rule away is refused, by the name of the rule', () => {
+  const entity = typeOf(CHECK);
+  const chain = [
+    ...harbour,
+    {
+      kind: 'declareLifecycle',
+      entity,
+      initial: 'Draft',
+      states: [{ label: 'Draft' }, { label: 'Done' }],
+      transitions: [{ label: 'Finish', from: 'Draft', to: 'Done' }],
+    },
+  ];
+  const approval = { kind: 'requireApproval', entity, action: 'Finish' };
+  // Without a rule, and with one that does not take the step, it goes.
+  assert.equal(apply(...chain, approval).status, 'applied');
+  assert.equal(apply(...chain, CHECKS, approval).status, 'applied');
+  const refused = apply(...chain, { ...CHECKS, then: 'Finish' }, approval);
+  assert.equal(refused.status, 'refused');
+  assert.equal(
+    (refused as { code: string }).code,
+    'CUSTOMIZE_ROW_RULE_INVALID',
+  );
+  assert.match(
+    JSON.stringify(refused),
+    /Your rule “Loose moorings” for rows would lose its undo by this/u,
+  );
+});
+
+test('what was booked the same way twice is said as a rule a person could have typed', () => {
+  const said = authored(...harbour, RENT, BY_HAND);
+  const by = rowRulesIn(said).find(({ label }) => label === 'Something else')!;
+  const { carries } = engineSourceIndex(said).of(BANK_LINES_SOURCE)!;
+  const account = by.make.lines!.asks!.fieldId;
+  const usual = by.make.lines!.parts.at(-1)!.fields;
+  const part = (to: string, take: RowTake, more: readonly RowField[] = []) => ({
+    take,
+    fields: [
+      ...usual.filter(({ fieldId }) => fieldId !== account),
+      { fieldId: account, value: { from: 'fixed' as const, value: to } },
+      ...more,
+    ],
+  });
+  const learnt = {
+    words: { columnId: carries!.words!.columnId, words: 'RENT' },
+    direction: 'out',
+    currency: 'CAD',
+    cents: 85_000n,
+    days: { first: 1, last: 7 },
+    once: 'month',
+  } as const;
+  const parts = [
+    part('6100', { kind: 'amount', amount: '12.5', currency: 'CAD' }),
+    part('6000', { kind: 'share', percent: '80' }),
+    part('6100', { kind: 'rest' }),
+  ];
+  const rule = learntRule(by, carries!, learnt, parts, 2, ['Rent'])!;
+  assert.match(
+    rule.says,
+    /“RENT”, money out, exactly 850\.00 CAD, day 1 to 7/u,
+  );
+  const made = rowRulesIn(authored(...harbour, RENT, BY_HAND, rule.patch)).find(
+    ({ label }) => label === 'Rent 2',
+  )!;
+  assert.deepEqual(
+    made.make.lines!.parts.map(({ take }) => take),
+    parts.map(({ take }) => take),
+  );
+  assert.deepEqual(made.when, rule.fits.when);
+  // It is asked as any other, and never goes by itself.
+  assert.equal(made.alone, undefined);
+  // A part that is for one job has no words in the form, so nothing is said.
+  const forOne = part('6100', { kind: 'rest' }, [
+    {
+      fieldId: `northstar.app:relation.custom_line_job`,
+      value: { from: 'fixed', value: 'x' },
+    },
+  ]);
+  assert.equal(learntRule(by, carries!, learnt, [forOne], 2, []), null);
+});
+
+test('all rows and their rules is a list as soon as a rule fits rows, of whichever lists', () => {
+  const sourceOf = (...chain: readonly unknown[]) =>
+    engineCatalogue(authored(...chain)).sources.get(ROW_FITS_SOURCE);
+  assert.equal(sourceOf(BY_HAND), undefined);
+  const both = sourceOf(...harbour, RENT, CHECKS)!;
+  assert.deepEqual(
+    Object.values((both.detail as unknown as RowFitsDetail).parts).sort(),
+    [BANK_LINES_SOURCE, String(CHECKS.source)].sort(),
+  );
+  assert.ok(both.parts.every(({ rests }) => rests.queryIds.length > 0));
+  // It books at the row, and carries no rule of its own: it shows others' rows.
+  assert.equal(both.carries, undefined);
+  assert.ok(
+    allPopupOptions(
+      authored(
+        ...harbour,
+        RENT,
+        CHECKS,
+        readyList(ROW_FITS_SOURCE)(authored(...harbour, RENT, CHECKS) as never),
+      ) as never,
+    ).some(
+      ({ engine, surface }) =>
+        engine?.kind === 'makeFromRow' && /rows_and_their_rules/u.test(surface),
+    ),
+  );
+  for (const thing of [BANK_LINE_THING, typeOf(LOG)])
+    assert.deepEqual(
+      ofFitRow(fitRowId(thing, 'a.b'), [typeOf(LOG), BANK_LINE_THING]),
+      { thing, key: 'a.b' },
+    );
+  assert.equal(ofFitRow('zz.a', [BANK_LINE_THING]), null);
 });
 
 test('what a rule may not say is refused in words', () => {

@@ -353,7 +353,10 @@ test(
             assert.match(p.text(open.html), /You need the right to make/u);
             const make = await makeOf(row);
             const page = await w.visit(`${w.app.baseUrl}${made}`);
-            assert.match(page.html, new RegExp(undo.actionId, 'u'));
+            assert.ok(
+              page.html.includes(undo.actionId),
+              'The button “Undo the booking” is missing where every rule is taken off.',
+            );
             const asked = await p.undoOf(make);
             assert.match(
               asked.html,

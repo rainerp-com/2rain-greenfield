@@ -519,6 +519,38 @@ const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
     { rowId: null, answers, search: {} },
     { url: '/?page', link: () => null, changes: () => [], requestKey: 'k' },
   );
+test('a change that an act calls for is asked of who may draft one, and only asked', () => {
+  const done = (drafts: boolean) =>
+    stepPage(
+      {
+        kind: 'done',
+        button: { actionId: 'a', label: 'Do it', title: 'Do it', yes: 'Yes' },
+        says: ['It is done.'],
+        goesOn: null,
+        digest: 'd',
+        suggests: {
+          says: 'Make this a rule? <b>',
+          label: 'Make this a rule',
+          change: { kind: 'declareRowRule', label: '"Rent"' },
+        },
+      } as unknown as StepAnswer,
+      { rowId: null, answers: {}, search: {} },
+      {
+        url: '/?page',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        drafts,
+      },
+    ).html;
+  assert.doesNotMatch(done(false), /Make this a rule/u);
+  const asked = done(true);
+  assert.match(asked, /data-step-suggests action="\/\?customize"/u);
+  assert.match(asked, /name="action" value="draft"/u);
+  assert.match(asked, /&quot;declareRowRule&quot;/u);
+  assert.doesNotMatch(asked, /<b>/u);
+});
+
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
   quantity: '3.5',

@@ -263,7 +263,41 @@
         {
           "file": "test/postgres/row-make-undo.test.ts",
           "name": "what a rule made is undone when every rule is taken off",
-          "expected": "did not match the regular expression"
+          "expected": "The button “Undo the booking” is missing where every rule is taken off."
+        }
+      ]
+    },
+    {
+      "name": "rule-trial-asks-rights",
+      "claim": "Wider rights: what a rule would have done is read with the rights of who looks, also over a source no live design reads yet; without it the review shows bank lines to who may not read them.",
+      "file": "packages/postgres-provider/src/engine-source-list.ts",
+      "original": "      if (!may) continue;\n      partIds.push(partId);",
+      "replacement": "      partIds.push(partId);\n      if (!may) continue;",
+      "test": {
+        "files": ["test/postgres/row-rule-look-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-rule-look-back.test.ts",
+          "name": "whoever is asked to agree sees it again, on their own rows",
+          "expected": "The rows are shown to somebody who may not read them."
+        }
+      ]
+    },
+    {
+      "name": "row-rule-keeps-its-undo",
+      "claim": "Held for good: a change of the design after which the undo of a rule would not run is refused; without it a row is booked and cannot be opened again.",
+      "file": "packages/customization/src/apply.ts",
+      "original": "    if (without)\n",
+      "replacement": "    if (without && patches.length > 99)\n",
+      "test": {
+        "files": ["test/unit/declare-row-rule-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-row-rule-customize.test.ts",
+          "name": "a later change that takes the undo of a rule away is refused, by the name of the rule",
+          "expected": "refused"
         }
       ]
     }

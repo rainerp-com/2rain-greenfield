@@ -120,8 +120,11 @@ test(
               { headers: { cookie: 'northstar-demo-actor=buyer' } },
             );
             const said = text(await theirs.text());
-            assert.match(said, /not shown to you|cannot be looked at/u, said);
-            assert.doesNotMatch(said, /100\.01/u);
+            assert.ok(
+              !/100\.01/u.test(said),
+              'The rows are shown to somebody who may not read them.',
+            );
+            assert.match(said, /are not shown to you/u, said);
             const none = await fetch(
               new URL(`/?customize&ruleRows=${randomUUID()}`, w.app.baseUrl),
               { headers: { cookie: 'northstar-demo-actor=manager' } },
