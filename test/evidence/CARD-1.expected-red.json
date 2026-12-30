@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "packet": "CARD-1",
+  "entries": [
+    {
+      "name": "card-own-lines",
+      "claim": "Crossed permission: a holder is told the lines of their own account and days alone; without the check the list tells every line of the company.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE s.every OR (s.account_id = l.account_id AND l.day >= s.from_day AND (s.until_day IS NULL OR l.day < s.until_day))); END $$;",
+      "replacement": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND (true OR EXISTS (SELECT FROM seen s WHERE s.every OR (s.account_id = l.account_id AND l.day >= s.from_day AND (s.until_day IS NULL OR l.day < s.until_day)))); END $$;",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "the list tells a holder their own days alone",
+          "expected": "a holder was told lines that are not theirs"
+        },
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "whoever edits the record gives nobody a line, not even themselves",
+          "expected": "an edited link showed somebody a line|strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "card-line-is-theirs",
+      "claim": "Crossed permission: a holder puts a record on a line of their own account and days alone; without the check they do it on any line, and learn that it is there.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "AND l.live\n      AND EXISTS (SELECT FROM north_star_internal.bank_lines_seen($1, $2, $3) s\n        WHERE s.every OR (",
+      "replacement": "AND l.live\n      AND EXISTS (SELECT FROM north_star_internal.bank_lines_seen($1, $2, $3) s\n        WHERE true OR s.every OR (",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "a holder puts a record on their own line, and on no other",
+          "expected": "bank\\.lineNotThere"
+        }
+      ]
+    },
+    {
+      "name": "card-line-company",
+      "claim": "Crossed company: a record of one company goes on no line of another; without the company in the read it does.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "north_star_internal.trusted_environment_id(), $1, $4) AND l.live",
+      "replacement": "north_star_internal.trusted_environment_id(), l.company_id, $4) AND l.live",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "a line of another company is not there",
+          "expected": "bank\\.lineNotThere"
+        }
+      ]
+    },
+    {
+      "name": "card-right-to-the-record",
+      "claim": "Wider grant: only who may change a record puts it on a line; without the check anybody who sees the line does.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "     OR NOT north_star_internal.file_import_reader(op->>'permissionId', kind, company)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "who may not change the record puts it nowhere",
+          "expected": "ledger\\.unavailable"
+        }
+      ]
+    },
+    {
+      "name": "card-link-is-kept",
+      "claim": "Wider grant: who sees the lines of an account is the person that was named when it was said; read from the link each time, whoever edits the record gives the lines to anybody.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "CASE WHEN n.names = h.person_id THEN h.person_id END",
+      "replacement": "n.names",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "whoever edits the record gives nobody a line, not even themselves",
+          "expected": "an edited link showed somebody a line"
+        }
+      ]
+    },
+    {
+      "name": "card-tie-counts-once",
+      "claim": "Wrong amount: a paper that is in the books goes on no line that something else booked; without the check one purchase is a cost twice.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  INSERT INTO",
+      "replacement": "  IF false AND twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  INSERT INTO",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "a paper in the books goes on no line that is booked already",
+          "expected": "countsTwice"
+        }
+      ]
+    },
+    {
+      "name": "card-match-counts-once",
+      "claim": "Wrong amount: the other way round, a line whose paper is in the books is matched with no other cost; without the trigger one purchase is a cost twice.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "  IF twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL",
+      "replacement": "  IF false AND twice IS NOT NULL THEN RAISE EXCEPTION 'bank.countsTwice: %', twice; END IF;\n  RETURN NULL",
+      "test": {
+        "files": ["test/postgres/card-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/card-rights.test.ts",
+          "name": "a line with a paper in the books is not booked by something else",
+          "expected": "one purchase would be there twice"
+        }
+      ]
+    },
+    {
+      "name": "card-both-balances",
+      "claim": "Wrong amount: a statement of an account that owes says its balances, or that it prints none; without the check a file with a line missing comes in unseen.",
+      "file": "db/migrations/0414_account_holders.sql",
+      "original": "OR (north_star_internal.bank_owes(company, account) AND args->'noBalances'",
+      "replacement": "OR (false AND north_star_internal.bank_owes(company, account) AND args->'noBalances'",
+      "test": {
+        "files": ["test/postgres/bank-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-lines.test.ts",
+          "name": "a file of an account that owes comes with both balances, or with the word that it prints none",
+          "expected": "bank\\.balancesRequired"
+        }
+      ]
+    }
+  ]
+}

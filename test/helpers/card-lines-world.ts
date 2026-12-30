@@ -181,7 +181,11 @@ async function cards(
     }
     return recordId;
   };
-  const held = async (name: string, by: string | null, company: string = COMPANY) => {
+  const held = async (
+    name: string,
+    by: string | null,
+    company: string = COMPANY,
+  ) => {
     const recordId = randomUUID();
     await g.done(`${HELD}_create`, {
       recordId,
@@ -331,7 +335,11 @@ async function cards(
     };
   };
   /** "Lines and their papers", as a person reads it. */
-  const papers = async (actor = 'manager', company: string = COMPANY, view = 'All') =>
+  const papers = async (
+    actor = 'manager',
+    company: string = COMPANY,
+    view = 'All',
+  ) =>
     (
       await w.app.runtime.entry.run(
         { headers: { cookie: `northstar-demo-actor=${actor}` } },

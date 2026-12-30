@@ -454,6 +454,65 @@ test(
       );
 
       await t.test(
+        'the fee and the interest of an account that owes are booked from their lines, and what comes back is plus',
+        async () => {
+          const { id, account } = await w.company({
+            '2100': 'other_current_liability',
+            '6100': 'bank_fees',
+            '6200': 'other_expense',
+            '7000': 'other_income',
+          });
+          const card = account['2100']!;
+          await w.step(who, 'statement', id, {
+            act: 'nameAccount',
+            bankAccountId: card,
+            takes: 'yes',
+          });
+          await w.bringIn(
+            who,
+            id,
+            w.came(
+              [
+                line('2026-05-30', -1200, 'Yearly fee'),
+                line('2026-05-31', -345, 'Interest'),
+                line('2026-05-31', 500, 'Money back'),
+              ],
+              { bankAccountId: card, openingBalance: 0, closingBalance: -1045 },
+            ),
+          );
+          const begun = await start(id, card, {
+            periodStart: '2026-05-01',
+            periodEnd: '2026-05-31',
+            openingBalance: '0',
+            closingBalance: '-10.45',
+          });
+          assert.equal(begun.said, 'done');
+          for (const [at, on] of ['6100', '6200', '7000'].entries())
+            assert.equal(
+              (
+                await w.step(who, 'post', id, {
+                  bankAccountId: card,
+                  currency: 'CAD',
+                  statementLine: at + 1,
+                  accountId: account[on],
+                })
+              ).said,
+              'done',
+            );
+          const { rows } = await w.pool.query<{ code: string; net: string }>(
+            `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+               FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+              WHERE l.company_id=$1 GROUP BY 1 ORDER BY 1`,
+            [id],
+          );
+          assert.deepEqual(
+            rows.map(({ code, net }) => `${code} ${net}`),
+            ['2100 -1045', '6100 1200', '6200 345', '7000 -500'],
+          );
+        },
+      );
+
+      await t.test(
         '5,000 lines come in at once, and the list reads them fast',
         async (s) => {
           const { id, account } = await w.company({ '1000': 'cash' });
