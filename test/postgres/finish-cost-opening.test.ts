@@ -17,7 +17,7 @@ import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import {
   deliveriesChange,
   DELIVERY,
-  withoutOrders,
+  withBooks,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
 import {
@@ -47,7 +47,7 @@ test(
   'FINISH-COST-1: opening stock at a cost before the first arrival, with it and after its rollback',
   { timeout: 600_000 },
   async (t) => {
-    const authored = withPurchases(withoutOrders());
+    const authored = withPurchases(withBooks());
     await withEphemeralPostgres(
       'finish-cost-opening',
       async ({ connection, pool }) => {

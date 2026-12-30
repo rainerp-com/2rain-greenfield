@@ -12,7 +12,7 @@ import test from 'node:test';
 import {
   deliveriesChange,
   DELIVERY,
-  withoutOrders,
+  withBooks,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
 import { deliver, PEOPLE, valueOf } from '../helpers/cost-home-world.js';
@@ -37,7 +37,7 @@ test(
   'FIRST-STOCK-1: the opening stock of a new company has a cost on the first day',
   { timeout: 600_000 },
   async (t) => {
-    const authored = withPurchases(withoutOrders());
+    const authored = withPurchases(withBooks());
     await withEphemeralPostgres(
       'first-stock',
       async ({ connection, pool }) => {
