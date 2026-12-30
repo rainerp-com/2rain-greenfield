@@ -449,12 +449,12 @@ test(
                 true,
               );
               const rows = await readOn('buyer');
-              assert.match(JSON.stringify(rows), /Not shown to you/u);
               assert.doesNotMatch(
                 JSON.stringify(rows),
                 /Twin|Solo|15\.00/u,
                 'a name was told to who may not read that record',
               );
+              assert.match(JSON.stringify(rows), /Not shown to you/u);
               assert.equal(
                 (await toldOn(byMaker))?.see,
                 'hidden',
