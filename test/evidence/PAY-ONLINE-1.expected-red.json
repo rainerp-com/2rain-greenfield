@@ -404,6 +404,11 @@
           "file": "test/postgres/online-account-again.test.ts",
           "name": "a first connection asks for nothing from before it was made; the same company again asks since its first",
           "expected": "since its first connection"
+        },
+        {
+          "file": "test/postgres/online-account-again.test.ts",
+          "name": "the account goes to another company and comes back while a payout is on its way: with money of the other in it no sum is told; a return of a payment it confirmed is heard",
+          "expected": "It holds money from before this company connected the account"
         }
       ]
     },
