@@ -63,6 +63,7 @@ Behind the first wall, in a throw-away copy with that check opened: bills and jo
 - Word lists of seven answers take ordinary words; nothing else in the month changed (compared with the lists left out). The review prints 12 of its 26 questions: those stand in the test word for word, the other 14 are of the same kind and ours.
 - The sitting page shows the shape of each command. Its examples were put into the exam's company through the seat's own command on the seat 2 branch, only the made-up names changed; that found one wrong shape in its draft (a journal made ready and posted in one plan).
 - **After the third read:** the insurance booked twice may also be asked as `month insurance`, as the first sitter did; the question must still say "insurance" and "twice" or the like. One line of the month and its test, nothing else.
+- **SEAT READY 2: sit on 4349b2d2e73e8fad6faf13f410c1ae22a1ee84de** (or this branch's head, which adds only this line). It is packet/BOOKS-EXAM-1 cc4fb1caf3 (accepted) with packet/BOOKS-HANDS-1 e012b682fb (CODE FINAL AGAIN) merged; the exam's files are the same bytes. Types, the marker 22/22 and the PostgreSQL test 9/9 ran on it. Through its command: an invoice, a bill, money in and out of `1020`, each put on its paper, and a journal, all read back as verified. The last difference of BOOKS-HANDS-1 was not yet read.
 
 ## Gates (sandbox, 4 cores)
 - `test/unit/books-exam-marker.test.ts` 22/22: also the 26 questions, a copy by its bill number, 10 and 11 needless questions, everything refused, the examples of the sitting page.
