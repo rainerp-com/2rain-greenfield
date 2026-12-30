@@ -93,7 +93,7 @@ export async function recordsCalled(
 ): Promise<
   readonly {
     readonly id: string;
-    readonly name: string;
+    readonly called: string;
     readonly beside: string | null;
   }[]
 > {
@@ -102,14 +102,14 @@ export async function recordsCalled(
   // Joined by the length of the name, so that each record is looked at once for
   // each length and not once for each name.
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ id: string; name: string; beside: string | null }>(
-      `SELECT r.${quoted(entity.recordIdentity.column)}::text AS id, n.name,
+    client.query<{ id: string; called: string; beside: string | null }>(
+      `SELECT r.${quoted(entity.recordIdentity.column)}::text AS id, n.called,
               ${columnOf(storage, of.entityId, of.beside)}::text AS beside
          FROM (SELECT DISTINCT length(x) AS long FROM unnest($1::text[]) x) l
          CROSS JOIN north_star_module.${quoted(entity.physicalTableName)} r
-         JOIN (SELECT DISTINCT x AS name FROM unnest($1::text[]) x) n
-           ON n.name = left(${text}, l.long)
-        WHERE length(n.name) = l.long
+         JOIN (SELECT DISTINCT x AS called FROM unnest($1::text[]) x) n
+           ON n.called = left(${text}, l.long)
+        WHERE length(n.called) = l.long
           AND substr(${text}, l.long + 1, 1) IN ('', ' ')
           AND r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()

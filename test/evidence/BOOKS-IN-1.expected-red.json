@@ -117,7 +117,7 @@
     },
     {
       "name": "books-in-chat-money-limit",
-      "claim": "A file whose records are posted is what a limit on money moving is about, both ways.",
+      "claim": "A file whose records are posted is what a limit on money moving is about, both ways. The later cases of the file start from books that nothing was posted in and fall with it.",
       "file": "packages/operations-agent/src/session.ts",
       "original": "          [runs ? confirmationClassOf(runs, risk) : ('moneyMoving' as const)];\n",
       "replacement": "          [];\n    void runs;\n",
@@ -134,12 +134,22 @@
           "file": "test/postgres/books-in-chat.test.ts",
           "name": "one that is set between the card and the yes stops it",
           "expected": "does not let the AI do this"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "the card says that it posts, and what comes to",
+          "expected": "There is nothing to do with"
+        },
+        {
+          "file": "test/postgres/books-in-chat.test.ts",
+          "name": "taking back says what is posted, and is limited",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
     {
       "name": "books-in-second-press",
-      "claim": "Two lists that are the same, both read before the first yes, post each entry once.",
+      "claim": "Two lists that are the same, both read before the first yes, post each entry once. The other cases that bring a list a second time fall with it.",
       "file": "packages/postgres-provider/src/record-with-lines.ts",
       "original": "      if (!record?.archived) throw new ThereAlready('source', made, record);\n",
       "replacement": "      void record;\n",
@@ -149,8 +159,23 @@
       "kills": [
         {
           "file": "test/postgres/books-in-told.test.ts",
+          "name": "a corrected day is said before the yes",
+          "expected": "New 2 records with 4 lines"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "decimals with a comma, to the cent",
+          "expected": "158856"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
           "name": "the same list twice, both read before the yes",
           "expected": "it was posted twice"
+        },
+        {
+          "file": "test/postgres/books-in-told.test.ts",
+          "name": "an entry that ended on a day it named itself is still in",
+          "expected": "was brought in a second time"
         }
       ]
     },
