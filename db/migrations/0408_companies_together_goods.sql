@@ -25,7 +25,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_cata
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   most constant integer := 20000; c uuid; d jsonb; pair record; shape jsonb; found jsonb; papers jsonb; steps jsonb := '[]'; part jsonb;
   unbilled jsonb := '[]'; readable uuid[]; items uuid[]; own uuid[]; bills uuid[];
-  catalog jsonb; storage jsonb; kinds jsonb := '{}'; may jsonb; credits jsonb := '[]'; kind text; uses text; BEGIN
+  catalog jsonb; storage jsonb; kinds jsonb := '{}'; may jsonb; credits jsonb := '[]'; kind text; uses text; shapes jsonb; known jsonb; BEGIN
   IF companies IS NULL OR cardinality(companies) NOT BETWEEN 2 AND 50 OR asked IS NULL OR costed IS NULL OR through_day IS NULL OR NOT isfinite(through_day)
      OR platform.ledger_together_companies(companies, released, pinned_fence, epoch) IS DISTINCT FROM companies THEN RETURN NULL; END IF;
   SELECT coalesce(array_agg(x), '{}') INTO readable FROM unnest(companies) x WHERE x = ANY(costed) AND north_star_internal.stock_cost_right(x, released);
@@ -64,10 +64,12 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.query-catalog')->'queries') q
           WHERE q->>'queryId' = replace(y.entity, ':entity.', ':query.') || '_get' AND q->>'lifecycle' = 'active'), y.entity), false));
 
-  WITH may AS MATERIALIZED (SELECT a.seller AS selling_company_id, a.invoice AS invoice_entity_id, a.buyer AS buying_company_id, a.bill AS bill_entity_id
-      FROM jsonb_to_recordset(may) a(seller uuid, invoice text, buyer uuid, bill text)),
-  links AS MATERIALIZED (SELECT b.* FROM platform.intercompany_bills b JOIN may USING (selling_company_id, invoice_entity_id, buying_company_id, bill_entity_id)
-      WHERE (b.tenant_id, b.environment_id) = (t, e)),
+  SELECT coalesce(jsonb_object_agg(concat_ws(' ', a.seller, a.invoice, a.buyer, a.bill), true), '{}') INTO known
+    FROM jsonb_to_recordset(may) a(seller uuid, invoice text, buyer uuid, bill text);
+  -- The pairs are asked as one yes or no (coalesce), not joined: PostgreSQL then expects about as many links as there
+  -- are, and joins what follows by hash. Expecting one, it went through all of them again for each paper.
+  WITH links AS MATERIALIZED (SELECT b.* FROM platform.intercompany_bills b WHERE (b.tenant_id, b.environment_id) = (t, e)
+      AND coalesce(known ? concat_ws(' ', b.selling_company_id, b.invoice_entity_id, b.buying_company_id, b.bill_entity_id), false)),
   docs AS (SELECT DISTINCT selling_company_id AS company, invoice_entity_id AS entity, invoice_record_id AS record FROM links
       UNION SELECT buying_company_id, bill_entity_id, bill_record_id FROM links),
   entries AS MATERIALIZED (SELECT x.company_id, x.record_id, x.entry_id, x.accounting_date, x.reason_code
@@ -183,7 +185,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHERE (s.tenant_id, s.environment_id, s.company_id) = (t, e, c) AND s.item_id = ANY(own);
       steps := steps || part; END LOOP; END IF;
 
-  -- Issued invoices to one of these companies that no bill there stands for.
+  -- Issued invoices to one of these companies that no bill there stands for. What a type of bill looks like is asked
+  -- once: it is read from the whole release.
+  SELECT coalesce(jsonb_object_agg(x.bill, north_star_internal.intercompany_shape(released, x.bill)), '{}') INTO shapes
+    FROM (SELECT DISTINCT b.bill_entity_id AS bill FROM platform.intercompany_bills b
+      WHERE (b.tenant_id, b.environment_id) = (t, e) AND b.selling_company_id = ANY(companies) AND b.replaced_at IS NULL) x;
   FOR d IN SELECT x FROM jsonb_array_elements(north_star_internal.intercompany_declared(released)) x LOOP
     shape := north_star_internal.intercompany_shape(released, d->>'invoiceEntityId');
     CONTINUE WHEN shape IS NULL;
@@ -196,10 +202,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             AND EXISTS (SELECT FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id, x.reason_code)
               = ($1, $2, $3, $7, h.record_id, ''openItem.issue'') AND x.accounting_date <= $8)
             AND NOT EXISTS (SELECT FROM platform.intercompany_bills b WHERE (b.tenant_id, b.environment_id, b.invoice_record_id) = ($1, $2, h.record_id) AND b.replaced_at IS NULL
-              AND NOT north_star_internal.intercompany_bill_over(north_star_internal.intercompany_shape($9, b.bill_entity_id), b.bill_record_id))',
+              AND NOT north_star_internal.intercompany_bill_over($9->b.bill_entity_id, b.bill_record_id))',
           shape->>'number', shape->>'total', shape->>'currency', shape->>'number', shape->>'table', shape->>'company', shape->>'party', shape->>'state')
         INTO part USING t, e, pair.seller, pair.buyer, pair.party,
-          ARRAY[shape#>>'{item,states,open}', shape#>>'{item,states,partiallySettled}', shape#>>'{item,states,settled}'], shape->>'entity', through_day, released;
+          ARRAY[shape#>>'{item,states,open}', shape#>>'{item,states,partiallySettled}', shape#>>'{item,states,settled}'], shape->>'entity', through_day, shapes;
       unbilled := unbilled || part;
       IF jsonb_array_length(unbilled) > most THEN RETURN '{"kind":"narrow"}'; END IF; END LOOP; END LOOP;
 
@@ -243,15 +249,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     EXECUTE uses INTO part USING t, e, pair.side, pair.pairs, pair.credit, companies, kind, pair.of;
     credits := credits || part;
     IF jsonb_array_length(credits) > most THEN RETURN '{"kind":"narrow"}'; END IF; END LOOP;
-  SELECT coalesce(jsonb_agg(jsonb_build_object('company', c.company, 'paper', c.paper, 'other', c.other, 'side', c.side, 'used', c.used, 'lines', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-          'day', x.accounting_date, 'account_id', a.account_id, 'code', a.account_code, 'label', a.label, 'group', a.kind_role_id, 'class', o.role_class,
-          'amount', (CASE WHEN (l.side = 'D') = (o.role_class = 'expense') THEN l.amount ELSE -l.amount END)::text) ORDER BY x.accounting_date, l.entry_id, l.line_number), '[]')
-        FROM platform.ledger_entries x JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, c.company, x.entry_id)
-        JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, c.company, l.account_id)
-        JOIN platform.ledger_core_roles o ON o.role_id = a.kind_role_id
-        WHERE (x.tenant_id, x.environment_id, x.company_id, x.record_id, x.source_type_id) = (t, e, c.company, c.record, c.credit)
-          AND x.accounting_date <= through_day AND o.role_class IN ('income', 'expense'))) ORDER BY c.record, c.paper), '[]')
-    INTO credits FROM jsonb_to_recordset(credits) c(company uuid, paper uuid, other uuid, side text, record uuid, used text, credit text);
+  -- All of them in one step: a search for each credit would go through the whole journal every time.
+  SELECT coalesce(jsonb_agg(w.one ORDER BY w.record, w.paper), '[]') INTO credits FROM (
+    SELECT c.record, c.paper, jsonb_build_object('company', c.company, 'paper', c.paper, 'other', c.other, 'side', c.side, 'used', c.used,
+        'lines', coalesce(jsonb_agg(p.line ORDER BY p.day, p.entry_id, p.line_number) FILTER (WHERE p.line IS NOT NULL), '[]')) AS one
+      FROM ROWS FROM (jsonb_to_recordset(credits) AS (company uuid, paper uuid, other uuid, side text, record uuid, used text, credit text)) WITH ORDINALITY
+          c(company, paper, other, side, record, used, credit, n)
+        LEFT JOIN (SELECT x.company_id, x.record_id, x.source_type_id, x.accounting_date AS day, l.entry_id, l.line_number, jsonb_build_object(
+              'day', x.accounting_date, 'account_id', a.account_id, 'code', a.account_code, 'label', a.label, 'group', a.kind_role_id, 'class', o.role_class,
+              'amount', (CASE WHEN (l.side = 'D') = (o.role_class = 'expense') THEN l.amount ELSE -l.amount END)::text) AS line
+            FROM platform.ledger_entries x JOIN platform.ledger_lines l ON (l.tenant_id, l.environment_id, l.company_id, l.entry_id) = (t, e, x.company_id, x.entry_id)
+            JOIN platform.ledger_accounts a ON (a.tenant_id, a.environment_id, a.company_id, a.account_id) = (t, e, x.company_id, l.account_id)
+            JOIN platform.ledger_core_roles o ON o.role_id = a.kind_role_id
+            WHERE (x.tenant_id, x.environment_id) = (t, e) AND x.company_id = ANY(companies) AND x.accounting_date <= through_day AND o.role_class IN ('income', 'expense')
+              AND x.source_type_id IN (SELECT v->>'credit' FROM jsonb_array_elements(credits) v)) p
+          ON (p.company_id, p.record_id, p.source_type_id) = (c.company, c.record, c.credit)
+      GROUP BY c.n, c.company, c.paper, c.other, c.side, c.record, c.used) w;
   RETURN jsonb_build_object('kind', 'goods', 'papers', papers, 'credits', credits, 'unbilled', unbilled,
     'steps', (SELECT coalesce(jsonb_agg(v ORDER BY v->>'at', v->>'kind' DESC, v->'into' = 'null', v->>'company', (v->>'n')::bigint), '[]') FROM jsonb_array_elements(steps) v),
     'stock', (SELECT coalesce(jsonb_object_agg(s.company_id, jsonb_build_object('account_id', a.account_id, 'code', a.account_code, 'label', a.label, 'group', a.kind_role_id, 'class', 'asset')), '{}')
