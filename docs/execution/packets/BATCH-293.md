@@ -39,6 +39,7 @@ Compared with batch 291 by the picture of the database, this is all: 11 tables, 
 - **A limit on one step and a file that adds and changes** (EXCEL-IN-1 beside the steps of AI-BASE-1): the plan named one step. It names all it does, with their types, when it is planned and before each piece.
 - **Kept chats make no record with its lines at once**, as EXCEL-IN-1 decided: a run taken up after a restart could not tell whether it was made. The person still reads all doubts of such a record, "And … more" one press away, in the new place at the side.
 - **A row of a file that meets somebody else on the record it takes from** (TOTALS-RULE-1) is tried again in a job of a file and when it is taken back, as in a small file. A large change had its own way to go again.
+- **A savepoint of an act** (TOTALS-RULE-1, `act-savepoints`): two places of EXCEL-IN-1 went back by hand; with the notes of the act now, so a limit on what is taken from a record asks again.
 - **What waits for a yes** (START-1 beside ASK-PERSON-1): the list holds acts of a workflow that a clock started, about no record, and questions to the person. Its columns go by whether a workflow can propose anything, no longer by whether it names a record type.
 - **The clock.** 0418 is the only one. A chat, a large change and a file have no clock: the worker asks its own list of what is due. No list of runs was added; a run of a workflow, a chat and a large change stay three things, each with its list from its piece.
 - **`placeOf` was two functions of one name** after the merge, of a page for outside and of a page of one's own; the first has its own name in that file.
@@ -53,3 +54,8 @@ Compared with batch 291 by the picture of the database, this is all: 11 tables, 
 | `record_file_import`, 0424 | 0391 | the job of a file; nobody else stated it since |
 | `agent_run_append`, `agent_run_erase`, `workflow_proposal_rows`, `workflow_unanswerable` | 0420, 0394 | 0422 replaces one line in each and stops where it is not there once |
 | `staff_member_closed_part` (0415), `staff_part_waits` (0419) | | not stated by any piece here; the fourteen rows of formulas stand |
+
+## By hand, all in ONE company of its own types (`batch-293-one-company`)
+- **Held goods.** Paint, lots L-1 and L-2 of 5 each, L-1 held. One yes to three slips of 1, 2 and 1: two leave, one stays with "Number L-1 is held since …"; 5 and 2 lie there. Let go, the same yes takes nothing twice. The slip of the held one is of a time before the others left, so it is refused in words, as by hand; a new slip takes the 1: 4 and 2.
+- **Yes in steps.** One yes to open two orders of 10.00 opens the one the yard agreed to. An order of 28.00 waits for the books, the second step, when one change to many lines makes it 56.00: the yes of the books no longer counts, one yes to many does not open it, and asked anew it begins with the yard.
+- **The clock.** While one job changes forty records a clock starts a workflow of the company: forty of forty, each once, one run, and the 6.00 it read is written once. On a quiet machine the job took 2.5 seconds beside it.
