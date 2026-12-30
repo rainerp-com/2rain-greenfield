@@ -164,8 +164,20 @@ export interface PinnedCatalog {
     readonly queryId: string;
     readonly relationId: string;
   }[];
+  /** The other links it shows by name, each held by its ID in a field. */
+  referenceLabels(queryId: string): NonNullable<ListPreset['referenceLabels']>;
   /** The entity an operation acts on, read from its declared read-back. */
   operationEntity(operation: RegisteredOperationDefinition): string;
+}
+
+interface LinkColumn {
+  readonly columnId: string;
+  readonly field: string;
+  readonly relation?: unknown;
+  readonly reference?: {
+    readonly query: { readonly targetId: string };
+    readonly labelField: { readonly targetId: string };
+  };
 }
 
 const catalogs = new WeakMap<object, PinnedCatalog>();
@@ -228,6 +240,12 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
           dataSourceQueryId?: string;
           surfaceId?: string;
           list?: Pick<SurfaceList, 'columns'>;
+          composition?: {
+            readonly children?: readonly {
+              readonly query: { readonly targetId: string };
+              readonly columns: readonly LinkColumn[];
+            }[];
+          };
         }[];
       }
     ).surfaces ?? [];
@@ -244,6 +262,18 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
   const declaration = parseReversibilityDeclaration(
     (agent as { reversibility?: unknown }).reversibility,
   );
+  /** The columns a person sees: of the list, or of the lines on a record. */
+  const columnsOf = (id: string): readonly LinkColumn[] => {
+    const surfaceId = presetById.get(id)?.surfaceId;
+    if (surfaceId)
+      return (surfaces.find((one) => one.surfaceId === surfaceId)?.list
+        ?.columns ?? []) as readonly LinkColumn[];
+    for (const { composition } of surfaces)
+      for (const child of composition?.children ?? [])
+        if (child.query.targetId === id) return child.columns;
+    return [];
+  };
+  const listed = (id: string) => queryById.get(id)?.queryType === 'list';
   const catalog: PinnedCatalog = {
     reversibility: new Map(
       (declaration?.operations ?? []).map((entry) => [
@@ -273,24 +303,49 @@ export function pinnedCatalog(view: RequestRuntimeView): PinnedCatalog {
     query: (id) =>
       queryById.get(id) ?? queryById.get(matchId(id, queryById.keys()) ?? ''),
     preset: (id) => presetById.get(id),
-    relationLabels: (id) => {
-      const surfaceId = presetById.get(id)?.surfaceId;
-      if (!surfaceId) return [];
-      return (
-        surfaces
-          .find((surface) => surface.surfaceId === surfaceId)
-          ?.list?.columns.flatMap((column) =>
-            column.relation && column.reference
-              ? [
-                  {
-                    fieldId: column.reference.labelField.targetId,
-                    queryId: column.reference.query.targetId,
-                    relationId: column.field,
-                  },
-                ]
-              : [],
-          ) ?? []
-      );
+    relationLabels: (id) =>
+      columnsOf(id).flatMap(({ field, reference, relation }) =>
+        reference &&
+        (relation || (!presetById.has(id) && listed(reference.query.targetId)))
+          ? [
+              {
+                fieldId: reference.labelField.targetId,
+                queryId: reference.query.targetId,
+                relationId: field,
+              },
+            ]
+          : [],
+      ),
+    referenceLabels: (id) => {
+      const preset = presetById.get(id);
+      if (preset) return preset.referenceLabels ?? [];
+      return columnsOf(id).flatMap(({ columnId, field, reference }) => {
+        if (!reference || listed(reference.query.targetId)) return [];
+        // Its page reads each name by itself; a list joins it from the list
+        // that shows every record of that type.
+        const { labelField, query } = reference;
+        const from = queries.find(
+          (one) =>
+            one.queryType === 'list' &&
+            one.sourceEntityId ===
+              queryById.get(query.targetId)?.sourceEntityId &&
+            !one.legalEntityScope &&
+            !one.readModel &&
+            one.selections.some(
+              ({ fieldId }) => fieldId === labelField.targetId,
+            ),
+        );
+        return from
+          ? [
+              {
+                fieldId: labelField.targetId,
+                queryId: from.queryId,
+                referenceId: columnId,
+                sourceFieldId: field,
+              },
+            ]
+          : [];
+      });
     },
     operationEntity: (operation) =>
       'entity' in operation.effect
@@ -503,7 +558,10 @@ function compactField(field: {
   };
 }
 
-function findQueryFor(catalog: PinnedCatalog, entityId: string): string | null {
+export function findQueryFor(
+  catalog: PinnedCatalog,
+  entityId: string,
+): string | null {
   const name = localName(entityId);
   for (const suffix of ['_list', '_resolve', '_search']) {
     const match = catalog.queries.find(

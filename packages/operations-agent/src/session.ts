@@ -13,6 +13,25 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { RecordInquirySchema } from '../../canonical-model/src/read-model-dependencies.js';
+import {
+  exampleIntent,
+  exampleOf,
+  exampleQuery,
+  rightExample,
+} from './tool-examples.js';
+import {
+  BAD_MARK,
+  formWords,
+  inFormWords,
+  mostThatFit,
+  partOf,
+  placeOf,
+  reportMark,
+  reportPart,
+  rowsGiven,
+  tooWide,
+} from './whole-answers.js';
 import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
@@ -626,6 +645,29 @@ interface ChildSnapshot {
   readonly rows: readonly (readonly [string, number])[];
 }
 
+/** BOOKS-READ-1: the links of a list by name, and those that are kept back. */
+interface ListNames {
+  readonly relations: ReturnType<PinnedCatalog['relationLabels']>;
+  readonly references: NonNullable<
+    NonNullable<ReturnType<PinnedCatalog['preset']>>['referenceLabels']
+  >;
+  readonly kept: readonly string[];
+}
+/** What is asked of one list. */
+interface ListAsk {
+  search?: string;
+  view?: string;
+  filters?: readonly ImmutableJsonValue[];
+  parent?: Record<string, ImmutableJsonValue>;
+  scope?: 'parentScope' | 'referenceScope';
+  /** The archived ones too, each marked: to find one to bring back. */
+  archived?: true;
+  cursor?: string;
+  /** BOOKS-READ-1: the links to name, as far as the person may see them. */
+  names?: ListNames;
+}
+const READ_TOOLS: ReadonlySet<string> = new Set(['erp_discover', 'erp_query']);
+
 /** The sentences an engine committed with; nothing when it said none. */
 export function committedNotes(result: ImmutableJsonValue | undefined): {
   readonly notes?: readonly string[];
@@ -692,6 +734,45 @@ interface StoredPlan {
 class ToolInputError extends Error {
   override name = 'ToolInputError';
 }
+/** BOOKS-READ-1: the shape was wrong, so a right example stands beside it. */
+class WrongShape extends ToolInputError {
+  constructor(
+    message: string,
+    readonly example?: string,
+  ) {
+    super(message);
+  }
+}
+/** What was refused in a wrong shape, with the example of what it was for. */
+async function withExample<T>(work: () => Promise<T>, right: () => unknown) {
+  try {
+    return await work();
+  } catch (error) {
+    throw error instanceof WrongShape && error.example === undefined
+      ? new WrongShape(error.message, rightExample(right()))
+      : error;
+  }
+}
+const DISCOVER_INPUT = new Set([
+  'mode',
+  'search',
+  'canonicalIds',
+  'cursor',
+  'limit',
+]);
+const INTENT_WORDS = new Set([
+  'operationId',
+  'kind',
+  'target',
+  'values',
+  'patch',
+  'relations',
+  'arguments',
+  'selection',
+  'change',
+  'job',
+  'turn',
+]);
 
 type TargetIssueBinding = Extract<
   OpenItemOperationBinding,
@@ -817,7 +898,11 @@ export class OperationsAgentSession {
         options.signal,
         options.leave,
       );
-      outcome = { content: this.#bounded(content), isError: false };
+      outcome = {
+        // A read says itself which part it is; it is never cut here.
+        content: READ_TOOLS.has(tool) ? content : this.#bounded(content),
+        isError: false,
+      };
     } catch (error) {
       if (error instanceof DeedNotKept) throw error;
       outcome = {
@@ -831,7 +916,7 @@ export class OperationsAgentSession {
                   typeof error.sentence === 'string'
                     ? error.sentence
                     : this.#inWords(error, error.message)
-                }`
+                }${error instanceof WrongShape ? (error.example ?? exampleOf(tool, input)) : ''}`
               : String(error),
         },
         isError: true,
@@ -850,10 +935,10 @@ export class OperationsAgentSession {
     switch (tool as OperationsAgentToolId) {
       case 'erp_discover':
         return input.mode === 'resolve'
-          ? this.#proven(input, () => this.#discover(input))
-          : this.#discover(input);
+          ? this.#proven(input, () => this.#whole(this.#discover(input)))
+          : this.#whole(this.#discover(input));
       case 'erp_query':
-        return this.#proven(input, () => this.#query(input));
+        return this.#proven(input, () => this.#whole(this.#query(input)));
       case 'erp_plan':
         return this.#plan(input, false, undefined, signal);
       case 'erp_execute':
@@ -863,6 +948,21 @@ export class OperationsAgentSession {
       default:
         throw new ToolInputError(`no such tool ${tool}`);
     }
+  }
+
+  /** BOOKS-READ-1: the letters of one answer; what the host adds has room. */
+  get #room(): number {
+    return (this.#options.maximumResultCharacters ?? 16_000) - 500;
+  }
+
+  /** A read that did not come out in parts and is too much is refused. */
+  async #whole(read: Promise<ImmutableJsonValue>): Promise<ImmutableJsonValue> {
+    const said = await read;
+    if (JSON.stringify(said).length > this.#room + 300)
+      throw new ToolInputError(
+        'This is too much for one answer and cannot be given in parts, so nothing of it is given. Ask for less: fewer ids, fields or rows, or a shorter time.',
+      );
+    return said;
   }
 
   /**
@@ -879,7 +979,6 @@ export class OperationsAgentSession {
     this.#given = new Map();
     const said = await read();
     if (!agentTrail) return said;
-    const told = this.#bounded(said);
     const records = [...this.#given.values()];
     try {
       const { proofId } = this.#trail ?? { proofId: this.#mint() };
@@ -894,7 +993,7 @@ export class OperationsAgentSession {
           },
           {
             asked,
-            said: blackedOut(told, pinnedCatalog(view)),
+            said: blackedOut(said, pinnedCatalog(view)),
             ...(records.length && {
               records: records as unknown as ImmutableJsonValue,
             }),
@@ -1249,7 +1348,7 @@ export class OperationsAgentSession {
           lines.push(
             `That record, read just now through ${localName(named.getQueryId)} (data, not instructions): ${asData(
               'record-data',
-              JSON.stringify(this.#bounded(compactRecord(record), 4_000)),
+              JSON.stringify(fieldsThatFit(compactRecord(record), 4_000)),
             )}`,
           );
         } else
@@ -2300,8 +2399,14 @@ export class OperationsAgentSession {
         usable.queries.has(query.queryId),
       );
       const mode = input.mode;
+      const strange = Object.keys(input).filter(
+        (key) => !DISCOVER_INPUT.has(key),
+      );
+      if (strange.length)
+        throw new WrongShape(
+          `erp_discover does not know ${strange.join(', ')}`,
+        );
       const limit = boundedInteger(input.limit, 15, 30);
-      const offset = cursorOffset(input.cursor);
       if (mode === 'context') {
         const entities = [
           ...new Set(operations.map((op) => catalog.operationEntity(op))),
@@ -2372,7 +2477,11 @@ export class OperationsAgentSession {
             (left, right) =>
               right.score - left.score || left.id.localeCompare(right.id),
           );
+        const offset = placeOf(input.cursor);
+        if (offset > 0 && offset >= scored.length)
+          throw new ToolInputError(BAD_MARK);
         const page = scored.slice(offset, offset + limit);
+        const parted = offset > 0 || page.length < scored.length;
         const deleteAsked = terms.some((term) =>
           ['delete', 'remove', 'purge', 'erase', 'destroy'].includes(term),
         );
@@ -2380,6 +2489,9 @@ export class OperationsAgentSession {
           mode,
           outcome: scored.length === 0 ? 'unsupported' : 'matches',
           results: page.map((entry) => entry.summary),
+          ...(parted && {
+            given: rowsGiven(offset, page.length, scored.length),
+          }),
           ...(offset + limit < scored.length
             ? { nextCursor: String(offset + limit) }
             : {}),
@@ -2397,7 +2509,10 @@ export class OperationsAgentSession {
         };
       }
       if (mode === 'contracts') {
-        const ids = stringList(input.canonicalIds, 'canonicalIds').slice(0, 5);
+        const all = stringList(input.canonicalIds, 'canonicalIds');
+        if (!all.length)
+          throw new WrongShape('contracts needs canonicalIds, at least one');
+        const ids = all.slice(0, 5);
         const sources = new Map<string, ImmutableJsonValue>();
         for (const id of ids) {
           const query = catalog.query(id);
@@ -2410,51 +2525,73 @@ export class OperationsAgentSession {
           );
           if (found) sources.set(id, found);
         }
-        return {
-          mode,
-          contracts: await Promise.all(
-            ids.map(async (id) => {
-              const operation = catalog.operation(id);
-              if (operation) {
-                if (!usable.operations.has(operation.operationId))
-                  return { id, outcome: 'denied' };
-                // BOOKS-HANDS-1: the accounts its review would offer, by name.
-                const accounts =
-                  'openItem' in operation &&
-                  operation.openItem &&
-                  requiresIssueReview(view, operation.operationId)
-                    ? ((await this.#options.runtime
-                        .moneyAccounts?.(
-                          view,
-                          operation.operationId,
-                          this.#options.companyId,
-                        )
-                        .catch(() => [])) ?? [])
-                    : [];
-                return {
-                  ...operationContract(catalog, operation),
-                  ...(accounts.length > 1 ? { accounts: [...accounts] } : {}),
-                };
-              }
-              const query = catalog.query(id);
-              const source = sources.get(id);
-              if (query)
-                return usable.queries.has(query.queryId)
-                  ? {
-                      ...queryContract(catalog, query),
-                      ...(isRecord(source) && { addedUpBy: source.columns! }),
-                    }
-                  : { id, outcome: 'denied' };
-              return source ?? { id, outcome: 'not-found' };
+        const contracts: ImmutableJsonValue[] = await Promise.all(
+          ids.map(async (id) => {
+            const operation = catalog.operation(id);
+            if (operation) {
+              if (!usable.operations.has(operation.operationId))
+                return { id, outcome: 'denied' };
+              // BOOKS-HANDS-1: the accounts its review would offer, by name.
+              const accounts =
+                'openItem' in operation &&
+                operation.openItem &&
+                requiresIssueReview(view, operation.operationId)
+                  ? ((await this.#options.runtime
+                      .moneyAccounts?.(
+                        view,
+                        operation.operationId,
+                        this.#options.companyId,
+                      )
+                      .catch(() => [])) ?? [])
+                  : [];
+              return {
+                ...operationContract(catalog, operation),
+                example: { intents: [exampleIntent(catalog, operation)] },
+                ...(accounts.length > 1 ? { accounts: [...accounts] } : {}),
+              };
+            }
+            const query = catalog.query(id);
+            const source = sources.get(id);
+            if (query)
+              return usable.queries.has(query.queryId)
+                ? {
+                    ...queryContract(catalog, query),
+                    example: exampleQuery(query),
+                    ...(isRecord(source) && { addedUpBy: source.columns! }),
+                  }
+                : { id, outcome: 'denied' };
+            return source ?? { id, outcome: 'not-found' };
+          }),
+        );
+        const skip = placeOf(input.cursor);
+        const make = (rows: number) => {
+          const notGiven = all.slice(rows);
+          return {
+            mode,
+            contracts: contracts.slice(0, rows),
+            ...(notGiven.length && {
+              notGiven,
+              notGivenMeans: 'Ask for these in a call of their own.',
             }),
-          ),
+          };
         };
+        const rows = skip ? 0 : mostThatFit(contracts.length, this.#room, make);
+        if (rows) return make(rows);
+        // The first one alone is too much: its lists come row by row.
+        const part = partOf(
+          contracts[0] as Record<string, ImmutableJsonValue>,
+          skip,
+          this.#room,
+          (contract, more) => ({ ...make(1), contracts: [contract], ...more }),
+        );
+        if (!part) throw tooWide(`The contract of ${ids[0]!}`, contracts[0]);
+        return part;
       }
       if (mode === 'resolve') {
         const text = requiredText(input.search, 'search');
         const [entityHint] = stringList(input.canonicalIds, 'canonicalIds');
         if (!entityHint)
-          throw new ToolInputError(
+          throw new WrongShape(
             'resolve needs canonicalIds: [the entity id or its local name]',
           );
         const entity = localName(entityHint).replace(
@@ -2489,32 +2626,49 @@ export class OperationsAgentSession {
             queryId: query.queryId,
             arguments: withScope(query, { text }, this.#options.companyId),
           });
-          this.#learn(query.sourceEntityId, result.records.slice(0, limit));
-          if (result.records.length > 0 || !list)
-            return {
-              mode,
-              queryId: query.queryId,
-              outcome: result.outcome,
-              candidates: result.records
-                .slice(0, limit)
-                .map((record) => compactRecord(record)),
-            };
+          if (result.records.length > 0 || !list) {
+            const { content, records } = this.#found(
+              query,
+              result.records,
+              limit,
+              input.cursor,
+              (rows, more) => ({
+                mode,
+                queryId: query.queryId,
+                outcome: result.outcome,
+                candidates: rows.map(({ row }) => row),
+                ...more,
+              }),
+            );
+            this.#learn(query.sourceEntityId, records);
+            return content;
+          }
         }
-        const listed = await this.#list(view, list!, { search: text }, 10);
-        this.#learn(list!.sourceEntityId, listed.records);
-        return {
-          mode,
-          queryId: list!.queryId,
-          outcome:
-            listed.records.length === 1
-              ? 'exact'
-              : listed.records.length === 0
-                ? 'not-found'
-                : 'ambiguous',
-          candidates: listed.records.map((record) => compactRecord(record)),
-        };
+        const { content, records } = await this.#listed(
+          view,
+          list!,
+          {
+            search: text,
+            ...(typeof input.cursor === 'string' && input.cursor
+              ? { cursor: input.cursor }
+              : {}),
+          },
+          input.limit === undefined ? 10 : limit,
+          catalog,
+          null,
+          (rows, more, total) => ({
+            mode,
+            queryId: list!.queryId,
+            outcome:
+              total === 0 ? 'not-found' : total === 1 ? 'exact' : 'ambiguous',
+            candidates: rows,
+            ...more,
+          }),
+        );
+        this.#learn(list!.sourceEntityId, records);
+        return content;
       }
-      throw new ToolInputError(
+      throw new WrongShape(
         'mode must be one of context, search, contracts, resolve',
       );
     });
@@ -2562,9 +2716,9 @@ export class OperationsAgentSession {
         queryId,
         company: this.#options.companyId,
         words,
-        offset: cursorOffset(cursor),
+        offset: placeOf(cursor),
         most: limit,
-        letters: (this.#options.maximumResultCharacters ?? 16_000) - 500,
+        letters: this.#room,
       },
     );
     if (!answer) return null;
@@ -2588,213 +2742,512 @@ export class OperationsAgentSession {
     return { ...answer.content, ...(all.length && notUsedWords(all)) };
   }
 
-  #query(
-    input: Record<string, ImmutableJsonValue>,
-  ): Promise<ImmutableJsonValue> {
-    return this.#run(async (view) => {
-      const catalog = pinnedCatalog(view);
-      const asked = requiredText(input.queryId, 'queryId');
-      const query = catalog.query(asked);
-      const args = isRecord(input.arguments) ? input.arguments : {};
-      for (const key of Object.keys(args))
-        if (hostOwnedKeys.has(key))
-          throw new ToolInputError(`${key} is supplied by the host`);
-      const limit = boundedInteger(input.limit, 25, 100);
-      // What the tool does not know is said, never dropped without a word.
-      const outside = [
-        ...Object.keys(input).filter((key) => !QUERY_INPUT.has(key)),
-        ...(input.arguments !== undefined && !isRecord(input.arguments)
-          ? ['arguments (it is an object)']
-          : []),
-      ];
-      if (!query) {
-        const answer = await this.#source(
-          view,
-          asked,
-          args,
-          limit,
-          input.cursor,
-          [
-            ...outside,
-            ...(input.selection === undefined
-              ? []
-              : ['selection (name columns in "by" or "figures")']),
-          ],
-        );
-        return (
-          answer ?? {
-            queryId: asked,
-            outcome: 'unsupported',
-            reason:
-              'no query, report or source of this company has this id. What a company did not add in Customize is not there: say so, and that a report on it can be added there.',
-          }
-        );
-      }
-      const queryId = query.queryId;
-      // The records of a list, added up or picked by conditions.
-      if (
-        query.queryType === 'list' &&
-        SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
-        !Object.hasOwn(args, 'metric')
-      ) {
-        const { search, view: listed, filters, parent, ...words } = args;
-        const instead = Object.entries({
-          search,
-          view: listed,
-          filters,
-          parent,
-        })
-          .filter(([, value]) => value !== undefined)
-          .map(
-            ([word]) =>
-              `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
-          );
-        const answer = await this.#source(
-          view,
-          queryId,
-          ['by', 'figures', 'rows'].some((word) => Object.hasOwn(words, word))
-            ? words
-            : { ...words, rows: true },
-          limit,
-          input.cursor,
-          [...outside, ...instead],
-        );
-        return (
-          answer ?? {
-            queryId,
-            outcome: 'unsupported',
-            reason:
-              'the records of this list cannot be added up; list them with "search", "view" or "filters"',
-          }
-        );
-      }
-      const said = <T extends Record<string, ImmutableJsonValue>>(
-        answer: T,
-      ) => {
-        const unused = [
-          ...outside,
-          ...unusedArguments(query, args),
-          ...(input.cursor !== undefined && query.queryType !== 'list'
-            ? ['cursor']
-            : []),
-        ];
-        return unused.length ? { ...answer, ...notUsedWords(unused) } : answer;
-      };
-      const selection = Array.isArray(input.selection)
-        ? input.selection.filter((id): id is string => typeof id === 'string')
-        : null;
-      if (query.queryType === 'aggregate') {
-        const result = await this.#options.runtime.queryGateway.invokeAggregate(
-          view,
+  /**
+   * BOOKS-READ-1: one page of a list, with as many rows as fit. Where some did
+   * not, the list is asked again for exactly those that did, so that its own
+   * mark stands right behind the last row that is given.
+   */
+  async #listed(
+    view: RequestRuntimeView,
+    query: QueryCatalogEntry,
+    request: ListAsk,
+    limit: number,
+    catalog: PinnedCatalog,
+    selection: readonly string[] | null,
+    make: (
+      rows: readonly ImmutableJsonValue[],
+      more: Record<string, ImmutableJsonValue>,
+      total: number,
+    ) => Record<string, ImmutableJsonValue>,
+  ): Promise<{
+    content: Record<string, ImmutableJsonValue>;
+    records: readonly SemanticRecordDto[];
+  }> {
+    const names = await this.#namesOf(view, catalog, query.queryId);
+    for (let asked = limit; ;) {
+      const listed = await this.#list(
+        view,
+        query,
+        { ...request, names },
+        asked,
+        catalog,
+      );
+      const { records, nextCursor, before } = listed;
+      const total = listed.total ?? before + records.length;
+      const rows = records.map((record) =>
+        compactRecord(record, selection ?? listed.presentationFields ?? null, {
+          links: true,
+        }),
+      );
+      const parted = nextCursor !== null || before > 0;
+      const keptBack = selection
+        ? names.kept.filter((id) => selection.includes(id))
+        : names.kept;
+      const answer = (count: number) =>
+        make(
+          rows.slice(0, count),
           {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId,
-            arguments: withScope(
-              query,
-              declaredOnly(query, args),
-              this.#options.companyId,
-            ),
+            ...((parted || count < rows.length) && {
+              given: rowsGiven(before, count, total),
+            }),
+            ...((nextCursor ?? (count < rows.length || null)) && {
+              nextCursor: nextCursor ?? 'x'.repeat(400),
+            }),
+            ...(keptBack.length && {
+              keptBack,
+              keptBackMeans:
+                'These links have names that this person may not see. Say so if it matters.',
+            }),
           },
+          total,
         );
-        return said({
-          queryId,
-          outcome: result.outcome,
-          value: canonicalDecimal(result.value.value),
-        });
-      }
-      if (query.queryType === 'list') {
-        if (Object.hasOwn(args, 'metric')) {
-          const metricId = requiredText(args.metric, 'arguments.metric');
-          const metric = catalog.metricCards?.find(
-            (card) => card.metricId === metricId && card.queryId === queryId,
-          );
-          if (!metric || Object.keys(args).length !== 1)
-            throw new ToolInputError(
-              'Choose a declared Today metric without overriding its list arguments.',
-            );
-          return this.#metric(view, query, metric, catalog);
-        }
-        const listed = await this.#list(
-          view,
-          query,
-          {
-            ...(typeof args.search === 'string' ? { search: args.search } : {}),
-            ...(typeof args.view === 'string' ? { view: args.view } : {}),
-            ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
-            ...(isRecord(args.parent) ? { parent: args.parent } : {}),
-            ...(args.archived === true ? { archived: true } : {}),
-            ...(typeof input.cursor === 'string'
-              ? { cursor: input.cursor }
-              : {}),
-          },
-          limit,
-          catalog,
-        );
-        for (const record of listed.records.slice(0, 10))
-          this.#touch(query.sourceEntityId, record, false);
-        this.#learn(query.sourceEntityId, listed.records);
-        return said({
-          queryId,
-          outcome: listed.records.length === 0 ? 'not-found' : 'exact',
-          records: listed.records.map((record) =>
-            compactRecord(
-              record,
-              selection ?? listed.presentationFields ?? null,
-            ),
+      const count = mostThatFit(rows.length, this.#room, answer);
+      if (count === rows.length) return { content: answer(count), records };
+      if (!count)
+        throw tooWide(`Record ${records[0]!.recordId}`, records[0]!.values);
+      asked = count;
+    }
+  }
+
+  /** The same for records that came all at once: the mark counts them. */
+  #found(
+    query: QueryCatalogEntry,
+    records: readonly SemanticRecordDto[],
+    limit: number,
+    cursor: ImmutableJsonValue | undefined,
+    make: (
+      rows: readonly { readonly row: ImmutableJsonValue }[],
+      more: Record<string, ImmutableJsonValue>,
+    ) => Record<string, ImmutableJsonValue>,
+    selection: readonly string[] | null = null,
+  ): {
+    content: Record<string, ImmutableJsonValue>;
+    records: readonly SemanticRecordDto[];
+  } {
+    const skip = placeOf(cursor);
+    if (skip > 0 && skip >= records.length) throw new ToolInputError(BAD_MARK);
+    // It reads no further than its own bound, and cannot say what is behind it.
+    const bound =
+      query.queryType !== 'get' &&
+      records.length > 1 &&
+      records.length >= (query.maximumResultCount ?? Infinity);
+    const page = records.slice(skip, skip + limit);
+    const rows = page.map((record) => ({
+      row: compactRecord(record, selection),
+    }));
+    const answer = (count: number) =>
+      make(rows.slice(0, count), {
+        ...((bound || skip > 0 || count < records.length) && {
+          given: rowsGiven(
+            skip,
+            count,
+            bound ? `at least ${String(records.length)}` : records.length,
           ),
-          ...(listed.nextCursor ? { nextCursor: listed.nextCursor } : {}),
-        });
-      }
-      const argumentsForType =
-        query.queryType === 'get'
-          ? {
-              recordId: requiredText(
-                args.recordId,
-                'arguments.recordId',
-              ).toLowerCase(),
-              ...(isAvailabilityQuery(query)
-                ? { availability: requiredWindow(args.availability) }
-                : {}),
-              ...(takesInquiry(query) && isRecord(args.inquiry)
-                ? { inquiry: args.inquiry }
-                : {}),
-            }
-          : query.queryType === 'search' || query.queryType === 'resolve'
-            ? { text: requiredText(args.text, 'arguments.text') }
-            : declaredOnly(query, args);
+        }),
+        ...(skip + count < records.length && {
+          nextCursor: String(skip + count),
+        }),
+        ...(bound && {
+          boundMeans:
+            'It looks no further than this. There may be more: use more words, or the list of this type.',
+        }),
+      });
+    const count = mostThatFit(rows.length, this.#room, answer);
+    if (!count && rows.length)
+      throw tooWide(`Record ${page[0]!.recordId}`, page[0]!.values);
+    return { content: answer(count), records: page.slice(0, count) };
+  }
+
+  /** The links a person sees by name on a list, as far as this person may. */
+  async #namesOf(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    queryId: string,
+  ): Promise<ListNames> {
+    const { queryGateway } = this.#options.runtime;
+    const may = async (labelQuery: string, fieldId: string) => {
+      const scoped = catalog.query(labelQuery)?.legalEntityScope !== undefined;
+      return (
+        (await queryGateway
+          .previewEligibility(
+            view as never,
+            labelQuery,
+            scoped ? this.#options.companyId : null,
+            'label',
+            [fieldId],
+          )
+          // It only asks before; the read decides.
+          .catch(() => 'eligible')) === 'eligible'
+      );
+    };
+    const [relations, references] = [
+      catalog.relationLabels(queryId),
+      catalog.referenceLabels(queryId),
+    ];
+    const shown = await Promise.all(
+      [...relations, ...references].map((one) => may(one.queryId, one.fieldId)),
+    );
+    return {
+      relations: relations.filter((_, at) => shown[at]),
+      references: references.filter((_, at) => shown[relations.length + at]),
+      kept: [
+        ...relations.map((one) => one.relationId),
+        ...references.map((one) => one.referenceId),
+      ].filter((_, at) => !shown[at]),
+    };
+  }
+
+  /**
+   * BOOKS-READ-1: a report that opens on a record. Its own form says which words
+   * it knows; one that it does not, or a value it cannot take, is refused in
+   * words: it never answers another question than the one that was asked.
+   */
+  async #report(
+    view: RequestRuntimeView,
+    query: QueryCatalogEntry,
+    args: Record<string, ImmutableJsonValue>,
+    limit: number,
+    cursor: ImmutableJsonValue | undefined,
+    said: (
+      answer: Record<string, ImmutableJsonValue>,
+    ) => Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const { recordId: named, inquiry, ...beside } = args;
+    if (inquiry !== undefined && !isRecord(inquiry))
+      throw new WrongShape('arguments.inquiry must be an object');
+    const words = { ...beside, ...(inquiry ?? {}) };
+    for (const [word, value] of Object.entries(beside))
+      if (inquiry && Object.hasOwn(inquiry, word) && inquiry[word] !== value)
+        throw new ToolInputError(
+          `"${word}" is said twice, with two values. Say it once.`,
+        );
+    const recordId = (
+      named === undefined
+        ? this.#options.companyId
+        : requiredText(named, 'arguments.recordId')
+    ).toLowerCase();
+    const read = async (more: Record<string, ImmutableJsonValue>) => {
       const result = await this.#options.runtime.queryGateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId,
-        arguments: withScope(query, argumentsForType, this.#options.companyId),
+        queryId: query.queryId,
+        arguments: withScope(
+          query,
+          { recordId, ...more },
+          this.#options.companyId,
+        ),
       });
-      for (const record of result.records.slice(0, 10))
-        this.#touch(query.sourceEntityId, record, false);
-      if (result.outcome !== 'unsupported') {
-        const exactId =
-          query.queryType === 'get' &&
-          result.outcome === 'exact' &&
-          result.records.length === 1 &&
-          typeof argumentsForType.recordId === 'string'
-            ? argumentsForType.recordId
-            : undefined;
-        this.#learn(
-          query.sourceEntityId,
-          result.records.slice(0, limit),
-          exactId,
-        );
+      const [record] = result.outcome === 'exact' ? result.records : [];
+      for (const [field, value] of Object.entries(record?.values ?? {})) {
+        const report = RecordInquirySchema.safeParse(value);
+        if (report.success)
+          return { result, record: record!, field, report: report.data };
       }
+      return { result, report: null };
+    };
+    // The report's form, read only where there are words to hold against it.
+    const form = Object.keys(words).length
+      ? (await read({ describe: true })).report?.inputs
+      : [];
+    const mark = reportMark(cursor);
+    const { words: asked, unknown } = inFormWords(words, form ?? []);
+    const answer = await read({
+      inquiry: { ...asked, ...(mark?.page ? { cursor: mark.page } : {}) },
+    });
+    const { result, report } = answer;
+    if (!report) {
+      if (form?.length && result.outcome === 'not-found')
+        throw new WrongShape(
+          `${
+            unknown.length
+              ? `This report does not know ${unknown.map((one) => `"${one}"`).join(', ')}`
+              : 'This report cannot take one of these values, or not all of them together'
+          }, so nothing is given. ${formWords(form)} An ID stands with the rows of the report that opens this one.`,
+        );
       return said({
-        queryId,
+        queryId: query.queryId,
         outcome: result.outcome,
-        records: result.records
-          .slice(0, limit)
-          .map((record) => compactRecord(record, selection)),
-        ...(result.records.length > limit ? { truncated: true } : {}),
+        records: [],
         ...(result.unsupportedReason
           ? { reason: result.unsupportedReason }
           : {}),
       });
+    }
+    const wrong = report.inputs.filter((one) => one.refused);
+    if (wrong.length)
+      throw new WrongShape(
+        `${wrong.map((one) => `"${one.name}" (${one.label}): ${one.refused!}`).join(' ')} ${formWords(report.inputs)}`,
+      );
+    if (!report.tables.length)
+      throw new ToolInputError(
+        `${report.notes.join('. ')}. ${
+          mark
+            ? 'Ask again without a cursor, and use nothing of the parts before.'
+            : `Nothing is given. ${formWords(report.inputs)}`
+        }`,
+      );
+    const { record, field } = answer;
+    const content = reportPart(report, {
+      mark,
+      question: [query.queryId, recordId, asked],
+      most: limit,
+      letters: this.#room,
+      wrap: (part, more) =>
+        said({
+          queryId: query.queryId,
+          outcome: 'exact',
+          records: [{ recordId: record.recordId, values: { [field]: part } }],
+          ...more,
+        }),
     });
+    this.#touch(query.sourceEntityId, record, false);
+    this.#learn(query.sourceEntityId, [record], recordId);
+    return content;
+  }
+
+  #query(
+    input: Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    return this.#run((view) => {
+      const query =
+        typeof input.queryId === 'string'
+          ? pinnedCatalog(view).query(input.queryId)
+          : undefined;
+      const read = () => this.#queryOf(view, input);
+      return query ? withExample(read, () => exampleQuery(query)) : read();
+    });
+  }
+
+  async #queryOf(
+    view: RequestRuntimeView,
+    input: Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const catalog = pinnedCatalog(view);
+    const asked = requiredText(input.queryId, 'queryId');
+    const query = catalog.query(asked);
+    const args = isRecord(input.arguments) ? input.arguments : {};
+    for (const key of Object.keys(args))
+      if (hostOwnedKeys.has(key))
+        throw new ToolInputError(`${key} is supplied by the host`);
+    const limit = boundedInteger(input.limit, 25, 100);
+    // What the tool does not know is said, never dropped without a word.
+    const outside = [
+      ...Object.keys(input).filter((key) => !QUERY_INPUT.has(key)),
+      ...(input.arguments !== undefined && !isRecord(input.arguments)
+        ? ['arguments (it is an object)']
+        : []),
+    ];
+    if (!query) {
+      const answer = await this.#source(
+        view,
+        asked,
+        args,
+        limit,
+        input.cursor,
+        [
+          ...outside,
+          ...(input.selection === undefined
+            ? []
+            : ['selection (name columns in "by" or "figures")']),
+        ],
+      );
+      return (
+        answer ?? {
+          queryId: asked,
+          outcome: 'unsupported',
+          reason:
+            'no query, report or source of this company has this id. What a company did not add in Customize is not there: say so, and that a report on it can be added there.',
+        }
+      );
+    }
+    const queryId = query.queryId;
+    // The records of a list, added up or picked by conditions.
+    if (
+      query.queryType === 'list' &&
+      SOURCE_WORDS.some((word) => Object.hasOwn(args, word)) &&
+      !Object.hasOwn(args, 'metric')
+    ) {
+      const { search, view: listed, filters, parent, ...words } = args;
+      const instead = Object.entries({
+        search,
+        view: listed,
+        filters,
+        parent,
+      })
+        .filter(([, value]) => value !== undefined)
+        .map(
+          ([word]) =>
+            `arguments.${word} (with "by", "figures" or "rows" say it in "conditions")`,
+        );
+      const answer = await this.#source(
+        view,
+        queryId,
+        ['by', 'figures', 'rows'].some((word) => Object.hasOwn(words, word))
+          ? words
+          : { ...words, rows: true },
+        limit,
+        input.cursor,
+        [...outside, ...instead],
+      );
+      return (
+        answer ?? {
+          queryId,
+          outcome: 'unsupported',
+          reason:
+            'the records of this list cannot be added up; list them with "search", "view" or "filters"',
+        }
+      );
+    }
+    const known = [
+      ...query.selections.map(({ fieldId }) => fieldId),
+      ...catalog.relationLabels(queryId).map((one) => one.relationId),
+      ...catalog.referenceLabels(queryId).map((one) => one.referenceId),
+    ];
+    const picked = Array.isArray(input.selection)
+      ? input.selection
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => ({
+            id,
+            found: matchId(id, known, localName(query.sourceEntityId)),
+          }))
+      : null;
+    // A total or a figure of a page is named by its whole ID alone.
+    const selection = picked?.map(({ id, found }) => found ?? id) ?? null;
+    const said = (
+      answer: Record<string, ImmutableJsonValue>,
+    ): Record<string, ImmutableJsonValue> => {
+      const unused = [
+        ...outside,
+        ...(takesInquiry(query) ? [] : unusedArguments(query, args)),
+        ...(input.cursor !== undefined && query.queryType === 'aggregate'
+          ? ['cursor']
+          : []),
+        ...(picked ?? [])
+          .filter(
+            ({ id, found }) =>
+              !found &&
+              !(Array.isArray(answer.records) ? answer.records : []).some(
+                (one) =>
+                  isRecord(one) &&
+                  isRecord(one.values) &&
+                  Object.hasOwn(one.values, id),
+              ),
+          )
+          .map(({ id }) => `selection "${id}"`),
+      ];
+      return unused.length ? { ...answer, ...notUsedWords(unused) } : answer;
+    };
+    if (query.queryType === 'aggregate') {
+      const result = await this.#options.runtime.queryGateway.invokeAggregate(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId,
+          arguments: withScope(
+            query,
+            declaredOnly(query, args),
+            this.#options.companyId,
+          ),
+        },
+      );
+      return said({
+        queryId,
+        outcome: result.outcome,
+        value: canonicalDecimal(result.value.value),
+      });
+    }
+    if (query.queryType === 'list') {
+      if (Object.hasOwn(args, 'metric')) {
+        const metricId = requiredText(args.metric, 'arguments.metric');
+        const metric = catalog.metricCards?.find(
+          (card) => card.metricId === metricId && card.queryId === queryId,
+        );
+        if (!metric || Object.keys(args).length !== 1)
+          throw new ToolInputError(
+            'Choose a declared Today metric without overriding its list arguments.',
+          );
+        return this.#metric(view, query, metric, catalog);
+      }
+      const { content, records } = await this.#listed(
+        view,
+        query,
+        {
+          ...(typeof args.search === 'string' ? { search: args.search } : {}),
+          ...(typeof args.view === 'string' ? { view: args.view } : {}),
+          ...(Array.isArray(args.filters) ? { filters: args.filters } : {}),
+          ...(isRecord(args.parent) ? { parent: args.parent } : {}),
+          ...(args.archived === true ? { archived: true } : {}),
+          ...(typeof input.cursor === 'string' && input.cursor
+            ? { cursor: input.cursor }
+            : {}),
+        },
+        limit,
+        catalog,
+        selection,
+        (rows, more) =>
+          said({
+            queryId,
+            outcome: rows.length === 0 ? 'not-found' : 'exact',
+            records: rows,
+            ...more,
+          }),
+      );
+      for (const record of records.slice(0, 10))
+        this.#touch(query.sourceEntityId, record, false);
+      this.#learn(query.sourceEntityId, records);
+      return content;
+    }
+    if (takesInquiry(query))
+      return this.#report(view, query, args, limit, input.cursor, said);
+    const argumentsForType =
+      query.queryType === 'get'
+        ? {
+            recordId: requiredText(
+              args.recordId,
+              'arguments.recordId',
+            ).toLowerCase(),
+            ...(isAvailabilityQuery(query)
+              ? { availability: requiredWindow(args.availability) }
+              : {}),
+          }
+        : query.queryType === 'search' || query.queryType === 'resolve'
+          ? { text: requiredText(args.text, 'arguments.text') }
+          : declaredOnly(query, args);
+    const result = await this.#options.runtime.queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: withScope(query, argumentsForType, this.#options.companyId),
+    });
+    const { content, records } = this.#found(
+      query,
+      result.records,
+      limit,
+      input.cursor,
+      (rows, more) =>
+        said({
+          queryId,
+          outcome: result.outcome,
+          records: rows.map(({ row }) => row),
+          ...more,
+          ...(result.unsupportedReason
+            ? { reason: result.unsupportedReason }
+            : {}),
+        }),
+      selection,
+    );
+    for (const record of records.slice(0, 10))
+      this.#touch(query.sourceEntityId, record, false);
+    if (result.outcome !== 'unsupported')
+      this.#learn(
+        query.sourceEntityId,
+        records,
+        query.queryType === 'get' &&
+          result.outcome === 'exact' &&
+          result.records.length === 1 &&
+          typeof argumentsForType.recordId === 'string'
+          ? argumentsForType.recordId
+          : undefined,
+      );
+    return content;
   }
 
   async #metric(
@@ -3017,22 +3470,16 @@ export class OperationsAgentSession {
   async #list(
     view: RequestRuntimeView,
     query: QueryCatalogEntry,
-    request: {
-      search?: string;
-      view?: string;
-      filters?: readonly ImmutableJsonValue[];
-      parent?: Record<string, ImmutableJsonValue>;
-      scope?: 'parentScope' | 'referenceScope';
-      /** The archived ones too, each marked: to find one to bring back. */
-      archived?: true;
-      cursor?: string;
-    },
+    request: ListAsk,
     limit: number,
     catalog: PinnedCatalog = pinnedCatalog(view),
     gateway: AgentRuntime['queryGateway'] = this.#options.runtime.queryGateway,
   ): Promise<{
     records: readonly SemanticRecordDto[];
     nextCursor: string | null;
+    /** The rows before these, and all there are, where the list says it. */
+    before: number;
+    total: number | null;
     presentationFields?: readonly string[];
   }> {
     const { preset, presetView, filters, parent } = this.#narrowed(
@@ -3041,6 +3488,9 @@ export class OperationsAgentSession {
       catalog,
     );
     const savedView = presetView?.columns !== undefined;
+    const references =
+      request.names?.references ??
+      (savedView ? (preset?.referenceLabels ?? []) : []);
     const progress =
       savedView && isRecord(preset?.progress) ? preset.progress : null;
     const supply = isRecord(progress?.supply) ? progress.supply : null;
@@ -3067,13 +3517,13 @@ export class OperationsAgentSession {
               cursor: request.cursor ?? null,
               matchMode: 'substring',
               pageSize: limit,
-              relationLabels: catalog.relationLabels(query.queryId),
+              relationLabels:
+                request.names?.relations ??
+                catalog.relationLabels(query.queryId),
               schemaVersion: SHARED_LIST_QUERY_VERSION,
               search: request.search ?? '',
               sort: presetView?.sort ?? [],
-              ...(presetView?.columns && preset?.referenceLabels?.length
-                ? { referenceLabels: preset.referenceLabels }
-                : {}),
+              ...(references.length ? { referenceLabels: references } : {}),
               ...(progressArgs ? { progress: progressArgs } : {}),
               ...(savedView && preset?.figures
                 ? { figures: preset.figures }
@@ -3142,6 +3592,8 @@ export class OperationsAgentSession {
     return {
       records: result.records,
       nextCursor: result.listCoverage?.nextCursor ?? null,
+      before: result.listCoverage?.pageOffset ?? 0,
+      total: result.listCoverage?.totalCount ?? null,
       ...(presetView?.columns
         ? { presentationFields: presetView.columns }
         : {}),
@@ -3315,7 +3767,7 @@ export class OperationsAgentSession {
     signal?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     if (!Array.isArray(input.intents) || input.intents.length === 0)
-      throw new ToolInputError('intents must be a non-empty array');
+      throw new WrongShape('intents must be a non-empty array');
     const intents = input.intents;
     // Where jobs over many records are not open, a plan is as long as it was.
     if (!this.#options.runtime.bulkJobs && intents.length > 12)
@@ -3349,8 +3801,23 @@ export class OperationsAgentSession {
       for (const [index, intent] of intents.entries()) {
         const step = index + 1;
         if (!isRecord(intent))
-          throw new ToolInputError(
+          throw new WrongShape(
             `step ${String(step)}: intent must be an object`,
+          );
+        const strange = Object.keys(intent).filter(
+          (key) => !INTENT_WORDS.has(key) && !hostOwnedKeys.has(key),
+        );
+        const known =
+          typeof intent.operationId === 'string'
+            ? catalog.operation(intent.operationId)
+            : undefined;
+        const right = () => ({
+          intents: [exampleIntent(catalog, known!)],
+        });
+        if (strange.length)
+          throw new WrongShape(
+            `step ${String(step)}: an intent has no ${strange.join(', ')}`,
+            known && rightExample(right()),
           );
         const operationId = requiredText(
           'job' in intent
@@ -3387,14 +3854,10 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
-        const built = await this.#planStep(
-          view,
-          catalog,
-          operation,
-          intent,
-          step,
-          steps,
-          pins,
+        const built = await withExample(
+          () =>
+            this.#planStep(view, catalog, operation, intent, step, steps, pins),
+          () => ({ intents: [exampleIntent(catalog, operation)] }),
         );
         steps.push(built.step);
         checks.push(built.check);
@@ -3841,7 +4304,7 @@ export class OperationsAgentSession {
         throw new ToolInputError(`${where}: ${key} is supplied by the host`);
     for (const key of ['values', 'relations', 'patch', 'arguments'])
       if (intent[key] !== undefined && intent[key] !== null && !keys.has(key))
-        throw new ToolInputError(`${where}: this operation takes no ${key}`);
+        throw new WrongShape(`${where}: this operation takes no ${key}`);
     const booking = 'booking' in operation ? operation.booking : undefined;
     if (booking?.bindingVersion === 'booking.exactSet/v1') {
       const args = exactSetArguments(booking.operation, intent.arguments);
@@ -3861,7 +4324,7 @@ export class OperationsAgentSession {
           (value) => typeof value === 'object' && value !== null,
         ))
     )
-      throw new ToolInputError(
+      throw new WrongShape(
         `${where}: arguments must be a flat object of plain values; nested lists or objects are not supported`,
       );
     const fields = new Map(
@@ -3877,13 +4340,13 @@ export class OperationsAgentSession {
     ): Record<string, ImmutableJsonValue> | undefined => {
       if (bag === undefined || bag === null) return undefined;
       if (!isRecord(bag))
-        throw new ToolInputError(`${where}: ${name} must be an object`);
+        throw new WrongShape(`${where}: ${name} must be an object`);
       const out: Record<string, ImmutableJsonValue> = {};
       for (const [asked, raw] of Object.entries(bag)) {
         const fieldId = matchId(asked, fields.keys(), prefix) ?? asked;
         const field = fields.get(fieldId);
         if (!field || assigned.has(fieldId))
-          throw new ToolInputError(
+          throw new WrongShape(
             `${where}: ${asked} is not a writable field of this operation`,
           );
         if (
@@ -3892,7 +4355,7 @@ export class OperationsAgentSession {
           raw !== null &&
           typeof raw !== 'string'
         )
-          throw new ToolInputError(`${where} ${fieldId}: expected text`);
+          throw new WrongShape(`${where} ${fieldId}: expected text`);
         out[fieldId] = normalizeValue(
           typeof raw === 'string' && field.enumOptionIds.length > 0
             ? (matchId(raw, field.enumOptionIds, localName(fieldId)) ?? raw)
@@ -3937,7 +4400,7 @@ export class OperationsAgentSession {
         )
         .map((field) => field.fieldId);
       if (missing.length > 0)
-        throw new ToolInputError(
+        throw new WrongShape(
           `${where}: required fields missing: ${missing.join(', ')}`,
         );
     }
@@ -3954,7 +4417,7 @@ export class OperationsAgentSession {
       for (const [asked, raw] of Object.entries(given)) {
         const relationId = matchId(asked, declared.keys(), prefix) ?? asked;
         if (!declared.has(relationId))
-          throw new ToolInputError(
+          throw new WrongShape(
             `${where}: ${asked} is not a relation of this operation`,
           );
         relations[relationId] = refValue(raw, step, `${where} ${relationId}`);
@@ -3966,7 +4429,7 @@ export class OperationsAgentSession {
         )
         .map((relation) => relation.relationId);
       if (missing.length > 0)
-        throw new ToolInputError(
+        throw new WrongShape(
           `${where}: required relations missing: ${missing.join(', ')}`,
         );
     }
@@ -3996,7 +4459,7 @@ export class OperationsAgentSession {
     };
     if (!keys.has('expectedRevision')) {
       if (intent.target !== undefined && intent.target !== null)
-        throw new ToolInputError(
+        throw new WrongShape(
           `${where}: a create takes no target; the host mints the record id`,
         );
       return {
@@ -6214,16 +6677,36 @@ function usesQuery(value: ImmutableJsonValue, queryId: string): boolean {
 export function compactRecord(
   record: SemanticRecordDto,
   selection: readonly string[] | null = null,
-): ImmutableJsonValue {
+  /** BOOKS-READ-1: with the linked records that the list was asked to name. */
+  { links = false }: { readonly links?: boolean } = {},
+): Record<string, ImmutableJsonValue> {
   // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
   // does; what is billed, paid or booked is said beside it.
   const values = compactValues(withRunningClocks(record).values);
   const running = Object.entries(record.runningTime ?? {}).filter(
     ([key]) => !selection || selection.includes(key),
   );
+  const named = links
+    ? Object.entries(record.relationLabels ?? {}).filter(
+        ([id, { label, recordId }]) =>
+          (label !== null || recordId !== null) &&
+          (!selection || selection.includes(id)),
+      )
+    : [];
   return {
     recordId: record.recordId,
     ...(record.archived ? { archived: true } : {}),
+    ...(named.length && {
+      links: Object.fromEntries(
+        named.map(([id, { label, recordId }]) => [
+          id,
+          {
+            ...(label !== null && { name: label }),
+            ...(recordId !== null && { recordId }),
+          },
+        ]),
+      ),
+    }),
     values: selection
       ? Object.fromEntries(
           Object.entries(values).filter(([key]) => selection.includes(key)),
@@ -6285,7 +6768,7 @@ function normalizeValue(
   ) {
     const text = typeof raw === 'number' ? String(raw) : raw;
     if (typeof text !== 'string' || !/^-?\d+(?:\.\d+)?$/u.test(text.trim()))
-      throw new ToolInputError(`${where}: expected a decimal string`);
+      throw new WrongShape(`${where}: expected a decimal string`);
     return canonicalDecimal(
       text.trim().includes('.') ? text.trim() : `${text.trim()}.0`,
     );
@@ -6293,7 +6776,7 @@ function normalizeValue(
   if (kind === 'integerFieldType') {
     const text = typeof raw === 'number' ? String(raw) : raw;
     if (typeof text !== 'string' || !/^-?\d+$/u.test(text.trim()))
-      throw new ToolInputError(`${where}: expected an integer`);
+      throw new WrongShape(`${where}: expected an integer`);
     return text.trim();
   }
   if (kind === 'dateFieldType') {
@@ -6310,7 +6793,7 @@ function normalizeValue(
       Number.isNaN(Date.parse(day)) ||
       new Date(day).toISOString().slice(0, 10) !== day
     )
-      throw new ToolInputError(
+      throw new WrongShape(
         `${where}: expected a day that exists, as YYYY-MM-DD`,
       );
     return day;
@@ -6319,7 +6802,7 @@ function normalizeValue(
     kind === 'enumFieldType' &&
     (typeof raw !== 'string' || !options.includes(raw))
   )
-    throw new ToolInputError(`${where}: expected one of ${options.join(', ')}`);
+    throw new WrongShape(`${where}: expected one of ${options.join(', ')}`);
   return raw;
 }
 
@@ -6330,7 +6813,7 @@ function refValue(
 ): ImmutableJsonValue {
   if (typeof raw === 'string') {
     if (!uuidPattern.test(raw))
-      throw new ToolInputError(`${where}: expected a record id (uuid)`);
+      throw new WrongShape(`${where}: expected a record id (uuid)`);
     return raw.toLowerCase();
   }
   if (isRecord(raw) && typeof raw.fromStep === 'number') {
@@ -6339,12 +6822,12 @@ function refValue(
       raw.fromStep < 1 ||
       raw.fromStep >= step
     )
-      throw new ToolInputError(
+      throw new WrongShape(
         `${where}: fromStep must name an earlier step (steps count from 1)`,
       );
     return { fromStep: raw.fromStep };
   }
-  throw new ToolInputError(`${where}: expected a record id or {"fromStep": n}`);
+  throw new WrongShape(`${where}: expected a record id or {"fromStep": n}`);
 }
 
 function resolveRef(ref: StepRef, results: readonly StepResult[]): string {
@@ -6511,7 +6994,7 @@ function derivedKey(planId: string, key: string, step: number): string {
  * least be an object, so a missing window fails as the model's input. */
 function requiredWindow(value: ImmutableJsonValue | undefined) {
   if (!isRecord(value))
-    throw new ToolInputError(
+    throw new WrongShape(
       'arguments.availability is required: {"from", "until", "quantity"?, "among"?}',
     );
   return value;
@@ -6522,7 +7005,7 @@ function requiredText(
   name: string,
 ): string {
   if (typeof value !== 'string' || value.trim() === '')
-    throw new ToolInputError(`${name} is required`);
+    throw new WrongShape(`${name} is required`);
   return value.trim();
 }
 
@@ -6535,7 +7018,7 @@ function stringList(
     !Array.isArray(value) ||
     !value.every((entry) => typeof entry === 'string')
   )
-    throw new ToolInputError(`${name} must be a list of ids`);
+    throw new WrongShape(`${name} must be a list of ids`);
   return value as string[];
 }
 
@@ -6544,12 +7027,31 @@ function boundedInteger(
   fallback: number,
   maximum: number,
 ): number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0
-    ? Math.min(value, maximum)
-    : fallback;
+  if (value === undefined || value === null) return fallback;
+  const asked =
+    typeof value === 'string' && /^\d{1,9}$/u.test(value)
+      ? Number(value)
+      : value;
+  if (typeof asked !== 'number' || !Number.isInteger(asked) || asked < 1)
+    throw new WrongShape(
+      `limit is a whole number from 1 to ${String(maximum)}`,
+    );
+  return Math.min(asked, maximum);
 }
 
-function cursorOffset(value: ImmutableJsonValue | undefined): number {
-  const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : 0;
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+/** As many fields of a record as fit beside a question; the rest is counted. */
+function fieldsThatFit(
+  record: Record<string, ImmutableJsonValue>,
+  letters: number,
+): ImmutableJsonValue {
+  const { values, ...rest } = record;
+  const fields = Object.entries(values as Record<string, ImmutableJsonValue>);
+  const make = (count: number) => ({
+    ...rest,
+    values: Object.fromEntries(fields.slice(0, count)),
+    ...(count < fields.length && {
+      notGiven: `${String(fields.length - count)} more fields that did not fit here; read the record with its get query for them`,
+    }),
+  });
+  return make(mostThatFit(fields.length, letters, make));
 }

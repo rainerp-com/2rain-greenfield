@@ -1,0 +1,197 @@
+// postgres-suite: postgres-865 (estimate 90 s)
+/**
+ * BOOKS-READ-1: what the assistant reads is whole. A made-up type with 300 wide
+ * records, one of them with 500 lines: read in pages of any size, each comes
+ * exactly once; an answer says which part it is; what cannot be gone on with is
+ * refused. The books are read in `books-read-report.test.ts`.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { person, withoutRight, type Bag } from '../helpers/books-ask-world.js';
+import {
+  barge,
+  BARGES,
+  BOUND_FOR,
+  CRATES,
+  fillHarbour,
+  HARBOUR_LINK,
+  HARBOUR_READ,
+  LINE_LINK,
+  toTheEnd,
+  withBarges,
+} from '../helpers/books-read-world.js';
+import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
+import { withResultMarks } from '../helpers/result-marks-world.js';
+
+const NS = 'northstar.app';
+const LEDGER = `${NS}:query.bookkeeping_gl_detail`;
+
+test(
+  'the assistant reads all of it, or knows that it did not',
+  { timeout: 600_000 },
+  async (t) => {
+    await withResultMarks(
+      'books-read',
+      'bill',
+      async (w) => {
+        const company = await w.company();
+        const other = await w.company();
+        const { harbours, ids, first } = await fillHarbour(w, company, {
+          barges: 300,
+          crates: 500,
+        });
+        const { session, query } = person(w, company);
+        const refused = async (
+          queryId: string,
+          input: Bag,
+        ): Promise<string> => {
+          const { content, isError } = await session.call('erp_query', {
+            queryId,
+            ...input,
+          });
+          assert.equal(isError, true, JSON.stringify(content));
+          return String((content as Bag).error);
+        };
+
+        await t.test('a list in pages of any size', async () => {
+          for (const limit of [undefined, 1, 7, 13, 50, 100]) {
+            const parts = await toTheEnd(
+              (more) => query(BARGES, {}, more),
+              limit,
+            );
+            const seen = parts.flatMap(({ records }) =>
+              (records as Bag[]).map(({ recordId }) => String(recordId)),
+            );
+            assert.equal(seen.length, 300, `limit ${String(limit)}`);
+            assert.deepEqual(new Set(seen), new Set(ids.values()));
+            // Each says where it stands, and the next begins right behind it.
+            let before = 0;
+            for (const { given, records } of parts) {
+              assert.equal(
+                given,
+                `${String(before + 1)} to ${String(before + records.length)} of 300`,
+              );
+              before += records.length;
+            }
+          }
+        });
+
+        await t.test('the lines of one record', async () => {
+          const parent = { relationId: LINE_LINK, recordId: first };
+          for (const limit of [undefined, 33, 100]) {
+            const parts = await toTheEnd(
+              (more) => query(CRATES, { parent }, more),
+              limit,
+            );
+            const marks = parts.flatMap(({ records }) =>
+              (records as Bag[]).map(
+                ({ values }) =>
+                  values[`${NS}:field.custom_barge_lines_mark`] as string,
+              ),
+            );
+            assert.equal(marks.length, 500);
+            assert.equal(new Set(marks).size, 500);
+          }
+          const [part] = await toTheEnd((more) =>
+            query(CRATES, { parent }, more),
+          );
+          // The lines on a record show their links by name too.
+          assert.deepEqual(part!.records[0].links[BOUND_FOR], {
+            name: 'Fernmouth',
+            recordId: harbours.Fernmouth,
+          });
+        });
+
+        await t.test('a row that is too wide alone is refused', async () => {
+          const { session: small } = person(w, company, {
+            maximumResultCharacters: 1_200,
+          });
+          const { content, isError } = await small.call('erp_query', {
+            queryId: BARGES,
+          });
+          assert.equal(isError, true);
+          assert.match(
+            JSON.stringify(content),
+            /too much for one answer, so nothing of it is given.*"selection\\".*The largest: .*remark_/u,
+          );
+          const parts = await toTheEnd(async (more) => {
+            const answer = await small.call('erp_query', {
+              queryId: BARGES,
+              selection: ['name'],
+              ...more,
+            });
+            assert.equal(answer.isError, false, JSON.stringify(answer.content));
+            return answer.content as Bag;
+          });
+          assert.equal(
+            parts.reduce((sum, { records }) => sum + records.length, 0),
+            300,
+          );
+          assert.deepEqual(Object.keys(parts[0]!.records[0].values), [
+            barge('name'),
+          ]);
+        });
+
+        await t.test('a search says how far it looks', async () => {
+          const search = `${NS}:query.custom_barge_search`;
+          const parts = await toTheEnd((more) =>
+            query(search, { text: 'Barge' }, more),
+          );
+          const seen = parts.flatMap(({ records }) =>
+            (records as Bag[]).map(({ recordId }) => recordId as string),
+          );
+          assert.equal(new Set(seen).size, seen.length);
+          assert.match(parts[0]!.given, / of at least \d+$/u);
+          assert.match(parts[0]!.boundMeans, /There may be more/u);
+        });
+
+        await t.test('a mark that is not of this question', async () => {
+          const { nextCursor } = await query(BARGES);
+          assert.match(
+            await refused(CRATES, { cursor: nextCursor }),
+            /belongs to another query shape/u,
+          );
+          for (const queryId of [LEDGER, `${NS}:query.custom_barge_search`])
+            assert.match(
+              await refused(queryId, {
+                cursor: 'x',
+                arguments: { text: 'Barge' },
+              }),
+              /cursor cannot be used here/u,
+            );
+        });
+
+        await t.test('whose it is, as far as they may see it', async () => {
+          const one = await query(BARGES, { search: 'Barge 17' });
+          assert.deepEqual(one.records[0].links, {
+            [HARBOUR_LINK]: {
+              name: 'Slatequay',
+              recordId: harbours.Slatequay,
+            },
+          });
+          assert.equal(one.keptBack, undefined);
+          await withoutRight(w)(HARBOUR_READ, async () => {
+            const parts = await toTheEnd((more) => query(BARGES, {}, more));
+            const text = JSON.stringify(parts);
+            assert.doesNotMatch(text, /Slatequay|Fernmouth/u);
+            for (const id of Object.values(harbours))
+              assert.ok(!text.includes(id), 'the ID of a kept record is told');
+            assert.equal(
+              parts.reduce((sum, { records }) => sum + records.length, 0),
+              300,
+            );
+            assert.deepEqual(parts[0]!.keptBack, [HARBOUR_LINK]);
+          });
+          // Another company finds none of them, by no name.
+          const there = await person(w, other).query(BARGES);
+          assert.equal(there.outcome, 'not-found');
+          assert.deepEqual(there.records, []);
+        });
+      },
+      false,
+      LINEAGE_INSTALL_VOLUME,
+      withBarges,
+    );
+  },
+);
