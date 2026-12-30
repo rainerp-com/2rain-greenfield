@@ -6706,8 +6706,9 @@ export class SemanticOperationGateway {
    * LOOK-ONLY-1: whoever may not press this in the company of the record is told
    * only that, whatever else was wrong with the press, and a record that is not
    * there is answered the same: else the words of a refusal would say which IDs
-   * another company has. Asked only once a press has failed; who may press it in
-   * every company, or by a tick, hears what went wrong as before.
+   * another company has. Asked only once a press has failed, of a refusal by the
+   * right too, so that both are looked up alike; who may press it in every
+   * company, or by a tick, hears what went wrong as before.
    */
   async #pressedNowhere(
     view: IssuedRequestRuntimeView,
@@ -6727,7 +6728,6 @@ export class SemanticOperationGateway {
       definition.effect.kind === 'createRecordEffect' ||
       typeof recordId !== 'string' ||
       invocation.tickCompanyId !== undefined ||
-      raised instanceof SemanticOperationPolicyDeniedError ||
       // A fault of the server is no answer about a record.
       stableFailureCode(raised) === 'SEMANTIC_OPERATION_EXECUTION_FAILED' ||
       !this.executor?.recordCompanies

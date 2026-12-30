@@ -4484,8 +4484,31 @@ const roleChosen = (base: string, request: StaffRoleChoice): string =>
     )
     .join('');
 
+function roleForm(base: string, role: StaffRoleScreen): string {
+  const filled = role.request ?? role.saved;
+  const chosen = new Set(filled?.permissionIds ?? []);
+  return (
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
+    `<label>Role name<input name="previewLabel" maxlength="80" required value="${escapeHtml(filled?.label ?? '')}"></label>` +
+    '<fieldset><legend>Permissions</legend>' +
+    role.choices
+      .map(
+        (choice) =>
+          `<label><input type="checkbox" name="previewRolePermission" value="${escapeHtml(choice.permissionId)}"${chosen.has(choice.permissionId) ? ' checked' : ''}> ${escapeHtml(choice.label)}</label>`,
+      )
+      .join('') +
+    '</fieldset>' +
+    `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
+    `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_BESIDE_BOX)} The same goes for their lines. Untick it to take the names away.</p>` +
+    roleTicks(role) +
+    '<p>Use the name of an existing role to change its permissions.</p>' +
+    unreadRoles(role) +
+    '<button type="submit">Preview role</button></form>'
+  );
+}
+
 /**
- * LOOK-ONLY-1: a role that is ready to be given is the form below, filled in:
+ * LOOK-ONLY-1: a role that is ready to be given is the form above, filled in:
  * the press previews it as if a person had ticked it. What it opens beside what
  * it is for is named apart, before and after the press.
  */
@@ -4510,29 +4533,6 @@ function readyRoles(base: string, role: StaffRoleScreen): string {
         `<form method="post">${roleChosen(base, one)}<button type="submit">Fill in “${escapeHtml(one.label)}”</button></form></section>`,
     )
     .join('');
-}
-
-function roleForm(base: string, role: StaffRoleScreen): string {
-  const filled = role.request ?? role.saved;
-  const chosen = new Set(filled?.permissionIds ?? []);
-  return (
-    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
-    `<label>Role name<input name="previewLabel" maxlength="80" required value="${escapeHtml(filled?.label ?? '')}"></label>` +
-    '<fieldset><legend>Permissions</legend>' +
-    role.choices
-      .map(
-        (choice) =>
-          `<label><input type="checkbox" name="previewRolePermission" value="${escapeHtml(choice.permissionId)}"${chosen.has(choice.permissionId) ? ' checked' : ''}> ${escapeHtml(choice.label)}</label>`,
-      )
-      .join('') +
-    '</fieldset>' +
-    `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
-    `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_BESIDE_BOX)} The same goes for their lines. Untick it to take the names away.</p>` +
-    roleTicks(role) +
-    '<p>Use the name of an existing role to change its permissions.</p>' +
-    unreadRoles(role) +
-    '<button type="submit">Preview role</button></form>'
-  );
 }
 
 export function roleTerms(role: StaffRoleScreen): string {

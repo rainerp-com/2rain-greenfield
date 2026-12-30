@@ -1,49 +1,53 @@
 # LOOK-ONLY-1: a login that sees the books and changes nothing
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
-Branch `packet/LOOK-ONLY-1` from b4d5630f7b. Critical: rights, company separation.
+Branch `packet/LOOK-ONLY-1` from b4d5630f7b. Critical: rights, company separation. Design read: ACCEPT at ad2c165bf5 with three additions; all three are built.
 
 **A company adds this by** opening the ready role "Looks at the books" and giving it to a person in the companies it chooses, **sees then** that person reading everything of the books and pressing nothing, **and without it** there is no such role.
 
-## For the owner's yes: one new right, no login, no new function
-| What | Who has it | Reads or writes | Asks inside |
+## For the owner's yes: two new rights, no login, no new function
+| Right | Brought by a box on a role | Reads or writes | Asks inside |
 |---|---|---|---|
-| engine right `northstar.ledger:permission.bank_read` on `northstar.ledger:capability.bank`, brought by a new box on a role, "Reads the bank lists and matches nothing" | nobody until a company ticks it; waits for a yes of its own (`roleBankRead`), beside the one for boxes | reads | the company the role is held in, the live release |
-| `north_star_internal.bank_source_not_matched` (0402), replaced: the same rows, now also for who holds that right | the login that calls it today | reads | matching, or the box of who prepares the month, or this right |
+| `northstar.ledger:permission.bank_read` | "Reads the bank lists, and matches nothing" (`readBank`) | reads | the company the role is held in, the live release |
+| `northstar.roles:permission.opens_own_company` | "Opens the page of its own company, and the statements there" (`seeCompany`) | reads name, code and status of that one company; the statements also ask "Read posted books" | the company the role is held in |
 
-`staff_choice_grants` and `staff_part_waits` are replaced with that one line more each. No act of the bank asks the new right, so it presses nothing.
+Nobody has either until a company ticks the box, the owner of an installation included. In the real sign-in each waits for a yes of its own: `roleBankRead`, `roleCompanyPage`. Migration 0408 (provisional) replaces three functions with their last text and these lines: `staff_choice_grants`, `staff_part_waits`, `bank_source_not_matched` (called by the same login as today). No act asks either right.
 
-**RULE ZERO.** Blocks: the role form of Customize (`saveStaffRole`), its boxes (`role-choices.ts`), lists over a source. A company can tick the same role by hand without us; the ready one is the same form filled in.
+**RULE ZERO.** Blocks: the role form of Customize, its boxes, lists over a source. A company can tick the same role by hand; ours is the form filled in.
 
-## What is there already
-A role is ticks. "Read posted books" brings the ledger's reading right. Records a role may not write are refused by the operation gateway and again in the database. So the walk comes first, and only what it finds is built.
+## What the walk found, and what was done
+| Found | Done |
+|---|---|
+| The bank lists asked the right to match | `readBy` in `EngineRests`, for every engine: a right to read alone stands in for the acts of `operationIds`. Whoever matches reads as before. BANK-LINES-1 can name the same right |
+| A role of one company could not open that company's page, where the four statements stand | the second box |
+| "Denied" for a record of another company, "not found" for one that never was: an ID told whether it exists | the operation gateway answers both "denied" to who may not press there. Asked only after a press has failed; who may press everywhere, or by a box, hears what they heard before |
+| A form was drawn, with Save, for a person who may not save it | it says "You may read this record, but not change it" |
+| The ready role missed what puts a payment on a bill | it reads `openItemApplications` too |
 
-## 1. The bank lists
-Today `BANK_LEFT_SOURCE` rests on the ACT of matching. A member is added to `EngineRests` for every engine: `readBy`, rights to read alone; whoever holds one is told without being allowed the acts of `operationIds`. The database asks the same again. Who matches today reads as today. A later bank source (BANK-LINES-1) names the same right.
+## The ready role
+Data in `packages/domain/src/starters/ready-roles.ts`, written to `apps/web/release/ready-roles.json`. `ready-role.ts` turns it into ticks for the design at hand: what posts, its lines, what settles it, what the lists of the named engines rest on, and what a paper names. The last is said apart ("Named by it, so it can be opened too"), so a list of people is not given away unread. Never ticked: a right an act asks, one given by name only (what an hour of a person costs), one the author does not hold. A closed box is left out and named. After saving it is the company's own role. The assistant drafts the same with `saveStaffRole`.
 
-## 2. The ready role
-- Data in `packages/domain/src/starters/ready-roles.ts`: name, one sentence, the engines whose lists it reads (by the provider IDs of the catalogue) and the boxes: customers, items, locations, opens files, figures in reports, the bank lists.
-- One general function turns it into ticks for the design at hand: the reading right of every list those sources rest on, of every type a row leads to, and of their lines. A right that any act asks is never ticked. A type the company made this morning that posts to the books is in it; the code names none.
-- It fills in the form "A role of your own". A person changes any tick, saves and has it approved as every role. After that it is the company's role: opened, changed and copied there; nothing leads back to ours.
-- Taken apart: untick and save, or end the person's assignment. What they did not do leaves no trace; history is untouched. A type added later is not in the role by itself: the filled-in form shows the ticks that are missing.
-- Boxes that are not open yet are left out, and the form says which.
-- The assistant drafts the same with the kind it has, `saveStaffRole`.
+## Tests
+- **Done when:** `test/postgres/look-only-walk.test.ts`, 13 of 13, about 60 s. Made-up types, two companies, drawn from the release and the server's source: 91 pages, 134 acts, all queries, statements, every address, the assistant, a company's own query. It fails on what it does not know how to ask. After all of it the tables of the modules, the books and the bank are the same.
+- 5 of the 134 acts are closed for everybody and prove nothing about this role. The assistant made 36 plans, each refused by the right when run; 98 were never made, for their form or stage.
+- By clicking, in the deployed processes: `owner-clicks-look-only.test.ts`. The form: `test/unit/ready-role.test.ts`.
+- **Controls**, run red and restored: look-only-box-gives-an-act, look-only-bank-gate, look-only-refusal-tells, look-only-page-of-any-company, look-only-ready-role-act, look-only-ready-role-by-name. 25 older ones point at 0408 now; `revoked-grant-treated-as-current` was repaired and run.
 
-## 3. The walk
-`test/postgres/look-only-walk.test.ts`, on a design with made-up types (one that posts, with lines and a file; one "Question" for the accountant that is only read, no code for it). Two companies, the role in one.
-| Drawn from | Asked | Must be |
-|---|---|---|
-| every page of the release | opened, with a record where it needs one | opens or is not there; no form or button that writes |
-| every act of the release | sent by hand to the server, for its own and for the other company | refused by the right, not by the input; no row of the ledger, the journal of acts or the record changes |
-| every query and every source | its own company, then the other | its own rows; of the other nothing: refusal, not a name or a count |
-| every statement, its CSV, a paper and a file | the same | opens; the other company's is "not found", as one that never was |
-| search, a link typed by hand | the name and the ID of the other company's record | nothing |
-| the acts that are no operation (files, merging, bringing in files, Customize) | posted by hand | refused |
+## Gates
+GATES_HERE
 
-An act is counted as refused only if the manager's same press gets past the right. Nothing is listed by hand: what the walk does not know how to ask fails it. An act added tomorrow is in it by itself.
+## Not checked here
+- The whole unit suite and all PostgreSQL files: the full run at the join. Four architecture tests need a real Docker (`matrix pre-lock guard` twice, `matrix refuses to start`, `matrix lock and legacy-process waits`); one needs the whole history (`a job whose tests name an older commit`).
+- Files of a record: the walk asks every file address and is refused each write, but holds no stored file. That a role opens the files of its own company alone is proven in `role-choices-files.test.ts`.
+- The time a refusal takes was not measured. The company of the record is looked up alike for both; what an act reads before that is its own.
 
-**Controls (rights, separation):** the box gives the act of matching; the bank function without its right; the ready role ticks a right that an act asks.
+## Limits
+A role is held in one company: for three it is given three times. Customers, items and locations are shared by all own companies and seen whole. A type made later is not in a saved role by itself; the ready one, filled in again, shows what is missing. The page of the company shows no field the company added.
 
-## Costs and limits
-No read by record is added. A role is held in one company: for three companies it is given three times. Customers, items and locations are shared by all own companies and are seen whole, as the box says today. Left out: a list of what the person asked (a type of the company), any change to the buttons of the books (BOOKS-PARTS-1).
+## Decisions
+- One right for the page rather than making `legal_entity_read` count there: that would have opened it to roles that exist.
+- "Denied" for both, not "not found": it changes nothing for records of another company.
+
+## Test it yourself (under ten minutes)
+Customize on a location, Staff role: read "Looks at the books", press Fill in, untick one box, Preview role, Save draft, Send for review, approve on Decisions, give it to a person. Sign in as that person: open the company, its trial balance, Books, a bill. Nothing can be saved or pressed.
