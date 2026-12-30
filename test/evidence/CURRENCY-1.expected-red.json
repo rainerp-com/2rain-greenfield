@@ -794,8 +794,8 @@
       "name": "currency-journal-is-reviewed",
       "claim": "No door posts a journal in another currency that showed nobody its rate.",
       "file": "db/migrations/0416_home_currency.sql",
-      "original": "  IF jsonb_array_length(bound) > 0 OR rate_said <> '[]' THEN",
-      "replacement": "  IF jsonb_array_length(bound) > 0 THEN",
+      "original": "  IF doc.posting_digest IS NOT NULL THEN\n    -- CURRENCY-1: nobody was shown",
+      "replacement": "  IF doc.posting_digest IS NOT NULL AND coalesce(input->'arguments', '{}') <> '{}' THEN\n    -- CURRENCY-1: nobody was shown",
       "test": {
         "files": ["test/postgres/currency-said.test.ts"]
       },
@@ -803,12 +803,7 @@
         {
           "file": "test/postgres/currency-said.test.ts",
           "name": "a journal by hand says its rate and what it is worth, and is posted at that rate alone",
-          "expected": "nobody is told that the rate changed"
-        },
-        {
-          "file": "test/postgres/currency-said.test.ts",
-          "name": "money between two own accounts in dollars says it too",
-          "expected": "booked at another rate"
+          "expected": "without its rate on a page"
         }
       ]
     },
