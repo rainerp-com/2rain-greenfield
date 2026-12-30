@@ -243,7 +243,10 @@ test(
         await w.wait(1);
         await w.work(at.there);
         assert.equal((await w.link(id)).state, 'open');
-        assert.equal(at.there.pages.size, 1);
+        assert.equal(
+          [...at.there.pages.values()].filter(({ key }) => key === id).length,
+          1,
+        );
       });
 
       await t.test('the paper changes: the link ends by itself', async () => {

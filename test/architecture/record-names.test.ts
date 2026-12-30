@@ -36,6 +36,8 @@ const ADMITTED: readonly {
       'give-numbers.ts': 1,
       'linked-record-facts.ts': 1,
       'made-plan-read.ts': 3,
+      // Payments online: each joined with its paper through `typedRecords`.
+      'online-payment-read.ts': 2,
       'open-accounts.ts': 1,
       'open-documents-read.ts': 2,
       'open-item-detail.ts': 2,

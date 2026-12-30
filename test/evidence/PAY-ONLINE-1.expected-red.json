@@ -31,6 +31,11 @@
           "file": "test/postgres/online-payments.test.ts",
           "name": "paid twice on one link: both stand, and the paper is not asked again",
           "expected": "30000 !== 10000|50000 !== 10000"
+        },
+        {
+          "file": "test/postgres/online-payments.test.ts",
+          "name": "money on its way is neither taken nor gone",
+          "expected": "50000 !== 0"
         }
       ]
     },
