@@ -7,8 +7,6 @@
  */
 import { createHash } from 'node:crypto';
 
-import type { PoolClient } from 'pg';
-
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   billingEvidenceQuery,
@@ -34,12 +32,14 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
-  creditLinesOn,
+  creditNotesOn,
   looseCreditsOn,
-  unusedTimeCreditLines,
+  unusedTimeCreditsOnPage,
   type CreditReads,
   type LineCredits,
+  type OnClient,
 } from './billing-credited.js';
+import { pageBatchedRead, pageSetRead } from './charge-page.js';
 import type { LetGoLines } from './let-go.js';
 import {
   auditFieldId,
@@ -206,7 +206,7 @@ export function takenBack(
  * booking; a rule that bills by the use is not changed by them.
  */
 export async function datesCorrected(
-  client: PoolClient,
+  onClient: OnClient,
   view: View,
   scope: CreditReads['scope'],
   record: { readonly entityId: string; readonly recordId: string },
@@ -231,20 +231,29 @@ export async function datesCorrected(
     ),
   );
   if (!offered) return false;
-  const { rows } = await client.query(
-    `SELECT 1 FROM platform.trust_business_change_documents d
-      WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=($1,$2,$3,$4) AND d.invocation_outcome='SUCCEEDED'
+  const changed = await pageSetRead(
+    `dates-corrected:${record.entityId}:${fields.join(' ')}`,
+    [record.recordId],
+    async (records) => {
+      const { rows } = await onClient((client) =>
+        client.query<{ record: string }>(
+          `SELECT DISTINCT d.record_id AS record FROM platform.trust_business_change_documents d
+      WHERE (d.tenant_id,d.environment_id,d.record_type)=($1,$2,$3) AND d.record_id=ANY($4::text[]) AND d.invocation_outcome='SUCCEEDED'
         AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=ANY($5::text[])
-          AND c#>>'{oldState,state}'='VALUE' AND c->'oldState' IS DISTINCT FROM c->'newState') LIMIT 1`,
-    [
-      scope.tenantId,
-      scope.environmentId,
-      record.entityId,
-      record.recordId,
-      fields.map(auditFieldId),
-    ],
+          AND c#>>'{oldState,state}'='VALUE' AND c->'oldState' IS DISTINCT FROM c->'newState')`,
+          [
+            scope.tenantId,
+            scope.environmentId,
+            record.entityId,
+            [...records],
+            fields.map(auditFieldId),
+          ],
+        ),
+      );
+      return new Map(rows.map((row) => [row.record, true]));
+    },
   );
-  return rows.length > 0;
+  return changed.has(record.recordId);
 }
 
 /** What an invoice line made by hand carries in its text to be counted for one
@@ -314,8 +323,23 @@ export function addedUp(
     ]),
   };
 }
+interface StandingLine {
+  readonly line: string;
+  readonly id: string;
+  readonly number: string;
+  readonly cents: string;
+  readonly taxed: boolean;
+  readonly party: string | null;
+  /** The marks its text carries, of those that were asked. */
+  readonly marks: readonly string[];
+}
+interface StandingAsk {
+  readonly counterparties: readonly string[];
+  readonly own: readonly string[];
+  readonly marks: readonly string[];
+}
 export async function standingOf(
-  client: PoolClient,
+  onClient: OnClient,
   reads: CreditReads,
   { item }: OpenItemIssueBinding,
   lines: readonly { readonly lineId: string }[],
@@ -336,18 +360,19 @@ export async function standingOf(
   const target = new OpenItemStorage(reads.storage).item(item);
   const { open, partiallySettled, settled } = item.states;
   const own = new Set(lines.map((line) => line.lineId));
-  const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{
-      line: string;
-      id: string;
-      number: string;
-      cents: string;
-      taxed: boolean;
-    }>(
-      `SELECT l.record_id::text AS line, h.record_id::text AS id, h.${target.column(item.numberFieldId)}::text AS number,
+  const read = async (asked: readonly StandingAsk[]) => {
+    const all = (of: keyof StandingAsk) => [
+      ...new Set(asked.flatMap((one) => one[of])),
+    ];
+    const { rows } = await onClient((client) =>
+      withModuleRuntimeRole(client, () =>
+        client.query<StandingLine>(
+          `SELECT l.record_id::text AS line, h.record_id::text AS id, h.${target.column(item.numberFieldId)}::text AS number,
               coalesce(round(l.${target.lines!.amount}*100),0)::text AS cents,
               h.${target.column(item.totalFieldId)} IS DISTINCT FROM (SELECT sum(x.${target.lines!.amount}) FROM ${target.lines!.table} x
-                WHERE (x.tenant_id,x.environment_id,x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id) AND x.archived_at IS NULL) AS taxed
+                WHERE (x.tenant_id,x.environment_id,x.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id) AND x.archived_at IS NULL) AS taxed,
+              h.${target.counterparty}::text AS party,
+              ARRAY(SELECT mark FROM unnest($7::text[]) mark WHERE strpos(upper(to_jsonb(l)::text),mark)>0) AS marks
          FROM ${target.table} h JOIN ${target.lines!.table} l
            ON (l.tenant_id,l.environment_id,l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)
         WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${target.company}=$3
@@ -355,39 +380,68 @@ export async function standingOf(
           AND h.archived_at IS NULL AND l.archived_at IS NULL
           AND (l.record_id=ANY($6::uuid[]) OR EXISTS (SELECT FROM unnest($7::text[]) mark WHERE strpos(upper(to_jsonb(l)::text),mark)>0))
         ORDER BY 3,1`,
-      [
-        reads.scope.tenantId,
-        reads.scope.environmentId,
-        reads.scope.company,
-        [...counterparties],
-        [open, partiallySettled, settled],
-        [...own],
-        [...marks],
-      ],
-    ),
+          [
+            reads.scope.tenantId,
+            reads.scope.environmentId,
+            reads.scope.company,
+            all('counterparties'),
+            [open, partiallySettled, settled],
+            all('own'),
+            all('marks'),
+          ],
+        ),
+      ),
+    );
+    return rows;
+  };
+  const ask: StandingAsk = { counterparties, own: [...own], marks };
+  // The rows of a page of charges ask together; each keeps its own lines alone.
+  const rows = await pageBatchedRead<readonly StandingLine[]>(
+    `standing:${reads.scope.company}:${item.entityId}`,
+    JSON.stringify(ask),
+    async (keys) => {
+      const asked = keys.map((key) => JSON.parse(key) as StandingAsk);
+      const found = await read(asked);
+      return new Map(
+        keys.map((key, k) => [
+          key,
+          found.filter(
+            (row) =>
+              row.party !== null &&
+              asked[k]!.counterparties.includes(row.party) &&
+              (asked[k]!.own.includes(row.line) ||
+                row.marks.some((mark) => asked[k]!.marks.includes(mark))),
+          ),
+        ]),
+      );
+    },
+    () => read([ask]),
   );
   // A line of a charge says its rule in words; only a person's is by hand.
   const marked = rows.filter((row) => !own.has(row.line));
-  const supplied = new Set(
-    marked.length
-      ? (
-          await client.query<{ line_id: string }>(
-            'SELECT line_id::text FROM platform.open_item_supplied_state($1)',
-            [marked.map((row) => row.line)],
-          )
-        ).rows.map((row) => row.line_id)
-      : [],
+  const supplied = await pageSetRead(
+    'supplied-state',
+    marked.map((row) => row.line),
+    async (lineIds) => {
+      const { rows } = await onClient((client) =>
+        client.query<{ line_id: string }>(
+          'SELECT line_id::text FROM platform.open_item_supplied_state($1)',
+          [[...lineIds]],
+        ),
+      );
+      return new Map(rows.map((row) => [row.line_id, true]));
+    },
   );
   const standing = rows.filter((row) => !supplied.has(row.line));
   if (!standing.length) return nothing;
-  const credited = await creditLinesOn(
-    client,
+  const credited = await creditNotesOn(
+    onClient,
     reads,
     item.entityId,
     standing.map((row) => row.line),
   );
-  const drafts = await creditLinesOn(
-    client,
+  const drafts = await creditNotesOn(
+    onClient,
     reads,
     item.entityId,
     standing.map((row) => row.line),
@@ -396,8 +450,8 @@ export async function standingOf(
   const button = new Set(
     drafts.length
       ? (
-          await unusedTimeCreditLines(
-            client,
+          await unusedTimeCreditsOnPage(
+            onClient,
             reads.scope.company,
             billed.entityId,
             billed.recordId,
@@ -426,7 +480,7 @@ export async function standingOf(
         recordId,
         cents: String(cents),
       })),
-    loose: await looseCreditsOn(client, reads, item.entityId, [
+    loose: await looseCreditsOn(onClient, reads, item.entityId, [
       ...new Set(standing.map((row) => row.id)),
     ]),
   };
@@ -443,7 +497,7 @@ export const leftOf = (one: Standing): bigint =>
  * were all taken back, still stands billed, and the sentence that says it: for
  * Generate and for a form that says the price before anything is saved. */
 export async function billedForEarlier(
-  client: PoolClient,
+  onClient: OnClient,
   reads: CreditReads,
   issue: OpenItemIssueBinding,
   billed: Parameters<typeof standingOf>[6],
@@ -457,7 +511,7 @@ export async function billedForEarlier(
 ): Promise<{ readonly standing: Standing; readonly words: string } | null> {
   if (!earlier.length || !lines.length) return null;
   const standing = await standingOf(
-    client,
+    onClient,
     reads,
     issue,
     lines.filter((line) => ofEarlierBooking(line, since)),

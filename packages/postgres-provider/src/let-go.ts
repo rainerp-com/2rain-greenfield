@@ -6,6 +6,7 @@
 import type { Pool, PoolClient } from 'pg';
 
 import type { LetGoLine } from '../../canonical-model/src/let-go.js';
+import { pageSetRead } from './charge-page.js';
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 
 export type LetGoLines = ReadonlyMap<string, LetGoLine>;
@@ -39,6 +40,15 @@ export async function letGoLines(
     ]),
   );
 }
+
+/** The same for the lines of one record, whose page asks for all its rows. */
+export const letGoOnPage = (
+  onClient: <T>(run: (client: PoolClient) => Promise<T>) => Promise<T>,
+  lineIds: readonly string[],
+): Promise<LetGoLines> =>
+  pageSetRead('let-go', [...new Set(lineIds)], (ids) =>
+    onClient((client) => letGoLines(client, ids)),
+  );
 
 /** What such a line still counts as billed of its slip: never more than is
  * out, for what came back of it is nobody's to credit. */

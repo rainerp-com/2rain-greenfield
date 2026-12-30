@@ -11,11 +11,17 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as quoted,
 } from './fulfillment.js';
+import { pageSetRead } from './charge-page.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 type Creditor = NonNullable<
   OpenItemTypeBinding['credits']
 >['creditors'][number];
+
+/** Runs a read on the connection of whoever asks. */
+export type OnClient = <T>(
+  run: (client: PoolClient) => Promise<T>,
+) => Promise<T>;
 
 /** What a read of credit notes goes by. */
 export interface CreditReads {
@@ -117,6 +123,37 @@ export async function creditLinesOn(
   return notes;
 }
 
+type CreditNote = Awaited<ReturnType<typeof creditLinesOn>>[number];
+/** The same, in the same order; the rows of a page of charges ask together. */
+export async function creditNotesOn(
+  onClient: OnClient,
+  reads: CreditReads,
+  invoiceEntityId: string,
+  lineIds: readonly string[],
+  drafts = false,
+): Promise<readonly CreditNote[]> {
+  const found = await pageSetRead(
+    `credit-notes:${reads.scope.company}:${invoiceEntityId}:${String(drafts)}`,
+    lineIds,
+    async (ids) => {
+      const notes = await onClient((client) =>
+        creditLinesOn(client, reads, invoiceEntityId, ids, drafts),
+      );
+      const byLine = new Map<string, (readonly [number, CreditNote])[]>();
+      for (const [at, note] of notes.entries())
+        byLine.set(note.lineId, [
+          ...(byLine.get(note.lineId) ?? []),
+          [at, note],
+        ]);
+      return byLine;
+    },
+  );
+  return [...found.values()]
+    .flat()
+    .sort(([a], [b]) => a - b)
+    .map(([, note]) => note);
+}
+
 /**
  * BATCH-258 (CREDIT-PART-1 beside BILL-AT-CAP-1): what issued credit notes took
  * back of some invoice lines, in cents. A credit names the line it takes back
@@ -143,11 +180,50 @@ export async function creditedOnLines(
 /** HIRE-CORRECT-1: what of other credit notes was used on some invoices. They
  * name no line, so nobody can tell what of an invoice they were for. */
 export async function looseCreditsOn(
+  onClient: OnClient,
+  reads: CreditReads,
+  invoiceEntityId: string,
+  invoiceIds: readonly string[],
+): Promise<readonly { readonly number: string; readonly cents: string }[]> {
+  const found = await pageSetRead(
+    `loose-credits:${reads.scope.company}:${invoiceEntityId}`,
+    invoiceIds,
+    async (ids) => {
+      const uses = await onClient((client) =>
+        looseCreditUses(client, reads, invoiceEntityId, ids),
+      );
+      const byInvoice = new Map<string, LooseUse[]>();
+      for (const use of uses)
+        byInvoice.set(use.invoice, [
+          ...(byInvoice.get(use.invoice) ?? []),
+          use,
+        ]);
+      return byInvoice;
+    },
+  );
+  // Of one kind of credit under one number: one sum, over all these invoices.
+  const sums = new Map<number, { number: string; cents: bigint }>();
+  for (const { at, number, cents } of [...found.values()].flat()) {
+    const had = sums.get(at) ?? { number, cents: 0n };
+    sums.set(at, { number, cents: had.cents + BigInt(cents) });
+  }
+  return [...sums]
+    .sort(([a], [b]) => a - b)
+    .map(([, { number, cents }]) => ({ number, cents: String(cents) }));
+}
+interface LooseUse {
+  readonly invoice: string;
+  /** The place of its credit among all that were found. */
+  readonly at: number;
+  readonly number: string;
+  readonly cents: string;
+}
+async function looseCreditUses(
   client: PoolClient,
   { storage, operations, scope }: CreditReads,
   invoiceEntityId: string,
   invoiceIds: readonly string[],
-): Promise<readonly { readonly number: string; readonly cents: string }[]> {
+): Promise<readonly LooseUse[]> {
   const bindings = (
     operations as readonly {
       readonly openItem?: {
@@ -187,21 +263,29 @@ export async function looseCreditsOn(
       (storage.relations.find((r) => r.relationId === id) ?? missingEntity())
         .relationColumn.physicalName,
     );
-  const found: { number: string; cents: string }[] = [];
+  const found: LooseUse[] = [];
+  let at = -1;
   for (const { application, credit } of uses.values()) {
     const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{ number: string | null; cents: string }>(
-        `SELECT c.${column(credit.entityId, credit.numberFieldId)}::text AS number, round(sum(a.${column(application.entityId, application.amountFieldId)})*100)::text AS cents
+      client.query<{ number: string | null; invoice: string; cents: string }>(
+        `SELECT c.${column(credit.entityId, credit.numberFieldId)}::text AS number, a.${link(application.targetRelationId)}::text AS invoice, round(sum(a.${column(application.entityId, application.amountFieldId)})*100)::text AS cents
            FROM ${fulfillmentTable(entity(application.entityId))} a JOIN ${fulfillmentTable(entity(credit.entityId))} c
              ON (c.tenant_id,c.environment_id,c.record_id)=(a.tenant_id,a.environment_id,a.${link(application.sourceRelationId)})
           WHERE a.tenant_id=$1 AND a.environment_id=$2 AND c.${quoted((entity(credit.entityId).legalEntity ?? missingEntity()).column)}=$3
             AND a.${link(application.targetRelationId)}=ANY($4::uuid[]) AND a.archived_at IS NULL
-          GROUP BY 1 ORDER BY 1`,
+          GROUP BY 1, 2 ORDER BY 1, 2`,
         [scope.tenantId, scope.environmentId, scope.company, [...invoiceIds]],
       ),
     );
-    for (const row of rows)
-      found.push({ number: row.number ?? 'A credit note', cents: row.cents });
+    for (const [k, row] of rows.entries()) {
+      if (k === 0 || rows[k - 1]!.number !== row.number) at += 1;
+      found.push({
+        invoice: row.invoice,
+        at,
+        number: row.number ?? 'A credit note',
+        cents: row.cents,
+      });
+    }
   }
   return found;
 }
@@ -218,40 +302,76 @@ export const unusedTimeKey = (
 /** The credit lines the button for time not used made for one record, not
  * voided: those issued, and those that stand on a draft or stood on one that
  * was removed. */
-export async function unusedTimeCreditLines(
+export const unusedTimeCreditLines = async (
   client: PoolClient,
   company: string,
   entityId: string,
   recordId: string,
-): Promise<
-  readonly {
-    readonly creditLineId: string;
-    readonly invoiceLineId: string;
-    readonly count: number;
-    readonly issued: boolean;
-  }[]
-> {
+): Promise<readonly UnusedTimeCredit[]> =>
+  (await unusedTimeCreditsOf(client, company, entityId, [recordId])).get(
+    recordId,
+  ) ?? [];
+interface UnusedTimeCredit {
+  readonly creditLineId: string;
+  readonly invoiceLineId: string;
+  readonly count: number;
+  readonly issued: boolean;
+}
+/** The same; the rows of a page of charges ask together. */
+export const unusedTimeCreditsOnPage = async (
+  onClient: OnClient,
+  company: string,
+  entityId: string,
+  recordId: string,
+): Promise<readonly UnusedTimeCredit[]> =>
+  (
+    await pageSetRead(
+      `unused-time:${company}:${entityId}`,
+      [recordId],
+      (records) =>
+        onClient((client) =>
+          unusedTimeCreditsOf(client, company, entityId, records),
+        ),
+    )
+  ).get(recordId) ?? [];
+async function unusedTimeCreditsOf(
+  client: PoolClient,
+  company: string,
+  entityId: string,
+  records: readonly string[],
+): Promise<ReadonlyMap<string, readonly UnusedTimeCredit[]>> {
   const { rows } = await client.query<{
+    record: string;
     credit_line: string;
     invoice_line: string;
     count: number;
     issued: boolean;
   }>(
-    `SELECT s.line_id::text AS credit_line, s.supply_key::jsonb->>3 AS invoice_line,
+    `SELECT asked.record, s.line_id::text AS credit_line, s.supply_key::jsonb->>3 AS invoice_line,
             (s.supply_key::jsonb->>4)::int AS count, s.issued
-       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s WHERE NOT s.released`,
+       FROM unnest($3::text[],$4::text[]) asked(record,prefix)
+      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,asked.prefix) s WHERE NOT s.released`,
     [
       DOCGEN_CAPABILITY,
       company,
-      `${unusedTimeKey(entityId, recordId).slice(0, -1)},`,
+      [...records],
+      records.map(
+        (recordId) => `${unusedTimeKey(entityId, recordId).slice(0, -1)},`,
+      ),
     ],
   );
-  return rows.map((row) => ({
-    creditLineId: row.credit_line,
-    invoiceLineId: row.invoice_line,
-    count: row.count,
-    issued: row.issued,
-  }));
+  const found = new Map<string, UnusedTimeCredit[]>();
+  for (const row of rows)
+    found.set(row.record, [
+      ...(found.get(row.record) ?? []),
+      {
+        creditLineId: row.credit_line,
+        invoiceLineId: row.invoice_line,
+        count: row.count,
+        issued: row.issued,
+      },
+    ]);
+  return found;
 }
 
 /** What issued credits took back of each issued line. `own` counts as not billed,
@@ -268,7 +388,7 @@ export type LineCredits = ReadonlyMap<
  * (`again`): such a line was too much as a whole, whoever credited it.
  */
 export async function creditsByLine(
-  client: PoolClient,
+  onClient: OnClient,
   reads: CreditReads,
   of: {
     readonly invoiceEntityId: string;
@@ -291,8 +411,8 @@ export async function creditsByLine(
   const own = new Set(
     of.givesBack
       ? (
-          await unusedTimeCreditLines(
-            client,
+          await unusedTimeCreditsOnPage(
+            onClient,
             scope.company,
             of.entityId,
             of.recordId,
@@ -301,8 +421,8 @@ export async function creditsByLine(
       : [],
   );
   const found = new Map<string, { own: bigint; other: bigint }>();
-  for (const credit of await creditLinesOn(
-    client,
+  for (const credit of await creditNotesOn(
+    onClient,
     reads,
     of.invoiceEntityId,
     lines.flatMap((line) =>
