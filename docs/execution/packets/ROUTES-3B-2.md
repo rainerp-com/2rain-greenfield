@@ -38,7 +38,12 @@ Second half of slice 2 of [ROUTES-3](ROUTES-3.md); its page there holds the desi
 200 trips of ten stops and one of 60, database and all: 1.2 to 2.2 s. The search alone: 60 stops 76 ms, 200 stops 0.6 s. It gives way to other work between two places, so there is no thread of its own as the page had it. It stops after 400,000 stops looked at and says “Looked at 60 of 200”.
 
 ## Gates
-GATES
+Node 22.24 and PostgreSQL 16 in the sandbox; pins that need Node 22.22.2 were not looked at here.
+- Types (both halves), ESLint and Prettier on every changed file, `regen-shared --check`, expected-red validate (8,714 entries), language-coverage preflight: clean. Schema snapshot made again on a `C.UTF-8` cluster.
+- PostgreSQL, all pass: `place-plan-fit` 13, `place-plan` 12, `booking-set-times` 9, `-page` 2, `hire-dates` 6, `hire-right` 8, `change-link-button` 10, `guard-move` 7, `link-later` 12, `migrations` 10.
+- Unit, all pass: 24 files, 732 tests, with the assistant's first call, both ways of Customize and the pairs of parts among them.
+- Architecture, every file. What fails, fails for this machine alone: `dependency-boundaries` 17 to 19 and `repository-hygiene` 10 need a real Docker, `test-lock-observability` 8 and 20 a user that is not root, `ci-checkout` 2 older history than this shallow clone holds.
+- Not run: the full suites, a real browser, a real model call.
 
 ## Limits
 - The best eight places are tried with what is booked. Where all eight are taken, the ninth is not looked at, and the reasons say so trip by trip.
