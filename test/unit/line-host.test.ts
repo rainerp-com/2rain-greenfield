@@ -182,6 +182,7 @@ import {
 } from '../../packages/canonical-model/src/line-totals.js';
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
+  DOCGEN_LISTS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
   DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
@@ -540,6 +541,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PAPER_CODE_SURFACE_READER,
     // REPORT-TWO-1: a report with a second side.
     BESIDE_SURFACE_READER,
+    // OUTSIDE-1-A5, in the family of pages.
+    DOCGEN_LISTS_SURFACE_READER,
     // NEW-BESIDE-1, in the family of pages.
     NEW_BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
