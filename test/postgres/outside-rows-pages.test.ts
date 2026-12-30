@@ -1,4 +1,4 @@
-// postgres-suite: postgres-866 (estimate 60 s)
+// postgres-suite: postgres-223 (estimate 60 s)
 /**
  * BANK-LINK-1 on real pages: a company puts three lists on pages of its own, connects a
  * service with a key that no page ever shows, signs it, sees its lines beside those of a
