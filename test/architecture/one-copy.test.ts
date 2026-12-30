@@ -15,7 +15,8 @@ import test from 'node:test';
 const SHARED = 'packages/canonical-model/src/money-text.ts';
 const KINDS: Readonly<Record<string, { pattern: RegExp; use: string }>> = {
   'units to text': {
-    pattern: /\.padStart\(\s*(?:3|19|\w+ \+ 1)\s*,\s*'0'\s*,?\s*\)/gu,
+    pattern:
+      /\.padStart\(\s*(?:3|18|19|\w+ \+ 1|scale|places|\w*(?:SCALE|PLACES))\s*,\s*'0'\s*,?\s*\)|% 100n\)(?:\.toString\(\))?\s*\.padStart\(\s*2\s*,\s*'0'\s*\)/gu,
     use: 'minorText or trimmedText',
   },
   'digits in groups': {
@@ -102,6 +103,10 @@ test('each spelling is seen, and the shared file is not counted', () => {
       "const d = cents.toString().padStart(3, '0');",
       "const d = String(units).padStart(19, '0');",
       "const d = value.toString().padStart(scale + 1, '0');",
+      "const d = String(units % scale).padStart(18, '0');",
+      "const d = (units % scale).toString().padStart(QUANTITY_SCALE, '0');",
+      "const d = String(cents % 100n).padStart(2, '0');",
+      "const d = (cents % 100n).toString().padStart(2, '0');",
     ],
     'digits in groups': [
       String.raw`whole.replace(/\B(?=(\d{3})+$)/gu, ',')`,
