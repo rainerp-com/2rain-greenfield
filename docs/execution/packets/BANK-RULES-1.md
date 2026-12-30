@@ -65,22 +65,8 @@ Tests: new `row-rule-lists` 4; `row-make-edges` 10, `row-rule-look-back` 7.
 ## What is left
 **Left out:** several records of one row; a rule over two sources; a second currency (CURRENCY-1); whose card it is (CARD-1). **Limits:** a set of five or more papers is not found unless it is all of one party; more than 5,000 open papers of a type or 20,000 open entries, and nothing is exact; a draft bill is not open and stops nothing; an equal line of another company is seen only by who has both rights in both.
 
-## Gates of slice 1
-- **First round, at 5703b1a67f:** the 17 PostgreSQL files that stand on the same functions, 13 controls, the first call of the assistant, 26 of 26 designs.
-- **After the read, PostgreSQL 16 in the lane:** new `row-make-undo` 6 (turned back in a later month and reopened; a draft bill issued and voided, with entries and without; every rule taken off; finished statement; closed month), `row-make-edges` 9 (the same press twice, a failure after the post, another currency, two accounts, a race with a match by hand and with a file taken back, a later file, the tick for the month), `books-gaps-money-costs` 1; again `row-make` 11, `row-make-beside` 6, `row-make-walls` 5, `bank-lines` 14, `bank-lines-pages` 17, `bank-lines-carried` 1, `bank-lines-reconciled` 7, `bank-match` 18, `bank-match-pages` 9: all green. `books-gaps-money` is red in step 5 alone, as on the base.
-- **Controls run red and restored after the read:** `row-undo-asks-what-stands`, `row-undo-without-a-rule` (one for each must), `row-books-once`, `row-asked-once` (each names its one sentence now), `row-make-goes-with-its-record`, `bl1-alike-at-an-edge` and `match-keeps-its-line` (their function stands in 0415 now). The other ten were not run again: what they break did not change.
-- 55 architecture files, green but for the reds named above. Both halves of the types, lint, format, `regen-shared --check`, the schema snapshot. Unit: 151 files, among them every one that reads the step catalogue, the change kinds or the rules: 148 green, 3 red as on the commit before.
-- **Not run:** the other unit files (662 in all) and shares 3 to 9 of `part-pairs` whole. No pull request, no run on GitHub.
-- **Measured** on this machine, busy, with 50 rules: the review of one line about 2.9 s, with 10,000 more lines in its month 3.5 s. The goal of the design, 1,000 lines with 50 rules under two seconds, is of slice 3 and not measured.
-
-## Gates of slice 2
-- **PostgreSQL 16 in the lane:** new `row-rule-again` 7 and `row-rule-look-back` 6 (both also on the harbour log); again after the merges `row-make` 11, `row-make-undo` 6, `row-make-beside` 6, `row-make-edges` 9, `row-make-walls` 5, `bank-lines` 14, `bank-lines-pages` 17, `bank-match` 20, `bank-match-pages` 9, `bank-match-papers` 17, `choice-memory` 11, `choice-memory-forget` 5: all green (`bank-match-papers` once red beside other runs for its time limit, green alone).
-- **Controls run red and restored:** new `row-rule-keeps-its-undo`; `row-undo-without-a-rule`, `row-rule-goes-one-way`, `row-balance-of-the-right-side` and `row-balance-read-behind-the-lock` (two of them moved with their code to `row-rule-judge.ts`). One I wrote for the rights of the 31 days stayed green, because the database refuses the bank's lines a second time; it is left out, the test stands.
-- Both halves of the types, lint, format, `regen-shared --check`, both schema snapshots. 55 architecture files (`test-lock-observability` left out): red only as named above and where real Docker is needed.
-- Unit: 323 of 665 files, among them every one that names the step catalogue, the change kinds, the sources, the conditions or the rules: green, but `g16-linked-reads-s2` 28 (above). Four ran out of time beside others and are green alone (`customization` 80, `customization-upgrade` 151, `fab-project-discovery`, `compile-perf-combined`).
-- **The assistant's words** pinned in `company-rule-pins.json` are taken again: only new offers. `merge-points-at` got the answer for the table of CHOICE-MEMORY-1, word for word as FIRST-GUESS-1 has it.
-- **Measured** with 49 rules: "Rows and their rules" with 1,000 lines 0.6 s, with 10,000 lines 3.9 s; a list has 5 s, and beyond it nothing is shown and that is said. The 31 days over 10,000 lines about 1 s.
-- **Not run:** the full CI, the other unit files, a real model behind the assistant, a browser (pages are pressed through the server's own way in).
+## Gates of slices 1 and 2 (both read and accepted; whole in this file at 3c6934b4e1)
+- 20 PostgreSQL files of the lane, green but for `books-gaps-money` 5; 17 controls run red and restored; 55 architecture files and about half of the unit files, red only as named above. Measured: the review of one line with 50 rules about 2.9 s; "Rows and their rules" with 10,000 lines 3.9 s of the 5 s a list has.
 
 ## Gates of slice 3
 - **PostgreSQL 16 in the lane:** GATES3
