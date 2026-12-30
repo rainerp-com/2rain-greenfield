@@ -1,86 +1,68 @@
 # ACCRUE-1: expected and not here
 
-Status: BUILDING (slice 1 built; 2 and 3 are not)
+Status: CODE FINAL
 CI tier: pull request
-Base: `packet/BOOKS-ASK-1` at 157364665e, merged again at 3c77403a71 (accepted). Critical: money, rights, company separation, one migration. Design read: REVISE at d27c82fc0b (`claude/review-ACCRUE-1-design`), its five musts and its rulings are written in below.
 
-**A company adds this by** placing the list "Expected and not here" and saying what counts as regular. **It sees then** what is missing, why it is expected and how much, with one press that drafts the entry. **Without it** nothing is expected and nothing is asked.
+Base: `packet/BOOKS-ASK-1` at 157364665e, merged again at 3c77403a71 (accepted). Critical: money, rights, company separation, one migration. Design read: REVISE at d27c82fc0b (`claude/review-ACCRUE-1-design`); its five musts and its rulings are built.
 
-**RULE ZERO.** Which blocks make this, and can a company build the same? A list, report or part over one more source of the shared catalogue, and three acts of the step catalogue on its rows. A company places, changes and takes them off itself. A rule names record types and fields by the company's design; code names no trade, type, supplier or account. Nearest blocks: "Due again" expects work on ONE record, "Journals that repeat" writes a fixed amount. Neither can say that a paper is missing. Their patterns are reused.
+**A company adds this by** placing the list "Expected and not here" in Customize and saying what counts as regular. **It sees then** what is missing, why it is expected and how much, with one press that drafts the entry. **Without it** nothing is expected, nothing is asked, and there is no list or button.
 
-## For the owner: new functions, tables and rights (none taken as given)
+**RULE ZERO.** Which blocks make this, and can a company build the same? One more source of the shared catalogue, shown by the general list, report or part, and three entries of the step catalogue on its rows. A company places, changes and takes them off itself, by hand or by the assistant's draft (`declareExpected`). No code names a trade, type, supplier or account. No new page, no engine that knows a page.
+
+## For the owner: everything new, before anything lands
 | What | In plain words |
 |---|---|
-| Table `platform.expected_words` | What a company said: months, regularity, smallest amount, account, and what it dismissed, why, by whom. Only added to, never changed. No login reads it directly. |
-| Table `platform.expected_takes` | Which draft was made for which missing thing. Same protection. |
-| `expected_read`, `expected_say`, `expected_take` | Read, say and take, for the pages' login only (as the three of journals that repeat, 0310). Each asks who it is, the company, and the right to read the books and journals; the last two also the right to create a journal draft. `expected_read` gives the words of the asked bases only. |
-| `expected_draft` | Asked at every Post of a journal: was this draft made for something missing? Yes or no and the month, no party, no amount. Finds nothing where the part was not added. |
-| Guards that act by themselves | Nobody changes or removes a word or a take, and a robot never stands in them as the person. |
+| Table `platform.expected_words` (0414) | What a company said: months, regularity, smallest amount, accounts, an average cost, and what does not come, why and by whom. Only added to. No login reads it directly. |
+| Table `platform.expected_takes` (0414) | Which draft was made for which missing thing, by whom and on which form. Same protection. |
+| `expected_read`, `expected_say`, `expected_take` | Read, say and take, for the pages' login only. Each asks who it is, the company, and the right to read journals (`ledger_repeat_access`, 0310); the last two also the right to make a journal draft. |
+| `expected_draft` | **Asked at every Post of a journal:** was this draft made for something missing? It tells the month and no party, account or amount. It finds nothing where the part was not added. |
+| Inside only: `expected_lock`, `expected_entry`, `expected_gone`, `expected_immutable` | One lock for a company; the entry a draft became; whether a draft is archived; the guard. No login may call them. |
+| Guards that act by themselves | Nobody changes or removes a word or a take. A robot never stands in them as the person (`standing_never_a_person`). |
+| New logins, roles, rights of a person | None. |
 
-Income that is missing is shown, not booked. No new login, role or right of a person. The new kind of change waits for a review of its own; all of it stays closed in the real sign-in.
+In the real sign-in the new change and the three buttons stay closed until each has a review of its own. Income that is missing is shown, and never drafted.
 
-## What is set up
-- **A rule, in Customize** (`declareExpected`, by hand or by the assistant's draft): a name, a basis, and the starting numbers.
-- **The company's numbers,** on the list itself, for all or for one account or party: look back 6 months, came in at least 5 of them, stop after 2 missing in a row, from 0.00 on. These are my starting values; each can be changed.
+## What was built
+- **Three providers of one shape**, `expected-work.ts` works all of them out (exact, no database):
+  - *What repeats:* the books, by customer or supplier and account; or any record type by its day, also one without money.
+  - *What was done:* finished work whose bill has not come, less what live papers that name it bill, in the stages the company chose; and what a list counts (hours), times one average that names nobody, from the day after "paid up to".
+  - *What a paper says of its period:* its days by month, where the paper is dated later.
+- **Regular** is 6 months looked at, in at least 5 of them, no longer after 2 without it, from 0.00 on. My starting values: a company changes them for all, one party, one account or one thing, with "What is regular here".
+- **What is owed at a month-end** is all that is owed at its last day, less what stands in the books by then. What stays away is carried, a draft for each month-end, each turned back on the day after (0154).
+- **The row** says why, with every paper behind the amount, lowest and highest. Three buttons: "Draft the entry", "Say what it is" (this month or for good, with name and reason, and back again), "What is regular here". No press takes an amount for the entry.
+- **Twice is refused:** one lock and one take for a thing, month and month-end; the second person gets the first one's draft; a form sent again after a lost answer is told what it did. The Post asks again inside its own transaction: the paper came, or is here and not posted, or the draft was made again, or its days were changed: refused in words. Who may not read all of it always reads the same neutral words. The paper is posted after our entry in the same month: the row says so, and one press drafts the opposite.
+- **Goods never count again:** a paper with a line on an account of goods, a type that moves stock, and lines spread over months are left out.
+- **Rights:** each rule rests on all lists it is worked out from and on the journal, whole. Who misses one gets no row of it, and the list says that it is a part.
 
-| Basis | It names | Expected |
-|---|---|---|
-| **Repeats** | the books: lines on income and expense accounts of papers that name a party (no journal by hand, nothing another engine writes, nothing taken back, no paper that clears goods received); or ANY record type by its day, with or without a party and an amount | came in enough of the months looked at, and not in this one |
-| **Done** | any record type: when it counts as finished (a condition), its day, party, an amount or quantity times price, and the link by which a paper names it | finished in the month, less what live papers that name it say |
-| **Paper's period** | a paper type with a first and last day | the paper is here but dated later: the days of the month over all its days, of its amount |
-
-Clocked hours are a "done" of their own: hours times one rate that names no person, as MADE-COST-1 allows, and only from the day after "paid up to" (the last day of a record type the company names, or a day a person says). Without that day the row asks for it and has no Draft. A type that brings in goods is refused as a basis (0169 to 0182 count it). So are lines that are spread over months already.
-
-## How it is worked out (fixed code, exact decimals, one place)
-- **What is offered for a month-end** is all that is owed at its last day: what was done or expected up to then, less what stands in the books by that day. An earlier thing still open is a row of its own again, with a draft that turns back the day after. A take is kept by thing, its own month and the month-end. A carried thing ends by its paper or a person's word, never by itself.
-- **What stands counts, not what was pressed:** settled follows from our entries as posted, less their opposites. A cancelled paper brings its row back.
-- **Amount:** the sum over the months in which it came, divided by their number, rounded half up once; the row shows the lowest and highest month too. Costs without the tax that is claimed back, because the posted line is read. Entries taken back, and our own drafts with their way back, do not count. Two currencies are two rows.
-- **Which month a paper answers,** one rule for "missing" and the average: its stated period; else, a month with more papers than usual after an empty one gives its first to the empty one; else the first paper after a month we drafted answers that month; else its day. The row names the paper of each month, and a person can say "this one is for ...". A credit lowers its month and is no "came".
-- **Stopped:** after the months in a row that the company set, no NEW month is expected. What is carried stays.
-- **When:** the row stands once the latest usual day has passed, the press only once the month has ended. Closed months are not offered.
-- **Matching** is by the ID of party, account and record, never by a name. All rows of the time looked at are read; too many is a refusal, never a part.
-
-## What a person reads and presses
-Row: what, party, account, month, amount, why ("came in 6 of 6 months, on average 410.00, last on 28 November"), the entries behind it (each opens), state, box.
-- **Draft the entry** (`draftExpected`, one row or ticked rows, one yes). An ordinary journal draft through its own create: cost against "costs owed, no bill yet"; for income there is a row and no Draft. Dated the last day of the month, "Reverse on" the first day after. Nothing is posted; Post stays a person's. The amount is worked out again under the lock; another figure than was read is asked again.
-- **Not expected** (`dismissExpected`): this once or for good, with a reason. It can be taken back.
-- **What is regular here** (`sayExpected`): the numbers and the account on the other side. If there is one active account of the kind "costs owed", it is proposed (never one of `ledger_origin_accounts`, which no journal may use); otherwise a person chooses once.
-- A row of a type without money (a report) has no Draft. The assistant may read, explain and prepare the same presses; no act has a place for an amount.
-
-## Twice is refused
-| Case | What happens |
+## Done when, and the test of each
+| Point | Test (PostgreSQL unless said) |
 |---|---|
-| Two people, or the same form twice | one lock for company and month, one row for each thing: the second gets the first one's draft |
-| Two providers for one thing (same party and month, same account or one that is not known) | one row: paper's period before done before repeats; the others stand in "why". Asked again under the lock |
-| The paper is here as a draft, dated in the month or before | the row says "here, not posted" and has no Draft: post the paper |
-| The paper is dated later | the row stays and says so with its amount; our entry goes through, and the difference falls into the later month |
-| The paper came after the draft was made, dated in its month or before | its Post is refused, in `LedgerAction.review`, inside the write transaction; not for a reversal. Paper and amount are named only to who may read every list behind the row; anybody else always reads the same neutral words |
-| The draft was changed | another day or no "Reverse on": refused at the Post, in words. Another amount is the person's right |
-| The paper is posted into the same open month after our entry | the row returns as "Both are in this month". One press drafts the opposite, which also turns back on the same later day: the month keeps 432.00, the next one 0.00. The ledger does not let the first entry turn back early (0402), and that stays |
-| An entry by hand on the account in that month, no party known | "Look first", with the entry; no box. A person says "it is this one" (the row goes) or "it is something else" (it can be drafted); both are kept with the name |
-| The draft was archived | the thing is free again under a new draft ID; only the newest take may be posted |
+| 410.00 from six bills; bill of 432.00 later leaves 22.00; two people at one moment, one draft | `expected` |
+| Missing twice: 410.00 in each month; archived and made again; by hand and goods left out; a report without money; without one list, each in turn | `expected-carry` |
+| Came before the Post, unposted, neutral words, opposite, by hand, once and for good, a form sent again, the company's numbers | `expected-twice` |
+| 12 hours at 95.00: 1,140.00; billed in part: 665.00; planned or called off: nothing; a paper of three months; two providers, one row; another company | `expected-done` |
+| Hours: 1,200.00 and not 2,400.00; who may not see the time; paid later | `expected-hours` |
+| Added in Customize and taken off again in a running company | `expected-customize` |
+| The arithmetic; the change and its refusals (no database) | `expected-work` (13), `declare-expected-customize` (6) |
 
-## Its paper comes, in figures
-Six months of 380.00 to 440.00, average 410.00. December: 410.00. 1 January: -410.00. The bill of 432.00, dated in January because December is closed: January carries 22.00. A bill of 395.00 gives -15.00. Outside work: 12 hours finished at 95.00 on an order, no bill: 1,140.00. A bill for 5 of the hours: 665.00 are left.
+## Checks
+- **PostgreSQL, on the final code:** the six files above; `source-rights-everywhere` 2, `ledger-document-post`, `repeating-journals`, `books-gaps-journals`. `ledger-cost-objects` and `source-report-books` ran at slice 1.
+- **No database:** both type projects, exit 0. `step-buttons`, `design-writes`, `engine-one-list-away`, `customization`, `customization-upgrade`, `company-rule`, `line-host`, `staff-review-kinds`, `change-kind-ids`, `engine-sources`, `customization-ai-draft-slice2`. Of 79 unit files the change can reach, the other green ones ran on slice 3 and not again.
+- **Architecture:** ten files, 182 of 186. The four red ones start real Docker containers, which this machine has not (`repository-hygiene`, three "matrix" and one "matrix lock"). Fourteen other files ran at slice 1.
+- **Controls:** 15, each red as declared and restored; `check-expected-red` OK. `check-records` names nothing of this packet.
+- **Speed:** 10,000 papers, 100,012 posted lines, 400 parties: 0.96 to 1.10 s for a page. The design aimed at under 1 second: at the edge, not safely under. Nearly all of it is the one read of the books.
+- Node 22.24.0 here, not 22.22.2.
 
-## Rights, companies, change of design
-- Each basis rests on ALL lists it is worked out from, whole. Who is kept from one, or to their own records, gets no row of that basis, and the list says that not everything is shown. Nothing is called missing because a person may not see it. The press asks every basis: who may not read them all cannot draft, for it could be there twice.
-- One company at a time, its own day and closed months. Another company's rows, words and takes never show, also by a known ID. A rule taken off: rows and acts go, words and takes stay. A changed basis is a new rule; other names and numbers keep it.
-- **Refused in words before anything is written:** no journal with "Reverse on" and a review of its Post (0154 posts no other; Customize says what to add first); no account for the other side; closed month; books not started; amount below the smallest; a job or mark is copied only when all entries had the same one and the person may choose it, else left empty and said.
+## Found and cured while building
+Unposted bills did not stop our entry (a supplier's charge is a debit). Work only planned or called off was owed (its stage was not read). A person without the journal got an error instead of "a part is kept back". Pay of January took December's cost away.
 
-## Order, cost, tests
-1. Repeats with what is carried over and all of "twice". 2. Done by link, and the paper's period. 3. Hours. Each pushed when green; then CODE FINAL ACCRUE-1.
-- **Carried over, to the cent:** work of 1,140.00, bill in March: January 0.00. A paper of three months at 100.00, dated February: January 100.00. The monthly bill missing twice: January 410.00.
-- **Cost:** only the months looked at are read, once for a page. To be measured with 10,000 papers and 100,000 posted lines; aim: under 1 second.
-- **Tests:** the figures above to the cent; a made-up type with a monthly report that has no money; a made-up paper to a customer; the stopped supplier; every row of "twice", two of them with two real connections; second company; kept rights; placed, changed and taken off by hand and by the assistant's draft; without it the same screens and bytes.
-- **Controls:** taken twice, two providers, paper came before the Post, average, carried on, a later paper does not stop the Post, the refusal names nothing, closed month, right not whole, other company, goods counted again.
-- **Migration:** the brief says 0443, but the loader refuses a gap (`migrations.ts`), so it is 0414 here and gets its number at the join.
+## Known limits
+- Each row has its own buttons; there are none over ticked rows. No test clicks through the pages in a browser: the presses are tested through the same gateway the pages use.
+- A job or another mark on the draft is left empty, and the review says so. One average for all hours. Only monthly rhythms, one company a list, no part of a running month. When a part of a monthly bill is missing it is not seen. A paper of a period that is not posted gives no row.
+- A bill posted in the same second as our entry is caught afterwards ("both are in this month"); the Post takes no lock for it.
+- Numbers to give at the join: migration 0414 (`main` has other files under 0414 and 0415 by now) and reader 297. The brief's 0443 is refused by the loader, which allows no gap.
+- `main` was not merged in: the brief names the base.
+- Red, not ours: `link-set-later` "only the listed doors": `agent-trail-action.ts` of BOOKS-PROOF-1 is not on its list.
 
-## Left out, and known limits
-Rhythms other than the month; a part of a month that is still running; posting by itself; several companies in one list; income; the missing part of a monthly bill (a paper came, so the row goes). A bill posted in the same second as our entry is caught afterwards by "Both are in this month"; the Post takes no lock for it. Until the way back is posted the row says "waits to be turned back".
-
-## Where this stands (30 December 2026)
-- **Slice 1 is built and green:** `expected`, `expected-twice`, `expected-carry` on PostgreSQL; `expected-work` and `declare-expected-customize` without; ten controls red and restored; both type projects; `ledger-document-post`, `ledger-cost-objects`, `books-gaps-journals`, `repeating-journals`, `source-report-books`.
-- **Owed:** the other unit files the change can reach (running), `source-rights-everywhere` (it ran out of time beside others), the measurement, clicks on the pages, ticked rows (each row has its own button today).
-- **Red, not ours:** `link-set-later` "only the listed doors": `agent-trail-action.ts` of BOOKS-PROOF-1 is not on that list.
-- **Next:** slice 2 (Done by link, the paper's period), then hours.
+## Test it yourself
+Customize, "What is expected": add "Monthly bills" and save the list "Expected and not here". Post a bill of one supplier in six months and none in the last one. Open the list, press "Draft the entry", and post the draft. Post the bill dated this month, and look at the account in both months.
