@@ -203,11 +203,14 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       company = COMPANY as string,
       currencies = ['CAD'],
       account,
+      days = 0,
     }: {
       company?: string;
       currencies?: readonly string[];
       /** The account of an earlier connection, as somebody types it; else a new one. */
       account?: string;
+      /** As if it was made so many days ago: a service is asked for nothing from before. */
+      days?: number;
     } = {},
   ): Promise<Connected> => {
     if (account === undefined)
@@ -233,8 +236,8 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
         [scope.tenantId, scope.environmentId, proof],
       );
       await client.query(
-        "UPDATE platform.connections SET status='active', enabled_by=$2, revision=revision+1 WHERE connection_id=$1",
-        [id, proof],
+        "UPDATE platform.connections SET status='active', enabled_by=$2, revision=revision+1, created_at=created_at-$3*interval '1 day' WHERE connection_id=$1",
+        [id, proof, days],
       );
     } finally {
       await client.query("SET session_replication_role = 'origin'");
@@ -302,17 +305,20 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
       client.release();
     }
   };
+  /** One question of the worker, and what became of it; null where there is none. */
+  const once = (there: StandInService): Promise<string | null> =>
+    payOnce({
+      pool: worker,
+      scope,
+      services: DECLARED,
+      transport: there,
+      companyName: () => Promise.resolve('Harbour Works'),
+    });
   /** Everything the worker has to ask now, at this service. */
   const work = async (there: StandInService): Promise<string[]> => {
     const said: string[] = [];
     for (let round = 0; round < 40; round += 1) {
-      const one = await payOnce({
-        pool: worker,
-        scope,
-        services: DECLARED,
-        transport: there,
-        companyName: () => Promise.resolve('Harbour Works'),
-      });
+      const one = await once(there);
       if (one === null) return said;
       // The days' round of its payouts is nobody's answer.
       if (one !== 'payouts') said.push(one);
@@ -345,9 +351,9 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
   /** What is counted after an answer went out. */
   const counting: Promise<void>[] = [];
   const counted = () => Promise.all(counting.splice(0));
-  const hear = (now?: () => number) =>
+  const hear = (now?: () => number, pool: pg.Pool = listener) =>
     paymentListener({
-      pool: listener,
+      pool,
       services: DECLARED,
       keyring: signingRing,
       after: (one) => counting.push(one),
@@ -507,6 +513,7 @@ async function worldOf(w: MonthlyBooksWorld, connection: pg.PoolConfig) {
     asWorker,
     counted,
     keyFor,
+    once,
     work,
     wait,
     hear,

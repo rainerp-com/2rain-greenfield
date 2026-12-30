@@ -39,19 +39,22 @@ const asked = (amount = '50000', currency = 'CAD') => ({
   key: randomUUID(),
   until: new Date(NOW + 5 * 86_400_000).toISOString(),
 });
-void test('a service whose messages are about payments has to say on which page one was paid', () => {
+void test('a service has to say on which page a payment was made, whatever its messages are about', () => {
   assert.equal(paymentServices([NORTH_PAY, SOUTH_MONEY]).size, 2);
   const silent = (service: typeof SOUTH_MONEY) => {
     const { page, ...payment } = service.payment;
     assert.ok(page === undefined || page.length > 0);
     return { ...service, payment };
   };
-  assert.throws(
-    () => paymentServices([silent(SOUTH_MONEY)]),
-    /south-money tells of payments and never says on which page/u,
-  );
-  // Its messages name the page: nothing is missing.
-  assert.equal(paymentServices([silent(NORTH_PAY)]).size, 1);
+  // Also where its messages name the page: by a payout a payment comes without a message.
+  for (const service of [SOUTH_MONEY, NORTH_PAY])
+    assert.throws(
+      () => paymentServices([silent(service)]),
+      new RegExp(
+        `${service.transport.connectorId} never says on which page a payment was made`,
+        'u',
+      ),
+    );
 });
 const code = (expected: string) => (error: unknown) =>
   error instanceof Error && error.message === expected;

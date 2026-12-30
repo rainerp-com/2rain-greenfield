@@ -30,18 +30,20 @@ test(
       async (p, w) => {
         const { acts, ada, bank, http, paths, look, press, payment } = p;
         const { onAccount, waiting, paid, payout, row, way, line, entryOf } = p;
-        const at = await w.connect();
+        const at = await w.connect(undefined, { days: 30 });
+        const first =
+          'First book the payments in it, and take back what went back, under the payments online. Then this row says the journal entry.';
         const brought = 'Brought to the bank';
         const waits = 'Paid out, waits to be brought to the bank';
 
         await t.test(
-          '50.00 is held back of three payments: it waits for good, says how to go on, and a journal entry ends it at 0.00',
+          '50.00 is held back of three payments, one is booked: no figure is named; all booked: a journal entry with its figures ends it at 0.00',
           async () => {
             const before = await waiting();
             const three = [
               await paid(at, 50000, 1480),
-              await paid(at, 20000, 610),
-              await paid(at, 80000, 2320),
+              await paid(at, 20000, 610, false),
+              await paid(at, 80000, 2320, false),
             ];
             const id = await payout(
               at,
@@ -51,9 +53,17 @@ test(
               waits,
               'The service holds a part of it back',
             ]);
+            assert.equal(await way(id), first);
+            await press(paths.payments, acts.book, await payment(three[1]!), {
+              use: 'yes',
+            });
+            assert.equal(await way(id), first);
+            await press(paths.payments, acts.book, await payment(three[2]!), {
+              use: 'yes',
+            });
             assert.equal(
               await way(id),
-              'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, 1,405.90 CAD to the bank account and 1,500.00 CAD off the money that waits for the bank, the 94.10 CAD between them to where it belongs: what the service kept is a cost, what it holds back is still yours. Then match the entry with the line of the bank.',
+              'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, if that was not done already, 1,405.90 CAD to the bank account and 1,500.00 CAD off the money that waits for the bank, the 94.10 CAD between them to where it belongs: what the service kept is a cost, what it holds back is still yours. Then match the entry with the line of the bank.',
             );
             assert.match(
               (await look(paths.payouts, acts.bring, id, { account: bank }))
@@ -87,6 +97,62 @@ test(
               entries: entry!.key,
             });
             assert.equal(await onAccount('1300'), 5000);
+          },
+        );
+
+        await t.test(
+          'held back, with 200.00 of 500.00 given back: no figure until that is taken back; and none until the service confirmed all',
+          async () => {
+            const one = await paid(at, 50000, 0);
+            const back = at.there.giveBack(one, 20000n);
+            const id = await payout(
+              at,
+              at.there.payOut([one], [back, { kind: 'held', gross: -5000n }]),
+            );
+            await w.work(at.there);
+            assert.equal(await way(id), first);
+            await press(paths.payments, acts.back, await payment(one));
+            assert.equal(
+              await way(id),
+              'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, if that was not done already, 250.00 CAD to the bank account and 300.00 CAD off the money that waits for the bank, the 50.00 CAD between them to where it belongs: what the service kept is a cost, what it holds back is still yours. Then match the entry with the line of the bank.',
+            );
+
+            const slow = at.there.payWithoutPage(4000n, 'CAD');
+            slow.state = 'pending';
+            const later = await payout(
+              at,
+              at.there.payOut([slow], [{ kind: 'held', gross: -500n }]),
+            );
+            assert.equal(
+              await way(later),
+              'The service has not confirmed a payment or a return in it yet: wait for that. Then this row says the journal entry.',
+            );
+            const mixed = await payout(
+              at,
+              at.there.payOut(
+                [slow, await paid(at, 1000, 0, false)],
+                [{ kind: 'held', gross: -500n }],
+              ),
+            );
+            assert.equal(
+              await way(mixed),
+              'First book the payments in it, and take back what went back, under the payments online. The service has still to confirm a part of it: wait for that too. Then this row says the journal entry.',
+            );
+          },
+        );
+
+        await t.test(
+          'a payment confirmed in another currency than its payout is named in its own',
+          async () => {
+            const one = await paid(at, 50000, 1480);
+            const id = await payout(
+              at,
+              at.there.payOut([one], [], { currency: 'USD' }),
+            );
+            assert.equal(
+              await way(id),
+              'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, if that was not done already, 485.20 USD to the bank account and 500.00 CAD off the money that waits for the bank. These are different currencies: whoever keeps your books says how the difference is booked. Then match the entry with the line of the bank.',
+            );
           },
         );
 
@@ -355,8 +421,8 @@ test(
                   randomUUID(),
                   deposit,
                 ],
-                /ledger\.|MODULE_|bank\.|grant/u,
-                /ledger\.|MODULE_|bank\.|grant/u,
+                /^ledger\.approvalRequired$/u,
+                /^ledger\.approvalRequired$/u,
               ],
             ] as const) {
               await assert.rejects(w.asPerson(sql, values), (error) => {

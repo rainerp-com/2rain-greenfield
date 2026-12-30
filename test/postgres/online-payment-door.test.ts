@@ -62,6 +62,43 @@ test(
       );
 
       await t.test(
+        'after sixty false ones in a minute the database is not asked to count any more',
+        async () => {
+          const at = await w.connect();
+          const other = await w.connect();
+          let clock = Date.now();
+          let counted = 0;
+          const pool = new Proxy(w.logins.listener, {
+            get: (real, name) =>
+              name === 'query'
+                ? (sql: string, values: unknown[]) => {
+                    if (sql.includes('pay_message_refused')) counted += 1;
+                    return real.query(sql, values);
+                  }
+                : (Reflect.get(real, name) as unknown),
+          });
+          const listen = w.hear(() => clock, pool);
+          const falsely = async (to: Connected, many: number) => {
+            const { headers, body } = to.there.tell(
+              to.there.payWithoutPage(900n, 'CAD'),
+              { key: 'guess' },
+            );
+            for (let one = 0; one < many; one += 1)
+              assert.equal(await listen(to.id, headers, body), 'refused');
+          };
+          await falsely(at, 70);
+          assert.equal(counted, 60);
+          // Another address has a count of its own, and so has the next minute.
+          await falsely(other, 1);
+          assert.equal(counted, 61);
+          clock += 60_000;
+          await falsely(at, 1);
+          assert.equal(counted, 62);
+          await w.counted();
+        },
+      );
+
+      await t.test(
         'a key that cannot be opened answers as an address that is not there',
         async () => {
           const at = await w.connect();

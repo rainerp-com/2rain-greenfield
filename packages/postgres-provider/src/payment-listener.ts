@@ -23,6 +23,9 @@ import {
 import { type PaymentServices, SIGNING_SLOT } from './payment-worker.js';
 
 export type Heard = 'kept' | 'later' | 'refused';
+/** So many false messages a minute are written down for one address; `pay_message_refused`
+ * holds the same number, for every listener together. */
+export const FALSE_ONES_COUNTED = 60;
 const ADDRESS =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -59,6 +62,19 @@ export function paymentListener(options: {
   const nobody: PaymentServiceDeclaration | undefined = [
     ...services.values(),
   ][0];
+  /** False ones of this minute, by address; only addresses that exist stand here. */
+  let minute = 0;
+  const falseOnes = new Map<string, number>();
+  const counts = (address: string): boolean => {
+    const at = Math.floor(now() / 60_000);
+    if (at !== minute) {
+      minute = at;
+      falseOnes.clear();
+    }
+    const many = (falseOnes.get(address) ?? 0) + 1;
+    falseOnes.set(address, many);
+    return many <= FALSE_ONES_COUNTED;
+  };
   return async (
     address: string,
     headers: Readonly<Record<string, string | undefined>>,
@@ -89,6 +105,8 @@ export function paymentListener(options: {
     };
     /** The answer is out before anything is written, as for an address that is not there. */
     const falsely = (): Heard => {
+      // Enough of them: the database is not asked again, and a signed one need not wait for it.
+      if (!counts(address)) return 'refused';
       after(
         pool.query('SELECT platform.pay_message_refused($1)', [address]).then(
           () => undefined,

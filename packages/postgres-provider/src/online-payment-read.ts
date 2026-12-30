@@ -60,16 +60,24 @@ const said = (amount: string) =>
 /**
  * What becomes of a payout that this program never brings to the bank: a person books it with a
  * journal entry, and matches that with the line of the bank. `stuck` is what its payments stand
- * with in the money that waits for the bank; that entry takes it off to the cent.
+ * with in the money that waits for the bank, `apart` the same in every other currency; that entry
+ * takes it off to the cent. While a payment in it is not booked, not taken back or not confirmed,
+ * neither is the whole of it, and no figure is named.
  */
-const WAY = `CASE WHEN p.stuck IS NULL THEN NULL
-  WHEN p.why = 'before' THEN 'Book what arrived, ' || ${said('p.net')} || ', with a journal entry, and match it with the line of the bank.'
-    || CASE WHEN p.stuck <> 0 THEN ' Payments booked in this company are in it with ' || ${said('p.stuck')} || ': take that off the money that waits for the bank in the same entry.' ELSE '' END
-  WHEN p.why = 'account' THEN 'Ask whoever made the connection. If it is money of this company, book it with a journal entry and match that with the line of the bank.'
-  ELSE 'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry, '
+const ONCE = ', if that was not done already';
+const WAY = `CASE WHEN p.why = 'account' AND (p.stuck IS NOT NULL OR p.to_book OR p.to_hear) THEN 'Ask whoever made the connection. If it is money of this company, book it with a journal entry${ONCE}, and match that with the line of the bank.'
+  WHEN p.to_book THEN 'First book the payments in it, and take back what went back, under the payments online'
+    || CASE WHEN p.to_hear THEN '. The service has still to confirm a part of it: wait for that too' ELSE '' END || '. Then this row says the journal entry.'
+  WHEN p.to_hear THEN 'The service has not confirmed a payment or a return in it yet: wait for that. Then this row says the journal entry.'
+  WHEN p.stuck IS NULL THEN NULL
+  WHEN p.why = 'before' THEN 'Book what arrived, ' || ${said('p.net')} || ', with a journal entry${ONCE}, and match it with the line of the bank.'
+    || CASE WHEN p.stuck <> 0 OR p.apart IS NOT NULL THEN ' Payments booked in this company are in it with ' || concat_ws(' and ', CASE WHEN p.stuck <> 0 THEN ${said('p.stuck')} END, p.apart) || ': '
+      || CASE WHEN p.stuck < 0 AND p.apart IS NULL THEN 'put that back to' ELSE 'take that off' END || ' the money that waits for the bank in the same entry.' ELSE '' END
+  ELSE 'Look at the payout at the service. It is not brought to the bank here any more: book it with a journal entry${ONCE}, '
     || CASE WHEN p.net < 0 THEN ${said('p.net')} || ' off the bank account' ELSE ${said('p.net')} || ' to the bank account' END
     || CASE WHEN p.stuck <> 0 THEN ' and ' || ${said('p.stuck')} || CASE WHEN p.stuck < 0 THEN ' back to' ELSE ' off' END || ' the money that waits for the bank' ELSE '' END
-    || CASE WHEN p.stuck <> p.net THEN ', the ' || ${said('(p.stuck - p.net)')} || ' between them to where it belongs: what the service kept is a cost, what it holds back is still yours' ELSE '' END
+    || CASE WHEN p.apart IS NOT NULL THEN ' and ' || p.apart || ' off the money that waits for the bank. These are different currencies: whoever keeps your books says how the difference is booked'
+      WHEN p.stuck <> p.net THEN ', the ' || ${said('(p.stuck - p.net)')} || ' between them to where it belongs: what the service kept is a cost, what it holds back is still yours' ELSE '' END
     || '. Then match the entry with the line of the bank.' END`;
 const SHOWN =
   'p.paper, p.amount, p.fee, p.currency, p.stands, p.why, p.asked_at, p.open_until, p.paid_at, p.page, p.waits_for, p.service, p.paid_out_at, p.went_back';

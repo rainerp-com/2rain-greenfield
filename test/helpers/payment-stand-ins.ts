@@ -126,6 +126,7 @@ export const NORTH_PAY: PaymentServiceDeclaration = {
     trial: { place: 'livemode', trial: false, real: true },
     fee: 'fee',
     returns: { listed: 'refunds.data', reference: 'id', amount: 'amount' },
+    page: 'page',
   },
   payout: {
     listed: 'data',
@@ -339,6 +340,7 @@ export class StandInService implements ConnectorTransport {
     return this.#north
       ? {
           id: one.id,
+          page: one.page,
           status: {
             taken: 'succeeded',
             pending: 'processing',

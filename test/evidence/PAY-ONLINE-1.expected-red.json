@@ -540,6 +540,28 @@
           "expected": "one entry per transaction"
         }
       ]
+    },
+    {
+      "name": "pay-no-figure-before-all-is-booked",
+      "claim": "Wrong books: the row of a payout that waits for good names the figures of its journal entry only once every payment in it is booked and every return taken back; without it 905.90 of payments is booked as what the service kept.",
+      "file": "db/migrations/0416_online_payments.sql",
+      "original": "coalesce(bool_or(q.why IN ('notBooked','notTakenBack')), false) AS to_book",
+      "replacement": "false AS to_book",
+      "test": {
+        "files": ["test/postgres/online-payout-odd.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/online-payout-odd.test.ts",
+          "name": "50.00 is held back of three payments, one is booked: no figure is named; all booked: a journal entry with its figures ends it at 0.00",
+          "expected": "500\\.00 CAD off the money"
+        },
+        {
+          "file": "test/postgres/online-payout-odd.test.ts",
+          "name": "held back, with 200.00 of 500.00 given back: no figure until that is taken back; and none until the service confirmed all",
+          "expected": "500\\.00 CAD off the money"
+        }
+      ]
     }
   ]
 }
