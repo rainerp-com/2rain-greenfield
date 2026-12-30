@@ -3539,7 +3539,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: EXPECTED_ROWS },
       label: 'Say what it is',
-      does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
+      does: 'It keeps what a person says of something expected: that it does not come this month or any more, that an entry by hand was it or was not, for which month a paper is, that two things that may be one are both owed. It is kept with the name and the reason, and can be said another way later. Nothing is drafted or posted.',
       asks: [
         {
           id: 'answer',

@@ -87,6 +87,16 @@
           "file": "test/unit/expected-work.test.ts",
           "name": "a supplier who stopped is not expected for ever, and what is carried stays",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "a bill that is taken back later stood until then: that month owes nothing, the next one owes it again",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "an entry by hand that was it counts while it stands: after its way back January is 0.00 and not -410.00",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -153,6 +163,16 @@
           "file": "test/unit/expected-work.test.ts",
           "name": "a type without money, the smallest amount, a closed month, and what a company says of it",
           "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "whose month a paper is: the average counts six months, not five",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/expected-work.test.ts",
+          "name": "the bill of finished work that is taken back later: 1,140.00 is owed again from the next month-end on",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },

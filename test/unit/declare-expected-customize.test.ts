@@ -223,6 +223,13 @@ void test('finished work and a paper that says its days stand under the same kin
   ])
     assert.ok(work.rests.queryIds.includes(`${NS}:query.${local}`), local);
   assert.ok(work.rests.fieldIds.includes(glaze('rate')));
+  // The bill may be of another currency, and stand in the books or not.
+  assert.ok(
+    work.rests.fieldIds.includes(`${NS}:field.custom_fee_note_currency`),
+  );
+  assert.ok(
+    work.rests.links!.some(({ relationId }) => relationId === OUTSIDE.party),
+  );
   const [first, second] = expectedSentences(withWork(), on);
   assert.match(
     `${first!} ${second!}`,
@@ -248,6 +255,71 @@ void test('finished work and a paper that says its days stand under the same kin
     wrong({ ...OUTSIDE, price: undefined, amountField: undefined }),
     /quantity and the price of one/u,
   );
+});
+
+void test('work that is a line of an order rests on the link to the order and on that of the order to its supplier', () => {
+  const ORDER = `${NS}:entity.custom_kiln_order`;
+  const LINES = `${ORDER}_lines`;
+  const line = (local: string) =>
+    `${NS}:field.custom_kiln_order_lines_${local}`;
+  const ordered = applied(base() as never, [
+    {
+      kind: 'addRecordType',
+      label: 'Kiln order',
+      companyOwnership: 'entityOwned',
+      fields: [{ type: 'text', label: 'Name' }],
+    },
+    {
+      kind: 'addLineTable',
+      entity: ORDER,
+      label: 'Lines',
+      fields: [
+        { type: 'text', label: 'What' },
+        { type: 'date', label: 'Finished on' },
+        {
+          type: 'money',
+          label: 'Price',
+          currency: { kind: 'fixed', code: 'CAD' },
+        },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: ORDER,
+      label: 'Done by',
+      target: `${NS}:entity.custom_account`,
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.custom_fee_note_lines`,
+      label: 'Order line',
+      target: LINES,
+    },
+    {
+      kind: 'declareExpected',
+      label: 'Ordered work',
+      entity: LINES,
+      day: line('finished_on'),
+      party: `${NS}:relation.custom_kiln_order_done_by`,
+      amountField: line('price'),
+      billed: `${NS}:relation.custom_fee_note_lines_order_line`,
+    },
+  ]) as Json;
+  const [{ rests } = assert.fail()] = offersList(ordered)!.parts;
+  assert.deepEqual(rests.links, [
+    {
+      queryId: `${NS}:query.custom_kiln_order_lines_list`,
+      relationId: `${NS}:relation.custom_kiln_order_lines_parent`,
+    },
+    {
+      queryId: `${NS}:query.custom_kiln_order_list`,
+      relationId: `${NS}:relation.custom_kiln_order_done_by`,
+    },
+    {
+      queryId: `${NS}:query.custom_fee_note_lines_list`,
+      relationId: `${NS}:relation.custom_fee_note_lines_order_line`,
+    },
+  ]);
 });
 
 void test('what does not hold together is refused in words', () => {
