@@ -1,6 +1,6 @@
 # DOOR-2, slice 2: Do
 
-Status: CODE FINAL. Branch `packet/DOOR-1`, on slice 1 as cured. Migration `0404_program_door.sql`, section 8. Critical: rights, company separation, once only.
+Status: CODE FINAL DOOR-2 AGAIN (one should of the read cured: the old value of a new record). Branch `packet/DOOR-1`, on slice 1 as cured. Migration `0404_program_door.sql`, section 8. Critical: rights, company separation, once only.
 CI tier: pull request
 
 ## For the owner: every new right of this slice
@@ -38,7 +38,7 @@ The role block, the acts and stages of the design, and the lists of 1b. No type 
 | Any restriction of the role | a field hidden from the role is never written; a role for an app cannot be held to "only its own records" |
 | It refuses a field outside `does`, a wrong type, a missing required field | tried on the login itself |
 | A calculated value that is not its own | the number: only the one it gave. **A price and a calculated field it cannot work out: in the table above** |
-| Old values, history, event and receipt it writes itself | the lines of the history are handed in and each is compared with the record before and after, none left out, none more; the rest it makes |
+| Old values, history, event and receipt it writes itself | the lines of the history are handed in and each is compared with the record before and after, none left out, none more, and a new record was nothing before; the rest it makes |
 | One act for a call; without a key refused; the same key the first answer | by the handle of the call; a key has 8 to 200 signs; another app's same key is another key |
 
 - **A new line only under a record that this app made and nobody else changed since**, nor a line of it. Whoever changes one now waits for the lock of that record. "Nobody" is strict: a workflow of the company that changed it counts as well.
@@ -63,3 +63,4 @@ How many changes a day, the notice with Pause, the list "What this app did", "Ma
 - **Fourteen controls, each red and restored:** a field nobody signed; another fact told; an old revision; a price in the dark; a false value told; a finished record; a later field; a line under anyone's order; half an act stays; the first answer lost; an act told twice; no line means asks; and again the two of slice 1 of the door that this slice moved (every table refuses it, it books nothing).
 - **What a control found:** "told twice" stayed green at first, because the test told the stray row only after the honest one. It is tried on both sides now. Five others were red for the right reason with a wrong text in their declaration; only the texts changed.
 - Types, eslint, prettier, `regen-shared --check`, `check-expected-red`: green. The full run is GitHub's.
+- **After the read of 2870fe2b82:** `program_act_close` refuses an old value in the history of a new record. `program-app-do` 13 steps, with that case; control `door-2-a-new-record-was-something`.

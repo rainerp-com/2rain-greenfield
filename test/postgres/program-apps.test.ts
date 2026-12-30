@@ -224,6 +224,21 @@ test('a company connects its own app from lists that it made itself', async (t) 
           (await choose('Yard app', CLERK)).says,
           /is chosen for/u,
         );
+        // The number a day that the owner finds there, and may change or empty.
+        const starts = async () =>
+          Object.entries(
+            engineForm(
+              (
+                await engineHttp(app.baseUrl, OWNER).open(
+                  path,
+                  actions.get('chooseAppRole')!,
+                  row,
+                )
+              ).html,
+              'ask',
+            ),
+          ).find(([name]) => name.endsWith('aDay'))?.[1];
+        assert.equal(await starts(), '1000');
         const chosen = await choose('Zibbet app');
         assert.match(words(chosen.review.html), /It lets the app read Zibbet/u);
         assert.match(chosen.says, /Zibbet app is chosen for Yard Planner/u);
@@ -238,6 +253,7 @@ test('a company connects its own app from lists that it made itself', async (t) 
         assert.equal(await stands(), APP_STANDS.needsPasskey);
         const { terms } = await world.activate(company, row);
         const said = JSON.stringify(terms);
+        assert.equal(await starts(), '', 'the owner emptied it');
         for (const part of [
           /Yard Planner/u,
           /Tess Alder/u,
