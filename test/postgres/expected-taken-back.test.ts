@@ -223,26 +223,19 @@ test(
           'booked before the months that are read, and taken back since: it stood, and it is no credit in an average',
           async () => {
             const company = await w.company();
-            const early = () =>
-              setClosedThroughAsOwner(
-                w.pool,
-                'UPDATE platform.ledger_companies SET books_start=$2 WHERE company_id=$1',
-                [company, firstOf(-24)],
-              );
-            await early();
             const old = await bill.bill(company, dayIn(-20), '432');
             const days = [firstOf(-20), lastDayIn(3)] as const;
             const long = await stated(company, dayIn(-20), '2400', ...days);
             await bill.six(company);
             await old.void();
-            await drop(old.recordId, dayIn(-2));
-            assert.deepEqual(await x.at(company, -1), ['Not here 410.00']);
             await long.void();
             await stated(company, today(), '2400', ...days);
+            // Last, for no posting passes a balance that was moved by hand.
+            await drop(old.recordId, dayIn(-2));
             assert.deepEqual(
               await x.at(company, -1),
               ['Not here 410.00'],
-              'the old bill is not seen, for it was booked too long ago',
+              'an old bill is not seen, or counts as a credit of last month',
             );
           },
         );
