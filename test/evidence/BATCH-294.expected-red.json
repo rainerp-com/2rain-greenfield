@@ -21,7 +21,7 @@
     },
     {
       "name": "b294-remembered-link-held",
-      "claim": "Taken twice, or two people who wait for each other: a link that is filled in from what was chosen before is held for the write like a typed one. The mutant takes the weaker lock first.",
+      "claim": "A press that is refused as busy though nothing is wrong: a link that is filled in from what was chosen before is held for the write like a typed one, so people wait in line. The mutant takes the weaker lock first, and they stand in each other's way.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "      if (fills)\n        await reads.hold(",
       "replacement": "      if (false && fills)\n        await reads.hold(",
@@ -31,8 +31,8 @@
       "kills": [
         {
           "file": "test/postgres/totals-rule-made.test.ts",
-          "name": "a part filled in by what was chosen before is held like a typed one, also for two at once",
-          "expected": "two picks of one remembered part"
+          "name": "a part filled in by what was chosen before is held like a typed one, also for six at once",
+          "expected": "six picks of one remembered part"
         }
       ]
     },

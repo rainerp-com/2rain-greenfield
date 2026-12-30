@@ -277,7 +277,7 @@ test(
           );
 
           await t.test(
-            'a part filled in by what was chosen before is held like a typed one, also for two at once',
+            'a part filled in by what was chosen before is held like a typed one, also for six at once',
             async () => {
               for (const name of ['Harbour', 'Quay', 'Jetty']) {
                 const part = await made('part', { name, quantity: '100' });
@@ -288,17 +288,26 @@ test(
                     legalEntityId: COMPANY,
                     values: {
                       [field('pick_name')]: name,
-                      [field('pick_quantity')]: '15',
+                      [field('pick_quantity')]: '5',
                     },
                     relations: {},
                   });
-                const both = await Promise.all([pick(), pick()]);
+                // Six wait in line for the 20 that are left. Who first took the
+                // weaker lock would stand in the way of the others.
+                const all = await Promise.all(Array.from({ length: 6 }, pick));
                 assert.deepEqual(
-                  both.map((said) => said.split('.')[0]).sort(),
-                  ['The part has no more', 'done'],
-                  `two picks of one remembered part: ${JSON.stringify(both)}`,
+                  all.map((said) => said.split('.')[0]).sort(),
+                  [
+                    'The part has no more',
+                    'The part has no more',
+                    'done',
+                    'done',
+                    'done',
+                    'done',
+                  ],
+                  `six picks of one remembered part: ${JSON.stringify(all)}`,
                 );
-                assert.equal(await shown('part', part, 'picked'), '95.00');
+                assert.equal(await shown('part', part, 'picked'), '100.00');
               }
             },
           );
