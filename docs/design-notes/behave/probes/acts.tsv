@@ -1,0 +1,100 @@
+engine	act	entry	critical	ends in
+booking	hold	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	confirm	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	cancel	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	changeInterval	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	setCapacity	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	start	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	return	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	swap	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	pause	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	resume	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	noShow	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	changeQuantity	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	correctActuals	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	recordExisting	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	assignUnit	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	releaseUnit	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	addMember	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	removeMember	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	recordOutage	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	chooseUnit	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+booking	changeCount	booking-capability-executor.ts#execute	bookings	platform.booking_apply
+billing	generate	billing-generate.ts#execute	money	open-item draft writer + platform.billing_record_charge_set
+billing	terms (publish a price)	billing-terms.ts	money	platform.billing_publish
+stock-posting	receive	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	sendBack	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	takeBack	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	issue	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	return	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	adjustment	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	correction	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	count	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	transfer	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	receipt	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	supplierReturn	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+stock-posting	shipment	inventory-posting-service.ts#post	stock	inventory-posting-service.ts##post
+settlement	receivables post	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##post
+settlement	receivables void	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##void
+settlement	receivables pay	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##settle
+settlement	receivables credit	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##settle
+settlement	receivables reopen	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##reopen
+settlement	receivables confirm	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##confirm
+settlement	payables post	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##post
+settlement	payables void	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##void
+settlement	payables pay	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##settle
+settlement	payables credit	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##settle
+settlement	payables reopen	settlement-capability-executor.ts#execute	money	settlement-capability-executor.ts##reopen
+ledger	bank_complete	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_deposit	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	bank_deposit_void	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_discard	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_line_post	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_match	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_reopen	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	bank_statement	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	general_ledger	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_account_put	ledger-capability-executor.ts#execute	money (set-up)	its own platform.ledger_apply_*
+ledger	ledger_books_close	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_books_reopen	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_books_start	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_chart_setup	ledger-capability-executor.ts#execute	money (set-up)	its own platform.ledger_apply_*
+ledger	ledger_fixed_asset_accounts	ledger-capability-executor.ts#execute	money (set-up)	its own SQL door
+ledger	ledger_fixed_asset_dispose	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_fixed_asset_register	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_fixed_asset_run	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_gathered_cost_choose	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_gathered_cost_wait	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_intercompany_designate	ledger-capability-executor.ts#execute	money (set-up)	its own platform.ledger_apply_*
+ledger	ledger_intercompany_post	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_intercompany_reverse	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_map_put	ledger-capability-executor.ts#execute	money (set-up)	its own SQL door
+ledger	ledger_recognition_reverse	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_recognition_run	ledger-capability-executor.ts#execute	money	its own platform.ledger_apply_*
+ledger	ledger_stock_cost_add	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_stock_cost_undo	ledger-capability-executor.ts#execute	money	its own SQL door
+ledger	ledger_stock_setup	ledger-capability-executor.ts#execute	money (set-up)	its own platform.ledger_apply_*
+open-item	apply	open-item-capability-executor.ts#execute	money	platform.open_item_post
+open-item	bill_again	open-item-capability-executor.ts#execute	money	platform.open_item_post
+open-item	carry_in	open-item-capability-executor.ts#execute	money	platform.open_item_post
+open-item	email	open-item-capability-executor.ts#execute	no	document-send.ts
+open-item	issue	open-item-capability-executor.ts#execute	money	platform.open_item_post
+open-item	send	open-item-capability-executor.ts#execute	no	document-send.ts
+open-item	unapply	open-item-capability-executor.ts#execute	money	platform.open_item_post
+open-item	void	open-item-capability-executor.ts#execute	money	platform.open_item_post
+docgen	create	docgen-capability-executor.ts#execute	no	the create of the target type
+docgen	bill	docgen-capability-executor.ts#execute	money	open-item draft writer
+docgen	credit	docgen-capability-executor.ts#execute	money	open-item draft writer
+docgen	takeBack	docgen-capability-executor.ts#execute	money	press-taken-back.ts
+docgen	moveLines	docgen-capability-executor.ts#execute	no	lines-moved.ts
+docgen	collect	docgen-capability-executor.ts#execute	money	open-item draft writer
+workflow	say yes to an open question	workflow-answers.ts / workflow-execution.ts	rights	platform.workflow_decide_approval
+workflow	say no	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_decide_approval
+workflow	press what it proposes	workflow-answers.ts / workflow-execution.ts	rights	platform.workflow_take_proposal
+workflow	decline what it proposes	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_decline_proposal
+workflow	stop a run	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_stop_run
+workflow	let it go on	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_try_again
+workflow	start by an event	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_consumer
+workflow	do a step	workflow-answers.ts / workflow-execution.ts	rights	the gateway of the act it does
+workflow	wait and wake	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_begin_wait
+workflow	remedy (operator)	workflow-answers.ts / workflow-execution.ts	no	platform.workflow_apply_remedy

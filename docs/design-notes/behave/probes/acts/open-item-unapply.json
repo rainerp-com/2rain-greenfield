@@ -21,6 +21,12 @@
   "sorted": [
     {
       "in": "prepareAuthorization",
+      "guard": "applicationIds",
+      "kind": "must",
+      "value": "which payments"
+    },
+    {
+      "in": "prepareAuthorization",
       "says": ".*(?:alreadyUnapplied|recordChanged).*",
       "kind": "moment"
     },
