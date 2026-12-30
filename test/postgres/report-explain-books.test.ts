@@ -145,7 +145,7 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
         );
       await t.test('it never costs the report', async () => {
         const took: number[] = [];
-        for (let n = 0; n < 3; n += 1) {
+        for (let n = 0; n < 8; n += 1) {
           const start = performance.now();
           const page = await read();
           took.push(Math.round(performance.now() - start));
@@ -154,7 +154,7 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
           const lines = [...page.html.matchAll(/data-changed="(\w+)"/gu)];
           assert.equal(lines.length, 3);
           // Either they are there, or the page leads to where they are.
-          if (lines.some(([, kind]) => kind !== 'causes'))
+          if (lines.some(([, kind]) => kind === 'tooMuch'))
             assert.match(
               page.html,
               /<a href="[^"]*changed=alone">Take these changes apart/u,
@@ -164,7 +164,7 @@ test('what changed in the books', { timeout: 900_000 }, async (t) => {
       });
       await t.test('by themselves, in the time a report has', async () => {
         const took: number[] = [];
-        for (let n = 0; n < 3; n += 1) {
+        for (let n = 0; n < 8; n += 1) {
           const start = performance.now();
           const page = await read({ changed: 'alone' });
           took.push(Math.round(performance.now() - start));

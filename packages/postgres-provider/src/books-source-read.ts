@@ -200,6 +200,14 @@ registerEngineSourceReader({
   async source(at, sourceId): Promise<EngineRelation> {
     const days = await daysOf(at);
     if (!days) return { kind: 'refused' };
+    // The functions of the ledger keep their plans. After five readings on one
+    // connection PostgreSQL would take a plan made for any company and any days:
+    // it goes through all entries once for each account, and a year of 100,000
+    // entries took nine seconds in place of one (EXPLAIN-1). And what it would
+    // compile first is read before it is compiled. In this transaction alone.
+    await at.client.query(
+      "SELECT set_config('plan_cache_mode','force_custom_plan',true),set_config('jit','off',true)",
+    );
     const said = [
       `Books start ${days.start}, closed through ${days.closed ?? 'no day yet'}.`,
     ];
