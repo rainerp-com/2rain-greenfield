@@ -64,6 +64,9 @@ export interface BooksAct {
   /** The ledger proposes the whole of it, and that is what is confirmed: no
    * answer is an argument (`ends` names a cost that is booked to its end). */
   readonly proposed?: true;
+  /** What it makes, and the answer that names it: for whoever asks whether that
+   * is in use by now. */
+  readonly makes?: { readonly thing: 'account'; readonly by: string };
   /** BOOKS-START-1: it may stand in a ready-made set (`StepInSet`). */
   readonly inSet?: StepInSet;
 }
@@ -144,6 +147,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       yesNo('expectedActive', 'Currently active (empty for a new code)', true),
     ],
     undo: 'Put the account again with its earlier name, or switch it off.',
+    makes: { thing: 'account', by: 'code' },
     inSet: {
       // A new account: one that is there is refused, never overwritten.
       says: { active: 'yes', expectedLabel: '', expectedActive: '' },
@@ -154,6 +158,8 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
       },
       takenBack: {
         act: 'putAccount',
+        // Off, every booking on it would be refused from then on.
+        unlessUsed: true,
         // Renamed or switched off by somebody since: refused, so it stays.
         answers: {
           code: { same: 'code' },

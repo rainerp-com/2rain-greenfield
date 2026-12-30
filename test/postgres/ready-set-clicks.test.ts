@@ -87,7 +87,8 @@ test(
           assert.deepEqual(await s.accounts(), []);
           assert.equal(await s.firstDay(), null);
           // Unticked, it is not done.
-          const { 'do:accounts.2': _till, ...without } = review.form('yes');
+          const { 'do:accounts:putAccount.2': _till, ...without } =
+            review.form('yes');
           void _till;
           const again = await yard.press({ ...without, setThen: 'review' });
           assert.match(again.text, /Account \(Left out\)/u);
@@ -107,6 +108,8 @@ test(
         await t.test('it goes on where it was cut off, once', async () => {
           const now = await yard.open();
           assert.match(now.text, /Step 3 of 3: Account/u);
+          // Whoever only looks presses first; it goes on by itself after a yes.
+          assert.doesNotMatch(now.html, /data-step-go-on/u);
           const [one, two] = await Promise.all([
             yard.press(now.form('goOn')),
             yard.press(now.form('goOn')),
@@ -150,11 +153,15 @@ test(
           assert.match(review.text, /There is no yes to this yet/u);
           assert.doesNotMatch(review.text, /ledger\.[a-zA-Z]/u);
           assert.deepEqual(await s.accounts(), ['1010 Bank', '1020 Savings']);
-          const { 'do:accounts.1': _again, ...without } = review.form('yes');
+          const { 'do:accounts:putAccount.1': _again, ...without } =
+            review.form('yes');
           void _again;
           const read = await more.press({ ...without, setThen: 'review' });
           assert.equal(read.status, 200, read.text.slice(0, 700));
-          assert.match(read.text, /Taken back by “Put account”/u);
+          assert.match(
+            read.text,
+            /Taken back by “Put account”, unless it is in use by then/u,
+          );
           const changed = await more.press({
             ...read.form('edit'),
           });

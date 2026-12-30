@@ -3012,13 +3012,9 @@ async function renderSurfaceRuntimeWithDataInContext(
     // BOOKS-START-1. Optional: Today opens without it when it cannot be read.
     const readySets =
       landing && company && gateways.readySets
-        ? await Promise.all([
-            gateways.readySets.offered(view, company),
-            gateways.readySets.all(view, company),
-          ])
-            .then(([offers, all]) =>
-              readySetOffers(offers, company, all.length),
-            )
+        ? await gateways.readySets
+            .today(view, company)
+            .then(({ offers, all }) => readySetOffers(offers, company, all))
             .catch(() => '')
         : '';
     const metrics = launcher.metrics

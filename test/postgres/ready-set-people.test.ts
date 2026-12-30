@@ -87,7 +87,6 @@ test(
               await theirs.open(),
               await theirs.press({ ...review.form('yes'), setThen: 'yes' }),
               await theirs.press({ setStage: 'goOn', setRevision: '1' }),
-              await theirs.press({ setStage: 'notForMe', setRevision: '1' }),
             ]) {
               assert.equal(page.status, 403, page.text.slice(0, 400));
               assert.match(page.text, /also need the right to “Put account”/u);
@@ -102,6 +101,7 @@ test(
             assert.deepEqual(await readBy(principal), {
               missing: [PUT],
               begun: true,
+              passed: false,
             });
             await assert.rejects(
               as(
@@ -111,11 +111,30 @@ test(
               ),
               /readySet\.notAllowed/u,
             );
+            // They can send it away all the same, for themselves alone.
+            const sent = await theirs.press({
+              setStage: 'notForMe',
+              setRevision: '0',
+            });
+            assert.doesNotMatch(sent.text, /berth yard/u);
+            assert.doesNotMatch(
+              (await s.today(NEW_YARD, 'buyer')).text,
+              /berth yard/u,
+            );
+            assert.match((await s.today()).text, /begun and is not done yet/u);
           },
         );
 
         await t.test('who holds none learns nothing', async () => {
           await s.holds('buyer', null, [PUT, START]);
+          await assert.rejects(
+            as(
+              principal,
+              'SELECT platform.ready_set_keep($1,$2,$3::jsonb,0,NULL) AS out',
+              [COMPANY, YARD_ID, needs],
+            ),
+            /readySet\.notAllowed/u,
+          );
           assert.equal((await theirs.open()).status, 404);
           assert.equal(await readBy(principal), null);
           assert.doesNotMatch(
@@ -194,6 +213,8 @@ test(
           for (const next of [
             bare.slice(1),
             bare.map((one, at) => (at ? one : { ...one, label: 'Else' })),
+            // Nor one with a step that does not say which right it asks.
+            [...bare, { ...bare[0], key: 'more', request: NEW_YARD, p: '' }],
             [...bare.slice(1), { ...bare[0], request: principal }],
           ])
             await assert.rejects(
@@ -206,7 +227,7 @@ test(
             );
           // A step that is done, a step nobody read, an end while all stands.
           for (const [verb, body] of [
-            ['step', { key: 'start' }],
+            ['step', { key: 'start:setBooksStart' }],
             ['step', { key: 'nobody' }],
             ['end', {}],
             ['back', { plan: [], digest: 'a'.repeat(64) }],
@@ -217,15 +238,28 @@ test(
               /readySet\.changed/u,
               verb,
             );
-          // The robot of a workflow and an AI employee hold the same rights.
-          await w.pool.query(
-            `CREATE OR REPLACE FUNCTION platform.is_ai_employee(t uuid,e uuid,p uuid) RETURNS boolean
-               LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT true $$`,
-          );
           await assert.rejects(
-            go(principal, revision, 'step', { key: 'start' }),
-            /readySet\.onlyAPerson/u,
+            go(principal, revision, 'yes', { answers: 'a'.repeat(4_000_001) }),
+            /readySet\.tooLong/u,
           );
+          // A robot and an AI employee hold the same rights.
+          for (const [what, args] of [
+            ['is_standing_robot', 't uuid,p uuid'],
+            ['is_ai_employee', 't uuid,e uuid,p uuid'],
+          ] as const) {
+            const says = (answer: boolean) =>
+              w.pool.query(
+                `CREATE OR REPLACE FUNCTION platform.${what}(${args}) RETURNS boolean
+                   LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT ${String(answer)} $$`,
+              );
+            await says(true);
+            await assert.rejects(
+              go(principal, revision, 'step', { key: 'start:setBooksStart' }),
+              /readySet\.onlyAPerson/u,
+              what,
+            );
+            await says(false);
+          }
           // No login reads or writes a table, and no row is ever changed.
           for (const table of ['runs', 'versions', 'stops', 'passed']) {
             await assert.rejects(

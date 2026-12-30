@@ -58,8 +58,9 @@ test('every act that may stand in a set leaves a receipt under its own key and s
     assert.equal(button.keys, 'form', act);
     assert.ok(button.asksFor, act);
     assert.ok(!button.inParts, act);
-    if ('act' in inSet!.takenBack)
-      assert.ok(STEP_CATALOG[inSet.takenBack.act].inSet, act);
+    const back = inSet?.takenBack;
+    assert.ok(back, act);
+    if ('act' in back) assert.ok(STEP_CATALOG[back.act].inSet, act);
   }
 });
 

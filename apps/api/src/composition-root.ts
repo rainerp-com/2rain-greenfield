@@ -369,6 +369,8 @@ export async function startComposedApplication(
           repeatingJournals: runtime.repeatingJournals,
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
+          // BOOKS-START-1: a set waits for its own review there.
+          readySets: runtime.readySets,
         }),
         whoHas: runtime.whoHas,
         kindShort: runtime.kindShort,
@@ -397,7 +399,6 @@ export async function startComposedApplication(
         pressTold: runtime.pressTold,
         recordMerges: runtime.recordMerges as never,
         stepButtons: runtime.stepButtons,
-        readySets: runtime.readySets,
         figuresOfRecord: runtime.figuresOfRecord,
         rowsOfRecord: runtime.rowsOfRecord,
       },

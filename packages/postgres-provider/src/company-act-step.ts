@@ -16,9 +16,10 @@ import {
   BOOKS_ACTS,
   type BooksAct,
 } from '../../canonical-model/src/books-acts.js';
-import type {
-  ImmutableJsonValue,
-  RequestRuntimeView,
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -43,6 +44,7 @@ import { booksRefused } from './books-refused.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
+import { withRecordWrite } from './record-writer-transaction.js';
 import { stockSetupTaskInputReview } from './stock-setup-review.js';
 import type {
   StepAnswers,
@@ -136,6 +138,23 @@ const closeWaitsFor = async (
       },
     ],
   };
+};
+/** How the ledger is asked whether a thing an act made is in use, and what its
+ * answer is in words. */
+const IN_USE: Readonly<
+  Record<
+    NonNullable<BooksAct['makes']>['thing'],
+    {
+      readonly asks: string;
+      readonly says: (name: string, use: string) => string;
+    }
+  >
+> = {
+  account: {
+    asks: 'SELECT platform.ledger_account_used($1::uuid,$2) AS used',
+    says: (name, use) =>
+      `Account ${name} is in use by now: ${use === 'entry' ? 'an entry stands on it' : 'the settings of the books name it'}. Switched off, whatever books on it would be refused.`,
+  },
 };
 /** Long text (a pasted statement) is told by how much it is. */
 const told = (value: string) =>
@@ -434,6 +453,23 @@ export function companyActEngines(options: {
           ? (await own(view, operation, [])).map(({ id }) => id)
           : [];
       },
+      ...(act.makes && {
+        usedBy: async (view, thing, answers) => {
+          const { thing: what, by } = act.makes!;
+          const name = answers[by] ?? '';
+          const { rows } = await withRecordWrite(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ used: string | null }>(IN_USE[what].asks, [
+                answers.company ?? thing.company,
+                name,
+              ]),
+          );
+          const used = rows[0]?.used;
+          return used ? IN_USE[what].says(name, used) : null;
+        },
+      }),
       async read(view, thing, answers, { filled }) {
         const operation = operationOf(view, act);
         if (!operation) return refused('unavailable');

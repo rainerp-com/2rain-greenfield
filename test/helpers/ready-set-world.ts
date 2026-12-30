@@ -3,8 +3,10 @@
  * the forms of a ready-made set sent as a person sends them.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 import { readySetHref } from '../../apps/web/src/ready-set-screen.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { booksGaps } from './books-gaps-world.js';
 import type { MonthlyBooksWorld } from './monthly-books-world.js';
 import { NS } from './monthly-books-world.js';
@@ -145,5 +147,94 @@ export async function readySetWorld(w: MonthlyBooksWorld) {
     );
     return () => w.pool.query('DROP FUNCTION public.yard_cut() CASCADE');
   };
-  return { ...g, w, at, today, accounts, firstDay, cutAt };
+  /** The last step of a taking back is committed, and its answer never comes: the
+   * server goes away while the commit, which is on disk, waits to be told. */
+  const lostAfter = async (code: string, press: () => Promise<SetPage>) => {
+    const settings = async (...all: string[]) => {
+      for (const one of all) {
+        await w.pool.query(`ALTER SYSTEM ${one}`);
+        await w.pool.query('SELECT pg_reload_conf()');
+        // Every session hears of it by a signal of its own, a moment later: no
+        // other commit may wait too.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    await w.pool
+      .query(`CREATE FUNCTION public.yard_lost() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+      IF NEW.account_code = '${code}' AND 'back' = (SELECT v.state FROM platform.ready_set_versions v
+          ORDER BY v.kept_at DESC LIMIT 1) THEN
+        PERFORM set_config('synchronous_commit','on',true); END IF; RETURN NEW; END $$`);
+    await w.pool.query(
+      'CREATE TRIGGER yard_lost BEFORE UPDATE ON platform.ledger_accounts FOR EACH ROW EXECUTE FUNCTION public.yard_lost()',
+    );
+    await settings(
+      "SET synchronous_commit='local'",
+      "SET synchronous_standby_names='nobody'",
+    );
+    try {
+      let over = false;
+      const answer = press().finally(() => {
+        over = true;
+      });
+      let ended = 0;
+      while (!over && !ended) {
+        ended = (
+          await w.pool.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event='SyncRep'",
+          )
+        ).rowCount!;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const page = await answer;
+      assert.equal(ended, 1, `no commit was lost: ${page.text.slice(0, 500)}`);
+      return page;
+    } finally {
+      await settings(
+        'RESET synchronous_standby_names',
+        'RESET synchronous_commit',
+      );
+      await w.pool.query('DROP FUNCTION public.yard_lost() CASCADE');
+    }
+  };
+  const principalOf = (actor: string) =>
+    w.app.runtime.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${actor}` } },
+      (view) =>
+        Promise.resolve(trustedContextForRequestRuntimeView(view).principalId),
+    );
+  /** An entry of the company itself, on two of its accounts. */
+  const entry = (debit: string, credit: string) =>
+    w.asOwner(
+      `SELECT north_star_internal.ledger_write_entry($1,$2,'manual','{"civil":"2026-02-03"}','CAD',
+         (SELECT jsonb_agg(jsonb_build_object('accountId',a.account_id,'side',CASE a.account_code WHEN $3 THEN 'D' ELSE 'C' END,'amount',1250))
+            FROM platform.ledger_accounts a WHERE a.company_id=$2 AND a.account_code IN ($3,$4)),$5,NULL)`,
+      [
+        w.releaseId,
+        NEW_YARD,
+        debit,
+        credit,
+        { operationReceiptId: randomUUID(), entryOrdinal: 1 },
+      ],
+    );
+  /** Chosen as the account of its kind, in the account map. */
+  const chosen = (code: string) =>
+    w.asOwner(
+      `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id)
+       SELECT tenant_id,environment_id,company_id,kind_role_id,account_id FROM platform.ledger_accounts
+        WHERE company_id=$1 AND account_code=$2`,
+      [NEW_YARD, code],
+    );
+  return {
+    ...g,
+    w,
+    at,
+    today,
+    accounts,
+    firstDay,
+    cutAt,
+    lostAfter,
+    entry,
+    principalOf,
+    chosen,
+  };
 }

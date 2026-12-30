@@ -61,8 +61,8 @@ export const readySetOffers = (
       return `<section class="panel" data-ready-set-offer="${h(setId)}"><h2>${h(label)}</h2><p>${h(begun ? 'This was begun and is not done yet.' : says)}</p>${
         lacks.length
           ? `<p data-ready-set-lacks>To do it you also need the right to ${h(names(lacks))}. Ask whoever gives out rights here.</p>`
-          : `<p><a class="primary-action" href="${h(url)}">${begun ? 'Go on' : 'Start'}</a></p><form method="post" action="${h(url)}">${hidden('setStage', 'notForMe')}${hidden('setRevision', '0')}<button class="secondary-action">Not for me</button></form>`
-      }</section>`;
+          : `<p><a class="primary-action" href="${h(url)}">${begun ? 'Go on' : 'Start'}</a></p>`
+      }<form method="post" action="${h(url)}">${hidden('setStage', 'notForMe')}${hidden('setRevision', '0')}<button class="secondary-action">Not for me</button></form></section>`;
     })
     .join('') +
   (all
@@ -157,7 +157,13 @@ const form = (
 ) =>
   `<form method="post" action="${h(url)}"${mark}>${hidden('setStage', stage)}${hidden('setRevision', String(revision))}${inner}</form>`;
 
-function open(shown: ReadySetShown, drawing: Drawing, editing: boolean): Page {
+function open(
+  shown: ReadySetShown,
+  drawing: Drawing,
+  editing: boolean,
+  /** This page is the answer to a yes or to "Go on". */
+  going: boolean,
+): Page {
   const { set, revision, answers, state, steps, begun } = shown;
   const whole = (html: string): Page => ({
     title: set.label,
@@ -189,7 +195,7 @@ function open(shown: ReadySetShown, drawing: Drawing, editing: boolean): Page {
       : '';
   if (state === 'done' || state === 'takenBack')
     return whole(
-      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : 'It was taken back. What stays is said below.'}</p>${list}${takeBack}`,
+      `<p role="status" data-ready-set-done>${state === 'done' ? 'All of it is done.' : steps.length ? 'It was taken back. What stays is said below.' : 'It was taken back. It can be begun again.'}</p>${list}${takeBack}`,
     );
   const next = steps[at]!;
   const goOn = shown.mine
@@ -198,8 +204,9 @@ function open(shown: ReadySetShown, drawing: Drawing, editing: boolean): Page {
         'goOn',
         revision,
         `<button class="primary-action">${shown.stop ? 'Try this step again' : 'Go on'}</button>`,
-        // It goes on by itself until something stops it.
-        shown.stop ? '' : ' data-step-go-on',
+        // After a yes it goes on by itself until something stops it; whoever
+        // only looks at the page presses first.
+        going && !shown.stop ? ' data-step-go-on' : '',
       )
     : `<p data-ready-set-other>${h(shown.by ?? 'Somebody')} gave the yes to this. To go on, read what is left and give your own.</p>`;
   return whole(
@@ -244,7 +251,7 @@ function review(
       drawing,
       choose ? 'yes' : 'yesBack',
       revision,
-      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : 'Yes, take it back'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
+      `${choose ? answered(answers) + hidden('setChoose', 'yes') : ''}${hidden('setDigest', digest)}<ol data-ready-set-steps>${steps.map((one) => stepRow(one, drawing, choose)).join('')}</ol>${problems.length ? '' : `<button class="primary-action" name="setThen" value="yes">${choose ? 'Yes, do all of this' : steps.some((one) => one.state !== 'stays') ? 'Yes, take it back' : 'Yes, leave these as they are'}</button>`}${choose ? '<button class="secondary-action" name="setThen" value="review">Read it again with these ticks</button>' : ''}`,
       ' data-ready-set-review',
     )}${form(drawing, choose ? 'edit' : 'open', revision, choose ? `${answered(answers)}<button class="secondary-action">Change the answers</button>` : '<button class="secondary-action">Leave it as it is</button>')}`,
   };
@@ -292,12 +299,12 @@ export async function readySetPage(
   }
   const draw = (
     answer: ReadySetAnswer<ReadySetShown> | null,
-    editing = false,
+    { editing = false, going = false } = {},
   ) =>
     answer &&
     (isOther(answer)
       ? withBack(other(answer), drawing)
-      : withBack(open(answer, drawing, editing), drawing));
+      : withBack(open(answer, drawing, editing, going), drawing));
   if (!submission) return draw(await gateway.open(view, company, setId));
   const { setStage, setThen, setDigest = '', setRevision = '' } = submission;
   if (!/^\d{1,9}$/u.test(setRevision)) return null;
@@ -333,7 +340,9 @@ export async function readySetPage(
       const now = await gateway.keep(view, here, null);
       return (
         now &&
-        (isOther(now) ? withBack(other(now), drawing) : { location: '/' })
+        ('kind' in now && now.kind === 'refused'
+          ? withBack(other(now), drawing)
+          : { location: '/' })
       );
     }
     case 'save': {
@@ -347,7 +356,7 @@ export async function readySetPage(
         now && !isOther(now) && Object.keys(answers).length
           ? { ...now, answers }
           : now,
-        true,
+        { editing: true },
       );
     }
     case 'review':
@@ -356,12 +365,16 @@ export async function readySetPage(
       return drawReview('back');
     case 'yes':
       return setThen === 'yes'
-        ? draw(await gateway.yes(view, here, 'do', setDigest, answers))
+        ? draw(await gateway.yes(view, here, 'do', setDigest, answers), {
+            going: true,
+          })
         : drawReview('do', here, answers);
     case 'yesBack':
-      return draw(await gateway.yes(view, here, 'back', setDigest));
+      return draw(await gateway.yes(view, here, 'back', setDigest), {
+        going: true,
+      });
     case 'goOn':
-      return draw(await gateway.goOn(view, here));
+      return draw(await gateway.goOn(view, here), { going: true });
     case 'open':
       return draw(await gateway.open(view, company, setId));
     default:

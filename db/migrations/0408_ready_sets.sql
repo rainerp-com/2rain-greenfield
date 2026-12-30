@@ -10,9 +10,11 @@
 -- 4. ready_set_keep saves answers against the revision that was read. ready_set_go takes a yes, lets one step through in
 --    the transaction that does it, keeps a stop, takes back and ends. Both want every right; ready_set_go also wants a
 --    person: never an AI employee, never the robot of a workflow.
--- `needs` is [{p: permission, r: resource}], as the caller's own release says them of these acts; each act asks its own
--- right again when it is done, so a caller that leaves one out opens the reading of a form and no act.
--- No role, permission or table grant. Three EXECUTE grants, for the serving login.
+-- 5. platform.ledger_account_used tells whoever sets up the accounts of a company whether the books use one by now.
+-- `needs` is [{p: permission, r: resource}], as the caller's own release says them of the acts of the set today. Every
+-- version keeps the rights that were asked for it and those of each act it did or agreed to, and these are asked
+-- beside them; each act asks its own right again when it is done.
+-- No role, permission or table grant. Four EXECUTE grants, for the serving login.
 
 CREATE TABLE platform.ready_set_runs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, run_id uuid NOT NULL,
@@ -25,10 +27,12 @@ CREATE INDEX ready_set_runs_of_company ON platform.ready_set_runs(tenant_id,envi
 CREATE TABLE platform.ready_set_versions (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, run_id uuid NOT NULL,
   revision integer NOT NULL CHECK (revision>=1),
-  -- open: being filled in. agreed: the plan is being done, or is done. back: it is being taken back. ended: it was.
-  state text NOT NULL CHECK (state IN ('open','agreed','back','ended')),
+  -- open: being filled in. agreed: the plan is being done, or is done. back: it is being taken back, or was.
+  state text NOT NULL CHECK (state IN ('open','agreed','back')),
   answers jsonb NOT NULL CHECK (jsonb_typeof(answers)='object'),
-  -- [{key, label, act, operation, answers, digest, request}]; of a taking back also `undoes`, or `stays`.
+  -- What reading this version takes: [{p, r}].
+  needs jsonb NOT NULL CHECK (jsonb_typeof(needs)='array'),
+  -- [{key, label, act, operation, p, r, answers, digest, request}]; of a taking back also `undoes`, or `stays`.
   plan jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(plan)='array'),
   digest text CHECK (digest ~ '^[a-f0-9]{64}$'),
   principal_id uuid NOT NULL, kept_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -84,39 +88,53 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_step_done(uuid,jsonb) FROM PUBLIC;
 
--- What stands of a run: the steps that are done and were not taken back, as the yes that did them kept them.
+-- What stands of a run: the steps that are done and were not taken back, as the yes that did them kept them, always in
+-- the order they were done in. A plan of taking back is last first, so it is told from its end.
 CREATE FUNCTION north_star_internal.ready_set_standing(run uuid,state text,plan jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce(jsonb_agg(CASE WHEN state='back' THEN s.one->'undoes' ELSE s.one END ORDER BY s.at) FILTER (WHERE
+  SELECT coalesce(jsonb_agg(CASE WHEN state='back' THEN s.one->'undoes' ELSE s.one END
+      ORDER BY CASE WHEN state='back' THEN -s.at ELSE s.at END) FILTER (WHERE
       CASE state WHEN 'agreed' THEN north_star_internal.ready_set_step_done(run,s.one)
         WHEN 'back' THEN NOT north_star_internal.ready_set_step_done(run,s.one) ELSE false END),'[]')
     FROM jsonb_array_elements(plan) WITH ORDINALITY s(one,at)
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_standing(uuid,text,jsonb) FROM PUBLIC;
 
--- The run of a set in a company that has not ended, with its last version; no row when nobody has begun.
+-- The run of a set in a company, with its last version; no row when nobody has begun. A run with nothing left to take
+-- back is over by that alone: no second write has to succeed before the company may begin again.
 CREATE FUNCTION north_star_internal.ready_set_now(company uuid,wanted text) RETURNS platform.ready_set_versions
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT v.* FROM platform.ready_set_runs r JOIN LATERAL (SELECT x.* FROM platform.ready_set_versions x
       WHERE (x.tenant_id,x.environment_id,x.run_id)=(r.tenant_id,r.environment_id,r.run_id) ORDER BY x.revision DESC LIMIT 1) v ON true
     WHERE (r.tenant_id,r.environment_id,r.company_id,r.set_id)=(north_star_internal.trusted_tenant_id(),
-        north_star_internal.trusted_environment_id(),company,wanted) AND v.state<>'ended'
+        north_star_internal.trusted_environment_id(),company,wanted)
+      AND (v.state<>'back' OR EXISTS (SELECT FROM jsonb_array_elements(v.plan) s(one)
+        WHERE NOT s.one ? 'stays' AND NOT north_star_internal.ready_set_step_done(v.run_id,s.one)))
     ORDER BY r.begun_at DESC LIMIT 1
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_now(uuid,text) FROM PUBLIC;
+
+-- The rights a plan names, of every act in it and of every act it takes back.
+CREATE FUNCTION north_star_internal.ready_set_plan_needs(plan jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce(jsonb_agg(DISTINCT jsonb_build_object('p',x.one->'p','r',x.one->'r')),'[]')
+    FROM jsonb_array_elements(plan) s(one) CROSS JOIN LATERAL (VALUES (s.one),(s.one->'undoes')) x(one) WHERE x.one ? 'p'
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.ready_set_plan_needs(jsonb) FROM PUBLIC;
 
 CREATE FUNCTION platform.ready_set_read(company uuid,wanted text,needs jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
   me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
-  missing text[]:=north_star_internal.ready_set_missing(company,needs); v platform.ready_set_versions; r platform.ready_set_runs; BEGIN
-  IF missing IS NULL THEN RETURN NULL; END IF;
+  missing text[]; passed boolean; v platform.ready_set_versions; r platform.ready_set_runs; BEGIN
   v:=north_star_internal.ready_set_now(company,wanted);
-  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL); END IF;
+  missing:=north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]'));
+  IF missing IS NULL THEN RETURN NULL; END IF;
+  passed:=EXISTS (SELECT FROM platform.ready_set_passed p
+    WHERE (p.tenant_id,p.environment_id,p.company_id,p.set_id,p.principal_id)=(tn,en,company,wanted,me));
+  IF missing<>'{}' THEN RETURN jsonb_build_object('missing',to_jsonb(missing),'begun',v.run_id IS NOT NULL,'passed',passed); END IF;
   SELECT * INTO r FROM platform.ready_set_runs x WHERE (x.tenant_id,x.environment_id,x.run_id)=(tn,en,v.run_id);
-  RETURN jsonb_build_object('missing','[]'::jsonb,'begun',v.run_id IS NOT NULL,
-    'passed',EXISTS (SELECT FROM platform.ready_set_passed p
-      WHERE (p.tenant_id,p.environment_id,p.company_id,p.set_id,p.principal_id)=(tn,en,company,wanted,me)))
+  RETURN jsonb_build_object('missing','[]'::jsonb,'begun',v.run_id IS NOT NULL,'passed',passed)
     ||CASE WHEN v.run_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('run',jsonb_build_object(
       'runId',v.run_id,'revision',v.revision,'state',v.state,'answers',v.answers,'digest',v.digest,
       'mine',v.principal_id=me,'by',(SELECT a.display_name FROM platform.staff_accounts a
@@ -129,50 +147,54 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
       'stop',(SELECT jsonb_build_object('key',o.step_key,'said',o.said) FROM platform.ready_set_stops o
         WHERE (o.tenant_id,o.environment_id,o.run_id,o.revision)=(tn,en,v.run_id,v.revision) ORDER BY o.stopped_at DESC LIMIT 1))) END; END $$;
 
--- One person at a time for each set of a company, and every right again: what both writers begin with.
-CREATE FUNCTION north_star_internal.ready_set_enter(company uuid,wanted text,needs jsonb) RETURNS uuid
+-- One person at a time for each set of a company, and every right again, also of what was done before: what both
+-- writers begin with. It answers with the run as it is under that lock.
+CREATE FUNCTION north_star_internal.ready_set_enter(company uuid,wanted text,needs jsonb) RETURNS platform.ready_set_versions
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; BEGIN
-  IF me IS NULL OR north_star_internal.ready_set_missing(company,needs) IS DISTINCT FROM '{}'::text[] THEN
+DECLARE v platform.ready_set_versions; BEGIN
+  IF north_star_internal.ready_set_missing(company,needs) IS DISTINCT FROM '{}'::text[] THEN
     RAISE EXCEPTION 'readySet.notAllowed'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('ready_set:'||north_star_internal.trusted_tenant_id()::text
     ||north_star_internal.trusted_environment_id()::text||company::text||wanted,0));
-  RETURN me; END $$;
+  v:=north_star_internal.ready_set_now(company,wanted);
+  IF north_star_internal.ready_set_missing(company,needs||coalesce(v.needs,'[]')) IS DISTINCT FROM '{}'::text[] THEN
+    RAISE EXCEPTION 'readySet.notAllowed'; END IF;
+  RETURN v; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.ready_set_enter(uuid,text,jsonb) FROM PUBLIC;
 
--- Keeps what was answered so far, or that this person does not want it (`answers` NULL). `seen`: the revision that was
--- read, 0 when nobody had begun.
+-- Keeps what was answered so far. `seen`: the revision that was read, 0 when nobody had begun. With `answers` NULL it
+-- keeps that this person does not want it, for which one of the rights is enough: it tells nothing.
 CREATE FUNCTION platform.ready_set_keep(company uuid,wanted text,needs jsonb,seen integer,answers jsonb) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
-  me uuid; v platform.ready_set_versions; BEGIN
-  me:=north_star_internal.ready_set_enter(company,wanted,needs);
+  me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; v platform.ready_set_versions; BEGIN
   IF answers IS NULL THEN
+    IF north_star_internal.ready_set_missing(company,needs) IS NULL THEN RAISE EXCEPTION 'readySet.notAllowed'; END IF;
     INSERT INTO platform.ready_set_passed(tenant_id,environment_id,company_id,set_id,principal_id)
       VALUES(tn,en,company,wanted,me) ON CONFLICT DO NOTHING;
     RETURN seen; END IF;
   IF jsonb_typeof(answers)<>'object' OR length(answers::text)>200000 THEN RAISE EXCEPTION 'readySet.tooLong'; END IF;
-  v:=north_star_internal.ready_set_now(company,wanted);
+  v:=north_star_internal.ready_set_enter(company,wanted,needs);
   IF coalesce(v.revision,0)<>seen THEN RAISE EXCEPTION 'readySet.changed'; END IF;
   IF v.run_id IS NULL THEN
     v.run_id:=gen_random_uuid();
     INSERT INTO platform.ready_set_runs(tenant_id,environment_id,run_id,company_id,set_id,begun_by)
       VALUES(tn,en,v.run_id,company,wanted,me);
   ELSIF v.state<>'open' THEN RAISE EXCEPTION 'readySet.agreed'; END IF;
-  INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,principal_id)
-    VALUES(tn,en,v.run_id,seen+1,'open',answers,me);
+  INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,principal_id)
+    VALUES(tn,en,v.run_id,seen+1,'open',answers,needs,me);
   RETURN seen+1; END $$;
 
--- `verb`: yes (body: answers, plan, digest), back (plan, digest), step (key), stop (key, said), end. A yes and a taking
--- back answer with the new revision.
+-- `verb`: yes (body: answers, plan, digest), back (plan, digest), step (key), stop (key, said). A yes and a taking back
+-- answer with the new revision. Every act of a plan names the right it asks.
 CREATE FUNCTION platform.ready_set_go(company uuid,wanted text,needs jsonb,seen integer,verb text,body jsonb) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
-  me uuid; v platform.ready_set_versions; stands jsonb; step jsonb; BEGIN
-  me:=north_star_internal.ready_set_enter(company,wanted,needs);
-  IF platform.is_ai_employee(tn,en,me) OR EXISTS (SELECT FROM platform.workflow_definitions w
-      WHERE (w.tenant_id,w.environment_id,w.automation_principal_id)=(tn,en,me)) THEN RAISE EXCEPTION 'readySet.onlyAPerson'; END IF;
-  v:=north_star_internal.ready_set_now(company,wanted);
+  me uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  v platform.ready_set_versions; stands jsonb; step jsonb; BEGIN
+  IF length(body::text)>4000000 THEN RAISE EXCEPTION 'readySet.tooLong'; END IF;
+  v:=north_star_internal.ready_set_enter(company,wanted,needs);
+  IF north_star_internal.is_not_a_person(tn,en,me) THEN RAISE EXCEPTION 'readySet.onlyAPerson'; END IF;
   IF v.run_id IS NULL OR v.revision<>seen THEN RAISE EXCEPTION 'readySet.changed'; END IF;
   stands:=north_star_internal.ready_set_standing(v.run_id,v.state,v.plan);
   IF verb='step' THEN
@@ -187,6 +209,9 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
     INSERT INTO platform.ready_set_stops(tenant_id,environment_id,run_id,revision,step_key,said,principal_id)
       VALUES(tn,en,v.run_id,seen,body->>'key',left(body->>'said',2000),me);
     RETURN seen; END IF;
+  IF verb IN ('yes','back') AND EXISTS (SELECT FROM jsonb_array_elements(body->'plan') s(one)
+      WHERE s.one ? 'request' AND (coalesce(s.one->>'p','')='' OR coalesce(s.one->>'r','')='')) THEN
+    RAISE EXCEPTION 'readySet.changed'; END IF;
   IF verb='yes' THEN
     -- What stands is carried on as it was done, all of it and nothing else; every other step has a key nobody used.
     IF v.state NOT IN ('open','agreed','back') OR (SELECT count(*) FROM jsonb_array_elements(body->'plan') p(one)
@@ -194,29 +219,45 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
         OR EXISTS (SELECT FROM jsonb_array_elements(stands) s(one)
           WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(body->'plan') p(one) WHERE p.one=s.one)) THEN
       RAISE EXCEPTION 'readySet.changed'; END IF;
-    INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,plan,digest,principal_id)
-      VALUES(tn,en,v.run_id,seen+1,'agreed',body->'answers',body->'plan',body->>'digest',me);
+    INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,plan,digest,principal_id)
+      VALUES(tn,en,v.run_id,seen+1,'agreed',body->'answers',needs||north_star_internal.ready_set_plan_needs(body->'plan'),body->'plan',body->>'digest',me);
     RETURN seen+1; END IF;
   IF verb='back' THEN
     -- Each thing that stands once, last first, with how it goes or why it stays.
     IF v.state NOT IN ('agreed','back') OR jsonb_array_length(stands)=0
         OR (SELECT coalesce(jsonb_agg(p.one->'undoes' ORDER BY p.at DESC),'[]')
-          FROM jsonb_array_elements(body->'plan') WITH ORDINALITY p(one,at)) IS DISTINCT FROM
-          (SELECT CASE WHEN v.state='agreed' THEN stands ELSE jsonb_agg(s.one ORDER BY s.at DESC) END
-            FROM jsonb_array_elements(stands) WITH ORDINALITY s(one,at)) THEN RAISE EXCEPTION 'readySet.changed'; END IF;
-    INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,plan,digest,principal_id)
-      VALUES(tn,en,v.run_id,seen+1,'back',v.answers,body->'plan',body->>'digest',me);
-    RETURN seen+1; END IF;
-  IF verb='end' THEN
-    -- Nothing stands but what stays: the company may begin again.
-    IF v.state='agreed' AND jsonb_array_length(stands)>0 OR v.state='back' AND EXISTS (SELECT FROM jsonb_array_elements(v.plan) s(one)
-        WHERE NOT s.one ? 'stays' AND NOT north_star_internal.ready_set_step_done(v.run_id,s.one)) THEN
-      RAISE EXCEPTION 'readySet.changed'; END IF;
-    INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,principal_id)
-      VALUES(tn,en,v.run_id,seen+1,'ended',v.answers,me);
+          FROM jsonb_array_elements(body->'plan') WITH ORDINALITY p(one,at)) IS DISTINCT FROM stands THEN RAISE EXCEPTION 'readySet.changed'; END IF;
+    INSERT INTO platform.ready_set_versions(tenant_id,environment_id,run_id,revision,state,answers,needs,plan,digest,principal_id)
+      VALUES(tn,en,v.run_id,seen+1,'back',v.answers,needs||v.needs||north_star_internal.ready_set_plan_needs(body->'plan'),body->'plan',body->>'digest',me);
     RETURN seen+1; END IF;
   RAISE EXCEPTION 'readySet.changed'; END $$;
 REVOKE ALL ON FUNCTION platform.ready_set_read(uuid,text,jsonb),platform.ready_set_keep(uuid,text,jsonb,integer,jsonb),
   platform.ready_set_go(uuid,text,jsonb,integer,text,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ready_set_read(uuid,text,jsonb),platform.ready_set_keep(uuid,text,jsonb,integer,jsonb),
   platform.ready_set_go(uuid,text,jsonb,integer,text,jsonb) TO north_star_runtime;
+
+-- Whether the books of a company use an account by now, asked under the lock every use of it takes: 'entry' when a line
+-- of an entry stands on it, 'setting' when anything else of the books names it (the account map, stock accounts, a bank
+-- statement, an asset), NULL when nothing does. Uses are found by the foreign keys to the account, so a new table that
+-- names one counts from its first day. It answers whoever may set up these accounts, and no amount.
+CREATE FUNCTION platform.ledger_account_used(company uuid,code text) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_internal.trusted_environment_id();
+  account uuid; place record; used boolean; BEGIN
+  IF NOT coalesce(north_star_internal.ledger_may(company,'northstar.ledger:permission.books_configure',
+      'northstar.ledger:capability.books'),false) THEN RAISE EXCEPTION 'ledger.unavailable'; END IF;
+  SELECT a.account_id INTO account FROM platform.ledger_accounts a
+    WHERE (a.tenant_id,a.environment_id,a.company_id,a.account_code)=(tn,en,company,code) FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT FROM platform.ledger_lines l
+      WHERE (l.tenant_id,l.environment_id,l.company_id,l.account_id)=(tn,en,company,account)) THEN RETURN 'entry'; END IF;
+  FOR place IN SELECT c.conrelid::regclass AS relation,at.attname AS named FROM pg_constraint c
+      JOIN pg_attribute af ON af.attrelid=c.confrelid AND af.attname='account_id'
+      JOIN pg_attribute at ON at.attrelid=c.conrelid AND at.attnum=c.conkey[array_position(c.confkey,af.attnum)]
+      WHERE c.contype='f' AND c.confrelid='platform.ledger_accounts'::regclass ORDER BY c.conname LOOP
+    EXECUTE format('SELECT EXISTS (SELECT FROM %s x WHERE (x.tenant_id,x.environment_id,x.company_id,x.%I)=($1,$2,$3,$4))',
+      place.relation,place.named) INTO used USING tn,en,company,account;
+    IF used THEN RETURN 'setting'; END IF; END LOOP;
+  RETURN NULL; END $$;
+REVOKE ALL ON FUNCTION platform.ledger_account_used(uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.ledger_account_used(uuid,text) TO north_star_runtime;

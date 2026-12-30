@@ -274,6 +274,10 @@ export interface StepInSet {
         readonly answers: Readonly<
           Record<string, { readonly same: string } | { readonly says: string }>
         >;
+        /** Only while nothing uses what it made: its engine is asked
+         * (`StepEngine.usedBy`) before the yes and again at the step, under the
+         * lock the act holds. In use it stays, and the engine says why. */
+        readonly unlessUsed?: true;
       }
     /** It is not taken back: why, as a sentence, and the acts whose work has to
      * stay with it. */

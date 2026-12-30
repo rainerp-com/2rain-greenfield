@@ -9,6 +9,7 @@
  * to; who may, and the doing, are the runner's (`ready-set-run.ts`).
  */
 import { compareCodeUnits } from './diagnostics.js';
+import { engineSourceIndex } from './engine-sources.js';
 import { active, rows } from './record-fact.js';
 import type {
   ReadySet,
@@ -97,6 +98,12 @@ export function readySetProblem(set: ReadySet, design: unknown): string | null {
     )
   )
     return 'The records it is offered by are not there any more.';
+  if (
+    noneIn !== undefined &&
+    !noneIn.includes(':entity.') &&
+    !engineSourceIndex(design).of(noneIn)
+  )
+    return 'There is no such list to offer it by.';
   return null;
 }
 
@@ -146,7 +153,9 @@ function stepProblem(
 export type SetAnswers = Readonly<Record<string, string>>;
 /** One act that the answers come to. */
 export interface SetStepPlan {
-  /** `step`, or `step.0` for a row: the number the row has in the answers. */
+  /** `step:act`, or `step:act.0` for a row: the number the row has in the
+   * answers. The act is part of it, so that another act that is put in the same
+   * place later is a step of its own and never counts as done. */
   readonly key: string;
   readonly label: string;
   readonly act: StepEngineKind;
@@ -192,7 +201,7 @@ export const askedOf = (
       : [{ key: one.questionId, question: one, label: one.label }],
   );
 
-/** The mark of a step a person left out of the proposal: `-accounts.0`. */
+/** The mark of a step a person left out of the proposal: `-` and its key. */
 export const LEFT_OUT = '-';
 /** Only what the set asks, without spaces at the ends, and what is left out. */
 export const answersKept = (set: ReadySet, given: SetAnswers): SetAnswers => {
@@ -233,11 +242,11 @@ export function plannedSteps(
     return each?.type === 'rows'
       ? rowsFilled(each, answers).map((at) =>
           one(
-            `${step.stepId}.${String(at)}`,
+            `${step.stepId}:${step.act}.${String(at)}`,
             `${each.questionId}.${String(at)}`,
           ),
         )
-      : [one(step.stepId, null)];
+      : [one(`${step.stepId}:${step.act}`, null)];
   });
 }
 
