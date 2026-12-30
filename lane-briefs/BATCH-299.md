@@ -1,0 +1,18 @@
+# BATCH-299: one join: more than one currency, the old books, the first day of the books
+
+You join finished, accepted pieces. The NEW branch packet/BATCH-299 is made from packet/BATCH-295 at 661580339f1e80aab8452fa72217293fe5f1fb73 (all its pieces and BATCH-294 are in; wait for nothing). Read first, all binding: from origin/claude/lane-briefs, folder lane-briefs: JOIN-RULES-1230.md (what is run here and what is not) and what it names. Of each piece its record and its last reviews (branches claude/review-<piece>-..., files reviews/), every "For the joiner" whole.
+
+Each piece is a merge commit of its own, at exactly this commit, in THIS order; the order is not free.
+
+1. **CURRENCY-1** f8d94a7a68101fa23848188918173cb03ebe3c61. Reviews CURRENCY-1-code-books-3 and CURRENCY-1-code-people-3: the two "For the joiner" are your work list. One must of the people half and a few shoulds are being cured on its own branch at the same time; do NOT cure them yourself. When a note names the commit "CODE FINAL CURRENCY-1 CURED", merge it on top. The three that git does not show: `ledger_source_lines` by hand with `marks` AND the home columns; the last text of `ledger_write_entry`; `bankLinePostTaskInputReview` AND `bankDiscardTaskInputReview` in company-act-step.ts.
+2. **BOOKS-IN-1B** 2022dd7b203dedfb8b44293994c4a9c4d4899f3a. Review BOOKS-IN-1B-code-2, points 1 to 9. Point 1 shows itself only when somebody takes balances back: cure it with its test, a match on no reconciliation counts too. RULED: `opening.balances` and `opening.history` in another currency than the home one stay refused in a company with a home currency, and the page says so in plain words when the list is LOOKED AT, before anything is brought in ("This list is in USD. For now, balances and old months can be brought in only in CAD, the currency of your books."), with a test. The words name whatever currencies they are, never these two.
+3. **BOOKS-START-1**, slices 1 and 2, 8cfe3c5874 (find the full commit on packet/BOOKS-START-1; it holds BOOKS-PARTS-1, of which 47254d6ee0 is the accepted end). Its older `0413` falls away, the one of piece 2 stays. Its third slice is being built; when a note names "CODE FINAL BOOKS-START-1" as accepted, merge that on top. `triedInRehearsal` is now `takenSavepoint`; new tables of the books add their columns of words to test/helpers/account-naming-columns.ts; a setting that names an account in JSON needs its line in `ledger_account_used`.
+
+## Numbers
+Migrations 0470 on, readers from 350, suites from 950: all provisional. BATCH-295 to 298 land before you; a note tells you when to merge main and to number anew. EXPLAIN-1 (in 296) sets enable_nestloop=off on `ledger_source_lines` and `ledger_source_balances`: when you merge 296, your whole text of them must state that too; its control xp1-every-pair proves it.
+
+## Always
+**Every closed part of a ready-form kind stands in `staff_member_closed_part` AND `staff_part_waits` AND `onNoForm`; both database functions are written from the LAST text in your base plus your lines: git shows no conflict there.** Afterwards compare the text of every function two pieces write. The page's own files (surface-runtime.ts, app-server.ts) name no postgres-provider. A column marked known 'shown' is no figure of a report. RULE ZERO. Everything stays closed. If two pieces truly contradict each other: STOP, write it down, push.
+
+When the three pieces are in and what you run here is green, write into the record "PIECES IN" with the commit, even if a cure is still to come: the read of the join begins there.
+Record docs/execution/packets/BATCH-299.md, with everything new in plain words for the owner. Ends with a commit whose first line is: JOINED BATCH-299
