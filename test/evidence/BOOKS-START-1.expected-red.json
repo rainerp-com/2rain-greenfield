@@ -163,6 +163,11 @@
         },
         {
           "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
           "name": "used between the yes and the step, it stays too, and that ends it",
           "expected": "no form for save"
         },
@@ -200,6 +205,11 @@
         },
         {
           "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
           "name": "used between the yes and the step, it stays too, and that ends it",
           "expected": "no form for save"
         },
@@ -224,6 +234,11 @@
           "file": "test/postgres/ready-set-back.test.ts",
           "name": "what the books use by now stays, with the reason",
           "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/ready-set-back.test.ts",
+          "name": "what a setting names inside its words stays too, by whichever name",
+          "expected": "no form for save"
         },
         {
           "file": "test/postgres/ready-set-back.test.ts",
