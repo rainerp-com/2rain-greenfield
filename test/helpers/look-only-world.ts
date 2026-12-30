@@ -40,6 +40,7 @@ import {
   type Json,
   type MonthlyBooksWorld,
 } from './monthly-books-world.js';
+import { quoteEmail, quoteTypes } from './document-email-changes.js';
 import { readyList } from './source-lists.js';
 import { whoOwes } from './who-owes-fixture.js';
 
@@ -55,7 +56,8 @@ const madeType = (label: string, fields: readonly object[] = []): Json => ({
 });
 const entity = (local: string) => `${NS}:entity.custom_${local}`;
 
-/** Papers that post, people they name, questions, and every ready list. */
+/** Papers that post, people they name, questions, every ready list, and an
+ * offer to customers that is sent by email and is no part of the books. */
 export function lookOnlyDesign(): readonly Json[] {
   const chain: Json[] = [
     supplierTypes(),
@@ -69,6 +71,8 @@ export function lookOnlyDesign(): readonly Json[] {
     // What is asked about the books: a type of this company, read by its tick.
     madeType('Question on the books', [{ label: 'Answer', type: 'longText' }]),
     { kind: 'saveLogicBlock', block: whoOwes() },
+    ...(quoteTypes() as Json[]),
+    quoteEmail(),
   ];
   for (const source of [
     BANK_LEFT_SOURCE,
@@ -259,6 +263,29 @@ export async function lookOnlyWorld(
   };
   const ours = await records(COMPANY, OURS, '31.25');
   const theirs = await records(other, THEIRS, '777.77');
+  /** What is no part of the books: an offer to a customer, in each company. */
+  const client = randomUUID();
+  await g.done('custom_client_create', {
+    recordId: client,
+    values: { [`${NS}:field.custom_client_name`]: 'Lighthouse' },
+    relations: {},
+  });
+  const offer = async (company: string, word: string) =>
+    new Map([
+      [
+        entity('quote'),
+        await made(
+          'custom_quote',
+          company,
+          { name: `${word} offer` },
+          { [`${NS}:relation.custom_quote_client`]: client },
+        ),
+      ],
+    ]);
+  const beside = {
+    ours: await offer(COMPANY, OURS),
+    theirs: await offer(other, THEIRS),
+  };
   return {
     ...w,
     g,
@@ -271,6 +298,7 @@ export async function lookOnlyWorld(
     supplier,
     ours,
     theirs,
+    beside,
     day,
   };
 }

@@ -9,7 +9,10 @@ import { randomUUID } from 'node:crypto';
 
 import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { LookOnlyWorld } from './look-only-world.js';
@@ -69,11 +72,40 @@ const SAMPLE: Readonly<Record<string, unknown>> = {
   dateTimeFieldType: '2026-01-01T00:00:00.000Z',
 };
 
+/** Where a reading, or a press that was refused, leaves a line of its own. */
+const WRITTEN_BY_READING: ReadonlySet<string> = new Set([
+  'platform.trust_action_invocations',
+]);
+/** What nobody may be able to touch by reading: that the comparison has it is
+ * asserted, so that a new name of a table does not take it out in silence. */
+const KEPT = [
+  // Files and papers, links for others, emails.
+  'platform.document_versions',
+  'platform.document_blobs',
+  'platform.document_link_events',
+  'platform.contact_grants',
+  'platform.document_emails',
+  'platform.open_item_sends',
+  // Approvals and answers to a workflow.
+  'platform.record_move_approvals',
+  'platform.record_move_approval_decisions',
+  'platform.workflow_pending_approvals',
+  // Roles, who holds them, the design; saved filters.
+  'platform.current_policy_roles',
+  'platform.current_policy_permission_grants',
+  'platform.current_policy_memberships',
+  'platform.customization_patches',
+  'platform.saved_master_filters',
+  // The books and the bank.
+  'platform.ledger_entries',
+  'platform.bank_statement_lines',
+];
+
 export async function lookOnlyWalk(w: LookOnlyWorld) {
   const { runtime } = w.app;
   /** All there is, by whoever may do everything. */
   const release = await runtime.entry.run(as(MANAGER), (view) => {
-    const of = <T>(key: 'operation' | 'query' | 'surface', rows: string) =>
+    const of = <T>(key: 'query' | 'surface', rows: string) =>
       (
         view.projections[key].payload as unknown as Record<
           string,
@@ -81,7 +113,13 @@ export async function lookOnlyWalk(w: LookOnlyWorld) {
         >
       )[rows]!.filter(({ lifecycle }) => lifecycle === 'active');
     return Promise.resolve({
-      operations: of<WalkedOperation>('operation', 'operations'),
+      // As every door reads them: what is only worked out when the list is
+      // read, “Send by email”, is an act as well.
+      operations: parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).filter(
+        ({ lifecycle }) => lifecycle === 'active',
+      ) as unknown as readonly WalkedOperation[],
       queries: of<WalkedQuery>('query', 'queries'),
       surfaces: of<WalkedSurface>('surface', 'surfaces'),
     });
@@ -270,17 +308,28 @@ export async function lookOnlyWalk(w: LookOnlyWorld) {
       approve: () => Promise.resolve(true),
     });
 
-  /** Every row there is of the modules, the books and the bank, as one word, and
-   * what this person ever did. */
+  /** Every row of every table there is, one word for each table, and what this
+   * person ever did. A table of tomorrow is in it by itself; left out are only
+   * those in which a mere reading or a refusal is written down. */
   const everything = async () => {
     const { rows: tables } = await w.pool.query<{ name: string }>(
       `SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
-        WHERE schemaname = 'north_star_module' OR (schemaname = 'platform' AND (tablename LIKE 'ledger\\_%' OR tablename LIKE 'bank\\_%'))
-        ORDER BY 1`,
+        WHERE schemaname IN ('north_star_module', 'platform') ORDER BY 1`,
     );
-    assert.ok(tables.length > 20, 'the walk found no tables to compare');
-    const { rows } = await w.pool.query<{ all: string; done: string }>(
-      `SELECT md5(concat_ws('|', ${tables.map(({ name }) => `(SELECT md5(coalesce(string_agg(t::text, '' ORDER BY t::text), '')) FROM ${name} t)`).join(',')})) AS all,
+    const names = tables
+      .map(({ name }) => name)
+      .filter((name) => !WRITTEN_BY_READING.has(name));
+    for (const name of KEPT) assert.ok(names.includes(name), name);
+    const { rows } = await w.pool.query<{
+      all: Readonly<Record<string, string>>;
+      done: string;
+    }>(
+      `SELECT (SELECT jsonb_object_agg(name, word) FROM (${names
+        .map(
+          (name) =>
+            `SELECT '${name}' AS name, (SELECT md5(coalesce(string_agg(t::text, '' ORDER BY t::text), '')) FROM ${name} t) AS word`,
+        )
+        .join(' UNION ALL ')}) one) AS all,
               (SELECT count(*)::text FROM platform.trust_action_invocations i WHERE i.execution_principal_id = $1 AND i.outcome = 'SUCCEEDED') AS done`,
       [w.readerId],
     );

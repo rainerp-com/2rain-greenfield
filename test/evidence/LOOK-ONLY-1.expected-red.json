@@ -67,6 +67,24 @@
       ]
     },
     {
+      "name": "look-only-refusal-of-shared-type",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "Who may press in one company hears what went wrong about a record that all companies share, and not that they may not press.",
+      "original": "    if (read && !read.legalEntityScope && !isCompanyEntity(entityId))\n      return false;\n",
+      "replacement": "    void read;\n",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"],
+        "namePattern": "SEND-MAIL-1: reminders on the chosen days and a statement by email, each after its own yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "a statement goes to its own customer as it was issued, until a corrected one replaces it",
+          "expected": "who may send in one company is told they may not"
+        }
+      ]
+    },
+    {
       "name": "look-only-page-of-any-company",
       "file": "packages/postgres-provider/src/current-policy.ts",
       "claim": "The box that opens the page of a company opens it in the company where the role is held, and in no other.",

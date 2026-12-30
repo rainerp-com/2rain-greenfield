@@ -6708,7 +6708,9 @@ export class SemanticOperationGateway {
    * there is answered the same: else the words of a refusal would say which IDs
    * another company has. Asked only once a press has failed, of a refusal by the
    * right too, so that both are looked up alike; who may press it in every
-   * company, or by a tick, hears what went wrong as before.
+   * company, or by a tick, hears what went wrong as before. So does everybody
+   * about a record that all companies share: it has no company in which the
+   * right could be missing.
    */
   async #pressedNowhere(
     view: IssuedRequestRuntimeView,
@@ -6735,6 +6737,12 @@ export class SemanticOperationGateway {
       return false;
     const entityId = actedOn(view, definition);
     if (!entityId) return false;
+    const read = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (read && !read.legalEntityScope && !isCompanyEntity(entityId))
+      return false;
     const may = async (company: string | null) =>
       (await this.previewTaskEligibility(
         view,

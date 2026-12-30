@@ -81,14 +81,17 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
     const before = await walk.everything();
     const nobodys = randomUUID();
     const noCompany = randomUUID();
-    const oursOf = (type: string) => w.ours.get(type) ?? nobodys;
-    const theirsOf = (type: string) => w.theirs.get(type) ?? nobodys;
+    const oursOf = (type: string) =>
+      w.ours.get(type) ?? w.beside.ours.get(type) ?? nobodys;
+    const theirsOf = (type: string) =>
+      w.theirs.get(type) ?? w.beside.theirs.get(type) ?? nobodys;
     const clean = (html: string, what: string) => {
       for (const word of [THEIRS, THEIR_FIGURE, w.other])
         assert.ok(!html.includes(word), `${what} tells of ${word}`);
     };
 
     await t.test('every page: she reads, and no form sends', async () => {
+      t.diagnostic(`${String(surfaces.length)} pages`);
       const opened = new Set<string>();
       for (const surface of surfaces) {
         const type =
@@ -220,6 +223,12 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
         `${String(operations.length)} acts, ${String(closedForAll)} of them closed for everybody`,
       );
       assert.ok(operations.length - closedForAll > 100);
+      // Sending is in it, by the right of the record and by that of a role.
+      for (const ending of ['.send_email', '.send_paper'])
+        assert.ok(
+          operations.some(({ operationId }) => operationId.endsWith(ending)),
+          ending,
+        );
     });
 
     await t.test(
@@ -476,7 +485,14 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
         );
         assert.notEqual(read.code, 'read', one.queryId);
       }
-      assert.equal((await walk.everything()).all, before.all);
+      // The role was taken off by this test itself.
+      assert.deepEqual(
+        Object.entries((await walk.everything()).all)
+          .filter(([name, word]) => before.all[name] !== word)
+          .map(([name]) => name)
+          .filter((name) => !name.startsWith('platform.current_policy_')),
+        [],
+      );
     });
   });
 });
