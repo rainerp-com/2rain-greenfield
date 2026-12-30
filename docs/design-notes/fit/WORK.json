@@ -1,0 +1,1135 @@
+{
+ "lane": "WORK",
+ "main": "412a72fd2054fd4f9db5a28e8af2fe3ae4aad9b8",
+ "parts": [
+  {
+   "id": "time.clock",
+   "name": "Clock in and out on a record",
+   "core": true,
+   "kinds": [
+    "addTimeEntries"
+   ],
+   "needs": [
+    "people.linked"
+   ],
+   "notBeside": [
+    "progress.count"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Time entries",
+     "at": "apps/web/src/customize-screen.ts:8494",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form tick",
+     "page": "New record type, signed-in form",
+     "words": "People clock in and out on each record",
+     "at": "apps/web/src/component-registry.ts:5600",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Clock in as (name)",
+     "at": "packages/customization/src/time-clock.ts:509",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Clock out as (name), with a Note",
+     "at": "packages/customization/src/time-clock.ts:528",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "Clock in on ...; See ... time",
+     "at": "packages/customization/src/time-clock.ts:441",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "Time",
+     "at": "packages/canonical-model/src/time-entries-source.ts:52",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "top of every page",
+     "page": "Every page",
+     "words": "Clocked in ... since ...",
+     "at": "apps/web/src/surface-composition.ts:10919",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "automation start",
+     "page": "Automations",
+     "words": "Not started, Clocked in, Clocked out",
+     "at": "packages/canonical-model/src/time-clock.ts:371",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "condition",
+     "page": "Rules on an action",
+     "words": "Nobody is clocked in on it",
+     "at": "packages/canonical-model/src/record-fact.ts:948",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Clock in",
+     "words": "sign-in is not linked to a worker",
+     "at": "packages/runtime/src/time-words.ts:197",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the first press. Hours from before can be added only with Correct time, and only for days on which the person was already linked to a contact, so hours from before the part cannot be brought in.",
+   "takeOff": "No change takes it off. Only rolling back the latest change does. Entries stay stored, but a clock that runs at that moment can no longer be stopped and its person can clock in nowhere.",
+   "oneWay": true
+  },
+  {
+   "id": "people.linked",
+   "name": "A person who works has a contact and a sign-in that belong together",
+   "core": true,
+   "kinds": [],
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Role of a customer or supplier",
+     "words": "Worker",
+     "at": "packages/domain/src/party/definition.ts:247",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Add role",
+     "words": "Worker",
+     "at": "packages/domain/src/party/workspace.ts:313",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "field and buttons",
+     "page": "Manage staff",
+     "words": "Record ID to link to this staff ID; Link record; Unlink record",
+     "at": "apps/api/src/staff-identity-http.ts:382",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Lists that show my own",
+     "words": "You are not linked to a worker",
+     "at": "apps/web/src/component-registry.ts:10449",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "One contact, one role and one link for each person, by hand. The link counts from the moment it is made.",
+   "takeOff": "Unlink. Entries keep the person they had.",
+   "oneWay": false
+  },
+  {
+   "id": "time.rules",
+   "name": "When a clock counts as forgotten",
+   "core": true,
+   "kinds": [
+    "setTimeClockRules"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "settings",
+     "page": "Company settings",
+     "words": "Time rules",
+     "at": "apps/web/src/customize-screen.ts:8874",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "mark",
+     "page": "Time of a record",
+     "words": "Open too long",
+     "at": "db/migrations/0398_time_rules.sql:1068",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Comes by itself with the first clock (12 hours, one job at a time).",
+   "takeOff": "Cannot be taken off, only changed. One rule for all companies together.",
+   "oneWay": false
+  },
+  {
+   "id": "time.lists",
+   "name": "My time, time by day, clocked time in lists",
+   "core": false,
+   "kinds": [],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "menu",
+     "page": "Account menu",
+     "words": "My time",
+     "at": "apps/web/src/surface-runtime.ts:23179",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "list",
+     "page": "Lists",
+     "words": "Clocked time; Time by day; Whole days",
+     "at": "packages/canonical-model/src/time-source.ts:218",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "column",
+     "page": "List builder",
+     "words": "Break; What was answered; To be filled in; Approved",
+     "at": "packages/canonical-model/src/time-source.ts:244",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "One press on a ready list; old entries are in it at once.",
+   "takeOff": "Take the list off. Nothing is lost.",
+   "oneWay": false
+  },
+  {
+   "id": "time.totals",
+   "name": "Hours of a record beside it",
+   "core": false,
+   "kinds": [],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [
+    "time.day"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Add a total: Time clocked on this ...",
+     "at": "apps/web/src/customize-screen.ts:8778",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Hours of its lines",
+     "at": "apps/web/src/customize-screen.ts:8853",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "column",
+     "page": "Lists",
+     "words": "Hours clocked",
+     "at": "packages/canonical-model/src/time-source.ts:363",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts all entries there are, also old ones.",
+   "takeOff": "Take the field off its pages.",
+   "oneWay": false
+  },
+  {
+   "id": "time.stages",
+   "name": "Where a clock may start",
+   "core": false,
+   "kinds": [
+    "declareClockStages"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Where a clock may start",
+     "at": "packages/customization/src/change-kinds/declare-clock-stages.ts:113",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Record page",
+     "words": "People can clock in only while it is ...",
+     "at": "apps/web/src/time-clock.ts:85",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Holds from the day it is live. A clock that runs goes on.",
+   "takeOff": "Choose no stage.",
+   "oneWay": false
+  },
+  {
+   "id": "time.named",
+   "name": "Say what you do, and it is written down",
+   "core": false,
+   "kinds": [
+    "declareClockStart"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "How a clock starts",
+     "at": "packages/customization/src/change-kinds/declare-clock-start.ts:118",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Page of the job",
+     "words": "Clock in on work that is not written down",
+     "at": "packages/canonical-model/src/step-catalog.ts:1929",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only new work.",
+   "takeOff": "Leave the field empty.",
+   "oneWay": false
+  },
+  {
+   "id": "time.day",
+   "name": "The whole day, beside the jobs",
+   "core": false,
+   "kinds": [
+    "declareDayClock"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [
+    "time.totals",
+    "time.billed"
+   ],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Page of a day",
+     "words": "Start the day; End the day",
+     "at": "packages/customization/src/time-clock.ts:326",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "Clock in on (days); See (day) time",
+     "at": "packages/customization/src/time-clock.ts:441",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Clock the whole day",
+     "at": "packages/customization/src/change-kinds/declare-day-clock.ts:50",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "only some people",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Counts from the first day. Refused before a clock on jobs exists, so who only wants arrive and leave cannot have it alone.",
+   "takeOff": "No change takes it off; only a roll back, with the same trap for a day that runs.",
+   "oneWay": true
+  },
+  {
+   "id": "time.day-start",
+   "name": "The first job starts the day",
+   "core": false,
+   "kinds": [
+    "declareClockStart"
+   ],
+   "needs": [
+    "time.day"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "When somebody ends the day while clocked in on a job",
+     "at": "packages/customization/src/change-kinds/declare-clock-start.ts:132",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Top of every page",
+     "words": "The day still runs from before",
+     "at": "packages/runtime/src/time-words.ts:263",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From the next clock.",
+   "takeOff": "Leave the field empty.",
+   "oneWay": false
+  },
+  {
+   "id": "time.questions",
+   "name": "Questions before a clock ends",
+   "core": false,
+   "kinds": [
+    "declareClockAsks"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "What the clock asks",
+     "at": "packages/customization/src/change-kinds/declare-clock-asks.ts:153",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Time of a record",
+     "words": "Fill in",
+     "at": "packages/canonical-model/src/step-catalog.ts:1606",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "field",
+     "page": "Clock out",
+     "words": "the questions the company chose",
+     "at": "packages/canonical-model/src/time-clock.ts:79",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Time from before asks nothing.",
+   "takeOff": "Choose none. Answers stay readable.",
+   "oneWay": false
+  },
+  {
+   "id": "time.breaks",
+   "name": "Breaks",
+   "core": false,
+   "kinds": [
+    "declareClockAsks"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Start Break; End Break",
+     "at": "packages/customization/src/apply/declare-clock-asks.ts:188",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From the next clock that ends. Older time keeps its hours.",
+   "takeOff": "Choose none. Who is on a break can still end it. This is how every part should go.",
+   "oneWay": false
+  },
+  {
+   "id": "time.reasons",
+   "name": "A reason for late, or for more than planned",
+   "core": false,
+   "kinds": [
+    "declareClockAsks"
+   ],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Clock out and top of every page",
+     "words": "Why did you start later?; Why more hours than planned?",
+     "at": "packages/customization/src/apply/declare-clock-asks.ts:27",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "From the next clock.",
+   "takeOff": "Choose none.",
+   "oneWay": false
+  },
+  {
+   "id": "time.correct",
+   "name": "Put time right",
+   "core": false,
+   "kinds": [
+    "declareTimeCorrections"
+   ],
+   "needs": [
+    "time.clock",
+    "people.linked"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Add time",
+     "at": "packages/customization/src/apply/declare-time-corrections.ts:252",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Row of a time",
+     "words": "Correct time; Remove time",
+     "at": "packages/canonical-model/src/step-catalog.ts:1543",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "Correct ... time, given by name only",
+     "at": "packages/customization/src/apply/declare-time-corrections.ts:210",
+     "keptAwayBy": "right",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "only some people",
+   "D": "only some people",
+   "E": "never",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Older entries can be corrected. The right is given in a second change; not even the owner holds it by itself.",
+   "takeOff": "No change takes it off. Take the right from people instead.",
+   "oneWay": true
+  },
+  {
+   "id": "time.approve",
+   "name": "Approve the hours of a period",
+   "core": false,
+   "kinds": [
+    "declareClockAsks"
+   ],
+   "needs": [
+    "time.correct"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Lists of time",
+     "words": "Approve hours; Take an approval of hours back",
+     "at": "packages/canonical-model/src/step-catalog.ts:1680",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Correct time",
+     "words": "approved the hours of that period",
+     "at": "packages/runtime/src/time-words.ts:294",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "only some people",
+   "E": "never",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Any period that is over.",
+   "takeOff": "Choose none; what was approved stays closed until it is taken back.",
+   "oneWay": false
+  },
+  {
+   "id": "time.billed",
+   "name": "Clocked time on an invoice",
+   "core": false,
+   "kinds": [],
+   "needs": [
+    "time.clock"
+   ],
+   "notBeside": [
+    "time.day"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Pages, buttons and calculations",
+     "words": "Buttons that bill clocked time",
+     "at": "apps/web/src/customize-screen.ts:3641",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "the button the company named",
+     "at": "packages/customization/src/time-billing-draft.ts:105",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "All ended hours not yet on an invoice go on the first bill, also those from before.",
+   "takeOff": "A published button cannot change its rate or rounding: roll back and make it anew.",
+   "oneWay": false
+  },
+  {
+   "id": "time.credit",
+   "name": "Credit for time corrected after the invoice",
+   "core": false,
+   "kinds": [
+    "declareTimeCorrections"
+   ],
+   "needs": [
+    "time.correct",
+    "time.billed"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "choice",
+     "page": "Correct time",
+     "words": "Draft credits for time corrected after it was invoiced onto",
+     "at": "packages/customization/src/change-kinds/declare-time-corrections.ts:76",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "only some people",
+   "D": "never",
+   "E": "never",
+   "F": "only some people",
+   "G": "only some people",
+   "H": "later",
+   "addLater": "Same form, later.",
+   "takeOff": "No change takes it off.",
+   "oneWay": true
+  },
+  {
+   "id": "log.core",
+   "name": "Work log: notes that nobody can change",
+   "core": true,
+   "kinds": [
+    "addWorkLog"
+   ],
+   "needs": [],
+   "notBeside": [
+    "progress.count"
+   ],
+   "shows": [
+    {
+     "kind": "customize",
+     "page": "Record types and fields",
+     "words": "Work log",
+     "at": "apps/web/src/customize-screen.ts:9113",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "choice",
+     "page": "Work log form",
+     "words": "Only people linked to a worker",
+     "at": "apps/web/src/customize-screen.ts:9113",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "button",
+     "page": "Record page",
+     "words": "Add log entry as (name)",
+     "at": "packages/customization/src/work-log.ts:509",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "part of a page",
+     "page": "Record page",
+     "words": "Work log",
+     "at": "apps/web/src/surface-composition.ts:10601",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    },
+    {
+     "kind": "mark",
+     "page": "Every entry",
+     "words": "not linked to a worker",
+     "at": "apps/web/src/surface-composition.ts:10589",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    },
+    {
+     "kind": "right",
+     "page": "Roles",
+     "words": "Add to ... work logs; See ... work logs",
+     "at": "packages/customization/src/work-log.ts:409",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Starts empty. Old notes cannot be brought in with their own day and author.",
+   "takeOff": "No change takes it off, and none changes its kinds or who may write.",
+   "oneWay": true
+  },
+  {
+   "id": "log.kinds",
+   "name": "Kinds of entry in the work log",
+   "core": false,
+   "kinds": [
+    "addWorkLog"
+   ],
+   "needs": [
+    "log.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "question",
+     "page": "Work log form",
+     "words": "Do entries need a kind? Found, Did, Next",
+     "at": "apps/web/src/customize-screen.ts:9113",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "never",
+   "E": "never",
+   "F": "later",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Cannot be added later: it is asked once, when the log is made.",
+   "takeOff": "Not possible.",
+   "oneWay": true
+  },
+  {
+   "id": "plan.core",
+   "name": "Work plan: who does what on which day",
+   "core": true,
+   "kinds": [
+    "addWorkPlan"
+   ],
+   "needs": [
+    "booking working hours"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "button",
+     "page": "Lists, views and boards",
+     "words": "Work plan",
+     "at": "apps/web/src/customize-screen.ts:6319",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "page",
+     "page": "Work plan",
+     "words": "start, end, late",
+     "at": "apps/web/src/work-plan.ts:599",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    },
+    {
+     "kind": "form",
+     "page": "Work plan",
+     "words": "16 questions, one more for each stage, and up to 5 boxes of 4",
+     "at": "apps/web/src/work-plan-form.ts:115",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "later",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Reads the work there is; stores nothing.",
+   "takeOff": "Draft removal. Nothing is lost: it is the only one of this lane with a clean way off.",
+   "oneWay": false
+  },
+  {
+   "id": "plan.links",
+   "name": "Work that waits for, or starts together with, other work",
+   "core": false,
+   "kinds": [
+    "addWorkPlan"
+   ],
+   "needs": [
+    "plan.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Work plan form",
+     "words": "What it waits for; What it starts together with",
+     "at": "apps/web/src/work-plan-form.ts:153",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "As soon as the link is filled in.",
+   "takeOff": "Choose none.",
+   "oneWay": false
+  },
+  {
+   "id": "plan.several",
+   "name": "Several machines and people at once, chosen by the plan",
+   "core": false,
+   "kinds": [
+    "addWorkPlan"
+   ],
+   "needs": [
+    "plan.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Work plan form",
+     "words": "It also needs, at the same time (1 to 5)",
+     "at": "apps/web/src/work-plan-form.ts:79",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "At once.",
+   "takeOff": "Choose none.",
+   "oneWay": false
+  },
+  {
+   "id": "plan.dates",
+   "name": "Write the planned dates into the records",
+   "core": false,
+   "kinds": [
+    "addWorkPlan"
+   ],
+   "needs": [
+    "plan.core"
+   ],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "Work plan form",
+     "words": "Use these dates writes the start into",
+     "at": "apps/web/src/work-plan-form.ts:199",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "button",
+     "page": "Work plan",
+     "words": "Use these dates",
+     "at": "packages/postgres-provider/src/work-plan-dates.ts:46",
+     "keptAwayBy": "company adds it",
+     "proof": "RAN"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "At once. Dates typed by a person stay.",
+   "takeOff": "Choose none. Written dates stay.",
+   "oneWay": false
+  },
+  {
+   "id": "progress.count",
+   "name": "Counted progress: 40 of 100 done",
+   "core": false,
+   "kinds": [],
+   "needs": [
+    "lines",
+    "stages"
+   ],
+   "notBeside": [
+    "time.clock",
+    "log.core"
+   ],
+   "shows": [
+    {
+     "kind": "field",
+     "page": "New record type, signed-in form",
+     "words": "Progress record name; base unit; Unit rate field",
+     "at": "apps/web/src/component-registry.ts:5693",
+     "keptAwayBy": "only with data",
+     "proof": "READ"
+    },
+    {
+     "kind": "message",
+     "page": "Clock or log on such a record",
+     "words": "People cannot clock in on ...",
+     "at": "packages/canonical-model/src/progress.ts:150",
+     "keptAwayBy": "company adds it",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "never",
+   "D": "never",
+   "E": "needs",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Only with a new record type and new stages. What was done before must be typed as a first progress record.",
+   "takeOff": "Take the stages off; not proved here.",
+   "oneWay": true
+  },
+  {
+   "id": "assist.time",
+   "name": "The assistant knows the parts of this lane",
+   "core": false,
+   "kinds": [],
+   "needs": [],
+   "notBeside": [],
+   "shows": [
+    {
+     "kind": "assistant",
+     "page": "First step of every request for a change",
+     "words": "6 of 109 lines: addWorkPlan, declareClockStages, declareClockStart, declareClockAsks, declareDayClock, declareTimeCorrections",
+     "at": "packages/customization/src/ai-draft-kinds.ts:970",
+     "keptAwayBy": "always there",
+     "proof": "RAN"
+    },
+    {
+     "kind": "assistant",
+     "page": "A request for a clock or a work log alone",
+     "words": "addTimeEntries, addWorkLog and setTimeClockRules cannot be drafted",
+     "at": "packages/customization/src/ai-draft-kinds.ts:753",
+     "keptAwayBy": "always there",
+     "proof": "READ"
+    }
+   ],
+   "A": "never",
+   "B": "never",
+   "C": "needs",
+   "D": "later",
+   "E": "never",
+   "F": "needs",
+   "G": "needs",
+   "H": "later",
+   "addLater": "Nothing to add.",
+   "takeOff": "Nothing to take off.",
+   "oneWay": false
+  }
+ ],
+ "leaks": 12,
+ "handedOver": [
+  {
+   "lane": "COST",
+   "what": "Pay rates and labour cost of clocked time (declareLabourCost)"
+  },
+  {
+   "lane": "BILLING",
+   "what": "price-of-time.ts and unused-time*.ts: they are about booked and rented time, not clocked time; and the invoice button itself (docgen-time.ts)"
+  },
+  {
+   "lane": "RECORDS",
+   "what": "worked-rule.ts: a rule that asks a formula, nothing about work"
+  },
+  {
+   "lane": "COMPANIES",
+   "what": "The business calendar: three refusals send people to Settings, where no page sets one"
+  },
+  {
+   "lane": "PEOPLE",
+   "what": "The link between a sign-in and a contact on Manage staff"
+  },
+  {
+   "lane": "BOOKING",
+   "what": "Working days and hours of a person or machine, which a work plan needs first"
+  }
+ ],
+ "notChecked": [
+  "How a real model answers \"my people should clock in\"",
+  "The pages in the real sign-in; all runs were in the local application",
+  "Taking counted progress off again",
+  "Speed with 400 people clocking at once",
+  "Whether the top bar tells of a running clock on the first page after a roll back: it showed none there, the cause was not looked for"
+ ]
+}
