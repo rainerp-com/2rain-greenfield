@@ -185,7 +185,7 @@ test(
           .filter(
             ({ state, asked }) => state === 'looked' || asked === 'unknown',
           ).length;
-        // Everything he may not see is now something else.
+        // Everything Ben may not see is now something else.
         await w.act(w.ana, 'custom_gadget', 'update', gadget, {
           patch: { [field('custom_gadget_worth')]: '60000' },
         });

@@ -1,7 +1,7 @@
 // postgres-suite: postgres-882 (estimate 150 s)
 /**
  * OUTSIDE-1-A2 clicked in a real browser: the owner puts "What “Send” still
- * needs" on the page of a made-up type, with a heading of her own, and nothing
+ * needs" on the page of a made-up type, with a heading of their own, and nothing
  * else of it is chosen in code. The page lists what is missing in the words of
  * the refusal, what is done, and nothing that is asked only of others; twelve
  * things stand on the action. Ben, who may read no Plonk and no Quillon, is told
