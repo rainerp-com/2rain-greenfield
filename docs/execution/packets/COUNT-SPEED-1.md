@@ -1,6 +1,6 @@
 # COUNT-SPEED-1: posting a long stock document holds its parts for seconds, not half a minute
 
-Status: DESIGN
+Status: STOP (paused by the owner's order of 30 December 2026; built, not proved whole)
 CI tier: pull request
 Branch `packet/COUNT-SPEED-1` from `packet/BATCH-290` b14c63d0c. Critical: stock, money. **Grants: none. No new right, page, action, setting or refusal.**
 **RULE ZERO.** Nothing a person sees. The general posting (`#post`) and the general stock functions, for every type that moves stock, also a company's own; no type is named.
@@ -24,3 +24,13 @@ Branch `packet/COUNT-SPEED-1` from `packet/BATCH-290` b14c63d0c. Critical: stock
 
 ## Proof
 The same documents posted the old way and the new way from the same rows, every row of every table compared (ids that are drawn by lot by their place): counts, adjustments, transfers, receipts, shipments, slips and returns; with lots, holds, refusals; in and outside the books.
+
+## Paused, for whoever takes over
+- **Done and pushed.** A for counts, adjustments, transfers, receipts, shipments and documents. B in `0416_count_speed.sql` (the loader refuses a gap, so not 0435), also for `stock_finish_company_move`. C left out. The design read's musts 1 to 3 are in the code. Schema snapshot, shard list, guarantee note follow.
+- **Stock held, old and new, same sandbox, one run each, most lines without a difference** (first stock key to end of commit). Count outside the books: 300 lines 2.4 to 0.7 s, 1,000 9.3 to 2.0, 2,000 19.1 to 4.2. Count in the books: 300 7.4 to 0.8, 1,000 21.3 to 2.6, 2,000 44.0 to 5.0. Receipt in the books: 1,000 20.5 to 4.6, 2,000 50.4 to 12.7. One line: not slower. The aim of 3 s is not reached at 2,000. The 4.0 s and 3.7 s above were an early run and a forecast.
+- **Tested.** `count-books` 16 on an early state. `count-speed`: all green but one part; its counts of statements are red on the old code. Old against new, same ids and nearly the same clock, every business, stock and money row: no difference in `fulfillment`, `inventory-stock-count` (18), `stock-books-receive` (23); in `stock-tracking-trade` only a sign-in handle drawn at random. Audit trail compared without its ids and times.
+- **Written, not tested.** The last text of the part "nobody states the columns" (its first text was red by a fault in the test's own SQL). The four new controls and the 25 older ones pointed at their new lines: they name live text, none was run red. Types were last checked before `freeAt` became one function and never with `count-speed`.
+- **Red, not from the code:** other pairs failed or were cut off by the seeded clock of my comparison. `inventory-posting` was cut off at its time limit, on the old code.
+- **Open, seen in the measurements:** a valued slip (400 lines: 7.8 to 6.3 s) still reads its whole cost plan for each movement (`inventory_cost_matches`); `ledger_entry_balanced` adds up the entry once for each of its lines, so the long receipt grows faster than its lines. Slip review and the page before a count's yes read rights line by line, without holding stock.
+- **Point 2** was there already: `copy-day.ts`, tested on made-up types in `bill-first-chain`, control `b290-counted-since`. Nothing built.
+- **Next step.** Types, then `count-speed` whole; run the 29 controls red; compare old and new over the other stock files (company moves, merges, lots, holds, part returns, `inventory-posting`); the architecture and unit files that touch this; the record in its final form; then CODE FINAL.
