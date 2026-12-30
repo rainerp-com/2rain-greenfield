@@ -42,24 +42,32 @@ test('an entry that stands twice in one file is asked about', async (t) => {
         ],
       },
     ]);
-    const asked = async () => {
-      const read = await w.upload(JOURNAL, file, 'both.xlsx');
-      const cad = Object.fromEntries(
-        [...read.html.matchAll(/name="(currency-\d+)"/gu)].map(([, name]) => [
+    const cad = (html: string) =>
+      Object.fromEntries(
+        [...html.matchAll(/name="(currency-\d+)"/gu)].map(([, name]) => [
           name!,
           'CAD',
         ]),
       );
+    const asked = async () => {
+      const read = await w.upload(JOURNAL, file, 'both.xlsx');
       return w.settle(
         JOURNAL,
-        await w.postForm(JOURNAL, { ...w.columnsOf(read.html), ...cad }),
+        await w.postForm(JOURNAL, {
+          ...w.columnsOf(read.html),
+          ...cad(read.html),
+        }),
       );
     };
     const answered = async (more: Record<string, string>) => {
       const page = await asked();
       return w.settle(
         JOURNAL,
-        await w.postForm(JOURNAL, { ...w.columnsOf(page.html), ...more }),
+        await w.postForm(JOURNAL, {
+          ...w.columnsOf(page.html),
+          ...cad(page.html),
+          ...more,
+        }),
       );
     };
     await t.test(
@@ -69,7 +77,7 @@ test('an entry that stands twice in one file is asked about', async (t) => {
         const text = words(page.html);
         assert.match(page.html, /data-import-apart/u, 'nobody was asked');
         assert.match(text, /3 records may be there twice/u);
-        assert.match(text, /17, \S+ 2, 3, 13, 14 Some rows are the same/u);
+        assert.match(text, /17, \S+ 2, 3, 12, 13 Some rows are the same/u);
         assert.match(text, /18, \S+ 4, 7, 8 The rows stand apart/u);
         assert.match(text, /20, \S+ 9, 10, 11 Some rows are the same/u);
         assert.equal(await w.entryCount(), 0);
@@ -81,7 +89,7 @@ test('an entry that stands twice in one file is asked about', async (t) => {
       assert.match(text, /New 1 record with 2 lines/u);
       assert.match(
         text,
-        /Rows 2, 3, 13, 14 have the same Entry number and Date and some of them are the same\. Nobody said whether they are one record or it was written twice, so it stays out/u,
+        /Rows 2, 3, 12, 13 have the same Entry number and Date and some of them are the same\. Nobody said whether they are one record or it was written twice, so it stays out/u,
       );
       assert.match(
         text,
@@ -101,7 +109,7 @@ test('an entry that stands twice in one file is asked about', async (t) => {
         assert.match(text, /Debit 597\.00 CAD Credit 597\.00 CAD/u);
         assert.match(
           text,
-          /row 13, the same as row 2; row 14, the same as row 3/u,
+          /row 12, the same as row 2; row 13, the same as row 3/u,
         );
         const done = await w.settle(
           JOURNAL,
@@ -119,11 +127,20 @@ test('an entry that stands twice in one file is asked about', async (t) => {
     await t.test(
       'the same file again brings nothing, whatever is said',
       async () => {
-        const page = await answered({ joined: 'one' });
+        const page = await answered({
+          joined: 'twice',
+          'joined-4': 'one',
+          'joined-9': 'one',
+        });
         assert.match(
           words(page.html),
           /In already, not added again 4 records/u,
         );
+        // Another word about the same rows makes no second entry of it either.
+        const other = words((await answered({ joined: 'one' })).html);
+        assert.match(other, /New 0 records/u);
+        assert.match(other, /This was made already, from other values/u);
+        assert.equal(await w.entryCount(), 4);
       },
     );
   });
