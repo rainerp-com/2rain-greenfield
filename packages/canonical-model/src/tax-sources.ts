@@ -36,7 +36,7 @@ export const TAX_COLUMNS = {
   what: `${NS}what_it_is`,
   tax: `${NS}tax`,
   office: `${NS}tax_office`,
-  code: `${NS}tax_code`,
+  code: `${NS}code_of_the_tax`,
   rate: `${NS}rate`,
   account: `${NS}account`,
   amount: `${NS}amount`,

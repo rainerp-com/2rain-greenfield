@@ -320,7 +320,7 @@ DESIGNS.push(
     ...customizationTargets(taxed as never)
       .lists.find(({ surfaceId }) => surfaceId === TAX_RETURNS_SOURCE)!
       .ofSource!.ready![0]!.patches.filter(
-        ({ kind }) => kind === 'saveListView',
+        (one) => (one as Row).kind === 'saveListView',
       ),
   ),
 );
