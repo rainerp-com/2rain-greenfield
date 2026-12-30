@@ -17,6 +17,11 @@
           "file": "test/postgres/look-only-walk.test.ts",
           "name": "her role holds the right of no act",
           "expected": "her role holds the right of an act"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the bank’s list is read by its box, and by no other",
+          "expected": "the database gives the lines of the bank to anybody"
         }
       ]
     },
