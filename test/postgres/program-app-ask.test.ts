@@ -17,6 +17,7 @@ import {
   WORKFLOW_COLUMN,
   WORKFLOW_OPEN_SOURCE,
 } from '../../packages/canonical-model/src/workflow-sources.js';
+import { fieldsNamingRecords } from '../../packages/canonical-model/src/named-records.js';
 import { kitRelation } from '../../packages/postgres-provider/src/program-kit-read.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import {
@@ -364,6 +365,152 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         }
       });
 
+      await t.test(
+        'what it is linked to stands above its words, or there is no yes',
+        async () => {
+          await signed.goLive({
+            kind: 'addLink',
+            entity: ZIBBET,
+            target: QUILLON,
+            label: 'Place',
+          });
+          if ((await signed.choose()) === 'needsPasskey') await signed.sign();
+          const place = `${NS}relation.custom_zibbet_place`;
+          const [oak, elm] = [
+            await signed.quillon('Oak'),
+            await signed.quillon('Elm'),
+          ];
+          const id = await ask({
+            act: act('create'),
+            values: { [field('name')]: 'Linked' },
+            links: { [place]: oak.recordId },
+            says: 'It goes to Elm.',
+          });
+          const review = await list.review('sayYes', id);
+          assert.match(
+            review.says,
+            /Place Oak Name Linked.*Yard Planner writes It goes to Elm/u,
+          );
+          assert.doesNotMatch(review.says, /[0-9a-f]{8}-[0-9a-f]{4}-/u);
+          // The name is a part of what is agreed to.
+          const named = await signed.tableOf('custom_quillon');
+          const name = (
+            await pool.query<{ c: string }>(
+              `SELECT quote_ident(c->>'physicalName') AS c FROM jsonb_array_elements(north_star_internal.connection_release_storage($1,$2)->'entities') e,
+                 LATERAL jsonb_array_elements(e->'columns') c WHERE c->>'canonicalFieldId'=$3`,
+              [tenant, environment, `${NS}field.custom_quillon_name`],
+            )
+          ).rows[0]!.c;
+          const rename = (to: string) =>
+            pool.query(`UPDATE ${named} SET ${name}=$2 WHERE record_id=$1`, [
+              oak.recordId,
+              to,
+            ]);
+          await rename('Ash');
+          await review.yes();
+          assert.equal((await stands(id)).stands, 'waits');
+          await rename('Oak');
+          // Whoever may not open the place is told so, and says no yes.
+          const { rows: held } = await pool.query<{ role: string }>(
+            `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp() FROM platform.current_policy_memberships m
+              WHERE (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3) AND (g.tenant_id,g.environment_id,g.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+                AND g.permission_id=$4 AND g.revoked_at IS NULL RETURNING g.role_id::text AS role`,
+            [tenant, environment, person, shared[0]],
+          );
+          assert.ok(held.length);
+          try {
+            const kept = await list.review('sayYes', id);
+            assert.match(
+              kept.says,
+              /names a record that you cannot open: Place\. So you cannot answer it with yes/u,
+            );
+            assert.match(await kept.yes(), /nothing to say yes to/u);
+            await review.yes();
+            assert.equal((await stands(id)).stands, 'waits');
+          } finally {
+            await pool.query(
+              'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE tenant_id=$1 AND permission_id=$2 AND role_id=ANY($3::uuid[])',
+              [tenant, shared[0], held.map(({ role }) => role)],
+            );
+          }
+          const now = await list.review('sayYes', id);
+          assert.match(await now.yes(), /Done: /u);
+          assert.equal((await stands(id)).stands, 'done');
+
+          // Another company uses Elm. What ours is asked to do with it counts as
+          // using it while it waits, and no longer.
+          await signed.create(
+            'custom_zibbet',
+            { name: 'Theirs' },
+            { place: elm.recordId },
+            true,
+            randomUUID(),
+            signed.secondCompany,
+          );
+          const theirsAlone = async () =>
+            (
+              await signed.as(pool, person, (client) =>
+                client.query<{ alone: boolean }>(
+                  'SELECT north_star_internal.shared_of_one_company($1,$2,$3) AS alone',
+                  [QUILLON, elm.recordId, signed.secondCompany],
+                ),
+              )
+            ).rows[0]!.alone;
+          assert.equal(await theirsAlone(), true);
+          const about = await ask({
+            act: act('update', 'quillon'),
+            record: elm.recordId,
+            revision: 1,
+            values: { [`${NS}field.custom_quillon_name`]: 'Elm, old' },
+          });
+          assert.equal(await theirsAlone(), false);
+          const no = await list.review('sayNo', about, { reason: 'No' });
+          await no.yes();
+          assert.equal((await stands(about)).stands, 'declined');
+          assert.equal(await theirsAlone(), true);
+        },
+      );
+
+      await t.test(
+        'a move that got an approval later goes through it',
+        async () => {
+          const open = await signed.create('custom_zibbet', {
+            name: 'Guarded',
+          });
+          const finish = () => ({
+            act: act('action_finish'),
+            record: open.recordId,
+            revision: 1,
+          });
+          const before = await ask(finish());
+          const review = await list.review('sayYes', before);
+          await signed.goLive({
+            kind: 'requireApproval',
+            entity: ZIBBET,
+            action: 'Finish',
+          });
+          const stage = async () =>
+            JSON.stringify(await zibbet(open.recordId)).includes('_done');
+          await review.yes();
+          assert.equal(await stage(), false, 'the yes to it as it was');
+          const later = await send('ask', { ...finish(), key: randomUUID() });
+          if (later.status === 200) {
+            const anew = await list.review('sayYes', later.body.ask!);
+            await anew.yes();
+            assert.equal(await stage(), false, 'nor the yes to it as it is');
+          }
+          assert.equal((await stands(before)).stands, 'lapsed');
+          await signed.goLive({
+            kind: 'requireApproval',
+            entity: ZIBBET,
+            action: 'Finish',
+            required: false,
+          });
+          if ((await signed.choose()) === 'needsPasskey') await signed.sign();
+          assert.equal((await zibbet(open.recordId)).revision, 1);
+        },
+      );
+
       await t.test('whoever may not do it is told nothing', async () => {
         const id = await ask({
           act: act('create'),
@@ -550,7 +697,9 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
         'an order and its line: the number anew, the price as it is at the yes',
         async () => {
           const own = (name: string) => `${NS}permission.${name}`;
+          // The first five are lists that all companies share.
           const types = [
+            'party',
             'item',
             'price_list',
             'price_list_assignment',
@@ -558,19 +707,23 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             'sales_order',
             'sales_order_line',
           ];
-          const acts = ['sales_order_create', 'sales_order_line_create'];
+          const acts = [
+            'sales_order_create',
+            'sales_order_line_create',
+            'sales_order_update',
+          ];
           await signed.member(
             signed.owner,
             await signed.role([
               ...types.map(
                 (type) => [own(`${type}_read`), `${NS}entity.${type}`] as const,
               ),
-              ...types.slice(0, 4).map(sharedRead),
+              ...types.slice(0, 5).map(sharedRead),
               ...acts.map(
                 (one) =>
                   [
                     own(one),
-                    `${NS}entity.${one.replace('_create', '')}`,
+                    `${NS}entity.${one.replace(/_(?:create|update)$/u, '')}`,
                   ] as const,
               ),
             ]),
@@ -625,27 +778,68 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             });
             assert.equal(unread.status, 404, JSON.stringify(unread.body));
             await taken(shop(types, acts));
-            const order = () =>
-              ask({
-                act: `${NS}operation.sales_order_create`,
-                values: {
-                  [`${NS}field.sales_order_customer_party_id`]: signed.customer,
-                  [`${NS}field.sales_order_currency`]: 'CAD',
-                  [`${NS}field.sales_order_order_date`]:
-                    '2026-12-28T12:00:00.000Z',
-                },
+            const customerField = `${NS}field.sales_order_customer_party_id`;
+            const orderFor = (customer: string) => ({
+              act: `${NS}operation.sales_order_create`,
+              values: {
+                [customerField]: customer,
+                [`${NS}field.sales_order_currency`]: 'CAD',
+                [`${NS}field.sales_order_order_date`]:
+                  '2026-12-28T12:00:00.000Z',
+              },
+            });
+            const order = () => ask(orderFor(signed.customer));
+            // An ID in a field is a record too: it has to be there.
+            for (const customer of [
+              randomUUID(),
+              typed.recordId,
+              'Birch Ltd',
+            ]) {
+              const none = await send('ask', {
+                ...orderFor(customer),
+                key: randomUUID(),
               });
+              assert.equal(none.status, 404, JSON.stringify(none.body));
+            }
+            // Which fields those are the database reads from the design as we do.
+            const { rows: said } = await pool.query<{
+              field: string;
+              type: string;
+            }>(
+              'SELECT n.* FROM platform.active_release_pointers p, north_star_internal.program_named_fields($1,$2,p.release_id) n WHERE (p.tenant_id,p.environment_id)=($1,$2)',
+              [tenant, environment],
+            );
+            const { rows: plans } = await pool.query<{ relations: never }>(
+              "SELECT north_star_internal.connection_release_storage($1,$2)->'relations' AS relations",
+              [tenant, environment],
+            );
+            const ours = await app.runtime.entry.run(
+              { headers: OWNER },
+              (view) =>
+                Promise.resolve(
+                  fieldsNamingRecords({
+                    surface: view.projections.surface.payload,
+                    queries: (
+                      view.projections.query.payload as unknown as {
+                        queries: { queryId: string; sourceEntityId: string }[];
+                      }
+                    ).queries,
+                    relations: plans[0]!.relations,
+                  }),
+                ),
+            );
+            assert.ok(ours.size > 20);
+            assert.deepEqual(
+              Object.fromEntries(said.map((one) => [one.field, one.type])),
+              Object.fromEntries(ours),
+            );
+            assert.equal(said.length, ours.size, 'one type for each');
             // Both were read before either was made: each gets the next number.
             const [first, second] = [await order(), await order()];
             const both = [
               await list.review('sayYes', first),
               await list.review('sayYes', second),
             ];
-            for (const review of both)
-              assert.match(await review.yes(), /Done: /u);
-            const above = (await stands(second)).record!;
-            const line = await ask(lineUnder(above));
-            const read = await list.review('sayYes', line);
             const column = async (type: string, name: string) =>
               (
                 await pool.query<{ c: string }>(
@@ -659,6 +853,61 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
                   ],
                 )
               ).rows[0]!.c;
+            const textOf = async (type: string, name: string, id: string) =>
+              (
+                await pool.query<{ text: string }>(
+                  `SELECT ${await column(type, name)}::text AS text FROM ${await signed.tableOf(type)} WHERE record_id=$1`,
+                  [id],
+                )
+              ).rows[0]!.text;
+            // The customer by name, and no ID.
+            const customer = await textOf('party', 'name', signed.customer);
+            for (const review of both) {
+              assert.ok(review.says.includes(`Customer ${customer}`));
+              assert.doesNotMatch(review.says, /[0-9a-f]{8}-[0-9a-f]{4}-/u);
+              assert.match(await review.yes(), /Done: /u);
+            }
+            const [elsewhere, above] = [
+              (await stands(first)).record!,
+              (await stands(second)).record!,
+            ];
+            const [other, number] = [
+              await textOf('sales_order', 'number', elsewhere),
+              await textOf('sales_order', 'number', above),
+            ];
+            assert.notEqual(other, number);
+            // Which order it is on is told by us, before what the app says of it.
+            const line = await ask({
+              ...lineUnder(above),
+              says: `For ${other}, as agreed on the phone.`,
+            });
+            const read = await list.review('sayYes', line);
+            const told = read.says.indexOf(number);
+            assert.ok(told > 0, read.says);
+            assert.ok(told < read.says.indexOf(`For ${other}, as agreed`));
+            assert.match(read.says, new RegExp(`Order ${number}`, 'u'));
+            assert.doesNotMatch(read.says, /[0-9a-f]{8}-[0-9a-f]{4}-/u);
+            // A change of whom an order is for: both by name.
+            const cedar = await signed.create(
+              'party',
+              { number: 'CEDAR-1', name: 'Cedar Ltd' },
+              {},
+              false,
+            );
+            const moved = await ask({
+              act: `${NS}operation.sales_order_update`,
+              record: elsewhere,
+              revision: 1,
+              values: { [customerField]: cedar.recordId },
+              says: 'The same customer, only spelled better.',
+            });
+            const change = await list.review('sayYes', moved);
+            assert.ok(
+              change.says.includes(`Customer ${customer}`),
+              change.says,
+            );
+            assert.match(change.says, /Cedar Ltd \(CEDAR-1\).*writes/u);
+            assert.doesNotMatch(change.says, /[0-9a-f]{8}-[0-9a-f]{4}-/u);
             const price = await column('item', 'price_cad');
             const { rowCount } = await pool.query(
               `UPDATE ${await signed.tableOf('item')} SET ${price}=${price}+1 WHERE tenant_id=$1`,
@@ -681,8 +930,8 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
       await t.test('no more than wait and are asked in a day', async () => {
         const fill = (n: number, age: string, status: string) =>
           pool.query(
-            `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,proposal_id,company_id,asked_by,connection_id,act,record_type,ask_key,app_input,app_seen,contract_digest,until_at,proposed_at,status)
-             SELECT q.tenant_id,q.environment_id,gen_random_uuid(),q.company_id,'app',q.connection_id,q.act,q.record_type,gen_random_uuid(),q.app_input,q.app_seen,q.contract_digest,q.until_at,now()-$3::interval,$2
+            `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,proposal_id,company_id,asked_by,connection_id,asked_with,act,record_type,ask_key,app_input,app_seen,contract_digest,until_at,proposed_at,status)
+             SELECT q.tenant_id,q.environment_id,gen_random_uuid(),q.company_id,'app',q.connection_id,q.asked_with,q.act,q.record_type,gen_random_uuid(),q.app_input,q.app_seen,q.contract_digest,q.until_at,now()-$3::interval,$2
                FROM (SELECT * FROM platform.workflow_proposals WHERE asked_by='app' AND record_id IS NULL LIMIT 1) q, generate_series(1,$1) n`,
             [n, status, age],
           );
@@ -744,6 +993,37 @@ test('an app asks, and a person says yes or no to what the platform makes of it'
             [changed],
           ),
         );
+        // A key that runs out by plan leaves what was asked with it; one that is
+        // ended at once takes it along, and only that.
+        const planned = await fresh();
+        const first = again.key;
+        again.key = (
+          await signed.newKey(
+            { company, connection },
+            new Date(Date.now() + 3_600_000),
+          )
+        ).key;
+        assert.equal((await stands(planned)).stands, 'waits');
+        const byNew = await fresh();
+        const ofOld = (
+          await pool.query<{ id: string }>(
+            'SELECT asked_with::text AS id FROM platform.workflow_proposals WHERE proposal_id=$1',
+            [planned],
+          )
+        ).rows[0]!.id;
+        await lapsed(planned, () =>
+          signed.byOwner('SELECT platform.connection_key_end($1,$2,$3)', [
+            company,
+            connection,
+            ofOld,
+          ]),
+        );
+        assert.notEqual(first, again.key);
+        assert.equal((await stands(byNew)).stands, 'waits');
+        await lapsed(byNew, async () => {
+          again.key = (await signed.newKey({ company, connection })).key;
+        });
+        assert.equal((await stands(byNew)).stands, 'lapsed');
         // Turned off: it stays so when the app is on again.
         const off = await fresh();
         await lapsed(off, () => signed.turn('paused'));

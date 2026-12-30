@@ -10,7 +10,9 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  customizationTargets,
 } from '../../packages/customization/src/index.js';
+import { fieldComparisonValidationDraft } from '../../packages/customization/src/validation-draft.js';
 
 const NS = 'northstar.app:';
 type Row = Record<string, unknown>;
@@ -289,6 +291,153 @@ test('what lets a record of another type be saved is the answer of a person', ()
   assert.deepEqual(
     names(act(designOf(checked, stages, lines, own), 'create')!.fields),
     ['checked', 'name'],
+  );
+});
+
+test('nor what a total over the records that link to it adds up', () => {
+  const QUILLON = `${NS}entity.custom_quillon`;
+  const q = (name: string) => `${NS}field.custom_quillon_${name}`;
+  const types = (...linked: object[]) => [
+    {
+      ...type('Zibbet'),
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Weight', type: 'decimal', scale: 2 },
+        { label: 'Mark', type: 'text' },
+        { label: 'Day', type: 'date', required: true },
+      ],
+    },
+    stages,
+    {
+      kind: 'addRecordType',
+      label: 'Quillon',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text' },
+        { label: 'Floor', type: 'decimal', scale: 2 },
+        { label: 'Least', type: 'number' },
+        { label: 'Start', type: 'date', required: true },
+      ],
+    },
+    ...linked,
+  ];
+  const link = `${NS}relation.custom_zibbet_quillon`;
+  const toQuillon = {
+    kind: 'addLink',
+    entity: ZIBBET,
+    label: 'Quillon',
+    target: QUILLON,
+  };
+  const total = (value: object) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: QUILLON,
+    value: { kind: 'total', relationId: link, ...value },
+  });
+  /** “It is saved only when this field is no more than that total.” */
+  const only = (entityId: string, less: string, more: string, on: object[]) =>
+    fieldComparisonValidationDraft(
+      customizationTargets(designOf(...on) as never).validationTargets!.find(
+        (one) => one.entityId === entityId,
+      )!,
+      {
+        fieldId: less,
+        operator: 'lessThanOrEqual',
+        otherFieldId: more,
+        message: 'There is not enough yet.',
+      },
+    );
+  const makes = (...on: object[]) => {
+    const made = act(designOf(...on), 'create');
+    return made && [names(made.fields), made.links.length];
+  };
+  const given = {
+    label: 'Given',
+    aggregandFieldId: field('weight'),
+    where: [{ fieldId: field('mark'), operator: 'equal', value: 'Paid' }],
+  };
+  const summed = types(toQuillon, total(given));
+  const dated = types(
+    toQuillon,
+    total({
+      ...given,
+      window: {
+        fieldId: field('day'),
+        from: { fieldId: q('start'), inclusive: true },
+      },
+    }),
+  );
+  const counted = types(
+    toQuillon,
+    total({ label: 'How many', operator: 'count' }),
+  );
+  // A total that nobody waits for keeps nothing back.
+  assert.deepEqual(makes(...summed), [['day', 'mark', 'name', 'weight'], 1]);
+  assert.deepEqual(makes(...counted), [['day', 'mark', 'name', 'weight'], 1]);
+  assert.deepEqual(makes(...dated), [['day', 'mark', 'name', 'weight'], 1]);
+  // The amount, what it counts by and the link.
+  assert.deepEqual(
+    makes(...summed, only(QUILLON, q('floor'), q('given'), summed)),
+    [['day', 'name'], 0],
+  );
+  // And its period: that has to be filled in, so an app makes none.
+  assert.equal(
+    makes(...dated, only(QUILLON, q('floor'), q('given'), dated)),
+    undefined,
+  );
+  // A count adds up no field: that it is linked is what counts.
+  assert.deepEqual(
+    makes(...counted, only(QUILLON, q('least'), q('how_many'), counted)),
+    [['day', 'mark', 'name', 'weight'], 0],
+  );
+  // A total over its own lines is the same draft.
+  const lined = [
+    {
+      ...type('Zibbet'),
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Floor', type: 'decimal', scale: 2 },
+      ],
+    },
+    stages,
+    {
+      ...lines,
+      fields: [
+        { label: 'Point', type: 'text', required: true },
+        { label: 'Weight', type: 'decimal', scale: 2, required: true },
+      ],
+    },
+  ];
+  const own = [
+    ...lined,
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: ZIBBET,
+      value: {
+        kind: 'total',
+        label: 'All of it',
+        relationId: String(
+          (designOf(...lined).relations as Row[]).find(
+            ({ sourceEntity }) => (sourceEntity as Row).targetId === LINES,
+          )!.relationId,
+        ),
+        aggregandFieldId: `${NS}field.custom_zibbet_lines_weight`,
+      },
+    },
+  ];
+  const ruled = designOf(
+    ...own,
+    only(ZIBBET, field('floor'), field('all_of_it'), own),
+  );
+  assert.deepEqual(names(act(ruled, 'create')!.fields), ['floor', 'name']);
+  assert.deepEqual(
+    names(ofLines(ruled, '_create')!.fields),
+    names(ofLines(designOf(...own), '_create')!.fields),
+  );
+  assert.ok(
+    names(ofLines(ruled, '_create')!.fields)!.includes('weight'),
+    'the weight of its own line',
   );
 });
 

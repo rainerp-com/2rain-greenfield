@@ -249,8 +249,9 @@ const WORKED_OUT = [
 /** Every ID that a gate looks at: the condition of an act or a button, a condition
  * of a move, a rule that is asked at a move. A rule that is asked when a record is
  * saved can only refuse that record; but what it reads of ANOTHER one, through a
- * link, lets a colleague's next record pass, so that counts too. Not what a line
- * reads of the record it stands in: that is the same draft. */
+ * link or in a total over the records that link to it, lets a colleague's next
+ * record pass, so that counts too. Not what a line reads of the record it stands
+ * in, nor a total over a record's own lines: that is the same draft. */
 function gateIds(design: unknown): ReadonlySet<string> {
   const found = new Set<string>();
   const take = (value: unknown): void => {
@@ -292,7 +293,14 @@ function gateIds(design: unknown): ReadonlySet<string> {
         for (const one of worked)
           if (one.fieldId === value && !seen.has(one)) {
             seen.add(one);
-            walk(one);
+            // A total or a count over the records that link to this one: what it
+            // adds up, what it counts by, its period and the link itself.
+            if (
+              one.relationId !== undefined &&
+              !toItsHeader.has(one.relationId)
+            )
+              take(one);
+            else walk(one);
           }
       } else if (Array.isArray(value)) value.forEach(walk);
       else if (isRow(value)) {

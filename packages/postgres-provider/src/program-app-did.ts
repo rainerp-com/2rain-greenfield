@@ -293,12 +293,15 @@ export function appUndoEngine({
       let input: Record<string, ImmutableJsonValue>;
       let becomes: StepPart;
       if (did.makes) {
-        const [unchecked] = await reading<{ made: boolean }>(
+        const [unchecked] = await reading<{
+          made: boolean;
+          untouched: boolean;
+        }>(
           view,
-          'SELECT made FROM north_star_internal.program_unchecked($1, $2)',
+          'SELECT made, untouched FROM north_star_internal.program_unchecked($1, $2)',
           [entityId, recordId],
         );
-        if (!unchecked?.made) return refused(SINCE);
+        if (!unchecked?.made || !unchecked.untouched) return refused(SINCE);
         input = { recordId, expectedRevision: record.revision };
         becomes = {
           kind: 'follows',

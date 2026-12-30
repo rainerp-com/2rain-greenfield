@@ -17,7 +17,13 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { fieldLabel, optionLabel, surfacesOf } from './page-labels.js';
+import {
+  fieldLabel,
+  linkLabel,
+  optionLabel,
+  surfacesOf,
+} from './page-labels.js';
+import { UNOPENABLE_RECORD } from './record-labels.js';
 import type {
   StepDone,
   StepEngine,
@@ -25,9 +31,11 @@ import type {
   StepRefused,
   StepRecord,
   StepThing,
+  StepValue,
 } from './step-engines.js';
 import type {
   FlowAnswered,
+  FlowNames,
   FlowProposalShown,
   FlowRecordNamed,
   FlowRunTold,
@@ -153,7 +161,7 @@ const ANSWERED: Readonly<Record<FlowAnswered['answer'], string>> = {
 const APP_ANSWERED: Partial<typeof ANSWERED> = {
   withdrawn: 'The app has taken it back. Nothing was done.',
   lapsed:
-    'It can no longer be answered: the app is off, may not ask it any more, asked it more than 30 days ago, or the act was changed. Nothing was done.',
+    'It can no longer be answered: the app is off, its key was ended, it may not ask it any more, asked it more than 30 days ago, or the act was changed. Nothing was done.',
 };
 const answeredWords = (
   answer: FlowAnswered['answer'],
@@ -174,18 +182,45 @@ export function workflowEngines(
       (await answers.title(view, record, company)) ??
       typeWords(view, record.recordTypeId),
   });
+  /** What a field or a link is called. */
+  const called = (view: RequestRuntimeView, type: string, id: string) =>
+    id.includes(':relation.')
+      ? linkLabel(view, type, id)
+      : (fieldLabel(view, id) ?? wordsOf(id));
+  /** What stands in it: of another record its name, never its ID alone. */
+  const standsIn = (
+    view: RequestRuntimeView,
+    names: FlowNames | undefined,
+    id: string,
+    value: ImmutableJsonValue,
+  ): StepValue => {
+    const named = typeof value === 'string' ? names?.[id]?.[value] : undefined;
+    if (named)
+      return named.label === null
+        ? UNOPENABLE_RECORD
+        : {
+            entityId: named.recordTypeId,
+            recordId: named.recordId,
+            label: named.label,
+          };
+    return names && typeof value === 'string' && UUID.test(value)
+      ? `${value} (an ID; your design does not say of what)`
+      : shown(view, value);
+  };
   const fields = (
     view: RequestRuntimeView,
+    type: string,
     changes: readonly {
       readonly fieldId: string;
       readonly was: ImmutableJsonValue;
       readonly becomes: ImmutableJsonValue;
     }[],
+    names?: FlowNames,
   ) =>
     changes.map(({ fieldId, was, becomes }) => ({
-      label: fieldLabel(view, fieldId) ?? wordsOf(fieldId),
-      now: shown(view, was),
-      becomes: shown(view, becomes),
+      label: called(view, type, fieldId),
+      now: standsIn(view, names, fieldId, was),
+      becomes: standsIn(view, names, fieldId, becomes),
     }));
   const refused = (
     reason: string,
@@ -204,7 +239,16 @@ export function workflowEngines(
           says: answeredWords(found.answer, found.proposal),
         };
       case 'withheld':
-        return refused('withheld');
+        return refused(
+          'withheld',
+          found.unopenable && {
+            sentence: `It names a record that you cannot open: ${found.unopenable
+              .map((id) => called(view, found.proposal.record.recordTypeId, id))
+              .join(
+                ', ',
+              )}. So you cannot answer it with yes. Ask somebody who may open it.`,
+          },
+        );
       case 'gone':
         return refused('gone', {
           wayOut: await named(view, found.record, found.proposal.company),
@@ -327,7 +371,7 @@ export function workflowEngines(
         ...(proposal.app ? [] : [saidOf(proposal.says)]),
       ];
       // What changed comes before what would be done.
-      for (const { record, changes } of moved) {
+      for (const { record, changes, names } of moved) {
         const label = (await named(view, record, proposal.company)).label;
         parts.push({
           kind: 'follows',
@@ -336,20 +380,32 @@ export function workflowEngines(
           ],
         });
         if (changes.length)
-          parts.push({ kind: 'changes', rows: fields(view, changes) });
+          parts.push({
+            kind: 'changes',
+            rows: fields(view, record.recordTypeId, changes, names),
+          });
       }
       if (does.changes.length)
-        parts.push({ kind: 'changes', rows: fields(view, does.changes) });
-      for (const { recordTypeId, values } of does.makes)
+        parts.push({
+          kind: 'changes',
+          rows: fields(
+            view,
+            proposal.record.recordTypeId,
+            does.changes,
+            does.names,
+          ),
+        });
+      for (const { recordTypeId, values, links } of does.makes)
         parts.push({
           kind: 'table',
           title: `It makes: ${typeWords(view, recordTypeId)}`,
           columns: [{ label: 'What' }, { label: 'Value' }],
-          rows: Object.entries(values)
+          // What it is linked to comes first.
+          rows: Object.entries({ ...links, ...values })
             .filter(([, value]) => value !== null && value !== '')
-            .map(([fieldId, value]) => [
-              fieldLabel(view, fieldId) ?? wordsOf(fieldId),
-              shown(view, value),
+            .map(([id, value]) => [
+              called(view, recordTypeId, id),
+              standsIn(view, does.names, id, value),
             ]),
         });
       parts.push(...appSaid(proposal));

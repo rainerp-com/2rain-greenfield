@@ -25,6 +25,7 @@ import {
   flowSame,
   type FlowBranch,
 } from '../../canonical-model/src/workflow-flow.js';
+import { fieldsNamingRecords } from '../../canonical-model/src/named-records.js';
 import {
   trustedContextForRequestRuntimeView,
   type ImmutableJsonValue,
@@ -43,12 +44,18 @@ import {
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  MAXIMUM_RELATION_TARGETS,
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  readRecordLabels,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
 import {
   commitConfirmedSteps,
   rehearseConfirmedSteps,
@@ -139,18 +146,33 @@ export interface FlowApp {
   /** Its own words: none, or they may not be told to this person. */
   readonly words: 'none' | 'told' | 'withheld';
 }
+/** A record that a field or a link names, by what this person reads there. */
+export interface FlowNamed extends FlowRecordNamed {
+  /** Null: they may not open it. */
+  readonly label: string | null;
+}
+/** By the field or the link, then by the ID that stands in it. */
+export type FlowNames = Readonly<
+  Record<string, Readonly<Record<string, FlowNamed>>>
+>;
 /** What the act does, as the person may read it. */
 export interface FlowDoes {
-  /** The record itself: what it is now and what it becomes. */
+  /** The record itself, its links too: what it is now and what it becomes. */
   readonly changes: readonly FlowFieldChange[];
-  /** What the act makes, with its values. */
-  readonly makes: readonly (FlowRecordNamed & { readonly values: Values })[];
+  /** What the act makes, with its values and the records it is linked to. */
+  readonly makes: readonly (FlowRecordNamed & {
+    readonly values: Values;
+    readonly links?: Values;
+  })[];
+  /** What every link, and every field that holds another record's ID, names. */
+  readonly names?: FlowNames;
 }
 /** A record the proposal rests on that was saved since it was made. */
 export interface FlowMoved {
   readonly record: FlowRecordNamed;
   /** What of it this person may read; none: it changed, and no more is said. */
   readonly changes: readonly FlowFieldChange[];
+  readonly names?: FlowNames;
 }
 export type FlowStands =
   | 'done'
@@ -174,7 +196,12 @@ export type FlowReview =
       readonly error: unknown;
     }
   /** It rests on something not shown to this person: no figures and no yes. */
-  | { readonly status: 'withheld'; readonly proposal: FlowProposalShown }
+  | {
+      readonly status: 'withheld';
+      readonly proposal: FlowProposalShown;
+      /** The fields and links that name a record this person may not open. */
+      readonly unopenable?: readonly string[];
+    }
   /** A record it rests on is archived or gone. */
   | {
       readonly status: 'gone';
@@ -354,7 +381,20 @@ class Standing extends Error {
 }
 class FiguresChanged extends Error {}
 /** The act wrote something that whoever presses may not read. */
-class Unseen extends Error {}
+class Unseen extends Error {
+  /** These fields and links name a record that they may not open. */
+  constructor(readonly names: readonly string[] = []) {
+    super('something that is not shown');
+  }
+}
+const withheld = (
+  proposal: FlowProposalShown,
+  { names }: Unseen,
+): Extract<FlowReview, { status: 'withheld' }> => ({
+  status: 'withheld',
+  proposal,
+  ...(names.length && { unopenable: names }),
+});
 
 /** The most rows one look goes over; more is told as more, never as all. */
 export const FLOW_ROWS = 500;
@@ -386,6 +426,10 @@ function sameAgain(
     Object.entries(values).filter(([fieldId]) => !anew.has(fieldId)),
   );
 }
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
+/** Stands for the ID of a linked record that is kept from the person. */
+const HIDDEN = 'hidden';
 
 const definitionOf = (view: RequestRuntimeView, act: string) =>
   parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -438,6 +482,8 @@ function flowReads({
     view: RequestRuntimeView,
     { recordTypeId, recordId }: FlowRecordNamed,
     company: string,
+    /** Links of it to state as well. */
+    relationTargets: readonly string[] = [],
   ) => {
     const query = recordQuery(view, recordTypeId);
     if (!query) return null;
@@ -450,6 +496,7 @@ function flowReads({
           queryId: query.queryId,
           arguments: {
             recordId,
+            ...(relationTargets.length && { relationTargets }),
             ...(scope && {
               [scope.operand.parameterId]:
                 scope.cardinality === 'exactlyOne' ? company : [company],
@@ -822,6 +869,112 @@ export function createWorkflowAnswers(options: {
     };
   };
 
+  /** Where each link of a record leads, and what each of its fields that holds
+   * another record's ID names: the design says which they are. */
+  const namingOf = async (view: RequestRuntimeView, recordTypeId: string) => {
+    const { relations } = await storageOf(pool, view);
+    const { queries: listed } = view.projections.query.payload as unknown as {
+      readonly queries: Parameters<typeof fieldsNamingRecords>[0]['queries'];
+    };
+    return {
+      links: new Map(
+        relations
+          .filter(
+            ({ relationColumn, sourceEntityId }) =>
+              sourceEntityId === recordTypeId &&
+              !(
+                'origin' in relationColumn && relationColumn.origin === 'field'
+              ),
+          )
+          .map((one) => [one.relationId, one.targetEntityId]),
+      ),
+      fields: fieldsNamingRecords({
+        surface: view.projections.surface.payload,
+        queries: listed,
+        relations,
+      }),
+    };
+  };
+  /** The links of a record as they stand, by their IDs. One that leads to a
+   * record which is not this person's own is `HIDDEN`. */
+  const linksOf = async (
+    view: RequestRuntimeView,
+    record: FlowRecordNamed,
+    company: string,
+    given: Values = {},
+  ): Promise<Values> => {
+    const ids = [...(await namingOf(view, record.recordTypeId)).links.keys()];
+    const found: Record<string, ImmutableJsonValue> = {};
+    for (let at = 0; at < ids.length; at += MAXIMUM_RELATION_TARGETS) {
+      const some = ids.slice(at, at + MAXIMUM_RELATION_TARGETS);
+      const read = await recordFor(view, record, company, some);
+      for (const id of some) {
+        const one = read?.relationLabels?.[id];
+        found[id] =
+          one?.recordId ?? given[id] ?? (one?.label != null ? HIDDEN : null);
+      }
+    }
+    return found;
+  };
+  /** What the links and fields in these rows name, as this person reads it. */
+  const namesIn = async (
+    view: RequestRuntimeView,
+    recordTypeId: string,
+    company: string,
+    rows: readonly Values[],
+  ): Promise<FlowNames> => {
+    const { links, fields } = await namingOf(view, recordTypeId);
+    const names: Record<string, Record<string, FlowNamed>> = {};
+    for (const row of rows)
+      for (const [id, value] of Object.entries(row)) {
+        const type = links.get(id) ?? fields.get(id);
+        if (!type || typeof value !== 'string' || value === '') continue;
+        (names[id] ??= {})[value] ??= {
+          recordTypeId: type,
+          recordId: value,
+          label: await nameOf(
+            view,
+            { recordTypeId: type, recordId: value },
+            company,
+          ),
+        };
+      }
+    return names;
+  };
+  /** Its title and code, or what its list calls it; null: not there for them. */
+  const nameOf = async (
+    view: RequestRuntimeView,
+    record: FlowRecordNamed,
+    company: string,
+  ): Promise<string | null> => {
+    const { recordId, recordTypeId } = record;
+    if (!UUID.test(recordId)) return null;
+    const label = (
+      await readRecordLabels(
+        options.queries,
+        view as never,
+        recordTypeId,
+        [recordId],
+        company,
+        true,
+      )
+    ).get(recordId)!;
+    if (label === UNOPENABLE_RECORD) return null;
+    if (label !== UNTITLED_RECORD) return label;
+    const found = await recordFor(view, record, company);
+    return (
+      found && (titleOf(view, recordTypeId, found.values as Values) ?? label)
+    );
+  };
+  /** An app asks: what its values name is told by us, or there is no yes. */
+  const allNamed = (row: Row, all: FlowNames) => {
+    const unopenable = Object.entries(all).flatMap(([id, one]) =>
+      Object.values(one).some(({ label }) => label === null) ? [id] : [],
+    );
+    if (row.app && unopenable.length) throw new Unseen(unopenable);
+    return all;
+  };
+
   const changesOf = (was: Values, becomes: Values): FlowFieldChange[] =>
     Object.keys(becomes)
       .filter(
@@ -855,6 +1008,9 @@ export function createWorkflowAnswers(options: {
     const definition = definitionOf(view, row.act);
     const at = { recordTypeId: row.record_type, recordId: row.record_id };
     const before = row.isNew ? null : await recordFor(view, at, row.company_id);
+    const linkedBefore = before
+      ? await linksOf(view, at, row.company_id)
+      : (row.plan.input.relations as Values);
     if (!definition || (!before && !row.isNew))
       throw new SemanticOperationPolicyDeniedError(row.act, own);
     const input = before
@@ -879,12 +1035,19 @@ export function createWorkflowAnswers(options: {
     const after = await recordFor(view, at, row.company_id);
     if (!before) {
       if (!after) throw new Unseen();
+      const values = after.values as Values;
+      const links = await linksOf(view, at, row.company_id, linkedBefore);
+      const names = allNamed(
+        row,
+        await namesIn(view, row.record_type, row.company_id, [links, values]),
+      );
       return {
         does: {
           changes: [],
-          makes: [{ ...at, values: after.values as Values }],
+          makes: [{ ...at, values, links }],
+          names,
         } satisfies FlowDoes,
-        agreed: [null, sameAgain(definition, row, after.values as Values)],
+        agreed: [null, sameAgain(definition, row, values), links, names],
       };
     }
     const storage = await storageOf(pool, view);
@@ -936,13 +1099,26 @@ export function createWorkflowAnswers(options: {
       if (!found) throw new Unseen();
       makes.push({ ...made, values: found.values as Values });
     }
-    const does: FlowDoes = {
-      changes: changesOf(
-        before.values as Values,
-        (after?.values ?? {}) as Values,
+    const changes = changesOf(
+      { ...before.values, ...linkedBefore } as Values,
+      {
+        ...after?.values,
+        ...(after && (await linksOf(view, at, row.company_id))),
+      } as Values,
+    );
+    const names = allNamed(
+      row,
+      await namesIn(
+        view,
+        row.record_type,
+        row.company_id,
+        changes.flatMap(({ fieldId, was, becomes }) => [
+          { [fieldId]: was },
+          { [fieldId]: becomes },
+        ]),
       ),
-      makes,
-    };
+    );
+    const does: FlowDoes = { changes, makes, names };
     return {
       does,
       // The digest of what is made is told to nobody: it holds all of it, also
@@ -950,6 +1126,7 @@ export function createWorkflowAnswers(options: {
       agreed: [
         before.revision,
         does.changes,
+        names,
         drafted?.entityId ?? null,
         drafted?.digest ?? null,
       ],
@@ -992,9 +1169,19 @@ export function createWorkflowAnswers(options: {
         .flatMap(({ result }) => result?.records ?? [])
         .findLast((one) => one.recordId === recordId)?.values;
       const is = await recordFor(view, record, row.company_id);
+      const changes = was && is ? changesOf(was, is.values as Values) : [];
       moved.push({
         record,
-        changes: was && is ? changesOf(was, is.values as Values) : [],
+        changes,
+        names: await namesIn(
+          view,
+          recordTypeId,
+          row.company_id,
+          changes.flatMap(({ fieldId, was, becomes }) => [
+            { [fieldId]: was },
+            { [fieldId]: becomes },
+          ]),
+        ),
       });
     }
     return moved;
@@ -1182,8 +1369,7 @@ export function createWorkflowAnswers(options: {
           digest: digestOf(view, row, row.seen_now, agreed),
         };
       } catch (error) {
-        if (error instanceof Unseen)
-          return { status: 'withheld', proposal: shown };
+        if (error instanceof Unseen) return withheld(shown, error);
         return { status: 'refused', proposal: shown, error };
       }
     },
@@ -1248,8 +1434,7 @@ export function createWorkflowAnswers(options: {
           saysChanged(error)
         )
           return { status: 'changed', proposal: shown };
-        if (error instanceof Unseen)
-          return { status: 'withheld', proposal: shown };
+        if (error instanceof Unseen) return withheld(shown, error);
         if (error instanceof Standing && error.answer === 'closed')
           return { status: 'closed', proposal: shown };
         return { status: 'refused', proposal: shown, error };

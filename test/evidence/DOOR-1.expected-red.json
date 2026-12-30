@@ -1369,7 +1369,7 @@
       "name": "door-2-undo-over-a-person",
       "claim": "What somebody worked on since is not undone.",
       "file": "packages/postgres-provider/src/program-app-did.ts",
-      "original": "        if (!unchecked?.made) return refused(SINCE);\n",
+      "original": "        if (!unchecked?.made || !unchecked.untouched) return refused(SINCE);\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/program-app-told.test.ts"]
@@ -1437,8 +1437,8 @@
       "name": "door-2-an-ask-outlives-its-app",
       "claim": "What an app asked is over when it is turned off, also when it is on again.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "SET status = 'lapsed', reason = 'app-off' WHERE q.connection_id = connection AND q.status = 'open'",
-      "replacement": "SET status = 'lapsed', reason = 'app-off' WHERE q.connection_id = connection AND q.status = 'open' AND false",
+      "original": "AND q.status = 'open' AND (off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
+      "replacement": "AND q.status = 'open' AND false AND (off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
@@ -1539,8 +1539,8 @@
       "name": "door-2-a-yes-to-what-was-not-read",
       "claim": "What a yes would make is what the person read, or it is not made.",
       "file": "packages/postgres-provider/src/workflow-answers.ts",
-      "original": "        agreed: [null, sameAgain(definition, row, after.values as Values)],",
-      "replacement": "        agreed: [null],",
+      "original": "agreed: [null, sameAgain(definition, row, values), links, names],",
+      "replacement": "agreed: [null],",
       "test": {
         "files": ["test/postgres/program-app-ask.test.ts"]
       },
@@ -1600,6 +1600,74 @@
           "file": "test/postgres/program-app-told.test.ts",
           "name": "more changes than a list holds: the newest, and Undo beside them",
           "expected": "SOURCE_LIST_TOO_MANY"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-link-that-is-not-told",
+      "claim": "The review says which record the new one is linked to, by its name.",
+      "file": "packages/postgres-provider/src/workflow-acts.ts",
+      "original": "rows: Object.entries({ ...links, ...values })",
+      "replacement": "rows: Object.entries({ ...values })",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "what it is linked to stands above its words, or there is no yes",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-total-lets-it-through",
+      "claim": "What a total over linked records is made of, and the link, is never written alone where a rule on saving reads it.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "!toItsHeader.has(one.relationId))\n              take(one);",
+      "replacement": "!toItsHeader.has(one.relationId))\n              walk(one);",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "nor what a total over the records that link to it adds up",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-stolen-key-goes-on-asking",
+      "claim": "What was asked with a key that is ended at once is over, also while another key of the app counts.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "(off.all_of_it OR q.asked_with = ANY (now_over)) $$;",
+      "replacement": "(off.all_of_it OR false) $$;",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an ask lapses with what it rests on",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-id-that-nobody-looks-up",
+      "claim": "An ID in a field names a record that is there, or nothing is asked.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "n ON n.field = g.key WHERE g.value <> '' ORDER BY 4 LOOP",
+      "replacement": "n ON n.field = g.key WHERE false ORDER BY 4 LOOP",
+      "test": {
+        "files": ["test/postgres/program-app-ask.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-ask.test.ts",
+          "name": "an order and its line: the number anew, the price as it is at the yes",
+          "expected": "404"
         }
       ]
     }

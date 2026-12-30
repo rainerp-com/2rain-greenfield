@@ -17,8 +17,17 @@ import {
   TRUST_OUTBOX_VERSION,
 } from '../../packages/platform-runtime/src/trust/contracts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
-import { KIT } from '../../packages/canonical-model/src/program-source.js';
+import {
+  KIT,
+  PROGRAM_SOURCES,
+} from '../../packages/canonical-model/src/program-source.js';
 import { kitRelation } from '../../packages/postgres-provider/src/program-kit-read.js';
+import {
+  OWNER,
+  pressedList,
+  seatTheOwner,
+  takeReadyList,
+} from '../helpers/app-lists.js';
 import { NS, sharedRead } from '../helpers/program-door-world.js';
 import {
   field,
@@ -763,6 +772,31 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         );
         const touched = await line('line-00009', third);
         assert.equal(touched.status, 409, JSON.stringify(touched.body));
+        // Who adds a line did not check the order, so the word stays. But a part
+        // of it is theirs now: Undo leaves it.
+        const unchecked = await app.app.runtime.entry.run(
+          { headers: OWNER },
+          (view) =>
+            app.app.runtime.appUnchecked(
+              view,
+              `${NS}entity.sales_order`,
+              third,
+            ),
+        );
+        assert.match(unchecked ?? '', /Nobody has checked it/u);
+        await takeReadyList(app, PROGRAM_SOURCES.did);
+        await seatTheOwner(app);
+        const did = pressedList(app, `${NS}surface.custom_what_apps_did_list`);
+        const all = await did.rows('All');
+        const undo = async (record: string) => {
+          const row = all.find(({ recordId }) => recordId === record)!;
+          return (await did.review('undoAppAct', row.rowId)).says;
+        };
+        assert.match(
+          await undo(third),
+          /Somebody worked on this record since/u,
+        );
+        assert.match(await undo(first.body.record!), /The record is put away/u);
         // Once a person ended the draft, its lines are theirs.
         const ended = await app.invoke('sales_order_draft_cancel', {
           recordId: second.body.record!,
