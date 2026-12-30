@@ -64,6 +64,12 @@ export function needsBeside(
 ): void {
   assert.ok(!installed, 'once in a file');
   installed = true;
+  // A control changes the program on purpose and states what is red then; and
+  // some of the tests alone may not press every kind both ways.
+  if (process.env.EXPECTED_RED_RUN) return;
+  const some = process.execArgv.some((one) =>
+    one.startsWith('--test-name-pattern'),
+  );
   const stood = new Map<NeedKind, Set<Stood>>();
   const { invoke } = SemanticOperationGateway.prototype;
   SemanticOperationGateway.prototype.invoke = async function (
@@ -116,7 +122,7 @@ export function needsBeside(
   };
   after(() => {
     SemanticOperationGateway.prototype.invoke = invoke;
-    for (const kind of kinds)
+    for (const kind of some ? [] : kinds)
       assert.deepEqual(
         [...(stood.get(kind) ?? [])].sort(),
         ['met', 'missing'],
