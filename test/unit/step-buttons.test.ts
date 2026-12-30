@@ -2472,6 +2472,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       stepStage: 'review',
       'ask:lines.0.item': 'x',
       'find:lines.0.item': 'bow',
+      'linked:lines.0.item': 'x',
     }),
     {
       actionId: 'a',
@@ -2479,6 +2480,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       step: 'review',
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
+      linked: { 'lines.0.item': 'x' },
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );

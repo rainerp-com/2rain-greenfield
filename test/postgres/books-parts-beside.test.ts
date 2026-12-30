@@ -102,7 +102,7 @@ test(
         await t.test('the tax report and the sales tax page open', () =>
           w.app.runtime.entry.run(
             { headers: { cookie: 'northstar-demo-actor=manager' } },
-            async (view: never) => {
+            async (view) => {
               assert.equal(await w.app.runtime.taxReport.offered(view), true);
               assert.equal(await w.app.runtime.taxSettings.offered(view), true);
             },

@@ -13,6 +13,16 @@ import {
   type CompiledTickAsk,
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import type { StepAsk } from '../../../packages/canonical-model/src/step-catalog.js';
+import {
+  leftEmpty,
+  LINK_NO_FORM,
+  LINK_NOT_ASKED,
+  LINK_TOO_LONG,
+  linkOverRows,
+  mayStandInLink,
+  typeable,
+  type ReadButtonLink,
+} from '../../../packages/canonical-model/src/button-link.js';
 export type { TickRunGateway } from '../../../packages/postgres-provider/src/tick-run.js';
 import type {
   TickOutcome,
@@ -42,6 +52,21 @@ import {
   SemanticOperationPolicyDeniedError,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  askError,
+  askField,
+  askFields,
+  fromLinkMark,
+  fromLinkSaid,
+  LINK_ROWS,
+  LINKED,
+  linkTurn,
+  openAnew,
+  OPENED_BY,
+  rowsByLink,
+  stillLinked,
+  type AskWidth,
+} from './ask-fields.js';
 import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
@@ -231,9 +256,14 @@ function control(
   options: readonly { readonly id: string; readonly label: string }[],
   value: string,
   { required = true, maximumLength, takes }: Partial<StepAsk> = {},
+  /** What stands under it: what is wrong with it, or that a link filled it. */
+  under: { readonly describedBy: string; readonly wrong: boolean } = {
+    describedBy: '',
+    wrong: false,
+  },
 ): string {
   // SCAN-1: a box that asks for a code keeps what a scanner types.
-  const own = ` name="${h(name)}" aria-label="${h(label)}"${required ? ' required' : ''}${maximumLength ? ` maxlength="${String(maximumLength)}"` : ''}${takes === 'code' ? ' data-scan-input' : ''}`;
+  const own = ` name="${h(name)}" id="${h(name)}" aria-label="${h(label)}"${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}${required ? ' required' : ''}${maximumLength ? ` maxlength="${String(maximumLength)}"` : ''}${takes === 'code' ? ' data-scan-input' : ''}`;
   if (kind === 'textFieldType' && (maximumLength ?? 0) > ONE_LINE)
     return `<textarea${own} rows="6">\n${h(value)}</textarea>`;
   const choices =
@@ -247,6 +277,14 @@ function control(
     ? `<select${own}><option value=""></option>${choices.map((one) => `<option value="${h(one.id)}"${one.id === value ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select>`
     : `<input${own} type="${kind === 'dateFieldType' ? 'date' : 'text'}"${NUMBER_KINDS.has(kind) ? ' inputmode="decimal"' : ''} value="${h(value)}" autocomplete="off">`;
 }
+const widthOf = (kind: string, maximumLength = 0): AskWidth =>
+  NUMBER_KINDS.has(kind) ||
+  kind === 'dateFieldType' ||
+  kind === 'booleanFieldType'
+    ? 'short'
+    : kind === 'textFieldType' && maximumLength > ONE_LINE
+      ? 'wide'
+      : 'middle';
 /** What was typed, as the action takes it, or null when it is no such value. */
 function typed(
   draw: TickDraw,
@@ -296,6 +334,35 @@ const startOf = (
 /** What it is chosen from: the field's own, or what the engine offers here. */
 const choicesOf = (ask: CompiledTickAsk, engine: TickStart | undefined) =>
   ask.own ? (engine?.choices?.[ask.own.id] ?? []) : ask.options;
+
+/** BUTTON-FORMS-1: what a link says for a box, as the box holds it, or null
+ * where nobody could have typed or chosen it there. */
+function fromLink(
+  draw: TickDraw,
+  ask: CompiledTickAsk,
+  engine: TickStart | undefined,
+  given: string,
+): string | null {
+  const raw = given.trim();
+  const { own, fieldKind } = ask;
+  if (!typeable(raw) || (own && !mayStandInLink(own))) return null;
+  const value =
+    fieldKind === 'booleanFieldType' ? (YES_NO.get(raw) ?? raw) : raw;
+  if (
+    typed(draw, ask, value) === null ||
+    value.length > (own?.maximumLength ?? 2_000) ||
+    (fieldKind === 'enumFieldType' &&
+      !choicesOf(ask, engine).some((one) => one.id === value)) ||
+    (fieldKind === 'dateFieldType' &&
+      !(
+        /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+        !Number.isNaN(Date.parse(value)) &&
+        new Date(value).toISOString().startsWith(value)
+      ))
+  )
+    return null;
+  return value;
+}
 
 const askedIn = (action: CompiledTickAction, per: 'press' | 'row') =>
   action.asks.flatMap((ask, at) => (ask.per === per ? [{ ask, at }] : []));
@@ -411,18 +478,25 @@ export async function tickPages(
   submission: Submission,
   /** What was wrong with the answers of a form that is asked again. */
   wrong: readonly string[] = [],
+  /** BUTTON-FORMS-1: a link opens the form, and this is what it fills in: by the
+   * field, or by the row and the field. It opens nothing but the form. */
+  link: Pick<ReadButtonLink, 'answers' | 'tooLong'> | null = null,
 ): Promise<TickPage> {
   const { view, draw, gateway, company } = host;
-  const doneBeforePage = (told: number) =>
+  /** The one opening of a link that this form is: its key is the same however
+   * often the browser comes back to it. */
+  const turn = linkTurn(view, submission[OPENED_BY]);
+  const anew = (rest?: string) => (turn ? openAnew(turn.address, rest) : '');
+  const doneBeforePage = (told: number, rest?: string) =>
     host.shell(
-      `${panel('Done before', `<p>${h(`This form was sent before, and it was done then: ${rowsWord(told)}. Nothing was done again.`)}</p>`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
+      `${panel('Done before', `<p>${h(`This form was sent before, and it was done then${turn ? '' : `: ${rowsWord(told)}`}. Nothing was done again.`)}</p>${anew(rest)}`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
     );
-  /** How many of these rows this very form did before, whatever else changed. */
-  const doneBefore = async (
+  /** Which of these rows this very form did before, whatever else changed. */
+  const didBefore = async (
     given?: readonly TickPressed[],
-  ): Promise<number> => {
-    const key = submission[KEY] ?? '';
-    if (!new RegExp(`^${UUID}$`, 'u').test(key)) return 0;
+    key = submission[KEY] ?? '',
+  ): Promise<ReadonlySet<string>> => {
+    if (!new RegExp(`^${UUID}$`, 'u').test(key)) return new Set();
     const own =
       host.every.find(
         (one) =>
@@ -439,9 +513,11 @@ export async function tickPages(
         answers: {},
       }));
     return rows.length
-      ? (await gateway.did({ view, company, action: own, rows }, key)).rows.size
-      : 0;
+      ? (await gateway.did({ view, company, action: own, rows }, key)).rows
+      : new Set();
   };
+  const doneBefore = async (given?: readonly TickPressed[]) =>
+    (await didBefore(given)).size;
   const action = host.actions.find(
     (one) =>
       tickButtonKey(one.button) ===
@@ -456,6 +532,20 @@ export async function tickPages(
       ? doneBeforePage(told)
       : host.refuse('OPERATION_PERMISSION_DENIED', 403);
   }
+  // Before anything is asked or read out: another value under the same key would
+  // look as if it had been done.
+  if (turn && (step === 'open' || step === 'review')) {
+    const done = await didBefore(undefined, turn.key);
+    const rest = turn.ticked.filter((one) => !done.has(one));
+    if (done.size)
+      return doneBeforePage(
+        done.size,
+        rest.length ? linkOverRows(turn.address, rest) : undefined,
+      );
+  }
+  /** Sent to the list's own address, never to one that a link opened. */
+  const form = (marks = '') =>
+    `<form method="post" action="${h(host.here)}"${marks}>${turn ? hidden(OPENED_BY, turn.sent) : ''}`;
   const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
   const say = (lines: readonly string[], title: string, status = 422) =>
     host.shell(
@@ -463,6 +553,11 @@ export async function tickPages(
       status,
     );
   const ids = ticksOf(submission, action);
+  if (
+    link &&
+    (action.opens || (!action.asks.length && !gateway.questions(action).length))
+  )
+    return say([LINK_NO_FORM], 'Nothing was done');
   if (!ids.length) return say(['Tick the rows first.'], 'Nothing was done');
   if (ids.length > action.most)
     return say(
@@ -505,9 +600,12 @@ export async function tickPages(
           `“${action.button}” does nothing on ${rowsWord(other)} that you ticked: they are of another kind. They are left out of everything below.`,
         ]
       : []),
-    ...(unread > other
+    // Of a link there is one sentence for it; where it opens, beside the link.
+    ...(unread > other && !link
       ? [
-          'Not every row you ticked can be opened now. Those are left out of everything below.',
+          turn
+            ? leftEmpty(LINK_ROWS)
+            : 'Not every row you ticked can be opened now. Those are left out of everything below.',
         ]
       : []),
   ];
@@ -518,7 +616,9 @@ export async function tickPages(
   }
   if (!ticked.length)
     return say(
-      ['None of the rows you ticked can be opened now.'],
+      [
+        `None of the rows ${link || turn ? 'of this link' : 'you ticked'} can be opened now.`,
+      ],
       'Nothing was done',
     );
   // What an engine asks starts as the engine says; a row it cannot do now is
@@ -593,9 +693,56 @@ export async function tickPages(
     );
     return one.own && starts.size === 1 ? [...starts][0]! : '';
   };
+  /** What a link filled in, by the name of the box, and what it could not. */
+  const byLink = new Map<string, string>();
+  const leftByLink: string[] = [];
+  if (link) {
+    if (link.tooLong) leftByLink.push(LINK_TOO_LONG);
+    // Without a number: one that is hidden is told like one that is not there.
+    if (unread) leftByLink.push(leftEmpty(LINK_ROWS));
+    const known = new Set<string>();
+    const take = (
+      key: string,
+      name: string,
+      one: CompiledTickAsk,
+      recordId: string,
+      label: string,
+    ) => {
+      known.add(key);
+      const given = link.answers[key];
+      if (!given?.trim()) return;
+      const value = fromLink(draw, one, startAt(recordId), given);
+      if (value === null) leftByLink.push(leftEmpty(label));
+      else byLink.set(name, value);
+    };
+    for (const { ask: one, at } of once)
+      take(
+        one.fieldId,
+        `${ONCE}${String(at)}`,
+        one,
+        rows.find(({ recordId }) => !hides(one, recordId))!.recordId,
+        one.label,
+      );
+    for (const row of rows)
+      for (const { ask: one, at } of inRow)
+        if (!hides(one, row.recordId))
+          take(
+            `${row.recordId}.${one.fieldId}`,
+            `${IN_ROW}${String(at)}_${row.recordId}`,
+            one,
+            row.recordId,
+            `${one.label}, ${row.title}`,
+          );
+    if (
+      Object.entries(link.answers).some(
+        ([key, value]) => value.trim() && !known.has(key),
+      )
+    )
+      leftByLink.push(LINK_NOT_ASKED);
+  }
   /** What stands in the box, and what it started with. */
   const boxed = (name: string, one: CompiledTickAsk, start: string) => {
-    const typedBefore = submission[name];
+    const typedBefore = submission[name] ?? byLink.get(name);
     return {
       // Nobody typed over it before: it starts with what stands now.
       value:
@@ -609,7 +756,25 @@ export async function tickPages(
   const ask = async (
     problems: readonly string[],
     extra: readonly TickQuestion[] = [],
+    /** The box each of them is about, where it is about one. */
+    wrongAt: ReadonlyMap<string, string> = new Map(),
   ): Promise<TickPage> => {
+    /** What stands under a box, and how the box names it. */
+    const under = (name: string, value: string) => {
+      const says = wrongAt.get(name);
+      const linked = byLink.get(name) ?? submission[`${LINKED}${name}`];
+      const filled = stillLinked(value, linked);
+      return {
+        html: `${linked === undefined ? '' : hidden(`${LINKED}${name}`, linked)}${filled ? fromLinkMark(`${name}-link`) : ''}${says ? askError(says, `${name}-error`) : ''}`,
+        about: {
+          wrong: says !== undefined,
+          describedBy: [
+            ...(filled ? [`${name}-link`] : []),
+            ...(says ? [`${name}-error`] : []),
+          ].join(' '),
+        },
+      };
+    };
     const today = [...questions, ...extra].some((one) => one.start === 'today')
       ? await host.today()
       : '';
@@ -618,38 +783,74 @@ export async function tickPages(
       ...extra.filter((one) => !questions.some((q) => q.name === one.name)),
     ];
     return host.shell(
-      `${heading(action.button)}${really(action)}${wrong.length || problems.length || gone.length ? panel('Read this first', listed([...wrong, ...[...gone, ...problems].map(h)]), 'alert') : ''}<form method="post">${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
+      `${heading(action.button)}${really(action)}${wrong.length || problems.length || gone.length ? panel('Read this first', listed([...wrong, ...[...gone, ...problems].map(h)]), 'alert') : ''}${link ? fromLinkSaid({ filled: [...byLink.keys()], left: leftByLink, rows: rows.length }) : ''}${form(' data-tick-ask')}${hidden(TICK_BUTTON, action.button)}${rows.map(box).join('')}${
         once.length || all.length
           ? panel(
               'For all ticked rows',
-              `<div class="form-fields">${once
-                .map(({ ask: one, at }) => {
-                  const name = `${ONCE}${String(at)}`;
-                  const { value, was } = boxed(name, one, startOnce(one));
-                  // One answer for all: from what the first row it concerns may
-                  // choose.
-                  const first = rows.find(
-                    ({ recordId }) => !hides(one, recordId),
-                  )!;
-                  return `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, one.fieldKind, choicesOf(one, startAt(first.recordId)), value, one.own)}</label>${was}</div>`;
-                })
-                .join('')}${all
-                .map((one) => {
-                  const name = `${QUESTION}${one.name}`;
-                  const value =
-                    submission[name] ?? (one.start === 'today' ? today : '');
-                  return one.kind === 'date'
-                    ? `<div class="form-field"><label><span>${h(one.label)}</span>${control(name, one.label, 'dateFieldType', [], value)}</label></div>`
-                    : `<fieldset class="choice-list"><legend>${h(one.label)}</legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}</fieldset>`;
-                })
-                .join('')}</div>`,
+              askFields(
+                `${once
+                  .map(({ ask: one, at }) => {
+                    const name = `${ONCE}${String(at)}`;
+                    const { value, was } = boxed(name, one, startOnce(one));
+                    // One answer for all: from what the first row it concerns may
+                    // choose.
+                    const first = rows.find(
+                      ({ recordId }) => !hides(one, recordId),
+                    )!;
+                    const { html, about } = under(name, value);
+                    return askField({
+                      id: name,
+                      label: one.label,
+                      required: one.own?.required !== false,
+                      width: widthOf(one.fieldKind, one.own?.maximumLength),
+                      box: control(
+                        name,
+                        one.label,
+                        one.fieldKind,
+                        choicesOf(one, startAt(first.recordId)),
+                        value,
+                        one.own,
+                        about,
+                      ),
+                      under: `${html}${was}`,
+                    });
+                  })
+                  .join('')}${all
+                  .map((one) => {
+                    const name = `${QUESTION}${one.name}`;
+                    const value =
+                      submission[name] ?? (one.start === 'today' ? today : '');
+                    const { html, about } = under(name, value);
+                    return one.kind === 'date'
+                      ? askField({
+                          id: name,
+                          label: one.label,
+                          required: true,
+                          width: 'short',
+                          box: control(
+                            name,
+                            one.label,
+                            'dateFieldType',
+                            [],
+                            value,
+                            {},
+                            about,
+                          ),
+                          under: html,
+                        })
+                      : `<fieldset class="form-field ask-choices" id="${h(name)}"><legend>${h(one.label)}<span class="form-field__required" aria-hidden="true"></span></legend>${(one.choices ?? []).map((c) => `<label><input type="radio" name="${h(name)}" value="${h(c.value)}"${c.value === value ? ' checked' : ''} required> ${h(c.label)}</label>`).join('')}${html}</fieldset>`;
+                  })
+                  .join('')}`,
+                all.length > 0 ||
+                  once.some(({ ask: one }) => one.own?.required !== false),
+              ),
             )
           : ''
       }${
         inRow.length
           ? panel(
               'In each row',
-              `<table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${['Row', ...inRow.map((one) => one.ask.label)].map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+              `<table class="review-pairs" role="table" data-asks><thead role="rowgroup"><tr role="row">${['Row', ...inRow.map((one) => one.ask.label)].map((c) => `<th scope="col" role="columnheader">${h(c)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
                 .map(
                   (row) =>
                     `<tr role="row"><td role="cell" data-column-label="Row">${rowLink(row.recordId)}${(startAt(row.recordId)?.facts ?? []).map((fact) => `<br><small>${h(fact)}</small>`).join('')}</td>${inRow
@@ -661,7 +862,8 @@ export async function tickPages(
                           one,
                           startOf(one, row, start),
                         );
-                        return `<td role="cell" data-column-label="${h(one.label)}">${hides(one, row.recordId) ? '' : `${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, start), value, one.own)}${was}`}</td>`;
+                        const { html, about } = under(name, value);
+                        return `<td role="cell" data-column-label="${h(one.label)}" data-ask-width="${widthOf(one.fieldKind, one.own?.maximumLength)}">${hides(one, row.recordId) ? '' : `${control(name, `${one.label}, ${row.title}`, one.fieldKind, choicesOf(one, start), value, one.own, about)}${html}${was}`}</td>`;
                       })
                       .join('')}</tr>`,
                 )
@@ -671,7 +873,7 @@ export async function tickPages(
               rowsWord(rows.length),
               listed(rows.map((row) => rowLink(row.recordId))),
             )
-      }<p>Next you read everything that will happen. Nothing is done yet.</p><p><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${back}`,
+      }<p>Next you read everything that will happen. Nothing is done yet.</p><p class="ask-actions"><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${back}`,
       problems.length || wrong.length ? 422 : 200,
     );
   };
@@ -680,6 +882,11 @@ export async function tickPages(
 
   // ---- The answers, as typed
   const problems: string[] = [];
+  const wrongAt = new Map<string, string>();
+  const problem = (name: string, says: string) => {
+    problems.push(says);
+    wrongAt.set(name, says);
+  };
   const answersOnce: Record<string, ImmutableJsonValue> = {};
   const echoed: string[] = [];
   /** An answer, `undefined` where the engine's own start still stands, or null
@@ -691,6 +898,8 @@ export async function tickPages(
       return one.own.required ? null : undefined;
     const was = submission[`${WAS}${name}`];
     echoed.push(hidden(name, raw ?? ''));
+    const linked = submission[`${LINKED}${name}`];
+    if (linked !== undefined) echoed.push(hidden(`${LINKED}${name}`, linked));
     if (one.own && was !== undefined) echoed.push(hidden(`${WAS}${name}`, was));
     const same = (value: string | undefined) =>
       (value ?? '').replace(/\r\n?/gu, '\n').trim();
@@ -705,7 +914,8 @@ export async function tickPages(
   };
   for (const { ask: one, at } of once) {
     const value = answered(`${ONCE}${String(at)}`, one);
-    if (value === null) problems.push(`Fill in “${one.label}”.`);
+    if (value === null)
+      problem(`${ONCE}${String(at)}`, `Fill in “${one.label}”.`);
     else if (value !== undefined) answersOnce[one.fieldId] = value;
   }
   for (const [name, value] of Object.entries(submission))
@@ -718,7 +928,7 @@ export async function tickPages(
     }
   for (const one of questions)
     if (!String(answersOnce[one.name] ?? '').trim())
-      problems.push(`Fill in “${one.label}”.`);
+      problem(`${QUESTION}${one.name}`, `Fill in “${one.label}”.`);
   const pressed: TickPressed[] = [];
   for (const row of rows) {
     const answers: Record<string, ImmutableJsonValue> = {};
@@ -726,7 +936,10 @@ export async function tickPages(
       if (hides(one, row.recordId)) continue;
       const value = answered(`${IN_ROW}${String(at)}_${row.recordId}`, one);
       if (value === null)
-        problems.push(`Fill in “${one.label}” for ${row.title}.`);
+        problem(
+          `${IN_ROW}${String(at)}_${row.recordId}`,
+          `Fill in “${one.label}” for ${row.title}.`,
+        );
       else if (value !== undefined) answers[one.fieldId] = value;
     }
     const { revision } = ids.find((one) => one.recordId === row.recordId)!;
@@ -745,7 +958,7 @@ export async function tickPages(
       ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
     });
   }
-  if (problems.length) return ask(problems);
+  if (problems.length) return ask(problems, [], wrongAt);
   const answers: TickAnswers = { once: answersOnce };
 
   const refusedLine = async (
@@ -860,12 +1073,12 @@ export async function tickPages(
       .map((one) => `<p role="alert" data-far-date>${h(one)}</p>`)
       .join('');
     return host.shell(
-      `${heading(action.button)}${really(action)}${outPanel}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}${turn ? rowsByLink(counted.length, !gone.includes(leftEmpty(LINK_ROWS)) && turn.ticked.some((one) => !rowOf(one))) : ''}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
             (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
-      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
+      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, turn?.key ?? randomUUID())}${hidden(DIGEST, read.digest)}${wanted
         .filter((row) => counted.includes(row.recordId))
         .map((row) => {
           const seen = results.find((one) =>
@@ -990,7 +1203,7 @@ export async function tickPages(
     );
   /** The same yes of these rows, under the same key. */
   const sameYes = (rowsOf: readonly TickPressed[], buttons: string) =>
-    `<form method="post">${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p>${buttons}</p></form>`;
+    `${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, key)}${hidden(DIGEST, digest)}${rowsOf.map((row) => `${box(row)}${row.digest ? hidden(`${SEEN}${row.recordId}`, row.digest) : ''}`).join('')}${echoed.join('')}<p>${buttons}</p></form>`;
   /** Nobody knows yet whether it was done: the same yes, under the same key. To
    * look comes first; to press again does it, if it was not done. */
   const notKnown = (rowsOf: readonly TickPressed[], lines: string[] = []) =>
@@ -1052,7 +1265,7 @@ export async function tickPages(
       return host.refuse('OPERATION_PERMISSION_DENIED', 403);
     case 'before':
       return host.shell(
-        `${heading(action.button)}${panel('Done before', `<p>This form was sent before, and it was done then. Nothing was done again.</p>${outcome.made.length ? listed(await madeLinks(outcome.made)) : ''}`, 'status')}${back}`,
+        `${heading(action.button)}${panel('Done before', `<p>This form was sent before, and it was done then. Nothing was done again.</p>${outcome.made.length ? listed(await madeLinks(outcome.made)) : ''}${anew()}`, 'status')}${back}`,
       );
     case 'question':
       return ask([], [outcome.question]);

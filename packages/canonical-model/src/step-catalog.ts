@@ -330,6 +330,8 @@ export interface StepAsk {
   readonly scanned?: true;
   /** What it offers depends on the answer to this one, asked before it. */
   readonly after?: string;
+  /** BUTTON-FORMS-1: what is typed here never stands in an address. */
+  readonly private?: true;
 }
 /** A group of asks that repeats: the lines of a transfer. */
 export interface StepAskLines {

@@ -17,12 +17,26 @@ import type {
   StepSentence,
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
+import { ANSWER } from '../../../packages/canonical-model/src/button-link.js';
+import {
+  askError,
+  askField,
+  askFields,
+  askHint,
+  fromLinkMark,
+  fromLinkSaid,
+  LINKED,
+  openAnew,
+  OPENED_BY,
+  stillLinked,
+  type AskWidth,
+  type LinkTurn,
+} from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
 import { refusalSentence } from './plain-refusals.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
-const ANSWER = 'ask:';
 const SEARCH = 'find:';
 /** Between a question and one of the things ticked for it. */
 const TICKED = '@';
@@ -50,6 +64,8 @@ export interface StepSubmission {
   readonly step: 'open' | 'review' | 'edit' | 'confirm';
   readonly answers: Readonly<Record<string, string>>;
   readonly search: Readonly<Record<string, string>>;
+  /** What a link put in a box, by the ask: for the mark beside it alone. */
+  readonly linked: Readonly<Record<string, string>>;
   readonly yes: StepConfirm;
 }
 
@@ -93,6 +109,7 @@ export function readStepSubmission(
     step,
     answers: { ...named(ANSWER), ...ticked },
     search: named(SEARCH),
+    linked: named(LINKED),
     yes: {
       digest: stepDigest,
       proof: stepProof || null,
@@ -158,9 +175,45 @@ function drawn(part: StepPart, said: Said, words: ChangesInWords): string {
   }
 }
 
-function control(ask: StepAskShown, search: string, called = ''): string {
+/** How wide an answer is: by the kind of ask and how much it may hold. */
+const widthOf = ({ type, maximumLength }: StepAskShown): AskWidth => {
+  switch (type) {
+    case 'quantity':
+    case 'amount':
+    case 'day':
+    case 'yesNo':
+      return 'short';
+    case 'minute':
+      return 'middle';
+    case 'text':
+      return (maximumLength ?? 0) > ONE_LINE
+        ? 'wide'
+        : maximumLength && maximumLength <= 20
+          ? 'short'
+          : 'middle';
+    case 'choice':
+    case 'company':
+    case 'record':
+      return 'middle';
+    case 'several':
+      return 'wide';
+  }
+};
+/** A longer text is written on several lines. */
+const ONE_LINE = 240;
+const domId = (askId: string) => `step-ask-${askId}`;
+function control(
+  ask: StepAskShown,
+  search: string,
+  called = '',
+  /** What stands under it: its explanation, and what is wrong with it. */
+  under: { readonly describedBy: string; readonly wrong: boolean } = {
+    describedBy: '',
+    wrong: false,
+  },
+): string {
   const aria = called || (ask.type === 'record' ? ask.label : '');
-  const name = `name="${h(ANSWER + ask.id)}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}`;
+  const name = `name="${h(ANSWER + ask.id)}" id="${h(domId(ask.id))}"${aria ? ` aria-label="${h(aria)}"` : ''}${ask.required && !ask.id.includes('.') && ask.type !== 'record' ? ' required' : ''}${under.wrong ? ' aria-invalid="true"' : ''}${under.describedBy ? ` aria-describedby="${h(under.describedBy)}"` : ''}`;
   const options = (
     choices: readonly { id: string; label: string; detail?: string }[],
   ) =>
@@ -174,7 +227,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     `<input ${type ? `type="${type}" ` : ''}${more}${name} value="${h(ask.value)}">`;
   switch (ask.type) {
     case 'record':
-      return `<input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
+      return `<span class="ask-search"><input type="search" name="${h(SEARCH + ask.id)}" value="${h(search)}" aria-label="${h(`Search ${called || ask.label}`)}"><button class="secondary-action" name="stepStage" value="edit" formnovalidate>Search</button></span><select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
     case 'choice':
     case 'company':
       return `<select ${name}><option value="">Choose</option>${options(ask.choices ?? [])}</select>`;
@@ -200,8 +253,7 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'amount':
       return plain('', 'inputmode="decimal" ');
     case 'text': {
-      // A longer text is written on several lines.
-      if ((ask.maximumLength ?? 0) > 240)
+      if ((ask.maximumLength ?? 0) > ONE_LINE)
         return `<textarea ${name} rows="8" maxlength="${String(ask.maximumLength)}">\n${h(ask.value)}</textarea>`;
       const list = `offers-${ask.id}`;
       return `${plain(
@@ -221,6 +273,7 @@ export function stepPage(
   answer: StepAnswer,
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
     readonly yes?: StepConfirm;
+    readonly linked?: StepSubmission['linked'];
   },
   page: {
     /** The page the button stands on; its form comes back to it. */
@@ -234,6 +287,8 @@ export function stepPage(
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
+    /** The one opening of a link that this form is; it goes along with it. */
+    readonly turn?: LinkTurn | null;
     /** What changes on a record is never left out of a page: said by the words
      * of that record's own page. */
     readonly changes: ChangesInWords;
@@ -259,10 +314,14 @@ export function stepPage(
   /** The stage stands before the rest: a button of the form that names another
    * one is sent after it, and the last one counts. */
   const form = (stage: string, inner: string, mark = '') =>
-    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
-  const typed = Object.entries(from.answers)
+    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${page.turn ? hidden(OPENED_BY, page.turn.sent) : ''}${inner}</form>`;
+  const marks = (linked: Readonly<Record<string, string>> = {}) =>
+    Object.entries(linked)
+      .map(([id, value]) => hidden(LINKED + id, value))
+      .join('');
+  const typed = `${Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
-    .join('');
+    .join('')}${marks(from.linked)}`;
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
@@ -314,22 +373,114 @@ export function stepPage(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="status" data-step-nothing>${h(answer.says)}</p>`,
       );
     case 'ask': {
-      const field = (ask: StepAskShown, called?: string) =>
-        control(ask, from.search[ask.id] ?? '', called);
+      const { problem, problemAt, link } = answer;
+      const shownIds = new Set(
+        answer.asks.flatMap((one) =>
+          one.type === 'lines'
+            ? [one.id, ...one.lines.flat().map(({ id }) => id)]
+            : [one.id],
+        ),
+      );
+      const hintsAt = (id: string) =>
+        answer.hints.flatMap((one) =>
+          typeof one !== 'string' && one.ask === id ? [one.says] : [],
+        );
+      const beside = problem && problemAt && shownIds.has(problemAt);
+      const linked = link
+        ? Object.fromEntries(
+            answer.asks
+              .flatMap((one) =>
+                one.type === 'lines' ? one.lines.flat() : [one],
+              )
+              .filter(({ id }) => link.filled.includes(id))
+              .map(({ id, value }) => [id, value]),
+          )
+        : from.linked;
+      /** One ask: its box, and under it what explains it, what is wrong with
+       * it, and that a link filled it in. */
+      const field = (ask: StepAskShown, called?: string) => {
+        const id = domId(ask.id);
+        const says = hintsAt(ask.id);
+        const wrong = beside === true && problemAt === ask.id;
+        const filled = stillLinked(ask.value, linked?.[ask.id]);
+        return {
+          box: control(ask, from.search[ask.id] ?? '', called, {
+            describedBy: [
+              ...(says.length ? [`${id}-hint`] : []),
+              ...(wrong ? [`${id}-error`] : []),
+              ...(filled ? [`${id}-link`] : []),
+            ].join(' '),
+            wrong,
+          }),
+          under: `${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+        };
+      };
+      const drawnAsk = (ask: StepAskShown) => {
+        const drawn = field(ask);
+        return ask.type === 'several'
+          ? `<fieldset class="form-field" data-step-several id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend>${drawn.box}${drawn.under}</fieldset>`
+          : askField({
+              id: domId(ask.id),
+              label: ask.label,
+              required: ask.required,
+              width: widthOf(ask),
+              ...drawn,
+            });
+      };
+      const drawnLines = (
+        ask: Extract<(typeof answer.asks)[number], { type: 'lines' }>,
+      ) => {
+        // A phone shows the lines that hold something, or that a link or a
+        // refusal is about, and one empty one; that one filled, “More lines”
+        // brings the next. A desk shows them all.
+        const about = ask.lines.map((line) =>
+          line.some(
+            ({ id, value }) =>
+              value !== '' ||
+              from.search[id] ||
+              id === problemAt ||
+              link?.leftAt?.includes(id),
+          ),
+        );
+        const empty = about.indexOf(false);
+        return `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines
+          .map(
+            (line, at) =>
+              `<tr${about[at] || at === empty ? '' : ' data-spare-line'}>${line
+                .map((one) => {
+                  const { box, under } = field(
+                    one,
+                    `${one.label}, line ${String(at + 1)}`,
+                  );
+                  return `<td data-column-label="${h(one.label)}" data-ask-width="${widthOf(one)}">${box}${under}</td>`;
+                })
+                .join('')}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody></table>${beside && problemAt === ask.id ? askError(problem, `${domId(ask.id)}-error`) : ''}<button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button>${askHint([`${String(ask.most)} lines at most.`, ...hintsAt(ask.id)].join(' '))}</fieldset>`;
+      };
       return whole(
-        `${answer.problem ? `<div role="alert" data-step-problem><p>${h(answer.problem)}</p></div>` : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
+        `${problem ? `<div class="error-summary" role="alert" data-step-problem><p>${beside ? `<a href="#${h(encodeURIComponent(domId(problemAt)))}">${h(problem)}</a>` : h(problem)}</p></div>` : ''}${link ? fromLinkSaid(link) : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',
-          `${answer.asks
-            .map((ask) =>
-              ask.type === 'lines'
-                ? `<fieldset data-step-lines><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines.map((line, at) => `<tr>${line.map((one) => `<td data-column-label="${h(one.label)}">${field(one, `${one.label}, line ${String(at + 1)}`)}</td>`).join('')}</tr>`).join('')}</tbody></table><button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button><small class="form-hint">${h(`${String(ask.most)} lines at most.`)}</small></fieldset>`
-                : ask.type === 'several'
-                  ? `<fieldset data-step-several><legend>${h(ask.label)}</legend>${field(ask)}</fieldset>`
-                  : `<label class="field">${h(ask.label)}${field(ask)}</label>`,
+          `${askFields(
+            answer.asks
+              .map((ask) =>
+                ask.type === 'lines' ? drawnLines(ask) : drawnAsk(ask),
+              )
+              .join(''),
+            answer.asks.some((ask) => ask.type !== 'lines' && ask.required),
+          )}${answer.hints
+            .flatMap((hint) =>
+              typeof hint === 'string'
+                ? [askHint(hint)]
+                : shownIds.has(hint.ask)
+                  ? []
+                  : [askHint(hint.says)],
             )
             .join(
               '',
-            )}${answer.hints.map((hint) => `<small class="form-hint">${h(hint)}</small>`).join('')}${key}<button class="primary-action" name="stepStage" value="review">Review</button>`,
+            )}${marks(linked)}${key}<p class="ask-actions"><button class="primary-action" name="stepStage" value="review">Review</button></p>`,
           ' data-step-ask',
         )}${
           answer.instead
@@ -354,7 +505,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

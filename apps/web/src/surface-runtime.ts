@@ -12,6 +12,7 @@ import {
 } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   TICK_BUTTON,
+  TICK_ROW,
   tickBox,
   tickPages,
   type TickRunGateway,
@@ -55,6 +56,7 @@ import {
   stepPage,
   type StepButtonGateway,
 } from './step-button.js';
+import { linkTurn, OPENED_BY } from './ask-fields.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -353,13 +355,21 @@ import {
   type RecordFileImportGateway,
 } from '../../../packages/runtime/src/record-file-import.js';
 import { recordsNamed } from '../../../packages/runtime/src/named-records.js';
-import { everyPageButtons } from '../../../packages/canonical-model/src/popup-actions.js';
+import {
+  everyPageButtons,
+  stepAskId,
+} from '../../../packages/canonical-model/src/popup-actions.js';
 import {
   ANSWER,
+  FILL,
+  readButtonLink,
+  START,
+  turnedLink,
+  type ReadButtonLink,
+} from '../../../packages/canonical-model/src/button-link.js';
+import {
   CODE,
   COUNT,
-  START,
-  startOf,
   startsHere,
   startsOfRecord,
   type ScanChoice,
@@ -2195,7 +2205,7 @@ function pageScannedOn(
           surface: chosen.selected,
           company: companies[0] ?? null,
           recordId,
-          href: startOf(url)?.page ?? url.pathname + url.search,
+          href: readButtonLink(url)?.page ?? url.pathname + url.search,
         };
   } catch {
     return null;
@@ -2268,14 +2278,21 @@ function startsAnywhere(
     where,
   );
 }
-/** An address that starts a button of a page: the same as pressing it, and never
- * a yes. A button that is not there leaves the page itself. */
+/**
+ * An address that names a button of a page. A link that somebody made
+ * (`button-link.ts`) opens its form, filled in, and never more than the form:
+ * first it goes on to the same address as one turn, whose form is done once. A
+ * scan starts what the company put on that scan: the same as pressing it, and
+ * never a yes. A button that is not there leaves the page itself.
+ */
 function answerStart(
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
   gateways: SurfaceRuntimeGateways,
 ): Promise<SurfaceRuntimeResponse> | null {
-  const start = startOf(new URL(requestUrl, 'http://surface-runtime.local'));
+  const start = readButtonLink(
+    new URL(requestUrl, 'http://surface-runtime.local'),
+  );
   if (!start) return null;
   const chosen = selectSurface(view, start.page);
   const button =
@@ -2288,7 +2305,50 @@ function answerStart(
         )?.revision;
   if (!button)
     return Promise.resolve({ html: '', statusCode: 303, location: start.page });
+  const { target, scan } = button;
   const answers = Object.entries(start.answers);
+  // Only what the company lets a scan answer goes past the form.
+  const byScan =
+    start.mark === START &&
+    scan !== undefined &&
+    (answers.length === 0 ||
+      (scan.on === 'page' &&
+        answers.length === 1 &&
+        scan.fills === stepAskId(button.surface, answers[0]![0])));
+  if (!byScan) {
+    if (target.kind !== 'engineAction' && target.kind !== 'tickedRows')
+      return Promise.resolve({
+        html: '',
+        statusCode: 303,
+        location: start.page,
+      });
+    const opened = turnedLink(start.address, start.turn ?? randomUUID());
+    if (!start.turn)
+      return Promise.resolve({ html: '', statusCode: 303, location: opened });
+    return submitSurfaceRuntimeIntent(
+      view,
+      start.page,
+      target.kind === 'engineAction'
+        ? {
+            stepButton: start.actionId,
+            stepStage: 'edit',
+            stepKey: linkTurn(view, opened)?.key ?? '',
+            [OPENED_BY]: opened,
+            ...(start.row !== null && { stepRow: start.row }),
+          }
+        : {
+            [TICK_BUTTON]: button.label.text,
+            [OPENED_BY]: opened,
+            ...Object.fromEntries(
+              start.ticked.map((recordId) => [`${TICK_ROW}${recordId}`, '0']),
+            ),
+          },
+      gateways,
+      'page',
+      true,
+      { ...start, mark: FILL },
+    );
+  }
   return submitSurfaceRuntimeIntent(
     view,
     start.page,
@@ -8620,6 +8680,7 @@ async function submitTicked(
   url: URL,
   workspaceContext: WorkspaceContextBar | null,
   submission: SurfaceRuntimeSubmission,
+  link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   const { selected, surfaces, navigation } = selection;
   const company = tickCompany(binding, url);
@@ -8742,6 +8803,8 @@ async function submitTicked(
       refuse: (code, status) => operationDiagnostic(code, status),
     },
     submission,
+    [],
+    link,
   );
 }
 
@@ -9289,6 +9352,8 @@ export async function submitSurfaceRuntimeIntent(
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
   sameOrigin = true,
+  /** BUTTON-FORMS-1: only from an address that opens a form (`answerStart`). */
+  link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   return withAddressEditor(view, requestUrl, gateways.addresses, () =>
     submitSurfaceRuntimeIntentInContext(
@@ -9298,6 +9363,7 @@ export async function submitSurfaceRuntimeIntent(
       gateways,
       transport,
       sameOrigin,
+      link,
     ),
   );
 }
@@ -9318,6 +9384,7 @@ async function submitSurfaceRuntimeIntentInContext(
   gateways: SurfaceRuntimeGateways,
   transport: 'page' | 'task-fragment' = 'page',
   sameOrigin = true,
+  link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   assertRequestRuntimeView(view);
   const chosen = selectSurface(view, requestUrl);
@@ -9459,7 +9526,10 @@ async function submitSurfaceRuntimeIntentInContext(
   if (Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
-    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    // A link opened the form and did its work: every way back from here is the
+    // list as it stood, without the button and what was filled in.
+    const sent = new URL(requestUrl, 'http://surface-runtime.local');
+    const url = new URL(readButtonLink(sent)?.page ?? sent, sent);
     return submitTicked(
       view,
       gateways,
@@ -9476,6 +9546,7 @@ async function submitSurfaceRuntimeIntentInContext(
         entry,
       ),
       submission,
+      link,
     );
   }
   // BUTTON-ACTS-1: a button of this page that starts an engine's action.
@@ -9492,6 +9563,7 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
       submission,
       entry?.shared ? entry.selected : null,
+      link,
     );
   }
   if (Object.hasOwn(submission, 'emailAction')) {
@@ -12677,6 +12749,8 @@ async function submitStepButton(
   /** SCAN-1: of a record every company shares, the company its page is read in:
    * the one its buttons were offered for. */
   settled: string | null,
+  /** BUTTON-FORMS-1: a link opens the form, and this is what it fills in. */
+  link: ReadButtonLink | null = null,
 ): Promise<SurfaceRuntimeResponse> {
   const asked = readStepSubmission(submission);
   const steps = gateways.stepButtons;
@@ -12694,8 +12768,9 @@ async function submitStepButton(
     company,
     recordId: url.searchParams.get('record'),
   });
-  const answer =
-    asked.step === 'confirm'
+  const answer = link
+    ? await steps.fill(view, press, link, asked.yes)
+    : asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
       : await steps.read(
           view,
@@ -12760,6 +12835,7 @@ async function submitStepButton(
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)
       ? asked.yes.requestKey
       : randomUUID(),
+    turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     changes: ({ changes, zone }) =>
       changeWords(
