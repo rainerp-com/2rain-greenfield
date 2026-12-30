@@ -287,6 +287,7 @@ test(
                 ...CHECKS,
                 rule: `${NS}:rowrule.custom_loose_moorings`,
                 fields: 'Berth = Place\nReason = "Somebody said so"',
+                alone: 'yes',
               }),
             });
             const patchId = /data-patch-id="([^"]+)"/u.exec(html)?.[1];
