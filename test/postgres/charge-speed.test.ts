@@ -4,8 +4,8 @@
  * together. Every answer is the one each gives when it is asked for itself, one
  * question after the other (`askingAlone`), letter by letter: lines still out,
  * returned, down, called off or never handed over, a price agreed on one line,
- * a hand-over put right, drafts, invoices and credits. And the questions do not
- * grow with the lines, nor with the records.
+ * hand-overs put right, drafts, invoices, one made by hand, and credits. And the
+ * questions do not grow with the lines, nor with the records.
  *
  * Orders and pumps are a test case only (rule 17). No figure is asked of the
  * machine's speed: the time of a page is said, not held.
@@ -22,6 +22,7 @@ import {
   draftSettlement,
 } from '../../packages/customization/src/index.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
+import { handMark } from '../../packages/postgres-provider/src/billing-corrected.js';
 import { askingAlone } from '../../packages/postgres-provider/src/charge-page.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { put } from '../helpers/hire-corrections.js';
@@ -252,8 +253,8 @@ test(
         { own: true, from: '2027-06-29T15:00:00.000Z' },
       );
       await w.clock('2027-07-02T00:00');
-      {
-        const url = w.urlOf(UNIT, moved.units[0]!.line);
+      for (const line of [moved.units[0]!.line, creditedOne.units[2]!.line]) {
+        const url = w.urlOf(UNIT, line);
         const form = await put(
           {
             post: async (values: Record<string, string>) => {
@@ -272,6 +273,24 @@ test(
         );
         assert.match(await form.press(), /Correct when [^:]*: done/u);
       }
+      // An invoice a person made for one of these lines, by the mark in its text.
+      const { rows: held } = await w.pool.query<{ id: string }>(
+        `SELECT f.booking_id AS id FROM platform.booking_commitments f
+           JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
+        [moved.units[0]!.line],
+      );
+      const mark = handMark(held[0]!.id, RULE);
+      const byHand = await w.create(
+        INVOICE,
+        { currency: 'CAD' },
+        { customer: s.alder },
+      );
+      await w.create(
+        `${INVOICE}_lines`,
+        { item: `By hand ${mark}`, line_number: '1', amount: '70' },
+        { parent: byHand },
+      );
+      assert.equal(await w.issue(INVOICE, byHand, '2027-06-30'), 'succeeded');
       const { invoice, lines } = bills.get(creditedOne)!;
       const note = await credited(invoice, lines.slice(0, 2));
       assert.equal(await w.issue(CREDIT, note, '2027-07-02'), 'succeeded');

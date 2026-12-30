@@ -200,6 +200,13 @@ export function takenBack(
   return { since: undefined, again: next };
 }
 
+/** One of the asked records had one of these date fields changed: a constant,
+ * never a value of the change document. */
+const DATE_CHANGED = `SELECT 1 FROM platform.trust_business_change_documents d
+      WHERE (d.tenant_id,d.environment_id,d.record_type)=($1,$2,$3) AND d.record_id=asked.record AND d.invocation_outcome='SUCCEEDED'
+        AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=ANY($5::text[])
+          AND c#>>'{oldState,state}'='VALUE' AND c->'oldState' IS DISTINCT FROM c->'newState')`;
+
 /**
  * Whether the agreed dates a rule bills by were changed since they were first
  * entered. Asked only where the owner lets a person change them with the
@@ -237,10 +244,7 @@ export async function datesCorrected(
     async (records) => {
       const { rows } = await onClient((client) =>
         client.query<{ record: string }>(
-          `SELECT DISTINCT d.record_id AS record FROM platform.trust_business_change_documents d
-      WHERE (d.tenant_id,d.environment_id,d.record_type)=($1,$2,$3) AND d.record_id=ANY($4::text[]) AND d.invocation_outcome='SUCCEEDED'
-        AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=ANY($5::text[])
-          AND c#>>'{oldState,state}'='VALUE' AND c->'oldState' IS DISTINCT FROM c->'newState')`,
+          `SELECT asked.record FROM unnest($4::text[]) asked(record) WHERE EXISTS (${DATE_CHANGED})`,
           [
             scope.tenantId,
             scope.environmentId,
