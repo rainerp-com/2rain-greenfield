@@ -205,8 +205,9 @@ export function differenceText(
 /** An agreed amount in cents. Empty is nothing agreed; what cannot be read in
  * cents stops the press, for counted as nothing it would leave a deposit out. */
 export const agreedMinor = (value: string | null | undefined): bigint => {
-  if (value === null || value === undefined) return 0n;
-  const cents = readMinor(value.trim(), 2);
+  const text = value?.trim() ?? '';
+  if (text === '') return 0n;
+  const cents = readMinor(text, 2);
   if (cents === null) throw new Error('bill rules: not an amount in cents');
   return cents;
 };

@@ -162,9 +162,9 @@ test('an agreed amount that cannot be read in cents stops, and is never counted 
   assert.equal(agreedMinor('100.00'), 10000n);
   assert.equal(agreedMinor('12.5000'), 1250n);
   // Nothing was agreed.
-  assert.equal(agreedMinor(null), 0n);
-  assert.equal(agreedMinor(undefined), 0n);
+  for (const nothing of [null, undefined, '', '  '])
+    assert.equal(agreedMinor(nothing), 0n);
   // A deposit of 12.345 was shared out as 0.00.
-  for (const value of ['12.345', 'x', ''])
+  for (const value of ['12.345', 'x'])
     assert.throws(() => agreedMinor(value), /not an amount in cents/u, value);
 });
