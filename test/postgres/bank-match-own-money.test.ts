@@ -387,7 +387,10 @@ test(
               ['1000', 'D', 73_000],
               ['4000', 'C', 73_000],
             ]);
-            assert.match((await alone(out))!, /Seen from the other account/u);
+            assert.match(
+              String(await alone(out)),
+              /Seen from the other account/u,
+            );
             assert.equal((await g.entries()).length, at + 1);
             const sure = await line('1010', -74_000, 'TO TILL');
             const its = await line('1000', 74_000, 'FROM BANK');

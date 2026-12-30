@@ -46,7 +46,7 @@
         },
         {
           "file": "test/postgres/books-gaps-money.test.ts",
-          "name": "its journal is turned back like any other",
+          "name": "its journal is turned back like any other, once no bank is matched with it",
           "expected": "!== '60000'"
         }
       ]

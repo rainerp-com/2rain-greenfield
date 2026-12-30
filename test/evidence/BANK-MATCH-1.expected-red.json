@@ -307,7 +307,7 @@
         {
           "file": "test/postgres/bank-match-own-money.test.ts",
           "name": "by itself only where it is so from both sides",
-          "expected": "Seen from the other account|toString|Expected|input"
+          "expected": "Seen from the other account"
         }
       ]
     },
