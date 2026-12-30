@@ -12,6 +12,11 @@ import {
   type OutsideRecordPart,
   type OutsideView,
 } from './outside-view.js';
+import {
+  bindOutsideSeek,
+  outsideComparing,
+  type BoundOutsideSeek,
+} from './outside-seek.js';
 import { recordReadQuery } from './record-read-query.js';
 import { companyListOf } from './step-deadline.js';
 
@@ -70,6 +75,8 @@ export interface BoundOutsideView extends OutsideView {
   };
   /** Only for a view that shows a field of a linked record. */
   readonly links?: BoundOutsideLinks;
+  /** Only for a view that says how people look further in it. */
+  readonly seek?: BoundOutsideSeek;
   /** What each part is called, by its place (`placeOf`). */
   readonly labels: Readonly<Record<string, string>>;
 }
@@ -107,6 +114,7 @@ const linksOf = (
 /** Only for a design `outsideViewProblem` has nothing against. */
 export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
   const types = new Map(outsideTypes(def).map((t) => [t.entityId, t]));
+  const comparing = outsideComparing(def);
   return outsideViewsOf(def).map((one) => {
     const type = types.get(one.entityId)!;
     const get = recordReadQuery(def as object, one.entityId) as Row;
@@ -181,6 +189,11 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
         type.linked,
         type.linkQueryId,
         whoseOf,
+      ),
+      ...bindOutsideSeek(
+        comparing,
+        one,
+        (id) => type.fields.find((f) => f.id === id)?.label ?? id,
       ),
       labels: Object.fromEntries(
         [...outsideRecordParts(one), ...(part?.parts ?? [])]

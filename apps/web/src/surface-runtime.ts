@@ -225,6 +225,13 @@ import {
   type OutsideRecordsPageGateway,
   type OutsideLinked,
 } from './outside-page.js';
+import { lookingOf } from '../../../packages/canonical-model/src/outside-seek.js';
+import {
+  askedList,
+  askedOf,
+  outsideSeek,
+  type OutsideAsked,
+} from './outside-seek.js';
 import {
   outsideName,
   outsideText,
@@ -19576,6 +19583,10 @@ async function outsideRecord(
   }
 }
 
+/** OUTSIDE-1: a record in the address of the preview. */
+const PREVIEW_RECORD =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
 /** OUTSIDE-1: why the preview leaves out what people outside may well read. */
 const NOT_YOURS = 'Not shown to you';
 const NO_CURRENCY =
@@ -19967,11 +19978,17 @@ export async function renderOutsidePreview(
   const recordsOf = async (
     one: BoundOutsideView,
     only: string | null = null,
+    asked: OutsideAsked & { readonly after?: string | null } = {},
   ): Promise<{
     rows: OutsideValue[][] | 'unread' | 'whose';
     more: boolean;
     first?: SemanticRecordDto;
     linesKept?: true;
+    /** Of its records: the last, whether it began again, and by which fields
+     * this person may look further. */
+    last?: string | undefined;
+    changed?: boolean;
+    looking?: ReturnType<typeof lookingOf>;
   }> => {
     const unread = { rows: 'unread' as const, more: false };
     if (late()) return unread;
@@ -19980,6 +19997,7 @@ export async function renderOutsidePreview(
       viewId: one.viewId,
       customer,
       record: only,
+      asked,
     });
     if (answer.kind === 'customers') {
       moreCustomers ||= answer.more;
@@ -19999,6 +20017,8 @@ export async function renderOutsidePreview(
         ? { rows: [], more: false }
         : unread;
     }
+    // Not ordered, or not to be asked, by a field this person does not see.
+    kept ||= answer.hidden.size > 0;
     const fields = outsideRecordParts(one);
     const read: {
       readonly record: SemanticRecordDto;
@@ -20089,6 +20109,9 @@ export async function renderOutsidePreview(
     return {
       rows,
       more: answer.more,
+      last: answer.recordIds.at(-1),
+      changed: answer.changed ?? false,
+      looking: lookingOf(one.seek, answer.hidden),
       ...(read[0] && { first: read[0].record }),
       ...(answer.linesKept && { linesKept: true }),
     };
@@ -20173,6 +20196,18 @@ export async function renderOutsidePreview(
     }
   }
   // One at a time: each read takes a connection.
+  const listed = [
+    ...new Set(
+      page.parts.flatMap((part) =>
+        part.kind === 'records' ? [part.viewId] : [],
+      ),
+    ),
+  ];
+  const shownOnce = new Set<string>();
+  const asksOf = listed[(askedList(url.searchParams) ?? 0) - 1];
+  const after = url.searchParams.get('after');
+  /** The address of this page, which a form without script writes anew. */
+  const itself = [...new URL(href(asked!), url).searchParams];
   for (const part of only === null ? page.parts : []) {
     if (part.kind === 'words') {
       shown.push(part);
@@ -20188,18 +20223,41 @@ export async function renderOutsidePreview(
     if (!one) continue;
     let answer = read.get(one.viewId);
     if (!answer) {
-      answer = await recordsOf(one).catch(() => ({
+      const mine = asksOf === one.viewId;
+      answer = await recordsOf(one, null, {
+        ...(mine && askedOf(url.searchParams, lookingOf(one.seek))),
+        ...(mine && after && PREVIEW_RECORD.test(after) && { after }),
+      }).catch(() => ({
         rows: 'unread' as const,
         more: false,
       }));
       read.set(one.viewId, answer);
     }
+    const mine = asksOf === one.viewId;
+    const looking = answer.looking ?? lookingOf(one.seek);
+    const again = shownOnce.has(one.viewId);
+    shownOnce.add(one.viewId);
     shown.push({
       kind: 'records',
       as: part.as,
       title: one.title,
       records: answer.rows,
       more: answer.more,
+      seek: outsideSeek(
+        listed.indexOf(one.viewId) + 1,
+        looking,
+        mine ? askedOf(url.searchParams, looking) : {},
+        { address: '/', kept: itself },
+        {
+          on: mine && after !== null,
+          changed:
+            mine &&
+            after !== null &&
+            (answer.changed === true || !PREVIEW_RECORD.test(after)),
+          after: answer.more ? (answer.last ?? null) : null,
+        },
+      ),
+      ...(again && { again }),
     });
   }
   const target = asked!;

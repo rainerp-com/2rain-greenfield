@@ -16,6 +16,7 @@ import {
   priceProposalsOf,
   type FormerCosts,
 } from './outside-costs.js';
+import { outsideComparing, outsideSeekProblem } from './outside-seek.js';
 import {
   outsideLinesPart,
   outsideRecordParts,
@@ -644,6 +645,7 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
   if (views.length === 0) return null;
   const types = new Map(outsideTypes(def).map((t) => [t.entityId, t]));
   const names = fieldLabels(def);
+  const comparing = outsideComparing(def);
   const entities = new Map(
     rows(def, 'entities').map((e) => [String(e.entityId), String(e.label)]),
   );
@@ -758,6 +760,12 @@ export function outsideViewProblem(def: unknown): OutsideViewProblem | null {
         subject: one.entityId,
         rule: `${said} would show every “${label}” there is, to everyone. Choose the yes-or-no field that says which ones; add one to “${label}” if there is none.`,
       };
+    const seek = outsideSeekProblem(
+      comparing,
+      one,
+      (id) => names.get(id) ?? id,
+    );
+    if (seek) return seek;
   }
   return null;
 }

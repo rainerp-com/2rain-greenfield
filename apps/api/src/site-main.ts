@@ -127,7 +127,8 @@ export function siteReader(
   return {
     site: () => ask('outside_site($1, $2)', [origin.hostname, restoreNumber]),
     page: (address) => ask('outside_page($1, $2)', [origin.hostname, address]),
-    records: (door, view) => ask('outside_records($1, $2, NULL)', [door, view]),
+    records: (door, view, after, asked) =>
+      ask('outside_records($1, $2, $3, $4)', [door, view, after, asked]),
     record: (door, view, record) =>
       ask('outside_record($1, $2, $3)', [door, view, record]),
     picture: (door, view, record, field) =>

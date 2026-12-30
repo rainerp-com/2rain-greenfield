@@ -287,6 +287,148 @@ test('the approver reads every field, who sees it, and that nothing opens', () =
   ]);
 });
 
+const SIZE = field(`${MACHINE}_size`);
+const sizes = {
+  kind: 'addField',
+  entity: entity(MACHINE),
+  field: { label: 'Size', type: 'choice', options: ['Small', 'Large'] },
+};
+const looking = {
+  ...machines,
+  fields: [NAME, SELL, SIZE, SITE],
+  orderBy: SELL,
+  orderDown: 'yes',
+  narrowBy: [SITE, SIZE],
+  search: 'yes',
+};
+
+test('people outside look further by what a view shows and by nothing else', () => {
+  const design = made(onTheSite, sizes, looking);
+  const [view] = outsideViewsOf(design);
+  assert.deepEqual(
+    [view!.order, view!.narrowBy, view!.search],
+    [{ fieldId: SELL, direction: 'descending' }, [SITE, SIZE].sort(), true],
+  );
+  const said = outsideViewSentences(made(onTheSite, sizes), design)[0]!;
+  assert.match(
+    said,
+    /; in the order of “Sell price”, the last first; people may narrow it by “(?:Size”, “Show on the site|Show on the site”, “Size)”; people may search the texts it shows\.$/u,
+  );
+  // In the order of the parts, whatever the order they were named in.
+  assert.deepEqual(
+    bindOutsideViews(design)[0]!.seek!.narrow.map(({ label }) => label),
+    ['Size', 'Show on the site'],
+  );
+  for (const [change, why] of [
+    [
+      { fields: [NAME, SIZE, SITE] },
+      /ordered by “Sell price”, which it does not show/u,
+    ],
+    [
+      { fields: [NAME, SELL, SITE] },
+      /narrow it by “Size”, which it does not show/u,
+    ],
+    [{ orderBy: SIZE }, /ordered by “Size”\. Choose a text, a number/u],
+    [
+      { narrowBy: [NAME] },
+      /narrow it by “Name”\. Choose a choice or a yes-or-no/u,
+    ],
+    [{ fields: [SELL, SIZE, SITE] }, /shows no text of its own/u],
+    [
+      { orderBy: field(`${MACHINE}_nothing`) },
+      /Choose a listed field to order by/u,
+    ],
+    [{ orderBy: undefined }, /Choose the field the records are ordered by/u],
+    [{ narrowBy: [SIZE, SIZE] }, /Choose each field to narrow by once/u],
+  ] as const)
+    assert.match(refused(onTheSite, sizes, { ...looking, ...change }), why);
+  // The pages of a customer: an order, and no more than that.
+  const theirs = (more: Json) => (now: Json) => ({ ...jobs(now), ...more });
+  assert.equal(
+    outsideViewsOf(made(theirs({ orderBy: VALUE })))[0]!.order!.fieldId,
+    VALUE,
+  );
+  assert.match(
+    refused(theirs({ search: 'yes' })),
+    /are for what everyone sees/u,
+  );
+  // A field that people look further by cannot be taken away unseen, and the
+  // same view again is refused as nothing new.
+  const same = (now: Json) => ({
+    ...looking,
+    narrowBy: [SIZE, SITE],
+    view: viewId(now, 'What we rent'),
+  });
+  assert.match(
+    refused(onTheSite, sizes, looking, same),
+    /exactly this already/u,
+  );
+  const less = made(onTheSite, sizes, looking, (now: Json) => ({
+    ...machines,
+    view: viewId(now, 'What we rent'),
+  }));
+  assert.equal(
+    JSON.stringify(less),
+    JSON.stringify(made(onTheSite, sizes, machines)),
+  );
+});
+
+test('how people look further changes nothing an owner signed, and the form offers what fits', () => {
+  const plain = made(onTheSite, sizes, { ...machines, fields: looking.fields });
+  const page = (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'Page',
+    parts: [`cards ${viewId(now, 'What we rent')}`],
+  });
+  const digests = (design: Json) =>
+    Object.entries(outsideNoteOf(design, NO_FORMER_COSTS).everyone).map(
+      ([key, { digest }]) => [key, digest],
+    );
+  assert.deepEqual(
+    digests(made(onTheSite, sizes, looking, page)),
+    digests(
+      made(onTheSite, sizes, { ...machines, fields: looking.fields }, page),
+    ),
+  );
+  const offers = outsideViewOffers(plain).filter(
+    (one) => one.entity === entity(MACHINE),
+  );
+  const [offer] = offers;
+  assert.ok(offer!.orders.some(({ id }) => id === NAME));
+  assert.ok(!offer!.orders.some(({ id }) => id === SIZE || id === SITE));
+  assert.deepEqual(
+    offer!.narrows
+      .map(({ id }) => id)
+      .filter((id) => [NAME, SELL, SIZE, SITE].includes(id))
+      .sort(),
+    [SITE, SIZE].sort(),
+  );
+  assert.equal(offer!.search, true);
+  const own = outsideViewOffers(made(jobs)).find(
+    (one) => one.audience === 'customer' && one.entity === entity(JOB),
+  )!;
+  assert.deepEqual([own.narrows, own.search], [[], false]);
+  assert.ok(own.orders.length > 0);
+  const standing = outsideViewOffers(made(onTheSite, sizes, looking)).find(
+    ({ now }) => now,
+  )!;
+  assert.deepEqual(
+    customization.changeKindFormInput(outsideViewKind, standing, {
+      title: 'What we rent',
+      onlyWhen: SITE,
+      orderBy: SELL,
+      orderDown: 'yes',
+      search: 'yes',
+      ...Object.fromEntries(
+        looking.fields.map((id, n) => [`fields:${String(n + 1)}`, id]),
+      ),
+      [`narrowBy:${SIZE}`]: SIZE,
+    } as never) && standing.now!.orderDown,
+    true,
+  );
+});
+
 test('the form starts from what stands, and proposes what the assistant does', async () => {
   const design = made(onTheSite, machines);
   const targets = targetsOf(design);
@@ -343,6 +485,7 @@ test('the form starts from what stands, and proposes what the assistant does', a
     fields: [SELL, NAME],
     lines: [],
     stages: [],
+    narrowBy: [],
   });
   const [built] = customization.changeKindMembers(
     outsideViewKind,

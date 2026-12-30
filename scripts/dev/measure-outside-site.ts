@@ -5,9 +5,9 @@
  * application takes while ten thousand calls a minute reach the site beside it,
  * from one address and from many. The site is a process of its own, as `staff
  * site` starts it, and so is what calls it. Not in the suite.
- *   PATH=/tmp/fakebin:$PATH node --import tsx scripts/dev/measure-outside-site.ts staff [seconds]
+ *   PATH=/tmp/fakebin:$PATH node --import tsx scripts/dev/measure-outside-site.ts pages [records] | staff [seconds]
  */
-import { fork, spawn } from 'node:child_process';
+import { fork, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { Agent, request } from 'node:https';
 
@@ -93,6 +93,7 @@ async function staff(seconds: number) {
     partShop.design,
     'everyone',
   );
+  let child: ChildProcess | undefined;
   try {
     const scope = { tenantId: w.tenant, environmentId: w.environment };
     await writeSiteHost(w.admin, scope, COMPANY, WEST);
@@ -111,7 +112,7 @@ async function staff(seconds: number) {
       rows[0]!.number,
       { settings: { SITE_PROXY_ADDRESSES: '127.0.0.1' } },
     );
-    const child = spawn(
+    child = spawn(
       process.execPath,
       ['--import', 'tsx', 'apps/api/src/site-main.ts'],
       {
@@ -176,9 +177,143 @@ async function staff(seconds: number) {
     await once(child, 'exit');
     await files.remove();
   } finally {
+    child?.kill('SIGKILL');
     await w.app.close();
     await w.cleaner.end();
   }
+}
+
+/** One view with so many records, in an order, searched and narrowed. */
+async function pages(many: number) {
+  const {
+    makeMoreTables,
+    moreWorld,
+    moreShop,
+    PAGE_TITLE,
+    sizeOf,
+    Z,
+    ZIBBETS,
+    zibbetColumn,
+    zibbetTable,
+  } = await import('../../test/helpers/outside-more-world.js');
+  const { addressOf, startedSite, WEST } =
+    await import('../../test/helpers/outside-site-world.js');
+  const { writeSiteHost } = await import('../../apps/api/src/site-host.js');
+  const { sitePool } = await import('../../apps/api/src/site-main.js');
+  const { loadMigrations, runMigrations } =
+    await import('../../packages/postgres-provider/src/migrations.js');
+  const { withEphemeralPostgres } =
+    await import('../../test/helpers/postgres.js');
+  await withEphemeralPostgres(
+    'measure-site-pages',
+    async ({ pool, connection }) => {
+      const client = await pool.connect();
+      try {
+        const all = await loadMigrations('db/migrations');
+        const at = all.findIndex(({ name }) =>
+          name.endsWith('_outside_visitor.sql'),
+        );
+        await runMigrations(client, all.slice(0, at));
+        await makeMoreTables(client);
+        await runMigrations(client, all);
+      } finally {
+        client.release();
+      }
+      const w = await moreWorld(pool, connection);
+      const door = await w.open();
+      const columns = Object.entries({
+        [Z.name]: "'Zib '||md5(n::text)",
+        [Z.note]: "'Note '||repeat(md5((n*7)::text)||' ', 6)",
+        [Z.count]: 'n%97',
+        [Z.size]: `CASE WHEN n%3=0 THEN '${sizeOf('large')}' ELSE '${sizeOf('small')}' END`,
+        [Z.ready]: 'n%2=0',
+        [Z.currency]: "'CAD'",
+        [Z.rent]: 'n%500',
+        [Z.shown]: 'true',
+      });
+      await pool.query(
+        `INSERT INTO north_star_module."${zibbetTable.physicalTableName}" (tenant_id,environment_id,record_id,legal_entity_id,${columns.map(([id]) => `"${zibbetColumn(id)}"`).join(',')})
+         SELECT $1,$2,gen_random_uuid(),$3,${columns.map(([, value]) => value).join(',')} FROM generate_series(1,${String(many)}) n`,
+        [w.scope.tenantId, w.scope.environmentId, w.west],
+      );
+      await pool.query('ANALYZE');
+      await writeSiteHost(pool, w.scope, w.west, WEST);
+      const { rows } = await pool.query<{ number: string; middle: string }>(
+        `SELECT (SELECT restore_generation FROM platform.contact_realms WHERE (tenant_id,environment_id)=($1,$2)) AS number,
+            (SELECT record_id FROM north_star_module."${zibbetTable.physicalTableName}" ORDER BY "${zibbetColumn(Z.name)}" OFFSET ${String(many / 2)} LIMIT 1) AS middle`,
+        [w.scope.tenantId, w.scope.environmentId],
+      );
+      const { number, middle } = rows[0]!;
+      const measured = async (name: string, ask: () => Promise<unknown>) => {
+        const all = [];
+        for (const together of [1, 6]) {
+          const times: number[] = [];
+          for (let n = 0; n < 60 / together + 1; n += 1) {
+            const round = await Promise.all(
+              Array.from({ length: together }, async () => {
+                const from = performance.now();
+                await ask();
+                return performance.now() - from;
+              }),
+            );
+            // The first makes the connections.
+            if (n) times.push(...round);
+          }
+          all.push(said(spread(times)));
+        }
+        console.log(
+          `${name}: one at a time ${all[0]!}; six at once ${all[1]!}`,
+        );
+      };
+      console.log(`${String(many)} records in the view`);
+      const read = sitePool({ ...connection, user: 'north_star_visitor' });
+      const asks: Record<string, [string | null, unknown]> = {
+        'a page': [null, null],
+        'a next page, from the middle': [middle, null],
+        'a search that finds a few': [null, { search: 'zib abc' }],
+        'a search that finds nothing': [null, { search: 'zz yy xx' }],
+        'a choice and a search, from the middle': [
+          middle,
+          { search: 'ab', by: { Size: 'Large', Ready: 'yes' } },
+        ],
+      };
+      for (const [name, [after, asked]] of Object.entries(asks))
+        await measured(`the database, ${name}`, () =>
+          read.query('SELECT platform.outside_records($1,$2,$3,$4)', [
+            door,
+            ZIBBETS,
+            after,
+            asked,
+          ]),
+        );
+      await read.end();
+      const site = await startedSite(connection, number, {
+        settings: { SITE_PROXY_ADDRESSES: '127.0.0.1' },
+      });
+      let visitor = 0;
+      const get = async (path: string) => {
+        visitor += 1;
+        const got = await site.get(path, {
+          'x-real-ip': `198.18.${String(visitor >> 8)}.${String(visitor & 255)}`,
+        });
+        if (got.status !== 200) throw new Error(String(got.status));
+        return got;
+      };
+      const page = `/${addressOf(moreShop.design, PAGE_TITLE)}`;
+      const next = /<a href="([^"#]*)[^"]*">Show more/u
+        .exec((await get(page)).text)![1]!
+        .replaceAll('&amp;', '&');
+      for (const [name, path] of Object.entries({
+        'a page': page,
+        'a next page': next,
+        'a search': `${page}?list=1&find=zib+abc`,
+      }))
+        await measured(`the site, ${name}`, () => get(path));
+      await site.stop();
+      await w.end();
+    },
+    { dataSizeMegabytes: 512 },
+  );
 }
 
 const [, , what, ...given] = process.argv;
@@ -187,5 +322,6 @@ if (what === 'call') {
   void call(origin!, Number(aMinute), Number(addresses), Number(seconds)).then(
     (answers) => process.send!(answers, () => process.disconnect()),
   );
-} else if (what === 'staff')
+} else if (what === 'pages') void pages(Number(given[0] ?? 5_000));
+else if (what === 'staff')
   void staff(Number(given[0] ?? 60)).then(() => process.exit());

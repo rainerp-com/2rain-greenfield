@@ -10,6 +10,7 @@ export const MAX_OUTSIDE_PARTS = 16;
 export const MAX_OUTSIDE_LINE_FIELDS = 8;
 export const MAX_OUTSIDE_STAGES = 64;
 export const MAX_OUTSIDE_VIEWS = 64;
+export const MAX_OUTSIDE_NARROWS = 4;
 
 /** What a view can show of a record by one of its own fields; a field of a
  * record it names by a link (`linked`) and its `lines` stand beside them. */
@@ -95,6 +96,24 @@ export const outsideViewSchemas = (id: z.ZodType<string>) => ({
         only: z
           .strictObject({ kind: z.literal('yes'), fieldId: id })
           .optional(),
+        /** By a field it shows; else as the records came in no known order. */
+        order: z
+          .strictObject({
+            fieldId: id,
+            direction: z.enum(['ascending', 'descending']),
+          })
+          .optional(),
+        /** The choices and yes-or-no fields it shows by which people outside
+         * may narrow it. They have no order of their own: it is that of the
+         * parts. */
+        narrowBy: z
+          .array(id)
+          .min(1)
+          .max(MAX_OUTSIDE_NARROWS)
+          .refine(once, 'A field is named once')
+          .optional(),
+        /** People outside may search the texts it shows. */
+        search: z.literal(true).optional(),
       }),
     )
     .min(1)
@@ -147,6 +166,14 @@ export interface OutsideView {
   readonly stateIds?: readonly string[] | undefined;
   readonly only?:
     { readonly kind: 'yes'; readonly fieldId: string } | undefined;
+  readonly order?:
+    | {
+        readonly fieldId: string;
+        readonly direction: 'ascending' | 'descending';
+      }
+    | undefined;
+  readonly narrowBy?: readonly string[] | undefined;
+  readonly search?: true | undefined;
 }
 
 type Parts = { readonly parts: readonly OutsideViewPart[] };

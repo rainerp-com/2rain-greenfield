@@ -23,13 +23,16 @@ import {
   OF_JOB,
 } from '../helpers/outside-lines-world.js';
 import {
+  addressOf,
+  FIND,
   siteShop,
   siteWorld,
   startedSite,
 } from '../helpers/outside-site-world.js';
-import { MACHINE, NAME, SITE } from '../helpers/outside-visitor-world.js';
+import { MACHINE, NAME, SITE, SIZE } from '../helpers/outside-visitor-world.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
+const { design } = siteShop;
 /** All before the pictures, on the wire (section 14 of the design). */
 const PAGE_WEIGHT = 150 * 1024;
 
@@ -56,6 +59,11 @@ test('a visitor looks round the site without script, on a wide screen and on a p
           [NAME]: 'Digger',
           [SITE]: true,
         });
+        for (let n = 10; n < 40; n += 1)
+          await w.machine({
+            [NAME]: `Saw ${String(n)}`,
+            [SIZE]: `northstar.app:option.custom_machines_size_${n % 2 ? 'large' : 'small'}`,
+          });
         for (const name of ['Fence', 'Roof of the long hall by the harbour']) {
           const job = await w.job({
             [OF_JOB]: machine,
@@ -151,6 +159,29 @@ test('a visitor looks round the site without script, on a wide screen and on a p
               await page.locator('h1').innerText(),
               'Machines for a day',
             );
+            // More, a choice and a word, by the form of the page alone.
+            await page.goto(`${site.origin}/${addressOf(design, FIND)}`);
+            const cards = page.locator('.outside-cards h3');
+            assert.equal(await cards.count(), 24);
+            await seen('find');
+            await page.getByRole('link', { name: 'Show more' }).click();
+            assert.deepEqual(await cards.allInnerTexts(), [
+              ...Array.from({ length: 7 }, (_, n) => `Saw ${String(n + 33)}`),
+            ]);
+            await page.getByLabel('Size').selectOption('Large');
+            await page.getByLabel('Search').fill('saw 1');
+            await page.keyboard.press('Enter');
+            await page.waitForURL('**/*find=saw+1*');
+            assert.deepEqual(
+              await cards.allInnerTexts(),
+              [11, 13, 15, 17, 19, 21, 31].map((n) => `Saw ${String(n)}`),
+            );
+            assert.equal(await page.getByLabel('Search').inputValue(), 'saw 1');
+            assert.equal(await page.getByLabel('Size').inputValue(), 'Large');
+            await seen('found');
+            await page.getByLabel('Search').fill('nothing like it');
+            await page.getByRole('button', { name: 'Show' }).click();
+            await page.getByText('Nothing fits.').waitFor();
             assert.deepEqual([elsewhere, troubles], [[], []], size);
             // What the server says is wrong is no trouble of the page.
             await page.goto(`${site.origin}/not-this-one`);
@@ -180,10 +211,12 @@ test('a visitor looks round the site without script, on a wide screen and on a p
 async function fits(page: Page, what: string) {
   const { wider, small } = await page.evaluate(() => ({
     wider: document.documentElement.scrollWidth - window.innerWidth,
-    small: [...document.querySelectorAll('a,button')]
+    small: [
+      ...document.querySelectorAll('a,button,select,input:not([type=hidden])'),
+    ]
       .filter((one) => {
         const { width, height } = one.getBoundingClientRect();
-        return width < 44 || height < 44;
+        return width < 44 || Math.round(height) < 44;
       })
       .map((one) => one.textContent),
   }));

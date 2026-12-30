@@ -43,6 +43,7 @@ import { outsidePageSentences } from '../../packages/customization/src/outside-p
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { overCompiled } from '../helpers/compiled-view.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
+import { outsideSeek } from '../../apps/web/src/outside-seek.js';
 import { loadedBy } from '../helpers/loaded-by.js';
 import {
   jobStage,
@@ -530,6 +531,7 @@ test('the part that draws the pages for people outside loads what is on this lis
     'apps/web/src/html.ts',
     'apps/web/src/look-attributes.ts',
     'apps/web/src/outside-parts.ts',
+    'apps/web/src/outside-seek.ts',
     'apps/web/src/outside-words.ts',
     'apps/web/src/surface-assets.ts',
     'node:crypto',
@@ -912,13 +914,36 @@ test('the words of the platform stand in one list for each language, and none is
         more: true,
         records: shown,
       }) as OutsideShown;
+    const looked: OutsideShown = {
+      ...(records('cards', rows) as Extract<OutsideShown, { kind: 'records' }>),
+      seek: outsideSeek(
+        1,
+        {
+          search: true,
+          narrow: [
+            { name: '4', label: '5', words: ['6'] },
+            { name: '7', label: '8' },
+          ],
+        },
+        { search: '9' },
+        { address: '/1' },
+        { on: true, changed: false, after: '2' },
+      ),
+    };
+    const begun: OutsideShown = {
+      ...looked,
+      seek: { ...looked.seek!, changed: true },
+    };
     const { attributes, body } = site(
       [
+        begun,
         records('cards', rows),
         records('table', rows),
         records('cards', []),
         records('cards', 'unread'),
         records('cards', 'whose'),
+        looked,
+        { ...looked, records: [] },
         { kind: 'record', values: rows[0]! },
         { kind: 'lines', title: '3', lines: [], more: false },
         { kind: 'lines', title: '3', lines: 'unread', more: true },

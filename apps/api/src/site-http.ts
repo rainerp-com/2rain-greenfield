@@ -3,7 +3,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { staticAsset } from '../../web/src/surface-assets.js';
 import type { SiteAddresses } from './site-address.js';
-import type { SiteAsked, SiteGate } from './site-limits.js';
+import {
+  askedList,
+  askedOf,
+  type OutsideAsked,
+} from '../../web/src/outside-seek.js';
+import type { SiteAsked as GateAsked, SiteGate } from './site-limits.js';
 import {
   drawingOfPage,
   drawingOfRecord,
@@ -14,7 +19,9 @@ import {
   type PageAnswer,
   type RecordAnswer,
   type RecordsAnswer,
+  viewsOf,
   type SiteAnswer,
+  type SiteAsked,
   type SiteDrawing,
   type SiteLinks,
 } from './site-pages.js';
@@ -30,7 +37,13 @@ import {
 export interface SiteReader {
   site(): Promise<SiteAnswer | null>;
   page(address: string): Promise<PageAnswer | null>;
-  records(door: string, view: string): Promise<RecordsAnswer | null>;
+  /** `after`: the record it goes on from. */
+  records(
+    door: string,
+    view: string,
+    after: string | null,
+    asked: OutsideAsked,
+  ): Promise<RecordsAnswer | null>;
   record(
     door: string,
     view: string,
@@ -62,6 +75,8 @@ export const pictureCaching = (audience: 'customer' | 'everyone'): string =>
 const RETRY_AFTER_SECONDS = '30';
 /** A page of many views is not read on after this. */
 const ANSWER_MS = 2_000;
+/** Longer than any form of a page makes it. */
+const MOST_ASKED = 4_000;
 const PAGE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 type Answer = {
@@ -105,7 +120,28 @@ export function siteHandler(options: {
     record: (view, record) => `/r/${addresses.write('record', [view, record])}`,
     picture: (view, record, field) =>
       `/p/${addresses.write('picture', [door, view, record, field])}`,
+    next: (view, record) => addresses.write('next page', [view, record]),
   });
+
+  /** What the address asks of one view of this page. An address to go on from
+   * that is nothing, or of another view, is as a record that is not shown any
+   * more: the list begins again. */
+  function askedIn(query: string, page: PageAnswer): SiteAsked | null {
+    if (!query || query.length > MOST_ASKED) return null;
+    const params = new URLSearchParams(query);
+    const part = viewsOf(page)[(askedList(params) ?? 0) - 1];
+    if (!part) return null;
+    const after = params.get('after');
+    const [view, record] =
+      (after && addresses.read('next page', after)?.parts) || [];
+    return {
+      view: part.view,
+      asked: askedOf(params, part),
+      ...(after !== null && {
+        after: view === part.view ? (record ?? null) : null,
+      }),
+    };
+  }
 
   async function answer(req: IncomingMessage): Promise<Answer> {
     if (
@@ -113,7 +149,7 @@ export function siteHandler(options: {
       req.headers.host?.toLowerCase() !== host
     )
       return notHere;
-    const path = (req.url ?? '').split('?')[0]!;
+    const [path = '', query = ''] = (req.url ?? '').split(/\?(.*)/su);
     const [, kind, address] = /^\/([rp])\/([^/]+)$/u.exec(path) ?? [];
     const page = path.slice(1);
     const named =
@@ -158,6 +194,7 @@ export function siteHandler(options: {
     }
     const asked = await reader.page(page || site.first);
     if (!asked || asked.door !== door) return notHere;
+    const further = askedIn(query, asked);
     const read = new Map<string, RecordsAnswer | null>();
     const end = performance.now() + ANSWER_MS;
     // One after the other: the login has few connections, for everybody.
@@ -165,9 +202,27 @@ export function siteHandler(options: {
       if (part.kind === 'records' && !read.has(part.view)) {
         if (performance.now() > end)
           throw Object.assign(new Error('too long'), { code: 'LATE' });
-        read.set(part.view, await reader.records(door, part.view));
+        const mine = further?.view === part.view ? further : null;
+        read.set(
+          part.view,
+          await reader.records(
+            door,
+            part.view,
+            mine?.after ?? null,
+            mine?.asked ?? {},
+          ),
+        );
       }
-    return drawn(drawingOfPage(site, asked, read, links));
+    return drawn(
+      drawingOfPage(
+        site,
+        asked,
+        read,
+        links,
+        `/${page || site.first}`,
+        further,
+      ),
+    );
   }
 
   /** An answer once there is a place for the question; its place is given back
@@ -182,7 +237,7 @@ export function siteHandler(options: {
       failed('ADDRESS');
       return shortly;
     }
-    const asked: SiteAsked = req.url?.startsWith('/p/') ? 'picture' : 'page';
+    const asked: GateAsked = req.url?.startsWith('/p/') ? 'picture' : 'page';
     const leave = await gate.enter(asked, address);
     if (!leave) return tooMany;
     try {
@@ -227,16 +282,15 @@ export function siteHandler(options: {
     const send = ({ status, headers, body }: Answer) => {
       const late = setTimeout(() => res.destroy(), takenMs);
       res.once('close', () => clearTimeout(late));
+      const length = Buffer.byteLength(body);
       res.writeHead(status, {
         ...HEADERS,
         ...headers,
-        ...(status !== 304 && {
-          'content-length': String(Buffer.byteLength(body)),
-        }),
+        ...(status !== 304 && { 'content-length': String(length) }),
       });
       // It ends when all of it was taken over by the system: a stop closes at
       // once whatever Node holds for ended.
-      if (req.method === 'HEAD' || !body.length) res.end();
+      if (req.method === 'HEAD' || length === 0) res.end();
       else res.write(body, () => res.end());
     };
     (async () => send(sameForAll(req) ?? (await inTurn(req, res))))().catch(

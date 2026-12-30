@@ -9,6 +9,11 @@ import {
   type OutsideValue,
 } from '../../web/src/outside-parts.js';
 import {
+  outsideSeek,
+  type OutsideAsked,
+  type OutsideLooking,
+} from '../../web/src/outside-seek.js';
+import {
   OUTSIDE_LANGUAGES,
   OUTSIDE_WORDS,
   type OutsideLanguage,
@@ -38,14 +43,14 @@ export interface PageAnswer {
   readonly title: string;
   readonly parts: readonly (
     | { readonly kind: 'words'; readonly text: string }
-    | {
+    | ({
         readonly kind: 'records';
         readonly view: string;
         readonly as: 'cards' | 'table';
         readonly title: string;
         /** Its records have lines, and so a page of their own. */
         readonly alone: boolean;
-      }
+      } & OutsideLooking)
     | {
         readonly kind: 'page';
         readonly title: string;
@@ -72,11 +77,30 @@ export interface RecordAnswer {
 export interface RecordsAnswer {
   readonly records: readonly RecordAnswer[];
   readonly more: boolean;
+  /** The record it should have gone on from is not shown any more, so these
+   * are from the beginning. */
+  readonly changed?: true;
 }
+/** What a request asks of one view of a page. */
+export interface SiteAsked {
+  readonly view: string;
+  readonly asked: OutsideAsked;
+  /** It goes on from a record: this one, or one whose address is nothing. */
+  readonly after?: string | null;
+}
+/** The views of a page, each once, in the order they stand there. */
+export const viewsOf = ({ parts }: PageAnswer) =>
+  parts
+    .flatMap((part) => (part.kind === 'records' ? [part] : []))
+    .filter(
+      ({ view }, at, all) => all.findIndex((one) => one.view === view) === at,
+    );
 /** Where a record and a picture of it are found: enciphered. */
 export interface SiteLinks {
   record(view: string, record: string): string;
   picture(view: string, record: string, field: string): string;
+  /** Where the page after this record goes on. */
+  next(view: string, record: string): string;
 }
 
 export const siteLanguage = (language: string): OutsideLanguage =>
@@ -142,15 +166,18 @@ export type SiteDrawing = Pick<
   'language' | 'look' | 'parts' | 'title'
 >;
 
-/** A page of the company; `read`: what each of its views shows now, null where
+/** A page of the company at its address; `read`: what each of its views shows now, null where
  * it shows nothing any more. */
 export function drawingOfPage(
   site: Extract<SiteAnswer, { state: 'open' }>,
   page: PageAnswer,
   read: ReadonlyMap<string, RecordsAnswer | null>,
   links: SiteLinks,
+  address: string,
+  asked: SiteAsked | null,
 ): SiteDrawing {
   const language = siteLanguage(site.language);
+  const views = viewsOf(page);
   const parts = page.parts.map((part): OutsideShown => {
     if (part.kind === 'words') return part;
     if (part.kind === 'page')
@@ -158,6 +185,9 @@ export function drawingOfPage(
     const { view, as, title, alone } = part;
     const answer = read.get(view);
     const pictures = picturePlaces(answer?.records ?? []);
+    const list = views.findIndex((one) => one.view === view);
+    const mine = asked?.view === view ? asked : null;
+    const last = answer?.more ? answer.records.at(-1) : undefined;
     return {
       kind: 'records',
       as,
@@ -167,6 +197,18 @@ export function drawingOfPage(
           valuesOf(view, one, links, language, pictures, alone),
         ) ?? 'unread',
       more: answer?.more ?? false,
+      seek: outsideSeek(
+        list + 1,
+        part,
+        mine?.asked ?? {},
+        { address },
+        {
+          on: mine?.after !== undefined,
+          changed: mine?.after === null || answer?.changed === true,
+          after: last ? links.next(view, last.id) : null,
+        },
+      ),
+      ...(views[list] !== part && { again: true as const }),
     };
   });
   return { title: page.title, look: site.look, language, parts };

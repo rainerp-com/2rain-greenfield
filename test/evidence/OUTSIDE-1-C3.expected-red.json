@@ -109,6 +109,150 @@
           "expected": "site"
         }
       ]
+    },
+    {
+      "name": "c3-found-by-a-left-out-text",
+      "claim": "A text that is left out is found by no search and orders nothing.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "format('CASE WHEN r.%1$I::text !~ %2$L THEN %3$s END', f.value->>'column', like_id,",
+      "replacement": "format('CASE WHEN r.%1$I::text IS DISTINCT FROM %2$L THEN %3$s END', f.value->>'column', like_id,",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a search finds each word in the shown texts of a record and nowhere else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a search finds each word in the shown texts of a record and nowhere else",
+          "expected": "Clamp_x"
+        }
+      ]
+    },
+    {
+      "name": "c3-ordered-by-a-left-out-amount",
+      "claim": "An amount whose currency nobody knows orders nothing.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "format('CASE WHEN r.%I::text ~ ''^[A-Z]{3}$'' THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
+      "replacement": "format('CASE WHEN r.%I::text IS NOT NULL THEN r.%I END', f.value->>'unitColumn', f.value->>'column')",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:what a left-out value holds changes nothing of any answer: no order, no number, no next page and no find)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "what a left-out value holds changes nothing of any answer: no order, no number, no next page and no find",
+          "expected": "deposit"
+        }
+      ]
+    },
+    {
+      "name": "c3-ordered-by-a-field-not-shown",
+      "claim": "A field that does not go out is not what people order by.",
+      "file": "packages/canonical-model/src/outside-seek.ts",
+      "original": "    if (!shown.includes(fieldId))\n",
+      "replacement": "    if (!fieldId)\n",
+      "test": {
+        "files": ["test/unit/outside-view-customize.test.ts"],
+        "namePattern": "^(?:people outside look further by what a view shows and by nothing else)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "people outside look further by what a view shows and by nothing else",
+          "expected": "it was accepted|did not match"
+        }
+      ]
+    },
+    {
+      "name": "c3-chosen-by-what-nobody-offered",
+      "claim": "People choose by no field that the view does not let them choose by.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "WHERE place->'narrow' ? (f.value->>'item') AND f.value->>'column'",
+      "replacement": "WHERE f.value->>'column'",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a field that does not go out orders nothing, finds nothing and is not offered; another order needs no yes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a field that does not go out orders nothing, finds nothing and is not offered; another order needs no yes",
+          "expected": "Size of it"
+        }
+      ]
+    },
+    {
+      "name": "c3-found-in-another-company",
+      "claim": "Nothing of another company is found by a search.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a search finds each word in the shown texts of a record and nowhere else)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a search finds each word in the shown texts of a record and nowhere else",
+          "expected": "Anvil of the east"
+        }
+      ]
+    },
+    {
+      "name": "c3-more-after-a-hidden-record",
+      "claim": "On from a record that is hidden now is the beginning, and the answer says so.",
+      "file": "db/migrations/0414_outside_more.sql",
+      "original": "    IF changed THEN after := NULL; END IF; END IF;",
+      "replacement": "    changed := false; END IF;",
+      "test": {
+        "files": ["test/postgres/outside-more.test.ts"],
+        "namePattern": "^(?:a page goes on from where its record stands now, and begins again when that record is not shown any more)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more.test.ts",
+          "name": "a page goes on from where its record stands now, and begins again when that record is not shown any more",
+          "expected": "one that never was"
+        }
+      ]
+    },
+    {
+      "name": "c3-next-page-address-as-a-record",
+      "claim": "An address of a next page is none of a record.",
+      "file": "apps/api/src/site-http.ts",
+      "original": "addresses.write('next page', [view, record])",
+      "replacement": "addresses.write('record', [view, record])",
+      "test": {
+        "files": ["test/unit/site.test.ts"],
+        "namePattern": "^(?:“Show more” goes on from the last record by an address of its own, and holds what was asked and nothing of ours)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/site.test.ts",
+          "name": "“Show more” goes on from the last record by an address of its own, and holds what was asked and nothing of ours",
+          "expected": "null|undefined"
+        }
+      ]
+    },
+    {
+      "name": "c3-preview-ordered-by-a-hidden-field",
+      "claim": "The preview orders nothing by a field this person does not see.",
+      "file": "packages/postgres-provider/src/outside-seek-sql.ts",
+      "original": "    seek?.order && !hidden.has(seek.order.fieldId) ? seek.order : undefined;",
+      "replacement": "    seek?.order ? seek.order : undefined;",
+      "test": {
+        "files": ["test/postgres/outside-more-preview.test.ts"],
+        "namePattern": "^(?:to staff who do not see a field nothing is ordered, offered or found by it, and the band says so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-more-preview.test.ts",
+          "name": "to staff who do not see a field nothing is ordered, offered or found by it, and the band says so",
+          "expected": "Zib"
+        }
+      ]
     }
   ]
 }

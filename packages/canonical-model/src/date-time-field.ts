@@ -537,6 +537,8 @@ const ADMITTED = new Set([
   // where it was entered, on a record, on a line and through a link.
   'outsideViews.parts.fieldId',
   'outsideViews.parts.parts.fieldId',
+  // OUTSIDE-1-C3: and orders by it, by that same hour.
+  'outsideViews.order.fieldId',
 ]);
 
 const CONSUMERS: readonly (readonly [string, string])[] = [

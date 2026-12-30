@@ -11,6 +11,7 @@ import {
   type OutsideDrawing,
   type OutsideShown,
 } from './outside-parts.js';
+import type { OutsideAsked } from './outside-seek.js';
 import { escapeHtml as h } from './html.js';
 import { registerStaticAsset } from './surface-assets.js';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
@@ -37,6 +38,7 @@ export interface OutsideRecordsPageGateway {
       readonly viewId: string;
       readonly customer: string | null;
       readonly record?: string | null;
+      readonly asked?: OutsideAsked & { readonly after?: string | null };
     },
   ): Promise<OutsideRecords>;
   linked(

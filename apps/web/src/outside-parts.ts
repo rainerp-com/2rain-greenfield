@@ -4,6 +4,7 @@ import type { OutsidePagePart } from '../../../packages/canonical-model/src/page
 import { DESIGN_TOKENS } from './design-tokens.js';
 import { escapeHtml as h } from './html.js';
 import { brandLink, lookAttributes } from './look-attributes.js';
+import { MOST_SEARCHED, YES_NO, type OutsideSeek } from './outside-seek.js';
 import {
   OUTSIDE_WORDS,
   type OutsideLanguage,
@@ -47,6 +48,10 @@ export type OutsideShown =
       readonly records:
         readonly (readonly OutsideValue[])[] | 'unread' | 'whose';
       readonly more: boolean;
+      /** How people look further in them. */
+      readonly seek?: OutsideSeek;
+      /** The same view stands above it on this page, with its form. */
+      readonly again?: true;
     }
   /** One record alone; what it is called is the heading of the page. */
   | { readonly kind: 'record'; readonly values: readonly OutsideValue[] }
@@ -177,6 +182,13 @@ const STYLES = `
 :root[data-corners="square"] .outside-button{border-radius:var(--r-lg)}
 /* Finger-sized everywhere, not on a touch screen alone. */
 .outside-cards h3 a,.outside-table td>a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}
+.outside-ask{display:flex;flex-wrap:wrap;gap:14px 16px;align-items:end;margin:0 0 20px}
+.outside-ask label{display:grid;gap:4px;font-size:14px;color:var(--ink-2);min-width:0}
+.outside-ask input,.outside-ask select{font:inherit;font-size:16px;min-height:44px;max-width:100%;padding:0 12px;color:var(--ink);background:var(--sheet);border:1px solid var(--ink-2);border-radius:var(--r-lg)}
+.outside-ask button{font:inherit;font-weight:600;min-height:44px;padding:0 22px;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+:root[data-corners="square"] .outside-ask button{border-radius:var(--r-lg)}
+.outside-further{display:flex;flex-wrap:wrap;gap:8px 24px;margin:20px 0 0}
+.outside-further a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 @media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
 `;
 export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
@@ -385,20 +397,44 @@ function lines(
   return `<section class="outside-lines" data-outside-part="lines"><h2>${h(title)}</h2>${body}${part.more ? quiet(say.more) : ''}</section>`;
 }
 
+/** What somebody asks for: words, and one of each choice. It is sent as the
+ * address of a page, without script. */
+function ask(seek: OutsideSeek, title: string, say: OutsideWords): string {
+  const { action, asked, kept, narrow, search } = seek;
+  if (!search && !narrow.length) return '';
+  const option = (value: string, text: string, chosen: boolean) =>
+    `<option value="${h(value)}"${chosen ? ' selected' : ''}>${h(text)}</option>`;
+  const choices = narrow.map(({ name, label, words }) => {
+    const now = asked.by?.[name];
+    const all = words
+      ? words.map((word) => [word, word] as const)
+      : YES_NO.map((one) => [one, say[one]] as const);
+    return `<label>${h(label)}<select name="${h(`by:${name}`)}">${option('', say.all, now === undefined)}${all.map(([value, text]) => option(value, text, value === now)).join('')}</select></label>`;
+  });
+  return `<form class="outside-ask" method="get" action="${h(action)}" role="search" aria-label="${h(title)}">${kept.map(([name, value]) => `<input type="hidden" name="${h(name)}" value="${h(value)}">`).join('')}${search ? `<label>${h(say.find)}<input type="search" name="find" maxlength="${String(MOST_SEARCHED)}" value="${h(asked.search ?? '')}"></label>` : ''}${choices.join('')}<button>${h(say.show)}</button></form>`;
+}
+/** Where it goes on, and back to the beginning. */
+const further = ({ next, start }: OutsideSeek, say: OutsideWords): string =>
+  next || start
+    ? `<p class="outside-further">${start ? `<a href="${h(start)}">${h(say.start)}</a>` : ''}${next ? `<a href="${h(next)}">${h(say.next)}</a>` : ''}</p>`
+    : '';
+
 function records(
   part: Extract<OutsideShown, { kind: 'records' }>,
   say: OutsideWords,
 ): string {
-  const { records: rows, title } = part;
+  const { records: rows, title, seek, again } = part;
+  const asked = Boolean(seek?.asked.search ?? seek?.asked.by);
   const body =
     typeof rows === 'string'
       ? quiet(say[rows])
       : rows.length === 0
-        ? quiet(say.nothing)
+        ? quiet(asked ? say.nothingFound : say.nothing)
         : part.as === 'table'
           ? table(title, rows, say)
           : cards(rows, say);
-  return `<section class="outside-records" data-outside-part="records"><h2>${h(title)}</h2>${body}${typeof rows !== 'string' && part.more ? quiet(say.more) : ''}</section>`;
+  const listed = seek && typeof rows !== 'string' ? seek : undefined;
+  return `<section class="outside-records" data-outside-part="records"${listed && !again ? ` id="list-${String(listed.list)}"` : ''}><h2>${h(title)}</h2>${listed && !again ? ask(listed, title, say) : ''}${listed?.changed ? quiet(say.changed) : ''}${body}${listed ? further(listed, say) : typeof rows !== 'string' && part.more ? quiet(say.more) : ''}</section>`;
 }
 
 /** All that a page is made of, in words. */

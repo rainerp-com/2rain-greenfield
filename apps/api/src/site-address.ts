@@ -18,7 +18,8 @@ import {
  * same record keeps the same address, and one that was changed, or was made for
  * another purpose, view or host, is nothing.
  */
-export type SitePurpose = 'record' | 'picture';
+/** `next page`: the last record of a page of a view, where the next goes on. */
+export type SitePurpose = 'record' | 'picture' | 'next page';
 export interface SiteKey {
   /** Stands before the address, so that an old one finds its key. */
   readonly number: number;

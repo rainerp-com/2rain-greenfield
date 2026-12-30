@@ -10,6 +10,7 @@
  */
 import type { Pool } from 'pg';
 
+import { outsideSeekSql, type PreviewAsked } from './outside-seek-sql.js';
 import {
   boundOutsideViews,
   type BoundOutsideLinks,
@@ -69,6 +70,12 @@ export type OutsideRecords =
        * lines, and the record by another right. Part of its lines would look
        * like all of them, so none is read. */
       readonly linesKept?: true;
+      /** The record it should have gone on from is not shown any more, so
+       * these are from the beginning. */
+      readonly changed?: true;
+      /** Fields of its order, its choices and its search that this person does
+       * not see, so nothing went by them. */
+      readonly hidden: ReadonlySet<string>;
     }
   /** The view is for a customer and none is chosen: whose records there are. */
   | {
@@ -114,6 +121,8 @@ export interface OutsideRecordsGateway {
       readonly customer: string | null;
       /** This one record alone, when the view shows it: else none. */
       readonly record?: string | null;
+      /** What somebody asks of the view, and where they go on. */
+      readonly asked?: Omit<PreviewAsked, 'hidden'>;
     },
   ): Promise<OutsideRecords>;
 }
@@ -302,12 +311,17 @@ export function createOutsideRecordsGateway(options: {
 
   const read: OutsideRecordsGateway['read'] = async (
     view,
-    { company, viewId, customer, record = null },
+    { company, viewId, customer, record = null, asked = {} },
   ) => {
     const one = boundOutsideViews(view.projections.surface.payload).find(
       (candidate) => candidate.viewId === viewId,
     );
-    if (!one || !UUID.test(company) || (customer && !UUID.test(customer)))
+    if (
+      !one ||
+      !UUID.test(company) ||
+      (customer && !UUID.test(customer)) ||
+      (asked.after && !UUID.test(asked.after))
+    )
       return { kind: 'unavailable' };
     // Whose a record is would be told by asking about it without a customer.
     if (
@@ -320,11 +334,19 @@ export function createOutsideRecordsGateway(options: {
     const own = await ownOf(view, one, company);
     if (!own) return { kind: 'unavailable' };
     // The values are cut by the read of each record; the yes decides here.
-    const hidden = one.only
+    const { seek } = one;
+    const told = [
+      ...(one.only ? [one.only.fieldId] : []),
+      ...(seek?.order ? [seek.order] : []).map(({ fieldId }) => fieldId),
+      ...[...(seek?.narrow ?? []), ...(seek?.search ?? [])].map(
+        ({ fieldId }) => fieldId,
+      ),
+    ];
+    const hidden = told.length
       ? await fieldsWithheldFrom(
           await options.policy(view),
           view,
-          [one.only.fieldId],
+          [...new Set(told)],
           undefined,
           about(one.listQueryId, company),
         )
@@ -388,15 +410,32 @@ export function createOutsideRecordsGateway(options: {
               more: rows.length > CUSTOMERS,
             };
           }
+          const shown = `FROM ${at.table} r WHERE ${where}`;
+          let { after = null } = asked;
+          if (after) {
+            const { rowCount } = await client.query(
+              `SELECT ${shown} AND r.${at.id} = $${String(values.length + 1)}::uuid`,
+              [...values, after],
+            );
+            // On from a record means on from its place of now.
+            if (!rowCount) after = null;
+          }
+          const further = outsideSeekSql(
+            seek,
+            { ...asked, after, hidden },
+            { id: at.id, column: at.column, bound, shown },
+          );
           const { rows } = await client.query<{ id: string }>(
-            `SELECT r.${at.id}::text AS id FROM ${at.table} r
-              WHERE ${where} ORDER BY r.${at.id} LIMIT ${String(SHOWN + 1)}`,
+            `SELECT r.${at.id}::text AS id ${[shown, ...further.conditions].join(' AND ')}
+              ORDER BY ${further.order} LIMIT ${String(SHOWN + 1)}`,
             values,
           );
           return {
             kind: 'records' as const,
             recordIds: rows.slice(0, SHOWN).map(({ id }) => id),
             more: rows.length > SHOWN,
+            hidden,
+            ...(asked.after && !after && { changed: true as const }),
           };
         });
       },

@@ -27,7 +27,7 @@ import {
   CHANGES_OF_PARTS,
   partsWorld,
 } from './outside-parts-world.js';
-import { shopWith } from './outside-visitor-world.js';
+import { NAME, SITE, shopWith, SIZE } from './outside-visitor-world.js';
 import { entity, field, JOB, MACHINE, TASK } from './role-reads-fixture.js';
 
 export const WEST = 'shop.harbour.test';
@@ -49,6 +49,8 @@ export const DUE = {
   machine: field(`${MACHINE}_due_back`),
 } as const;
 const DUES = 'When it is due';
+/** Machines in an order, with a choice and a search. */
+export const FIND = 'Find a machine';
 export const pageIdOf = (of: Json, title: string) =>
   String(
     (of.outsidePages as Json[]).find((one) => one.title === title)!.pageId,
@@ -80,6 +82,23 @@ export const siteShop = shopWith(
     audience: 'everyone',
     title: DUES,
     parts: [`cards ${viewIdOf(now, DUES)}`],
+  }),
+  {
+    kind: 'declareOutsideView',
+    entity: entity(MACHINE),
+    audience: 'everyone',
+    title: FIND,
+    onlyWhen: SITE,
+    fields: [NAME, SIZE, SITE],
+    orderBy: NAME,
+    narrowBy: [SIZE],
+    search: 'yes',
+  },
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: FIND,
+    parts: [`cards ${viewIdOf(now, FIND)}`],
   }),
   (now: Json) => ({
     kind: 'declareOutsidePage',

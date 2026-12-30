@@ -77,6 +77,13 @@ export interface OutsideItem {
    * type of record a customer is. */
   readonly ofLink?: string;
   readonly ofType?: string;
+  /** Of a view, by which of its fields people look further: an order, a choice
+   * to narrow it, a search. It shows nothing more, so no yes covers it, as with
+   * the order of the parts. */
+  readonly orderBy?: string;
+  readonly down?: true;
+  readonly narrowBy?: readonly string[];
+  readonly search?: true;
   /** Of a linked record on a page for customers: it is a customer `itself`, or
    * the links by which it names one; none where no list can say whom. None at
    * all for a type that names no customer. Of lines there the same, and each is
@@ -576,6 +583,12 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ...(yes && { only: yes.label }),
       ...(view.only && { onlyField: view.only.fieldId }),
       ...(view.stateFieldId && { stateField: view.stateFieldId }),
+      ...(view.order && {
+        orderBy: view.order.fieldId,
+        ...(view.order.direction === 'descending' && { down: true as const }),
+      }),
+      ...(view.narrowBy && { narrowBy: view.narrowBy }),
+      ...(view.search && { search: view.search }),
       needs: once([
         ...needs,
         ...(type.fields.some(({ id }) => amounts.has(id)) ? agreedReads : []),

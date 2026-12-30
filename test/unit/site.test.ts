@@ -100,7 +100,7 @@ test('an address holds the record enciphered, is the same each time, and any cha
 test('an address of another purpose, view or host is nothing', () => {
   const parts = ['view', randomUUID()];
   const addresses = at(`1 ${FIRST}`);
-  const purposes: SitePurpose[] = ['record', 'picture'];
+  const purposes: SitePurpose[] = ['record', 'picture', 'next page'];
   for (const written of purposes)
     for (const read of purposes)
       assert.equal(
@@ -310,9 +310,16 @@ async function asking(
   const reader = Object.fromEntries(
     Object.entries(all).map(([name, ask]) => [
       name,
-      (...given: string[]) => {
-        calls.push([name, ...given].join(' '));
-        return (ask as (...with_: string[]) => Promise<unknown>)(...given);
+      (...given: unknown[]) => {
+        calls.push(
+          [
+            name,
+            ...given.map((one) =>
+              typeof one === 'object' && one ? JSON.stringify(one) : one,
+            ),
+          ].join(' '),
+        );
+        return (ask as (...with_: unknown[]) => Promise<unknown>)(...given);
       },
     ]),
   ) as unknown as SiteReader;
@@ -375,13 +382,13 @@ test('a page shows what the reader gives, and no ID of ours stands in it', () =>
     assert.deepEqual(calls.slice(0, 3), [
       'site',
       'page our-zibbets',
-      `records ${DOOR} ${VIEW}`,
+      `records ${DOOR} ${VIEW}  {}`,
     ]);
     assert.match(body, /<header class="outside-head">Harbour &lt;Tools&gt;/u);
     assert.match(body, /<h1>For a day<\/h1>/u);
     assert.match(body, /9\.50 CAD/u);
     assert.match(body, /Dec 10, 2026, 17:00/u);
-    assert.match(body, /There are more\. Ask us\./u);
+    assert.doesNotMatch(body, /There are more|<form/u);
     assert.ok(hrefs(body).includes('/about-us'));
     for (const ours of [
       RECORD,
@@ -619,6 +626,145 @@ test('two pictures of one name are both shown, each in its place, and one that i
   );
 });
 
+/** The same page, whose zibbets people can look further in. */
+const LOOKING: PageAnswer = {
+  ...PAGE,
+  parts: PAGE.parts.map((part) =>
+    part.kind === 'records'
+      ? {
+          ...part,
+          search: true,
+          narrow: [
+            { name: 'Size', label: 'Size', words: ['Large', 'Small <b>'] },
+            { name: 'Size (2)', label: 'Size' },
+          ],
+        }
+      : part,
+  ),
+};
+const decoded = (html: string) => html.replaceAll('&amp;', '&');
+
+test('“Show more” goes on from the last record by an address of its own, and holds what was asked and nothing of ours', () =>
+  asking({ page: () => Promise.resolve(LOOKING) }, async (get, calls) => {
+    const asked = 'list=1&find=big+mixer&by%3ASize=Large&by%3ASize+%282%29=no';
+    const { body } = await get(`/our-zibbets?${asked}`);
+    const what = JSON.stringify({
+      search: 'big mixer',
+      by: { Size: 'Large', 'Size (2)': 'no' },
+    });
+    assert.equal(calls.at(-1), `records ${DOOR} ${VIEW}  ${what}`);
+    // The form shows what was asked, every word escaped.
+    assert.match(
+      body,
+      /<input type="search" name="find" maxlength="80" value="big mixer">/u,
+    );
+    assert.match(body, /<option value="Large" selected>Large<\/option>/u);
+    assert.match(body, /<option value="Small &lt;b&gt;">Small &lt;b&gt;</u);
+    assert.match(body, /<option value="no" selected>No<\/option>/u);
+    // Once on a page, though the view stands there twice.
+    assert.equal(body.match(/<form/gu)!.length, 1);
+    assert.equal(body.match(/ id="list-1"/gu)!.length, 1);
+    assert.ok(body.indexOf('<form') < body.indexOf('<h2>Again'));
+    const [next, again] = [
+      ...decoded(body).matchAll(/<a href="([^"]*)">Show more<\/a>/gu),
+    ].map(([, to]) => to!);
+    assert.equal(next, again);
+    assert.ok(next!.startsWith(`/our-zibbets?${asked}&after=1.`));
+    assert.ok(next!.endsWith('#list-1'));
+    const after = new URL(next!, 'https://x.test').searchParams.get('after')!;
+    assert.deepEqual(at(`1 ${FIRST}`).read('next page', after)?.parts, [
+      VIEW,
+      FULL.id,
+    ]);
+    for (const ours of [FULL.id, RECORD, DOOR, VIEW])
+      assert.ok(!body.includes(ours), ours);
+    const on = await get(next!.split('#')[0]!);
+    assert.equal(calls.at(-1), `records ${DOOR} ${VIEW} ${FULL.id} ${what}`);
+    assert.match(
+      decoded(on.body),
+      new RegExp(
+        `<a href="/our-zibbets\\?${asked.replaceAll('+', '\\+')}#list-1">From the beginning</a>`,
+        'u',
+      ),
+    );
+    // It is no address of a record, and one of a record is none of it.
+    assert.equal((await get(`/r/${after}`)).status, 404);
+  }));
+
+test('an address to go on from that is wrong, or of a record that is not shown any more, begins the list again in the same words', async () => {
+  const { write } = at(`1 ${FIRST}`);
+  const pages: string[] = [];
+  let changed = false;
+  await asking(
+    {
+      page: () => Promise.resolve(LOOKING),
+      records: () =>
+        Promise.resolve({
+          records: [ZIBBET],
+          more: false,
+          ...(changed && { changed: true as const }),
+        }),
+    },
+    async (get, calls) => {
+      const plain = await get('/our-zibbets');
+      for (const after of [
+        '',
+        '1.wrong',
+        RECORD,
+        write('record', [VIEW, RECORD]),
+        write('next page', ['shop.north:view.others', RECORD]),
+        at(`1 ${FIRST}`, 'shop.eastern.test').write('next page', [
+          VIEW,
+          RECORD,
+        ]),
+      ]) {
+        const { body } = await get(
+          `/our-zibbets?${new URLSearchParams({ list: '1', after }).toString()}`,
+        );
+        assert.equal(calls.at(-1), `records ${DOOR} ${VIEW}  {}`, after);
+        pages.push(body);
+      }
+      changed = true;
+      const gone = await get(
+        `/our-zibbets?list=1&after=${write('next page', [VIEW, randomUUID()])}`,
+      );
+      pages.push(gone.body);
+      assert.equal(new Set(pages).size, 1);
+      assert.match(pages[0]!, /This list has changed, so it begins again\./u);
+      assert.doesNotMatch(plain.body, /has changed/u);
+    },
+  );
+});
+
+test('what an address asks and the page does not offer is not looked at', () =>
+  asking({ page: () => Promise.resolve(LOOKING) }, async (get, calls) => {
+    const asks = async (query: string) => {
+      await get(`/our-zibbets?${query}`);
+      return calls.at(-1)!.replace(`records ${DOOR} ${VIEW} `, '');
+    };
+    for (const query of [
+      '',
+      'find=x',
+      'list=0&find=x',
+      'list=2&find=x',
+      'list=1x&find=x',
+      'list=1&by:Size=Later&by:Name=Mixer&by:Size+(2)=Yes&secret=1',
+      'list=1&find=%00%0A+',
+      `list=1&find=x&by:Size=${'y'.repeat(4_000)}`,
+      '%ff%fe=%zz&list',
+    ])
+      assert.equal(await asks(query), ' {}', query.slice(0, 60));
+    assert.equal(
+      await asks(`list=1&find=a%00b%09%09c+${encodeURIComponent('é'.repeat(100))}`),
+      ` ${JSON.stringify({ search: `a b c ${'é'.repeat(74)}` })}`,
+    );
+    // A view that offers nothing is not asked anything.
+    await asking({}, async (plain, plainly) => {
+      await plain('/our-zibbets?list=1&find=x&by:Size=Large');
+      assert.equal(plainly.at(-1), `records ${DOOR} ${VIEW}  {}`);
+    });
+  }));
+
 test('styles and fonts are the same for everybody and kept for a year', () =>
   asking({ site: () => Promise.resolve(null) }, async (get) => {
     const sheets = hrefs((await get('/')).body).filter((to) =>
@@ -651,6 +797,7 @@ test('the process of the site loads what is on this list and nothing else', () =
     'apps/web/src/html.ts',
     'apps/web/src/look-attributes.ts',
     'apps/web/src/outside-parts.ts',
+    'apps/web/src/outside-seek.ts',
     'apps/web/src/outside-words.ts',
     'apps/web/src/surface-assets.ts',
     'node:crypto',
