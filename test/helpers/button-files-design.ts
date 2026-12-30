@@ -83,6 +83,31 @@ export const takesFiles = (
   },
 });
 
+/** "Settle" makes the quillon, and one yes takes a press back. */
+export const steps: readonly object[] = [
+  {
+    kind: 'declareLifecycle',
+    entity: entity(QUIL),
+    initial: 'New',
+    states: [{ label: 'New' }, { label: 'Called off' }],
+    transitions: [
+      { label: 'Call off', from: 'New', to: 'Called off', cancels: true },
+    ],
+  },
+  {
+    kind: 'addLinkedStep',
+    entity: entity(ZIB),
+    action: 'Settle',
+    operation: MAKE,
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Undo this quillon',
+    source: entity(ZIB),
+    target: { kind: 'takeBack', press: MAKE },
+  },
+];
 const places = [photos, papers, shots, pictures, letters, snaps, views].flat();
 const house = (steps: readonly object[]) =>
   composeSteps(

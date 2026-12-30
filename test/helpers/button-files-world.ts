@@ -12,6 +12,12 @@ export const PIXEL = Buffer.from(
   'base64',
 );
 
+/** What a press says beside that it was made. */
+export const notes = (result: { readonly capabilityResult?: unknown }) =>
+  (
+    (result.capabilityResult as { notes?: string[] } | undefined)?.notes ?? []
+  ).join(' ');
+
 export function filesOf({ app, as, pool }: TeaWorld) {
   const documents = app.runtime.documents!;
   const at = (of: string, recordId: string, companyId: string = COMPANY) => ({

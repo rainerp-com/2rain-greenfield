@@ -177,11 +177,8 @@ export function filesRefusal(
     return `${button}: the new record has no room for all files that go along. Nothing was made.`;
   if (said.full === 'store')
     return `${button}: there is no more room for files in this business. Nothing was made.`;
-  return `${button} takes files along, and there ${total(said) === 1 ? 'is' : 'are'} ${leftWords(said).join(', ')}. Nothing was made. Put that right, or let the button go on without them.`;
+  return `${button} takes files along, and not all of them can go: ${leftWords(said).join(', ')}. Nothing was made. Put that right, or let the button go on without them.`;
 }
-const total = ({ left }: Carried) =>
-  Object.values(left).reduce((sum, one) => sum + one, 0);
-
 /** What a press that made its records says of the files. `said` is undefined
  * for a press sent again: what it said the first time is not known any more. */
 export const filesNotes = (said: Carried | undefined): readonly string[] => {

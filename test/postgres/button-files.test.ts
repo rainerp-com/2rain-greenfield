@@ -8,15 +8,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { filedHouse, takesFiles } from '../helpers/button-files-design.js';
+import { filesOf, notes } from '../helpers/button-files-world.js';
 import {
-  filedGaffles,
-  filedHouse,
-  goAlong,
-  takesFiles,
-} from '../helpers/button-files-design.js';
-import { filesOf } from '../helpers/button-files-world.js';
-import {
-  GAFFLE,
   LENT,
   link,
   N,
@@ -34,11 +28,6 @@ const things: readonly Thing[] = [
   ['Rope', '4', 'sell'],
   ['Bell', '1', 'look_at'],
 ];
-const notes = (result: { readonly capabilityResult?: unknown }) =>
-  (
-    (result.capabilityResult as { notes?: string[] } | undefined)?.notes ?? []
-  ).join(' ');
-
 test(
   'OUTSIDE-1-A6: the files go along, or nothing is made',
   { timeout: 600_000 },
@@ -128,10 +117,12 @@ test(
               assert.deepEqual([await all(), await f.links()], before);
               assert.equal((await quillons(from.recordId)).length, 0);
             };
-            await refusal(/there is 1 file that was taken off/u);
+            await refusal(/not all of them can go: 1 file that was taken off/u);
             await f.turn(ZIB, from.recordId, paper.linkId, false, 1);
             const checked = await f.waiting(ZIB, from.recordId, 'front', null);
-            await refusal(/there is 1 file that is not checked yet/u);
+            await refusal(
+              /not all of them can go: 1 file that is not checked yet/u,
+            );
             const gone = await f.waiting(
               THINGS,
               from.lines[0]!,
@@ -139,7 +130,7 @@ test(
               false,
             );
             await refusal(
-              /there are 1 file that is not checked yet, 1 file that did not pass the check/u,
+              /not all of them can go: 1 file that is not checked yet, 1 file that did not pass the check/u,
             );
             await checked();
             await gone();
@@ -245,12 +236,12 @@ test(
             await without('northstar.documents:permission.download');
             await assert.rejects(
               press(from, { actor: 'buyer' }),
-              /there are 4 files that you may not open\. Nothing was made/u,
+              /not all of them can go: 4 files that you may not open\. Nothing was made/u,
             );
             await without(`${N}permission.document_attach_${QUIL}`);
             await assert.rejects(
               press(from, { actor: 'buyer' }),
-              /there are 2 files that you may not add to the new record\. Nothing/u,
+              /not all of them can go: 2 files that you may not add to the new record\. Nothing/u,
             );
             assert.deepEqual([await all(), await f.links()], before);
             await w.roles({ company: null });
@@ -260,6 +251,62 @@ test(
             );
           },
         );
+
+        await t.test('an error between two files leaves nothing', async () => {
+          const from = await full();
+          const before = [await all(), await f.links()];
+          await w.pool.query(`
+            CREATE FUNCTION platform.test_second_file() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+              IF (SELECT count(*) FROM platform.document_versions WHERE carried_from IS NOT NULL
+                  AND xmin = pg_current_xact_id()::xid) > 1 THEN RAISE EXCEPTION 'the second file broke'; END IF;
+              RETURN NEW; END $$;
+            CREATE TRIGGER test_second_file BEFORE INSERT ON platform.document_attachment_audit
+              FOR EACH ROW EXECUTE FUNCTION platform.test_second_file()`);
+          try {
+            await assert.rejects(press(from));
+          } finally {
+            await w.pool.query(
+              'DROP TRIGGER test_second_file ON platform.document_attachment_audit; DROP FUNCTION platform.test_second_file()',
+            );
+          }
+          assert.deepEqual([await all(), await f.links()], before);
+          assert.equal((await press(from)).outcome, 'succeeded');
+          assert.equal(await f.links(), (before[1] as number) + 4);
+        });
+
+        await t.test('a hundred lines, each with a file', async () => {
+          const from = await zibbet(
+            Array.from({ length: 99 }, (_, k) => [
+              `T${String(k)}`,
+              '1',
+              'lend',
+            ]),
+          );
+          const timed = async (on: typeof from) => {
+            const began = performance.now();
+            const done = await press(on);
+            assert.equal(done.outcome, 'succeeded');
+            return [
+              Math.round(performance.now() - began),
+              notes(done),
+            ] as const;
+          };
+          const bare = await zibbet(
+            Array.from({ length: 99 }, (_, k) => [
+              `T${String(k)}`,
+              '1',
+              'lend',
+            ]),
+          );
+          for (const line of from.lines)
+            await f.add(THINGS, line, 'shots', 'shot.png');
+          const [none] = await timed(bare);
+          const [all99, said] = await timed(from);
+          assert.match(said, /99 files went along/u);
+          t.diagnostic(
+            `99 lines: ${String(none)} ms without a file, ${String(all99)} ms with one each`,
+          );
+        });
 
         await t.test('it stays in the company of the record', async () => {
           const company = await w.secondCompany();
@@ -312,65 +359,6 @@ test(
         );
       },
       filedHouse([takesFiles('stop')]),
-      true,
-    );
-  },
-);
-
-test(
-  'OUTSIDE-1-A6: a button that goes on leaves them behind and says how many',
-  { timeout: 600_000 },
-  async (t) => {
-    await withTeaHouse(
-      'button-files-on',
-      async (w) => {
-        const { zibbet, quillons } = house(w);
-        const f = filesOf(w);
-        const gaffle = await w.world.create(GAFFLE, { name: 'Gaff' });
-        await f.add(GAFFLE, gaffle.recordId, 'marks', 'mark.png');
-        const of = { links: { [link(ZIB, 'gaffle')]: gaffle.recordId } };
-        const one = await zibbet([things[0]!], { ...of, name: 'One' });
-        const two = await zibbet([things[1]!], { ...of, name: 'Two' });
-        await f.add(ZIB, one.recordId, 'front', 'one.png');
-        await f.add(THINGS, one.lines[0]!, 'shots', 'ladder.png');
-        await f.add(ZIB, two.recordId, 'front', 'two.png');
-        await f.waiting(ZIB, two.recordId, 'front', null);
-        await t.test(
-          'one press for each linked record: what its own button takes, and the pressed one’s',
-          async () => {
-            const done = await w.world.invoke(
-              'custom_gaffle_quillon_generate',
-              {
-                recordId: gaffle.recordId,
-                expectedRevision: gaffle.revision,
-              },
-            );
-            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-            assert.match(
-              notes(done),
-              /5 files went along\. Left behind: 1 file that is not checked yet\./u,
-            );
-            const names = async (from: string) =>
-              f.names(QUIL, (await quillons(from))[0]!.recordId);
-            assert.deepEqual(await names(one.recordId), [
-              'mark.png',
-              'one.png',
-            ]);
-            assert.deepEqual(await names(two.recordId), [
-              'mark.png',
-              'two.png',
-            ]);
-          },
-        );
-      },
-      filedGaffles([
-        takesFiles('goOn', goAlong),
-        takesFiles('goOn', [['marks', 'letters']], {
-          id: `${N}operation.custom_gaffle_quillon_generate`,
-          label: 'Make all quillons',
-          source: GAFFLE,
-        }),
-      ]),
       true,
     );
   },
