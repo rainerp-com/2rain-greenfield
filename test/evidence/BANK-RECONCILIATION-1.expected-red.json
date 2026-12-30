@@ -117,8 +117,8 @@
     {
       "name": "bank-receipt-void-guard",
       "claim": "Wrong amount (review defect 1): the open-item void of a receipt whose line is in a live deposit is refused; without the guard trigger the void is admitted and undeposited funds goes negative while the deposit stays posted.",
-      "file": "db/migrations/0413_bank_match_parts.sql",
-      "original": "  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal') OR NEW.reverses_entry_id IS NOT NULL)",
+      "file": "db/migrations/0415_currency_accounts.sql",
+      "original": "  WHEN (NEW.reason_code IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'intercompany.reversal', 'currency.exchangeVoid') OR NEW.reverses_entry_id IS NOT NULL)",
       "replacement": "  WHEN (false)",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]

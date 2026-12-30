@@ -320,7 +320,7 @@ DECLARE
       RAISE EXCEPTION 'ledger.accountInactive'; END IF;
     IF foreign_money AND original_entry IS NULL AND coalesce(from_what, '') <> 'entry' THEN
       PERFORM north_star_internal.currency_line_allowed(company, account, acct.kind_role_id, period.home_currency,
-        CASE WHEN from_what = 'arrived' THEN 'currency.exchange' ELSE provenance->>'reasonCode' END); END IF;
+        CASE WHEN from_what = 'arrived' THEN from_what ELSE provenance->>'reasonCode' END); END IF;
     IF period.home_currency IS NOT NULL AND original_entry IS NULL THEN
       PERFORM north_star_internal.currency_account_takes(company, account, currency, period.home_currency); END IF;
     IF kind IN ('manual','opening','reversal') THEN

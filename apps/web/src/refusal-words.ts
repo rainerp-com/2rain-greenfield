@@ -1448,6 +1448,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'card.captureMismatch':
     'The payment service reports another amount or payment than was asked for. Look at it there, then record it by hand.',
   'card.checkoutExpired': 'The time to pay ran out. Start a new collection.',
+  'card.currencyUnsupported':
+    'A card pays in Canadian dollars, into books that are kept in them. The books of this company are kept in another currency.',
   'card.collectionPending':
     'A collection for this invoice is running already. Open that one.',
   'card.debtChanged':

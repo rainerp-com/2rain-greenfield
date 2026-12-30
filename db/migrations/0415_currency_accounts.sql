@@ -237,7 +237,7 @@ AS $$ DECLARE code text; BEGIN
         'northstar.ledger:role.accumulated_depreciation', 'northstar.ledger:role.prepaid_expense', 'northstar.ledger:role.deferred_revenue',
         'northstar.ledger:role.customer_deposits', 'northstar.ledger:role.supplier_prepayments',
         'northstar.ledger:role.purchase_price_variance', 'northstar.ledger:role.stock_differences')
-      OR (kind_role = 'northstar.ledger:role.currency_clearing' AND coalesce(reason, '') <> 'currency.exchange')
+      OR (kind_role = 'northstar.ledger:role.currency_clearing' AND coalesce(reason, '') NOT IN ('currency.exchange', 'arrived'))
       OR EXISTS (SELECT FROM platform.ledger_origin_accounts d WHERE (d.tenant_id, d.environment_id, d.company_id, d.account_id)
         = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, account)) THEN
     SELECT a.account_code || ' ' || a.label INTO code FROM platform.ledger_accounts a WHERE (a.tenant_id, a.environment_id, a.company_id, a.account_id)

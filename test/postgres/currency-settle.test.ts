@@ -99,6 +99,8 @@ test(
     chain.push(off.button);
     const done = bookButton(chain, MOORING, 'workOutOpenAmounts', 'Month done');
     chain.push(done.button);
+    const back = bookButton(chain, MOORING, 'takeChangedMoneyBack', 'Not so');
+    chain.push(back.button);
     for (const source of [OPEN_ABROAD_SOURCE, OWED_BESIDE_SOURCE])
       chain.push(readyList(source)(booksAuthored(chain)) as Json);
     chain.push(figuresOnTheBill(chain));
@@ -453,6 +455,26 @@ test(
             `USD ${paidOn} settlement.exchange: 2000C0=4240 7200D0=4240`,
           ]);
           assert.equal((await atHome())['1950'], '0');
+          // Not by itself: the pair belongs to that payment.
+          const half = (
+            await w.pool.query<{ n: string }>(
+              'SELECT max(entry_number)::text AS n FROM platform.ledger_entries WHERE company_id=$1 AND reason_code=$2',
+              [COMPANY, 'currency.exchange'],
+            )
+          ).rows[0]!.n;
+          const pressed = g.at(
+            MOORING,
+            (await w.documents(type(MOORING)))[0]!.id,
+            back.actionId,
+          );
+          const alone = await pressed.yes(
+            await pressed.review({
+              company: COMPANY,
+              entryNumber: half,
+              reason: 'Wrong',
+            }),
+          );
+          assert.match(alone.text, /belongs to a payment/u, alone.text);
           // Voided, both halves go back with it.
           await g.done('custom_office_allocation_archive', {
             recordId: paid,
@@ -666,6 +688,146 @@ test(
             [buoy],
           );
           assert.equal(said.rows[0]!.n, '5000');
+        },
+      );
+
+      await t.test(
+        'the page of a payment asks which account, and what the bank shows on one at home',
+        async () => {
+          const recordId = randomUUID();
+          const own = (local: string) =>
+            `${NS}:field.custom_office_payment_${local}`;
+          await g.done('custom_office_payment_create', {
+            recordId,
+            legalEntityId: COMPANY,
+            values: {
+              [own('name')]: 'By page',
+              [own('currency')]: 'USD',
+              [own('document_date')]: paidOn,
+              [own('amount')]: '10',
+            },
+            relations: {
+              [`${NS}:relation.custom_office_payment_supplier`]: supplier,
+            },
+          });
+          const page = w.recordUrl('custom_office_payment', recordId);
+          const issue = {
+            operationId: `${NS}:operation.custom_office_payment_action_issue`,
+            recordId,
+          };
+          const asked = await w.visit(page, {
+            ...issue,
+            cashAccount: w.accounts.get(`${COMPANY} 1010`)!,
+          });
+          assert.match(asked.text, /1020 Bank in USD \(USD\)/u, asked.text);
+          assert.match(
+            asked.text,
+            /What the bank shows for it, on an account in CAD/u,
+          );
+          const read = await w.visit(page, {
+            ...issue,
+            cashAccount: w.accounts.get(`${COMPANY} 1010`)!,
+            cashMoved: '13.90',
+          });
+          assert.match(
+            read.text,
+            /The bank shows CAD 13\.90 on 1010 Bank for USD 10/u,
+            read.text.slice(0, 900),
+          );
+        },
+      );
+
+      await t.test(
+        'the walls: no use without its row, no difference without its use, no rate borrowed from a paper',
+        async () => {
+          const cable = await bill('Cable', '100');
+          const paid = await pay('100', paidOn);
+          // The one place left out: the use itself is refused at the end.
+          const settle = (
+            await w.pool.query<{ text: string }>(
+              "SELECT pg_get_functiondef('platform.open_item_settle(uuid,uuid)'::regprocedure) AS text",
+            )
+          ).rows[0]!.text;
+          await w.pool.query(
+            `CREATE OR REPLACE FUNCTION platform.open_item_settle(grant_key uuid, released uuid) RETURNS void
+                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN END $$`,
+          );
+          try {
+            await assert.rejects(
+              use('custom_office_allocation', paid, 2, [cable, '100']),
+              /settlementMissing/u,
+              'a use stands that says nothing of what it let go of',
+            );
+          } finally {
+            await w.pool.query(settle);
+          }
+          await use('custom_office_allocation', paid, 2, [cable, '100']);
+          const { rows } = await w.pool.query<{ grant_id: string }>(
+            'SELECT grant_id FROM platform.open_item_settlements WHERE target_id=$1',
+            [cable],
+          );
+          // The same difference a second time, by somebody who names that use.
+          await assert.rejects(
+            w.asOwner(
+              `SELECT north_star_internal.ledger_write_entry($1,$2,'manual',$3,'USD',$4,$5,NULL)`,
+              [
+                w.releaseId,
+                COMPANY,
+                JSON.stringify({ civil: paidOn }),
+                JSON.stringify([
+                  {
+                    accountId: w.accounts.get(`${COMPANY} 2000`),
+                    side: 'C',
+                    amount: 0,
+                  },
+                  {
+                    accountId: (
+                      await w.pool.query<{ id: string }>(
+                        "SELECT account_id AS id FROM platform.ledger_accounts WHERE company_id=$1 AND account_code='7200'",
+                        [COMPANY],
+                      )
+                    ).rows[0]!.id,
+                    side: 'D',
+                    amount: 0,
+                  },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                  reasonCode: 'settlement.exchange',
+                  grantId: rows[0]!.grant_id,
+                }),
+              ],
+            ),
+            /settlementUnbound/u,
+            'a difference was booked twice',
+          );
+          // The write-off took what its invoice carried because it was used on it
+          // in the same press; asked again apart from that, it is refused.
+          await assert.rejects(
+            w.asOwner(
+              `SELECT north_star_internal.currency_entry_checked(x.tenant_id,x.environment_id,x.entry_id)
+                   FROM platform.ledger_entries x WHERE x.company_id=$1 AND x.rate_from='credited'`,
+              [COMPANY],
+            ),
+            /homeAmountWrong/u,
+            'a credit has a rate no use of it gave',
+          );
+          // Who may not use a payment is told nothing of it.
+          await assert.rejects(
+            w.asOwner(
+              'SELECT platform.open_item_settle_preview($1,$2,$3,$4,$5)',
+              [
+                w.releaseId,
+                `${NS}:operation.custom_office_allocation_create`,
+                COMPANY,
+                paid,
+                JSON.stringify([]),
+              ],
+            ),
+            /ledger\.unavailable/u,
+            'somebody without the right reads a gain',
+          );
         },
       );
 

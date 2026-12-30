@@ -77,6 +77,7 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_post_dispositions: AMOUNTS,
   open_item_send_withdrawals: AMOUNTS,
   open_item_sends: AMOUNTS,
+  open_item_settlements: AMOUNTS,
   open_item_target_sources: AMOUNTS,
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
