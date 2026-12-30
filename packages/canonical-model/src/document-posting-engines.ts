@@ -2,6 +2,7 @@ import {
   AMOUNT_MATCHING_OPERATION_READER,
   declaresAmountMatching,
 } from './amount-matching.js';
+import { declaresRowRules, ROW_RULE_OPERATION_READER } from './row-rule.js';
 import {
   declaresTickActions,
   TICK_ACTIONS_OPERATION_READER,
@@ -851,6 +852,8 @@ export function postingOperationReaderFloors(
   // BANK-MATCH-1: a runtime below this rung would book no difference and say nothing.
   if (declaresAmountMatching(revision))
     declared.push(AMOUNT_MATCHING_OPERATION_READER);
+  // BANK-RULES-1: a runtime below this rung would drop the rules and say nothing.
+  if (declaresRowRules(revision)) declared.push(ROW_RULE_OPERATION_READER);
   if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);

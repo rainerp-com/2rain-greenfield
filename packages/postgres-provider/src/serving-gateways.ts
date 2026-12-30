@@ -153,6 +153,8 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { matchEngines } from './match-steps.js';
+import { bankLineHost } from './row-hosts.js';
+import { rowMakeEngines } from './row-make.js';
 import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
@@ -1338,6 +1340,14 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...matchEngines({ ...acting, pool: runtimePool, queryGateway }),
+    ...rowMakeEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      rowsOf: sourceLists.rowsOfRecord,
+      hosts: [bankLineHost({ ...acting, pool: runtimePool })],
+      engineOf: (kind) => engines.of(kind),
+    }),
     ...statementEngines({
       ...acting,
       pool: runtimePool,

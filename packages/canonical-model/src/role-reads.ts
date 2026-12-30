@@ -120,6 +120,9 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'derivedDecimals',
   'derivedTotals',
   'entities',
+  // BANK-RULES-1: its rows and records are read by the one who presses, through
+  // the reader of every source.
+  'rowRules',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
   'fields',

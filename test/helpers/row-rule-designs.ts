@@ -1,0 +1,129 @@
+/**
+ * BANK-RULES-1: the designs of its tests: a company's own rules for lines of a
+ * statement, and for the records of a harbour log that no code names. Every
+ * name, number and amount is invented.
+ */
+import {
+  allPopupOptions,
+  type PopupRevision,
+} from '../../packages/canonical-model/src/popup-actions.js';
+import { recordSourceId } from '../../packages/canonical-model/src/record-sources.js';
+import { ROW_MAKES_SOURCE } from '../../packages/canonical-model/src/row-make-source.js';
+import { BANK_LINES_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  booksAuthored,
+  DRAFT,
+  NS,
+  type Json,
+} from './monthly-books-designs.js';
+import { readyList } from './source-lists.js';
+
+export const LINES = `${NS}:surface.custom_bank_lines_list`;
+export const MADE = `${NS}:surface.custom_what_was_made_from_rows_list`;
+export const LOG = 'custom_harbour_log';
+export const CHECK = 'custom_berth_check';
+export const typeOf = (type: string) => `${NS}:entity.${type}`;
+
+const ofLines = (rule: Json): Json => ({
+  kind: 'declareRowRule',
+  source: BANK_LINES_SOURCE,
+  make: DRAFT,
+  ...rule,
+});
+export const RENT = ofLines({
+  label: 'Rent',
+  direction: 'out',
+  words: 'RENT',
+  amount: '850.00',
+  currency: 'CAD',
+  fromDay: '1',
+  toDay: '7',
+  once: 'month',
+  parts: '6000',
+});
+export const FUEL = ofLines({
+  label: 'Fuel',
+  direction: 'out',
+  words: 'FUEL',
+  most: '200.00',
+  currency: 'CAD',
+  parts: '6000 80%\n6100',
+});
+export const LOAN = ofLines({
+  label: 'Loan',
+  direction: 'out',
+  words: 'LOAN',
+  amount: '1000',
+  currency: 'CAD',
+  parts: '6100 6% a year of 2500\n2500',
+});
+/** It fits no line by itself: a person says what the line is. */
+export const BY_HAND = ofLines({ label: 'Something else' });
+
+export const harbour: readonly Json[] = [
+  {
+    kind: 'addRecordType',
+    label: 'Harbour log',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Place', type: 'text', required: true },
+      { label: 'Seen on', type: 'date' },
+    ],
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Berth check',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Berth', type: 'text', required: true },
+      { label: 'Reason', type: 'text' },
+    ],
+  },
+];
+export const CHECKS: Json = {
+  kind: 'declareRowRule',
+  label: 'Loose moorings',
+  source: recordSourceId(`${NS}:surface.${LOG}_list`),
+  make: typeOf(CHECK),
+  when: {
+    kind: 'hasWords',
+    schemaVersion: 'v6',
+    operand: {
+      kind: 'engine',
+      schemaVersion: 'v6',
+      valueId: `${NS}:field.${LOG}_place`,
+    },
+    words: 'pier',
+  },
+  fields: 'Berth = Place\nReason = "The log says so"',
+};
+
+/** A button of an act, as Customize saves it on a page of this design. */
+export function engineButton(
+  chain: readonly Json[],
+  surface: string,
+  kind: string,
+): PopupRevision {
+  const option = allPopupOptions(booksAuthored(chain) as never).find(
+    (one) => one.surface === surface && one.engine?.kind === kind,
+  );
+  if (!option) throw new Error(`${kind} is not offered on ${surface}`);
+  return popupCommand([option], {
+    option: popupOptionId(option),
+    inputs: option.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+    label: 'Press',
+    yes: 'Yes',
+  });
+}
+export const rowRuleChain = (rules: readonly Json[]): readonly Json[] => {
+  const types = [...harbour, ...rules];
+  const authored = booksAuthored(types);
+  const lists = [BANK_LINES_SOURCE, ROW_MAKES_SOURCE].map((source) =>
+    readyList(source)(authored as never),
+  );
+  return [...types, ...lists];
+};

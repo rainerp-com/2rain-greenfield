@@ -1,0 +1,1549 @@
+/**
+ * BANK-RULES-1: something is made of one row of a source, and taken back. The
+ * rules stand in the design (`row-rule.ts`); this half reads the row, finds which
+ * of them fits, works out every value and every cent, and then makes the record,
+ * its lines and the rule's acts by the operations a person would press, ties the
+ * row to it (`row-hosts.ts`) and keeps that it was made, all in one transaction or
+ * nothing. A review tries exactly that and undoes it, so what the books would
+ * refuse is read before the yes. It names no source, no type and no bank.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+
+import {
+  conditionMisses,
+  conditionWords,
+  type ConditionValue,
+} from '../../canonical-model/src/condition.js';
+import {
+  CURRENCY_MINOR_UNITS_V0,
+  canonicalizeAndHash,
+} from '../../canonical-model/src/index.js';
+import type { ProvidedSource } from '../../canonical-model/src/engine-sources.js';
+import type { ValidationScalar } from '../../canonical-model/src/formula-validation.js';
+import type { Json } from '../../canonical-model/src/record-fact.js';
+import {
+  archiveOf,
+  createOf,
+  fitsRows,
+  rowActs,
+  type RowAct,
+  type RowField,
+  type RowRule,
+  type RowTake,
+} from '../../canonical-model/src/row-rule.js';
+import { sourceValues } from '../../canonical-model/src/source-condition.js';
+import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { fittingRule } from '../../domain/src/row-rules/fitting-rule.js';
+import {
+  splitParts,
+  type HowMuch,
+} from '../../domain/src/row-rules/split-parts.js';
+import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { booksRefused } from './books-refused.js';
+import { storageOf } from './charge-so-far.js';
+import type { SourceRowsOfRecord } from './engine-source-list.js';
+import { fieldLabel, linkLabel, optionLabel } from './page-labels.js';
+import { recordChoices } from './record-choices.js';
+import {
+  commitConfirmedSteps,
+  rehearseConfirmedSteps,
+  withConfirmedStepRequest,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import { RowRefusal, type RowHost, type RowMade } from './row-hosts.js';
+import type {
+  FormReceipts,
+  StepAnswers,
+  StepAsking,
+  StepDone,
+  StepEngine,
+  StepPart,
+  StepReading,
+  StepRefused,
+  StepThing,
+} from './step-engines.js';
+
+/** One row of a source, as this person reads it. */
+export interface RowRead {
+  readonly source: ProvidedSource;
+  readonly thing: string;
+  readonly key: string;
+  readonly values: Readonly<Record<string, string | null>>;
+  readonly day: string | null;
+  /** Whole cents with their sign; null where a row has no amount. */
+  readonly cents: bigint | null;
+  readonly currency: string | null;
+  readonly words: string;
+  readonly done: boolean;
+}
+/** Everything that is made, worked out and not written yet. */
+export interface RowPlan {
+  readonly rule: RowRule;
+  readonly entityId: string;
+  readonly day: string | null;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly lines: readonly {
+    readonly cents: bigint;
+    readonly fields: Readonly<Record<string, string>>;
+  }[];
+  readonly acts: readonly RowAct[];
+}
+
+const refused = (reason: string, sentence?: string): StepRefused => ({
+  kind: 'refused',
+  reason,
+  ...(sentence && { sentence }),
+});
+const placesOf = (currency: string | null): number | null =>
+  currency !== null && Object.hasOwn(CURRENCY_MINOR_UNITS_V0, currency)
+    ? CURRENCY_MINOR_UNITS_V0[currency as keyof typeof CURRENCY_MINOR_UNITS_V0]
+    : null;
+/** An exact amount as whole cents; null where it has parts of a cent. */
+export function centsOf(amount: string, places: number): bigint | null {
+  const [, minus, whole, part = ''] =
+    /^(-?)(\d+)(?:\.(\d+))?$/u.exec(amount) ?? [];
+  if (whole === undefined || /[1-9]/u.test(part.slice(places))) return null;
+  const cents = BigInt(whole + part.slice(0, places).padEnd(places, '0'));
+  return minus ? -cents : cents;
+}
+const sizeOf = (cents: bigint) => (cents < 0n ? -cents : cents);
+/** As people read it: 1,234.50, without its sign. */
+export function shownCents(cents: bigint, places: number): string {
+  const digits = sizeOf(cents)
+    .toString()
+    .padStart(places + 1, '0');
+  const whole = digits
+    .slice(0, digits.length - places)
+    .replaceAll(/\B(?=(?:\d{3})+$)/gu, ',');
+  return places ? `${whole}.${digits.slice(-places)}` : whole;
+}
+/** As a field of a record takes it: 850, 12.5. */
+function storedCents(cents: bigint, places: number): string {
+  const digits = sizeOf(cents)
+    .toString()
+    .padStart(places + 1, '0');
+  const part = places ? digits.slice(-places).replace(/0+$/u, '') : '';
+  const whole = digits.slice(0, digits.length - places);
+  return part ? `${whole}.${part}` : whole;
+}
+const isLink = (id: string) => id.includes(':relation.');
+
+const CLOSED = /^ledger\.closedBooks: (\d{4}-\d{2}-\d{2})/u;
+/** What a refusal of the books, of a record or of a host says to a person. */
+export function rowRefusal(error: unknown): StepRefused | null {
+  for (
+    let at: unknown = error, depth = 0;
+    at instanceof Error && depth < 6;
+    at = at.cause, depth += 1
+  ) {
+    if (at instanceof RowRefusal) return refused(at.reason, at.sentence);
+    const message = at.message.trim();
+    const day = CLOSED.exec(message)?.[1];
+    if (day)
+      return refused(
+        'refused',
+        `The books are closed through ${day}. Name a later day, or ask who may to open that month again. Nothing was done.`,
+      );
+    switch (message.split(':')[0]) {
+      case 'rowMake.taken':
+        return refused('taken');
+      case 'rowMake.undone':
+        return refused('refused', 'This was undone already.');
+      case 'rowMake.refused':
+      case 'ledger.unavailable':
+        return refused('notAllowed');
+      case 'rowMake.notTakenBack':
+      case 'rowMake.notTied':
+      case 'ledger.previewChanged':
+      case 'ledger.staleRevision':
+      case 'bank.lineTaken':
+        return refused('changed');
+      case 'ledger.accountInactive':
+      case 'ledger.accountUnavailable':
+        return refused(
+          'refused',
+          'One of the accounts is not in use in this company. Look at the numbers, or use the account again. Nothing was done.',
+        );
+      case 'ledger.beforeBooksStart':
+        return refused(
+          'refused',
+          'The books of this company start later than that day. Nothing was done.',
+        );
+      case 'ledger.controlRoleRefused':
+        return refused(
+          'refused',
+          'One of the accounts is kept by its own papers (what customers owe, what you owe suppliers), so nothing is booked on it by hand. Match the line with the paper instead.',
+        );
+      case 'bank.entryFinished':
+      case 'bank.entryFinishedReopen':
+      case 'bank.reconciliationLocked':
+        return refused(
+          'refused',
+          'It is on a bank statement that is finished. Reopen the statement first. Nothing was done.',
+        );
+    }
+  }
+  const books = booksRefused(error);
+  return books ? refused('refused', books) : null;
+}
+
+export interface RowMakeEngines {
+  readonly engines: readonly StepEngine[];
+}
+
+export function rowMakeEngines(options: {
+  readonly pool: Pool;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'invoke' | 'previewTaskEligibility'
+  >;
+  readonly mediation: SemanticOperationMediationAuthority;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly rowsOf: SourceRowsOfRecord;
+  readonly receipts: FormReceipts;
+  readonly hosts: readonly RowHost[];
+  /** The engine of a kind of the catalogue: the undo of a posted record. */
+  readonly engineOf: (kind: string) => StepEngine | null;
+}): readonly StepEngine[] {
+  const { pool, operationGateway, mediation, queryGateway, rowsOf } = options;
+  type View = Parameters<typeof operationGateway.invoke>[0];
+  const hostOf = (thing: string) =>
+    options.hosts.find((one) => one.thing === thing) ?? null;
+  const rulesOf = (view: RequestRuntimeView): readonly RowRule[] =>
+    ((view.projections.query.payload as { readonly rowRules?: unknown })
+      .rowRules ?? []) as readonly RowRule[];
+  const sourceOf = (view: RequestRuntimeView, sourceId: string) =>
+    (view.engines?.sources ?? []).find((one) => one.sourceId === sourceId);
+  const catalogOf = (view: RequestRuntimeView) =>
+    parsePinnedOperationCatalog(view.projections.operation.payload);
+  const asJson = (view: RequestRuntimeView) =>
+    catalogOf(view) as unknown as readonly Json[];
+  /** The rules for a thing, whichever source shows it. */
+  const rulesFor = (view: RequestRuntimeView, thing: string) =>
+    rulesOf(view).filter(
+      ({ sourceId }) => sourceOf(view, sourceId)?.carries?.thing === thing,
+    );
+  /** What a press is on: the thing and its key. */
+  const pressedOn = (view: RequestRuntimeView, on: StepThing) => {
+    if (on.rowId !== null) {
+      const thing = on.sourceId && sourceOf(view, on.sourceId)?.carries?.thing;
+      return thing ? { thing, key: on.rowId } : null;
+    }
+    return on.entityId && on.recordId
+      ? { thing: on.entityId, key: on.recordId }
+      : null;
+  };
+
+  const rowIn = async (
+    view: RequestRuntimeView,
+    company: string,
+    source: ProvidedSource,
+    key: string,
+  ): Promise<RowRead | null> => {
+    const found = await rowsOf(view, {
+      sourceId: source.sourceId,
+      company,
+      rowIds: [key],
+      most: 1,
+    });
+    const row = found?.rows[0];
+    return row ? readRow(source, row.rowId, row.values) : null;
+  };
+
+  /** What of a rule this row does not meet, in words. */
+  const missesOf = (rule: RowRule, row: RowRead): readonly string[] => {
+    const { direction, amount, when } = rule;
+    const misses: string[] = [];
+    if (direction && (row.cents === null || row.cents === 0n))
+      misses.push('it has no amount');
+    else if (direction && row.cents! < 0n !== (direction === 'out'))
+      misses.push(
+        direction === 'out'
+          ? 'the rule is for money out, and this came in'
+          : 'the rule is for money in, and this went out',
+      );
+    if (amount) {
+      const places = placesOf(amount.currency);
+      const said = places === null ? null : centsOf(amount.value, places);
+      const size = row.cents === null ? null : sizeOf(row.cents);
+      const holds =
+        said !== null &&
+        size !== null &&
+        row.currency === amount.currency &&
+        (amount.is === 'equal' ? size === said : size <= said);
+      if (!holds)
+        misses.push(
+          row.currency !== amount.currency || size === null || said === null
+            ? `the rule is for ${amount.currency}`
+            : `the rule says ${amount.is === 'equal' ? '' : 'at most '}${shownCents(said, places!)}, this is ${shownCents(size, places!)}`,
+        );
+    }
+    if (when) {
+      const values = sourceValues(row.source);
+      misses.push(
+        ...conditionMisses(when, valueOf(row), null).map(
+          (one) => `it is not so that ${conditionWords(one, values)}`,
+        ),
+      );
+    }
+    return misses;
+  };
+
+  const figureOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { of }: Extract<RowTake, { kind: 'rate' }>,
+    day: string | null,
+    currency: string,
+  ): Promise<bigint> => {
+    const before =
+      day === null
+        ? undefined
+        : new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+    const source = sourceOf(view, of.sourceId);
+    const column = source?.columns.find((one) => one.columnId === of.columnId);
+    const found =
+      source &&
+      (await rowsOf(view, {
+        sourceId: of.sourceId,
+        company,
+        most: source.limits.rows,
+        ...(before && { day: before }),
+      }));
+    if (!found || column?.value.kind !== 'money')
+      throw new RowRefusal(
+        'refused',
+        'A part is worked out from a figure that is not shown to you, or is not there any more. Nothing was done.',
+      );
+    const unit = column.value.currency;
+    const rows = found.rows.filter(
+      ({ values }) =>
+        values[of.where.columnId] === of.where.value &&
+        (typeof unit === 'string' ? unit : values[unit.columnId]) === currency,
+    );
+    if (rows.length > 1)
+      throw new RowRefusal(
+        'refused',
+        `More than one figure of ${source.label} has the value ${of.where.value}. Nothing was done.`,
+      );
+    const cents = centsOf(
+      rows[0]?.values[of.columnId] ?? '0',
+      placesOf(currency)!,
+    );
+    return cents === null ? 0n : sizeOf(cents);
+  };
+
+  /** Every value of what this rule makes of this row, or why it cannot. */
+  const planOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    row: RowRead,
+    rule: RowRule,
+    day: string | null,
+    /** The parts a person put together, in place of the rule's. */
+    parts: NonNullable<RowRule['make']['lines']>['parts'] | null,
+  ): Promise<RowPlan> => {
+    const { make } = rule;
+    const storage = (await storageOf(pool, view)) as StorageTargetPayloadV1;
+    const bounds = new Map(
+      storage.entities.flatMap(({ columns }) =>
+        columns.map(
+          (one) =>
+            [
+              one.canonicalFieldId,
+              one.fieldContract.bounds.maximumLength,
+            ] as const,
+        ),
+      ),
+    );
+    const places = placesOf(row.currency);
+    const valueFrom = ({
+      fieldId,
+      value,
+    }: RowField): readonly [string, string][] => {
+      const of = (): string | null => {
+        switch (value.from) {
+          case 'column':
+            return row.values[value.columnId] || (value.or ?? null);
+          case 'fixed':
+            return value.value;
+          case 'direction':
+            return row.cents !== null && row.cents < 0n ? value.out : value.in;
+          case 'day':
+            return day;
+          case 'size':
+            return row.cents === null || places === null
+              ? null
+              : storedCents(row.cents, places);
+        }
+      };
+      const found = of();
+      if (found === null || found === '') return [];
+      const most = bounds.get(fieldId);
+      // Words of a row may be longer than the field that keeps them.
+      return [
+        [
+          fieldId,
+          value.from === 'column' && most && found.length > most
+            ? `${found.slice(0, most - 1).trimEnd()}…`
+            : found,
+        ],
+      ];
+    };
+    const valuesFrom = (fields: readonly RowField[]) =>
+      Object.fromEntries(fields.flatMap(valueFrom));
+    const known = new Map(
+      rowActs(asJson(view), make.entityId).map((one) => [one.operationId, one]),
+    );
+    const acts = make.then.map((id) => known.get(id));
+    if (acts.some((one) => one === undefined))
+      throw new RowRefusal(
+        'refused',
+        `A step of “${rule.label}” is not there any more, or cannot be taken back. Change the rule in Customize. Nothing was done.`,
+      );
+    const lines: { cents: bigint; fields: Record<string, string> }[] = [];
+    const wanted = make.lines;
+    if (wanted) {
+      if (row.cents === null || row.cents === 0n || places === null)
+        throw new RowRefusal(
+          'refused',
+          'This row has no amount that can be split. Nothing was done.',
+        );
+      const chosen = parts ?? wanted.parts;
+      const takes: HowMuch[] = [];
+      for (const { take } of chosen)
+        takes.push(
+          take.kind === 'amount'
+            ? { kind: 'amount', cents: centsOf(take.amount, places) ?? 0n }
+            : take.kind === 'rate'
+              ? {
+                  kind: 'rate',
+                  percent: take.percent,
+                  over: take.over,
+                  of: await figureOf(view, company, take, day, row.currency!),
+                }
+              : take,
+        );
+      const split = splitParts(row.cents, takes);
+      if ('problem' in split)
+        throw new RowRefusal(
+          'refused',
+          split.problem.why === 'nothing'
+            ? `Part ${String(split.problem.part + 1)} comes to 0.00. Nothing was done.`
+            : split.problem.why === 'tooMuch'
+              ? `The parts come to more than ${shownCents(row.cents, places)}, or leave nothing for the last one. Nothing was done.`
+              : split.problem.why === 'notAPercent'
+                ? `Part ${String(split.problem.part + 1)} is no percent. Write it as 80 or 12.5.`
+                : 'The last part takes what is left, and only that one.',
+        );
+      if (wanted.whole)
+        lines.push({ cents: row.cents, fields: valuesFrom(wanted.whole) });
+      chosen.forEach((part, at) =>
+        lines.push({
+          cents: split.parts[at]!,
+          fields: valuesFrom(part.fields),
+        }),
+      );
+    }
+    return {
+      rule,
+      entityId: make.entityId,
+      day,
+      fields: valuesFrom(make.fields),
+      lines,
+      acts: acts as readonly RowAct[],
+    };
+  };
+
+  /** One operation under a request of its own; what it refuses ends all. */
+  const stepOf =
+    (view: RequestRuntimeView, company: string, key: string) =>
+    async (
+      part: string,
+      operationId: string,
+      inputOf: (
+        child: RequestRuntimeView,
+      ) => Promise<Readonly<Record<string, unknown>>>,
+    ): Promise<number> =>
+      withConfirmedStepRequest(
+        view,
+        openedRecordKey(key, `${part} request`),
+        async (child) => {
+          const input = (await inputOf(child)) as unknown as ImmutableJsonValue;
+          const { confirmation } = catalogOf(child).find(
+            (one) => one.operationId === operationId,
+          )!;
+          const done = await operationGateway.invoke(
+            child as View,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input: input as never,
+              idempotencyKey: openedRecordKey(key, part),
+              // The one yes covers every step of it.
+              confirmationGrant:
+                confirmation === 'none'
+                  ? null
+                  : mediation.issueConfirmationGrant(
+                      child as View,
+                      operationId,
+                      input as never,
+                    ),
+            },
+            mediation.issueInvocation(child as View, 'UI', company),
+          );
+          if (done.outcome !== 'succeeded') throw new RowRefusal('unavailable');
+          return done.readBack?.revision ?? 0;
+        },
+      );
+  const locked = (view: RequestRuntimeView, keys: readonly string[]) =>
+    withRecordWrite(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        for (const key of keys)
+          await client.query(
+            'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+            [key],
+          );
+      },
+    );
+  const keyOfRow = (
+    { tenantId, environmentId }: RequestRuntimeView,
+    company: string,
+    thing: string,
+    key: string,
+  ) => `row.make:${tenantId}:${environmentId}:${company}:${thing}:${key}`;
+  const recordOf = (key: string) => openedRecordKey(key, 'row record');
+
+  /** Makes it and ties it, or only tries. */
+  const make = async (
+    view: RequestRuntimeView,
+    company: string,
+    row: Pick<RowRead, 'thing' | 'key' | 'source' | 'currency'>,
+    plan: RowPlan,
+    key: string,
+    proof: Readonly<Record<string, unknown>>,
+    how: 'try' | 'yes',
+  ): Promise<{ readonly books: boolean }> => {
+    const context = trustedContextForRequestRuntimeView(view);
+    const catalog = catalogOf(view);
+    const host = hostOf(row.thing);
+    const { entityId, rule } = plan;
+    const made: RowMade = { entityId, recordId: recordOf(key) };
+    const step = stepOf(view, company, key);
+    const inputFor = (
+      operationId: string,
+      recordId: string,
+      values: Readonly<Record<string, string>>,
+      links: Readonly<Record<string, string>> = {},
+    ) => {
+      const operation = catalog.find((one) => one.operationId === operationId)!;
+      const system =
+        'inputContract' in operation
+          ? operation.inputContract?.systemInput
+          : undefined;
+      const all = Object.entries(values);
+      return Promise.resolve({
+        recordId,
+        values: Object.fromEntries(all.filter(([id]) => !isLink(id))),
+        relations: {
+          ...Object.fromEntries(all.filter(([id]) => isLink(id))),
+          ...links,
+        },
+        ...(system ? { [system.argumentKey]: company } : {}),
+      });
+    };
+    let books = false;
+    await (how === 'try' ? rehearseConfirmedSteps : commitConfirmedSteps)(
+      pool,
+      context,
+      how === 'try' ? randomUUID() : key,
+      async () => {
+        await locked(view, [
+          ...(rule.once
+            ? [
+                `row.rule:${view.tenantId}:${view.environmentId}:${company}:${rule.ruleId}`,
+              ]
+            : []),
+          keyOfRow(view, company, row.thing, row.key),
+        ]);
+        await host?.hold(view, company, row.key);
+        const create = createOf(asJson(view), entityId)!;
+        let revision = await step('row record', create, () =>
+          inputFor(create, made.recordId, plan.fields),
+        );
+        const { lines } = rule.make;
+        if (lines && plan.lines.length) {
+          const places = placesOf(row.currency)!;
+          const storage = await storageOf(pool, view);
+          const lineType = storage.relations.find(
+            ({ relationId }) => relationId === lines.relationId,
+          )!.sourceEntityId;
+          const createLine = createOf(asJson(view), lineType)!;
+          for (const [at, line] of plan.lines.entries())
+            await step(`row line ${String(at + 1)}`, createLine, () =>
+              inputFor(
+                createLine,
+                openedRecordKey(key, `row line ${String(at + 1)} record`),
+                {
+                  ...line.fields,
+                  [lines.amountFieldId]: storedCents(line.cents, places),
+                  ...(lines.numberFieldId && {
+                    [lines.numberFieldId]: String(at + 1),
+                  }),
+                },
+                { [lines.relationId]: made.recordId },
+              ),
+            );
+        }
+        for (const [at, act] of plan.acts.entries())
+          revision = await step(
+            `row act ${String(at + 1)}`,
+            act.operationId,
+            async (child) => {
+              const operation = catalog.find(
+                (one) => one.operationId === act.operationId,
+              )!;
+              if (!act.posts || !declaresJournalCostObject(operation as never))
+                return { recordId: made.recordId, expectedRevision: revision };
+              // Its Post wants the digest of what it posts.
+              const { rows } = await withRecordWrite(
+                pool,
+                trustedContextForRequestRuntimeView(child),
+                (client) =>
+                  client.query<{
+                    plan: { revision: number; postingDigest: string };
+                  }>(
+                    'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
+                    [
+                      view.release.releaseId,
+                      act.operationId,
+                      company,
+                      made.recordId,
+                    ],
+                  ),
+              );
+              const seen = rows[0]!.plan;
+              return {
+                recordId: made.recordId,
+                expectedRevision: seen.revision,
+                arguments: { postingDigest: seen.postingDigest },
+              };
+            },
+          );
+        if (host)
+          books = await withConfirmedStepRequest(
+            view,
+            openedRecordKey(key, 'row tie request'),
+            (child) =>
+              host.tie(
+                child,
+                company,
+                row.key,
+                made,
+                openedRecordKey(key, 'row tie'),
+              ),
+          );
+        await withRecordWrite(pool, context, (client) =>
+          client.query('SELECT platform.row_make_keep($1,$2,$3)', [
+            view.release.releaseId,
+            company,
+            JSON.stringify({
+              makeId: openedRecordKey(key, 'row make'),
+              thing: row.thing,
+              rowKey: row.key,
+              sourceId: row.source.sourceId,
+              recordTypeId: entityId,
+              recordId: made.recordId,
+              books,
+              ruleId: rule.ruleId,
+              rule: {
+                ...rule,
+                digest: canonicalizeAndHash(rule as never).contentHash,
+              },
+              proof,
+              byItself: false,
+            }),
+          ]),
+        );
+      },
+    );
+    return { books };
+  };
+
+  // ---- What a person reads ------------------------------------------------------
+  const typeLabel = (view: RequestRuntimeView, entityId: string): string => {
+    const found = (
+      view.projections.surface.payload as {
+        readonly surfaces?: readonly {
+          readonly surfaceId: string;
+          readonly label?: unknown;
+        }[];
+      }
+    ).surfaces?.find(
+      ({ surfaceId }) =>
+        surfaceId === `${entityId.replace(':entity.', ':surface.')}_detail`,
+    )?.label;
+    return typeof found === 'string'
+      ? found.replace(/\s+(?:detail|form|list)$/iu, '')
+      : entityId.replace(/^.*:entity\.(?:custom_)?/u, '').replaceAll('_', ' ');
+  };
+  const partsOf = async (
+    view: RequestRuntimeView,
+    row: RowRead,
+    plan: RowPlan,
+  ): Promise<readonly StepPart[]> => {
+    const { lines, entityId } = plan.rule.make;
+    const names = new Map<string, string>();
+    const labelOf = (id: string) =>
+      isLink(id)
+        ? linkLabel(view, entityId, id)
+        : (fieldLabel(view, id) ??
+          id
+            .replace(/^.*:field\./u, '')
+            .replace(/^custom_/u, '')
+            .replaceAll('_', ' '));
+    const linked = plan.lines
+      .flatMap(({ fields }) => Object.entries(fields))
+      .concat(Object.entries(plan.fields))
+      .filter(([id]) => isLink(id));
+    if (linked.length) {
+      const storage = await storageOf(pool, view);
+      for (const [id, record] of linked) {
+        const to = storage.relations.find(
+          ({ relationId }) => relationId === id,
+        )?.targetEntityId;
+        const [named] = to
+          ? await recordChoices(queryGateway, view, to, [], [record])
+          : [];
+        names.set(
+          record,
+          named?.id === record
+            ? named.label
+            : 'A record that is not shown to you',
+        );
+      }
+    }
+    const shown = (value: string) =>
+      names.get(value) ??
+      (/:option\./u.test(value) ? (optionLabel(view, value) ?? value) : value);
+    const columns = [
+      ...new Set(plan.lines.flatMap(({ fields }) => Object.keys(fields))),
+    ];
+    return [
+      { kind: 'facts', rows: factsOf(row) },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'What is made', value: typeLabel(view, entityId) },
+          ...Object.entries(plan.fields).map(([id, value]) => ({
+            label: labelOf(id),
+            value: shown(value),
+          })),
+        ],
+      },
+      ...(lines && plan.lines.length
+        ? [
+            {
+              kind: 'table' as const,
+              title: 'Its lines',
+              columns: [
+                ...columns.map((id) => ({ label: labelOf(id) })),
+                {
+                  label: `Amount, ${row.currency ?? ''}`,
+                  figures: true as const,
+                },
+              ],
+              rows: plan.lines.map(({ fields, cents }) => [
+                ...columns.map((id) => shown(fields[id] ?? '')),
+                shownCents(cents, placesOf(row.currency)!),
+              ]),
+            },
+          ]
+        : []),
+    ];
+  };
+
+  // ---- The rights -----------------------------------------------------------------
+  const lineCreate = async (view: RequestRuntimeView, rule: RowRule) => {
+    const { lines } = rule.make;
+    if (!lines) return [];
+    const type = (await storageOf(pool, view)).relations.find(
+      ({ relationId }) => relationId === lines.relationId,
+    )?.sourceEntityId;
+    const create = type && createOf(asJson(view), type);
+    return create ? [create] : [];
+  };
+  const mayRule = async (
+    view: RequestRuntimeView,
+    company: string,
+    rule: RowRule,
+  ): Promise<boolean> => {
+    const create = createOf(asJson(view), rule.make.entityId);
+    if (!create) return false;
+    for (const operationId of [
+      create,
+      ...(await lineCreate(view, rule)),
+      ...rule.make.then,
+    ])
+      if (
+        (await operationGateway.previewTaskEligibility(
+          view as View,
+          [operationId],
+          company,
+        )) !== 'eligible'
+      )
+        return false;
+    return true;
+  };
+  const mayThing = async (
+    view: RequestRuntimeView,
+    thing: string,
+    company: string,
+  ) => (await hostOf(thing)?.may(view, company)) ?? true;
+
+  const doneAs = (
+    view: RequestRuntimeView,
+    company: string,
+    entityId: string,
+    key: string,
+    books: boolean | null,
+  ): StepDone => ({
+    kind: 'done',
+    says: [
+      books === false
+        ? 'It is made. The row itself stays open until what was made is in the books.'
+        : 'It is made and booked.',
+    ],
+    made: [
+      {
+        entityId,
+        recordId: recordOf(key),
+        company,
+        label: typeLabel(view, entityId),
+      },
+    ],
+  });
+
+  // ---- Book -----------------------------------------------------------------------
+  const book: StepEngine = {
+    kind: 'makeFromRow',
+    may: async (view, on) => {
+      const pressed =
+        on.rowId === null && on.recordId === null ? null : pressedOn(view, on);
+      const thing =
+        pressed?.thing ??
+        (on.sourceId
+          ? sourceOf(view, on.sourceId)?.carries?.thing
+          : on.entityId);
+      if (!thing || !on.company) return false;
+      if (!(await mayThing(view, thing, on.company))) return false;
+      for (const rule of rulesFor(view, thing))
+        if (await mayRule(view, on.company, rule)) return true;
+      return false;
+    },
+    did: async (view, on, requestKey) => {
+      const creates = [
+        ...new Set(
+          rulesOf(view).flatMap(
+            ({ make: { entityId } }) => createOf(asJson(view), entityId) ?? [],
+          ),
+        ),
+      ];
+      for (const create of creates)
+        if (
+          await options.receipts(
+            view,
+            [create],
+            openedRecordKey(requestKey, 'row record'),
+          )
+        )
+          return doneAs(
+            view,
+            on.company ?? '',
+            rulesOf(view).find(
+              ({ make: { entityId } }) =>
+                createOf(asJson(view), entityId) === create,
+            )!.make.entityId,
+            requestKey,
+            null,
+          );
+      return null;
+    },
+    read: async (view, on, answers, { filled, search }) => {
+      const pressed = pressedOn(view, on);
+      const { company } = on;
+      if (!pressed || !company) return refused('unavailable');
+      const rules: RowRule[] = [];
+      for (const rule of rulesFor(view, pressed.thing))
+        if (await mayRule(view, company, rule)) rules.push(rule);
+      if (!rules.length || !(await mayThing(view, pressed.thing, company)))
+        return refused('notAllowed');
+      // The row as each source of a rule shows it; most often one.
+      const rows = new Map<string, RowRead>();
+      for (const id of new Set(rules.map(({ sourceId }) => sourceId))) {
+        const read = await rowIn(
+          view,
+          company,
+          sourceOf(view, id)!,
+          pressed.key,
+        );
+        if (read) rows.set(id, read);
+      }
+      const row = [...rows.values()][0];
+      if (!row) return refused('notFound');
+      if (row.done)
+        return refused('refused', 'This is matched already. Nothing was done.');
+      const judged = rules.flatMap((rule) => {
+        const at = rows.get(rule.sourceId);
+        return at && fitsRows(rule)
+          ? [
+              {
+                ruleId: rule.ruleId,
+                label: rule.label,
+                misses: missesOf(rule, at),
+              },
+            ]
+          : [];
+      });
+      const fit = fittingRule(judged);
+      const nameOf = (id: string) =>
+        rules.find(({ ruleId }) => ruleId === id)!.label;
+      const said =
+        fit.fits === 'one'
+          ? `Your rule “${nameOf(fit.ruleId)}” fits.`
+          : fit.fits === 'several'
+            ? `${String(fit.ruleIds.length)} of your rules fit: ${fit.ruleIds.map(nameOf).join(', ')}. Choose one.`
+            : fit.fits === 'almost'
+              ? fit.guesses
+                  .map(
+                    (one) =>
+                      `“${nameOf(one.ruleId)}” almost fits: ${one.miss}.`,
+                  )
+                  .join(' ')
+              : null;
+      const byHand = rules.filter((rule) => !fitsRows(rule));
+      const starts =
+        fit.fits === 'one'
+          ? fit.ruleId
+          : fit.fits === 'none' && byHand.length === 1
+            ? byHand[0]!.ruleId
+            : '';
+      const rule = rules.find(
+        ({ ruleId }) => ruleId === (answers.rule ?? starts),
+      );
+      const asks = rule?.make.lines?.asks;
+      const linkTo = asks?.linkId
+        ? (await storageOf(pool, view)).relations.find(
+            ({ relationId }) => relationId === asks.linkId,
+          )?.targetEntityId
+        : undefined;
+      const chosen = Object.entries(answers)
+        .filter(([id, value]) => /^parts\.\d+\.beside$/u.test(id) && value)
+        .map(([, value]) => value);
+      const asking: StepAsking = {
+        kind: 'ask',
+        parts: [{ kind: 'facts', rows: factsOf(row) }],
+        starts: { rule: starts, day: row.day ?? '' },
+        choices: {
+          rule: rules.map(({ ruleId, label }) => ({ id: ruleId, label })),
+          'parts.how': [
+            { id: 'amount', label: 'This amount' },
+            { id: 'share', label: 'Percent of it' },
+            { id: 'rest', label: 'What is left' },
+          ],
+          ...(linkTo && {
+            'parts.beside': await recordChoices(
+              queryGateway,
+              view,
+              linkTo,
+              Object.entries(search)
+                .filter(([id]) => /^parts\.\d+\.beside$/u.test(id))
+                .map(([, words]) => words),
+              chosen,
+              company,
+            ),
+          }),
+        },
+        hints: [...(said ? [said] : [])],
+        closed: {
+          ...(row.day === null && {
+            day: 'It has no day of its own; what is made keeps the day it says.',
+          }),
+          ...(rule &&
+            !asks && {
+              parts: rule.make.lines
+                ? `As “${rule.label}” says. The review shows each part.`
+                : 'What this makes has no lines.',
+            }),
+        },
+        problem: null,
+      };
+      if (!filled) return asking;
+      if (!rule)
+        return { ...asking, problem: 'Choose what it is, from the list.' };
+      const parts = asks ? partsTyped(rule, answers) : null;
+      if (parts && 'problem' in parts)
+        return { ...asking, problem: parts.problem };
+      const of = rows.get(rule.sourceId);
+      if (!of) return refused('notFound');
+      const day = row.day === null ? null : (answers.day ?? row.day);
+      try {
+        const plan = await planOf(
+          view,
+          company,
+          of,
+          rule,
+          day,
+          parts?.parts ?? null,
+        );
+        const proof = {
+          row: of.values,
+          fits: fit.fits,
+          rules: judged.map(({ ruleId, misses }) => ({ ruleId, misses })),
+        };
+        const tried = await make(
+          view,
+          company,
+          of,
+          plan,
+          randomUUID(),
+          proof,
+          'try',
+        );
+        return {
+          kind: 'review',
+          parts: [
+            ...(await partsOf(view, of, plan)),
+            {
+              kind: 'follows',
+              sentences: [
+                ...(said ? [said] : []),
+                ...plan.acts.map(({ label }) => `Then: ${label}.`),
+                tried.books
+                  ? 'It is posted, and the line is matched with it. A line is a cost once: if a bill for it comes later, undo this first.'
+                  : 'The row itself stays open until what is made is in the books.',
+                ...(day !== null && row.day !== null && day !== row.day
+                  ? [`The row is of ${row.day}, and this is dated ${day}.`]
+                  : []),
+                'One press takes all of it back, on the list of what was made.',
+              ],
+            },
+          ],
+          agreed: { company, plan: plainPlan(plan), row: of.values } as never,
+          locks: null,
+          run: async ({ requestKey }) => {
+            try {
+              const { books } = await make(
+                view,
+                company,
+                of,
+                plan,
+                requestKey,
+                proof,
+                'yes',
+              );
+              return doneAs(view, company, plan.entityId, requestKey, books);
+            } catch (error) {
+              const why = rowRefusal(error);
+              if (why) return why;
+              throw error;
+            }
+          },
+        } satisfies StepReading;
+      } catch (error) {
+        const why = rowRefusal(error);
+        if (why) return why;
+        throw error;
+      }
+    },
+  };
+
+  // ---- Undo -----------------------------------------------------------------------
+  interface Kept {
+    readonly thing: string;
+    readonly rowKey: string;
+    readonly recordTypeId: string;
+    readonly recordId: string;
+    readonly books: boolean;
+    readonly rule: RowRule;
+    readonly live: boolean;
+    readonly archived: boolean;
+  }
+  const kept = async (
+    view: RequestRuntimeView,
+    company: string,
+    makeId: string,
+    marks: boolean,
+  ): Promise<Kept> =>
+    (
+      await (marks
+        ? withRecordWrite(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              client.query<{ kept: Kept }>(
+                'SELECT platform.row_make_undo($1,$2,$3,true) AS kept',
+                [view.release.releaseId, company, makeId],
+              ),
+          )
+        : rehearseConfirmedSteps(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            randomUUID(),
+            () =>
+              withRecordWrite(
+                pool,
+                trustedContextForRequestRuntimeView(view),
+                (client) =>
+                  client.query<{ kept: Kept }>(
+                    'SELECT platform.row_make_undo($1,$2,$3,false) AS kept',
+                    [view.release.releaseId, company, makeId],
+                  ),
+              ),
+          ))
+    ).rows[0]!.kept;
+  /** What takes the record back: the opposite of its entry, or its removal. */
+  const backOf = (view: RequestRuntimeView, { rule, recordTypeId }: Kept) => {
+    const acts = rowActs(asJson(view), recordTypeId);
+    const posted = rule.make.then.some(
+      (id) =>
+        acts.find(({ operationId }) => operationId === id)?.undo === 'turnBack',
+    );
+    return posted
+      ? ({ how: 'turnBack' } as const)
+      : ({
+          how: 'archive',
+          operationId: archiveOf(asJson(view), recordTypeId),
+        } as const);
+  };
+  const revisionOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { recordTypeId, recordId }: Kept,
+  ): Promise<number | null> => {
+    const query = (
+      view.projections.query.payload as {
+        readonly queries: readonly {
+          readonly queryId: string;
+          readonly queryType: string;
+          readonly lifecycle: string;
+          readonly sourceEntityId: string;
+          readonly readModel?: unknown;
+          readonly legalEntityScope?: {
+            readonly cardinality: string;
+            readonly operand: { readonly parameterId: string };
+          };
+        }[];
+      }
+    ).queries.find(
+      (one) =>
+        one.queryType === 'get' &&
+        one.lifecycle === 'active' &&
+        one.sourceEntityId === recordTypeId &&
+        one.readModel === undefined,
+    );
+    if (!query) return null;
+    const scope = query.legalEntityScope;
+    const { records } = await queryGateway.invoke(
+      view as never,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      } as never,
+    );
+    return records[0]?.revision ?? null;
+  };
+  const undoing = async (
+    view: RequestRuntimeView,
+    company: string,
+    makeId: string,
+    found: Kept,
+    revision: number | null,
+    key: string,
+    how: 'try' | 'yes',
+  ): Promise<readonly StepPart[]> => {
+    const host = hostOf(found.thing);
+    const made: RowMade = {
+      entityId: found.recordTypeId,
+      recordId: found.recordId,
+    };
+    let parts: readonly StepPart[] = [];
+    await (how === 'try' ? rehearseConfirmedSteps : commitConfirmedSteps)(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      how === 'try' ? randomUUID() : key,
+      async () => {
+        await locked(view, [
+          keyOfRow(view, company, found.thing, found.rowKey),
+        ]);
+        // First of all: only then does the row let go of what it is tied to.
+        await kept(view, company, makeId, true);
+        if (host && found.books)
+          await withConfirmedStepRequest(
+            view,
+            openedRecordKey(key, 'row untie request'),
+            (child) =>
+              host.untie(
+                child,
+                company,
+                found.rowKey,
+                made,
+                openedRecordKey(key, 'row untie'),
+              ),
+          );
+        const back = backOf(view, found);
+        // Somebody removed it before: the row is only let go.
+        if (found.archived) return;
+        if (back.how === 'archive') {
+          if (!back.operationId || revision === null)
+            throw new RowRefusal('notAllowed');
+          await stepOf(view, company, key)('row undo', back.operationId, () =>
+            Promise.resolve({
+              recordId: found.recordId,
+              expectedRevision: revision,
+            }),
+          );
+          return;
+        }
+        parts = await withConfirmedStepRequest(
+          view,
+          openedRecordKey(key, 'row undo request'),
+          async (child) => {
+            const engine = options.engineOf('turnBack');
+            const on: StepThing = { ...made, company, rowId: null };
+            if (!engine || !(await engine.may(child, on, {})))
+              throw new RowRefusal('notAllowed');
+            const opened = await engine.read(
+              child,
+              on,
+              {},
+              { filled: false, search: {} },
+            );
+            if (opened.kind === 'refused')
+              throw new RowRefusal('refused', opened.sentence);
+            const reading =
+              opened.kind === 'ask'
+                ? await engine.read(child, on, opened.starts, {
+                    filled: true,
+                    search: {},
+                  })
+                : opened;
+            if (reading.kind === 'refused')
+              throw new RowRefusal('refused', reading.sentence);
+            if (reading.kind !== 'review') throw new RowRefusal('unavailable');
+            const done = await reading.run({
+              requestKey: openedRecordKey(key, 'row undo'),
+              proof: null,
+              carry: null,
+              stillAgreed: () => true,
+            });
+            if (done.kind === 'refused')
+              throw new RowRefusal('refused', done.sentence);
+            return reading.parts.filter(({ kind }) => kind !== 'follows');
+          },
+        );
+      },
+    );
+    return parts;
+  };
+  const undo: StepEngine = {
+    kind: 'undoMake',
+    may: async (view, { company }) => {
+      if (!company) return false;
+      for (const rule of rulesOf(view))
+        if (await mayRule(view, company, rule)) return true;
+      return false;
+    },
+    did: async (view, _on, requestKey) =>
+      (await options.receipts(
+        view,
+        [
+          ...new Set(
+            rulesOf(view).flatMap(({ make: { entityId, then } }) => [
+              ...then,
+              ...(archiveOf(asJson(view), entityId)
+                ? [archiveOf(asJson(view), entityId)!]
+                : []),
+            ]),
+          ),
+        ],
+        openedRecordKey(requestKey, 'row undo'),
+      ))
+        ? { kind: 'done', says: ['The booking is undone.'] }
+        : null,
+    read: async (view, { company, rowId }, _answers, { filled }) => {
+      if (!company || !rowId) return refused('unavailable');
+      if (!filled) return { kind: 'ask', parts: [], starts: {}, problem: null };
+      try {
+        const found = await kept(view, company, rowId, false);
+        if (!found.live) return refused('refused', 'This was undone already.');
+        const revision = found.archived
+          ? null
+          : await revisionOf(view, company, found);
+        const parts = await undoing(
+          view,
+          company,
+          rowId,
+          found,
+          revision,
+          randomUUID(),
+          'try',
+        );
+        const back = backOf(view, found);
+        return {
+          kind: 'review',
+          parts: [
+            {
+              kind: 'facts',
+              rows: [
+                {
+                  label: 'What was made',
+                  value: {
+                    entityId: found.recordTypeId,
+                    recordId: found.recordId,
+                    company,
+                    label: typeLabel(view, found.recordTypeId),
+                    ...(found.archived && { archived: true as const }),
+                  },
+                },
+                { label: 'By', value: found.rule.label },
+              ],
+            },
+            ...parts,
+            {
+              kind: 'follows',
+              sentences: [
+                ...(found.books ? ['The match of the row is undone.'] : []),
+                found.archived
+                  ? 'The record was removed before. Only the row is let go.'
+                  : back.how === 'archive'
+                    ? 'The record is removed; its history stays.'
+                    : 'Both entries stay in the books, and each names the other.',
+                'The row is open again, also where its month is closed. No rule books it by itself any more: a person does.',
+              ],
+            },
+          ],
+          agreed: {
+            company,
+            makeId: rowId,
+            revision,
+            archived: found.archived,
+          },
+          locks: null,
+          run: async ({ requestKey }) => {
+            try {
+              await undoing(
+                view,
+                company,
+                rowId,
+                found,
+                revision,
+                requestKey,
+                'yes',
+              );
+              return { kind: 'done', says: ['The booking is undone.'] };
+            } catch (error) {
+              const why = rowRefusal(error);
+              if (why) return why;
+              throw error;
+            }
+          },
+        };
+      } catch (error) {
+        const why = rowRefusal(error);
+        if (why) return why;
+        throw error;
+      }
+    },
+  };
+  return Object.freeze([Object.freeze(book), Object.freeze(undo)]);
+}
+
+/** A row as its source told it, in what a rule goes by. */
+export function readRow(
+  source: ProvidedSource,
+  rowId: string,
+  values: Readonly<Record<string, string | null>>,
+): RowRead {
+  const { carries } = source;
+  const columnOf = (id: string | undefined) =>
+    source.columns.find(({ columnId }) => columnId === id);
+  const amount = columnOf(carries?.amount?.columnId);
+  const currency =
+    amount?.value.kind !== 'money'
+      ? null
+      : typeof amount.value.currency === 'string'
+        ? amount.value.currency
+        : (values[amount.value.currency.columnId] ?? null);
+  const places = placesOf(currency);
+  const typed = amount && values[amount.columnId];
+  const done = carries?.done;
+  return {
+    source,
+    thing: carries!.thing,
+    key: rowId,
+    values,
+    day: (carries?.day && values[carries.day.columnId]) ?? null,
+    cents: typed && places !== null ? centsOf(typed, places) : null,
+    currency,
+    words: (carries?.words && values[carries.words.columnId]) ?? '',
+    done: done !== undefined && values[done.columnId] === done.value,
+  };
+}
+
+/** A value of the row, as the condition language reads it. */
+const valueOf =
+  ({ source, values }: RowRead) =>
+  (operand: ConditionValue['operand']): ValidationScalar | null => {
+    if (operand.kind !== 'engine') return null;
+    const column = source.columns.find(
+      ({ columnId }) => columnId === operand.valueId,
+    );
+    const value = column && (values[column.columnId] ?? null);
+    if (!column || value === null || value === undefined || value === '')
+      return null;
+    const { value: of } = column;
+    switch (of.kind) {
+      case 'date':
+        return { kind: 'date', value: value.slice(0, 10) };
+      case 'yesNo':
+        return { kind: 'boolean', value: value === 'true' || value === 'yes' };
+      case 'count':
+      case 'quantity':
+      case 'money':
+        return {
+          kind: 'decimal',
+          value,
+          precision: 38,
+          scale: 18,
+          currency:
+            of.kind !== 'money'
+              ? null
+              : typeof of.currency === 'string'
+                ? of.currency
+                : (values[of.currency.columnId] ?? null),
+          unit: null,
+        };
+      // A moment is no day until a company says where; a rule is not asked it.
+      case 'instant':
+        return null;
+      default:
+        return { kind: 'text', value };
+    }
+  };
+
+/** The row as a person knows it: its short columns, one under the other. */
+function factsOf(row: RowRead) {
+  return row.source.columns.flatMap(({ columnId, label, value }) => {
+    const text = row.values[columnId];
+    if (!text || value.kind === 'record' || value.kind === 'page') return [];
+    const option =
+      value.kind === 'choice'
+        ? value.options.find(({ optionId }) => optionId === text)?.label
+        : undefined;
+    return [{ label, value: option ?? text }];
+  });
+}
+
+/** What was typed under "What it goes to", as parts of this rule. */
+function partsTyped(
+  { make }: RowRule,
+  answers: StepAnswers,
+):
+  | { readonly parts: NonNullable<RowRule['make']['lines']>['parts'] }
+  | { readonly problem: string } {
+  const lines = make.lines!;
+  const { fieldId, linkId } = lines.asks!;
+  const pattern = lines.parts
+    .at(-1)!
+    .fields.filter((one) => one.fieldId !== fieldId && one.fieldId !== linkId);
+  const numbers = [
+    ...new Set(
+      Object.keys(answers).flatMap((id) => {
+        const at = /^parts\.(\d+)\./u.exec(id)?.[1];
+        return at !== undefined && answers[id] ? [Number(at)] : [];
+      }),
+    ),
+  ].sort((a, b) => a - b);
+  const typed = numbers.map((at) => {
+    const of = (name: string) => answers[`parts.${String(at)}.${name}`] ?? '';
+    return {
+      to: of('to'),
+      beside: of('beside'),
+      how: of('how'),
+      much: of('much'),
+    };
+  });
+  if (!typed.length) return { problem: 'Say what it goes to.' };
+  const lasts = typed.filter(({ how }) => how === 'rest');
+  if (lasts.length !== 1)
+    return {
+      problem: 'One part takes “What is left”, so that nothing is missing.',
+    };
+  if (typed.some(({ how, much }) => how !== 'rest' && !much))
+    return {
+      problem: 'Say how much each part is, or that it takes what is left.',
+    };
+  return {
+    parts: [...typed.filter(({ how }) => how !== 'rest'), ...lasts].map(
+      ({ to, beside, how, much }) => ({
+        take:
+          how === 'amount'
+            ? { kind: 'amount' as const, amount: much }
+            : how === 'share'
+              ? { kind: 'share' as const, percent: much }
+              : { kind: 'rest' as const },
+        fields: [
+          ...pattern,
+          { fieldId, value: { from: 'fixed' as const, value: to } },
+          ...(linkId && beside
+            ? [
+                {
+                  fieldId: linkId,
+                  value: { from: 'fixed' as const, value: beside },
+                },
+              ]
+            : []),
+        ],
+      }),
+    ),
+  };
+}
+
+/** The plan without big numbers of the language, for the digest of a yes. */
+const plainPlan = ({ rule, entityId, day, fields, lines, acts }: RowPlan) => ({
+  rule: canonicalizeAndHash(rule as never).contentHash,
+  entityId,
+  day,
+  fields,
+  lines: lines.map((one) => ({ cents: one.cents.toString(), ...one.fields })),
+  acts: acts.map(({ operationId }) => operationId),
+});

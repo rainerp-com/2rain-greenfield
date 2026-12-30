@@ -172,6 +172,7 @@ const BANK_READS: Readonly<
     'bank_source_lines',
     {
       account: BANK_LINES.account,
+      account_number: BANK_LINES.accountNumber,
       day: BANK_LINES.day,
       words: BANK_LINES.words,
       amount: BANK_LINES.amount,
@@ -229,7 +230,8 @@ registerEngineSourceReader({
     if (!rows.length) return { kind: 'refused' };
     return {
       kind: 'statement',
-      text: `SELECT b.*, $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b`,
+      // The number of an account has no space, and stands before its name.
+      text: `SELECT b.*,${'account_number' in columns ? " split_part(b.account, ' ', 1) AS account_number," : ''} $4::text AS company FROM north_star_internal.${from}($1, $2, $3, false) b`,
       values: [
         ...gate(at).slice(0, 3),
         `${companyOf(at)} ${at.companies[0]!.company}`,

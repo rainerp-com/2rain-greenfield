@@ -19,7 +19,12 @@ import { figuresInList } from './figure-columns.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import type { RecordPart } from './record-parts.js';
-import { recordSourceList } from './record-sources.js';
+import {
+  RECORDS_PROVIDER,
+  recordSource,
+  recordSourceList,
+} from './record-sources.js';
+import { rowRulesIn, sourcesOfRules } from './row-rule.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
 import {
@@ -118,6 +123,10 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(id);
       figures.add(id);
     }
+  // BANK-RULES-1: a rule reads its rows, and figures of other sources. The lists
+  // of the company are worked out below, for its catalogue does not hold them.
+  const ofRules = sourcesOfRules(rowRulesIn(definition));
+  for (const id of ofRules) if (recordSourceList(id) === null) sources.add(id);
   // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
   for (const { lifecycle, report } of surfaces) {
     const read = report?.body.engine?.sourceId;
@@ -126,7 +135,13 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
   }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
-  if (!sources.size && !figures.size && !compared.length && !tickActions.length)
+  if (
+    !sources.size &&
+    !figures.size &&
+    !compared.length &&
+    !tickActions.length &&
+    !ofRules.length
+  )
     return null;
   const catalogue = engineCatalogue(definition);
   return Object.freeze({
@@ -137,11 +152,18 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
     reminders: sources.has(REMINDERS_SOURCE)
       ? reminderDueTypes(definition)
       : [],
-    sources: [...catalogue.sources.values()].flatMap((one) => {
-      const { ready, ...source } = one;
-      void ready;
-      return sources.has(source.sourceId) ? [source] : [];
-    }),
+    sources: [
+      ...[...catalogue.sources.values()].flatMap((one) => {
+        const { ready, ...source } = one;
+        void ready;
+        return sources.has(source.sourceId) ? [source] : [];
+      }),
+      ...ofRules.flatMap((id) => {
+        const source =
+          recordSourceList(id) === null ? null : recordSource(definition, id);
+        return source ? [{ ...source, provider: RECORDS_PROVIDER }] : [];
+      }),
+    ],
     figures: [...catalogue.figures.values()].filter(({ figureId }) =>
       figures.has(figureId),
     ),

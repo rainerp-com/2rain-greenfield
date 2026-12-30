@@ -97,6 +97,10 @@ export type SourceRowsOfRecord = (
     /** Which record; without it all the source's rows (CODE-FLOW-1). */
     readonly entityId?: string;
     readonly recordId?: string;
+    /** BANK-RULES-1: these rows alone, by their own IDs. */
+    readonly rowIds?: readonly string[];
+    /** BANK-RULES-1: how it stood at the end of this day, for a source of a day. */
+    readonly day?: string;
     readonly most: number;
   },
 ) => Promise<{
@@ -325,6 +329,9 @@ export function createSourceListReader(options: {
                   ...(reaches && {
                     period: { from: reaches.since, to: today },
                   }),
+                  ...(source.speaksOf === 'day' && {
+                    day: asked.day ?? today,
+                  }),
                   person: await personOf(client),
                   own,
                   hidden,
@@ -366,7 +373,13 @@ export function createSourceListReader(options: {
                     `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
                 )
                 .join('')}
-                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
+                 FROM (${text}) r ${
+                   only
+                     ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}`
+                     : asked.rowIds
+                       ? `WHERE r.row_id = ANY(${bind(asked.rowIds)}::text[])`
+                       : ''
+                 }
                 ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
               values,
             );
