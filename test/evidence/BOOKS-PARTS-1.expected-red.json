@@ -157,6 +157,28 @@
           "expected": "PLACED_THING_RETIRED"
         }
       ]
+    },
+    {
+      "name": "bp1-upgrade-takes-the-buttons",
+      "claim": "A new version that no longer brings the acts a company has as Tasks of a page is not taken before the company placed them: no button is lost by an upgrade. The mutant takes it.",
+      "file": "packages/customization/src/acts-that-go.ts",
+      "original": "  if (!gone.length) return null;\n",
+      "replacement": "  if (gone.length < 999) return null;\n",
+      "test": {
+        "files": ["test/postgres/books-parts-older.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-as-it-was: no button is lost, and the new version is taken after a yes",
+          "expected": "So that no button is lost"
+        },
+        {
+          "file": "test/postgres/books-parts-older.test.ts",
+          "name": "books-older-changed: no button is lost, and the new version is taken after a yes",
+          "expected": "So that no button is lost"
+        }
+      ]
     }
   ]
 }

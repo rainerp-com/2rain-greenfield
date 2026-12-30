@@ -534,6 +534,39 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
   assert.match(runtime, /class="surface-grid"[^`]*data-surface-id=/u);
 });
 
+test('LEARN-1 S2 item 6: a non-create tour opens the list, then follows the person to the record and its button', () => {
+  const archive = guide.document.tasks.find(
+    (candidate) =>
+      candidate.operationId === 'northstar.app:operation.legal_entity_archive',
+  )!;
+  const list = '/?surface=northstar.app%3Asurface.legal_entity_list';
+  const record = `/?surface=northstar.app%3Asurface.legal_entity_detail&record=r1`;
+  assert.deepEqual(
+    archive.steps.map((step) => step.kind),
+    ['open', 'open', 'press', 'approve', 'result'],
+  );
+  assert.equal(guideTourDestination(archive, 0, null), list);
+  // The record step never invents a record: the person stays where they are.
+  assert.equal(guideTourDestination(archive, 1, list), list);
+  assert.equal(guideTourDestination(archive, 2, record), record);
+  const state = { roleKey: 'admin', taskId: archive.taskId, step: 1 };
+  const opening = renderGuideTourBanner(archive, state, list);
+  assert.match(
+    opening,
+    /data-guide-tour-anchor="surface" data-guide-tour-target="northstar\.app:surface\.legal_entity_detail"/u,
+  );
+  assert.match(opening, /Open one from the list, and the tour follows you\./u);
+  const pressing = renderGuideTourBanner(
+    archive,
+    { ...state, step: 2 },
+    record,
+  );
+  assert.match(
+    pressing,
+    /data-guide-tour-anchor="action" data-guide-tour-target="northstar\.app:operation\.legal_entity_archive"/u,
+  );
+});
+
 test('BOOKS-PARTS-1: the guide of a new company teaches nothing of the books, which no page has', () => {
   const { tasks, places, recordTypes } = guide.document;
   assert.ok(tasks.length > 60 && places.length > 10);

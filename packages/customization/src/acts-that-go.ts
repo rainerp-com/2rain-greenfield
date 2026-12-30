@@ -101,7 +101,8 @@ export function actsThatGoSentence(
 }
 
 /** Whether a change does this and nothing else: the one change that can be made
- * while a new version waits for it. */
+ * while a new version waits for it. Taking buttons off such a page is part of it:
+ * a full page has no room for the parts before. */
 export function onlyKeepsActs(design: unknown, change: unknown): boolean {
   const { kind, patches } = change as Row;
   const members = kind === 'changeSet' ? (patches as readonly Row[]) : [change];
@@ -110,11 +111,14 @@ export function onlyKeepsActs(design: unknown, change: unknown): boolean {
     members.length > 0 &&
     (members as readonly Row[]).every(
       (one) =>
-        one.kind === 'declareEnginePart' &&
-        one.show === true &&
-        waiting.some(
-          ({ part, page }) => part.partId === one.part && page === one.page,
-        ),
+        (one.kind === 'declareEnginePart' &&
+          one.show === true &&
+          waiting.some(
+            ({ part, page }) => part.partId === one.part && page === one.page,
+          )) ||
+        (one.kind === 'addPopupActionRevision' &&
+          one.status === 'retired' &&
+          waiting.some(({ page }) => page === one.surface)),
     )
   );
 }

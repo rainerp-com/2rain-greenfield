@@ -2886,14 +2886,65 @@ test(
                 [{ state: 'open', items: 0 }],
                 'a month completed on a review from before the change',
               );
+              // The items change between page 1 and page 2 of one review: page 1
+              // is read and held, a cheque of an earlier day is booked, and only
+              // then page 2 is read. That cheque was on no page.
+              const read = 'platform.bank_completion_review';
+              const takes = '(uuid,uuid,bigint,jsonb)';
+              await pool.query(
+                `ALTER FUNCTION ${read}${takes} RENAME TO bank_completion_review_held;
+                 CREATE FUNCTION ${read}${takes} RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+                   SET search_path = pg_catalog, pg_temp AS $held$
+                   DECLARE page jsonb := platform.bank_completion_review_held($1,$2,$3,$4);
+                   BEGIN PERFORM pg_advisory_xact_lock_shared(859001); RETURN page; END $held$;
+                 REVOKE ALL ON FUNCTION ${read}${takes} FROM PUBLIC;
+                 GRANT EXECUTE ON FUNCTION ${read}${takes} TO north_star_runtime`,
+              );
+              const holder = await owner.connect();
+              let mixed: { readonly html: string };
+              try {
+                await holder.query('SELECT pg_advisory_lock(859001)');
+                const reviewing = prepare('complete', { bank: '1000' });
+                try {
+                  for (let held = false, tries = 0; !held; tries += 1) {
+                    assert.ok(tries < 200, 'page 1 was never read');
+                    await new Promise((go) => setTimeout(go, 25));
+                    held = (
+                      await pool.query<{ held: boolean }>(
+                        `SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory'
+                           AND objid=859001 AND NOT granted) AS held`,
+                      )
+                    ).rows[0]!.held;
+                  }
+                  await cash('2026-06-01', -7);
+                } finally {
+                  await holder.query('SELECT pg_advisory_unlock(859001)');
+                }
+                mixed = await reviewing;
+              } finally {
+                holder.release();
+                await pool.query(
+                  `DROP FUNCTION ${read}${takes};
+                   ALTER FUNCTION platform.bank_completion_review_held${takes} RENAME TO bank_completion_review`,
+                );
+              }
+              assert.ok(
+                !hasYes(mixed.html),
+                'a page read after the items changed was shown as part of the same review',
+              );
+              assert.match(
+                decoded(mixed.html),
+                /The outstanding items changed while they were being reviewed/u,
+              );
+              assert.doesNotMatch(mixed.html, /[Tt]ype (?:a )?page/u);
               const done = await confirm(
                 await prepare('complete', { bank: '1000' }),
               );
               assert.equal(done.status, 200, done.html.slice(0, 400));
               assert.deepEqual(
                 await state(),
-                [{ state: 'completed', items: 55 }],
-                'the confirmed month did not complete with all 55 reviewed items',
+                [{ state: 'completed', items: 56 }],
+                'the confirmed month did not complete with all 56 reviewed items',
               );
               // July: an empty statement of the second account, reviewed, then
               // discarded and started again before the confirmation.
