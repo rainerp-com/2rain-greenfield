@@ -7,7 +7,8 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { request, type IncomingHttpHeaders } from 'node:https';
+import type { IncomingHttpHeaders } from 'node:http';
+import { request } from 'node:https';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,17 +20,35 @@ import { writeSiteHost } from '../../apps/api/src/site-host.js';
 import { startSite } from '../../apps/api/src/site-main.js';
 import type { PageAnswer, SiteAnswer } from '../../apps/api/src/site-pages.js';
 import type { Json } from './outside-door-world.js';
-import { viewIdOf } from './outside-fixture.js';
-import { VIEW } from './outside-lines-world.js';
+import { jobStage, viewIdOf } from './outside-fixture.js';
+import { JOB_NAME, OF_JOB, VIEW, WHAT } from './outside-lines-world.js';
 import {
   ALL_VIEW,
   CHANGES_OF_PARTS,
   partsWorld,
 } from './outside-parts-world.js';
 import { shopWith } from './outside-visitor-world.js';
+import { entity, field, JOB, MACHINE, TASK } from './role-reads-fixture.js';
 
 export const WEST = 'shop.harbour.test';
 export const EAST = 'shop.eastern.test';
+/** A date with a time of a job, of a task and of a machine, each entered with
+ * the zone of its place. */
+const due = (local: string) => ({
+  kind: 'addDateTimeField',
+  schemaVersion: 'northstar.date-time-field/v1',
+  target: { kind: 'tenantRecordType', recordTypeId: entity(local) },
+  fieldId: field(`${local}_due_back`),
+  label: 'Due back',
+  required: false,
+  zoneSource: { kind: 'perRecordIana', version: 'v1' },
+});
+export const DUE = {
+  job: field(`${JOB}_due_back`),
+  task: field(`${TASK}_due_back`),
+  machine: field(`${MACHINE}_due_back`),
+} as const;
+const DUES = 'When it is due';
 export const pageIdOf = (of: Json, title: string) =>
   String(
     (of.outsidePages as Json[]).find((one) => one.title === title)!.pageId,
@@ -46,6 +65,22 @@ export const siteShop = shopWith(
     mode: 'light',
   },
   ...CHANGES_OF_PARTS,
+  ...[JOB, TASK, MACHINE].map(due),
+  (now: Json) => ({
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'everyone',
+    title: DUES,
+    stages: [jobStage(now, 'Done')],
+    fields: [JOB_NAME, DUE.job, `${OF_JOB}>${DUE.machine}`],
+    lines: [WHAT, DUE.task],
+  }),
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: DUES,
+    parts: [`cards ${viewIdOf(now, DUES)}`],
+  }),
   (now: Json) => ({
     kind: 'declareOutsidePage',
     audience: 'everyone',
@@ -65,6 +100,8 @@ export const addressOf = (of: Json, title: string) =>
   String(
     (of.outsidePages as Json[]).find((one) => one.title === title)!.address,
   );
+
+export const DUE_VIEW = viewIdOf(siteShop.design, DUES);
 
 const free = () =>
   new Promise<number>((resolve, reject) => {

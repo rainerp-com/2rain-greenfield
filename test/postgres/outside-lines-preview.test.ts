@@ -8,6 +8,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
+import {
+  drawingOfRecord,
+  sitePage,
+  type RecordAnswer,
+} from '../../apps/api/src/site-pages.js';
 import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
@@ -51,16 +56,15 @@ import { photo } from '../helpers/made-pictures.js';
 import { shopWith } from '../helpers/outside-visitor-world.js';
 import { entity, installed, VISIT } from '../helpers/role-reads-fixture.js';
 
-/** A date with a time, one that is only a day, and a text that a form offers as
- * a choice: what the reader gives of them is less than what staff read
- * elsewhere. A date with a time that a company made itself cannot be in a view
- * today (`outside-page.test.ts`). */
+/** A date with a time that the company made itself, a built-in one, one that is
+ * only a day, and a text that a form offers as a choice. */
 const COUNT = 'stock_count';
 const SEEN = `northstar.app:field.${VISIT}_show_outside`;
 const OF_COUNT = `northstar.app:relation.${VISIT}_count`;
 const COUNTED = `northstar.app:field.${COUNT}_counted_at`;
 const RECORDED = `northstar.app:field.${COUNT}_recorded_at`;
 const REASON = `northstar.app:field.${COUNT}_reason_code`;
+const DUE = `northstar.app:field.${VISIT}_due_back`;
 const WHEN = 'When it was counted';
 const CHANGES: Parameters<typeof shopWith> = [
   ...CHANGES_OF_PARTS,
@@ -77,6 +81,15 @@ const CHANGES: Parameters<typeof shopWith> = [
     required: false,
   },
   {
+    kind: 'addDateTimeField',
+    schemaVersion: 'northstar.date-time-field/v1',
+    target: { kind: 'tenantRecordType', recordTypeId: entity(VISIT) },
+    fieldId: DUE,
+    label: 'Due back',
+    required: false,
+    zoneSource: { kind: 'perRecordIana', version: 'v1' },
+  },
+  {
     kind: 'declareOutsideView',
     entity: entity(VISIT),
     audience: 'everyone',
@@ -84,6 +97,7 @@ const CHANGES: Parameters<typeof shopWith> = [
     onlyWhen: SEEN,
     fields: [
       `northstar.app:field.${VISIT}_name`,
+      DUE,
       ...[RECORDED, COUNTED, REASON].map((one) => `${OF_COUNT}>${one}`),
     ],
   },
@@ -97,7 +111,7 @@ const CHANGES: Parameters<typeof shopWith> = [
 const made = shopWith(...CHANGES);
 const { design } = made;
 const { column, table } = keptIn(made);
-const release = installed((authored) => {
+const asADay = (authored: Json): Json => {
   // Its form keeps this one as a day alone, as an order keeps its date.
   const form = (authored.surfaces as Json[]).find(({ surfaceId }) =>
     String(surfaceId).endsWith(`${COUNT}_form`),
@@ -127,10 +141,16 @@ const release = installed((authored) => {
         : one,
     ),
   };
-}, CHANGES);
+};
+const release = installed(asADay as never, CHANGES);
 let w: Awaited<ReturnType<typeof previewWorld>>;
 before(async () => {
-  w = await previewWorld('outside-lines-preview', release, design, 'everyone');
+  w = await previewWorld(
+    'outside-lines-preview',
+    release,
+    asADay(design),
+    'everyone',
+  );
 });
 after(async () => {
   await w?.app.close();
@@ -151,6 +171,28 @@ const visited = async (record: string, view = VIEW) => {
   const { seen } = rows[0]!;
   assert.ok(seen);
   return asRead(seen);
+};
+
+/** What stands on the page itself, but for the addresses. */
+const mainOf = (html: string) =>
+  html
+    .slice(html.indexOf('<main'), html.indexOf('</main>'))
+    .replaceAll(/(?:href|src)="[^"]*"/gu, 'to=""');
+/** The same record as `staff site` draws it, from what its reader gives. */
+const drawnBySite = async (record: string, view = VIEW) => {
+  const { rows } = await w.reader.query<{ seen: RecordAnswer }>(
+    'SELECT platform.outside_record($1,$2,$3) AS seen',
+    [w.door, view, record],
+  );
+  return mainOf(
+    sitePage(
+      'Harbour Tools',
+      drawingOfRecord({ language: 'en', look: null }, view, rows[0]!.seen, {
+        record: () => '/r/1.a',
+        picture: () => '/p/1.a',
+      }),
+    ),
+  );
 };
 
 const finish = async (id: string) => {
@@ -366,8 +408,9 @@ test('a choice or a currency that this release does not know is told to nobody, 
   // A line keeps its place; what it lacks leaves an empty cell, no dash.
   assert.deepEqual(
     preview.lines.map((line) => line.filter(([, text]) => text !== '')),
-    seen.lines,
+    seen.lines!.map((line) => line.filter(([, text]) => text !== '')),
   );
+  assert.equal(await drawnBySite(job), mainOf(html));
   assert.deepEqual(preview.lines[0]!.at(-2), ['Kind', '']);
   assert.ok(!preview.values.some(([label]) => label === 'Machine · Size'));
   assert.ok(!preview.lines[0]!.some(([label]) => label === 'Charge'));
@@ -507,7 +550,7 @@ test('a picture, an address, lines and links of one view read the same for staff
   );
 });
 
-test('a date with a time, one that is only a day and a text offered as a choice read as the reader gives them, and no better', async () => {
+test('a date with a time, one that is only a day and a text offered as a choice read the same for staff as on the site', async () => {
   const place = randomUUID();
   // All companies share the places.
   const shared = await w.invokeAs(w.ana, 'location_create', {
@@ -529,22 +572,39 @@ test('a date with a time, one that is only a day and a text offered as a choice 
   // 17:00 of 10 December in Edmonton is midnight of the next day in UTC.
   await put(COUNT, count, REASON, 'DAMAGE');
   await put(COUNT, count, RECORDED, '2026-12-10T17:00:00-07:00');
-  const visit = await w.made(VISIT, { name: 'Count day', show_outside: true });
+  const visit = await w.made(VISIT, {
+    name: 'Count day',
+    show_outside: true,
+    due_back: {
+      schemaVersion: 'northstar.date-time-value/v1',
+      civil: '2026-12-10T17:00',
+      zone: 'America/Edmonton',
+    },
+  });
   await put(VISIT, visit, OF_COUNT, count);
   const view = viewIdOf(design, WHEN);
   const { html, ...preview } = await previewed(visit, view);
   const seen = await visited(visit, view);
   assert.deepEqual(preview.values, seen.values);
-  // In these words: UTC, and the value a choice is kept by.
+  // In these words: the hour of the place, a day, and the words of a choice.
   const plain = (values: readonly unknown[][]) =>
     values.map(([label, text]) => [
       label,
       String(text).replaceAll('\u202f', ' '),
     ]);
   assert.deepEqual(plain(preview.values), [
+    ['Due back', 'Dec 10, 2026, 17:00'],
     ['Count · Recorded at', 'Dec 11, 2026, 12:00 AM UTC'],
-    ['Count · Counted at', 'Dec 10, 2026, 12:00 AM UTC'],
-    ['Count · Reason code', 'DAMAGE'],
+    ['Count · Counted at', 'Dec 10, 2026'],
+    ['Count · Reason code', 'Unrecorded damage'],
   ]);
-  assert.doesNotMatch(html, /Unrecorded damage/u);
+  assert.doesNotMatch(html, /DAMAGE/u);
+  assert.equal(await drawnBySite(visit, view), mainOf(html));
+  // A code that no form gives words to is left out, never told.
+  await put(COUNT, count, REASON, 'ELSEWHERE');
+  const other = await previewed(visit, view);
+  assert.doesNotMatch(other.html, /ELSEWHERE/u);
+  assert.match(bandOf(other.html).join(' '), /“Count · Reason code” in/u);
+  assert.deepEqual(other.values, (await visited(visit, view)).values);
+  assert.equal(await drawnBySite(visit, view), mainOf(other.html));
 });

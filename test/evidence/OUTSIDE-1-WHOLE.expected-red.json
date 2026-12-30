@@ -149,7 +149,7 @@
     {
       "name": "outside-whole-reader-changed-alone",
       "claim": "The condition of the reader is not changed without that of the worker.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0413_outside_site.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "format(' AND r.%I IS NOT FALSE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {

@@ -187,6 +187,16 @@ export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
   true,
 );
 
+/** No picture beside the title. It has an address with us, so that a browser
+ * neither asks for one nor needs leave to load another kind of address. */
+export const OUTSIDE_ICON_HREF = registerStaticAsset(
+  'outside-icon',
+  'svg',
+  'image/svg+xml',
+  Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf8'),
+  false,
+);
+
 /** The marks a text may have; everything else is plain words. */
 function words(text: string, heading: (words: string) => string): string {
   return text
@@ -413,7 +423,7 @@ export function drawOutsidePage({
   });
   return {
     attributes: `lang="${language}"${lookAttributes(look)}`,
-    head: `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${h(title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}">${brandLink(look)}`,
+    head: `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="${OUTSIDE_ICON_HREF}"><title>${h(title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}">${brandLink(look)}`,
     header: `<header class="outside-head">${h(company)}</header>`,
     heading: main
       ? ''

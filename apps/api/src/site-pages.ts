@@ -2,6 +2,7 @@ import type { CompanyLook } from '../../../packages/canonical-model/src/company-
 import { escapeHtml as h } from '../../web/src/html.js';
 import {
   drawOutsidePage,
+  OUTSIDE_ICON_HREF,
   OUTSIDE_STYLESHEET_HREF,
   outsideName,
   outsideText,
@@ -215,7 +216,7 @@ export function sitePage(company: string, drawing: SiteDrawing): string {
  * other says that it comes back. */
 const fixed = (word: 'notHere' | 'shortly'): string => {
   const text = OUTSIDE_WORDS.en[word];
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${h(text)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><main class="outside-main"><section class="outside-words"><h1>${h(text)}</h1></section></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="${OUTSIDE_ICON_HREF}"><title>${h(text)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><main class="outside-main"><section class="outside-words"><h1>${h(text)}</h1></section></main></body></html>`;
 };
 export const NOT_HERE = fixed('notHere');
 export const SHORTLY = fixed('shortly');

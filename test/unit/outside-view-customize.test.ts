@@ -1858,6 +1858,62 @@ test('where a price rule keeps its prices is offered nowhere, and a view that sh
   const problem = outsideViewProblem(view(authored));
   assert.equal(problem?.subject, shows);
   assert.match(problem.rule, /is where a price rule keeps its prices/u);
+
+  // The text stays in the field when the rule is taken off, and in each field
+  // it was copied into: both stay kept off, by what they held.
+  const copied = usual.find(
+    (id) => !kept.includes(id) && id.endsWith('_name'),
+  )!;
+  const fills = {
+    lineFills: [{ label: 'Copy over', map: [{ from: shows, to: copied }] }],
+  };
+  const former = lived(authored, { ...without, ...fills });
+  assert.equal(
+    former.get(shows),
+    'the price rule that kept its proposal there',
+  );
+  const later = outsideTypes(without, former).find(
+    (t) => t.entityId === AGREEMENT,
+  )!;
+  const still = [...later.fields, ...later.lines.flatMap((l) => l.fields)].map(
+    ({ id }) => id,
+  );
+  for (const id of [shows, copied]) assert.ok(!still.includes(id), id);
+  assert.equal(
+    newFormerCostProblem(without, view(without), former)?.subject,
+    copied === field('custom_agreement_name') ? copied : shows,
+  );
+  // The door reads the same of each release that goes live.
+  assert.deepEqual(
+    Object.keys(outsideNoteOf(onAPage(view(without)), former).costs).sort(),
+    [...new Set([shows, copied])]
+      .filter((id) => [field('custom_agreement_name'), shows].includes(id))
+      .sort(),
+  );
+  // Where no rule ever kept a proposal nothing is held back.
+  assert.ok(
+    outsideTypes(without, lived(without, without))
+      .find((t) => t.entityId === AGREEMENT)!
+      .fields.some(({ id }) => id === shows || id === copied),
+  );
+});
+/** The views of a design on a page for whom they are. */
+const onAPage = (def: Json): Json => ({
+  ...def,
+  outsidePages: [
+    {
+      schemaVersion: 'v6',
+      pageId: 'northstar.app:outside_page.all',
+      address: 'all',
+      title: 'All',
+      audience: 'customer',
+      parts: (def.outsideViews as Json[]).map(({ viewId }) => ({
+        kind: 'records',
+        viewId,
+        as: 'cards',
+      })),
+    },
+  ],
 });
 
 test('a field that holds the number of another record is offered nowhere', () => {

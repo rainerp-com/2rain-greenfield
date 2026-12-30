@@ -180,7 +180,9 @@ export const asRead = (seen: OneRecord) => {
     name: name![1] === '–' || name![1] === LEFT ? 'Without a name' : name![1],
     values: values.filter(([, text]) => text !== LEFT),
     title: seen.lines?.label,
-    lines: seen.lines?.lines.map(({ fields }) => said(fields)),
+    lines: seen.lines?.lines.map(({ fields }) =>
+      said(fields).filter(([, text]) => text !== LEFT),
+    ),
     more: seen.lines?.more,
   };
 };

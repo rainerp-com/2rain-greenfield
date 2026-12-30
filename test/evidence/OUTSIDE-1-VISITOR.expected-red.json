@@ -41,7 +41,7 @@
     {
       "name": "outside-visitor-company-in-the-condition",
       "claim": "A visitor never reads the record of another company than the door’s.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0413_outside_site.sql",
       "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-visitor-archived",
       "claim": "An archived or merged record is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0413_outside_site.sql",
       "original": " AND r.%I IS NULL', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": " AND (true OR r.%I IS NULL)', place->>'table', place->>'archived')\n    || CASE WHEN place->>'company' IS NULL THEN '' ELSE format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-visitor-yes",
       "claim": "A record that does not say yes is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0413_outside_site.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-visitor-stage",
       "claim": "A record in a stage that was not signed is not shown.",
-      "file": "db/migrations/0412_outside_customer.sql",
+      "file": "db/migrations/0413_outside_site.sql",
       "original": "format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {

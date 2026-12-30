@@ -519,7 +519,7 @@ test('an address of an old key leads to the new one, and says so only of what is
 test('styles and fonts are the same for everybody and kept for a year', () =>
   asking({ site: () => Promise.resolve(null) }, async (get) => {
     const sheets = hrefs((await get('/')).body).filter((to) =>
-      to.startsWith('/assets/'),
+      to.endsWith('.css'),
     );
     assert.equal(sheets.length, 2);
     for (const sheet of sheets) {

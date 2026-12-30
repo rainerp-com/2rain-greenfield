@@ -8,6 +8,7 @@ import {
   StaffServicesRefusal,
   assertSeparateWorkerAccount,
   noWorkerNotice,
+  serviceEntry,
   serviceEnvironment,
   staffServices,
 } from '../../apps/api/src/staff-services.js';
@@ -63,6 +64,8 @@ test('staff services refuses the worker beside an internet-facing service unless
     // HARDEN-1 review (owner ruling 5): the scanner parses uploaded
     // documents and may not share an account with the worker.
     'scanner,worker',
+    // OUTSIDE-1: nor may the public site.
+    'site,worker',
   ])
     assert.throws(
       () => assertSeparateWorkerAccount(staffServices(listed), {}),
@@ -138,14 +141,32 @@ test('staff services refuses any privileged database setting beside an internet-
     );
   // Each listed service's own settings are accepted, explicitly named.
   assert.doesNotThrow(() =>
-    assertSeparateWorkerAccount(staffServices('identity,erp,contact,scanner'), {
-      STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/x',
-      STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/x',
-      STAFF_APPROVAL_DATABASE_URL: 'postgresql://approval@db/x',
-      CONTACT_READER_DATABASE_URL: 'postgresql://contact@db/x',
-      DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
-    }),
+    assertSeparateWorkerAccount(
+      staffServices('identity,erp,contact,scanner,site'),
+      {
+        STAFF_IDENTITY_DATABASE_URL: 'postgresql://identity@db/x',
+        STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime@db/x',
+        STAFF_APPROVAL_DATABASE_URL: 'postgresql://approval@db/x',
+        CONTACT_READER_DATABASE_URL: 'postgresql://contact@db/x',
+        DOCUMENT_SCANNER_DATABASE_URL: 'postgresql://scanner@db/x',
+        SITE_VISITOR_DATABASE_URL: 'postgresql://visitor@db/x',
+      },
+    ),
   );
+  // OUTSIDE-1: the site has its own login alone, and a file of its own that
+  // loads nothing of the application for staff.
+  assert.deepEqual(
+    Object.keys(
+      serviceEnvironment('site', {
+        SITE_VISITOR_DATABASE_URL: 'x',
+        STAFF_RUNTIME_DATABASE_URL: 'y',
+        STAFF_IDENTITY_DATABASE_URL: 'z',
+      }),
+    ),
+    ['SITE_VISITOR_DATABASE_URL'],
+  );
+  assert.match(serviceEntry('site'), /\/site-main\.ts$/u);
+  assert.match(serviceEntry('contact'), /\/staff-main\.ts$/u);
   // The worker on its own account may hold every privileged login.
   assert.doesNotThrow(() =>
     assertSeparateWorkerAccount(staffServices('worker'), {
@@ -162,6 +183,39 @@ test('staff services refuses any privileged database setting beside an internet-
     }).STAFF_SOMETHING_NEW_DATABASE_URL,
     undefined,
   );
+});
+
+// OUTSIDE-1: the command starts that file, and says why it does not start.
+test('staff site refuses in its own words, and beside no other login', () => {
+  const run = (settings: Record<string, string>) =>
+    spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'apps/api/src/staff-main.ts', 'site'],
+      {
+        env: {
+          PATH: process.env.PATH,
+          ICU_TIMEZONE_FILES_DIR: process.env.ICU_TIMEZONE_FILES_DIR,
+          ...settings,
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      },
+    );
+  const without = run({});
+  assert.deepEqual(
+    [without.status, without.stdout, without.stderr],
+    [1, '', 'The site needs the setting SITE_ORIGIN.\n'],
+  );
+  const beside = run({
+    SITE_ORIGIN: 'https://shop.harbour.test',
+    STAFF_RUNTIME_DATABASE_URL: 'postgresql://runtime:hunter2@db/x',
+  });
+  assert.equal(beside.status, 1);
+  assert.match(
+    beside.stderr,
+    /will not start site while its environment holds STAFF_RUNTIME_DATABASE_URL/u,
+  );
+  assert.doesNotMatch(beside.stderr, /hunter2/u);
 });
 
 // HARDEN-1 review B2: the operator who runs the documented command reads the

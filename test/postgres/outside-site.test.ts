@@ -16,6 +16,7 @@ import {
   readSiteKeys,
 } from '../../apps/api/src/site-address.js';
 import { writeSiteHost } from '../../apps/api/src/site-host.js';
+import { dateTimeComponentId } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   loadMigrations,
   runMigrations,
@@ -25,6 +26,7 @@ import { outcomeOf, type Json } from '../helpers/outside-door-world.js';
 import {
   CHARGE,
   CURRENCY,
+  keptIn,
   KIND,
   makeLineTables,
   OF_JOB,
@@ -33,6 +35,8 @@ import {
 import { ALL_VIEW, RESULT } from '../helpers/outside-parts-world.js';
 import {
   addressOf,
+  DUE,
+  DUE_VIEW,
   EAST,
   linksIn,
   siteShop,
@@ -471,6 +475,65 @@ siteTest(
       await w.restored();
       await w.open();
       assert.deepEqual(await site.get('/'), wrong);
+    } finally {
+      await site.stop();
+    }
+  },
+);
+
+siteTest(
+  'a date with a time says the hour of the place where it was entered, on a record, on a line and through a link',
+  async (w) => {
+    const { connection } = await database;
+    const door = await w.open();
+    // 17:00 of 10 December in Edmonton is midnight of the next day in UTC.
+    const at = (fieldId: string, civil: string | null) => ({
+      [fieldId]: '2026-12-10T17:00:00-07:00',
+      [dateTimeComponentId(fieldId, 'civil')]: civil,
+    });
+    const there = '2026-12-10 17:00:00';
+    const machine = await w.add(MACHINE, {
+      [NAME]: 'Digger',
+      ...at(DUE.machine, '2026-07-01 08:30:00'),
+    });
+    const job = await w.job({ [OF_JOB]: machine, ...at(DUE.job, there) });
+    await w.task(job, 'Dig', at(DUE.task, there));
+    await w.task(job, 'Posts');
+    const seen = (await w.one(door, job, undefined, DUE_VIEW))!;
+    const said = {
+      kind: 'dateTime',
+      label: 'Due back',
+      value: '2026-12-11T00:00:00+00:00',
+      local: '2026-12-10T17:00:00',
+    };
+    assert.deepEqual(seen.fields.slice(1), [
+      said,
+      { ...said, label: 'Machine · Due back', local: '2026-07-01T08:30:00' },
+    ]);
+    assert.deepEqual(
+      seen.lines!.lines.map(({ fields }) => fields[1]),
+      [said, { kind: 'dateTime', label: 'Due back', value: null }],
+    );
+    const site = await startedSite(connection, w.number);
+    try {
+      const { text } = await site.get(
+        `/${addressOf(design, 'When it is due')}`,
+      );
+      const alone = await site.get(linksIn(text, 'r')[0]!);
+      assert.match(
+        alone.text,
+        /<dt>Due back<\/dt><dd>Dec 10, 2026, 17:00<\/dd>/u,
+      );
+      assert.match(alone.text, /<dd>Jul 1, 2026, 08:30<\/dd>/u);
+      assert.match(alone.text, /<td>Dig<\/td><td>Dec 10, 2026, 17:00<\/td>/u);
+      // One that does not know its hour is left out, and never told in UTC.
+      await w.set(
+        JOB,
+        job,
+        `"${keptIn(siteShop).column(JOB, dateTimeComponentId(DUE.job, 'civil'))}"=NULL`,
+      );
+      const unknown = await site.get(linksIn(text, 'r')[0]!);
+      assert.doesNotMatch(unknown.text, /<dt>Due back|Dec 11|UTC/u);
     } finally {
       await site.stop();
     }
