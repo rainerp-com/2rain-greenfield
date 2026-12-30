@@ -48,16 +48,11 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 - A list is read when the form opens, at the review and at the yes; of two people the ledger decides, as before.
 - Who may not see a list of ours types, as before, and the form says why. Only a company's own pick has nothing to type in its place: an empty or kept list of theirs is said, and the question stays closed.
 - In a document with lines each line still carries the whole menu of accounts (should 4 of the second read, left). The one list of the button’s form sends words, which the server turns into the account; the line editor has no such step, and would need one at each of its ways to save.
-- Not all stands on a list: the newest 500 things bought, 5,000 steps between companies, 50 deposits. The rest is written. The assistant's tools are not touched.
-- A bank line names up to five entries of its amount; the others are found or typed. Only one line and one entry that fit each other alone are ticked beforehand.
-- In Customize the answer is a column with a text. A list over 20,000 rows is none to pick from, and it is said.
+- Not all stands on a list: the newest 500 things bought, 5,000 steps between companies, 50 deposits. The rest is written. The assistant's tools are not touched. A bank line names up to five entries of its amount; the others are found or typed. Only one line and one entry that fit each other alone are ticked beforehand. In Customize the answer is a column with a text. A list over 20,000 rows is none to pick from, and it is said.
 - "Move money" of a design that exists keeps its text for the currency, with the three currencies under it: another kind of question would put its buttons to rest.
 
 ## Found on the way and cured
-- One release with the bank alone failed its own check: a question's list now keeps what it rests on, an engine's extra offer does not.
-- Two things bought in one entry read alike: their line stands beside them. One "taken back" was sent with the day the form had filled in, and refused: such a day falls away (`alone`).
-- "Move money" on a company's own page asked which company. The reader of lists did not hand a company's own list its columns (`engine-source-list.ts`).
-- A test for kept amounts was empty after a busier test before it: its control found that.
+- One release with the bank alone failed its own check: a question's list now keeps what it rests on, an engine's extra offer does not. Two things bought in one entry read alike: their line stands beside them. One "taken back" was sent with the day the form had filled in, and refused: such a day falls away (`alone`). "Move money" on a company's own page asked which company. The reader of lists did not hand a company's own list its columns (`engine-source-list.ts`).
 
 ## The read of slices 1 and 2 (REVISE at 7abb20d37d), cured
 - Musts 1 (a to f) and 2: each in `books-ease-written`, with a person who may not see the list and with what stands on none of it. Two have one half only: an older deposit and the things that go. More than 500 rows to tick: `ask-from-list`. Must 3: `supplier-credit` takes the name from the catalogue. All shoulds taken.
@@ -65,10 +60,9 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 ## The last round, after the ACCEPT at bba6e9c0d3
 - **1 and 5.** An account with open statements in two currencies: the currency stays asked with its answer; until then the lists say “Choose the currency first” and there is no review. Tested with CAD and USD on one account, sending back what the form holds (`sentBy`), for a bank fee and for matching.
 - **2.** Only digits are looked up among the numbers alone (`pickedByWords`, `pickedOne`), in every place that looks a pick up: the form of a button, the field of a record, Customize. A number that only begins like the typed one is offered by name, never taken. A list that has no number at all is searched by its words, as before. Tested on the made-up list and on a budget row; control `be-only-a-number`.
-- **3.** “12:3” with another line beside it, “12:3:4” and “12:” are refused in words. **6.** The months of wear are marked as a part: an older one is written, such as 2024-03. Tested by taking back a month that is older than the list.
-- **7.** `companyOfForm` answers for the form that is drawn and for the save: the one company of the address. For a record of no company, or an address with two, nothing is offered and the text is typed.
+- **3.** “12:3” with another line beside it, “12:3:4” and “12:” are refused in words. **6.** The months of wear are marked as a part: an older one is written, such as 2024-03. Tested by taking back a month that is older than the list. **7.** `companyOfForm` answers for the form that is drawn and for the save: the one company of the address. For a record of no company, or an address with two, nothing is offered and the text is typed.
 - **8.** Measured with 20,000 bought lines, five times each, the query alone. With 20,000 newer entries of other kinds: 7.6 to 10.2 s before, 0.20 to 0.23 s now. With nothing newer: 0.22 to 0.33 s before, 0.23 to 0.26 s now, the same list both times. On tables PostgreSQL has no statistics of yet both take about 3.7 s.
-- Run again: both types, `ask-from-list` 19, `books-ease-written` 10, `-acts` 11, `-jobs` 21, @RUNS@
+- Run again after it, all green: both types, lint, format; the four files of our own (Gates); on PostgreSQL and in Chromium the 26 other files whose books, buttons or picks the lines touch, among them `bank-reconciliation` 30, `tasks-books` 22, `fixed-assets-product` 19, `forty-again-month`, `small-cures-clicks` 8, `books-parts*`, `books-gaps-*`, `source-rights-everywhere` 2; 6 unit files of the buttons; the surface and general-blocks tests; the controls `be-only-a-number`, `be-bought-things`, `be-empty-menu`, `be-only-a-part`. A file run by hand is started with `--import ./test/helpers/use-books-design.ts`, as the suite does: without it `forty-again-month` and `small-cures-clicks` find no button.
 
 ## For the joiner
 - 0408 is taken: after batch 291 this is 0420 or later. Change it in the record, the lists and the controls, and make the snapshot again. Run `lock-rights` and `outside-visitor` once: the visitor's login gets none of the three functions.
@@ -78,7 +72,7 @@ Typed before → now, and of these copied from another screen (codes, numbers, a
 ## Gates
 Run in the cloud machine (PostgreSQL 16, Node 22.22.2), each file apart; the count is of tests, all green unless said.
 - **Types** (both), lint, format: clean. `scripts/preflight.mjs`: 18 of 19 steps; the other is `test-lock-observability`, below.
-- **Own:** `ask-from-list` 17, `books-ease-acts` 11, `books-ease-written` 9, `books-ease-jobs` 20 (Chromium).
+- **Own:** `ask-from-list` 19, `books-ease-acts` 11, `books-ease-written` 10, `books-ease-jobs` 21 (Chromium).
 - **PostgreSQL and Chromium that the lines touch, 58 files with our own:** among them `bank-reconciliation` 30, `tasks-books` 22, `fixed-assets-product` 19, `forty-again-month` and `-ten`, `supplier-credit` 14, `role-shared-parties` 14, `role-shared-month` 11, `button-forms-clicks` 14, `step-buttons-clicks` 8, `source-lists` 12, `source-rights-everywhere` 2 (each right taken away in turn, both new sources in it), `books-parts-*`, `three-in-one-money-in` and `-out`, `owner-clicks-deposit` and `-bank-receipt`.
 - **Unit, compiler, integration, assistant, architecture: all 775 files once.** What it found is cured: a list that says why it is empty twice, an entry and its line sent apart, a part's line that went away with its neighbour, five lists of names. The run began before those cures; each file it found was run again after them.
 - **Not green here, for this machine alone:** `dependency-boundaries` 17 to 19 and `repository-hygiene` 10 need a real `docker ps`; `test-lock-observability` 8 and 20 need a login that is not root. This packet does not touch what they test.
