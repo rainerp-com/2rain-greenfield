@@ -114,7 +114,11 @@ test('the database gets so many questions at once, and one address does not fill
   const enter = (address: string) => gate.enter('page', address);
   // One address: ten that run or wait, and no eleventh.
   const first = Array.from({ length: open }, () => enter('192.0.2.7'));
-  assert.equal(await enter('192.0.2.7'), null);
+  assert.equal(
+    await Promise.race([enter('192.0.2.7'), pause(20).then(() => 'waits')]),
+    null,
+    'an eleventh question of one address took a place in the queue',
+  );
   const running = await Promise.all(first.slice(0, atOnce));
   let came = 0;
   const others = Array.from({ length: waiting - (open - atOnce) }, (_, n) =>
@@ -335,7 +339,7 @@ test('ten thousand calls bring the database no more questions at once than a few
       assert.equal(seen.get(200), page.address);
       // A page asks twice here: for the site, and for itself.
       assert.equal(calls(), page.address * 2);
-      assert.ok(most() <= page.atOnce, String(most()));
+      assert.ok(most() <= page.atOnce, `${String(most())} questions at once`);
       // From many addresses as well.
       at = 0;
       let n = 0;

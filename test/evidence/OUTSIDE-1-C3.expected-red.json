@@ -70,7 +70,7 @@
         {
           "file": "test/unit/site-limits.test.ts",
           "name": "ten thousand calls bring the database no more questions at once than a few, and those of one address no more than its number",
-          "expected": "10"
+          "expected": "\\d+ questions at once"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/unit/site-limits.test.ts",
           "name": "the database gets so many questions at once, and one address does not fill the queue for all",
-          "expected": "null"
+          "expected": "an eleventh question of one address took a place"
         }
       ]
     },
