@@ -26,6 +26,11 @@
           "file": "test/postgres/person-tell.test.ts",
           "name": "her last role goes after the message was written: its step still ends",
           "expected": "notDone"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in the list of what the assistant did: with its record for who may open it, without one for her alone",
+          "expected": "a message and its proof do not stand under one key"
         }
       ]
     },

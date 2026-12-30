@@ -554,6 +554,7 @@ test(
                     ['Send a message', null, alone, never],
                     ['Send a message', null, 'Your yes', never],
                   ],
+                  'a message and its proof do not stand under one key',
                 );
                 assert.match(String(row(shown.id)!.limits), /ask/iu);
                 assert.ok(
