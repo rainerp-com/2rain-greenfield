@@ -123,6 +123,57 @@ test('the functions of Excel in calculated fields', async (t) => {
     },
   );
 
+  await t.test(
+    'BATCH-290: what is new in a formula waits in the real sign-in',
+    async () => {
+      const closed = async (member: unknown) =>
+        (
+          await w.admin.query<{ closed: boolean }>(
+            'SELECT north_star_internal.staff_member_closed_part($1::jsonb) AS closed',
+            [JSON.stringify(member)],
+          )
+        ).rows[0]!.closed;
+      const field = { kind: 'field', fieldId: heapField(FIRST, 'Count') };
+      const value = (expression: object, more: object = {}) => ({
+        kind: 'addDerivedValue',
+        value: { kind: 'derived', expression, ...more },
+      });
+      // What could be made before may still be drafted, as it was typed too.
+      const twice = {
+        kind: 'arithmetic',
+        operator: 'multiply',
+        left: field,
+        right: { kind: 'decimalLiteral', value: '2' },
+      };
+      assert.equal(await closed(value(twice, { typed: '[Count] * 2' })), false);
+      const call = { kind: 'call', name: 'abs', args: [field] };
+      for (const expression of [
+        call,
+        { ...twice, left: call },
+        { ...twice, left: { ...field, emptyIs: '0' } },
+        { kind: 'round', operand: twice, rounding: 'awayFromZero' },
+      ])
+        assert.equal(
+          await closed(value(expression)),
+          true,
+          JSON.stringify(expression),
+        );
+      assert.equal(await closed(value(twice, { gives: 'text' })), true);
+      const rule = formulaValidationDraft(target, {
+        formula: '[Count] > 0',
+        message: 'Count them.',
+      });
+      assert.equal(await closed(rule), true);
+      assert.equal(
+        await closed({
+          kind: 'addValidation',
+          validation: { check: 'required', fieldId: field.fieldId },
+        }),
+        false,
+      );
+    },
+  );
+
   await t.test('nobody types what a formula works out', async () => {
     const [heap, fieldId] = outOf('CONCAT([Code], " ", [Count])');
     const record = ids.get(heap)!;
