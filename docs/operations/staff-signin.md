@@ -180,6 +180,16 @@ It prints what it opened, the database login that did it, and everything that is
 
 Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 
+## The public site (`staff site`), closed
+
+Nothing starts it: no installation lists it, its login has no password, no host is written, and the word `outsideDoor` is stored for no company. Each of these waits for a yes of the owner.
+
+`staff site` is a process of its own with the login `north_star_visitor` and nothing else; it loads nothing of the application for staff. It needs an operating-system account without any other database login. Its settings are its own: `SITE_ORIGIN` (its HTTPS address, on a domain that neither staff nor customer passkeys belong to), `SITE_RESTORE_NUMBER` (the restore number of the database), `SITE_VISITOR_DATABASE_URL`, `SITE_TLS_KEY_FILE`, `SITE_TLS_CERT_FILE`, `SITE_KEY_FILE`, `SITE_BIND_ADDRESS`, and `STAFF_RP_ID` and `CONTACT_RP_ID` as the other processes have them. The installer writes which company a host belongs to with `staff site-host <company> <host> [language]`.
+
+`SITE_KEY_FILE` holds one key on each line, `<number> <64 hexadecimal digits>`; the first one writes the addresses of records and pictures. It is kept on the server of the site, never in the database or in a backup of it, and **one sealed copy is kept elsewhere**: without it every address that people saved ends. To change it on schedule, put a new line with the next number first and give the old one a last day at most 90 days ahead: `1 <key> 2027-03-31`. Take a stolen key out at once. No key lets anybody in: each read asks again whether the record is shown.
+
+After a backup was put back, give the site the new restore number; until then it does not start, and it stays closed until an owner opens it again.
+
 ## Customer updates
 
 The contact origin serves a single issued PDF. Set `CONTACT_ORIGIN` to its fixed HTTPS origin and `CONTACT_RP_ID` to its permanent registrable domain. Use a domain separate from the staff RP. Generate a random UUID for `CONTACT_RESTORE_GENERATION` and store it in deployment configuration outside the database backup. The installer runs `corepack pnpm --filter @north-star/api staff contact-provision` against the installed staff realm.
