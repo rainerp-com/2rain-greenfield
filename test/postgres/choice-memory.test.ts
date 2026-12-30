@@ -334,6 +334,9 @@ test('what the assistant wrote with a yes of a person on it counts as checked', 
       [made, CHECKED],
     );
     await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }

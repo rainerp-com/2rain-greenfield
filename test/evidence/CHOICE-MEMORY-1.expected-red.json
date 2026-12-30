@@ -203,6 +203,11 @@
           "file": "test/postgres/choice-memory.test.ts",
           "name": "what the assistant writes never wins over a correction by a person",
           "expected": "the assistant is called a person"
+        },
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "what the assistant wrote with a yes of a person on it counts as checked",
+          "expected": "0 !== 1"
         }
       ]
     },
@@ -220,6 +225,11 @@
           "file": "test/postgres/choice-memory-forget.test.ts",
           "name": "a company reads what was chosen before, forgets one, and is told what comes next",
           "expected": "too far back"
+        },
+        {
+          "file": "test/postgres/choice-memory-forget.test.ts",
+          "name": "a choice only the program wrote is no row, and one too far back says so",
+          "expected": "Oil"
         }
       ]
     },
