@@ -31,6 +31,11 @@
       "kills": [
         {
           "file": "test/postgres/words-agreed.test.ts",
+          "name": "only of the records it is asked of",
+          "expected": "OUTSIDE-1-A4 one yes of two let the record through"
+        },
+        {
+          "file": "test/postgres/words-agreed.test.ts",
           "name": "a new text asks anew, an old yes keeps its own",
           "expected": "OUTSIDE-1-A4 a yes to the older words let the record through"
         }

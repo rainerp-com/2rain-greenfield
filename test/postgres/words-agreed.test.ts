@@ -299,6 +299,7 @@ test('words agreed to', { timeout: 900_000 }, async (t) => {
         assert.match(
           await press(SEND, large, [shown[0]!.digest]),
           /“Deposit” is not the text you were shown|Nobody has agreed to “Deposit”/u,
+          'OUTSIDE-1-A4 one yes of two let the record through',
         );
         assert.deepEqual(await kept(large), [], 'one yes of two is none');
         assert.equal(
