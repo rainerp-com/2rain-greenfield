@@ -8604,7 +8604,13 @@ export async function renderFileImport(
               ? proposal.fieldId
               : null,
           );
-          if (own.every((id) => id !== null)) {
+          // An amount whose currency nobody said yet is asked, not refused.
+          const { money } = state;
+          if (
+            own.every(
+              (id) => id !== null && (!money.includes(id) || saidCurrency[id]),
+            )
+          ) {
             const more = {
               choices: own,
               currencies: own.map((id) => saidCurrency[id] ?? null),

@@ -1,6 +1,6 @@
 # BOOKS-IN-1: entries with lines from a file, and moving over from other books
 
-Status: DESIGN
+Status: BUILDING (slice 1 is CODE FINAL; part 2 follows)
 CI tier: pull request
 Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d5630f7b merged. Critical: money. Provisional migration 0433.
 
@@ -11,28 +11,33 @@ Branch `packet/BOOKS-IN-1` from `packet/EXCEL-IN-1` 8af1042caf, with main b4d563
 ## For the owner: new functions and rights (none is taken as given; everything stays closed in the real sign-in)
 | Function | Login | Reads or writes | What it asks inside | In plain words |
 |---|---|---|---|---|
-| `ledger_opening_review` | north_star_runtime | reads | the journal's own Post and the ledger's `journal_post`, in that company, on the live release | Shows what a list of old balances, or a month of the old books, would post, and what each account held by papers or stock says beside it |
-| `ledger_apply_opening` | north_star_runtime | writes | the same two rights and a single-use yes to exactly that review | Posts it, or takes it back as the exact opposite |
-| `ledger_document_state` | north_star_runtime | reads | the same as the journal's review | Says whether a journal is posted, turned back or neither, so that a lost answer posts nothing twice |
-| `bulk_job_undo`, `record_file_import` (said anew) | as today | as today | as today | A file whose records were posted is taken back by turning each back, never by archiving |
+| `ledger_entry_doubts` (slice 1, NEW) | north_star_runtime | reads | the journal's own Post and the ledger's `journal_post`, in that company, on the live release | Says which lines of a journal that is about to be posted cannot be, and why: no such account, switched off, written by papers or stock only, no amount; and what debit and credit come to |
+| `bulk_job_undo` (slice 1, one argument more) | north_star_runtime, as today | writes, as today | as today | A person may name a later day for entries whose month was closed since |
+| `record_file_import` (slice 1, said anew) | north_star_runtime, as today | writes, as today | as today, and that what was done with each record is what the file was checked with | An import remembers how its records are undone |
+| part 2 | | | | listed here before it is built (see "Part 2") |
 
-**Changed with no caller of its own:** `ledger_write_entry` and `ledger_entry_planned` (part 2, below). **No new role, right, login or account kind.** Whoever may post a journal today may post one from a file, and nobody else.
+**No new role, right, login or table in slice 1.** Whoever may post a journal today may post one from a file, and nobody else. Migration `0412_books_in.sql`: the brief says 0433, but the program refuses a gap in the numbers, so it stands next in line; whoever joins this numbers it.
 
-## Part 1: entries with lines from a file
-**Widened, for every type:**
-1. **Lines and a step together.** A page may say "rows that agree are one record, each row is one line" AND "then do …". Today the design refuses the pair. The step runs in the transaction that makes the record and its lines: all of it or nothing.
-2. **The step catalogue offers more for a new record with lines:** "Post it" for a type that posts as a journal; "Issue it" for a document whose amount is the sum of its lines. The engine says so (`rowStepsOf`), by its binding, never by a type's name.
-3. **A choice by its heading.** The headings may be the choices of a list, also on a line: Debit and Credit are two columns, or one amount with a sign. A blank or 0 on one side is no line. An amount below nothing under Debit is refused by its row, not turned round.
-4. **A value every row has** (`fixed`): for example Kind = Manual. It is shown on the page and is no column.
-5. **A file with a step is a job** where rows are lines. Without lines the 50 rows of today stay.
+## Slice 1, BUILT: entries with lines from a file
+| Done when | Test |
+|---|---|
+| 1,000 entries of two to four lines: 993 in, 7 wrong ones named (a closed month, 10.00 and 0.01 apart, two missing accounts, one on receivable, a day that is no day); debit equals credit, each account is what the test worked out; taken back: 0.00 everywhere, 1,986 entries stand | `test/postgres/books-in-many.test.ts` |
+| the same list again brings nothing twice; in, back, in again (must 1); two presses at once; a month closed after the check, and before the way back; one turned back by hand counts as gone | `books-in-entries.test.ts` |
+| a paper of a type a company made, with lines: issued, voided, issued again; what it would post changed since it was read; without the right; another company | `books-in-papers.test.ts` |
+| by clicking: set up in Customize, "Dr" and "Cr" chosen by hand, posted, taken back, the page taken off and the entries kept | `books-in-clicks.test.ts` |
+| what a company may say of its rows; two columns or one with a sign; no Issue from a list where a second person's yes is needed | `test/unit/books-in-design.test.ts` |
 
-**The check** is the real create with its lines and the real step, undone. It finds, each in its own words with row and column: debit and credit differ (by how much); a closed month (through which day); a day before the books start; an account that is not there, or is out of use; an account only papers or stock may write; a currency nobody knows; fewer than two lines; no right.
-**An account that is missing** is no dead end: the review lists each code once with the name the file gives it, and "Make these accounts" opens the page of accounts (part 2, step 1) filled in. The kind of account is proposed from its number range and name only as a suggestion; a person chooses it. Then the same file is checked again.
-**The same file twice:** what makes two rows the same is named by the design (a journal: its number and day). A journal that is in is "in already". A record that was taken back comes in anew, as today. A page whose records post must name such columns.
-**One yes** covers the totals the review shows: records, lines, debit and credit for each currency and month. It is bound to each record's own posting digest, asked again as it is written; what comes out otherwise is not posted, and named.
-**One press takes it back.** Each journal gets its exact opposite on its own day, through "Turn back this journal" and its rights; both stay and name each other. Issued documents go by their own Void. One whose month was closed since stays and is named: "The books are closed through 31 May; turn it back on a later day." Nothing posted is ever archived or deleted.
-**Two at once, a restart, a lost answer:** a record, its lines, its entry, its origin and its mark stand in one transaction. The record's ID comes from company, type and key, and the ledger takes one entry for a journal: the second press finds it there.
-**What the design of a company changes on the way:** the job stops and says so, as today. What it already posted stands and can be taken back.
+**How it works**
+1. **Lines and a step together.** "Rows that agree are one record" and "then do …" may stand on one page. The step runs in the transaction that makes the record with its lines (`RecordWithLinesFollow`): the look tries both and undoes them, the yes is bound to what the step would do.
+2. **Two entries of the catalogue** serve it: `postJournal` for every type that posts as a journal, and Issue for a document with lines. They go by the type's binding, never by its name.
+3. **Debit and Credit** may be two columns under any words, or one amount with a sign. An amount below nothing under one of them is refused by its row. A row with nothing on either side is left out and counted.
+4. **What every record has** ("Kind = Manual") is said once by the company.
+5. **An entry number** of the list makes rows one entry and stands in front of its memo. A journal has no field for it, and Customize may add none to that type.
+6. **Gone is what the engine says is gone** (a void paper, an entry turned back), by whatever door, so a corrected list comes in again as new entries.
+7. **Taken back** each on its own day. What stays because its month was closed is named, with a button "Turn these back on this day" for a later day the person names.
+
+**Measured** (4 cores, other suites beside it): 1,000 entries checked in 197 s, posted in 179 s, taken back in 45 s. It goes on when the page is closed.
+**Limits.** 200 lines for one posted entry (the ledger's). An entry somebody turned back by hand still counts as "in" in the list of earlier imports, so that button stays there and then finds it done. A paper whose Issue waits for a second person has no page with that step.
 
 ## Part 2: moving over
 Four saved pages of the block, each callable by itself (BOOKS-START-1 calls the same four). The day before the books start is **day C**.
