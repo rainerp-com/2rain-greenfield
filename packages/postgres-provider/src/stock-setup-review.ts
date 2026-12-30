@@ -529,6 +529,12 @@ export type TaskInputReview =
         readonly columns: readonly string[];
         readonly rows: readonly (readonly string[])[];
       };
+      /** CURRENCY-1: the amount the act books on a day, for what it is worth at home. */
+      readonly books?: {
+        readonly currency: string;
+        readonly amount: string;
+        readonly day: string;
+      };
     }
   | StockSetupRefusal;
 

@@ -22,6 +22,7 @@ import {
   LEDGER_INTERCOMPANY_POST_CAPABILITY,
   LEDGER_INTERCOMPANY_REVERSE_CAPABILITY,
 } from './ledger-capability-executor.js';
+import type { CurrencyWorth } from '../../canonical-model/src/currency-words.js';
 import type { OwnSide } from './match-papers.js';
 import { journalRecordOf, ownMoneyJournal } from './own-money-journal.js';
 import {
@@ -242,6 +243,24 @@ export function ownMoneyMatch(options: {
     ]);
   };
 
+  /** CURRENCY-1: what the one entry between two own accounts is worth at home, where they are
+   * in another currency. A step between two companies stays in the money of the books. */
+  const worthOf = (
+    view: RequestRuntimeView,
+    company: string,
+    line: MovedLine,
+    side: OwnSide,
+  ): Promise<CurrencyWorth | null> =>
+    side.company
+      ? Promise.resolve(null)
+      : journals.worthOf(
+          view,
+          company,
+          line.currency,
+          dayOf(line, side),
+          deeds.plain(amountOf(line), line.minorUnit),
+        );
+
   /** All of it, or nothing. `again` finds the answer once more behind the locks. */
   const book = (
     view: RequestRuntimeView,
@@ -251,6 +270,8 @@ export function ownMoneyMatch(options: {
     side: OwnSide,
     proof: Readonly<Record<string, unknown>>,
     requestKey: string,
+    /** CURRENCY-1: what the yes was given to; undefined where nobody read it (`again`). */
+    agreed: CurrencyWorth | null | undefined,
     again?: (client: PoolClient) => Promise<void>,
   ): Promise<void> => {
     const channel: Channel = again ? 'AGENT' : 'UI';
@@ -333,6 +354,10 @@ export function ownMoneyMatch(options: {
         const journal = await journals.journalOf(view);
         if (!journal) throw new TickFiguresChanged();
         const { from, to } = ends(company, line, side);
+        const worth =
+          agreed === undefined
+            ? await worthOf(view, company, line, side)
+            : agreed;
         await journals.write(
           view,
           journal,
@@ -343,6 +368,7 @@ export function ownMoneyMatch(options: {
             day: dayOf(line, side),
             memo: `From ${from.code} ${from.label} to ${to.code} ${to.label}`,
             amount: deeds.plain(amountOf(line), line.minorUnit),
+            worth,
             lines: [
               [to.code, 'debit'],
               [from.code, 'credit'],
@@ -525,6 +551,16 @@ export function ownMoneyMatch(options: {
     });
   };
 
-  return { mayMove, plan, book, madeBy, backOf, takeBack, ends, dayOf };
+  return {
+    mayMove,
+    plan,
+    worthOf,
+    book,
+    madeBy,
+    backOf,
+    takeBack,
+    ends,
+    dayOf,
+  };
 }
 export type OwnMoneyMatch = ReturnType<typeof ownMoneyMatch>;

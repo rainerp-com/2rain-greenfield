@@ -46,6 +46,9 @@ import {
 } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
+// Taken again with CURRENCY-1: the shipped application has six operations more, and
+// with BOOKS-PARTS-1 its acts of the books stand in parts. Over the application of
+// before, the bytes were the same.
 const PINS = {
   budget: '7556c1428907d849f55978e19f09a3db9cc9504dd070ebac5ef3805440a3661c',
   file: '5fd77e3acd257645696c12094e0e31b72952f76676ad227f39a6c58aa6394562',

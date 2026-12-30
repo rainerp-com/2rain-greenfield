@@ -1741,7 +1741,7 @@ export class BulkJobs {
       let input = this.#inputOf(operation, job, one);
       let grant: string | null = null;
       let review: ImmutableJsonValue = null;
-      if (warnsBeforeMove(pinnedCatalog(view).operations, operation)) {
+      if (warnsBeforeMove(pinnedCatalog(view), operation)) {
         const stop = await this.operations.previewMoveStop(
           view as never,
           operationId,

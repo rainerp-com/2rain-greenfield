@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import {
   EXPENSE,
   OTHER_EXPENSE,
@@ -279,6 +280,9 @@ test(
 
       await t.test('another currency keeps its own cents', async () => {
         const owner = await w.company();
+        await useOtherCurrencies(w.pool, owner, {
+          USD: [['2025-01-10', '1.35']],
+        });
         const bill = await w.bill(
           owner,
           '2025-01-10',

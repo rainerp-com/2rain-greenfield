@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import type { PoolClient } from 'pg';
+import { writerOfBefore } from '../helpers/other-currency.js';
 import {
   CREDITED,
   CREDITED_LINE,
@@ -44,10 +45,12 @@ const EARLIER = [
     'ledger_recognition_plan',
   ].map((name) => before('0319_job_mark', inner + name, 'END $$;')),
   before('0319_job_mark', inner + 'ledger_mark_copied', 'ELSE false END $$;'),
-  before(
-    '0319_job_mark',
-    inner + 'ledger_write_entry',
-    'RETURN entry; END $$;',
+  writerOfBefore(
+    before(
+      '0319_job_mark',
+      inner + 'ledger_write_entry',
+      'RETURN entry; END $$;',
+    ),
   ),
 ];
 

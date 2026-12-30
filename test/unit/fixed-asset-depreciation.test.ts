@@ -180,6 +180,10 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // SUPPLIER-CREDIT-1: the reason of a credit's claim, never of an entry: the
     // void's own entry is `openItem.void` below (0251 supplier_credit_void).
     'credit.void',
+    // CURRENCY-1 (0417): money that changed its currency, taken back. Its lines
+    // are on two accounts that hold money and on the account in between
+    // (currency_clearing), never a fixed-asset-role account.
+    'currency.exchangeVoid',
     // FIXED-ASSETS-1: the register's own rules, refused by rule id in
     // fixed_asset_entry_stands.
     'fixedAsset.depreciationReversal',

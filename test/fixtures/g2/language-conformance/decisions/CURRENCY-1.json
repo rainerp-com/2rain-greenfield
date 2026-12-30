@@ -1,0 +1,10 @@
+{
+  "packet": "CURRENCY-1",
+  "rationale": {
+    "unobserved": "CURRENCY-1: a line of a report that counts in the sum and is no movement (`lines[].apart`) is made by a company, or comes with the ready report of money in and out; no first-party package declares one. test/unit/source-report-form.test.ts observes it present and absent; test/postgres/cash-flow.test.ts and currency-readers.test.ts publish such reports and serve them on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].apart",
+    "authoredLanguage:$.surfaces[].report.body.engine.rows.lines[].apart.$presence"
+  ]
+}

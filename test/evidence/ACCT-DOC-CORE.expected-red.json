@@ -91,7 +91,7 @@
     {
       "name": "acct-doc-core-stock-line-expense",
       "claim": "A stock line, in a company enrolled in stock accounting, refuses every expense counter by name, in both directions.",
-      "file": "db/migrations/0375_line_accounts.sql",
+      "file": "db/migrations/0439_currency_accounts.sql",
       "original": "    IF account_role IS NOT NULL THEN RAISE EXCEPTION 'openItemPost.stockLineExpense: %',account_role; END IF; END IF;",
       "replacement": "    IF account_role IS NOT NULL THEN PERFORM account_role; END IF; END IF;",
       "test": {
@@ -289,7 +289,7 @@
     {
       "name": "acct-doc-core-lead-transaction",
       "claim": "platform.open_item_consume_leg consumes a leg only under a lead consumed in the same transaction.",
-      "file": "db/migrations/0153_open_item_issue_apply.sql",
+      "file": "db/migrations/0183_open_item_target_issue.sql",
       "original": "  IF NOT FOUND OR lead.consumed_xact IS DISTINCT FROM pg_current_xact_id()",
       "replacement": "  IF NOT FOUND",
       "test": {

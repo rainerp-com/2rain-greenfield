@@ -384,6 +384,13 @@ test(
                 await client.query(
                   "SET LOCAL session_replication_role = 'replica'",
                 );
+                // CURRENCY-1: a company without books is told by no report at all.
+                await client.query(
+                  `INSERT INTO platform.ledger_companies SELECT (jsonb_populate_record(NULL::platform.ledger_companies,
+                       to_jsonb(c) || jsonb_build_object('company_id',$2::uuid))).*
+                     FROM platform.ledger_companies c WHERE c.company_id=$1`,
+                  [COMPANY, other],
+                );
                 await client.query(
                   `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,label)
                    VALUES ($1,$2,$3,$4,'6000','northstar.ledger:role.expense','expense'),
@@ -573,7 +580,7 @@ test(
                   assert.equal(
                     (
                       await client.query(
-                        `UPDATE platform.ledger_balances SET ${column}=${column}+77700
+                        `UPDATE platform.ledger_balances SET ${column}=${column}+77700,home_${column}=home_${column}+77700
                            WHERE company_id=$1 AND account_id=$2 AND accounting_month='2026-03-01' AND currency_code='CAD'`,
                         [COMPANY, account[code]],
                       )

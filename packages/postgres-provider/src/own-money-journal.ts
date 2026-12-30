@@ -17,6 +17,7 @@ import {
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import type { CurrencyWorth } from '../../canonical-model/src/currency-words.js';
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { storageOf } from './charge-so-far.js';
 import { postOf } from './journal-turn-back.js';
@@ -26,6 +27,11 @@ import {
 } from './record-writer-transaction.js';
 import { journalShapeOf, type JournalShape } from './repeating-journals.js';
 import { withTrustedRequestRead } from './request-context.js';
+import {
+  requireWorthRead,
+  wordsAtHome,
+  worthAtHome,
+} from './worth-before-yes.js';
 
 export interface OwnMoney {
   readonly booksStart: string;
@@ -110,6 +116,15 @@ export function ownMoneyJournal({
           ),
       )
     ).rows[0]!.told;
+  /** CURRENCY-1: what an amount in another currency is worth at home that day, with the rate
+   * it takes; null in the money of the books. Said, and bound, before any yes. */
+  const worthOf = (
+    view: RequestRuntimeView,
+    company: string,
+    currency: string,
+    day: string,
+    amount: string,
+  ) => worthAtHome(pool, view, { company, currency, day, amount });
   const mayIn = async (view: RequestRuntimeView, company: string) => {
     const journal = await journalOf(view);
     if (!journal) return false;
@@ -140,6 +155,9 @@ export function ownMoneyJournal({
       readonly day: string;
       readonly memo: string;
       readonly amount: string;
+      /** CURRENCY-1: what was agreed, null in the money of the books. In another its Post
+       * wants the digest too, and nothing is booked at another worth than this one. */
+      readonly worth: CurrencyWorth | null;
       readonly lines: readonly (readonly [string, 'debit' | 'credit'])[];
     },
     channel: 'UI' | 'AGENT' = 'UI',
@@ -217,13 +235,18 @@ export function ownMoneyJournal({
       'journal post',
       post,
       async (child) => {
-        if (!reviewed) return { recordId, expectedRevision: 2 };
+        if (!reviewed && !wanted.worth)
+          return { recordId, expectedRevision: 2 };
         const { rows } = await withRecordWrite(
           pool,
           trustedContextForRequestRuntimeView(child),
           (client) =>
             client.query<{
-              plan: { revision: number; postingDigest: string };
+              plan: {
+                revision: number;
+                postingDigest: string;
+                worth?: CurrencyWorth;
+              };
             }>('SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan', [
               view.release.releaseId,
               post,
@@ -231,7 +254,12 @@ export function ownMoneyJournal({
               recordId,
             ]),
         );
-        const { revision, postingDigest } = rows[0]!.plan;
+        const { revision, postingDigest, worth = null } = rows[0]!.plan;
+        // The digest binds the entry to this very reading, so it is compared here.
+        requireWorthRead(
+          wordsAtHome(wanted.currency, wanted.worth),
+          wordsAtHome(wanted.currency, worth),
+        );
         return {
           recordId,
           expectedRevision: revision,
@@ -241,5 +269,5 @@ export function ownMoneyJournal({
       true,
     );
   }
-  return { journalOf, moneyOf, mayIn, write };
+  return { journalOf, moneyOf, mayIn, worthOf, write };
 }

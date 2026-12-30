@@ -434,7 +434,14 @@ export interface EngineSourceDeclaration {
     readonly pick: EngineSourcePick;
   }[];
   /** Rows with the same value here belong together (one entry of the books). */
-  readonly together?: EngineColumnRef;
+  readonly together?: EngineColumnRef & {
+    /** What a reader calls such a bundle, where the column's own name does not say it. */
+    readonly named?: string;
+    /** Where such a bundle can be several of something (two entries of one act):
+     * the column that tells them apart. What only passes between them, and comes
+     * to nothing, is then no place the money went to. */
+    readonly several?: string;
+  };
   /** The column that names, by its `together`, what a row takes back. */
   readonly takesBack?: EngineColumnRef;
   /** The columns the rows stand in order by; the row's own ID ends every
@@ -724,6 +731,7 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
       ...[source.together, source.takesBack].flatMap((one) =>
         one ? [one.columnId] : [],
       ),
+      ...(source.together?.several ? [source.together.several] : []),
     ].some((columnId) => kindOf(columnId) === undefined)
   )
     return 'is narrowed or held together by a column it does not have';

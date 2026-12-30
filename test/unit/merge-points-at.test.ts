@@ -247,6 +247,7 @@ const NO_RECORD = [
     contact_realms contact_sessions contact_submissions
     contact_upload_stages current_policy_epochs current_policy_memberships
     current_policy_permission_grants current_policy_roles
+    currency_exchanges currency_month_ends currency_setups open_item_settlements
     custody_grant_uses customer_statement_lines customization_patches
     customization_upgrade_refusals customization_upgrades dated_factors
     discussion_notice_occurrences document_attachment_audit

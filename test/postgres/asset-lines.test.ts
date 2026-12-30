@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 // ASSET-LINES-1: each line of a supplier's bill on a fixed asset account is a
 // journal line of its own, so two machines bought on one bill are two in the
@@ -379,7 +380,7 @@ test(
         );
 
         await t.test(
-          'in another currency each machine is exact in its own cents',
+          'in another currency a machine is refused, and nothing is booked',
           async () => {
             const owner = await company();
             const made = await w.document('fee_note', owner, DAY, [
@@ -400,18 +401,13 @@ test(
               `UPDATE north_star_module."${at!.tbl}" SET "${at!.col}"='USD' WHERE record_id=$1`,
               [made.recordId],
             );
-            await made.issue('30.03');
-            const { rows } = await w.pool.query<{ leg: string }>(
-              `SELECT l.currency_code||' '||l.side||' '||l.amount AS leg FROM platform.ledger_entries x
-                 JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id) WHERE x.record_id=$1 ORDER BY 1`,
-              [made.recordId],
+            await useOtherCurrencies(w.pool, owner, { USD: [[DAY, '1.35']] });
+            // CURRENCY-1: a machine keeps what it cost on the day it came, and
+            // nothing turns that into the currency of the books yet.
+            await assert.rejects(
+              made.issue('30.03'),
+              /ledger\.currencyKept: CAD, /u,
             );
-            assert.deepEqual(
-              rows.map(({ leg }) => leg),
-              ['USD C 3003', 'USD D 1001', 'USD D 2002'],
-              'not each machine in its own cents',
-            );
-            await made.void();
             assert.deepEqual(await w.books(owner), {});
           },
         );

@@ -21,7 +21,10 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { formatMinor } from './ledger-budget.js';
-import { journalLineCells } from './ledger-report-read-model.js';
+import {
+  journalLineCells,
+  ownCurrencyWords,
+} from './ledger-report-read-model.js';
 import {
   recordLabel,
   recordLabelFields,
@@ -104,10 +107,23 @@ const linesAnswer = z.array(
     entryId: z.uuid(),
     side: z.enum(['D', 'C']),
     amount: units,
+    // CURRENCY-1: a line in another currency than the books.
+    own: z
+      .object({
+        currency: z.string(),
+        amount: units,
+        minorUnit: z.int(),
+        rate: z.string().nullable(),
+      })
+      .optional(),
   }),
 );
 type Accounts = Extract<z.infer<typeof accountsAnswer>, { kind: 'accounts' }>;
 type Line = z.infer<typeof linesAnswer>[number];
+const ownOf = ({ minorUnit, ...own }: NonNullable<Line['own']>) => ({
+  ...own,
+  minor_unit: minorUnit,
+});
 
 export type LedgerFileHead = Omit<Accounts, 'accounts'>;
 /** One row of the file; amounts are plain decimals of the currency. */
@@ -544,7 +560,10 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
                 line: {
                   entry: line.entry,
                   kind: line.kind,
-                  words: named?.words ?? '',
+                  words: [
+                    ...(named?.words ? [named.words] : []),
+                    ...(line.own ? [ownCurrencyWords(ownOf(line.own))] : []),
+                  ].join(', '),
                   from: !line.source
                     ? 'none'
                     : named
@@ -691,6 +710,7 @@ export function ledgerFileRead(pool: Pool, gateway: SemanticQueryGateway) {
                 role_id: line.role,
                 qualifier: line.qualifier,
                 entry_kind: line.kind,
+                ...(line.own && { own: ownOf(line.own) }),
                 dr: dr.toString(),
                 cr: cr.toString(),
                 running: at.running.toString(),

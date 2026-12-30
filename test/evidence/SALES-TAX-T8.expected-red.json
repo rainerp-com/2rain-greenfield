@@ -531,8 +531,8 @@
       "name": "t8-accountant-decides",
       "claim": "The file says what the accountant decides, as the page does.",
       "file": "apps/web/src/tax-report.ts",
-      "original": "...TAX_COUNTING.points.map((point) => [point]),",
-      "replacement": "...TAX_COUNTING.points.slice(4).map((point) => [point]),",
+      "original": "...countingPoints(report).map((point) => [point]),",
+      "replacement": "...countingPoints(report).slice(4).map((point) => [point]),",
       "test": {
         "files": ["test/unit/tax-report-page.test.ts"]
       },

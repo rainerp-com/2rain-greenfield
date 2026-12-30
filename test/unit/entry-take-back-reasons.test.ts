@@ -45,13 +45,22 @@ const TAKES_BACK: Readonly<
     held: 'its own act',
     noRecord: true,
   },
+  // Its two entries name no record: the money that changed does, and a payment through the
+  // account in between stands for its paper by its own entry (`openItem.void`).
+  'currency.exchangeVoid': {
+    pair: 'r.undo_from_entry',
+    held: 'guard',
+    noRecord: true,
+  },
 };
 /** They take something back, and on accounts no bank sends a statement of: goods, months
- * of income or cost, and wear. Their two entries stay two open amounts if ever listed. */
+ * of income or cost, wear, and what a rate did to what is owed. Their two entries stay two open amounts if ever listed. */
 const NO_BANK_SHOWS_IT = new Set([
   'credit.void',
+  'currency.monthEndBack',
   'fixedAsset.depreciationReversal',
   'recognition.reverse',
+  'settlement.exchangeBack',
   'stock.companyMoveMirror',
   'stock.costWaitsBack',
   'stock.differenceMirror',
@@ -71,6 +80,8 @@ const STANDS = new Set([
   'bank.fee',
   'bank.interest',
   'credit.issue',
+  'currency.exchange',
+  'currency.monthEnd',
   'fixedAsset.depreciation',
   'fixedAsset.disposal',
   'intercompany.post',
@@ -79,6 +90,7 @@ const STANDS = new Set([
   'postingRule.post',
   'recognition.end',
   'recognition.run',
+  'settlement.exchange',
   'stock.companyMove',
   'stock.costWaits',
   'stock.difference',

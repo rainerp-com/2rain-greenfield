@@ -83,7 +83,7 @@
     {
       "name": "match-holds-its-entry",
       "claim": "Lost posting: an entry that is matched with the bank on no finished reconciliation is not undone from its own page; without the guard the match stands on an entry that is gone.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0439_currency_accounts.sql",
       "original": "    IF north_star_internal.bank_entry_open_match(x.company_id, x.entry_id) THEN RAISE EXCEPTION 'bank.entryMatched'; END IF;\n",
       "replacement": "\n",
       "test": {
@@ -139,7 +139,7 @@
     {
       "name": "match-nets-a-step-between-own-companies",
       "claim": "Wrong balance: the undo of a step between own companies nets with its first entry on both sides; without it both halves stay open and are matched alone.",
-      "file": "db/migrations/0427_bank_match_parts.sql",
+      "file": "db/migrations/0439_currency_accounts.sql",
       "original": "= (at.t, at.e, $1, 'intercompany.reversal')\n",
       "replacement": "= (at.t, at.e, $1, 'none')\n",
       "test": {

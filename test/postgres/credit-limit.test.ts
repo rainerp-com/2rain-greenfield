@@ -7,8 +7,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { THROUGH } from '../helpers/credit-limit-design.js';
 import { withCreditLimit } from '../helpers/credit-limit-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 import { BILL } from '../helpers/taken-billing-fixture.js';
 import { issueCredit } from '../helpers/taken-credit-world.js';
 
@@ -136,6 +138,10 @@ test('the credit limit, to the cent', { timeout: 900_000 }, (t) =>
           (await shown(home.id)).join(' '),
           /together CAD 100\.00\. The limit is CAD 100\.00\. Not counted, because it is in another currency: agreed Dispatch orders, USD 90,000\.00\./u,
         );
+        // CURRENCY-1: books take another currency once a company set it up.
+        await useOtherCurrencies(company.pool, COMPANY, {
+          USD: [[company.today, '1.35']],
+        });
         await company.ship(sold.id);
         const bill = (await company.press(sold.id)).documentId!;
         await company.issue(bill, '90000');

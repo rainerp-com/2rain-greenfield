@@ -5,8 +5,8 @@
     {
       "name": "br1-void-counts-as-in",
       "claim": "A payment taken back is taken off where it stood, not shown as money that came in. The mutant takes it for a new one.",
-      "file": "db/migrations/0417_report_two.sql",
-      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
+      "file": "db/migrations/0440_home_readers.sql",
+      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse', 'currency.exchangeVoid')",
       "replacement": "x.reverses_entry_id IS NOT NULL",
       "test": {
         "files": ["test/postgres/cash-flow.test.ts"]

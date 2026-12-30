@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 426,
+  "expectedTableCount": 430,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -1342,6 +1342,24 @@
     },
     {
       "schema": "platform",
+      "table": "currency_setups",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "currency_exchanges",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "currency_month_ends",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "ledger_chart_starter_accounts",
       "classification": "tenant-independent",
       "reasonCode": "shared-immutable-catalog",
@@ -2124,6 +2142,12 @@
     {
       "schema": "platform",
       "table": "open_item_send_withdrawals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "open_item_settlements",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

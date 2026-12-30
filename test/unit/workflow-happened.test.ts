@@ -4,6 +4,8 @@
  * take stock, its people clock in) is asked which moves an automation may name.
  * The business words are of this test only.
  */
+import '../helpers/use-books-design.js';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

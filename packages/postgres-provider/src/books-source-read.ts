@@ -213,6 +213,12 @@ registerEngineSourceReader({
       net: C.net,
       account_group: C.group,
     };
+    const atHome = {
+      home_debit: C.homeDebit,
+      home_credit: C.homeCredit,
+      home_net: C.homeNet,
+      home_currency: C.homeCurrency,
+    };
     if (sourceId === BOOKS_BALANCES_SOURCE) {
       if (at.day === undefined) throw new Error('Balances stand at a day');
       return {
@@ -220,7 +226,7 @@ registerEngineSourceReader({
         text: `SELECT b.*,${groupSql()} AS account_group
           FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,${bind(at.day)}::date) b`,
         values,
-        columns: { ...account, this_year: C.thisYear },
+        columns: { ...account, ...atHome, this_year: C.thisYear },
         said,
       };
     }
@@ -349,6 +355,8 @@ registerEngineSourceReader({
       values,
       columns: {
         ...account,
+        ...atHome,
+        booked_with: C.bookedWith,
         day: C.day,
         entry: C.entry,
         how: C.how,

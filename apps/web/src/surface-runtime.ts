@@ -154,6 +154,10 @@ import {
 } from './tax-settings.js';
 import { waitsForBills } from '../../../packages/canonical-model/src/bills-paid.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
+import {
+  currencySentence,
+  RULE_WORTH_SEEN,
+} from '../../../packages/canonical-model/src/currency-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   hasOwnRecords,
@@ -11901,6 +11905,17 @@ async function submitSurfaceRuntimeIntentInContext(
         )
       : undefined;
   };
+  /** CURRENCY-1: what a posting rule books at home on this move, for its yes. */
+  const ruleWorth = (operationId: string) =>
+    gateways.operationGateway.previewRuleWorth(
+      view,
+      operationId,
+      submission.recordId ?? '',
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0] ?? null,
+    );
   let boardOperation: CompiledSurfaceDataBinding['operations'][number] | null =
     null;
   if (selection.selected.board) {
@@ -11920,6 +11935,7 @@ async function submitSurfaceRuntimeIntentInContext(
         submission,
         heldWarning,
         stillToComeFields,
+        ruleWorth,
       );
       if ('html' in task)
         return {
@@ -12324,6 +12340,19 @@ async function submitSurfaceRuntimeIntentInContext(
           true,
           submission[SPREAD_END_FIELD] || undefined,
           creditAgainOf(submission) ?? 'ask',
+          (submission[CASH_ACCOUNT_FIELD] &&
+            submission[CASH_MOVED_FIELD]?.trim()) ||
+            undefined,
+        );
+      // CURRENCY-1: what the bank shows is far from the rate of the day.
+      if (review.lookAgain && submission[CASH_MOVED_SURE] !== 'yes')
+        return renderVoidQuestion(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          `<p role="alert">${escapeHtml(review.lookAgain)}</p><label><input type="checkbox" name="${CASH_MOVED_SURE}" value="yes" required> It is right</label>`,
+          'Nothing is issued yet.',
         );
       // CREDIT-FREES-1: the lines that become due, as the void shows them.
       const dueLines = (
@@ -12366,6 +12395,12 @@ async function submitSurfaceRuntimeIntentInContext(
           // So does the picked cash account: a changed review keeps it.
           ...(submission[CASH_ACCOUNT_FIELD]
             ? { [CASH_ACCOUNT_FIELD]: submission[CASH_ACCOUNT_FIELD] }
+            : {}),
+          ...(submission[CASH_ACCOUNT_FIELD] && submission[CASH_MOVED_FIELD]
+            ? { [CASH_MOVED_FIELD]: submission[CASH_MOVED_FIELD] }
+            : {}),
+          ...(submission[CASH_MOVED_SURE] === 'yes'
+            ? { [CASH_MOVED_SURE]: 'yes' }
             : {}),
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
@@ -12433,6 +12468,7 @@ async function submitSurfaceRuntimeIntentInContext(
           },
           requestUrl,
           error.choices,
+          error.currency,
         );
       // PREPAID-SPREAD-1: nothing is due; the person may end one bill early.
       if (error instanceof SpreadEndChoiceNeeded)
@@ -13418,12 +13454,18 @@ async function submitSurfaceRuntimeIntentInContext(
             },
             requestUrl,
           )),
-          (await heldWarning(
-            operation.operationId,
-            (prepared.review.linkedSteps ?? []).flatMap((entry) =>
-              runsStep(entry) ? [] : [entry.stepId],
+          // CURRENCY-1: what the yes is bound to is what is said.
+          saidOnce(
+            await heldWarning(
+              operation.operationId,
+              (prepared.review.linkedSteps ?? []).flatMap((entry) =>
+                runsStep(entry) ? [] : [entry.stepId],
+              ),
             ),
-          )) ?? [],
+            (
+              prepared.input as { readonly [RULE_WORTH_SEEN]?: string } | null
+            )?.[RULE_WORTH_SEEN],
+          ) ?? [],
         ]
           .flat()
           .join(' ') || undefined,
@@ -13698,6 +13740,9 @@ async function submitSurfaceRuntimeIntentInContext(
         message: found.says,
       };
   }
+  // CURRENCY-1: the rate and the worth the page showed go along with the yes.
+  if (submission[WORTH_SEEN])
+    input = { ...input, arguments: { postingDigest: submission[WORTH_SEEN] } };
   // ROLE-SHARED-2: for which company a press by a tick is, as its form asked.
   const { tickPress } = selection.selected;
   const pressed = tickPress ? pressCompanyOf(tickPress, submission) : null;
@@ -13949,6 +13994,38 @@ async function submitSurfaceRuntimeIntentInContext(
         submission = { ...submission, [FIGURES_SEEN]: credit.seen };
         input = { ...input, [FIGURES_SEEN]: credit.seen };
       }
+      // CURRENCY-1: the same of what a posting rule books at home.
+      if (operation.transition) {
+        const seen = await ruleWorth(operation.operationId);
+        if (seen !== null) {
+          warned = saidOnce(warned, seen);
+          submission = { ...submission, [RULE_WORTH_SEEN]: seen };
+          input = { ...input, [RULE_WORTH_SEEN]: seen };
+        }
+      }
+      // CURRENCY-1: a post without a review of its own, in another currency.
+      const [worthIn] =
+        intent === 'command' && operation.capabilityId
+          ? legalEntitySelectionForSurface(
+              binding,
+              new URL(requestUrl, 'http://surface-runtime.local'),
+            )
+          : [];
+      const worth = worthIn
+        ? await gateways.operationGateway.reviewWorth(
+            view,
+            operation.operationId,
+            submission.recordId ?? '',
+            worthIn,
+          )
+        : null;
+      if (worth) {
+        const { arguments: seen } = worth.input as {
+          readonly arguments: { readonly postingDigest: string };
+        };
+        submission = { ...submission, [WORTH_SEEN]: seen.postingDigest };
+        input = { ...input, arguments: { ...seen } };
+      }
       const ordinary = gateways.operationMediation.issueOrdinaryGrant(
         view,
         operation.operationId,
@@ -13976,6 +14053,7 @@ async function submitSurfaceRuntimeIntentInContext(
         false,
         [
           ...farSaid,
+          ...(worth ? [worth.summary] : []),
           (operation.transition
             ? warned
             : operation.intent === 'archive'
@@ -13992,7 +14070,10 @@ async function submitSurfaceRuntimeIntentInContext(
           (follows ? followsFields(follows.sentences, follows.digest) : ''),
         voidReview ? '' : await linesUnderYes(),
       );
-    } catch {
+    } catch (error) {
+      // CURRENCY-1: no rate for its day, or one too old: said before any yes.
+      if (error instanceof Error && currencySentence(error.message))
+        return reviewRefused(error);
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
       // stored grant's cap, size or the database): said as such, with what
       // was typed kept for Review again -- never "confirmation required".
@@ -16568,6 +16649,10 @@ function operationInput(
         submission[FIGURES_SEEN]
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
           : {}),
+        // CURRENCY-1: and what a posting rule books at home, as the page said it.
+        ...(operation.transition && submission[RULE_WORTH_SEEN]
+          ? { [RULE_WORTH_SEEN]: submission[RULE_WORTH_SEEN] }
+          : {}),
       };
 }
 
@@ -17419,6 +17504,10 @@ const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 
 /** MONEY-TO-BANK-1: the posted field naming the picked cash account. */
 const CASH_ACCOUNT_FIELD = 'cashAccount';
+/** CURRENCY-1: and what the bank shows there, in another currency. */
+const CASH_MOVED_FIELD = 'cashMoved';
+/** CURRENCY-1: looked at again, and right, though far from the day's rate. */
+const CASH_MOVED_SURE = 'cashMovedSure';
 
 /** PREPAID-SPREAD-1: the posted field naming the bill to end early. */
 const SPREAD_END_FIELD = 'endsRecord';
@@ -18856,7 +18945,8 @@ async function submitPayment(
           countsAsCredit(source) &&
           !source.credits
             ? ' The lines of this document chose their accounts. This credit lowered one account when it was issued, and using it here moves nothing between them.'
-            : ''),
+            : '') +
+          (await useWords(view, gateways, operationId, input, company)),
         columns: ['Payment available', 'Document balance', 'Amount to apply'],
         rows: [
           [available, selected.balance, amount].map(
@@ -19948,7 +20038,8 @@ async function submitUnapply(
           number +
           ' to ' +
           line.number +
-          '?',
+          '?' +
+          (await useWords(view, gateways, operationId, input, company)),
         columns: ['Document', 'Amount to release'],
         rows: [[line.number, currency + ' ' + line.amount]],
       },
@@ -19965,6 +20056,24 @@ async function submitUnapply(
     return operationDiagnostic('OPERATION_UNAVAILABLE', 503, error);
   }
 }
+
+/** CURRENCY-1: the gain or loss in the currency of the books, after the
+ * question; nothing in home money. */
+const useWords = async (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operationId: string,
+  input: RuntimeViewContract.ImmutableJsonValue,
+  company: string,
+): Promise<string> => {
+  const said = await gateways.operationGateway.reviewUse(
+    view,
+    operationId,
+    input,
+    company,
+  );
+  return said && ` ${said}`;
+};
 
 /**
  * CREDIT-PART-1: what issuing a credit of invoice lines also does in the same
@@ -20657,6 +20766,8 @@ export function renderCashAccountChoice(
   kept: SurfaceRuntimeSubmission,
   requestUrl: string,
   choices: readonly CashAccountChoice[],
+  /** Of the paper. Money on an account in another one changes on the way. */
+  currency?: string,
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -20672,8 +20783,25 @@ export function renderCashAccountChoice(
         `<li><label><input type="radio" name="${CASH_ACCOUNT_FIELD}" value="${escapeHtml(choice.accountId)}" required> ${escapeHtml(`${choice.code} ${choice.label}`)}</label></li>`,
     )
     .join('');
+  // CURRENCY-1: only for a company with other currencies does a choice say one.
+  const others = [
+    ...new Set(
+      choices.flatMap((one) =>
+        currency && one.currency && one.currency !== currency
+          ? [one.currency]
+          : [],
+      ),
+    ),
+  ];
+  const moved = others.length
+    ? `<label class="field">What the bank shows for it, on an account in ${escapeHtml(others.join(' or '))}<input name="${CASH_MOVED_FIELD}" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.][0-9]+)?"></label><small class="form-hint">Leave it empty for an account in ${escapeHtml(currency!)}.</small>`
+    : '';
+  const intro =
+    choices.length > 1
+      ? 'This company has more than one cash account. Choose the one the money goes through.'
+      : 'Choose the account the money goes through.';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>This company has more than one cash account. Choose the one the money goes through. You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>${intro} You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset>${moved}<button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -20989,6 +21117,13 @@ const renderVoidQuestion = (
     mark: ' data-void-question',
   });
 
+/** The words before a yes, with the one the yes is bound to among them. */
+const saidOnce = (words: string | undefined, bound: string | undefined) =>
+  !bound || words?.includes(bound)
+    ? words
+    : [words, bound].filter(Boolean).join(' ');
+/** CURRENCY-1: what a post without a review of its own showed of its worth. */
+const WORTH_SEEN = 'worthSeen';
 /** The button that asks for an approval posts this beside the move itself. */
 const ASK_APPROVAL_FIELD = 'askApproval';
 

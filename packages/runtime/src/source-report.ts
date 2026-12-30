@@ -513,7 +513,7 @@ export function sourceReportRows(
             company,
             dayCell(one.day ?? null),
             dayCell(one.day ?? null),
-            `${source.together ? label(source.together.columnId) : ''} ${one.number}`,
+            `${source.together ? (source.together.named ?? label(source.together.columnId)) : ''} ${one.number}`,
             ...blanks(names.length - 1),
             figureCell(one.value, part.per),
             part.per ?? '',

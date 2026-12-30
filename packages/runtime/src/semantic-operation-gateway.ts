@@ -41,6 +41,8 @@ import {
   roleReadsOfView,
 } from './role-reads.js';
 import { recordWithoutFields } from './item-costs.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
+import { readsOfPostingStep } from '../../canonical-model/src/posted-amounts.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   pressOfOperation,
@@ -1014,6 +1016,16 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** CURRENCY-1: what a posting rule books at home on this step, in the sentence that
+   * `previewMoveWarnings` says; null where there is none. */
+  previewRuleWorth?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: SemanticOperationExecutionRequest['definition'];
+    readonly recordId: string;
+    /** False for who may not see one of the figures it adds up. */
+    readonly amount: boolean;
+  }): Promise<string | null>;
   /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
   previewCreditFigures?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -1032,6 +1044,9 @@ export interface SemanticOperationExecutor {
     readonly company: string | null;
     /** The moves its linked steps make on the linked record. */
     readonly linkedMoveTargets: readonly LinkedMoveTarget[];
+    /** CURRENCY-1: a posting rule books on this step; `amount` is false for who
+     * may not see one of the figures it adds up. */
+    readonly booksByRule?: { readonly amount: boolean };
   }): Promise<readonly string[]>;
   /** BOOKING-EDGES-1: read-only; what the owner's own rules refuse this move
    * for as the record stands now, in the words of the refusal; or null. */
@@ -1346,6 +1361,12 @@ export interface OperationReview {
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
+  /** CURRENCY-1: a figure that is most likely a slip of the pen: a page asks
+   * whether it is right before it offers the yes. */
+  readonly lookAgain?: string;
+  /** CURRENCY-1: what the paper is worth in the currency of the books, in a
+   * sentence, for a press that shows no summary of its papers. */
+  readonly worth?: string;
   /** CUSTOMER-TERMS-1: when it is due and who said it, for the person who
    * issues it. A list tells the date among its own facts instead: the approver
    * may not be allowed to read who said it, and the total did not change. */
@@ -1796,11 +1817,22 @@ export interface StatedMoment {
   readonly reason: string | null;
 }
 
+export interface UseReviewRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly definition: RegisteredCapabilityOperationDefinition;
+  readonly input: ImmutableJsonValue;
+  readonly company: string;
+}
+
 export interface IssueReviewRequest {
   readonly targetIssueSourceRead?: RegisteredQueryDefinition;
   readonly application?: TargetIssueApplication;
   /** MONEY-TO-BANK-1: the cash account the person picked, by its ID. */
   readonly cashAccount?: string;
+  /** CURRENCY-1: what the bank shows there, where that account is in another
+   * currency than the paper. */
+  readonly cashMoved?: string;
   /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
   readonly endsRecord?: string;
   /** CREDIT-FREES-1: whether what a credit takes back whole is billed again;
@@ -2074,6 +2106,14 @@ export interface RegisteredCapabilityOperationExecutor {
    * once (`invokeTogether`), its approval bound to their one commit. */
   readonly joinsConfirmedSteps?: true;
   prepareIssueReview?(request: IssueReviewRequest): Promise<OperationReview>;
+  /** CURRENCY-1: what a use of a payment, or taking it off, gains or loses in
+   * the currency of the books, in a sentence; nothing in home money. */
+  reviewUse?(request: UseReviewRequest): Promise<string>;
+  /** CURRENCY-1: for an operation without a review of its own: the one a record
+   * in another currency gets, or null. Its yes is given to that input. */
+  reviewWorth?(
+    request: Omit<IssueReviewRequest, 'readBackDefinition'>,
+  ): Promise<OperationReview | null>;
   /** BILL-ACCOUNT-1: read-only; null for who may not issue there. */
   lineAccounts?(
     request: Pick<
@@ -2716,6 +2756,10 @@ export interface CashAccountChoice {
   readonly accountId: string;
   readonly code: string;
   readonly label: string;
+  /** CURRENCY-1: the one it is in, for a company with other currencies. */
+  readonly currency?: string;
+  /** CURRENCY-1: that is not the currency of the books. */
+  readonly abroad?: boolean;
 }
 
 /**
@@ -2729,6 +2773,8 @@ export class CashAccountChoiceNeeded extends Error {
   constructor(
     reason: string,
     readonly choices: readonly CashAccountChoice[],
+    /** The currency of the paper. */
+    readonly currency?: string,
   ) {
     super(reason);
   }
@@ -3151,6 +3197,13 @@ export class SemanticOperationGateway {
       recordId,
       company,
     );
+    // CURRENCY-1: bound as it is read here; the page says this very sentence.
+    const worth = await this.previewRuleWorth(
+      view,
+      operationId,
+      recordId,
+      company,
+    );
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -3159,6 +3212,7 @@ export class SemanticOperationGateway {
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
+      ...(worth === null ? {} : { [RULE_WORTH_SEEN]: worth }),
       ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
@@ -3269,8 +3323,17 @@ export class SemanticOperationGateway {
         ? (definition.effect.linkedSteps ?? [])
         : [],
     );
+    const reads =
+      definition.effect.kind === 'transitionStateEffect' && company
+        ? readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          )
+        : null;
     if (
       (!ends &&
+        !reads &&
         !billsWork(view) &&
         !takesUpCharged(view, catalog, definition) &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
@@ -3292,6 +3355,15 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+      ...(reads && {
+        booksByRule: {
+          amount: !(
+            await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [
+              company!,
+            ])
+          ).length,
+        },
+      }),
     });
   }
 
@@ -3380,6 +3452,50 @@ export class SemanticOperationGateway {
       definition: definition as RegisteredTransitionOperationDefinition,
       recordId,
       company,
+    });
+  }
+
+  /**
+   * CURRENCY-1: what a posting rule books at home on this step, or why the books would refuse
+   * it: the sentence of `previewMoveWarnings`, by itself. A door that asks for a yes shows it
+   * and sends it back as `RULE_WORTH_SEEN`; the writer books nothing else. Null where no rule
+   * posts on it, or in the money of the books.
+   */
+  async previewRuleWorth(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<string | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const reads =
+      company &&
+      definition?.lifecycle === 'active' &&
+      definition.effect.kind === 'transitionStateEffect'
+        ? readsOfPostingStep(
+            view.projections.query.payload,
+            definition.effect.entity.targetId,
+            definition.effect.transition.targetId,
+          )
+        : null;
+    if (
+      !reads ||
+      !this.executor?.previewRuleWorth ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return this.executor.previewRuleWorth({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as SemanticOperationExecutionRequest['definition'],
+      recordId,
+      amount: !(
+        await fieldsHiddenFromRoles(this.currentPolicy, view, reads, [company!])
+      ).length,
     });
   }
 
@@ -3854,6 +3970,72 @@ export class SemanticOperationGateway {
     );
   }
 
+  /** CURRENCY-1: read before the yes to a use of a payment, or to taking it
+   * off. Whoever may not press it is told nothing. */
+  async reviewUse(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    input: ImmutableJsonValue,
+    company: string,
+  ): Promise<string> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return '';
+    return (
+      (await this.#capabilityExecutors
+        .get(definition.effect.capability.targetId)
+        ?.reviewUse?.({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          input,
+          company,
+        })) ?? ''
+    );
+  }
+
+  /** CURRENCY-1: what a post without a review of its own shows before the yes
+   * of a record in another currency; null where there is nothing to show. */
+  async reviewWorth(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<OperationReview | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    const review =
+      definition && isRegisteredCapabilityOperation(definition)
+        ? this.#capabilityExecutors.get(definition.effect.capability.targetId)
+        : undefined;
+    if (
+      !definition ||
+      !isRegisteredCapabilityOperation(definition) ||
+      !review?.reviewWorth ||
+      requiresIssueReview(view, operationId) ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return review.reviewWorth({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      recordId,
+      company,
+    });
+  }
+
   async prepareIssueConfirmation(
     view: IssuedRequestRuntimeView,
     operationId: string,
@@ -3865,6 +4047,7 @@ export class SemanticOperationGateway {
     rendered = true,
     endsRecord?: string,
     creditAgain?: CreditAgainAnswer,
+    cashMoved?: string,
   ) {
     await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
@@ -3936,6 +4119,7 @@ export class SemanticOperationGateway {
           }
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
+      ...(cashMoved !== undefined && { cashMoved }),
       ...(endsRecord !== undefined && { endsRecord }),
       ...(creditAgain !== undefined && { creditAgain }),
       view,
@@ -9686,6 +9870,9 @@ function assertClosedOperationArguments(
     admitted.add(BILLED_REST);
   // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
+  // CURRENCY-1: the rate and the worth the yes to a posting step was given to.
+  if (definition.effect.kind === 'transitionStateEffect')
+    admitted.add(RULE_WORTH_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

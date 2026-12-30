@@ -1951,6 +1951,20 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     this.#fallback = new SemanticOperationGateway(policy, undefined, mediation);
   }
 
+  override async reviewUse(
+    ...args: Parameters<SemanticOperationGateway['reviewUse']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.reviewUse(...args));
+  }
+
+  override async reviewWorth(
+    ...args: Parameters<SemanticOperationGateway['reviewWorth']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.reviewWorth(...args));
+  }
+
   override async prepareIssueConfirmation(
     ...args: Parameters<SemanticOperationGateway['prepareIssueConfirmation']>
   ) {
@@ -1992,6 +2006,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['previewMoveWarnings']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
+  }
+
+  // CURRENCY-1: what a posting step books at home, routed the same way.
+  override async previewRuleWorth(
+    ...args: Parameters<SemanticOperationGateway['previewRuleWorth']>
+  ): ReturnType<SemanticOperationGateway['previewRuleWorth']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewRuleWorth(...args));
   }
 
   // CREDIT-LIMIT-2: the figures of a yes over the limit, routed the same way.

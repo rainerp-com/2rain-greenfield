@@ -837,8 +837,8 @@ test(
                 );
                 await client.query(
                   `INSERT INTO platform.ledger_balances (tenant_id,environment_id,company_id,account_id,currency_code,
-                   accounting_month,debit_total,credit_total,recorded_horizon)
-                 VALUES ($1,$2,$3,'00000000-0000-4000-8000-00000000c105','CAD','2025-06-01',100,0,clock_timestamp())`,
+                   accounting_month,debit_total,credit_total,recorded_horizon,home_debit_total,home_credit_total)
+                 VALUES ($1,$2,$3,'00000000-0000-4000-8000-00000000c105','CAD','2025-06-01',100,0,clock_timestamp(),100,0)`,
                   [tenant, environment, b],
                 );
               });
@@ -1350,8 +1350,8 @@ test(
               await trusted((client) =>
                 client.query(
                   `INSERT INTO platform.ledger_balances (tenant_id,environment_id,company_id,account_id,currency_code,
-                   accounting_month,debit_total,credit_total,recorded_horizon)
-                 VALUES ($1,$2,$3,$4,'CAD','2025-02-01',100,0,clock_timestamp())`,
+                   accounting_month,debit_total,credit_total,recorded_horizon,home_debit_total,home_credit_total)
+                 VALUES ($1,$2,$3,$4,'CAD','2025-02-01',100,0,clock_timestamp(),100,0)`,
                   [tenant, environment, id, stray],
                 ),
               );

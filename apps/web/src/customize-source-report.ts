@@ -181,7 +181,7 @@ export function sourceReportEditor(
             one.of.map((id) => lines.find((l) => l.lineId === id)?.label ?? id),
           )
         : '';
-    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)}</fieldset>`;
+    return `<fieldset><legend>Line ${String(i + 1)}</legend>${hidden(`line${String(i)}.id`, one?.lineId ?? '')}<label>Place <input type="number" name="line${String(i)}.place" value="${one ? String(i + 1) : ''}" min="0" step="any"></label>${text(`line${String(i)}.label`, 'Name', one?.label ?? '')}${conditionInputs(source, `line${String(i)}.when`, when, 1)}${text(`line${String(i)}.adds`, 'Or adds up these lines, by name', adds)} ${tick(`line${String(i)}.turned`, 'Show with the other sign, as income is in a statement', one?.turned ?? false)} ${tick(`line${String(i)}.apart`, 'It counts in the sum, but neither came in nor went out', one?.kind === 'sorted' && one.apart === true)}</fieldset>`;
   };
   return `<form class="panel" method="post" data-source-report-form>${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reads', source.sourceId)}${hidden('reportId', start.reportId ?? '')}${hidden('prior', start.revisionId ?? '')}<p>Reads “${h(source.label)}”: one row is ${h(source.row)}. It stands beside the list “${h(target.label)}”.</p><label>Report name <input name="label" value="${h(start.label)}" required maxlength="240"></label>
 ${goneWords(source, choices)}${start.beside && choices?.beside?.sourceId === start.beside.sourceId ? goneWords(start.beside, theirChoices(choices)) : ''}${asksOf(
@@ -363,6 +363,7 @@ export function sourceReportChoices(
     if (!adds.length && !when)
       throw new Error(`“${name}”: say what stands in it.`);
     const turned = form[`line${i}.turned`] !== undefined && { turned: true };
+    const apart = form[`line${i}.apart`] !== undefined && { apart: true };
     return adds.length
       ? {
           kind: 'sum',
@@ -380,7 +381,7 @@ export function sourceReportChoices(
             return found.id;
           }),
         }
-      : { kind: 'sorted', lineId: id, label: name, when, ...turned };
+      : { kind: 'sorted', lineId: id, label: name, when, ...turned, ...apart };
   });
   const by = each(columns('by'), (i) => {
     const id = form[`by${i}.column`];

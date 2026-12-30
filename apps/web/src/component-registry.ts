@@ -225,6 +225,7 @@ import {
   originWords,
   TAX_ACCOUNT_COLUMNS,
   TAX_COLUMNS,
+  countingPoints,
   TAX_COUNTING,
   TAX_FIGURE_WORDS,
   TAX_HAND_NOTE,
@@ -12088,8 +12089,12 @@ function taxEarlyHtml(report: TaxReport, links: TaxReportLinks): string {
     )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
 }
 
-const taxCountingHtml = () =>
-  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${TAX_COUNTING.points.map((point) => `<li>${point}</li>`).join('')}</ul></section>`;
+const taxCountingHtml = (report: TaxReport) =>
+  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${countingPoints(
+    report,
+  )
+    .map((point) => `<li>${point}</li>`)
+    .join('')}</ul></section>`;
 
 function taxUnpostedHtml(report: TaxReport, links: TaxReportLinks): string {
   const { unposted } = report;
@@ -12238,7 +12243,7 @@ export function taxReportBody(
     body += taxEarlyHtml(report, named) + taxUnpostedHtml(report, named);
   }
   const facts = `${escapeHtml(company)}${company ? ' · ' : ''}${escapeHtml(from)} to ${escapeHtml(through)} · ${escapeHtml(report.meta.zone)}`;
-  const guidance = `${taxCountingHtml()}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
+  const guidance = `${taxCountingHtml(report)}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
   const opened = report.meta.opened
     ? `<p data-tax-opened>${openedNote(ask.through)}</p>`
     : '';

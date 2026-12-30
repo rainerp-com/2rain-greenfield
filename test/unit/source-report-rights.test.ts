@@ -56,6 +56,7 @@ void test('every list a source rests on is asked whole', () => {
   }
   assert.deepEqual([...seen].sort(), [
     'northstar.bank',
+    'northstar.currency',
     'northstar.ledger',
     'northstar.ledger.accounts',
     'northstar.outside',

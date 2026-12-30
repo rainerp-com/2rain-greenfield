@@ -352,7 +352,7 @@ export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
   /** BOOKS-PARTS-1: as many of what the engine offers as are ticked; the answer
-   * is their IDs with a comma between. */
+   * is their IDs with a comma between. None is an answer too. */
   | 'several'
   /** A record, looked for by its name. */
   | 'record'
@@ -374,10 +374,7 @@ export type StepAskType =
   /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
    * thread and its rows are held for a while; the answer is the ID they are held
    * under and the file's name, never the file. */
-  | 'file'
-  /** Ticks on some of what the engine offers: their IDs, by commas. None is an
-   * answer too. */
-  | 'several';
+  | 'file';
 export interface StepAsk {
   readonly id: string;
   /** Our words; a company may put its own on the button. */

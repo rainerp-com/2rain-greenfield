@@ -155,8 +155,10 @@ import type { PostgresCapabilityOperationExecutorFactory } from './capability-op
 import {
   PostingRuleRefusal,
   requirePostingRuleUnlocked,
+  ruleWorthWords,
 } from './posting-rule-step.js';
 import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import {
   billsLines,
   holdBilledLine,
@@ -4457,6 +4459,18 @@ export class PostgresModuleRuntimeInterpreter
             });
         }
         const warnings: string[] = [];
+        // CURRENCY-1: what a posting rule is about to book is said as a paper
+        // says it, or why the books would refuse it.
+        const worth =
+          request.booksByRule &&
+          (await ruleWorthWords(
+            client,
+            request.view.release.releaseId,
+            request.definition.operationId,
+            request.recordId,
+            request.booksByRule.amount,
+          ));
+        if (worth) warnings.push(worth);
         const operations = parsePinnedOperationCatalog(
           request.view.projections.operation.payload,
         );
@@ -4623,6 +4637,24 @@ export class PostgresModuleRuntimeInterpreter
         }
         return warnings;
       },
+    );
+  }
+
+  /** CURRENCY-1: what a posting rule books at home on this step, by itself, for the
+   * input of the yes; null in home money. */
+  previewRuleWorth(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['previewRuleWorth']>
+    >[0],
+  ): Promise<string | null> {
+    return withTrustedRequestTransaction(this.pool, request.context, (client) =>
+      ruleWorthWords(
+        client,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        request.recordId,
+        request.amount,
+      ),
     );
   }
 
@@ -5349,6 +5381,9 @@ export class PostgresModuleRuntimeInterpreter
               recordId: parsedInput.recordId,
               companyOwned: Boolean(currentEntity.legalEntity),
               verifying: verifier,
+              ...((request.channel === 'UI' || request.channel === 'AGENT') && {
+                read: { worth: ruleWorthSeenIn(request.input) },
+              }),
             });
             assertOperationSystemInputStorageContract(
               request.definition,
@@ -21067,6 +21102,10 @@ const creditLimitsOf = (definition: MoveDefinition) =>
         ]
       : [],
   );
+const ruleWorthSeenIn = (input: unknown): string | undefined => {
+  const seen = isRecord(input) ? input[RULE_WORTH_SEEN] : undefined;
+  return typeof seen === 'string' ? seen : undefined;
+};
 async function creditFiguresOf(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -32338,6 +32377,8 @@ export function parseMutationInput(
         BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
+        // CURRENCY-1: what the step books at home, as it was read.
+        RULE_WORTH_SEEN,
       ]);
       const args =
         input.arguments === undefined

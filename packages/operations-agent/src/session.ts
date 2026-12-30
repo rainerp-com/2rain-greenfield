@@ -3,6 +3,7 @@ import {
   standingWords,
 } from '../../canonical-model/src/ready-before.js';
 import { readyBeforePress } from '../../runtime/src/ready-before-press.js';
+import { RULE_WORTH_SEEN } from '../../canonical-model/src/currency-words.js';
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
@@ -742,6 +743,14 @@ const hostOwnedKeys = new Set([
   'idempotencyKey',
   'confirmationGrant',
 ]);
+
+const USE_ON_ITS_PAGE =
+  'A payment or credit is used on an invoice or a bill, or taken off it, on its own page: that shows what is open and, in another currency, what is gained or lost by it. Open the payment or the credit and press there.';
+/** A payment or credit is used on papers by it, or taken off them. */
+const usesPayment = (operation: RegisteredOperationDefinition): boolean =>
+  'openItem' in operation &&
+  (operation.openItem?.bindingVersion === 'openItem.apply/v1' ||
+    operation.openItem?.bindingVersion === 'openItem.unapply/v1');
 
 export class OperationsAgentSession {
   readonly #options: OperationsAgentSessionOptions;
@@ -3323,6 +3332,8 @@ export class OperationsAgentSession {
           ('billAgain' in operation && operation.billAgain)
         )
           throw new ToolInputError(VOID_ON_ITS_PAGE);
+        // CURRENCY-1: what is open, and what a use gains or loses at home, is read there.
+        if (usesPayment(operation)) throw new ToolInputError(USE_ON_ITS_PAGE);
         if (intent.lines !== undefined && intent.lines !== null) {
           if (intents.length > 1)
             throw new ToolInputError(
@@ -3511,7 +3522,7 @@ export class OperationsAgentSession {
         // BULK-1: a record with a warning is left out of a job, with the words.
         if (
           !step.bulk &&
-          (warnsBeforeMove(catalog.operations, step.operation) ||
+          (warnsBeforeMove(catalog, step.operation) ||
             readyBeforePress(view, step.operation.operationId))
         )
           steps[index] = {
@@ -4714,17 +4725,30 @@ export class OperationsAgentSession {
           }
           // BOOKING-EDGES-1: a warning nobody has read stops the move.
           if (
-            warnsBeforeMove(pinnedCatalog(view).operations, step.operation) ||
+            warnsBeforeMove(pinnedCatalog(view), step.operation) ||
             readyBeforePress(view, step.operation.operationId)
           ) {
-            const unread = (
-              await this.#moveWarnings(
-                view,
-                step.operation,
-                recordId,
-                step.arguments,
-              )
-            ).filter((one) => !step.warnings?.includes(one));
+            // CURRENCY-1: the writer books at what was read here and nothing else.
+            const worth = pinnedCatalog(view).postsByRule(step.operation)
+              ? await this.#options.runtime.operationGateway.previewRuleWorth(
+                  view,
+                  step.operation.operationId,
+                  recordId,
+                  this.#options.companyId,
+                )
+              : null;
+            if (worth !== null) operationInput[RULE_WORTH_SEEN] = worth;
+            const unread = [
+              ...new Set([
+                ...(await this.#moveWarnings(
+                  view,
+                  step.operation,
+                  recordId,
+                  step.arguments,
+                )),
+                ...(worth === null ? [] : [worth]),
+              ]),
+            ].filter((one) => !step.warnings?.includes(one));
             if (unread.length) {
               notWarned = `${unread.join(' ')} The person has not read this, so the step did not run. Plan again and ask them.`;
               return null;

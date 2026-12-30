@@ -12,6 +12,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { withoutHomeCurrency } from '../helpers/other-currency.js';
 
 test('posted company books', { timeout: 1_200_000 }, async (t) => {
   await withEphemeralPostgres(
@@ -124,6 +125,8 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               ],
             );
         }
+        // Books that held several currencies before there was a home currency stay apart.
+        await withoutHomeCurrency(pool, COMPANY);
         const postArgs = (
           company: string,
           day: object,
