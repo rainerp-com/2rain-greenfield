@@ -339,8 +339,8 @@
       "name": "row-refused-stops-no-other",
       "claim": "Lost bookings: a row that is refused in the middle stops no other, and the answer names it.",
       "file": "packages/postgres-provider/src/row-make-all.ts",
-      "original": "              says.push(\n",
-      "replacement": "              if (why) break;\n              says.push(\n",
+      "original": "              says.push(`${nameOf(one.row)}: ${whyWords(why)}`);\n",
+      "replacement": "              if (why) break;\n              says.push(`${nameOf(one.row)}: ${whyWords(why)}`);\n",
       "test": {
         "files": ["test/postgres/row-make-all.test.ts"]
       },
