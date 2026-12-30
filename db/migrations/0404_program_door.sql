@@ -210,6 +210,8 @@ CREATE TABLE platform.connection_calls (
   opened_at timestamptz NOT NULL DEFAULT clock_timestamp(), take_by timestamptz NOT NULL,
   taken_at timestamptz, handle_hash bytea UNIQUE CHECK (octet_length(handle_hash) = 32), deadline timestamptz,
   closed_at timestamptz,
+  -- The transaction in which this call asks a person for something, or takes it back.
+  asks_xid xid8,
   CONSTRAINT connection_calls_taken CHECK (num_nonnulls(taken_at, handle_hash, deadline) IN (0, 3)),
   FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections,
   FOREIGN KEY (connection_id, key_id) REFERENCES platform.connection_keys
@@ -219,7 +221,7 @@ CREATE INDEX connection_calls_recent ON platform.connection_calls (tenant_id, en
 CREATE TABLE platform.connection_refusals (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   hour timestamptz NOT NULL,
-  code text NOT NULL CHECK (code IN ('wrongKey', 'off', 'tooMany', 'tooManyToday', 'tooLarge', 'origin', 'malformed', 'notAllowed', 'failed')),
+  code text NOT NULL CHECK (code IN ('wrongKey', 'off', 'tooMany', 'tooManyToday', 'tooManyAsks', 'tooLarge', 'origin', 'malformed', 'notAllowed', 'failed')),
   refused bigint NOT NULL DEFAULT 1 CHECK (refused > 0),
   last_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- The ID of the list that was asked for last. Only a call with a right key names one.
@@ -342,7 +344,9 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   c := north_star_internal.connection_row_soon(scope_company, scope_connection);
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
     WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
-  RETURN FOUND; END $$;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM north_star_internal.program_asks_off(c.connection_id);
+  RETURN true; END $$;
 -- Every key of it, also one that was to end later.
 CREATE FUNCTION platform.connection_key_end_all(scope_company uuid, scope_connection uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -351,6 +355,7 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
     WHERE k.connection_id = c.connection_id AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
   GET DIAGNOSTICS ended = ROW_COUNT;
+  PERFORM north_star_internal.program_asks_off(c.connection_id);
   RETURN ended; END $$;
 -- The owner writes down an app. It reads nothing and has no key: the yes with the passkey,
 -- the key and what it may read come one by one. The ID is the form's, so a second press
@@ -490,10 +495,12 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   IF role.version IS NULL OR NOT role.grants @> '[["northstar.programs:permission.app_role"]]' THEN
     RAISE EXCEPTION 'connection.roleNotForApps' USING ERRCODE = '42704'; END IF;
   last := north_star_internal.program_last_yes(c.connection_id);
-  DELETE FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NULL;
+  -- A choice that nobody signed is written over, as another one: a page that showed it signs nothing.
   INSERT INTO platform.connection_program_rights (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, fields, a_day, chosen_by)
     VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, role.version, role.role_key, role.label, role.grants,
-        north_star_internal.program_fields_now(c.tenant_id, c.environment_id, role.role_key, role.grants), most_a_day, p) RETURNING * INTO y;
+        north_star_internal.program_fields_now(c.tenant_id, c.environment_id, role.role_key, role.grants), most_a_day, p)
+    ON CONFLICT (connection_id) WHERE proof_id IS NULL DO UPDATE SET choice_id = excluded.choice_id, role_version = excluded.role_version, role_key = excluded.role_key, label = excluded.label,
+      grants = excluded.grants, fields = excluded.fields, a_day = excluded.a_day, chosen_by = excluded.chosen_by, chosen_at = excluded.chosen_at RETURNING * INTO y;
   IF c.status = 'draft' OR last.choice_id IS NULL OR NOT last.grants @> y.grants OR NOT last.fields->'told' @> (y.fields->'told') OR NOT last.fields->'named' @> (y.fields->'named')
      OR NOT y.fields->'hidden' @> (last.fields->'hidden') OR NOT last.fields->'shown' @> (y.fields->'shown')
      OR NOT last.fields->'does' @> (y.fields->'does') OR (last.a_day IS NOT NULL AND (y.a_day IS NULL OR y.a_day > last.a_day)) THEN
@@ -717,7 +724,7 @@ DECLARE c platform.connections; k platform.connection_keys; made text; oldest ti
   made := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   UPDATE platform.connection_calls x SET connection_id = c.connection_id, call_id = gen_random_uuid(), key_id = k.key_id,
       pass_hash = sha256(convert_to(made, 'UTF8')), request_hash = request, opened_at = clock_timestamp(),
-      take_by = clock_timestamp() + interval '30 seconds', taken_at = NULL, handle_hash = NULL, deadline = NULL, closed_at = NULL
+      take_by = clock_timestamp() + interval '30 seconds', taken_at = NULL, handle_hash = NULL, deadline = NULL, closed_at = NULL, asks_xid = NULL
     WHERE x.call_id = (SELECT y.call_id FROM platform.connection_calls y
       WHERE (y.tenant_id, y.environment_id, y.company_id) = (c.tenant_id, c.environment_id, c.company_id)
         AND y.opened_at < clock_timestamp() - interval '1 minute' AND coalesce(y.deadline, y.take_by) < clock_timestamp()
@@ -780,7 +787,7 @@ $$;
 CREATE FUNCTION platform.connection_call_close(shown text, why text, asked text) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE x platform.connection_calls; c platform.connections; BEGIN
-  IF session_user <> 'north_star_program' OR (why IS NOT NULL AND why NOT IN ('malformed', 'notAllowed', 'tooManyToday', 'failed', 'off')) THEN
+  IF session_user <> 'north_star_program' OR (why IS NOT NULL AND why NOT IN ('malformed', 'notAllowed', 'tooManyToday', 'tooManyAsks', 'failed', 'off')) THEN
     RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END IF;
   UPDATE platform.connection_calls y SET closed_at = clock_timestamp()
     WHERE y.handle_hash = sha256(convert_to(shown, 'UTF8')) AND y.closed_at IS NULL RETURNING * INTO x;
@@ -906,6 +913,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
   IF TG_OP = 'INSERT' AND TG_RELID = ANY (ARRAY['platform.trust_business_change_documents', 'platform.trust_domain_events', 'platform.trust_outbox', 'platform.semantic_operation_receipts',
       'platform.workflow_event_sources', 'platform.record_creation_batches', 'platform.record_creation_occurrences']::regclass[]) AND (north_star_internal.program_act_now()).act_id IS NOT NULL THEN
     RETURN NULL; END IF;
+  -- And a question to a person, which the functions of section 9 write.
+  IF TG_OP IN ('INSERT', 'UPDATE') AND TG_RELID = 'platform.workflow_proposals'::regclass AND EXISTS (SELECT FROM platform.connection_calls c
+      WHERE c.handle_hash = sha256(convert_to(current_setting('north_star.program_call', true), 'UTF8')) AND c.asks_xid = pg_current_xact_id_if_assigned()) THEN RETURN NULL; END IF;
   RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END $$;
 CREATE FUNCTION north_star_internal.program_guard_tables() RETURNS integer
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
@@ -1352,5 +1362,221 @@ GRANT EXECUTE ON FUNCTION platform.program_act_open(text, uuid, uuid, uuid, bigi
 -- Whose customer the call is, as its own transaction says: the reads of the writer ask it.
 GRANT EXECUTE ON FUNCTION north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id() TO north_star_program;
 GRANT EXECUTE ON FUNCTION north_star_internal.program_unusual_read(uuid), north_star_internal.program_did_read(uuid, uuid[], timestamptz, integer), north_star_internal.program_unchecked(text, uuid) TO north_star_module_runtime;
+
+-- ---------------------------------------------------------------------------
+-- 9. What an app asks a person for (DOOR-2). It stands where workflows ask, in
+-- platform.workflow_proposals. The app hands in the act and the values it would like; the
+-- review is worked out by the pages when a person opens it, and the yes is that person's own
+-- press, by their own right. Lock order: release, epoch, connection, question.
+-- ---------------------------------------------------------------------------
+-- `asked_by` is an open kind, and one CHECK says for each which columns it has (as ASK-PERSON-1 has it).
+ALTER TABLE platform.workflow_proposals DROP CONSTRAINT workflow_proposals_pkey;
+ALTER TABLE platform.workflow_proposals ADD PRIMARY KEY (tenant_id, environment_id, proposal_id),
+  ADD CONSTRAINT workflow_proposals_run_cursor_key UNIQUE (tenant_id, environment_id, run_id, cursor),
+  DROP CONSTRAINT workflow_proposals_tenant_id_environment_id_proposal_id_key,
+  ALTER COLUMN run_id DROP NOT NULL, ALTER COLUMN cursor DROP NOT NULL, ALTER COLUMN workflow_id DROP NOT NULL,
+  ALTER COLUMN record_id DROP NOT NULL, ALTER COLUMN fence DROP NOT NULL, ALTER COLUMN plan DROP NOT NULL, ALTER COLUMN plan_digest DROP NOT NULL,
+  ADD COLUMN asked_by text NOT NULL DEFAULT 'workflow',
+  ADD COLUMN connection_id uuid,
+  -- The app's own key for it, and for taking it back, as digests.
+  ADD COLUMN ask_key uuid, ADD COLUMN taken_back_key uuid,
+  -- The values and links it would like, as it sent them; its own words, which nothing goes by.
+  ADD COLUMN app_input jsonb CHECK (jsonb_typeof(app_input) = 'object' AND octet_length(app_input::text) <= 262144),
+  ADD COLUMN app_says text CHECK (length(app_says) BETWEEN 1 AND 300),
+  -- The records it named, each at the revision it read.
+  ADD COLUMN app_seen jsonb CHECK (jsonb_typeof(app_seen) = 'array'),
+  ADD COLUMN contract_digest text CHECK (contract_digest ~ '^[0-9a-f]{64}$'),
+  -- Until when it can be answered, in milliseconds.
+  ADD COLUMN until_at bigint,
+  ADD FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections,
+  DROP CONSTRAINT workflow_proposals_reason_check,
+  ADD CONSTRAINT workflow_proposals_reason_check CHECK (reason IN ('run-ended', 'run-stopped', 'run-failed', 'run-suspended', 'app-off', 'right-lost', 'contract-changed', 'too-old')),
+  -- What comes out as unknown would pass a CHECK, so every kind names its own.
+  ADD CONSTRAINT workflow_proposals_asker_check CHECK (CASE asked_by
+    WHEN 'workflow' THEN run_id IS NOT NULL AND cursor IS NOT NULL AND workflow_id IS NOT NULL AND record_id IS NOT NULL AND plan IS NOT NULL AND plan_digest IS NOT NULL AND fence IS NOT NULL
+      AND num_nonnulls(connection_id, ask_key, taken_back_key, app_input, app_says, app_seen, contract_digest, until_at) = 0
+      AND (reason IS NULL OR reason LIKE 'run-%')
+    WHEN 'app' THEN num_nonnulls(connection_id, ask_key, app_input, app_seen, contract_digest, until_at) = 6
+      AND num_nonnulls(run_id, cursor, workflow_id, plan, plan_digest, fence) = 0
+      AND (record_id IS NULL OR jsonb_array_length(app_seen) > 0) AND (reason IS NULL OR reason NOT LIKE 'run-%')
+    ELSE false END);
+CREATE UNIQUE INDEX workflow_proposals_ask_key ON platform.workflow_proposals (connection_id, ask_key) WHERE connection_id IS NOT NULL;
+CREATE UNIQUE INDEX workflow_proposals_taken_back_key ON platform.workflow_proposals (connection_id, taken_back_key) WHERE taken_back_key IS NOT NULL;
+CREATE INDEX workflow_proposals_app_idx ON platform.workflow_proposals (connection_id, proposed_at DESC) WHERE connection_id IS NOT NULL;
+
+-- What an act is, without its words: an ask for one that became another lapses.
+CREATE FUNCTION north_star_internal.program_ask_contract(o jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT encode(sha256(convert_to((o - 'label' - 'alone')::text, 'UTF8')), 'hex') $$;
+-- What a yes is given to: all that was asked, by whom and until when.
+CREATE FUNCTION north_star_internal.program_ask_digest(q platform.workflow_proposals) RETURNS text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT encode(sha256(convert_to(jsonb_build_array(q.proposal_id, q.connection_id, q.company_id, q.act, q.record_type, q.record_id, q.app_input, q.app_seen, q.app_says, q.contract_digest, q.until_at)::text, 'UTF8')), 'hex') $$;
+-- The open asks of an app or a company, each with why it cannot be answered any more, or
+-- null: the app is off, it is not given the act any more, the act became another, or it is
+-- too old. The design is read once for all of them.
+CREATE FUNCTION north_star_internal.program_asks_stand(t uuid, e uuid, company uuid, connection uuid, only_ask uuid) RETURNS TABLE (ask uuid, why text)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH asks AS MATERIALIZED (SELECT q.* FROM platform.workflow_proposals q WHERE (q.tenant_id, q.environment_id, q.status, q.asked_by) = (t, e, 'open', 'app')
+        AND (company IS NULL OR q.company_id = company) AND (connection IS NULL OR q.connection_id = connection) AND (only_ask IS NULL OR q.proposal_id = only_ask)),
+    acts AS MATERIALIZED (SELECT o->>'operationId' AS act, o->>'permissionId' AS act_right, north_star_internal.program_ask_contract(o) AS contract
+        FROM platform.active_release_pointers p, LATERAL jsonb_array_elements(north_star_internal.workflow_release_projection(t, e, p.release_id, 'operation-catalog')->'operations') o
+       WHERE (p.tenant_id, p.environment_id) = (t, e) AND o->>'lifecycle' = 'active' AND EXISTS (SELECT FROM asks) AND o->>'operationId' IN (SELECT asks.act FROM asks)),
+    held AS MATERIALIZED (SELECT a.connection_id, a.act FROM (SELECT DISTINCT asks.connection_id, asks.company_id, asks.act FROM asks) a JOIN acts USING (act) JOIN platform.connections c USING (connection_id)
+       WHERE EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id) JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+           WHERE (m.tenant_id, m.environment_id, m.principal_id, m.legal_entity_id) = (t, e, c.service_principal, a.company_id) AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND r.revoked_at IS NULL
+             AND g.permission_id IN (acts.act_right, 'northstar.programs:permission.ask_' || split_part(acts.act_right, ':permission.', 2))
+             AND EXISTS (SELECT FROM jsonb_array_elements((north_star_internal.program_last_yes(c.connection_id)).grants) s WHERE s->>0 = g.permission_id)))
+  SELECT asks.proposal_id, CASE
+      WHEN NOT EXISTS (SELECT FROM platform.connection_keys k WHERE k.connection_id = asks.connection_id AND north_star_internal.connection_key_live(k.connection_id, k.key_id)) THEN 'app-off'
+      WHEN asks.until_at <= floor(extract(epoch FROM clock_timestamp()) * 1000) THEN 'too-old'
+      WHEN acts.contract IS DISTINCT FROM asks.contract_digest THEN 'contract-changed'
+      WHEN held.act IS NULL THEN 'right-lost' END
+    FROM asks LEFT JOIN acts USING (act) LEFT JOIN held USING (connection_id, act)
+$$;
+-- An app that is turned off, ended or has no key left asks nothing any more, also not when it
+-- is on again.
+CREATE FUNCTION north_star_internal.program_asks_off(connection uuid) RETURNS void
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+  UPDATE platform.workflow_proposals q SET status = 'lapsed', reason = 'app-off' WHERE q.connection_id = connection AND q.status = 'open'
+    AND NOT EXISTS (SELECT FROM platform.connection_keys k WHERE k.connection_id = connection AND north_star_internal.connection_key_live(k.connection_id, k.key_id)) $$;
+CREATE FUNCTION north_star_internal.program_asks_over() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.program_asks_off(NEW.connection_id);
+  RETURN NULL; END $$;
+CREATE TRIGGER program_asks_over AFTER UPDATE OF status ON platform.connections FOR EACH ROW WHEN (NEW.status <> 'active') EXECUTE FUNCTION north_star_internal.program_asks_over();
+
+-- The connection of the call, held, for one question or one taking back: a call does one.
+CREATE FUNCTION north_star_internal.program_asking() RETURNS platform.connections
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections; BEGIN
+  c := north_star_internal.program_call(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
+    nullif(current_setting('north_star.program_call', true), ''), nullif(current_setting('north_star.program_request', true), ''), true);
+  IF c.connection_id IS NULL THEN RAISE EXCEPTION 'program.notCalling' USING ERRCODE = '42501'; END IF;
+  UPDATE platform.connection_calls x SET asks_xid = pg_current_xact_id() WHERE x.handle_hash = sha256(convert_to(current_setting('north_star.program_call'), 'UTF8')) AND x.asks_xid IS NULL;
+  IF NOT FOUND THEN RAISE EXCEPTION 'program.notCalling' USING ERRCODE = '42501'; END IF;
+  RETURN c; END $$;
+-- Puts a question of the app that is calling in the one list. It says how that went: `asked`
+-- with its ID and how it stands (also when the same was sent before), or why not. Which type,
+-- which company and which contract is looked up here, never taken from the caller; the
+-- records it names must be there, of lists that this app may read.
+CREATE FUNCTION platform.program_ask_open(operation text, key uuid, record uuid, expected bigint, given jsonb, linked jsonb, says text) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections := north_star_internal.program_asking(); live uuid; o jsonb; target jsonb; one record; there record; q platform.workflow_proposals; type text;
+  wanted jsonb := jsonb_build_object('values', given, 'links', linked); seen jsonb := '[]'; BEGIN
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = (c.tenant_id, c.environment_id) FOR SHARE;
+  -- Whether it may, before anything of a record or a key.
+  IF north_star_internal.program_act_line(c, live, operation) IS NULL THEN RETURN '{"how": "notHere"}'; END IF;
+  -- One app after another in a company, so that two at once are both counted.
+  PERFORM pg_advisory_xact_lock(hashtextextended('north_star.program_asks:' || c.tenant_id || ':' || c.environment_id || ':' || c.company_id, 0));
+  SELECT * INTO q FROM platform.workflow_proposals x WHERE (x.connection_id, x.ask_key) = (c.connection_id, key);
+  IF FOUND THEN
+    IF (q.act, q.app_input) IS DISTINCT FROM (operation, wanted) OR q.record_id IS DISTINCT FROM record OR q.app_says IS DISTINCT FROM says
+      OR (record IS NOT NULL AND q.app_seen #>> '{0,revision}' IS DISTINCT FROM expected::text) THEN RETURN '{"how": "sameKey"}'; END IF;
+    RETURN jsonb_build_object('how', 'asked', 'ask', q.proposal_id, 'stands', CASE WHEN q.status = 'open' AND EXISTS (SELECT FROM north_star_internal.program_asks_stand(c.tenant_id, c.environment_id, NULL, c.connection_id, q.proposal_id) s WHERE s.why IS NOT NULL) THEN 'lapsed' ELSE q.status END); END IF;
+  SELECT x INTO STRICT o FROM jsonb_array_elements(north_star_internal.workflow_release_projection(c.tenant_id, c.environment_id, live, 'operation-catalog')->'operations') x WHERE x->>'operationId' = operation;
+  target := north_star_internal.workflow_release_projection(c.tenant_id, c.environment_id, live, 'storage-target');
+  type := coalesce(o #>> '{effect,entity,targetId}', (SELECT x->>'sourceEntityId' FROM jsonb_array_elements(north_star_internal.workflow_release_projection(c.tenant_id, c.environment_id, live, 'query-catalog')->'queries') x WHERE x->>'queryId' = o->>'readBackQueryId'));
+  IF type IS NULL OR (record IS NULL) IS DISTINCT FROM (expected IS NULL) OR (record IS NULL) IS DISTINCT FROM (o #>> '{effect,kind}' = 'createRecordEffect') THEN RETURN '{"how": "malformed"}'; END IF;
+  FOR one IN SELECT type AS of_type, record::text AS id, expected AS read_at, 0 AS at WHERE record IS NOT NULL
+      UNION ALL SELECT (SELECT r->>'targetEntityId' FROM jsonb_array_elements(target->'relations') r WHERE r->>'relationId' = l.key AND r->>'sourceEntityId' = type), l.value, NULL, 1 FROM jsonb_each_text(linked) l ORDER BY 4 LOOP
+    SELECT e AS design, NOT e ? 'legalEntity' AND jsonb_typeof(e->'legalEntityMaster') IS DISTINCT FROM 'object' AS shared INTO there FROM jsonb_array_elements(target->'entities') e WHERE e->>'entityId' = one.of_type;
+    IF NOT FOUND OR NOT EXISTS (SELECT FROM north_star_internal.program_type(one.of_type, there.shared)) THEN RETURN '{"how": "notHere"}'; END IF;
+    SELECT n.*, there.shared INTO there FROM north_star_internal.workflow_record_now(c.tenant_id, c.environment_id, live, one.of_type, one.id::uuid) n;
+    IF NOT FOUND OR there.archived OR (there.company IS DISTINCT FROM c.company_id AND NOT there.shared) THEN RETURN '{"how": "notHere"}'; END IF;
+    IF there.revision IS DISTINCT FROM coalesce(one.read_at, there.revision) THEN RETURN '{"how": "changed"}'; END IF;
+    seen := seen || jsonb_build_array(jsonb_build_object('recordTypeId', one.of_type, 'recordId', one.id, 'revision', there.revision)); END LOOP;
+  -- Of a list that all companies share: somebody whose role is for all of them.
+  IF NOT north_star_internal.workflow_somebody_may(c.tenant_id, c.environment_id, o->>'permissionId', CASE WHEN EXISTS (SELECT FROM jsonb_array_elements(target->'entities') e WHERE e->>'entityId' = type AND NOT e ? 'legalEntity')
+      THEN '00000000-0000-0000-0000-000000000000' ELSE c.company_id END) THEN RETURN '{"how": "nobodyMay"}'; END IF;
+  IF (SELECT count(*) FILTER (WHERE x.connection_id = c.connection_id AND x.status = 'open') >= 100 OR count(*) FILTER (WHERE x.status = 'open') >= 200
+        OR count(*) FILTER (WHERE x.connection_id = c.connection_id AND x.proposed_at > clock_timestamp() - interval '24 hours') >= 100
+      FROM platform.workflow_proposals x WHERE (x.tenant_id, x.environment_id, x.company_id, x.asked_by) = (c.tenant_id, c.environment_id, c.company_id, 'app')
+        AND CASE WHEN x.status = 'open' THEN x.until_at > floor(extract(epoch FROM clock_timestamp()) * 1000) ELSE x.proposed_at > clock_timestamp() - interval '24 hours' END) THEN RETURN '{"how": "tooManyAsks"}'; END IF;
+  INSERT INTO platform.workflow_proposals (tenant_id, environment_id, proposal_id, company_id, asked_by, connection_id, act, record_type, record_id, ask_key, app_input, app_says, app_seen, contract_digest, until_at)
+    VALUES (c.tenant_id, c.environment_id, gen_random_uuid(), c.company_id, 'app', c.connection_id, operation, type, record, key, wanted, says, seen, north_star_internal.program_ask_contract(o),
+      floor(extract(epoch FROM clock_timestamp() + interval '30 days') * 1000)) RETURNING * INTO q;
+  RETURN jsonb_build_object('how', 'asked', 'ask', q.proposal_id, 'stands', 'open'); END $$;
+-- How its own questions stand, the newest first. Not who answered, nor why not.
+CREATE FUNCTION platform.program_asks(only_ask uuid) RETURNS TABLE (ask uuid, act text, stands text, record uuid, asked_at timestamptz, until_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT q.proposal_id, q.act, CASE WHEN now.why IS NOT NULL THEN 'lapsed' ELSE q.status END, CASE WHEN q.status = 'done' AND q.made_type = q.record_type THEN q.made_id END, q.proposed_at, to_timestamp(q.until_at / 1000.0)
+    FROM north_star_internal.program_scope() s JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id, c.service_principal) = (s.tenant_id, s.environment_id, s.company_id, s.principal_id)
+    JOIN platform.workflow_proposals q ON q.connection_id = c.connection_id
+    LEFT JOIN north_star_internal.program_asks_stand(s.tenant_id, s.environment_id, NULL, c.connection_id, only_ask) now ON now.ask = q.proposal_id
+   WHERE only_ask IS NULL OR q.proposal_id = only_ask ORDER BY q.proposed_at DESC, q.proposal_id LIMIT 200
+$$;
+-- Takes one back: how it stands afterwards, or null where this app never asked it.
+CREATE FUNCTION platform.program_ask_withdraw(ask uuid, key uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections := north_star_internal.program_asking(); q platform.workflow_proposals; BEGIN
+  SELECT * INTO q FROM platform.workflow_proposals x WHERE (x.connection_id, x.proposal_id) = (c.connection_id, ask) FOR UPDATE;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT FROM platform.workflow_proposals x WHERE (x.connection_id, x.taken_back_key) = (c.connection_id, key) AND x.proposal_id <> ask) THEN RETURN 'sameKey'; END IF;
+  IF q.status <> 'open' THEN RETURN q.status; END IF;
+  UPDATE platform.workflow_proposals x SET status = 'withdrawn', taken_back_key = key WHERE (x.tenant_id, x.environment_id, x.proposal_id) = (q.tenant_id, q.environment_id, q.proposal_id);
+  RETURN 'withdrawn'; END $$;
+
+-- The same for the pages. Who may do the act and read the record is asked by the
+-- application, as for a workflow: closed in a signed-in store.
+CREATE FUNCTION platform.program_ask_rows(only_ask uuid, only_company uuid, only_record uuid, most integer)
+RETURNS TABLE (proposal_id uuid, company_id uuid, act text, record_type text, record_id uuid, app_input jsonb, app_says text, app_seen jsonb, digest text, status text, proposed_at timestamptz,
+  answered_by uuid, made_type text, made_id uuid, seen_now jsonb, release_id uuid, app text, made_by text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT q.proposal_id, q.company_id, q.act, q.record_type, q.record_id, q.app_input, q.app_says, q.app_seen, north_star_internal.program_ask_digest(q), CASE WHEN now.why IS NOT NULL THEN 'lapsed' ELSE q.status END, q.proposed_at,
+      q.answered_by, q.made_type, q.made_id, CASE WHEN only_ask IS NOT NULL THEN north_star_internal.workflow_seen_now(q.tenant_id, q.environment_id, p.release_id, q.app_seen) END, p.release_id, x.name, x.made_by
+    FROM platform.active_release_pointers p JOIN platform.workflow_proposals q ON (q.tenant_id, q.environment_id) = (p.tenant_id, p.environment_id) AND q.asked_by = 'app'
+    JOIN platform.connection_programs x ON x.connection_id = q.connection_id
+    LEFT JOIN north_star_internal.program_asks_stand(p.tenant_id, p.environment_id, only_company, NULL, only_ask) now ON now.ask = q.proposal_id
+   WHERE (p.tenant_id, p.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+     AND NOT north_star_internal.is_not_a_person(p.tenant_id, p.environment_id, nullif(current_setting('north_star.principal_id', true), '')::uuid)
+     AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'pilot')
+     AND CASE WHEN only_ask IS NOT NULL THEN q.proposal_id = only_ask ELSE q.status = 'open' AND now.why IS NULL END
+     AND (only_company IS NULL OR q.company_id = only_company) AND (only_record IS NULL OR q.record_id = only_record)
+   ORDER BY q.proposed_at, q.proposal_id LIMIT least(most, 501)
+$$;
+-- Which app asked for a change that a person said yes to, or made it by itself, for the history of the record:
+-- read beside documents that this reader was given already.
+CREATE FUNCTION platform.program_asked_for(documents uuid[]) RETURNS TABLE (document_id uuid, app text, alone boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT q.change_document_id, x.name, false FROM platform.workflow_proposals q JOIN platform.connection_programs x USING (connection_id)
+   WHERE (q.tenant_id, q.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) AND q.change_document_id = ANY (documents)
+  UNION ALL SELECT d.change_document_id, x.name, true FROM platform.trust_business_change_documents d JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.service_principal) = (d.tenant_id, d.environment_id, d.execution_principal_id)
+    JOIN platform.connection_programs x USING (connection_id)
+   WHERE (d.tenant_id, d.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) AND d.change_document_id = ANY (documents)
+$$;
+CREATE INDEX workflow_proposals_app_done ON platform.workflow_proposals (change_document_id) WHERE connection_id IS NOT NULL AND change_document_id IS NOT NULL;
+-- A person begins to answer an app: by hand, on the pages, never an assistant or a scheduled
+-- run, however much it may do. The release and the epoch are held by `workflow_answerable`.
+CREATE FUNCTION north_star_internal.program_ask_answerable(asked platform.workflow_proposals, digest text) RETURNS text
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE q platform.workflow_proposals; BEGIN
+  IF session_user <> 'north_star_runtime' OR coalesce(current_setting('north_star.ai_issuance_id', true), '') <> '' OR coalesce(current_setting('north_star.standing_authority_id', true), '') <> '' THEN RETURN 'refused'; END IF;
+  PERFORM 1 FROM platform.connections c WHERE c.connection_id = asked.connection_id FOR SHARE;
+  SELECT * INTO STRICT q FROM platform.workflow_proposals x WHERE (x.tenant_id, x.environment_id, x.proposal_id) = (asked.tenant_id, asked.environment_id, asked.proposal_id) FOR UPDATE;
+  IF q.status <> 'open' THEN RETURN q.status; END IF;
+  IF EXISTS (SELECT FROM north_star_internal.program_asks_stand(q.tenant_id, q.environment_id, NULL, NULL, q.proposal_id) s WHERE s.why IS NOT NULL) THEN RETURN 'lapsed'; END IF;
+  IF north_star_internal.program_ask_digest(q) IS DISTINCT FROM digest OR q.taken_xid = pg_current_xact_id() THEN RETURN 'changed'; END IF;
+  RETURN 'taken'; END $$;
+-- The functions of 0394 learn that somebody else may ask, each at one place of its text.
+DO $$ DECLARE x record; said text; BEGIN
+  FOR x IN SELECT * FROM (VALUES
+    ('north_star_internal.workflow_answerable(uuid,text)', E'  SELECT x.* INTO r FROM platform.workflow_runs x',
+      E'  SELECT x.* INTO p FROM platform.workflow_proposals x WHERE (x.tenant_id,x.environment_id,x.proposal_id,x.asked_by)=(t,e,proposal,''app'');\n  IF FOUND THEN RETURN north_star_internal.program_ask_answerable(p,digest); END IF;\n  SELECT x.* INTO r FROM platform.workflow_runs x'),
+    ('platform.workflow_take_proposal(uuid,text)', 'SELECT convert_from(p.plan,''UTF8'')::jsonb INTO plan',
+      'SELECT CASE p.asked_by WHEN ''app'' THEN jsonb_build_object(''seen'',p.app_seen,''release'',(SELECT a.release_id FROM platform.active_release_pointers a WHERE (a.tenant_id,a.environment_id)=(t,e))) ELSE convert_from(p.plan,''UTF8'')::jsonb END INTO plan'),
+    ('platform.workflow_proposal_rows(uuid,uuid,uuid,integer)', '     AND (only_company IS NULL OR p.company_id=only_company)', '     AND p.asked_by=''workflow'' AND (only_company IS NULL OR p.company_id=only_company)'),
+    ('platform.workflow_unanswerable(uuid)', '        AND (only_company IS NULL OR p.company_id=only_company) LOOP', '        AND p.asked_by=''workflow'' AND (only_company IS NULL OR p.company_id=only_company) LOOP'),
+    ('platform.workflow_unanswerable(uuid)', 'WHERE (p.tenant_id,p.environment_id,p.status,p.act,p.company_id)=', 'WHERE p.asked_by=''workflow'' AND (p.tenant_id,p.environment_id,p.status,p.act,p.company_id)=')
+  ) AS v(routine, was, becomes) LOOP
+    said := pg_catalog.pg_get_functiondef(x.routine::regprocedure);
+    IF length(said) - length(replace(said, x.was, '')) IS DISTINCT FROM length(x.was) THEN RAISE EXCEPTION 'program door: % no longer asks what is exchanged here', x.routine; END IF;
+    EXECUTE replace(said, x.was, x.becomes); END LOOP; END $$;
+DO $$ DECLARE fn regprocedure; BEGIN
+  FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace) AND p.proname ~ '^program_ask' LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
+GRANT EXECUTE ON FUNCTION platform.program_ask_open(text, uuid, uuid, bigint, jsonb, jsonb, text), platform.program_asks(uuid), platform.program_ask_withdraw(uuid, uuid) TO north_star_program;
+GRANT EXECUTE ON FUNCTION platform.program_ask_rows(uuid, uuid, uuid, integer) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.program_asked_for(uuid[]) TO north_star_runtime, north_star_module_runtime;
 
 SELECT north_star_internal.program_reads_tables();

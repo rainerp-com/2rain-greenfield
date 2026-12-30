@@ -50,6 +50,10 @@ export const WORKFLOW_ELSEWHERE = {
   one: 'more thing a workflow asks waits for you outside this list, such as in another company',
   many: 'more things that workflows ask wait for you outside this list, such as in another company',
 } as const;
+const WORKFLOW_APP_ELSEWHERE = {
+  one: 'more thing that a workflow or an app asks waits for you outside this list, such as in another company',
+  many: 'more things that workflows and apps ask wait for you outside this list, such as in another company',
+} as const;
 /** The most rows one read goes over; more is a refusal in words. */
 export const WORKFLOW_ROWS_LIMIT = 500;
 
@@ -71,6 +75,26 @@ export const proposedActs = (revision: unknown): readonly string[] => [
     ),
   ),
 ];
+/** The acts that an app of the company may ask a person for, by the roles for
+ * apps of a design (`askableActs`). */
+export const askedByApps = (revision: unknown): readonly string[] => {
+  const named = new Set(
+    rowsOf(revision, 'staffRoles').flatMap(
+      ({ choices, applicationPermissions }) =>
+        Array.isArray(choices) && choices.includes('app')
+          ? ((applicationPermissions as readonly string[] | undefined) ?? [])
+          : [],
+    ),
+  );
+  return named.size
+    ? rowsOf(revision, 'operations').flatMap(
+        ({ operationId, permission, lifecycle }) =>
+          lifecycle !== 'retired' && named.has(target(permission) ?? '')
+            ? [String(operationId)]
+            : [],
+      )
+    : [];
+};
 /** The record types a row of each source can stand for. `started`: those whose
  * records start a workflow. `acted`: those a proposed act is about, and, where a
  * workflow may do something itself after a yes, those that start it. */
@@ -78,7 +102,7 @@ export function flowTypes(revision: unknown): {
   readonly acted: readonly string[];
   readonly started: readonly string[];
 } {
-  const acts = new Set(proposedActs(revision));
+  const acts = new Set([...proposedActs(revision), ...askedByApps(revision)]);
   const readsOne = new Map(
     acts.size
       ? rowsOf(revision, 'queries').flatMap((one) =>
@@ -145,13 +169,24 @@ const recordColumns = (
 export const workflowColumns = (
   sourceId: string,
   typeIds: readonly string[],
+  /** An app asks here too, also for a record that is not there yet. */
+  apps = false,
 ): readonly EngineColumnDeclaration[] =>
   sourceId === WORKFLOW_OPEN_SOURCE
     ? [
-        ...recordColumns(typeIds),
+        ...recordColumns(typeIds).map((one) =>
+          apps ? { ...one, empty: true as const } : one,
+        ),
         text(WORKFLOW_COLUMN.act, 'What it would do', false),
-        text(WORKFLOW_COLUMN.says, 'What the workflow says'),
-        text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
+        text(
+          WORKFLOW_COLUMN.says,
+          apps ? 'What it says' : 'What the workflow says',
+        ),
+        text(
+          WORKFLOW_COLUMN.workflow,
+          apps ? 'Workflow or app' : 'Workflow',
+          false,
+        ),
         {
           columnId: WORKFLOW_COLUMN.since,
           label: 'Since',
@@ -210,7 +245,11 @@ export const workflowColumns = (
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
-    if (!rowsOf(revision, 'workflows').length) return [];
+    const apps = askedByApps(revision).length > 0;
+    if (!apps && !rowsOf(revision, 'workflows').length) return [];
+    const waits = apps
+      ? 'Asked by a workflow or an app'
+      : 'Proposed by a workflow';
     const listOf = new Map(
       rowsOf(revision, 'queries').flatMap((one) =>
         one.queryType === 'list' && one.lifecycle !== 'retired'
@@ -257,11 +296,17 @@ registerEngineSourceProvider({
             {
               ...common,
               sourceId: WORKFLOW_OPEN_SOURCE,
-              label: 'Proposed by a workflow',
-              row: 'One act that a workflow of your own has prepared and that waits for a person.',
-              columns: workflowColumns(WORKFLOW_OPEN_SOURCE, typeIds(acted)),
+              label: waits,
+              row: apps
+                ? 'One act that a workflow or an app of your own asks for and that waits for a person.'
+                : 'One act that a workflow of your own has prepared and that waits for a person.',
+              columns: workflowColumns(
+                WORKFLOW_OPEN_SOURCE,
+                typeIds(acted),
+                apps,
+              ),
               parts: acted,
-              elsewhere: WORKFLOW_ELSEWHERE,
+              elsewhere: apps ? WORKFLOW_APP_ELSEWHERE : WORKFLOW_ELSEWHERE,
               order: [
                 {
                   columnId: WORKFLOW_COLUMN.since,
@@ -271,7 +316,7 @@ registerEngineSourceProvider({
               // BATCH-286: answered beside the row, as on the record's page.
               ready: [
                 {
-                  label: 'Proposed by a workflow',
+                  label: waits,
                   views: [
                     {
                       label: 'Waiting for an answer',

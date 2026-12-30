@@ -16,6 +16,7 @@ import {
   ReadSnapshotPolicyChangedError,
   withReadSnapshot,
   withTrustedRequestRead,
+  withTrustedRequestTransaction,
 } from '../../../packages/postgres-provider/src/request-context.js';
 import {
   columnsNotGiven,
@@ -34,6 +35,8 @@ import {
   PASS_HEADER,
   PROGRAM_ANSWER_BYTES,
   PROGRAM_CALL_BYTES,
+  PROGRAM_WRITES,
+  programPart,
   programRequestDigest,
   type ProgramRefusal,
 } from '../../../packages/runtime/src/program-call.js';
@@ -50,7 +53,11 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
-import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  parsePinnedOperationCatalog,
+  SEMANTIC_OPERATION_REQUEST_VERSION,
+  type RegisteredOperationDefinition,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   NoSuchRegisteredQueryError,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -99,7 +106,13 @@ interface Call {
   readonly milliseconds: number;
 }
 
-type RefusedAs = 'malformed' | 'notAllowed' | 'failed' | 'off' | 'tooManyToday';
+type RefusedAs =
+  | 'malformed'
+  | 'notAllowed'
+  | 'failed'
+  | 'off'
+  | 'tooManyToday'
+  | 'tooManyAsks';
 class Refused extends Error {
   constructor(
     readonly refusal: ProgramRefusal,
@@ -152,11 +165,15 @@ interface ActAsked {
   readonly record: { readonly id: string; readonly revision: number } | null;
   readonly values: Readonly<Record<string, ImmutableJsonValue>>;
   readonly links: Readonly<Record<string, string>>;
+  /** Its own words to the person it asks; never with an act it does itself. */
+  readonly says: string | null;
 }
+/** The most that an app may write to whoever it asks. */
+const MOST_SAID = 300;
 
 /** An act as an app sends it. Whose company, who it is and who says yes are never
  * among it, and an unknown name is refused rather than dropped. */
-export function readActAsked(body: Uint8Array): ActAsked | null {
+export function readActAsked(body: Uint8Array, asks = false): ActAsked | null {
   let asked: unknown;
   try {
     asked = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
@@ -173,6 +190,7 @@ export function readActAsked(body: Uint8Array): ActAsked | null {
     revision,
     values = {},
     links = {},
+    says,
     ...more
   } = asked;
   return Object.keys(more).length === 0 &&
@@ -186,6 +204,11 @@ export function readActAsked(body: Uint8Array): ActAsked | null {
         value === null ||
         ['string', 'number', 'boolean'].includes(typeof value),
     ) &&
+    (says === undefined ||
+      (asks &&
+        typeof says === 'string' &&
+        says.trim() !== '' &&
+        says.length <= MOST_SAID)) &&
     isObject(links) &&
     Object.values(links).every(
       (id) => typeof id === 'string' && RECORD_ID.test(id),
@@ -206,7 +229,35 @@ export function readActAsked(body: Uint8Array): ActAsked | null {
             : { id: record as string, revision: revision as number },
         values: values as Record<string, ImmutableJsonValue>,
         links: links as Record<string, string>,
+        says: says === undefined ? null : (says as string).trim(),
       }
+    : null;
+}
+
+/** A question of its own: all of them, one, or one to take back. */
+interface OwnAsk {
+  readonly ask: string | null;
+  readonly key: string | null;
+}
+export function readOwnAsk(
+  body: Uint8Array,
+  takesBack: boolean,
+): OwnAsk | null {
+  let asked: unknown;
+  try {
+    asked = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+  } catch {
+    return null;
+  }
+  if (typeof asked !== 'object' || asked === null || Array.isArray(asked))
+    return null;
+  const { ask = null, key = null, ...more } = asked as Record<string, unknown>;
+  return Object.keys(more).length === 0 &&
+    (ask === null || (typeof ask === 'string' && RECORD_ID.test(ask))) &&
+    (takesBack
+      ? ask !== null && typeof key === 'string' && ACT_KEY.test(key)
+      : key === null)
+    ? { ask: ask as string | null, key: key as string | null }
     : null;
 }
 
@@ -352,6 +403,127 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     });
   };
 
+  /** One statement as this call; a refusal of ours in it is told by its name. */
+  const asCall = async <T extends object>(
+    call: Call,
+    digest: Buffer,
+    run: (
+      view: RequestRuntimeView,
+      query: (
+        text: string,
+        values: readonly unknown[],
+      ) => Promise<readonly T[]>,
+    ) => Promise<string>,
+  ) => {
+    const entry = entryOf(call, digest);
+    return calling.run(await entry.enter({}), async () => {
+      const { policy } = await gatewaysFor(calling.getStore()!);
+      return new AuthenticatedRequestRuntimeEntryAdapter(
+        entry,
+        views,
+        policy,
+      ).run({}, (view) =>
+        run(view, (text, values) =>
+          withTrustedRequestTransaction(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            async (client) => (await client.query<T>(text, [...values])).rows,
+            'read committed',
+          ),
+        ),
+      );
+    });
+  };
+  /** Puts the act in the list of what waits for a person. Nothing is worked out
+   * here: whoever opens it reads what the platform makes of it by then. */
+  const askFor = (call: Call, digest: Buffer, asked: ActAsked) =>
+    asCall<{ said: AskSaid }>(call, digest, async (view, query) => {
+      const { act, key, record, values, links, says } = asked;
+      const { closedFields } = await gatewaysFor(calling.getStore()!);
+      const operation = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find(
+        ({ operationId, lifecycle }) =>
+          operationId === act && lifecycle === 'active',
+      );
+      const stand = (
+        await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) =>
+            (
+              await client.query<{ stand: ActStand | null }>(
+                'SELECT platform.program_act_stand($1) AS stand',
+                [act],
+              )
+            ).rows,
+        )
+      )[0]?.stand;
+      if (!stand || !operation) throw new Refused('notHere', 'notAllowed');
+      const wrong = await wrongInAsk(operation, asked, (entityId) =>
+        closedFields(view, entityId),
+      );
+      if (wrong !== null)
+        throw new Refused('wrongValue', 'malformed', wrong || undefined);
+      const { said } = (
+        await query(
+          'SELECT platform.program_ask_open($1,$2,$3,$4,$5,$6,$7) AS said',
+          [
+            act,
+            idOf('ask', call.connection_id, key),
+            record?.id ?? null,
+            record?.revision ?? null,
+            JSON.stringify(values),
+            JSON.stringify(links),
+            says,
+          ],
+        )
+      )[0]!;
+      if (said.how !== 'asked') throw new Refused(...NOT_ASKED[said.how]);
+      return JSON.stringify({ ask: said.ask, stands: ASK_STANDS[said.stands] });
+    });
+  const ownAsks = (call: Call, digest: Buffer, { ask }: OwnAsk) =>
+    asCall<{
+      ask: string;
+      act: string;
+      stands: AskStatus;
+      record: string | null;
+      asked_at: Date;
+      until_at: Date;
+    }>(call, digest, async (_view, query) => {
+      const rows = await query('SELECT * FROM platform.program_asks($1)', [
+        ask,
+      ]);
+      if (ask !== null && !rows.length)
+        throw new Refused('notHere', 'notAllowed');
+      return JSON.stringify({
+        asks: rows.map((one) => ({
+          ask: one.ask,
+          act: one.act,
+          stands: ASK_STANDS[one.stands],
+          ...(one.record && { record: one.record }),
+          asked: one.asked_at.toISOString(),
+          until: one.until_at.toISOString(),
+        })),
+      });
+    });
+  const takeBack = (call: Call, digest: Buffer, { ask, key }: OwnAsk) =>
+    asCall<{ said: AskStatus | 'sameKey' | null }>(
+      call,
+      digest,
+      async (_view, query) => {
+        const { said } = (
+          await query('SELECT platform.program_ask_withdraw($1,$2) AS said', [
+            ask,
+            idOf('withdraw', call.connection_id, key!),
+          ])
+        )[0]!;
+        if (said === null) throw new Refused('notHere', 'notAllowed');
+        if (said === 'sameKey') throw new Refused('sameKey', 'malformed');
+        return JSON.stringify({ ask, stands: ASK_STANDS[said] });
+      },
+    );
+
   const readList = async (call: Call, digest: Buffer, asked: ListAsked) => {
     const entry = entryOf(call, digest);
     // The whole of the call, a release that has to be read for it included, is
@@ -439,15 +611,26 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       if (!call) return sendRefusal(response, 'notAccepted');
       let refused: Refused | null = null;
       let said = '';
-      const list = request.url?.endsWith('/do') ? null : readListAsked(body);
-      const act = request.url?.endsWith('/do') ? readActAsked(body) : null;
+      const what = readCall(programPart(request.url), body);
       try {
-        if (!list && !act) throw new Refused('malformed', 'malformed');
+        if (!what) throw new Refused('malformed', 'malformed');
         const end = performance.now() + call.milliseconds;
         said = await requestDeadline.run(
           () => Math.max(1, Math.floor(end - performance.now())),
-          () =>
-            act ? doAct(call, digest, act) : readList(call, digest, list!),
+          () => {
+            switch (what.part) {
+              case 'do':
+                return doAct(call, digest, what.asked);
+              case 'ask':
+                return askFor(call, digest, what.asked);
+              case 'asks':
+                return ownAsks(call, digest, what.asked);
+              case 'withdraw':
+                return takeBack(call, digest, what.asked);
+              case 'list':
+                return readList(call, digest, what.asked);
+            }
+          },
         );
         if (Buffer.byteLength(said) > PROGRAM_ANSWER_BYTES)
           throw new Refused('answerTooLarge', 'failed');
@@ -458,7 +641,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       await pool.query('SELECT platform.connection_call_close($1,$2,$3)', [
         call.handle,
         refused?.code ?? null,
-        list?.list ?? act?.act ?? null,
+        what &&
+          ('act' in what.asked
+            ? what.asked.act
+            : 'list' in what.asked
+              ? what.asked.list
+              : null),
       ]);
       if (refused)
         sendRefusal(response, refused.refusal, undefined, refused.field);
@@ -474,10 +662,98 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
       else
         sendRefusal(
           response,
-          request.url?.endsWith('/do') ? 'unknown' : 'failed',
+          PROGRAM_WRITES.has(programPart(request.url)) ? 'unknown' : 'failed',
         );
     });
   });
+}
+
+type WhatIsAsked =
+  | { readonly part: 'do' | 'ask'; readonly asked: ActAsked }
+  | { readonly part: 'asks' | 'withdraw'; readonly asked: OwnAsk }
+  | { readonly part: 'list'; readonly asked: ListAsked };
+/** What a call wants, by the end of its address; null: nothing that is here. */
+function readCall(part: string, body: Uint8Array): WhatIsAsked | null {
+  if (part === 'do' || part === 'ask') {
+    const asked = readActAsked(body, part === 'ask');
+    return asked && { part, asked };
+  }
+  if (part === 'asks' || part === 'withdraw') {
+    const asked = readOwnAsk(body, part === 'withdraw');
+    return asked && { part, asked };
+  }
+  const asked = part === 'list' ? readListAsked(body) : null;
+  return asked && { part: 'list', asked };
+}
+
+type AskStatus = 'open' | 'done' | 'declined' | 'withdrawn' | 'lapsed';
+/** How a question stands, as an app reads it: not who answered, nor why not. */
+const ASK_STANDS: Readonly<Record<AskStatus, string>> = {
+  open: 'waits',
+  done: 'done',
+  declined: 'declined',
+  withdrawn: 'withdrawn',
+  lapsed: 'lapsed',
+};
+type AskSaid =
+  | { readonly how: 'asked'; readonly ask: string; readonly stands: AskStatus }
+  | { readonly how: NotAsked };
+type NotAsked =
+  'notHere' | 'sameKey' | 'malformed' | 'changed' | 'nobodyMay' | 'tooManyAsks';
+const NOT_ASKED: Readonly<
+  Record<NotAsked, readonly [ProgramRefusal, RefusedAs]>
+> = {
+  notHere: ['notHere', 'notAllowed'],
+  sameKey: ['sameKey', 'malformed'],
+  malformed: ['malformed', 'malformed'],
+  changed: ['changed', 'malformed'],
+  nobodyMay: ['nobodyMay', 'notAllowed'],
+  tooManyAsks: ['tooManyAsks', 'tooManyAsks'],
+};
+/** What cannot be meant in an ask, before a person is asked: a field that this
+ * act does not write or that this app is not shown, a value of another kind, a link
+ * that is none. The field, or '' where naming it would tell something; null:
+ * nothing. What the company's rules say of it is known at the review. */
+async function wrongInAsk(
+  operation: RegisteredOperationDefinition,
+  { record, values, links }: ActAsked,
+  closedOf: (entityId: string) => Promise<ReadonlySet<string>>,
+): Promise<string | null> {
+  const { effect, inputContract } = operation;
+  const writes =
+    effect.kind === 'createRecordEffect' ||
+    effect.kind === 'updateRecordEffect';
+  if (!writes || !inputContract)
+    return hasAny(values) || hasAny(links) ? '' : null;
+  const assigned = new Set(
+    inputContract.assignedFields?.map(({ fieldId }) => fieldId),
+  );
+  const fields = new Map(
+    inputContract.fields.flatMap((field) =>
+      assigned.has(field.fieldId) ? [] : [[field.fieldId, field] as const],
+    ),
+  );
+  const closed = await closedOf(effect.entity.targetId);
+  for (const [id, value] of Object.entries(values)) {
+    const field = fields.get(id);
+    if (!field || closed.has(id)) return '';
+    if (value === null ? field.required : !ofItsKind(field.fieldKind, value))
+      return id;
+  }
+  const relations = new Set(
+    inputContract.relationInputs.map(({ relationId }) => relationId),
+  );
+  if (record ? hasAny(links) || !hasAny(values) : false) return '';
+  if (Object.keys(links).some((id) => !relations.has(id))) return '';
+  return null;
+}
+/** Whether JSON of this sort can be a value of this kind of field at all. */
+function ofItsKind(kind: string, value: ImmutableJsonValue): boolean {
+  return kind === 'booleanFieldType'
+    ? typeof value === 'boolean'
+    : kind === 'integerFieldType'
+      ? typeof value === 'number' || typeof value === 'string'
+      : typeof value === 'string';
 }
 
 const hasAny = (value: object): boolean => Object.keys(value).length > 0;

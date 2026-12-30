@@ -28,6 +28,8 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   communication_record: 'a type of the thread table, which is asked',
   confirmation_grants:
     'a yes that was offered; what it did leaves its own change',
+  connection_acts:
+    'what an app of the company did by itself; the change itself is asked',
   contact_access_events: 'comes with a customer link, which is asked',
   custody_positions:
     'who holds goods, a party of the program itself; its events are asked',

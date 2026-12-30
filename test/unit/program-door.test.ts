@@ -11,6 +11,7 @@ import {
   callTurns,
   readActAsked,
   readListAsked,
+  readOwnAsk,
 } from '../../apps/api/src/program-answer.js';
 import {
   createProgramDoor,
@@ -151,6 +152,7 @@ test('an act names itself, a key, one record and values, and nobody who says yes
     record: null,
     values: { 'a.b:field.d': '1' },
     links: {},
+    says: null,
   });
   assert.deepEqual(read({ act, key, record, revision: 2 })?.record, {
     id: record,
@@ -175,6 +177,40 @@ test('an act names itself, a key, one record and values, and nobody who says yes
     null,
   ])
     assert.equal(read(wrong), null, JSON.stringify(wrong));
+});
+
+test('a question may say why, and names no person it is for', () => {
+  const bytes = (value: unknown) =>
+    new TextEncoder().encode(JSON.stringify(value));
+  const act = 'a.b:operation.c';
+  const key = 'order-0001';
+  const ask = '11111111-1111-4111-8111-111111111111';
+  assert.equal(
+    readActAsked(bytes({ act, key, says: ' Why ' }), true)?.says,
+    'Why',
+  );
+  // An act that it does itself has nobody to say it to.
+  assert.equal(readActAsked(bytes({ act, key, says: 'Why' })), null);
+  for (const says of ['', ' ', 'x'.repeat(301), 7, null])
+    assert.equal(readActAsked(bytes({ act, key, says }), true), null);
+  assert.equal(readActAsked(bytes({ act, key, to: ask }), true), null);
+  assert.deepEqual(readOwnAsk(bytes({}), false), { ask: null, key: null });
+  assert.deepEqual(readOwnAsk(bytes({ ask }), false), { ask, key: null });
+  assert.deepEqual(readOwnAsk(bytes({ ask, key }), true), { ask, key });
+  for (const [wrong, takesBack] of [
+    [{ ask: 'mine' }, false],
+    [{ ask, key }, false],
+    [{ company: ask }, false],
+    [{ ask }, true],
+    [{ key }, true],
+    [{ ask, key, why: 'x' }, true],
+    [[], false],
+  ] as const)
+    assert.equal(
+      readOwnAsk(bytes(wrong), takesBack),
+      null,
+      JSON.stringify(wrong),
+    );
 });
 
 test('an answer that is lost after an act was handed on is told as unknown', async () => {
@@ -207,9 +243,11 @@ test('an answer that is lost after an act was handed on is told as unknown', asy
       );
       return [answer.status, await answer.text()] as const;
     };
-    const [status, words] = await said('do');
-    assert.equal(status, 503);
-    assert.match(words, /Send the same again with the same key/u);
+    for (const writes of ['do', 'ask', 'withdraw']) {
+      const [status, words] = await said(writes);
+      assert.equal(status, 503);
+      assert.match(words, /Send the same again with the same key/u);
+    }
     assert.match((await said('list'))[1], /No answer now/u);
   } finally {
     door.closeAllConnections();

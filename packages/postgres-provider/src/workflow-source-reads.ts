@@ -17,7 +17,7 @@ import {
   type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
-import { actLabel, stepWords, stopWords } from './workflow-acts.js';
+import { actLabel, stepWords, stopWords, typeWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
   type FlowRecordNamed,
@@ -77,12 +77,18 @@ async function openRows(
         // An open proposal never changes: it is answered, and then it is gone.
         version: 'open',
         values: {
-          [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
-          [WORKFLOW_COLUMN.title]: await title(one.record),
+          [WORKFLOW_COLUMN.record]: one.isNew
+            ? null
+            : `${one.record.recordTypeId} ${one.record.recordId}`,
+          [WORKFLOW_COLUMN.title]: one.isNew
+            ? `A new record: ${typeWords(view, one.record.recordTypeId)}`
+            : await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
-            : one.says,
+            : one.app
+              ? one.says && `${one.app.name} writes: ${one.says}`
+              : one.says,
           [WORKFLOW_COLUMN.workflow]: one.workflowId,
           [WORKFLOW_COLUMN.since]: one.proposedAt,
         },
