@@ -373,6 +373,21 @@ test(
           },
         );
 
+        await t.test(
+          'what is booked to the same account in between hides nothing',
+          async () => {
+            const to = { 'parts.0.to': '6100', 'parts.0.how': 'rest' };
+            await byHand(await line(april, -1_100, 'LAUNDRY 0402'), april, to);
+            await byHand(await line(may, -800, 'WINDOW GLASS'), may, to);
+            await byHand(await line(may, -300, 'POSTAGE'), may, to);
+            const change = suggested(
+              await byHand(await line(may, -1_100, 'LAUNDRY 0502'), may, to),
+            );
+            assert.equal(change?.words, 'LAUNDRY');
+            assert.equal(change.exactly, '11.00');
+          },
+        );
+
         await t.test('an undone booking teaches nothing', async () => {
           const to = { 'parts.0.to': '6100', 'parts.0.how': 'rest' };
           const first = await line(april, -900, 'PAINT STORE');

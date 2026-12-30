@@ -43,7 +43,9 @@ function commonWords(texts: readonly string[]): string | null {
       if (!others.every((one) => ` ${one} `.includes(` ${run} `))) break;
       if (lettersOf(run) > lettersOf(best)) best = run;
     }
-  if (lettersOf(best) < 3) return null;
+  // One small word of many tells nothing: more than half of the shortest text.
+  const least = Math.min(...[first, ...others].map(lettersOf));
+  if (lettersOf(best) < 3 || lettersOf(best) * 2 <= least) return null;
   // As it stands in the text, where that says the same words.
   const large = best.toUpperCase();
   return texts.every((one) => one === one.toUpperCase()) &&

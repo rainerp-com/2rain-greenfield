@@ -67,6 +67,14 @@ test('nothing in common, or money that came back: nothing is said', () => {
   ])
     assert.equal(learnCondition([april, other]), null);
   assert.equal(learnCondition([april]), null);
+  // One word of many is shared with half the shops of the town.
+  assert.equal(
+    learnCondition([
+      row('2026-04-02', -500, 'ROPE SHOP'),
+      row('2026-05-02', -500, 'CHEESE SHOP'),
+    ]),
+    null,
+  );
   // Numbers, or two letters, tell nothing.
   assert.equal(
     learnCondition([row(null, null, '4471 AB'), row(null, null, '4471 AB')]),

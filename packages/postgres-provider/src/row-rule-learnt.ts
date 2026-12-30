@@ -94,6 +94,8 @@ const wordsAlone = (row: RowRead) =>
     .filter((one) => !/^\d+$/u.test(one))
     .join(' ');
 const BEFORE_MOST = 500;
+/** Of one account the newest: each is held beside each other one. */
+const COMPARED_MOST = 150;
 /** How a row with the same words was booked by hand last, as the answers of the
  * form: a person reads it, changes it and says yes. Null: no such row. The memory
  * of CHOICE-MEMORY-1 cannot say it: what the ledger reads whole takes no field of
@@ -243,60 +245,90 @@ export async function learntRules(
     lately.set(source.sourceId, read);
     return read;
   };
-  for (const group of alike.values()) {
-    if (group.length < 2 || (row && !group.some(now))) continue;
-    // The newest two; the one of this press is the newest of all.
-    const two = [
+  /** The rows of these makes, each source read once. */
+  const groups = [...alike.values()]
+    .filter((group) => group.length > 1 && (!row || group.some(now)))
+    .map((group) => [
       ...group.filter(now),
-      ...group.filter((made) => !now(made)),
-    ].slice(0, 2);
-    const by = byHand.get(two[0]!.ruleId)!;
+      ...group.filter((made) => !now(made)).slice(0, COMPARED_MOST),
+    ]);
+  const booked = new Map<string, RowRead>();
+  for (const id of new Set(
+    groups.map(([one]) => byHand.get(one!.ruleId)!.sourceId),
+  )) {
+    const source = sourceOf(id);
+    if (!source?.carries) continue;
+    const keys = groups.flatMap((group) =>
+      byHand.get(group[0]!.ruleId)!.sourceId === id
+        ? group.map(({ rowKey }) => rowKey)
+        : [],
+    );
+    const seen = await rowsOf(view, {
+      sourceId: id,
+      company,
+      rowIds: keys,
+      most: keys.length,
+    });
+    for (const { rowId, values } of seen?.rows ?? [])
+      booked.set(`${id} ${rowId}`, readRow(source, rowId, values));
+  }
+  for (const group of groups) {
+    const by = byHand.get(group[0]!.ruleId)!;
     const source = sourceOf(by.sourceId);
     if (!source?.carries) continue;
-    const seen = await rowsOf(view, {
-      sourceId: by.sourceId,
-      company,
-      rowIds: two.map(({ rowKey }) => rowKey),
-      most: 2,
-    });
-    const rows = (seen?.rows ?? []).map(({ rowId, values }) =>
-      readRow(source, rowId, values),
-    );
-    if (rows.length !== 2) continue;
     // One that is there already says it: another would only make two that fit.
     const there = all.filter(
       (rule) =>
         fitsRows(rule) &&
         sourceOf(rule.sourceId)?.carries?.thing === source.carries!.thing,
     );
-    if (there.some((rule) => rows.some((one) => !missesOf(rule, one).length)))
-      continue;
-    const learnt = learnCondition(rows.map(learntRow));
-    const rule =
-      learnt &&
-      learntRule(
-        by,
-        source.carries,
-        learnt,
-        two[0]!.said,
-        placesOf(rows[0]!.currency),
-        all.map(({ label }) => label),
-      );
-    if (!rule) continue;
-    const fits = (one: RowRead) =>
-      missesOf({ ...by, ...rule.fits }, one).length === 0;
-    if (!rows.every(fits)) continue;
-    today ??= await dayIn(pool, view, company);
-    const others = await latelyOf(source, today);
-    const same = new Set(group.map(({ rowKey }) => rowKey));
-    if (!others || others.some((one) => !same.has(one.key) && fits(one)))
-      continue;
-    found.push({
-      makeIds: group.map(({ makeId }) => makeId),
-      times: group.length,
-      patch: rule.patch,
-      says: rule.says,
+    const left = group.flatMap((made) => {
+      const one = booked.get(`${by.sourceId} ${made.rowKey}`);
+      return one && !there.some((rule) => !missesOf(rule, one).length)
+        ? [{ made, one }]
+        : [];
     });
+    const same = new Set(group.map(({ rowKey }) => rowKey));
+    // Many things go to one account: a row and the one most like it, by words.
+    while (left.length > 1) {
+      const { made, one } = left.shift()!;
+      if (row && !now(made)) break;
+      const [learnt] = left
+        .flatMap(
+          (other) => learnCondition([one, other.one].map(learntRow)) ?? [],
+        )
+        .sort((a, b) => b.words.words.length - a.words.words.length);
+      const rule =
+        learnt &&
+        learntRule(
+          by,
+          source.carries,
+          learnt,
+          made.said,
+          placesOf(one.currency),
+          all.map(({ label }) => label),
+        );
+      if (!rule) continue;
+      const fits = (any: RowRead) =>
+        missesOf({ ...by, ...rule.fits }, any).length === 0;
+      const together = [
+        ...(fits(one) ? [made] : []),
+        ...left.filter((other) => fits(other.one)).map((other) => other.made),
+      ];
+      if (together.length < 2 || together[0] !== made) continue;
+      for (let at = left.length - 1; at >= 0; at -= 1)
+        if (together.includes(left[at]!.made)) left.splice(at, 1);
+      today ??= await dayIn(pool, view, company);
+      const others = await latelyOf(source, today);
+      if (!others || others.some((any) => !same.has(any.key) && fits(any)))
+        continue;
+      found.push({
+        makeIds: together.map(({ makeId }) => makeId),
+        times: together.length,
+        patch: rule.patch,
+        says: rule.says,
+      });
+    }
   }
   return found;
 }
