@@ -124,9 +124,9 @@
     {
       "name": "bp1-newest-only",
       "claim": "An act is looked up by the ID of its proof, however many are newer. The mutant gives the newest ones.",
-      "file": "db/migrations/0413_agent_trail.sql",
-      "original": "        AND (proofs IS NULL OR t.proof_id=ANY(proofs))\n",
-      "replacement": "",
+      "file": "packages/postgres-provider/src/agent-trail-read.ts",
+      "original": "        proofIds: rows.map(({ rowId }) => rowId),\n",
+      "replacement": "        since: new Date(0).toISOString(),\n",
       "test": {
         "files": ["test/postgres/books-proof.test.ts"]
       },
