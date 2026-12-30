@@ -229,8 +229,9 @@ test('the words say what each tick does, and what it never does', () => {
     storage: [],
   } as never);
   assert.ok(text.includes(month));
-  // Adding contacts is offered last, and is known to a later reader only.
-  assert.equal(ROLE_CHOICE_ORDER.at(-1), 'addParties');
+  // Adding contacts is offered last but for what may be held back from erasing,
+  // and is known to a later reader only.
+  assert.deepEqual(ROLE_CHOICE_ORDER.slice(-2), ['addParties', 'holdErasing']);
   assert.ok(RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
   assert.ok(
     !postingOperationReaderFloors(after).includes(

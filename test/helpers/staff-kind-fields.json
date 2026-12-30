@@ -40,6 +40,7 @@
   "declareBookingSlot": "book bookings cancel changeInterval choices confirm declarationRevision entityId fulfilment fulfilment=scheduled fulfilment=tracked hold maxBackdateDays maxCorrectionAgeDays operationIds operationIds{} owner permissionId queryId readPermission resource return role roleLabel slotId slotRevision start steward taskIds writePermission",
   "declareBudget": "account across amountField button column columns entity label month must operationId remove remove=yes same then then=refuse then=replace title totals writes",
   "declareChangeHistory": "entity show",
+  "declareErasing": "after atLeast days entity noProof parts rule stages title",
   "declareFarDates": "days entity of",
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels months mustTotal mustTotal=yes page same take title totals",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
