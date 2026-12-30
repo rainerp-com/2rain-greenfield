@@ -181,13 +181,21 @@ async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
     rows: readonly (readonly string[])[],
     more: Readonly<Record<string, string>> = {},
     actor = 'manager',
+  ) => giveAt(await listPage(at, from, which), rows, more, actor);
+  /** The address of the page of a list, where its form leads. */
+  const listPage = async (
+    at: ReturnType<typeof pages.at>,
+    from: SetPage,
+    which: string,
   ) => {
     const key = listAt(from, which);
-    const form = from.form('save');
-    const page = await at.press({ ...form, setThen: `list ${key}` });
+    const page = await at.press({
+      ...from.form('save'),
+      setThen: `list ${key}`,
+    });
     assert.equal(page.status, 200, page.text.slice(0, 600));
     assert.match(page.html, /name="artifact"/u, page.text.slice(0, 600));
-    return giveAt(page.url!, rows, more, actor);
+    return page.url!;
   };
   /** The same on the page of a list whose address is known. */
   const giveAt = async (
@@ -241,6 +249,8 @@ async function listsWorld(w: Awaited<ReturnType<typeof moveInWorld>>) {
     ...over,
     set: (actor?: string, company: string = COMPANY) =>
       pages.at(LISTS_ID, company, actor),
+    post,
+    listPage,
     give,
     giveAt,
     say,

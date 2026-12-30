@@ -121,6 +121,12 @@ test('lists of a set at their edges', { timeout: 900_000 }, async (t) =>
       await w.give(at, await at.open(), 'balances', balances('5,000.00'));
       const review = await at.save(await at.open(), {}, 'review');
       assert.equal(review.status, 200, review.text.slice(0, 2500));
+      // Typed beside a list it is only held against it, and said.
+      assert.match(
+        review.text,
+        /1020: 4,900\.00 was typed before, and the list does not have it/u,
+        review.text.slice(-3000),
+      );
       const heal = await refusedBalances(w);
       const waits = await w.toEnd(at, await at.yes(review));
       await heal();

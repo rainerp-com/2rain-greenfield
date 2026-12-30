@@ -189,6 +189,12 @@ export interface FileListParts {
     job: BulkJob,
     held: boolean,
   ): Promise<FileListStands>;
+  /** What was typed and the list has otherwise, or not at all. */
+  toldDiffers(
+    told: NonNullable<FileImportFile['told']>,
+    list: readonly { readonly of: string; readonly amount: string }[],
+    second: string,
+  ): readonly string[];
   /** A step of a list may leave some of its rows as they are: an account that is
    * used stays, and that is no reason to stop. */
   mayStayInPart(job: BulkJob): boolean;
@@ -534,6 +540,14 @@ export function fileLists(parts: FileListParts): FileLists {
               ? [`And ${String(rows.length - SHOWN)} rows more.`]
               : []),
             ...(step ? [step.says] : []),
+            // The list counts; what was typed is only held against it.
+            ...(list.given && file.told?.length && sideWords
+              ? parts.toldDiffers(
+                  file.told,
+                  [...by.values()].flat(),
+                  sideWords[1]!,
+                )
+              : []),
             ...head.notes,
           ],
         },

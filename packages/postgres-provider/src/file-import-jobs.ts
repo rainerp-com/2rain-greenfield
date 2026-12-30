@@ -4133,6 +4133,7 @@ export function fileImportJobs(parts: FileJobParts): {
               : null,
       };
     },
+    toldDiffers,
     mayStayInPart: (job) => fileOf(job).step?.act === true,
     numbered,
     digest,
@@ -4313,24 +4314,41 @@ function toldBefore(
   if (!told?.length || !sides || !step?.once) return [];
   const second = t.fields.find(({ fieldId }) => fieldId === sides.side)!
     .options![1]!;
+  return toldDiffers(
+    told,
+    request.lines.flatMap(({ rows: lines }) =>
+      lines.map(({ values = {} }) => ({
+        of: String(values[step.once!] ?? ''),
+        amount: `${values[sides.side] === second.optionId ? '-' : ''}${String(values[sides.amount] ?? '0')}`,
+      })),
+    ),
+    second.label,
+  );
+}
+/** The same of amounts with their sign, below nothing for the second side. */
+export function toldDiffers(
+  told: NonNullable<FileImportFile['told']>,
+  list: readonly { readonly of: string; readonly amount: string }[],
+  second: string,
+): readonly string[] {
   const listed = new Map<string, bigint>();
   const add = (to: Map<string, bigint>, of: string, units: bigint) =>
     to.set(of, (to.get(of) ?? 0n) + units);
-  for (const { rows: lines } of request.lines)
-    for (const { values = {} } of lines)
-      add(
-        listed,
-        String(values[step.once] ?? ''),
-        (values[sides.side] === second.optionId ? -1n : 1n) *
-          tenThousandths(String(values[sides.amount] ?? '0')),
-      );
+  for (const { of, amount } of list)
+    add(
+      listed,
+      of,
+      amount.startsWith('-')
+        ? -tenThousandths(amount.slice(1))
+        : tenThousandths(amount),
+    );
   const said = new Map<string, bigint>();
   for (const { of, sides: own } of told)
     add(said, of, tenThousandths(own[0]) - tenThousandths(own[1]));
   const words = (units: bigint) => {
     const digits = String(units < 0n ? -units : units).padStart(5, '0');
     const part = digits.slice(-4).replace(/0{1,2}$/u, '');
-    return `${digits.slice(0, -4).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${part}${units < 0n ? ` ${second.label.toLowerCase()}` : ''}`;
+    return `${digits.slice(0, -4).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${part}${units < 0n ? ` ${second.toLowerCase()}` : ''}`;
   };
   return [...said].flatMap(([of, units]) => {
     const now = listed.get(of);
