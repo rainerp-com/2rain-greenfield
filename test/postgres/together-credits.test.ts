@@ -394,7 +394,7 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
         );
       });
 
-      await t.test('a credit on a bill that is paid: it waits', async (t) => {
+      await t.test('a credit on a bill that is paid: it waits', async () => {
         const was = await table();
         const paid = await w.invoiceTo(customer, [
           { item: 'Work', amount: '1000' },
@@ -411,15 +411,15 @@ test('credits between companies as one', { timeout: 900_000 }, async (t) => {
         );
         assert.match(now.text, waits('400\\.00'));
         assert.match(now.text, /so sales are too low by 400\.00\./u);
-        for (const type of [CREDIT, BILL_CREDIT, `${BILL_CREDIT}_use`])
-          await t.test(`no word of it without a right: ${type}`, () =>
-            w.without(`northstar.app:permission.${type}_read`, async () => {
-              const { text } = await amounts(INCOME);
-              assert.match(text, /could not be read whole/u);
-              assert.doesNotMatch(text, /used on no bill|400\.00/u);
-            }),
-          );
       });
+      for (const type of [CREDIT, BILL_CREDIT, `${BILL_CREDIT}_use`])
+        await t.test(`no word of it without a right: ${type}`, () =>
+          w.without(`northstar.app:permission.${type}_read`, async () => {
+            const { text } = await amounts(INCOME);
+            assert.match(text, /could not be read whole/u);
+            assert.doesNotMatch(text, /used on no bill|400\.00/u);
+          }),
+        );
     },
     [placesType(), ...more, ...BACK, INCOME, BALANCE, DIFFERS],
   );
