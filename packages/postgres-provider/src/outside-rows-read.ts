@@ -15,12 +15,15 @@ import {
   registerEngineSourceReader,
   type EngineRelation,
 } from './engine-source-reads.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { withTrustedRequestRead } from './request-context.js';
 import { sqlOptions } from './engine-typed-rows.js';
 
 const FEED = `SELECT f.row_id, f.label, f.service, f.account_there, f.fills, f.from_day, f.stands,
     concat_ws(' ', ${sqlOptions('f.why', OUTSIDE_FEED_WHY)}, 'It came in ' || CASE WHEN f.why = 'otherCurrency' THEN f.detail END || '.',
       CASE WHEN f.why IS NOT NULL THEN 'Bring lines in by file meanwhile.' END) AS why,
-    f.broken_on, f.last_good, f.missing, f.first_missing, f.lacks, f.currency, f.waits, f.waits_amount, f.not_shown,
+    f.broken_since, f.last_good, f.missing, f.first_missing, f.lacks, f.currency, f.waits, f.waits_amount, f.not_shown,
     CASE WHEN f.key_left = 'yes' THEN f.key_ends END AS key_left, f.made_by, f.mine
   FROM north_star_internal.outside_source_feeds($1, $2, $3, false) f`;
 const ROW = `SELECT r.row_id, r.label, r.day, r.words, r.amount, r.currency, r.quantity, r.unit, r.state,
@@ -30,6 +33,36 @@ const ROW = `SELECT r.row_id, r.label, r.day, r.words, r.amount, r.currency, r.q
 
 registerEngineSourceReader({
   provider: OUTSIDE_PROVIDER,
+  // A break is told once, to who made the connection: one row for as long as it lasts.
+  tells: ({ view, company, pool }) =>
+    withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        withModuleRuntimeRole(client, async () => {
+          const values = [company, view.release.releaseId, view.pointer.fence];
+          const { rows: may } = await client.query(
+            'SELECT FROM north_star_internal.outside_source_feeds($1, $2, $3, true)',
+            values,
+          );
+          if (!may.length) return null;
+          const { rows } = await client.query<{
+            row_id: string;
+            label: string;
+            why: string;
+            broken_since: Date;
+          }>(
+            `SELECT t.* FROM (${FEED}) t WHERE t.mine = 'yes' AND t.stands = 'broken'`,
+            values,
+          );
+          return rows.map((row) => ({
+            rowId: row.row_id,
+            title: row.label,
+            words: row.why,
+            since: row.broken_since.toISOString(),
+          }));
+        }),
+    ),
   source: async (at, sourceId): Promise<EngineRelation> => {
     const feeds = sourceId === OUTSIDE_FEEDS_SOURCE;
     const values = [
@@ -55,7 +88,7 @@ registerEngineSourceReader({
             from_day: OUTSIDE_FEEDS.from,
             stands: OUTSIDE_FEEDS.stands,
             why: OUTSIDE_FEEDS.why,
-            broken_on: OUTSIDE_FEEDS.since,
+            broken_since: OUTSIDE_FEEDS.since,
             last_good: OUTSIDE_FEEDS.good,
             missing: OUTSIDE_FEEDS.missing,
             first_missing: OUTSIDE_FEEDS.firstMissing,

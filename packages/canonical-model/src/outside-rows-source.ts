@@ -8,6 +8,7 @@
 import { listsOf } from './books-sources.js';
 import {
   registerEngineSourceProvider,
+  registerTellingSource,
   type EngineColumnDeclaration,
   type EngineSourceDeclaration,
   type EngineValue,
@@ -140,6 +141,9 @@ const money = (columnId: string): EngineValue => ({
 });
 const count = (unit: string): EngineValue => ({ kind: 'count', unit });
 
+// A break is told once, to who made the connection: one row for as long as it lasts.
+registerTellingSource(OUTSIDE_FEEDS_SOURCE);
+
 registerEngineSourceProvider({
   provider: P,
   sources: (definition): readonly EngineSourceDeclaration[] => {
@@ -199,7 +203,7 @@ registerEngineSourceProvider({
           column(F.good, 'Last answered', DATE),
           column(F.stands, 'How it stands', choice(OUTSIDE_FEED_STANDS), false),
           column(F.why, 'Why', TEXT),
-          column(F.since, 'Since', DATE),
+          column(F.since, 'Since', { kind: 'instant' }),
           column(F.missing, 'Days not shown whole', count('days')),
           column(F.firstMissing, 'The first of them', DATE),
           column(F.lacks, 'Missing to its balance', money(F.currency)),

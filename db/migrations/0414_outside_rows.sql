@@ -1217,7 +1217,7 @@ DECLARE reader text; may boolean; BEGIN
   RETURN coalesce(may, false); END $$;
 
 CREATE FUNCTION north_star_internal.outside_source_feeds(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
-RETURNS TABLE (row_id text, label text, service text, account_there text, fills text, from_day date, stands text, why text, detail text, broken_on date, last_good date,
+RETURNS TABLE (row_id text, label text, service text, account_there text, fills text, from_day date, stands text, why text, detail text, broken_since timestamptz, last_good date,
   missing numeric, first_missing date, lacks numeric, currency text, waits numeric, waits_amount numeric, not_shown numeric, key_left text, key_ends text, made_by text, made_on date, mine text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_column
@@ -1227,7 +1227,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF only_asks THEN row_id := 'may'; RETURN NEXT; RETURN; END IF;
   RETURN QUERY SELECT f.connection_id::text, f.label, s.label, '…' || right(f.account_there, 4), a.account_code || ' ' || a.label, f.first_day,
       CASE WHEN f.ended_at IS NOT NULL THEN 'ended' WHEN c.status = 'draft' THEN 'passkey' WHEN f.broken_why IS NOT NULL THEN 'broken' WHEN f.last_good_at IS NULL THEN 'first' ELSE 'works' END,
-      f.broken_why, f.broken_detail, north_star_internal.business_day(t, e, company, f.broken_since), CASE WHEN f.last_good_at IS NOT NULL THEN north_star_internal.business_day(t, e, company, f.last_good_at) END,
+      f.broken_why, f.broken_detail, f.broken_since, CASE WHEN f.last_good_at IS NOT NULL THEN north_star_internal.business_day(t, e, company, f.last_good_at) END,
       m.many::numeric, m.day, CASE WHEN f.balance_start IS NOT NULL THEN round(f.balance_lacks / 10::numeric ^ u.minor_unit, u.minor_unit) END, f.currency_code,
       w.many::numeric, round(w.amount / 10::numeric ^ u.minor_unit, u.minor_unit), w.unseen::numeric, CASE WHEN f.key_left_since IS NULL THEN 'no' ELSE 'yes' END, s.key_ends,
       (SELECT p.display_name FROM platform.staff_accounts p WHERE (p.tenant_id, p.environment_id, p.principal_id) = (t, e, f.made_by)),

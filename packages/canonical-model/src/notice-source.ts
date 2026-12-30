@@ -12,6 +12,7 @@
  */
 import {
   registerEngineSourceProvider,
+  sourceTells,
   type EngineColumnDeclaration,
   type EngineFigureDeclaration,
 } from './engine-sources.js';
@@ -124,6 +125,55 @@ export const tellingViews = (
     )
     .sort((a, b) => (a.view.viewId < b.view.viewId ? -1 : 1));
 
+/** BANK-LINK-1: the lists over a source whose engine tells a person something of
+ * its rows; each source once, by its first list. */
+export interface TellingSource {
+  readonly partId: string;
+  readonly sourceId: string;
+  readonly label: string;
+  readonly queryId: string;
+}
+export const tellingSources = (
+  surfaces: readonly unknown[],
+): readonly TellingSource[] => [
+  ...new Map(
+    (
+      surfaces as readonly (Surface & {
+        readonly label?: unknown;
+        readonly dataSource?: unknown;
+        readonly dataSourceQueryId?: string;
+      })[]
+    )
+      .toSorted((a, b) => (a.surfaceId < b.surfaceId ? 1 : -1))
+      .flatMap((surface) => {
+        const sourceId = surface.list?.source?.sourceId;
+        return surface.surfaceRole === 'list' &&
+          surface.lifecycle !== 'retired' &&
+          sourceId &&
+          sourceTells(sourceId)
+          ? [
+              [
+                sourceId,
+                {
+                  partId: `${P}:part.of_${sourceId.replaceAll(/[:.]/gu, '_')}`,
+                  sourceId,
+                  label: String(surface.label ?? sourceId),
+                  queryId:
+                    surface.dataSourceQueryId ?? target(surface.dataSource),
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+  ).values(),
+];
+/** The type of our own companies: what such a row opens. */
+const companyTypeOf = (revision: unknown) =>
+  rows(revision, 'entities').find(
+    (one) =>
+      active(one) && String(one.entityId).endsWith(':entity.legal_entity'),
+  );
+
 registerEngineSourceProvider({
   provider: P,
   sources: (revision) => {
@@ -182,6 +232,14 @@ registerEngineSourceProvider({
         ];
       },
     );
+    const company = companyTypeOf(revision);
+    if (company)
+      for (const { partId, label, queryId } of tellingSources(surfaces))
+        parts.push({
+          entityId: String(company.entityId),
+          label: String(company.label ?? company.entityId),
+          part: { partId, label, rests: { queryIds: [queryId], fieldIds: [] } },
+        });
     if (parts.length === 0) return [];
     const types = new Map(parts.map((one) => [one.entityId, one.label]));
     const columns: EngineColumnDeclaration[] = [

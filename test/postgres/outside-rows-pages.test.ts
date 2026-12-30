@@ -18,6 +18,8 @@ import {
   OUTSIDE_FEEDS_SOURCE,
   OUTSIDE_ROWS,
   OUTSIDE_ROWS_SOURCE,
+  NOTICE,
+  NOTICE_SOURCE,
 } from '../../packages/canonical-model/src/index.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -53,6 +55,7 @@ const LISTS = {
   feeds: list('connections_that_bring_rows'),
   rows: list('rows_from_outside'),
   lines: list('bank_lines'),
+  told: list('notices'),
 } as const;
 const KEY = 'a made up <key> that only reads';
 const DAY = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
@@ -78,6 +81,8 @@ test(
       OUTSIDE_ROWS_SOURCE,
       BANK_LINES_SOURCE,
     ].map((source) => readyList(source)(booksAuthored([]) as never) as Json);
+    // “What you are told” is offered once there is something that tells.
+    chain.push(readyList(NOTICE_SOURCE)(booksAuthored(chain) as never) as Json);
     await withMonthlyBooks('outside-rows-pages', chain, async (w) => {
       const services = standInServices(KEY);
       const account = services.open('MOVE-778899');
@@ -121,7 +126,7 @@ test(
               w.app.runtime.queryGateway,
               view as never,
               LISTS[surface],
-              'All',
+              surface === 'told' ? 'For you' : 'All',
               COMPANY,
             ),
           )
@@ -286,13 +291,25 @@ test(
         await t.test(
           'a refused key is said with what to do; a new one goes on; the end says where the key is taken away',
           async () => {
-            const [{ rowId }] = (await rows('feeds')) as [{ rowId: string }];
+            const { rowId } = (await rows('feeds'))[0]!;
             services.state.key = 'another';
             await pass();
             const [broken] = await rows('feeds');
             assert.match(
               String(broken!.values[OUTSIDE_FEEDS.why]),
               /Give a new one\. Bring lines in by file meanwhile\./u,
+            );
+            // It is told to who made it: one row, however often it was tried.
+            await pass();
+            await pass();
+            const told = await rows('told');
+            assert.deepEqual(
+              told.map(({ values }) => values[NOTICE.title]),
+              ['Day to day'],
+            );
+            assert.match(
+              String(told[0]!.values[NOTICE.words]),
+              /does not take the key any more.*by file meanwhile/u,
             );
             assert.match(
               (await press('feeds', 'askRowsNow', {}, rowId)).says,
@@ -306,6 +323,7 @@ test(
             await pass();
             const [works] = await rows('feeds');
             assert.equal(works!.values[OUTSIDE_FEEDS.stands], 'works');
+            assert.deepEqual(await rows('told'), []);
             assert.match(
               String(works!.values[OUTSIDE_FEEDS.key]),
               /under Keys/u,
