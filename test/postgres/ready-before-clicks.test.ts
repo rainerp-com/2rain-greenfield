@@ -161,7 +161,7 @@ test('what is open is read before the yes', { timeout: 600_000 }, async (t) => {
         async () => {
           const shown: PlanForApproval[] = [];
           const assistant = new OperationsAgentSession({
-          immediateEdits: firstPartyImmediateEdits(),
+            immediateEdits: firstPartyImmediateEdits(),
             runtime: w.app.runtime,
             personHeaders: { cookie: 'northstar-demo-actor=manager' },
             companyId: COMPANY,
