@@ -1,6 +1,6 @@
 # CHOICE-MEMORY-1: it remembers what was chosen
 
-Status: BUILDING (slice 1 built, last gates running; slice 2, the list with "forget", follows)
+Status: BUILT (slice 1; slice 2, the list with "forget", follows)
 CI tier: pull request
 Branch `packet/CHOICE-MEMORY-1` from 8533dff33 (BATCH-288). Critical: rights, company separation, one migration. Design read: REVISE at c7702e00f, all three musts and the shoulds of slice 1 taken.
 
@@ -45,19 +45,30 @@ Where nothing is found, or the asker has no right, the company's next place is a
 A rule of this kind that was taken off left its own field ("... comes from") as an empty box on the form. The form no longer asks it. This was so for every such rule before.
 
 ## Cost
-COSTS
+Measured with 200,000 records and as many changes of one type, on this machine, middle of the runs:
+- A change costs about 0.02 to 0.04 ms more for the index (20 MB). Opening a form asks nothing.
+- A press where nothing is the same: 19 ms. With 1,900 records the same: 80 ms. With 100,000 the same, used just now: 26 ms. By a text, which has no index: 101 ms. A save: 58 to 61 ms.
+- 500 different texts asked together: 0.7 s.
+- **Worst case:** 100,000 the same, whose changes are all older than the newest 50,000: 0.9 s, and nothing proposed.
 
 ## Tests
-- "Done when": `test/postgres/choice-memory.test.ts` (7), on Slips, a type made in the test. Rights: `choice-memory-rights` (3). File: `choice-memory-file` (1). Clicks in a browser: `choice-memory-clicks` (4 steps), with the form before and after compared letter by letter. Unit: `test/unit/choice-memory.test.ts` (5).
-- Controls, `test/evidence/CHOICE-MEMORY-1.expected-red.json`: CONTROLS
+- "Done when": `test/postgres/choice-memory.test.ts` (8), on Slips, a type made in the test. Rights: `choice-memory-rights` (3). File: `choice-memory-file` (1). Clicks in a browser: `choice-memory-clicks` (4 steps), with the form before and after compared letter by letter. Unit: `test/unit/choice-memory.test.ts` (5).
+- Controls, `test/evidence/CHOICE-MEMORY-1.expected-red.json`: 7, each broken, seen red for its reason, put back. One (`other-company`) was not caught at first; its test was made sharper.
 - Older controls whose text moved, same claims: `link-start-asks-no-right`, `pla-told-to-a-role`, `read-scope-tick-not-the-cost`.
 
 ## Gates
-GATES
+Run on this machine, nothing on GitHub:
+- Typecheck of both projects, eslint, prettier, `check-expected-red`, the shared lists: clean.
+- 32 neighbouring PostgreSQL files: 186 of 186, before the last small change (whose yes counts as a check; one memory for a type all companies share). After it: 17 nearest PostgreSQL files and the unit file, 86 of 86, and `choice-memory.test.ts`, 8 of 8.
+- 98 nearest unit and architecture files: three reds found and cured, and run again.
+- Red here for this machine's sake, not judged: `test-lock-observability` and architecture 401 (need a user who is not root), 106 to 108 (need real Docker), 34 (short git history).
+- **Not run:** the full CI, a real model behind the assistant, a real sign-in.
 
 ## Limits
 - A link that was filled in cannot be said yes to; it counts once somebody sets it to another record.
 - What a button copies into the field counts as the choice of the person who pressed it.
+- In a file, a choice made in an earlier row is not proposed to the later rows of that same file: the file asks once.
+- That an assistant's value with a person's approval counts as checked is written but has no test of its own.
 - A habit whose last use is more than 50,000 changes of its type back is not found where more than 2,000 records are the same.
 - An address, a date with a time and an amount whose record names its currency are not remembered. A field that must be filled in cannot be left blank on a form, so nothing is proposed there.
 
