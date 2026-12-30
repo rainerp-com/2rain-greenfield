@@ -57,7 +57,7 @@ Everything below is for builders and about main `412a72fd2054fd4f9db5a28e8af2fe3
 | 4 | `engine-parts.ts:41` | `needs` names acts, not parts; nothing is "better with" or "never beside" |
 | 5 | `placed-things-schema.ts:8` | 256 things, and nothing about a company, an item or a day |
 | 6 | the `takenOff` of Bank in `books-acts.ts` | Taken off is at once: an open reconciliation waits and nobody can finish it |
-| 7 | `acts-that-go.ts` (`actsThatGoSentence`) | An older company is stopped until it presses "Keep these buttons". Right for six parts, impossible for 154 |
+| 7 | `acts-that-go.ts` (`actsThatGoSentence`) | An older company is stopped until it presses "Keep these buttons". Right for six parts, impossible for 155 |
 
 None of these is a reason to start again. 1 to 4 and 7 are PARTS-1; the day, the company and the ending (5, 6) are PARTS-2.
 
@@ -373,7 +373,7 @@ B is counted without sales tax ("later"). A shop that charges it from the first 
 | PROBES-OUT-1 | *Who may mark, and which reads?* Section D, door 12 |
 | COMPANY-2 | *Which login, what order, who may?* A.10. The form asks name and town; the town is filled in with that of the first company |
 | ADOPT-1 | *What does the kernel have?* `adopt` for a paper with an open sum above nothing, before the start is sealed (`0155:536-565`). *What is new posting?* A payment with money left. A paper that is paid enters nothing: it stays as it is. *Without books?* The mode `create` (`0155:614` asks for a first day) also ends as "books had not started", and the bill is open and can be paid. *Which account?* A choice in the review, "Opening balances" proposed; it opens after question 2 |
-| BOOKS-WORDS-1 | *Which words?* The five sentences of its leaks. The reason is kept with the paper as today; it is only not said in a company where no first day was ever set. "The booking failed" is said always |
+| BOOKS-WORDS-1 | *Which words?* The four sentences of its leaks. The reason is kept with the paper as today; it is only not said in a company where no first day was ever set. "The booking failed" is said always |
 
 **Critical, one full run and one read each:** ADOPT-1, HELD-MONEY-1, COMPANY-2, PROBES-OUT-1, STOCK-ADD-1, BILLED-UNTIL-1, PARTS-2, COST-DAY-1, RESTATE-1, BOOKING-GROWS-1, RULE-NEXT-1, LIVE-ON-1, ENDS-2, ENDS-3, JOB-COST-1, METER-PRICE-1, and the rights in ALONE-YES-1 and ROLE-WORDS-1. The others get their own tests.
 **What must not be done out of order.** The ready-made set may start with selling by quantity (SET-ASKS-1) only after COST-DAY-1, or every small shop walks into door 3. The question before the first count goes only with COST-DAY-1: hidden alone, a company would lose its choice unseen. "Files" and "Sent" leave a page only with their rule for records that have one. A part that stops an act is not put away before PARTS-2.
@@ -395,7 +395,7 @@ Each follows from a rule that stands, or is a matter of building. What was acces
 10. Until a question is answered, what stands today stays: the reason is asked, the yes is asked, selling below zero is refused, every change ends a waiting yes, only the owner makes a company.
 
 **Not asked now, because nothing here waits for it:** automations in the real sign-in (closed by the decision of 23 December), the assistant for people who do not change the application (it costs money), room for files (money), charts of accounts for other countries, looking into several companies with one question. Each stands in its lane's report with a recommendation.
-**Which question holds up which packet** stands in the table of E (column "Asks"; the script fails on a question nobody asks, and on a packet of the first two steps that waits for a later one). Later question 10 holds up nothing: `stock.below-zero` has no packet until the owner says yes. Later question 11: no packet is written until the accountant has answered.
+**Which question holds up which packet** stands in the table of E (column "Asks"; the script fails on a question nobody asks, and on a packet of the first two steps that waits for a later one). Later question 9 holds back only taking stock OUT of the books (door 38); the rest of COST-DAY-1 opens without it. Later question 10 holds up nothing: `stock.below-zero` has no packet until the owner says yes. Later question 11: no packet is written until the accountant has answered.
 
 ## G. Where the lanes disagree, and what holds
 Of 197 rows that fifteen lanes call "always there" as a menu, field, column, button or page, 183 are on the measured screens. The other 14, opened one by one: six are there under slightly other words, three come only once a type counts what customers owe (`surface-runtime.ts:23111-23120`), four are choices of Customize, one is a tick box that SEEN does not count. Where two lanes counted differently, SEEN holds: 19 places in the menu, 24 buttons of the books and "Archive", 125 rights on an empty role form (PEOPLE counted 124; why is NOT CHECKED), 235 with the set. Invoices without books "work today" (OWED) and "need 99 clicks of buying and stock" (SEEN): both, the engine can and no owner reaches it alone (door 10). "From location" with 8 is a wrong preview; the press is refused (door 11).
