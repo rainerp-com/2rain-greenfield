@@ -11,6 +11,10 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import {
+  ORDER_OF,
+  orderWaitsForTheBank,
+  ORDERS,
+  ordersType,
   TAKINGS,
   TRIP_OF,
   TRIPS,
@@ -19,12 +23,18 @@ import {
   takingsType,
   waitsForTheBank,
 } from '../helpers/bank-known-design.js';
+import { booksGaps } from '../helpers/books-gaps-world.js';
 import {
   booksAuthored,
   NS,
   type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
+import {
+  mooringInvoice,
+  mooringPayment,
+  PAID,
+} from '../helpers/write-off-designs.js';
 
 const before = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
@@ -34,14 +44,21 @@ test(
   'an action waits until the bank showed what its record booked, and that it did is an event',
   { timeout: 400_000 },
   async (t) => {
+    const invoices = mooringInvoice();
+    const payments = mooringPayment([invoices]);
     await withMonthlyBooks(
       'bank-match-known',
       [
         takingsType,
         takingsRule(booksAuthored([takingsType]) as Json),
         waitsForTheBank,
+        invoices,
+        payments,
+        ordersType,
+        orderWaitsForTheBank,
       ],
       async (w) => {
+        const g = booksGaps(w);
         for (const [kind, code] of [
           ['cash', '1010'],
           ['revenue', '4000'],
@@ -82,6 +99,7 @@ test(
             .invoke(`${type}_action_${action}`, {
               recordId: id,
               expectedRevision: revision,
+              ...(type === PAID && { arguments: {} }),
             } as never)
             .then(
               (done) => done.outcome,
@@ -111,6 +129,127 @@ test(
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
         };
 
+        type Entry = { readonly id: string; readonly line: number };
+        /** The entries of a record on an account, the first written first. */
+        const entriesOf = (id: string, account = '1010') =>
+          w.asOwner<Entry>(
+            `SELECT x.entry_id AS id, l.line_number AS line FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
+              WHERE x.record_id=$1 AND l.account_id=$2 ORDER BY x.entry_number`,
+            [id, w.accounts.get(`${COMPANY} ${account}`)!],
+          );
+        /** A line of the bank, matched with this entry; the match. */
+        const matchTo = async (
+          entry: Entry,
+          amount: number,
+          onLine?: string,
+          account = '1010',
+        ) => {
+          const lineId =
+            onLine ??
+            (
+              await w.asOwner<{ id: string }>(
+                `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
+                     first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
+                   SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
+                     1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
+                 INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
+                   SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$3,$5,'TAKINGS' FROM i RETURNING line_id AS id`,
+                [
+                  COMPANY,
+                  w.accounts.get(`${COMPANY} ${account}`)!,
+                  DAY,
+                  w.releaseId,
+                  amount,
+                ],
+              )
+            )[0]!.id;
+          await matching({
+            act: 'match',
+            parts: [
+              {
+                lineId,
+                entryId: entry.id,
+                lineNumber: entry.line,
+                amount,
+              },
+            ],
+          });
+          const [set] = await w.asOwner<{ id: string }>(
+            `SELECT match_set AS id FROM platform.bank_reconciliation_matches WHERE line_id=$1 AND live`,
+            [lineId],
+          );
+          return set!.id;
+        };
+        /** Takings of 312.50 of a trip of its own, banked. */
+        const bankedTrip = async () => {
+          const [id, of] = [randomUUID(), randomUUID()];
+          for (const [type, input] of [
+            [
+              TRIPS,
+              {
+                recordId: of,
+                relations: {},
+                values: { [`${NS}:field.${TRIPS}_name`]: 'Evening' },
+              },
+            ],
+            [
+              TAKINGS,
+              {
+                recordId: id,
+                relations: { [TRIP_OF]: of },
+                values: {
+                  [takingsField('name')]: 'High tide',
+                  [takingsField('currency')]: 'CAD',
+                  [takingsField('taken_on')]: DAY,
+                  [takingsField('amount')]: '312.5',
+                },
+              },
+            ],
+          ] as const) {
+            const done = await w.world.invoke(`${type}_create`, {
+              legalEntityId: COMPANY,
+              ...input,
+            } as never);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          }
+          assert.equal(await move(TAKINGS, id, 'bank_it'), 'succeeded');
+          return { id, of };
+        };
+        const order = async () => {
+          const id = randomUUID();
+          await g.done(`${ORDERS}_create`, {
+            recordId: id,
+            legalEntityId: COMPANY,
+            relations: {},
+            values: { [`${NS}:field.${ORDERS}_name`]: 'Mooring ropes' },
+          });
+          return id;
+        };
+        /** A payment of 500.00 on an order, booked on an account; its entry there. */
+        const paid = async (of: string, account: string) => {
+          const id = randomUUID();
+          const own = (local: string) => `${NS}:field.${PAID}_${local}`;
+          await g.done(`${PAID}_create`, {
+            recordId: id,
+            legalEntityId: COMPANY,
+            values: {
+              [own('name')]: 'Paid',
+              [own('currency')]: 'CAD',
+              [own('document_date')]: DAY,
+              [own('amount')]: '500',
+            },
+            relations: {
+              [`${NS}:relation.${PAID}_customer`]: member,
+              [ORDER_OF]: of,
+            },
+          });
+          await w.issue(PAID, id, w.accounts.get(`${COMPANY} ${account}`));
+          const [entry] = await entriesOf(id, account);
+          assert.ok(entry, 'the payment is not on its account');
+          return { id, entry };
+        };
+        const member = await w.supplier('Miller Boats');
+
         await t.test(
           'nothing is booked yet, then not matched: refused in words',
           async () => {
@@ -126,48 +265,8 @@ test(
         await t.test(
           'half of the money is not all of it; all of it lets the action through once',
           async () => {
-            const [entry] = await w.asOwner<{ id: string; line: number }>(
-              `SELECT x.entry_id AS id, l.line_number AS line FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
-              WHERE x.record_id=$1 AND l.account_id=$2`,
-              [recordId, w.accounts.get(`${COMPANY} 1010`)!],
-            );
-            const line = async (amount: number) =>
-              (
-                await w.asOwner<{ id: string }>(
-                  `WITH i AS (INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
-                     first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
-                   SELECT p.tenant_id,p.environment_id,$1,gen_random_uuid(),$2,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),$3,$3,false,
-                     1,0,gen_random_uuid(),gen_random_uuid() FROM platform.active_release_pointers p WHERE p.release_id=$4 RETURNING *)
-                 INSERT INTO platform.bank_lines (tenant_id,environment_id,company_id,account_id,currency_code,import_id,place,day,amount,words)
-                   SELECT i.tenant_id,i.environment_id,i.company_id,i.account_id,'CAD',i.import_id,1,$3,$5,'TAKINGS' FROM i RETURNING line_id AS id`,
-                  [
-                    COMPANY,
-                    w.accounts.get(`${COMPANY} 1010`)!,
-                    DAY,
-                    w.releaseId,
-                    amount,
-                  ],
-                )
-              )[0]!.id;
-            const match = async (amount: number) => {
-              const id = await line(amount);
-              await matching({
-                act: 'match',
-                parts: [
-                  {
-                    lineId: id,
-                    entryId: entry!.id,
-                    lineNumber: entry!.line,
-                    amount,
-                  },
-                ],
-              });
-              const [set] = await w.asOwner<{ id: string }>(
-                `SELECT match_set AS id FROM platform.bank_reconciliation_matches WHERE line_id=$1 AND live`,
-                [id],
-              );
-              return set!.id;
-            };
+            const [entry] = await entriesOf(recordId);
+            const match = (amount: number) => matchTo(entry!, amount);
             await match(20_000);
             assert.match(
               await move(TRIPS, trip, 'close'),
@@ -192,6 +291,100 @@ test(
             await match(11_250);
             assert.equal((await happened()).length, 3);
             assert.equal(await move(TRIPS, trip, 'close'), 'succeeded');
+          },
+        );
+
+        await t.test(
+          'banked, taken back and banked again: only what is left has to be shown',
+          async () => {
+            const { id, of } = await bankedTrip();
+            assert.equal(await move(TAKINGS, id, 'take_it_back'), 'succeeded');
+            assert.equal(await move(TAKINGS, id, 'bank_it'), 'succeeded');
+            const entries = await entriesOf(id);
+            assert.equal(entries.length, 3);
+            assert.match(
+              await move(TRIPS, of, 'close'),
+              /its Harbour takings is not matched with the bank yet/u,
+            );
+            await matchTo(entries[2]!, 31_250);
+            assert.equal(await move(TRIPS, of, 'close'), 'succeeded');
+          },
+        );
+
+        await t.test(
+          'taken back and not banked again: it can still be, so it waits',
+          async () => {
+            const { id, of } = await bankedTrip();
+            assert.equal(await move(TAKINGS, id, 'take_it_back'), 'succeeded');
+            assert.match(
+              await move(TRIPS, of, 'close'),
+              /its Harbour takings is not matched with the bank yet/u,
+            );
+          },
+        );
+
+        await t.test(
+          'a payment made void does not count: alone it is none, beside a matched one it is left out',
+          async () => {
+            const of = await order();
+            const wrong = await paid(of, '1000');
+            assert.match(
+              await move(ORDERS, of, 'close'),
+              /its Mooring payment is not matched with the bank yet/u,
+            );
+            assert.equal(await move(PAID, wrong.id, 'void'), 'succeeded');
+            assert.match(
+              await move(ORDERS, of, 'close'),
+              /is linked with no Mooring payment yet/u,
+            );
+            const right = await paid(of, '1010');
+            // One counts, so the sentence names one.
+            assert.match(
+              await move(ORDERS, of, 'close'),
+              /its Mooring payment is not matched with the bank yet/u,
+            );
+            await matchTo(right.entry, 50_000);
+            assert.equal(await move(ORDERS, of, 'close'), 'succeeded');
+          },
+        );
+
+        await t.test(
+          'on a finished statement and made void afterwards: one half was shown, so it waits',
+          async () => {
+            const of = await order();
+            const { id, entry } = await paid(of, '1000');
+            const { rows } = await w.pool.query<{ revision: number }>(
+              `SELECT revision::int AS revision FROM ${w.table(`${NS}:entity.legal_entity`).name} WHERE record_id=$1`,
+              [COMPANY],
+            );
+            await g.done('bookkeeping_bank_statement', {
+              recordId: COMPANY,
+              expectedRevision: rows[0]!.revision,
+              arguments: {
+                bankAccountId: w.accounts.get(`${COMPANY} 1000`)!,
+                currency: 'CAD',
+                periodStart: DAY,
+                periodEnd: DAY,
+                openingBalance: 0,
+                closingBalance: 50_000,
+                lines: [{ date: DAY, amount: 50_000, description: 'CAME' }],
+              },
+            });
+            const [came] = await w.asOwner<{ id: string }>(
+              `SELECT line_id AS id FROM platform.bank_statement_lines WHERE company_id=$1`,
+              [COMPANY],
+            );
+            await matchTo(entry, 50_000, came!.id, '1000');
+            // Finished as it stands: what finishing itself asks is tested elsewhere.
+            await w.asOwner(
+              `UPDATE platform.bank_reconciliations SET state='completed', completed_at=clock_timestamp(), revision=revision+1 WHERE company_id=$1`,
+              [COMPANY],
+            );
+            assert.equal(await move(PAID, id, 'void'), 'succeeded');
+            assert.match(
+              await move(ORDERS, of, 'close'),
+              /its Mooring payment is not matched with the bank yet/u,
+            );
           },
         );
       },

@@ -45,6 +45,12 @@ import {
   NS,
   type Json,
 } from '../helpers/monthly-books-designs.js';
+import {
+  MOORING,
+  mooringInvoice,
+  mooringPayment,
+  PAID,
+} from '../helpers/write-off-designs.js';
 
 const typed = booksAuthored([takingsType]) as Json;
 const base = booksAuthored([takingsType, takingsRule(typed)]) as Json;
@@ -75,6 +81,13 @@ test('a type counts by what the design lets it book, and by nothing else', () =>
     !bankedTypes(normalized(typed)).has(`${NS}:entity.${TAKINGS}`),
     'a type without its rule books nothing',
   );
+  // A payment is booked on such an account, the invoice it pays is not.
+  const invoices = mooringInvoice();
+  const paid = bankedTypes(
+    normalized(booksAuthored([invoices, mooringPayment([invoices])])),
+  );
+  assert.ok(paid.has(`${NS}:entity.${PAID}`));
+  assert.ok(!paid.has(`${NS}:entity.${MOORING}`));
   // Without the act of matching nothing is matched, so nothing waits for it.
   const without = structuredClone(before) as unknown as { operations: Json[] };
   without.operations = without.operations.filter(

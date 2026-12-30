@@ -11,7 +11,7 @@
 -- holds the second holds the first, and one account alone never waits for a second.
 --
 -- For the owner's list. New to `north_star_module_runtime`: north_star_internal.bank_record_matched
--- (yes, no, or nothing that a bank could show; no amount). platform.bank_match_lookup, for the same
+-- (one of three words: matched, waits, or void: made void and never matched; no amount). platform.bank_match_lookup, for the same
 -- login as before, tells more: equal lines of the other accounts of the company, and those of
 -- another company to who may match there AND may book between the two. No table, login or permission.
 
@@ -147,7 +147,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'entityId', (SELECT x.source_type_id FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, s.entry_id)),
       'recordId', (SELECT x.record_id FROM platform.ledger_entries x WHERE (x.tenant_id, x.environment_id, x.entry_id) = (t, e, s.entry_id)))); END IF;
   SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.company_id, x.line_id::text) = (t, e, company, arguments->>'lineId');
-  IF told->>'left' <> l.amount::text THEN RETURN told || '{"mirrors":[],"mirrorsOpen":0}'; END IF;
+  -- `together`: it is matched, and the other line of the same transfer with it. No more is told of that one.
+  IF told->>'left' <> l.amount::text THEN RETURN told || jsonb_build_object('mirrors', '[]'::jsonb, 'mirrorsOpen', 0, 'together', EXISTS (
+    SELECT FROM platform.bank_reconciliation_matches m CROSS JOIN LATERAL north_star_internal.bank_match_mirror(m.match_set) pair
+      WHERE (m.tenant_id, m.environment_id, m.line_id) = (t, e, l.line_id) AND m.live AND cardinality(pair.sets) > 1)); END IF;
   -- Companies this one keeps accounts with, both ways, where the person has both rights in both.
   SELECT coalesce(array_agg(d.counterparty_company_id), '{}') INTO partners FROM platform.ledger_intercompany_accounts d
     JOIN platform.ledger_intercompany_accounts b ON (b.tenant_id, b.environment_id, b.company_id, b.counterparty_company_id)
@@ -193,11 +196,34 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
           ON (d.tenant_id, d.environment_id, d.deposit_id) = (i.tenant_id, i.environment_id, i.deposit_id)
         WHERE (i.tenant_id, i.environment_id, i.company_id, i.entry_id) = (j.tenant_id, j.environment_id, $1, $2) AND i.live))
 $$;
-CREATE FUNCTION north_star_internal.bank_record_matched(company uuid, entity text, record uuid) RETURNS boolean
+-- An entry and its opposite net to nothing while neither is matched, whatever their day (the pairs of
+-- 0413, asked for the entries of this record alone: those of a deposit, a posted line, a difference or a
+-- step between companies stand for no record). With one half matched both count, so it waits.
+-- 'matched': the bank showed all that is left. 'void': nothing is left, and the record posts no more.
+-- 'waits': all else, also what was taken back by its rule and can be posted again.
+CREATE FUNCTION north_star_internal.bank_record_matched(company uuid, entity text, record uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT bool_and(north_star_internal.bank_shown($1, x.entry_id)) FROM platform.ledger_entries x
-    WHERE (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
-      = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1, $2, $3)
+  WITH at AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e),
+  -- One arm for each index that finds the entries of a record; no other kind stands for one.
+  own AS MATERIALIZED (
+    SELECT x AS r FROM at JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
+      = (at.t, at.e, $1, $2, $3) AND x.entry_kind IN ('posting', 'recognition')
+    UNION ALL SELECT x FROM at JOIN platform.ledger_entries x ON (x.tenant_id, x.environment_id, x.company_id, x.source_type_id, x.record_id)
+      = (at.t, at.e, $1, $2, $3) AND x.entry_kind IN ('manual', 'opening')),
+  pairs(entry_id, undo_id, again) AS (
+    SELECT (x.r).entry_id, (v.r).entry_id, false FROM own v JOIN own x ON (x.r).reason_code IN ('openItem.issue', 'openItem.carryIn')
+      WHERE (v.r).reason_code IN ('openItem.void', 'openItem.carryInVoid')
+    UNION ALL SELECT north_star_internal.posting_rule_reversed_entry(v.r), (v.r).entry_id, true FROM own v WHERE (v.r).reason_code = 'postingRule.reverse'
+    UNION ALL SELECT v.reverses_entry_id, v.entry_id, false FROM at CROSS JOIN own x JOIN platform.ledger_entries v
+      ON (v.tenant_id, v.environment_id, v.company_id, v.reverses_entry_id) = (at.t, at.e, $1, (x.r).entry_id) AND v.reverses_entry_id IS NOT NULL),
+  netted AS (SELECT p.* FROM at CROSS JOIN pairs p WHERE p.entry_id IS NOT NULL AND NOT EXISTS (SELECT FROM platform.bank_reconciliation_matches m
+      WHERE (m.tenant_id, m.environment_id, m.company_id) = (at.t, at.e, $1) AND m.entry_id IN (p.entry_id, p.undo_id) AND m.live)),
+  -- The opposite of a journal stands for no record, so it is brought in with its half.
+  asked AS (SELECT (o.r).entry_id FROM own o UNION SELECT p.undo_id FROM pairs p),
+  rest AS (SELECT bool_and(north_star_internal.bank_shown($1, a.entry_id)) AS shown FROM asked a
+    WHERE NOT EXISTS (SELECT FROM netted n WHERE a.entry_id IN (n.entry_id, n.undo_id)))
+  SELECT CASE WHEN rest.shown THEN 'matched'
+    WHEN rest.shown IS NULL AND EXISTS (SELECT FROM netted n WHERE NOT n.again) THEN 'void' ELSE 'waits' END FROM rest
 $$;
 
 -- It happened: an entry of a record is shown by the bank whole, or is not any more. One occurrence for

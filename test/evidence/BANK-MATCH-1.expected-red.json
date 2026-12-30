@@ -383,8 +383,8 @@
       "name": "match-waits-for-all-the-money",
       "claim": "An action goes through too early: it waits until the bank showed the money of every linked record; without the count a trip is closed on takings nobody saw.",
       "file": "packages/postgres-provider/src/record-facts.ts",
-      "original": "  if (rows.length && !open) return null;",
-      "replacement": "  if (rows.length) return null;",
+      "original": "  if (linked.length && !open) return null;",
+      "replacement": "  if (linked.length) return null;",
       "test": {
         "files": ["test/postgres/bank-match-known.test.ts"]
       },
@@ -398,6 +398,82 @@
           "file": "test/postgres/bank-match-known.test.ts",
           "name": "half of the money is not all of it; all of it lets the action through once",
           "expected": "is not matched with the bank yet|revision|succeeded"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "banked, taken back and banked again: only what is left has to be shown",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "taken back and not banked again: it can still be, so it waits",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "a payment made void does not count: alone it is none, beside a matched one it is left out",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "on a finished statement and made void afterwards: one half was shown, so it waits",
+          "expected": "is not matched with the bank yet"
+        }
+      ]
+    },
+    {
+      "name": "match-undone-pairs-are-left-out",
+      "claim": "An action waits for ever: an entry that was taken back or made void nets to nothing with its opposite and is not asked about; without it a trip whose takings were banked again, and an order whose first payment was void, are never closed.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": "  netted AS (SELECT p.* FROM at CROSS JOIN pairs p WHERE p.entry_id IS NOT NULL AND",
+      "replacement": "  netted AS (SELECT p.* FROM at CROSS JOIN pairs p WHERE false AND p.entry_id IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/bank-match-known.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "banked, taken back and banked again: only what is left has to be shown",
+          "expected": "is not matched with the bank yet"
+        },
+        {
+          "file": "test/postgres/bank-match-known.test.ts",
+          "name": "a payment made void does not count: alone it is none, beside a matched one it is left out",
+          "expected": "is linked with no Mooring payment yet"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-the-books-there",
+      "claim": "A crossed company boundary: who matches in the other company but books nothing between the two is not told its line; without it the statement of the other is read by one right alone.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": " AND north_star_internal.ledger_may_intercompany(d.counterparty_company_id)\n      AND north_star_internal.bank_lines_may",
+      "replacement": "\n      AND north_star_internal.bank_lines_may",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "without northstar.ledger:permission.intercompany_post there the line is not told"
+        }
+      ]
+    },
+    {
+      "name": "match-own-companies-by-the-match-there",
+      "claim": "A crossed company boundary: who books between the two but matches nothing in the other company is not told its line; without it the statement of the other is read by one right alone.",
+      "file": "db/migrations/0415_bank_match_own_money.sql",
+      "original": "      AND north_star_internal.bank_lines_may(d.counterparty_company_id, released, pinned_fence)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/bank-match-own-money.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bank-match-own-money.test.ts",
+          "name": "between two own companies: a person says yes, both books have their side, and it is undone from the other company",
+          "expected": "without northstar.ledger:permission.bank_reconcile there the line is not told"
         }
       ]
     }

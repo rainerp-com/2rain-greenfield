@@ -31,12 +31,12 @@ export function bankedTypes(revision: unknown): ReadonlySet<string> {
     const posting = op.documentPosting as Json | undefined;
     if (posting?.engine === JOURNAL_ENGINE)
       found.add(String((posting.header as Json | undefined)?.entity));
-    const item = (op.openItem as Json | undefined)?.item as Json | undefined;
-    const roles = (
-      (item?.posting as Json | undefined)?.counterRole as Json | undefined
-    )?.allowedRoleIds;
+  }
+  // A payment, or any other paper that says it is booked on such an account.
+  for (const posting of rows(revision, 'openItemPostings')) {
+    const roles = (posting.counterRole as Json | undefined)?.allowedRoleIds;
     if (Array.isArray(roles) && roles.some((one) => MONEY.has(String(one))))
-      found.add(String(item!.entityId));
+      found.add(String(posting.openItemEntityId));
   }
   for (const rule of rows(revision, 'postingRules'))
     if (

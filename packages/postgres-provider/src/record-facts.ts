@@ -415,8 +415,10 @@ const bankMatchedFact: Answer<'bankMatched'> = async ({
     throw new Error(`move condition ${condition.relationId} has no storage`);
   const column = q(link.relationColumn.physicalName);
   // Its books are those of its own company.
-  const { rows } = await client.query<{ matched: boolean }>(
-    `SELECT coalesce(north_star_internal.bank_record_matched(o.${q(other.legalEntity.column)}, $2, o.${q(other.recordIdentity.column)}), false) AS matched
+  const { rows } = await client.query<{
+    stands: 'matched' | 'waits' | 'void';
+  }>(
+    `SELECT north_star_internal.bank_record_matched(o.${q(other.legalEntity.column)}, $2, o.${q(other.recordIdentity.column)}) AS stands
        FROM north_star_module.${q(other.physicalTableName)} o
       WHERE o.tenant_id = north_star_internal.trusted_tenant_id()
         AND o.environment_id = north_star_internal.trusted_environment_id()
@@ -428,13 +430,15 @@ const bankMatchedFact: Answer<'bankMatched'> = async ({
         }`,
     [given.recordId, condition.entityId],
   );
-  const open = rows.filter(({ matched }) => !matched).length;
-  if (rows.length && !open) return null;
+  // One that was made void and never matched is no money the bank could show.
+  const linked = rows.filter(({ stands }) => stands !== 'void');
+  const open = linked.filter(({ stands }) => stands !== 'matched').length;
+  if (linked.length && !open) return null;
   const may = names.mayRead(condition.readQueryId);
   const sentence = MOVE_CONDITION_SENTENCES.notMatched(
     given.subject,
     condition.label,
-    rows.length,
+    linked.length,
     open,
     // How many there are is not told to who sees only their own.
     may && !names.onlyTheirs(condition.entityId),

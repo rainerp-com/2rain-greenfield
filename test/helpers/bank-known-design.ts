@@ -4,6 +4,7 @@
  * when the bank showed their money. No line of the program knows either.
  */
 import { NS, type Json } from './monthly-books-designs.js';
+import { PAID } from './write-off-designs.js';
 
 export const TAKINGS = 'custom_harbour_takings';
 export const takingsField = (local: string) =>
@@ -93,6 +94,40 @@ export const takingsRule = (authored: Json): Json => {
       },
     ],
   };
+};
+/** "Tide orders", closed only when the bank showed the payments that link to one. */
+export const ORDERS = 'custom_tide_orders';
+const orders = `${NS}:entity.${ORDERS}`;
+export const ORDER_OF = `${NS}:relation.${PAID}_order`;
+export const ordersType: Json = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Tide orders',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: orders,
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Closed' }],
+      transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+    },
+    {
+      kind: 'addLink',
+      entity: `${NS}:entity.${PAID}`,
+      label: 'Order',
+      target: orders,
+    },
+  ],
+};
+export const orderWaitsForTheBank: Json = {
+  kind: 'guardMove',
+  entity: orders,
+  action: 'Close',
+  requires: { kind: 'bankMatched', link: ORDER_OF },
 };
 export const waitsForTheBank: Json = {
   kind: 'guardMove',

@@ -503,6 +503,36 @@ test(
               /Boat Shed Ltd|other way/u,
               'a line of a company they have no right in is told',
             );
+            // Nor who holds one of the two rights there; with both it is told.
+            const [books, matches] = [
+              'northstar.ledger:permission.intercompany_post',
+              'northstar.ledger:permission.bank_reconcile',
+            ];
+            for (const [left, told] of [
+              [[books], false],
+              [[matches], false],
+              [[], true],
+            ] as const) {
+              await g.holds('buyer', other, left);
+              // What they held here they hold still.
+              await w.pool.query(
+                `UPDATE platform.current_policy_memberships o SET revoked_at=NULL
+                  WHERE o.legal_entity_id=$1 AND o.principal_id=(SELECT n.principal_id FROM platform.current_policy_memberships n
+                    WHERE n.legal_entity_id=$2 AND n.revoked_at IS NULL)`,
+                [COMPANY, other],
+              );
+              const { html } = await http('buyer').open(
+                await pathOf(LINES),
+                tie.actionId,
+                out,
+              );
+              assert.match(html, /TO BOAT SHED LTD/u);
+              assert.equal(
+                /in Boat Shed Ltd/u.test(html),
+                told,
+                `without ${left.join() || 'nothing'} there the line is ${told ? 'not told' : 'told'}`,
+              );
+            }
             const form = await open(out);
             assert.match(
               form.text,

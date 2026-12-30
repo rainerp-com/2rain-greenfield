@@ -121,6 +121,8 @@ interface Line {
   readonly accounts: readonly string[];
   readonly mirrors: readonly OwnSide[];
   readonly mirrorsOpen: number;
+  /** It is matched, and the other line of the same transfer with it. */
+  readonly together?: boolean;
   readonly entries: readonly (AskedLine['entries'][number] & {
     readonly number: number;
     readonly of: string;
@@ -1015,7 +1017,12 @@ export function bankMatching(options: {
     if (line.refused) return sentenceOf(line.refused);
     if (line.finished) return sentenceOf('bank.reconciliationLocked');
     if (line.left === '0')
-      return refused('refused', 'This line is matched already.');
+      return refused(
+        'refused',
+        line.together
+          ? 'This line is matched, together with the other line of the same transfer. Nothing is left to do.'
+          : 'This line is matched already.',
+      );
     const money = (units: string | bigint) => shown(units, line.minorUnit);
     const most = mostOf(line);
     const facts: StepPart = {

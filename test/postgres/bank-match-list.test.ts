@@ -201,6 +201,53 @@ test(
         },
       );
 
+      await t.test(
+        'both sides of one transfer ticked: one entry, and the second is told that it went with the first',
+        async () => {
+          const both = [
+            await line('1010', -33_000, 'TRANSFER TO TILL AGAIN'),
+            await line('1000', 33_000, 'FROM BANK AGAIN'),
+          ];
+          const at = (await g.entries()).length;
+          const form = presses.yes(await presses.read(both));
+          const done = pageText((await page(form)).html);
+          assert.match(done, /Both lines are matched/u, done.slice(-2500));
+          assert.match(
+            done,
+            /This line is matched, together with the other line of the same transfer/u,
+            done.slice(-2500),
+          );
+          assert.equal((await g.entries()).length, at + 1);
+          assert.ok(!(await rows()).some(({ rowId }) => both.includes(rowId)));
+        },
+      );
+
+      await t.test(
+        'two lines of two accounts that fit one bill: it is paid once, and the second stays open',
+        async () => {
+          await w.bill(rope, 'Anchor', '815', DAY);
+          const both = [
+            await line('1010', -81_500, 'ROPE MAKER 05'),
+            await line('1000', -81_500, 'ROPE MAKER 06'),
+          ];
+          const at = (await g.entries()).length;
+          const read = await presses.read(both);
+          const form = presses.yes(read);
+          const done = pageText((await page(form)).html);
+          assert.match(done, /The line is matched/u, done.slice(-2500));
+          assert.match(
+            done,
+            /Not done .*ROPE MAKER 06, -815\.00 : Nothing that is open fits this amount/u,
+            done.slice(-2500),
+          );
+          assert.equal((await g.entries()).length, at + 1);
+          assert.equal(
+            (await rows()).filter(({ rowId }) => both.includes(rowId)).length,
+            1,
+          );
+        },
+      );
+
       await t.test('a page of fifty lines is there in seconds', async () => {
         for (let n = 0; n < 50; n += 1) {
           await f.write(COMPANY, DAY, [
