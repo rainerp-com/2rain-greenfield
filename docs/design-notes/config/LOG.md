@@ -15,3 +15,4 @@
 - 2026-12-30 17:15 section 6.3 done: ten designs of the repository and ten small ones, no press refused
 - 2026-12-30 17:17 section 3 begins: which kinds state themselves (190 parts of part-pairs-parts.ts, each added to a company)
 - 2026-12-30 17:20 section 3 done: 115 kinds, 56 state themselves, 8 but for their engine's inside, 40 by hand, 11 not tried. Section 6.4 and 6.5 begin
+- 2026-12-30 17:26 sections 6.4 and 6.5 done; 31 faults, 16 of them pass the compiler today; findings also pressed the other way round (4 kinds refused by the application)

@@ -72,15 +72,21 @@ const move = (design: Row, label: string): Row =>
   list(design, 'stateMachines')
     .flatMap((machine) => machine.transitions as Row[])
     .find((one) => one.label === label)!;
-const flow = (workflowId: string, trigger: Row, operations: string[]) => ({
+const flow = (
+  workflowId: string,
+  trigger: Row,
+  operations: string[],
+  more: Row = {},
+) => ({
   schemaVersion: 'v6',
   workflowId,
   trigger,
-  bodyDigest: `sha256:${'0'.repeat(64)}`,
-  grants: { operations, queries: [] },
+  bodyDigest: '0'.repeat(64),
+  grants: { operations, queries: [], ...more },
 });
 const created = (recordTypeId: string) => ({
   kind: 'recordCreated',
+  triggerVersion: 'v1',
   recordTypeId,
 });
 
@@ -480,6 +486,24 @@ export const FAULTS: readonly Fault[] = [
             operation('harbour_create'),
           ]),
         ];
+      }),
+  },
+  {
+    name: 'a workflow waits for the answer to an act that nobody can do',
+    expect: { question: 'who', block: 'workflow', subject: 'ask-to-give' },
+    design: () =>
+      changed(from('a move that waits'), (d) => {
+        d.workflows = [
+          flow('ask-to-give', created(entity('permit')), [], {
+            proposes: [operation('permit_action_give')],
+          }),
+        ];
+        takeOff(
+          d,
+          'permissions',
+          'permissionId',
+          permission('permit_action_give'),
+        );
       }),
   },
   {

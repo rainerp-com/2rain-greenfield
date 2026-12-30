@@ -39,6 +39,11 @@ for (const [hash, called] of names) {
     ].join(' | ');
     kinds.set(key, (kinds.get(key) ?? new Set()).add(hash));
   }
+  for (const hint of report.hints)
+    kinds.set(
+      `hint | ${hint}`,
+      (kinds.get(`hint | ${hint}`) ?? new Set()).add(hash),
+    );
   all.push({
     hash,
     called,

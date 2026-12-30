@@ -53,6 +53,8 @@ export type Want =
       readonly kind: 'holds';
       readonly predicate: unknown;
       readonly strict: boolean;
+      /** The act is there only while it holds: it asks nobody for anything. */
+      readonly there?: true;
     }
   /** One of these acts was done, whatever record it is pressed on: something
    * that stands open is settled. How much is left hangs on stored values. */

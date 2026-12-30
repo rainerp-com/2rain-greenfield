@@ -48,8 +48,9 @@ export interface ConfigWorld {
   readonly people: ReadonlyMap<string, Run>;
   /** A second person with the same role, for a yes that another one gives. */
   readonly second: ReadonlyMap<string, Run>;
-  /** Takes the role from the person who has it. */
-  readonly take: (who: string) => Promise<void>;
+  /** Takes the role from both people who have it; what the owner reads before
+   * the yes. */
+  readonly take: (who: string) => Promise<string>;
 }
 
 export async function withConfigWorld(
@@ -87,7 +88,7 @@ export async function withConfigWorld(
           pool,
           connection,
           { tenantId, environmentId },
-          async ({ erpHandle, account, give, take }) => {
+          async ({ erpHandle, account, give, take, signedIn }) => {
             const views = new PostgresRequestRuntimeViewService(runtimePool);
             const policy = new PostgresCurrentPolicyGateway(runtimePool, []);
             const ownerEntry = new AuthenticatedRequestRuntimeEntryAdapter(
@@ -104,7 +105,7 @@ export async function withConfigWorld(
               ['the owner', (run) => ownerEntry.run({}, run)],
             ]);
             const second = new Map<string, Run>();
-            const principals = new Map<string, string>();
+            const principals = new Map<string, string[]>();
             for (const { label } of design.staffRoles as { label: string }[]) {
               const words = `somebody with the role “${label}”`;
               for (const [of, who] of [
@@ -113,7 +114,10 @@ export async function withConfigWorld(
               ] as const) {
                 const principalId = await account(who);
                 await give(principalId, label);
-                if (of === people) principals.set(words, principalId);
+                principals.set(words, [
+                  ...(principals.get(words) ?? []),
+                  principalId,
+                ]);
                 const entry = new AuthenticatedRequestRuntimeEntryAdapter(
                   new AuthenticatedRequestEntryAdapter(async () => ({
                     tenantId: tenantId as never,
@@ -132,7 +136,23 @@ export async function withConfigWorld(
               runtime,
               people,
               second,
-              take: (who) => take(principals.get(who)!),
+              take: async (who) => {
+                const read: string[] = [];
+                for (const principal of principals.get(who)!) {
+                  const { terms } = await signedIn.identity.review(
+                    {
+                      kind: 'revoke',
+                      outcome: 'revoke',
+                      company: COMPANY,
+                      targets: [principal],
+                    },
+                    signedIn.handle,
+                  );
+                  read.push(JSON.stringify(terms));
+                  await take(principal);
+                }
+                return read.join('; ');
+              },
             });
           },
         );

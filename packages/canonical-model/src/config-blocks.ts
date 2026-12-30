@@ -1110,6 +1110,7 @@ registerConfigBlock({
                   want: {
                     kind: 'holds' as const,
                     strict: true,
+                    there: true as const,
                     predicate:
                       facts.length === 1
                         ? facts[0]

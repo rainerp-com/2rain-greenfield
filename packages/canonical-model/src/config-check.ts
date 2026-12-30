@@ -77,6 +77,8 @@ export interface ConfigReport {
   readonly held: number;
   /** What it takes for granted, a sentence each. */
   readonly takes: readonly string[];
+  /** Decided too, and yet only a hint: nothing is stopped by it. */
+  readonly hints: readonly string[];
   /** The same three answers for each record type by itself. */
   readonly types: ReadonlyMap<string, ConfigReport['verdict']>;
   /** Acts that wait for something that is wrong elsewhere, by record type: the
@@ -363,7 +365,7 @@ class Walk {
   readonly possible = new Map<string, Set<string | null>>();
   /** The first act that led to a stage, for the story. */
   readonly #cameBy = new Map<string, { act: Act; from: string | null }>();
-  #left = MAX_CONFIG_WORK;
+  #left: number;
   readonly #relations: ReadonlyMap<string, Json>;
   readonly #fields: ReadonlyMap<string, Json>;
   readonly #machines: ReadonlyMap<string, Json>;
@@ -376,7 +378,9 @@ class Walk {
     readonly rights: Rights,
     /** Every stage that a move leads to counts as reached. */
     readonly free: boolean,
+    most: number,
   ) {
+    this.#left = most;
     this.#relations = new Map(
       rows(design, 'relations')
         .filter(active)
@@ -1031,14 +1035,22 @@ class Walk {
     stage: string | null,
     needs: readonly Need[],
     /** One value of the record is exactly this. */
-    given?: { readonly id: string; readonly value: string },
+    given?: { readonly id: string; readonly value: string | null },
   ) {
     this.spend(needs.length);
     return conditionsCan(
       needs.map(({ want }) => want as unknown as AskedCondition),
       (operand) =>
-        given && operand.fieldId === given.id && operand.kind !== 'path'
-          ? { empty: false, filled: true, answers: [given.value] }
+        given &&
+        given.id ===
+          String(
+            operand.kind === 'path'
+              ? (operand.relationIds as string[])[0]
+              : (operand.fieldId ?? operand.relationId),
+          )
+          ? given.value === null
+            ? { empty: true, filled: false }
+            : { empty: false, filled: true, answers: [given.value] }
           : this.domain(act, stage, operand),
     );
   }
@@ -1063,6 +1075,29 @@ class Walk {
             .map((value) => ({ id, value, by }))
         : [],
     );
+  }
+  /** Values without which a check before an action never passes, though it
+   * nowhere says that they are musts. */
+  impliedMusts(act: Act, stage: string | null, need: Need): readonly Need[] {
+    if (need.want.kind !== 'holds' || need.want.there) return [];
+    const ids = new Set(
+      operandsOf(need.want.predicate).map((operand) =>
+        String(
+          operand.kind === 'path'
+            ? (operand.relationIds as string[])[0]
+            : (operand.fieldId ?? operand.relationId),
+        ),
+      ),
+    );
+    return [...ids].flatMap((id) => {
+      const known = this.#fields.get(id) ?? this.#relations.get(id);
+      return known &&
+        known.presence !== 'required' &&
+        known.required !== true &&
+        this.ask(act, stage, [need], { id, value: null }).can === 'never'
+        ? [{ ...need, want: { kind: 'filled' as const, id } }]
+        : [];
+    });
   }
   /** Steps a program may say yes to and that can never be done then. */
   yesWithoutWay(act: Act) {
@@ -1267,7 +1302,11 @@ function goneNames(design: unknown): readonly Finding[] {
 }
 
 /** Workflows that can start each other with nobody in between. */
-function rounds(design: unknown, whole: Whole, name: (id: string) => string) {
+function rounds(
+  whole: Whole,
+  name: (id: string) => string,
+  can: (act: Act) => boolean,
+) {
   const found: Finding[] = [];
   const next = (run: Runs): Runs[] =>
     whole.runs.filter((other) =>
@@ -1309,6 +1348,21 @@ function rounds(design: unknown, whole: Whole, name: (id: string) => string) {
       cure: 'Let one of them start from something else, or put a person in between.',
     });
   }
+  // What it puts before a person has to be possible for one, or it waits.
+  for (const run of whole.runs)
+    for (const id of run.proposes) {
+      const act = whole.acts.get(id);
+      if (act && !can(act))
+        found.push({
+          answer: 'doesNotHold',
+          question: 'who',
+          block: run.block,
+          subject: run.runId,
+          of: id,
+          story: `“${run.label}” asks somebody to do “${act.label}” and waits for the answer. Nobody can ever do it.`,
+          cure: 'Let somebody do that, or let the workflow ask for something else.',
+        });
+    }
   // What a run may do or propose has to be there.
   for (const run of whole.runs)
     for (const id of [...run.does, ...run.proposes])
@@ -1327,7 +1381,10 @@ function rounds(design: unknown, whole: Whole, name: (id: string) => string) {
 
 export function checkConfig(
   design: unknown,
-  { people }: { readonly people?: readonly Person[] } = {},
+  {
+    people,
+    most = MAX_CONFIG_WORK,
+  }: { readonly people?: readonly Person[]; readonly most?: number } = {},
 ): ConfigReport {
   const takes = people
     ? []
@@ -1335,7 +1392,7 @@ export function checkConfig(
         'Who works there was not given: one owner is taken for granted, and for each role as many people as are needed.',
       ];
   try {
-    return walked(design, people, takes);
+    return walked(design, people, takes, most);
   } catch (error) {
     if (!(error instanceof TooLarge)) throw error;
     return {
@@ -1354,6 +1411,7 @@ export function checkConfig(
       held: 0,
       takes,
       types: new Map(),
+      hints: [],
       waiting: new Map(),
       can: [],
     };
@@ -1364,11 +1422,12 @@ function walked(
   design: unknown,
   people: readonly Person[] | undefined,
   takes: readonly string[],
+  most: number,
 ): ConfigReport {
   const whole = together(design);
   const rights = new Rights(design, people);
-  const free = new Walk(design, whole, rights, true).run();
-  const real = new Walk(design, whole, rights, false).run();
+  const free = new Walk(design, whole, rights, true, most).run();
+  const real = new Walk(design, whole, rights, false, most).run();
   const findings: Finding[] = [...goneNames(design)];
   let asked = 0;
   let held = 0;
@@ -1381,6 +1440,8 @@ function walked(
     seen.add(key);
     findings.push(one);
   };
+  /** True, and perhaps meant so: told as a hint, and no answer. */
+  const hints = new Map<string, string>();
   const follows = new Map<string, string[]>();
   const later: {
     act: Act;
@@ -1466,6 +1527,28 @@ function walked(
           });
       }
       if (stands && !primary.length) {
+        for (const need of real.conditionsOf(act)) {
+          if (real.ask(act, stage, [need]).can === 'never') continue;
+          for (const must of real.impliedMusts(act, stage, need)) {
+            const boxes = real.unmarked(act, must);
+            if (boxes.length && must.want.kind === 'filled')
+              add({
+                answer: 'doesNotHold',
+                question: 'marked',
+                block: need.block,
+                subject: act.actId,
+                of: must.want.id,
+                story: `${real.story(act.entityId, stage)} “${act.label}”: ${need.says}, and it never passes while “${real.name(must.want.id)}” is empty. The box in ${boxes.map(({ label }) => `“${label}”`).join(' and ')} may stay empty, and does not say so.`,
+                cure: `Make “${real.name(must.want.id)}” a must, or let the check pass while it is empty.`,
+              });
+          }
+          const all = real.ask(act, stage, [need]);
+          if (all.can !== 'tooMany' && all.canFail === 'never')
+            hints.set(
+              `${act.actId} ${need.says}`,
+              `“${act.label}”: ${need.says}. It always does, so it checks nothing.`,
+            );
+        }
         for (const { id, value, by } of real.answersWithoutWay(act, stage))
           add({
             answer: 'doesNotHold',
@@ -1622,7 +1705,13 @@ function walked(
       cure: 'Change one of the two.',
     });
   }
-  findings.push(...rounds(design, whole, (id) => real.name(id)));
+  findings.push(
+    ...rounds(
+      whole,
+      (id) => real.name(id),
+      (act) => real.can(act),
+    ),
+  );
   for (const { block, subject, why, entityId } of whole.open)
     add({
       ...(entityId ? { entityId } : {}),
@@ -1643,6 +1732,7 @@ function walked(
     asked,
     held,
     takes,
+    hints: [...hints.values()],
     types: new Map(
       rows(design, 'entities')
         .filter(active)
@@ -1681,4 +1771,23 @@ function walked(
       };
     }),
   };
+}
+
+/** Every fault once, whatever its story says now. */
+const keyOf = ({ answer, question, block, subject, of }: Finding) =>
+  [answer, question, block, subject, of ?? ''].join('|');
+/**
+ * What one change brings, and what it cures: a design that was not good before
+ * is never refused for that when somebody changes something else. A change may
+ * be of the design or of the people (somebody leaves, a role is taken away).
+ */
+export function configChange(
+  before: ConfigReport,
+  after: ConfigReport,
+): { readonly brings: readonly Finding[]; readonly cures: readonly Finding[] } {
+  const less = (one: ConfigReport, other: ConfigReport) => {
+    const known = new Set(other.findings.map(keyOf));
+    return one.findings.filter((finding) => !known.has(keyOf(finding)));
+  };
+  return { brings: less(after, before), cures: less(before, after) };
 }
