@@ -8,6 +8,9 @@ import {
   readMinor,
   trimmedText,
 } from '../../packages/canonical-model/src/money-text.js';
+import { postingRulePreview } from '../../packages/canonical-model/src/posting-rule.js';
+import { centsText as creditCents } from '../../packages/postgres-provider/src/return-credit-plan.js';
+import { decimal as formAmount } from '../../packages/postgres-provider/src/settle-rows.js';
 
 test('minor units as text keep their sign, their zeros and their places', () => {
   for (const [minor, places, text] of [
@@ -77,4 +80,22 @@ test('money is grouped, with two decimals at least and no digit left out', () =>
     ['x', 'x'],
   ] as const)
     assert.equal(moneyText(value), text);
+});
+
+test('a credit, a payment and an entry keep the minus of a small amount', () => {
+  // -0.05 was said as 0.-5, and -12.50 of a credit as -12.-50.
+  assert.equal(creditCents(-5n), '-0.05');
+  assert.equal(creditCents(-1250n), '-12.50');
+  assert.equal(formAmount(-5n, 2), '-0.05');
+  assert.equal(formAmount(-1250n, 2), '-12.5');
+  const line = {
+    amountMinor: '-5',
+    side: 'D',
+    roleId: 'cash',
+    accountCode: '1',
+  };
+  const entry = { lines: [line], roles: [] } as unknown as Parameters<
+    typeof postingRulePreview
+  >[0];
+  assert.equal(postingRulePreview(entry, 2).totalDebit, '-0.05');
 });

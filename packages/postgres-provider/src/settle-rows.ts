@@ -61,7 +61,10 @@ import {
 import { withTrustedRequestRead } from './request-context.js';
 import { tickedOnly, type StepEngine } from './step-engines.js';
 import { lockStepRecords } from './step-locks.js';
-import { readMinor } from '../../canonical-model/src/money-text.js';
+import {
+  readMinor,
+  trimmedText,
+} from '../../canonical-model/src/money-text.js';
 
 interface Shape {
   /** The new document. */
@@ -276,11 +279,7 @@ export const units = (amount: string, scale: number): bigint => {
   return value;
 };
 /** Without zeros at its end, as a stored amount is given to a form. */
-export const decimal = (value: bigint, scale: number): string => {
-  const digits = value.toString().padStart(scale + 1, '0');
-  const part = scale ? digits.slice(-scale).replace(/0+$/u, '') : '';
-  return `${scale ? digits.slice(0, -scale) : digits}${part && `.${part}`}`;
-};
+export const decimal = trimmedText;
 
 export const SETTLE_DATE = 'date';
 export const SETTLE_ACCOUNT = 'account';

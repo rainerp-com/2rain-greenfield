@@ -57,7 +57,7 @@ import { billKeyPrefix } from './docgen-bill.js';
 import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import { slipLinesOf } from './line-stock-hold.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
-import { readMinor } from '../../canonical-model/src/money-text.js';
+import { readMinor, centsText } from '../../canonical-model/src/money-text.js';
 
 /** The newest credits of the customer that are named; the rest is counted. */
 const NAMED_CREDITS = 5;
@@ -320,8 +320,7 @@ const cents = (value: string | null): bigint => {
   return units;
 };
 export const amountCents = cents;
-export const centsText = (value: bigint): string =>
-  `${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
+export { centsText };
 const brief = (name: string) =>
   [...name].length > 60 ? `${[...name].slice(0, 59).join('')}…` : name;
 const list = (names: readonly string[]) =>

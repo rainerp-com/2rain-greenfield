@@ -1,3 +1,5 @@
+import { centsText } from '@north-star/canonical-model';
+
 /**
  * PRICE-KIND-1: what a rule's prices go by, in one wording for the form, the
  * preview, the approver and the assistant, and the one key a form posts.
@@ -61,10 +63,7 @@ export const agreedInsideWords = (plan: {
       : []),
   ].join(' ');
 const centsOf = (amount: string) => BigInt(amount.replace('.', ''));
-const amountOf = (cents: bigint) => {
-  const digits = cents.toString().padStart(3, '0');
-  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
-};
+const amountOf = centsText;
 /** Time given back, or billed ahead and not used. */
 const overBilled = (now: { readonly total: string; readonly billed: string }) =>
   centsOf(now.billed) - centsOf(now.total);
