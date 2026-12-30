@@ -439,7 +439,17 @@ export interface SavedViewTarget {
   readonly file?: { readonly dates: string };
 }
 
+/** COST-LATER-1: a field that keeps an amount back though nothing copies into
+ * it any more: what did, and until when. */
+export interface KeptBackField {
+  readonly entityId: string;
+  readonly label: string;
+  readonly by: string;
+  readonly until?: string;
+}
+
 export interface CustomizationTargets {
+  readonly keptBack?: readonly KeptBackField[];
   /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */

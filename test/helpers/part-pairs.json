@@ -703,7 +703,17 @@
     ["step.readyBefore","time.job","time.day","time.asks","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.copy","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes"],
     ["step.readyBefore","stock.expected","stage.locked","rule.linkedHere","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.order","time.task","time.taskNamed"],
     ["books.overTime","step.readyBefore","booking.scheduled","booking.set","stock.lines","time.log","raise.once","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","books.resultMark","owed.carryIn","owed.ownCompanies","books.bank","owed.days","owed.payment","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","paper.readDays"],
-    ["calc.amount","step.readyBefore","stock.partBack","raise.lines","books.bill","raise.billTaken","owed.credit","auto.created","calc.total","calc.totalPlain","calc.jobCount","calc.totalLinked","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","page.outside","menu.count","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes"]
+    ["calc.amount","step.readyBefore","stock.partBack","raise.lines","books.bill","raise.billTaken","owed.credit","auto.created","calc.total","calc.totalPlain","calc.jobCount","calc.totalLinked","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","page.outside","menu.count","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric","view.changes"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.billsPaid","step.readyBefore","rule.partsTaken","rule.partsBilled","approval.edits","stock.plannedLeft","raise.perLine","books.order","books.orderEnds","auto.moved","role.outside","page.outsideJobs","stage.late","view.board","form.farDates","view.fileImport","record.codes","record.partnerCodes","record.newBeside","view.budget","view.books","view.arrange","step.unit","step.field","step.ownField","step.makes","step.bills","step.takes"],
+    ["books.lineAccount","step.readyBefore","role.own","record.starts","record.links"],
+    ["step.readyBefore","time.job","rule.clocksStopped","time.jobCorrect","calc.totalTime","step.unitIfItCan","step.clock"],
+    ["stage.plain","approval.values","step.readyBefore","role.new","approval.role","step.order","step.agree"],
+    ["step.readyBefore","stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","step.opens"],
+    ["time.job","cost.job","cost.labour","step.readyBefore","books.lineJob","raise.billTime"],
+    ["step.readyBefore","booking.tracked","view.rows","booking.stock","step.handOver","step.return"],
+    ["step.readyBefore","stage.plain","paper.template","paper.email","stock.hold"],
+    ["stage.plain","paper.template","paper.decideDays","step.readyBefore","paper.decide"],
+    ["step.readyBefore","stage.plain","paper.template","paper.signature","rule.signed","paper.consent","paper.sign"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2068,7 +2078,19 @@
     ["rule.signed","books.bank"],
     ["step.follows","books.bank"],
     ["books.bank","rule.taken"],
-    ["books.bank","due.use"]
+    ["books.bank","due.use"],
+    ["step.readyBefore","view.map"],
+    ["due.use","step.readyBefore"],
+    ["step.readyBefore","time.jobStages"],
+    ["step.readyBefore","step.follows"],
+    ["view.plan","step.readyBefore"],
+    ["approval.lines","step.readyBefore"],
+    ["step.readyBefore","paper.retired"],
+    ["view.charge","step.readyBefore"],
+    ["price.booked","step.readyBefore"],
+    ["stock.cost","step.readyBefore"],
+    ["step.readyBefore","time.dayStart"],
+    ["rule.taken","step.readyBefore"]
   ],
   "differs": [
     ["stage.plain","record.field"],

@@ -21,8 +21,15 @@ import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import {
+  formerValuesOf,
+  WRITING_KINDS,
+} from '../../packages/postgres-provider/src/former-starting-values.js';
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import {
+  guardedFieldIds,
+  heldByFormerCopy,
+} from '../../packages/runtime/src/agreed-prices.js';
 import {
   BILLED,
   BILLED_COST,
@@ -1133,6 +1140,13 @@ test('every kind of change is on the list, or has a reason', () => {
     CHANGE_EXEMPT,
     'a kind of change',
   );
+  // COST-LATER-1: of older releases, those such a change made are read.
+  assert.deepEqual(
+    [...WRITING_KINDS].sort(),
+    [...EXAMPLE_WRITES, ...Object.keys(MAY_WRITE)]
+      .filter((kind) => kind !== 'changeSet')
+      .sort(),
+  );
   const reasons = reasonOf(CHANGE_EXEMPT);
   for (const [kind, { source, prefix = [], change }] of cases) {
     const writes = (chain: readonly unknown[]) => {
@@ -1560,6 +1574,122 @@ test('a cost that a fill copies onto the lines of an invoice stays withheld ther
   assert.ok(guarded.has(PART_COST));
   assert.ok(guarded.has(BILLED_COST), 'the invoice tells what the item costs');
   assert.ok(!guarded.has(BILLED), 'an invoice hides what it charges');
+});
+
+test('what a step and a fill of an older release copied stays withheld, as it was then', async () => {
+  const release = viewOf(kilnRelease());
+  const operation = structuredClone(release.projections.operation.payload) as {
+    operations: Row[];
+  };
+  // Today: the same design, without the step and without the fill.
+  for (const one of operation.operations) {
+    delete (one.effect as Row).linkedSteps;
+    delete one.lineFill;
+  }
+  const live = {
+    projections: { ...release.projections, operation: { payload: operation } },
+  };
+  const today = guardedFieldIds(live as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(!today.has(id), `the step or the fill is still live: ${id}`);
+  const day = (at: number) => new Date(Date.UTC(2026, 0, at));
+  const swap = (
+    id: string,
+    after: string | null,
+    writes: boolean,
+    at: number,
+  ) => ({ id, after, writes, starts: false, since: day(at) });
+  const older = async (swaps: unknown[]) =>
+    formerValuesOf(
+      {
+        query: async (sql: string) => ({
+          rows: sql.includes('desired_state')
+            ? [
+                {
+                  id: 'kilns',
+                  desired_state: Buffer.from(JSON.stringify(kilnDesign())),
+                },
+              ]
+            : swaps,
+        }),
+      } as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      live as never,
+    );
+  const { copies, unread } = await older([
+    swap('kilns', null, true, 1),
+    // Pages alone: it still has the step, and is not read.
+    swap('pages', 'kilns', false, 2),
+    swap('empty', 'pages', false, 3),
+  ]);
+  assert.deepEqual(unread, []);
+  const guarded = guardedFieldIds({ ...live, formerCopies: copies } as never);
+  for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL, BILLED_COST])
+    assert.ok(guarded.has(id), `what was copied before is shown: ${id}`);
+  assert.ok(!guarded.has(BILLED), 'an invoice hides what it charged');
+});
+
+test('why a field keeps an amount back is said beside a former starting value too', () => {
+  const release = viewOf(kilnRelease());
+  const X = 'northstar.app:';
+  const entityId = `${X}entity.custom_refits`;
+  const kept = `${X}field.custom_refits_kept`;
+  const copy = {
+    entityId,
+    fieldId: kept,
+    from: PART_COST,
+    by: 'the step “Fire”',
+    prices: [],
+  };
+  // The starting value of some other field, changed or taken off.
+  const start = {
+    entityId,
+    fieldId: `${X}field.custom_refits_other`,
+    basisFieldId: `${X}field.custom_refits_other_basis`,
+    sources: [entityId],
+    from: [],
+    copies: [],
+    markUp: [],
+    prices: [],
+  };
+  const formerStarts = [start];
+  const view = { ...release, formerStarts, formerCopies: [copy] } as never;
+  // Asked twice: neither answer is remembered as the other.
+  for (const time of ['first', 'second']) {
+    assert.deepEqual(
+      heldByFormerCopy(view),
+      [copy],
+      `the ${time} time nothing says why the field is withheld`,
+    );
+    assert.ok(guardedFieldIds(view).has(kept), 'it is no longer withheld');
+  }
+  // Asked before any page of this release, and with nothing but the copy.
+  const alone = { ...release, formerCopies: [copy] } as never;
+  assert.deepEqual(heldByFormerCopy(alone), [copy]);
+  assert.ok(!guardedFieldIds(release as never).has(kept));
+  // A starting value that keeps it back as well: the copy alone does not.
+  const both = [{ ...start, fieldId: kept, from: [PART_COST] }];
+  assert.deepEqual(
+    heldByFormerCopy({
+      ...release,
+      formerStarts: both,
+      formerCopies: [copy],
+    } as never),
+    [],
+  );
+});
+
+test('while older releases are unread, every number a company added is withheld', () => {
+  const release = viewOf(kilnRelease());
+  const size = 'northstar.app:field.custom_refits_size';
+  assert.ok(!guardedFieldIds(release as never).has(size));
+  const formerUnread = [
+    { entityId: 'northstar.app:entity.custom_refits', fieldId: size },
+  ];
+  assert.ok(
+    guardedFieldIds({ ...release, formerUnread } as never).has(size),
+    'is shown before it is known',
+  );
 });
 
 /** What main (5d5a975ddf) followed, word for word: a button that makes a

@@ -15703,7 +15703,7 @@ export async function loadStaffNames(
 }
 
 /** The words the release's own pages use for a field, first a list's. */
-function pageFieldLabels(
+export function pageFieldLabels(
   view: RuntimeViewContract.RequestRuntimeView,
 ): (fieldId: string) => string {
   const words = new Map<string, string>();

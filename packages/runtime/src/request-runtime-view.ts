@@ -298,15 +298,41 @@ export interface FormerStart {
   /** The record type of that table; absent when it had no mark-up. */
   readonly markUpEntityId?: string;
   /** The amounts of money among them, with their record type. */
-  readonly prices: readonly {
-    readonly entityId: string;
-    readonly fieldId: string;
-  }[];
+  readonly prices: readonly FieldOfType[];
+}
+
+export interface FieldOfType {
+  readonly entityId: string;
+  readonly fieldId: string;
+}
+
+/**
+ * COST-LATER-1: a field that a step, a button or a fill of a release that was
+ * live before copied into, and that no such part of this release copies into
+ * from there; or one that release worked out, and this one does not. What was
+ * written is still stored, so it is guarded by what it came from.
+ */
+export interface FormerCopy {
+  readonly entityId: string;
+  readonly fieldId: string;
+  /** The field it came from, or the formula that names it. */
+  readonly from: unknown;
+  /** What wrote it, in words: the button “Make slip”. */
+  readonly by: string;
+  /** When the last release that did so stopped being live. */
+  readonly until?: string;
+  /** The amounts of money among that, with their record type. */
+  readonly prices: readonly FieldOfType[];
 }
 
 export interface LoadedRequestRuntimeDefinition {
   /** Absent when there is none. */
   readonly formerStarts?: readonly FormerStart[];
+  /** Absent when there is none. */
+  readonly formerCopies?: readonly FormerCopy[];
+  /** The numbers a company added, while older releases are still being read:
+   * each may hold a copy one of them made, so it is withheld until then. */
+  readonly formerUnread?: readonly FieldOfType[];
   /** SMART-LIST-1: what engines declare of its lists today; absent when none
    * uses one. */
   readonly engines?: EnginesInUse;
@@ -469,6 +495,10 @@ export interface CurrentPolicyGateway {
 export interface RequestRuntimeView {
   /** See `LoadedRequestRuntimeDefinition`. */
   readonly formerStarts?: readonly FormerStart[];
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly formerCopies?: readonly FormerCopy[];
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly formerUnread?: readonly FieldOfType[];
   /** See `LoadedRequestRuntimeDefinition`. */
   readonly engines?: EnginesInUse;
   readonly entryPolicyVersion: string;
@@ -1262,6 +1292,12 @@ function constructRequestRuntimeView(
   const view: RequestRuntimeView = Object.freeze({
     ...(definition.formerStarts?.length
       ? { formerStarts: definition.formerStarts }
+      : {}),
+    ...(definition.formerCopies?.length
+      ? { formerCopies: definition.formerCopies }
+      : {}),
+    ...(definition.formerUnread?.length
+      ? { formerUnread: definition.formerUnread }
       : {}),
     ...(definition.engines ? { engines: definition.engines } : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
