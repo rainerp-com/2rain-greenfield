@@ -79,6 +79,8 @@ export const matchingKind = defineChangeKind({
       `declareMatching says for every account, or with account for the one of that number, days, a whole number from 0 to ${String(MOST_MATCHING_DAYS)} as text, and, both or neither, most (an amount above 0) and differenceAccount (an account number). Without days what was said is taken off. It is refused when it changes nothing.`,
     ],
   },
+  // It names no record type: a replay refused is one the destination has already.
+  replayBlockingId: { expected: (patch) => patch },
   targets: { key: 'matchingOffers', offers: matchingOffers },
   apply: applyMatching,
   drafter: {
