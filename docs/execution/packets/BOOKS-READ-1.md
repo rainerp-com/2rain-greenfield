@@ -56,7 +56,10 @@ System prompt 4,600 letters, before and after. Tools 5,181, now 5,180; with jobs
 `rd1-moved-rows`, `rd1-view-wider`, `rd1-name-later`, `rd1-name-to-colleague`, `rd1-books-for-all`, `rd1-number-to-colleague`, `rd1-example-without-right`: each red for its declared reason, and restored.
 
 ## What ran after the code read (30 December, 3c77403a71 merged)
-- In work: the database files that ask the assistant, and `preflight`.
+- **Together:** `books-proof` (13 cases), `books-read-proof` (4) and `source-ask`: green. Then `books-read` (12), `books-read-moved`, `books-hands` and 30 more PostgreSQL files that ask the assistant (the other `books-*`, `agent-*`, `ai-*`, `staff-chat*`, `staff-assistant*`, `bulk-agent`, `person-ask`, `own-result-doors`, `document-sends`, `money-asks-void` and others), and the agent and unit files: green, none skipped.
+- **Controls:** `rd1-example-without-right`, `rd1-moved-rows` and `rd1-number-to-colleague` red as declared and restored; the other four not run again, their lines and tests are as they were.
+- **`preflight`:** 18 steps green; its last, `lock-observability`, is NOT green in this sandbox: one case fails ("the matrix refuses to run when it cannot record its lease") and the file did not end in the time given. The same on f4cbe0adbc, before this work, which touches nothing of it; CI has to show it. Two reds in it came with earlier pieces and were cured by a name and a type alone, no behaviour: `namedRecords` in `assistant-endpoint.ts` had no type of its own, which stopped the build; `priceListCurrencies` (BOOKS-HANDS-1) is `lookedUpPriceCurrencies` now, for it reads the design and no price list by name.
+- **Not run:** the full run, which is GitHub's.
 
 ## What ran before it (30 December, e012b682fb merged)
 - **Everything the record owed:** 28 PostgreSQL files (`person-ask`, the ledger, `result-report*`, `staff-chat*`, `workflow-consumer`, `customization-world` and the others), `own-result-doors`, the six that had been red for want of history, architecture `preflight`: green. One case of `document-templates` skips itself: it needs `pnpm build`; CI builds.
