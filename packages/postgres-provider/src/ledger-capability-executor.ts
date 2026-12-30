@@ -729,7 +729,7 @@ async function reviewExpectedDraft(
     queryGateway: service.queryGateway,
     policy: service.policy,
   });
-  if (problem) refused(`ledger.expected: ${problem}`);
+  if (problem) refused(`expected.notNow: ${problem}`);
 }
 
 const DOCUMENT_POST: LedgerAction = Object.freeze({
