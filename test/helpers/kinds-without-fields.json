@@ -57,6 +57,7 @@
   "declareMadePlan",
   "declareMonthlyBooks",
   "declareOrderedCost",
+  "declareErasing",
   "declareOutsidePage",
   "declareOutsideView",
   "declareOwnCompanyBills",

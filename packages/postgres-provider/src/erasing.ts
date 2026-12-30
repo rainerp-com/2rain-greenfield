@@ -69,7 +69,7 @@ export interface ErasingRuleShown {
   readonly after: { readonly kind: string; readonly label: string };
   readonly days: number;
   readonly atLeast?: number;
-  readonly stages?: 'every' | readonly string[];
+  readonly stages?: string | readonly string[];
   readonly stagesSaid?: string;
 }
 export interface ErasingSigned {

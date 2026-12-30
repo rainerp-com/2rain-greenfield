@@ -48,6 +48,10 @@ const DATES: Readonly<Record<string, true>> = {
   dateFieldType: true,
   dateTimeFieldType: true,
 };
+/** A stage is kept as a field too, and is none that a person fills in. */
+const isWord = (field: Row) =>
+  Object.hasOwn(WORDS, kindOf(field)) &&
+  !String(field.fieldId).includes(':derived_state_field.');
 const kindOf = (field: Row) =>
   String((field.fieldType as Row | undefined)?.kind);
 
@@ -208,7 +212,7 @@ const wordField = (def: unknown, entityId: string) => {
   return (field: Row) =>
     active(field) &&
     ref(field.entity) === entityId &&
-    Object.hasOwn(WORDS, kindOf(field)) &&
+    isWord(field) &&
     !numbers.has(String(field.fieldId));
 };
 
@@ -582,7 +586,7 @@ export function erasingFieldsOf(def: unknown): readonly ErasingField[] {
   );
   return [
     ...rows(def, 'fields')
-      .filter((one) => active(one) && Object.hasOwn(WORDS, kindOf(one)))
+      .filter((one) => active(one) && isWord(one))
       .map((one) => ({ one, entityId: ref(one.entity), kind: 'field' })),
     ...rows(def, 'documentFields')
       .filter((one) => active(one) && one.type === 'files')

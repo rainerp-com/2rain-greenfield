@@ -86,14 +86,16 @@ export function applyErasing(
       'Only files that go by this rule can be ticked as no proof for the books.',
     );
   const [kind, id] = (patch.after ?? '').split(' ');
-  const after =
-    kind === 'made' || kind === 'changed'
-      ? { kind }
-      : kind === 'stage' && id
-        ? { kind, stateId: id }
-        : kind === 'date' && id
-          ? { kind, fieldId: id }
-          : before?.after;
+  const after: Erasing['after'] | undefined =
+    kind === 'made'
+      ? { kind: 'made' }
+      : kind === 'changed'
+        ? { kind: 'changed' }
+        : kind === 'stage' && id
+          ? { kind: 'stage', stateId: id }
+          : kind === 'date' && id
+            ? { kind: 'date', fieldId: id }
+            : before?.after;
   if (!after) return refuse('Say after what the days count.');
   const days = patch.days === undefined ? before?.days : Number(patch.days);
   if (days === undefined) return refuse('Say after how many days.');
