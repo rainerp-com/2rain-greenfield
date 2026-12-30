@@ -27,6 +27,7 @@ import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const N = 'northstar.app:';
 const PLANTINGS = 'custom_plantings';
+const LOADS = 'custom_loads';
 const of = (local: string) => field(`${PLANTINGS}_${local}`);
 const option = (label: string) => `${N}option.${PLANTINGS}_bed_${label}`;
 
@@ -61,6 +62,30 @@ test(
                   fieldId: of('bed'),
                   from: 'chosenBefore',
                   same: [of('kind')],
+                  guess: 'yes',
+                },
+                // A paper with lines, in the editor of such papers.
+                {
+                  kind: 'addRecordType',
+                  label: 'Loads',
+                  companyOwnership: 'entityOwned',
+                  fields: [{ label: 'Name', type: 'text', required: true }],
+                },
+                {
+                  kind: 'addLineTable',
+                  entity: entity(LOADS),
+                  label: 'On it',
+                  fields: [
+                    { label: 'What', type: 'text' },
+                    { label: 'Code', type: 'text' },
+                  ],
+                },
+                {
+                  kind: 'declareStartingValue',
+                  entity: entity(`${LOADS}_lines`),
+                  fieldId: field(`${LOADS}_lines_code`),
+                  from: 'chosenBefore',
+                  same: [field(`${LOADS}_lines_what`)],
                   guess: 'yes',
                 },
               ].map((change, at) => ({
@@ -161,6 +186,85 @@ test(
             await save();
             assert.equal(await bedOf('Fifth'), null);
             assert.equal(asked.length, before);
+          });
+
+          await t.test('the lines of a paper are one question', async () => {
+            const { recordId } = await world.create(LOADS, { name: 'Old' });
+            for (const [at, code] of ['T-1', 'S-1'].entries())
+              await world.create(
+                `${LOADS}_lines`,
+                { line_number: String(at + 1), what: `Old ${code}`, code },
+                { parent: recordId },
+              );
+            const lines = guessModel(({ words }) =>
+              words.What === 'Peat'
+                ? 'S-1'
+                : words.What === 'Rake'
+                  ? 'T-1'
+                  : null,
+            );
+            gateway.guessWith(lines.model);
+            await page.goto(
+              `${app.baseUrl}/?surface=${N}surface.${LOADS}_form&${N}parameter.${LOADS}_get_legal_entity_scope=${COMPANY}`,
+            );
+            await page.getByLabel(/^Name/u).fill('Spring load');
+            const add = page.getByRole('button', {
+              name: /^Add (?:a )?line/iu,
+            });
+            const count = page.locator('tr[data-draft-line]');
+            for (const [at, what] of ['Peat', 'Rake', 'Gnome'].entries()) {
+              if ((await count.count()) <= at) await add.first().click();
+              await count.nth(at).waitFor();
+              await page.getByLabel(`Line ${String(at + 1)} what`).fill(what);
+            }
+            const keep = async () => {
+              await page
+                .getByRole('button', { name: 'Save draft', exact: true })
+                .click();
+              await page.waitForLoadState('load');
+            };
+            await keep();
+            await page.getByText('A guess: it says S-1.').first().waitFor();
+            const codes = () =>
+              Promise.all(
+                [1, 2, 3].map((n) =>
+                  page.getByLabel(`Line ${String(n)} code`).inputValue(),
+                ),
+              );
+            assert.deepEqual(await codes(), ['S-1', 'T-1', '']);
+            assert.equal(lines.asked.length, 1);
+            assert.equal(lines.asked[0]!.cases.length, 3);
+            assert.match(
+              JSON.stringify(lines.asked[0]!.cases[0]!.words),
+              /Spring load/u,
+            );
+            await page.getByLabel('Line 2 code').fill('');
+            await keep();
+            await page.waitForURL(/_detail/u);
+            const stored = await world.list(`${N}query.${LOADS}_lines_list`, {
+              parentScope: {
+                relationId: `${N}relation.${LOADS}_lines_parent`,
+                recordId: new URL(page.url()).searchParams.get('record')!,
+              },
+            });
+            assert.deepEqual(
+              stored
+                .map(({ values }) => [
+                  values[field(`${LOADS}_lines_what`)],
+                  values[field(`${LOADS}_lines_code`)] ?? null,
+                ])
+                .sort(),
+              [
+                ['Gnome', null],
+                ['Peat', 'S-1'],
+                ['Rake', null],
+              ],
+            );
+            assert.equal(
+              lines.asked.length,
+              1,
+              'asked again for the same words',
+            );
           });
         } finally {
           await browser.close();
