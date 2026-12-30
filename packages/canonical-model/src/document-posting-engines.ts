@@ -58,6 +58,7 @@ import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
+import { declaresOddRules, ODD_RULE_OPERATION_READER } from './odd-rules.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
@@ -848,6 +849,8 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // EXPLAIN-1: a runtime below this rung has no reader for the rows.
+  if (declaresOddRules(revision)) declared.push(ODD_RULE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.

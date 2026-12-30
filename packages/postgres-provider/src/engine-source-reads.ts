@@ -117,6 +117,9 @@ export type EngineRelation =
        * refuses, each in words for whoever reads: nothing is told then. */
       readonly refusals?: Readonly<Record<string, string>>;
       readonly versioned?: true;
+      /** EXPLAIN-1: the words that stand in a row in place of a name this person
+       * may not read. Two of them are not the same thing. */
+      readonly keptAs?: readonly string[];
       /** It has the column `company`: always, where several were asked for. */
       readonly byCompany?: true;
     })

@@ -8,6 +8,7 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { EngineCatalogue } from '../../../canonical-model/src/engine-sources.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -123,6 +124,8 @@ export type ChangeKindTargets = {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
+      /** What the engines declare for this design, worked out once for all. */
+      catalogue: EngineCatalogue,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -346,10 +349,13 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
+  catalogue: EngineCatalogue,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition)]] : [],
+      d.targets
+        ? [[d.targets.key, d.targets.offers(definition, catalogue)]]
+        : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

@@ -725,6 +725,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/declare-odd-rule-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

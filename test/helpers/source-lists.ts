@@ -100,6 +100,8 @@ export async function readSourceView(
   return {
     total: listCoverage!.totalCount,
     partly: listCoverage!.partly === true,
+    unread: listCoverage!.unread ?? [],
+    counts: (listCoverage!.viewCounts ?? []).map((one) => one.totalCount),
     reaches: listCoverage!.reaches,
     totals: listCoverage!.totals ?? [],
     rows: engineRowsWritten(source.columns, records, listCoverage!.on).map(

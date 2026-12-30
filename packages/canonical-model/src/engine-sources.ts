@@ -414,7 +414,11 @@ export interface EngineSourceDeclaration {
   /** Rows with the same value here belong together (one entry of the books). */
   readonly together?: EngineColumnRef;
   /** The column that names, by its `together`, what a row takes back. */
-  readonly takesBack?: EngineColumnRef;
+  readonly takesBack?: EngineColumnRef & {
+    /** EXPLAIN-1: columns in which such a row is like the one it takes back; its
+     * figure is the opposite. The books say that it does, not which one. */
+    readonly alike?: readonly string[];
+  };
   /** The columns the rows stand in order by; the row's own ID ends every
    * order, so two reads of the same rows never differ. */
   readonly order: readonly {

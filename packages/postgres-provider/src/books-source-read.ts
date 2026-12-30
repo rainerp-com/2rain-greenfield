@@ -27,6 +27,9 @@ import { quoteFulfillmentIdentifier as q } from './fulfillment.js';
 import { groupOf, type GroupedAccount } from './ledger-groups.js';
 import { recordNameSql } from './record-name-sql.js';
 
+/** What stands in a row for a name the ledger keeps from this person. */
+const HIDDEN_MARK = 'Not shown to you';
+const HIDDEN_JOB = 'Another job';
 const CLASSES = ['asset', 'liability', 'equity', 'income', 'expense'] as const;
 /** The group of every kind in every class, and of a kind the chart gets later. */
 const GROUPS = Object.fromEntries(
@@ -172,7 +175,7 @@ function markColumns(at: EngineReadAt, wanted: (columnId: string) => boolean) {
           columnId,
           name: `mark_${String(i)}`,
           join: record.on(`CASE WHEN ${id}<>'hidden' THEN ${id} END`, '$1'),
-          sql: `CASE WHEN ${id}='hidden' THEN 'Not shown to you' ELSE ${record.sql} END`,
+          sql: `CASE WHEN ${id}='hidden' THEN '${HIDDEN_MARK}' ELSE ${record.sql} END`,
         },
       ];
     },
@@ -200,7 +203,7 @@ function jobJoins(at: EngineReadAt) {
   }
   // Told only to who may read every type of job there is; one that is hidden
   // then is of a type the ledger names to nobody.
-  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN 'Another job'`);
+  if (cases.length) cases.push(`WHEN b.job_type='hidden' THEN '${HIDDEN_JOB}'`);
   return { joins, cases, values };
 }
 
@@ -378,6 +381,7 @@ registerEngineSourceReader({
         job: C.job,
       },
       said,
+      keptAs: [HIDDEN_MARK, HIDDEN_JOB],
     };
   },
 });

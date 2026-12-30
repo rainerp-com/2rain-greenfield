@@ -828,6 +828,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // EXPLAIN-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.oddRules && {
+        oddRules: [...authored.oddRules].sort((left, right) =>
+          compareCodeUnits(left.id, right.id),
+        ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

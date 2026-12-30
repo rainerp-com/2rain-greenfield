@@ -49,6 +49,7 @@ import {
 import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { OddRuleOffer } from './change-kinds/declare-odd-rule.js';
 import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
@@ -603,6 +604,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly oddRuleOffers?: readonly OddRuleOffer[];
   readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
@@ -2569,6 +2571,7 @@ export function customizationTargets(definition: {
     ...changeKindTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
+      catalogue,
     ),
     reports: reportTargets(definition),
     sourceReports: sourceReportTargets(definition),

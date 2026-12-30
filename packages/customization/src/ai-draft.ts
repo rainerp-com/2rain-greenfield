@@ -1,3 +1,4 @@
+import { oddRuleOfferTold } from './change-kinds/declare-odd-rule.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
@@ -2308,6 +2309,10 @@ function draftContext(
         : { reports: [] }),
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
+      // EXPLAIN-1: long, and only a rule for odd entries needs it.
+      oddRuleOffers: selected.has('declareOddRule')
+        ? (targets.oddRuleOffers ?? []).map(oddRuleOfferTold)
+        : [],
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')

@@ -1,0 +1,13 @@
+{
+  "packet": "EXPLAIN-1",
+  "rationale": {
+    "unobserved": "EXPLAIN-1 adds oddRules, the rules for entries that are worth a look. No first-party package declares one, so the coverage packages do not observe them. oddRuleProblem is their one check, called by Customize apply and the compiler; test/unit/declare-odd-rule-customize.test.ts declares, changes and refuses every kind, and test/postgres/odd-entries.test.ts and odd-entries-books.test.ts what they find on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.oddRules.$presence",
+    "authoredLanguage:$.oddRules[].is.kind",
+    "authoredLanguage:$.oddRules[].keep.$presence",
+    "authoredLanguage:$.oddRules[].right.$presence",
+    "authoredLanguage:$.oddRules[].right.whyFieldId.$presence"
+  ]
+}

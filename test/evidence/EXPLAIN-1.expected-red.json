@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "EXPLAIN-1",
+  "entries": [
+    {
+      "name": "declare-odd-rule-first-party-refused",
+      "claim": "declareOddRule never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-odd-rule.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-odd-rule-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-odd-rule-customize.test.ts",
+          "name": "declareOddRule refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

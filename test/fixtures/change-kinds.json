@@ -4888,5 +4888,22 @@
       "types": {},
       "versions": ["gatheredCost/v1"]
     }
+  },
+  "declareOddRule": {
+    "change": {
+      "kind": "declareOddRule",
+      "source": "northstar.ledger:source.posted_lines",
+      "label": "Booked twice",
+      "how": "twice",
+      "day": "northstar.ledger:column.day",
+      "figure": "northstar.ledger:column.net",
+      "by": ["northstar.ledger:column.account_number"],
+      "days": "0"
+    },
+    "writes": {
+      "ids": ["northstar.app:odd.booked_twice"],
+      "types": {},
+      "versions": []
+    }
   }
 }

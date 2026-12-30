@@ -120,6 +120,8 @@ const STEP_EXEMPT: Exempt = {
     'addAiLimit liftAiLimit answerAsk',
   'it writes again what stood there before, by the edit of the record that wrote it':
     'takeActBack',
+  'the ID of the row and the reason a person typed: no amount and no day':
+    'sayRight',
   'the clock says it': 'clockIn clockOut',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
@@ -181,6 +183,8 @@ const SECTION_EXEMPT: Exempt = {
     'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts ownPages stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
   'how many days back goods may be dated: a limit, and no field': 'stockBack',
+  'which entries are worth a look: it finds them and writes nothing':
+    'oddRules',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1051,7 +1055,7 @@ const CHANGE_EXEMPT: Exempt = {
   'it adds a type, a field, a link or a choice, and a person fills it':
     'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareOddRule declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'an engine works it out, on a bill, in the books or in stock':
     'addPostingRule addRatePlanVersion bindRatePlan declareCostLines declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':

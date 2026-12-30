@@ -97,6 +97,9 @@ export type SourceRowsOfRecord = (
     /** Which record; without it all the source's rows (CODE-FLOW-1). */
     readonly entityId?: string;
     readonly recordId?: string;
+    /** EXPLAIN-1: these rows alone, of so many days back. */
+    readonly rowIds?: readonly string[];
+    readonly days?: number;
     readonly most: number;
     /** CHAT-BLOCK-1: the last of them in the source's own order, not the first;
      * `before`: the last of those that stand before this row. They are given in
@@ -277,12 +280,14 @@ export function createSourceListReader(options: {
       const storage = await options.storage(view.release.releaseId);
       if ((!by && asked.entityId !== undefined) || !storage)
         throw new SourceListRefusal('SOURCE_LIST_CHANGED');
-      const only = by && {
-        by: {
-          columnId: by,
-          values: [`${asked.entityId!} ${asked.recordId!}`],
-        },
-      };
+      const only = by
+        ? {
+            by: {
+              columnId: by,
+              values: [`${asked.entityId!} ${asked.recordId!}`],
+            },
+          }
+        : asked.rowIds && { rowIds: asked.rowIds };
       const at = { view, company, pool, queryGateway };
       const reader = engineSourceReader(source.provider);
       const before = await once(
@@ -318,8 +323,8 @@ export function createSourceListReader(options: {
             const days = await companyDays(client, [company]);
             const today = days[0]!.day;
             reaches = source.reaches && {
-              days: source.reaches.most,
-              since: firstDay(today, source.reaches.most),
+              days: asked.days ?? source.reaches.most,
+              since: firstDay(today, asked.days ?? source.reaches.most),
             };
             const relation =
               before ??
@@ -372,7 +377,7 @@ export function createSourceListReader(options: {
                   `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
               )
               .join('')}`;
-            const from = `FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}`;
+            const from = `FROM (${text}) r ${by && only && 'by' in only ? `WHERE r.${columnName(by)} = ${bind(only.by.values[0])}` : ''}`;
             const { last } = asked;
             const found = await client.query<Record<string, string | null>>(
               last

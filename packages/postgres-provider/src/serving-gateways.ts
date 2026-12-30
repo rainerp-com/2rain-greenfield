@@ -88,6 +88,7 @@ import './workflow-source-reads.js';
 import './agent-trail-read.js';
 import { AgentTrail } from './agent-trail.js';
 import { takeActBackEngine } from './agent-trail-action.js';
+import { sayRightEngine } from './odd-right-action.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
@@ -1353,6 +1354,8 @@ export function composeServingGateways(
       queryGateway,
       engineOf: (kind) => engines.of(kind),
     }),
+    // EXPLAIN-1: a row of the odd entries that is right.
+    sayRightEngine({ ...acting, rowsOfSource: sourceLists.rowsOfRecord }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
