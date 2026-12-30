@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/place-plan-fit.test.ts",
           "name": "it left between the look and the yes: nothing goes into it",
-          "expected": "has left already"
+          "expected": "It is in “Gone” now"
         }
       ]
     },
@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/place-plan-fit.test.ts",
           "name": "marked as out before its time: no stop more, also where no booking would change",
-          "expected": "stands in a stage"
+          "expected": "It is in “Out” now"
         }
       ]
     }

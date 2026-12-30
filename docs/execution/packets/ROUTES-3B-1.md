@@ -10,6 +10,7 @@ Part of slice 2 of [ROUTES-3](ROUTES-3.md), whose page holds the reasons. It kno
 - **Files:** 0404 to 0407 are taken on main, 0408 to 0411 on packet/BATCH-291. Next free on 30 December: 0412 for 3A's file, 0413 for this one. Look again at that moment.
 - **`staff_member_closed_part`: take the NEWEST text on main** (today 0407) and add only the lines of 3A (`guardMove`: `kind=planHolds`) and of 3B-1 (`times`, `links`). With the text here, four newer lines would be lost: `noOther`, `posts`, `field` on a linked step, `stockBack`. With the numbers as they are, 0407 runs last and opens ours.
 - **`booking_apply_kit`** is still the text of 0141 there, so it can stay as it is.
+- **`booking_record_hours`** is written whole again by 3B-2: the text of 0292, still the last on main and in batch 291, with five values more. Look again at that moment.
 - **Reader numbers:** operations 285 and 3A's surfaces 292 are taken. Give new ones. Then the schema snapshot and `regen-shared` again.
 
 ## Rights and grants
