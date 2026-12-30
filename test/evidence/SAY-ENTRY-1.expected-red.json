@@ -14,6 +14,11 @@
           "file": "test/unit/divide-amount.test.ts",
           "name": "over shares, equal parts and amounts, to the cent",
           "expected": "0.03"
+        },
+        {
+          "file": "test/unit/divide-amount.test.ts",
+          "name": "over months: twelve equal ones, and what does not divide ends right",
+          "expected": "333.34"
         }
       ]
     },
