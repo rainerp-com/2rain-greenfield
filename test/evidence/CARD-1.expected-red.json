@@ -6,8 +6,8 @@
       "name": "card-own-lines",
       "claim": "Crossed permission: a holder is told the lines of their own account and days alone; without the check the list tells every line of the company.",
       "file": "db/migrations/0414_account_holders.sql",
-      "original": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE s.every OR (s.account_id = l.account_id AND l.day >= s.from_day AND (s.until_day IS NULL OR l.day < s.until_day))); END $$;",
-      "replacement": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND (true OR EXISTS (SELECT FROM seen s WHERE s.every OR (s.account_id = l.account_id AND l.day >= s.from_day AND (s.until_day IS NULL OR l.day < s.until_day)))); END $$;",
+      "original": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE s.every OR (",
+      "replacement": "LEFT JOIN needless n ON n.line_id = l.line_id\n      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live\n        AND EXISTS (SELECT FROM seen s WHERE true OR s.every OR (",
       "test": {
         "files": ["test/postgres/card-rights.test.ts"]
       },
