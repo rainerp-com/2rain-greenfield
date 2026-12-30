@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/row-make-walls.test.ts",
           "name": "a row is booked once, and asked for once",
-          "expected": "Missing expected rejection|did not match"
+          "expected": "did not match the regular expression /row_makes_books_once/u"
         }
       ]
     },
@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/row-make-beside.test.ts",
           "name": "a record that books nothing holds its line and stands beside the booking",
-          "expected": "data-step-review|did not match|match"
+          "expected": "expected to not match the regular expression /data-step-review/u"
         }
       ]
     },
@@ -225,6 +225,45 @@
           "file": "test/postgres/row-make-beside.test.ts",
           "name": "a part of a balance: the earlier line is named, and the figure is asked again behind the lock",
           "expected": "comes to 0"
+        }
+      ]
+    },
+    {
+      "name": "row-undo-asks-what-stands",
+      "claim": "Repeated posting: a bill that a person issued and that still stands holds its line; were it told as voided, the line would be free and booked a second time.",
+      "file": "db/migrations/0414_row_makes.sql",
+      "original": "THEN NULL ELSE 'issued' END; END IF;",
+      "replacement": "THEN NULL ELSE 'voided' END; END IF;",
+      "test": {
+        "files": ["test/postgres/row-make-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "a draft bill that a person issued holds its line until it is voided, with its entries",
+          "expected": "expected to not match the regular expression /data-step-review/u"
+        },
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "a draft bill that a person issued holds its line until it is voided, also where it writes none",
+          "expected": "expected to not match the regular expression /data-step-review/u"
+        }
+      ]
+    },
+    {
+      "name": "row-undo-without-a-rule",
+      "claim": "Held for good: what a rule made can be undone when every rule is taken off; were the rules asked that stand now, the line could never be opened again.",
+      "file": "packages/postgres-provider/src/row-make.ts",
+      "original": "      company !== null &&\n      (await rowsOf(view, {",
+      "replacement": "      company !== null &&\n      rulesOf(view).length > 0 &&\n      (await rowsOf(view, {",
+      "test": {
+        "files": ["test/postgres/row-make-undo.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/row-make-undo.test.ts",
+          "name": "what a rule made is undone when every rule is taken off",
+          "expected": "did not match the regular expression"
         }
       ]
     }

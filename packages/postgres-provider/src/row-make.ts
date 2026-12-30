@@ -164,6 +164,22 @@ export function rowRefusal(error: unknown): StepRefused | null {
     at = at.cause, depth += 1
   ) {
     if (at instanceof RowRefusal) return refused(at.reason, at.sentence);
+    switch ((at as { readonly code?: unknown }).code) {
+      case 'SEMANTIC_OPERATION_POLICY_DENIED':
+        return refused('notAllowed');
+      case 'MODULE_REVISION_CONFLICT':
+        return refused('changed');
+      case 'MODULE_ARCHIVE_RESTRICTED':
+        return refused(
+          'refused',
+          'Something hangs on what was made, such as lines that were typed on it. Remove that first, on its own page, then undo it here. Nothing was done.',
+        );
+      case 'MODULE_OPERATION_PRECONDITION_REFUSED':
+        return refused(
+          'refused',
+          'What was made is in a stage where this step is not allowed. Move it back first, on its own page. Nothing was done.',
+        );
+    }
     const message = at.message.trim();
     const day = CLOSED.exec(message)?.[1];
     if (day)
@@ -1267,12 +1283,12 @@ export function rowMakeEngines(options: {
   /** What takes the record back: the opposite of its entry, or its removal. */
   const backOf = (view: RequestRuntimeView, { rule, recordTypeId }: Kept) => {
     const acts = rowActs(asJson(view), recordTypeId);
-    const posted = rule.make.then.some(
+    const posted = rule.make.then.find(
       (id) =>
         acts.find(({ operationId }) => operationId === id)?.undo === 'reverse',
     );
-    return posted
-      ? ({ how: 'reverse' } as const)
+    return posted !== undefined
+      ? ({ how: 'reverse', operationId: posted } as const)
       : ({
           how: 'archive',
           operationId: archiveOf(asJson(view), recordTypeId),
@@ -1449,6 +1465,18 @@ export function rowMakeEngines(options: {
       try {
         const found = await kept(view, company, rowId, false);
         if (!found.live) return refused('refused', 'This was undone already.');
+        // Also where nothing is left to take back: who may only read lets no
+        // row go.
+        const { operationId } = backOf(view, found);
+        if (
+          !operationId ||
+          (await operationGateway.previewTaskEligibility(
+            view as View,
+            [operationId],
+            company,
+          )) !== 'eligible'
+        )
+          return refused('notAllowed');
         if (found.back === 'issued')
           return refused(
             'refused',

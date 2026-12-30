@@ -10,7 +10,6 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { openCustomizeService } from '../../apps/api/src/composition-root.js';
-import { ROW_MAKES } from '../../packages/canonical-model/src/row-make-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { bookButton, booksGaps } from '../helpers/books-gaps-world.js';
 import {
@@ -163,6 +162,13 @@ test(
               /was turned back before\. Nothing more is posted\. Only the row is let go/u,
               asked.text.slice(-1500),
             );
+            // Who may not post a journal does not let its line go either.
+            await g.holds('buyer', COMPANY, [
+              'northstar.ledger:permission.journal_post',
+            ]);
+            const theirs = await p.undoOf(make, 'buyer');
+            assert.doesNotMatch(theirs.html, /data-step-review/u);
+            assert.match(theirs.text, /You need the right/u);
             const key = randomUUID();
             const said = await yes(made, asked.html, key);
             assert.match(said, /The booking is undone/u, said.slice(-1500));
@@ -256,6 +262,8 @@ test(
               );
               assert.match(await ask(), /It is made\./u);
               const make = await makeOf(row);
+              const early = await p.undoOf(make);
+              assert.match(early.html, /data-step-review/u);
               const line1 = await w.world.invoke(`${type}_lines_create`, {
                 recordId: randomUUID(),
                 legalEntityId: COMPANY,
@@ -269,7 +277,14 @@ test(
                 },
               } as never);
               assert.equal(line1.outcome, 'succeeded', JSON.stringify(line1));
-              const early = await p.undoOf(make);
+              // The lines a person typed on it are theirs to remove.
+              const typed = await p.undoOf(make);
+              assert.doesNotMatch(typed.html, /data-step-review/u);
+              assert.match(
+                typed.text,
+                /Something hangs on what was made, such as lines/u,
+                typed.text.slice(-1500),
+              );
               await w.issue(type, make.record);
               const stands = await p.undoOf(make);
               assert.doesNotMatch(stands.html, /data-step-review/u);
@@ -279,10 +294,7 @@ test(
                 stands.text.slice(-1500),
               );
               // Read before it was issued: not so any more.
-              assert.doesNotMatch(
-                await yes(made, early.html),
-                /The booking is undone/u,
-              );
+              assert.match(await yes(made, early.html), /is issued already/u);
               // And the database itself lets nobody say that it is gone.
               await assert.rejects(
                 w.asOwner(
@@ -339,12 +351,10 @@ test(
             }
             const open = await p.http().open(lines, book.actionId, row);
             assert.match(p.text(open.html), /You need the right to make/u);
-            const [make] = (await p.newest()).filter(
-              ({ text: one }) => one[ROW_MAKES.rule] === 'Rent',
-            );
+            const make = await makeOf(row);
             const page = await w.visit(`${w.app.baseUrl}${made}`);
             assert.match(page.html, new RegExp(undo.actionId, 'u'));
-            const asked = await p.undoOf(make!);
+            const asked = await p.undoOf(make);
             assert.match(
               asked.html,
               /data-step-review/u,

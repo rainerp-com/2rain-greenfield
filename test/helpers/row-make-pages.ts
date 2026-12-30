@@ -139,8 +139,8 @@ export async function rowMakePages(
     seenEntries = all.length;
     return fresh;
   };
-  const undoOf = async (row: { readonly rowId: string }) => {
-    const asked = await http().review(made, undo.actionId, {}, row.rowId);
+  const undoOf = async (row: { readonly rowId: string }, actor = 'manager') => {
+    const asked = await http(actor).review(made, undo.actionId, {}, row.rowId);
     return { ...asked, text: text(asked.html) };
   };
   const newest = async () =>
