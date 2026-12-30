@@ -233,6 +233,11 @@
           "file": "test/unit/find-parts.test.ts",
           "name": "asks where the text names the number of another open amount, whatever its amount, day or way",
           "expected": "exact"
+        },
+        {
+          "file": "test/unit/find-parts.test.ts",
+          "name": "asks where the text says that other number the way people write it: the word for it, no letters, no zeros",
+          "expected": "namesAnother"
         }
       ]
     },

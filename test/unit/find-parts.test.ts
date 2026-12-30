@@ -131,6 +131,66 @@ describe('findParts', () => {
     assert.equal(why(more, 'ALDER WORKS').sure, 'exact');
   });
 
+  it('asks where the text says that other number the way people write it: the word for it, no letters, no zeros', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const why = (
+      text: string,
+      number = 'INV-1001',
+      answers = 'INV-1010',
+      amount = 85000,
+    ) =>
+      find(amount, text, [
+        open('fits', amount, { ...own, numbers: [answers] }),
+        open('other', amount + 35000, { ...own, numbers: [number] }),
+      ]).unsure;
+    for (const [text, number] of [
+      ['ALDER WORKS INVOICE 1001', 'INV-1001'],
+      ['ALDER WORKS INV NO 1001', 'INV-1001'],
+      ['ALDER WORKS 1001', 'INV-1001'],
+      ['ALDER WORKS NO.1001', 'INV-1001'],
+      ['ALDER WORKS INV001001', 'INV-1001'],
+      ['ALDER WORKS INVOICE 1001', 'INV-001001'],
+      ['ALDER WORKS INV 71', 'INV-000071'],
+      ['ALDER WORKS INV71', 'INV-000071'],
+      ['ALDER WORKS INV-0071', 'INV-000071'],
+      ['ALDER WORKS INV 2026 41', 'INV-2026-0041'],
+      ['ALDER WORKS INV 41', 'INV-2026-0041'],
+      ['ALDER WORKS INVOICE 1001', 'INV-2026-1001'],
+      // Both are said: what fits is not all of it.
+      ['ALDER WORKS INVOICE 1010 1001', 'INV-1001'],
+    ] as const)
+      assert.deepEqual(
+        why(text, number),
+        { why: 'namesAnother', number },
+        text,
+      );
+    // It proves nothing: only the name does.
+    assert.deepEqual(
+      find(85000, 'INVOICE 1010', [
+        open('fits', 85000, { ...own, numbers: ['INV-1010'] }),
+      ]).unsure,
+      { why: 'notNamed' },
+    );
+    for (const [text, number] of [
+      ['ALDER WORKS INVOICE 1010', 'INV-1001'],
+      ['ALDER WORKS 71', 'INV-000071'],
+      ['ALDER WORKS INVOICE 10010', 'INV-1001'],
+      // A year is no number of a paper that has one of its own beside it.
+      ['ALDER WORKS APRIL 2026', 'INV-2026-0041'],
+    ] as const)
+      assert.equal(why(text, number), null, text);
+    // The amount itself says no number, however it is written.
+    for (const text of ['ALDER WORKS 1200', 'ALDER WORKS 1,200.00 CAD'])
+      assert.equal(why(text, 'INV-1200', 'INV-1010', 120000), null, text);
+    assert.equal(why('ALDER WORKS 1,200.00', 'INV-200', 'B-7', 120000), null);
+    // The same digits in the answer: the text says that one.
+    assert.equal(why('ALDER WORKS 1010', 'CRN-1010'), null);
+    assert.deepEqual(why('ALDER WORKS CRN 1010', 'CRN-001010'), {
+      why: 'namesAnother',
+      number: 'CRN-001010',
+    });
+  });
+
   it('asks where an equal amount of the same party, or a named one, lies outside the days', () => {
     const own = { party: 'p', names: ['Alder Works'] };
     const near = open('near', 85000, own);
@@ -158,6 +218,13 @@ describe('findParts', () => {
       ]),
       outside,
     );
+    // A set comes near by chance: it counts to the cent only.
+    const chance = [
+      near,
+      open('one', 50100, { ...own, ...old }),
+      open('two', 35000, { ...own, ...old }),
+    ];
+    assert.equal(why(chance, undefined, most), null);
     // The near one is named by its number, the other is only of the party.
     const numbered = open('near', 85000, { ...own, numbers: ['INV-1010'] });
     assert.deepEqual(why([numbered, far], 'INV-1010'), outside);
@@ -188,6 +255,19 @@ describe('findParts', () => {
       longer: 'NORTH-PIER Marina',
     });
     assert.equal(why('NORTH PIER 04', known).sure, 'exact');
+    // The bank leaves a word of it out: the next word is enough, on either side.
+    const ltd = { knownNames: ['North Pier Marina Ltd', 'Old North Pier Co'] };
+    for (const [text, name] of [
+      ['NORTH PIER MARINA', 'North Pier Marina Ltd'],
+      ['OLD NORTH PIER 04', 'Old North Pier Co'],
+    ] as const)
+      assert.deepEqual(why(text, ltd).unsure, { ...longer, longer: name });
+    for (const text of ['NORTH PIER', 'NORTH PIER 04', 'MARINA NORTH PIER'])
+      assert.equal(why(text, ltd).sure, 'exact', text);
+    assert.equal(
+      why('NORTH PIER', { knownNames: ['North Pier Ltd'] }).sure,
+      'exact',
+    );
     // The longer one itself, and a name of the same party, are no doubt.
     assert.equal(
       find(70000, 'NORTH PIER MARINA', [pier, marina]).sure,
