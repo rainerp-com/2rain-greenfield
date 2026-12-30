@@ -23,6 +23,7 @@ How to work
 | BOOKS-PARTS-1 | finish slice 2: its last gates and the shoulds of the note | CODE FINAL BOOKS-PARTS-1 SLICE 2 |
 | BANK-MATCH-1 | finish slice 2 (built, not final), with the notes before the stop note; then stop, slice 3 comes after its read | CODE FINAL BANK-MATCH-1 SLICE 2 |
 | BANK-RULES-1 | slice 1 was read at 5703b1a67f: REVISE, two musts, both in the undo. Read whole: branch claude/review-BANK-RULES-1-code-1, file reviews/BANK-RULES-1-code-1.md. Cure both with the tests they name and one control each; take shoulds 1 to 7; and cure "Move money" as the read says in its two sentences, with its one test. Then stop; slices 2 and 3 wait | CODE FINAL BANK-RULES-1 SLICE 1 AGAIN |
+| BANK-LINK-1 | slices 1 and 2 were read at 4f9240bf58: REVISE, three small musts. Read whole: branch claude/review-BANK-LINK-1-code-1, file reviews/BANK-LINK-1-code-1.md. Cure musts 1 to 3, each with a test of its own and a control for 1 and 2; take shoulds 1 to 10. Everything stays closed. Then stop | CODE FINAL BANK-LINK-1 AGAIN |
 | CURRENCY-1 | the order of the last note, slices 2 and 3 | CODE FINAL CURRENCY-1 |
 | CARD-1 | slices 1 and 2: run the migration FIRST, it never ran; then write their tests. Slice 3 waits for BANK-RULES-1 slice 1 | CODE FINAL CARD-1 SLICE 2 |
 | BOOKS-READ-1 | the newest note FOR THE LANE on your branch, nothing more | CODE FINAL BOOKS-READ-1 LAST |
