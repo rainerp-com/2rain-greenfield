@@ -299,8 +299,8 @@
       "name": "x30-adr-locked-source",
       "claim": "Move guards evaluate the locked source before any argument changes.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "      { ...input, patch: {} },\n      guards,",
-      "replacement": "      input,\n      guards,",
+      "original": "      { ...input, patch: {} },\n      asked,",
+      "replacement": "      input,\n      asked,",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
