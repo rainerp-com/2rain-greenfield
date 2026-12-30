@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
+import pg from 'pg';
+
 import { createAssistantEndpoint } from '../../apps/api/src/assistant-endpoint.js';
 import { createAssistantRuns } from '../../apps/api/src/assistant-runs.js';
 import { startBulkWorker } from '../../apps/api/src/bulk-worker.js';
@@ -30,29 +32,65 @@ import {
   NS,
   withAgentWorlds,
 } from '../agent/agent-world.js';
+import { f, ids, onHand, op, openingStock, q } from '../agent/arrange.js';
 import {
-  f,
-  ids,
-  onHand,
-  op,
-  openingStock,
-  purchaseOrder,
-  q,
-  salesOrder,
-  seededCustomer,
-  ship,
-  type Arranged,
-} from '../agent/arrange.js';
+  barrelLine,
+  barrelOrder,
+  barrelOrders,
+  ORDER_TYPE,
+  PLACE,
+} from '../helpers/barrel-orders.js';
+import { ACCOUNTS, firstOf } from '../helpers/monthly-books-world.js';
+import { supplierTypes } from '../helpers/monthly-books-designs.js';
 
 const COOKIE = 'northstar-demo-actor=manager';
 const PRICE = f('item_price_cad');
 type Card = Record<string, unknown>;
 type Result = Record<string, unknown>;
+/** A supplier's bill of the company's own making, booked when it is issued. */
+const BILL = 'custom_office_bill';
+
+/** The books of the company are open, so that a bill can be issued. */
+async function openBooks(databaseUrl: string, scope: readonly string[]) {
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+      [...scope],
+    );
+    await client.query(
+      'SELECT north_star_internal.ledger_provision_company($1)',
+      [COMPANY],
+    );
+    await client.query(
+      'SELECT north_star_internal.ledger_set_books_start($1,$2)',
+      [COMPANY, firstOf(-8)],
+    );
+    for (const [code, kind, label] of ACCOUNTS)
+      await client.query(
+        'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+        [COMPANY, randomUUID(), code, `northstar.ledger:role.${kind}`, label],
+      );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
 
 test('the AI changes many records at once', async (t) => {
   await withAgentWorlds('bulk-agent', async (worlds) => {
-    const world = await worlds.fresh('bulk', bulkRelease());
+    const world = await worlds.fresh(
+      'bulk',
+      bulkRelease([...barrelOrders, supplierTypes()]),
+    );
     const { runtime } = world;
+    await openBooks(world.databaseUrl, [
+      runtime.identity.tenantId,
+      runtime.identity.environmentId,
+    ]);
     const bulkJobs = runtime.bulkJobs!;
     const working = rolePool(
       world.databaseUrl,
@@ -101,6 +139,24 @@ test('the AI changes many records at once', async (t) => {
           },
         });
       },
+    };
+    /** What the books say is owed to suppliers, and in how many entries. */
+    const owed = async () => {
+      const pool = new pg.Pool({
+        connectionString: world.databaseUrl,
+        max: 1,
+      });
+      try {
+        const { rows } = await pool.query<{ entries: number; cents: number }>(
+          `SELECT count(DISTINCT l.entry_id)::int AS entries,sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END)::int AS cents
+             FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+            WHERE l.company_id=$1 AND a.kind_role_id='northstar.ledger:role.payable'`,
+          [COMPANY],
+        );
+        return rows[0]!;
+      } finally {
+        await pool.end();
+      }
     };
     const immediateEdits = firstPartyImmediateEdits();
     const runs = createAssistantRuns({
@@ -336,25 +392,18 @@ test('the AI changes many records at once', async (t) => {
       await t.test(
         'a status with money: one by one, a bad one by itself',
         async () => {
-          const { calgary, cascade, notebook } = ids();
-          for (const quantity of ['1', '2', '3', '4'])
-            await purchaseOrder(
-              world,
-              cascade,
-              [{ item: notebook, quantity, price: '10' }],
-              false,
-            );
+          const { cascade } = ids();
+          for (const pieces of ['1', '2', '3', '4'])
+            await barrelOrder(world, cascade, [{ pieces, price: '10' }]);
           const release = await say(
             once({
-              operationId: op('purchase_order_release'),
+              operationId: op(PLACE),
               selection: {
-                queryId: q('purchase_order_list'),
+                queryId: q(`${ORDER_TYPE}_list`),
                 filters: [
                   {
-                    fieldId: derivedStateFieldId(
-                      `${NS}:machine.purchase_order_lifecycle`,
-                    ),
-                    value: `${NS}:state.purchase_order_draft`,
+                    fieldId: derivedStateFieldId(`${NS}:machine.${ORDER_TYPE}`),
+                    value: `${NS}:state.${ORDER_TYPE}_draft`,
                   },
                 ],
               },
@@ -366,33 +415,34 @@ test('the AI changes many records at once', async (t) => {
             ['done', 4, 0],
             release.answer,
           );
-          // Invoices: each is issued and booked by itself, by its own review.
-          await openingStock(world, notebook, calgary, '10');
+          // Bills: each is issued and booked by itself, by its own review.
           const drafts: string[] = [];
           for (const price of ['100', '200', null]) {
-            const order = await salesOrder(world, seededCustomer(), [
-              { item: notebook, quantity: '1', price: price ?? '50' },
-            ]);
-            // One of them has not been sent out, so it has nothing to bill.
-            if (price) await ship(world, order, notebook, '1', calgary);
-            drafts.push(
-              (
-                await world.create(
-                  'customer_invoice',
-                  {
-                    state: `${NS}:option.customer_invoice_state_draft`,
-                    invoice_date: new Date().toISOString(),
-                  },
-                  { order: order.recordId },
-                )
-              ).recordId,
+            const { recordId } = await world.create(
+              BILL,
+              {
+                name: `Bill of ${price ?? 'nothing'}`,
+                currency: 'CAD',
+                document_date: new Date(Date.now() - 86_400_000)
+                  .toISOString()
+                  .slice(0, 10),
+              },
+              { supplier: cascade },
             );
+            // One of them has no line, so there is nothing to book.
+            if (price)
+              await world.create(
+                `${BILL}_lines`,
+                { line_number: '1', item: 'Board', amount: price },
+                { parent: recordId },
+              );
+            drafts.push(recordId);
           }
           const issue = await say(
             once({
-              operationId: op('customer_invoice_post'),
+              operationId: op(`${BILL}_action_issue`),
               selection: {
-                queryId: q('customer_invoice_list'),
+                queryId: q(`${BILL}_list`),
                 recordIds: drafts,
               },
             }),
@@ -410,19 +460,22 @@ test('the AI changes many records at once', async (t) => {
           // The same words again: what was issued is not issued once more.
           const again = await say(
             once({
-              operationId: op('customer_invoice_post'),
+              operationId: op(`${BILL}_action_issue`),
               selection: {
-                queryId: q('customer_invoice_list'),
+                queryId: q(`${BILL}_list`),
                 recordIds: drafts,
               },
             }),
           );
           const second = bulkOf(again.answer);
+          // The engine of the bills says no to each of them by itself.
           assert.deepEqual(
-            [second.done, second.leftAsTheyAre, second.failed],
-            [0, 2, 1],
+            [second.state, second.done, second.failed],
+            ['done', 0, 3],
             again.answer,
           );
+          // Two bills, two entries, 300.00 owed: once each, not twice.
+          assert.deepEqual(await owed(), { entries: 2, cents: 30_000 });
         },
       );
 
@@ -468,59 +521,33 @@ test('the AI changes many records at once', async (t) => {
               local,
             );
           };
-          const buys: Arranged[] = [];
-          for (const quantity of ['1', '2'])
-            buys.push(
-              await purchaseOrder(
-                world,
-                cascade,
-                [{ item: notebook, quantity, price: '10' }],
-                false,
-              ),
+          const orders: string[] = [];
+          for (const pieces of ['1', '2'])
+            orders.push(
+              await barrelOrder(world, cascade, [{ pieces, price: '10' }]),
             );
-          await job(
-            'purchase_order_release',
-            'purchase_order',
-            buys.map(({ recordId }) => recordId),
-            () =>
-              world.create(
-                'purchase_order_line',
-                {
-                  line_number: '2',
-                  item_id: notebook,
-                  ordered_quantity: '400',
-                  unit_price: '10',
-                },
-                { order: buys[1]!.recordId },
-              ),
+          await job(PLACE, ORDER_TYPE, orders, () =>
+            barrelLine(world, orders[1]!, '2', '400', '10'),
           );
-          const sales: Arranged[] = [];
-          for (const quantity of ['1', '2'])
-            sales.push(
-              await salesOrder(
-                world,
-                seededCustomer(),
-                [{ item: notebook, quantity, price: '10' }],
-                false,
-              ),
+          // A step that says itself what amount it is about.
+          const claims: string[] = [];
+          const part = (claim: string, number: string, amount: string) =>
+            world.create(
+              `${CLAIM}_lines`,
+              { line_number: number, amount },
+              { parent: claim },
             );
-          await job(
-            'sales_order_release',
-            'sales_order',
-            sales.map(({ recordId }) => recordId),
-            () =>
-              world.create(
-                'sales_order_line',
-                {
-                  line_number: '2',
-                  item_id: notebook,
-                  ordered_quantity: '400',
-                  unit_id: 'EA',
-                  unit_price: '10',
-                },
-                { order: sales[1]!.recordId },
-              ),
+          for (const amount of ['10', '20']) {
+            const { recordId } = await world.create(CLAIM, {
+              name: `Changed ${amount}`,
+            });
+            await part(recordId, '1', amount);
+            claims.push(recordId);
+          }
+          await job(`${CLAIM}_action_agree`, CLAIM, claims, () =>
+            part(claims[1]!, '2', '400'),
           );
+          await openingStock(world, notebook, calgary, '10');
           // A stock document: what is on hand is what was read.
           const line = (document: string, number: string, quantity: string) =>
             world.create(
