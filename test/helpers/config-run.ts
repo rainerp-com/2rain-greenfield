@@ -1,5 +1,5 @@
 /**
- * CONFIG-1: the check over a folder of designs (`config-designs.ts` writes it).
+ * SETUP-CHECK-1: the check over a folder of designs (`config-designs.ts` writes it).
  * `node --import tsx test/helpers/config-run.ts <folder> [json]`
  */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';

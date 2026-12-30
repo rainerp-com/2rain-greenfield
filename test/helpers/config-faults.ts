@@ -1,5 +1,5 @@
 /**
- * CONFIG-1 section 6.2: one thing wrong in a copy of the made-up company. Each
+ * SETUP-CHECK-1: one thing wrong in a copy of the made-up company. Each
  * says which question the check has to answer with "does not hold" (or, for
  * what its code decides, "not known"), of which kind of block, about what.
  */

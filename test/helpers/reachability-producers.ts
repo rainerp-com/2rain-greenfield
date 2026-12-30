@@ -169,6 +169,8 @@ export const reachabilityProducers = [
     'test/unit/stored-release-reads-shipped.test.ts',
     'test/unit/own-page-drawn.test.ts',
     'test/unit/workflow-clock.test.ts',
+    'test/unit/act-behavior.test.ts',
+    'test/unit/config-roads.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -619,6 +621,8 @@ export const reachabilityProducers = [
     'test/unit/pressed-words.test.ts',
     'test/unit/expected-plan.test.ts',
     'test/unit/expected-need.test.ts',
+    'test/unit/code-ring.test.ts',
+    'test/unit/setup-check.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',
@@ -684,6 +688,7 @@ export const reachabilityProducers = [
     'test/unit/own-page.test.ts',
     'test/unit/enough-customize.test.ts',
     'test/unit/charge-speed-credits.test.ts',
+    'test/unit/config-check.test.ts',
   ]),
   nodeProducer('unit-11', 'unit', 'test:unit:core:11', [
     'test/unit/part-pairs-10.test.ts',

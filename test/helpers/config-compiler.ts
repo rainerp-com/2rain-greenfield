@@ -1,5 +1,5 @@
 /**
- * CONFIG-1: which of the faults on purpose does today's compiler refuse by
+ * SETUP-CHECK-1: which of the faults on purpose does today's compiler refuse by
  * itself, and which would go live? `node --import tsx` this file.
  */
 import { hireRelease } from './company-rule-fixture.js';

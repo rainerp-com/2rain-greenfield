@@ -1,5 +1,5 @@
 /**
- * CONFIG-1 section 6.5: the time of the check on one design, and on the same
+ * SETUP-CHECK-1: the time of the check on one design, and on the same
  * company ten and more times over (every record type a company built, copied
  * under another name, beside our own). `config-size.ts <design.json>`
  */

@@ -1,5 +1,5 @@
 /**
- * CONFIG-1: every complete design the repository's own walks and starters make,
+ * SETUP-CHECK-1: every complete design the repository's own walks and starters make,
  * offline. A helper that exports steps (`{ name, draft }`) or a finished design
  * is found by its shape, not by its name, so a new walk is taken in by itself.
  * What cannot stand on the shipped application alone is told, never dropped.

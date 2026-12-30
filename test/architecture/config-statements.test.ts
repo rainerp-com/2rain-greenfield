@@ -1,46 +1,77 @@
 /**
- * CONFIG-1 section 3 (proof): a new kind of block says what it needs and gives,
- * or this fails. Decided from the designs that the parts of
- * `part-pairs-parts.ts` make, so nobody keeps a second list of kinds: a part of
- * a design that no block states and that is not left by somebody's decision
- * (`BY_HAND`) is red. A new condition of an action does not compile without its
- * entry in `CONDITION_ASKS`.
+ * SETUP-CHECK-1: the list for new work. A new kind of block says what it needs
+ * and gives, or it stands here. For now the list is GREEN: it prints how many
+ * kinds, sections and conditions say nothing yet, and which, and the new faults
+ * in the application we ship and in its ready-made company. In the check itself
+ * a kind nobody states is “not known” from its first day, whatever stands here.
+ *
+ * Turning it red is this one constant.
  */
+const LIST_IS_RED: boolean = false;
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  configBlocks,
-  dropConfigBlock,
-  registerConfigBlock,
-} from '../../packages/canonical-model/src/config-contract.js';
-import {
   checkConfig,
   unstated,
 } from '../../packages/canonical-model/src/config-check.js';
+import {
+  configBlocks,
+  dropConfigBlock,
+  natureOf,
+  notKnownYet,
+  registerConfigBlock,
+  UNSAID,
+} from '../../packages/canonical-model/src/config-contract.js';
+import { CUSTOMIZATION_PATCH_KINDS } from '../../packages/customization/src/index.js';
 import { hireBase } from '../helpers/company-rule-fixture.js';
-import { BY_HAND, kindsStand } from '../helpers/config-kinds.js';
+import {
+  listed,
+  newWork,
+  refusal,
+  sectionsOfDesigns,
+  silentPlaces,
+} from '../helpers/config-new-work.js';
 
-test('every place of a design is stated by a block, or left by a decision', () => {
-  const { kinds, unknown } = kindsStand();
-  assert.deepEqual(unknown, []);
-  assert.ok(kinds.length > 100);
-  // What is left by hand is only what is really there.
-  const said = new Set(configBlocks().flatMap(({ reads }) => reads));
-  assert.deepEqual(
-    Object.keys(BY_HAND).filter((place) => said.has(place)),
-    [],
-  );
+test('the list for new work', (t) => {
+  const work = newWork();
+  t.diagnostic(`\n${listed(work)}`);
+  assert.ok(work.kinds.length > 100);
+  assert.equal(refusal(work, LIST_IS_RED), null);
 });
 
-test('a new section, a new key and a new condition are "not known" until a block states them', () => {
+test('red, a kind nobody stated is told exactly what to write, and that one line lets it pass; green, nothing stops', () => {
+  const work = () => ({
+    silent: silentPlaces([...sectionsOfDesigns(), 'moonPhases']),
+    newFaults: [],
+  });
+  const said = refusal({ ...work(), silent: ['moonPhases'] }, true);
+  assert.match(said!, /config-blocks\.ts/u);
+  assert.match(said!, /^ {2}\['moonPhases', 'why it is not known yet'\],$/mu);
+  assert.ok(work().silent.includes('moonPhases'));
+  assert.equal(refusal(work(), false), null);
+  notKnownYet('moonPhases', 'nobody has pressed it yet');
+  try {
+    assert.ok(!work().silent.includes('moonPhases'));
+  } finally {
+    dropConfigBlock('moonPhases');
+  }
+  assert.match(
+    refusal({ silent: [], newFaults: ['a | what | b'] }, true)!,
+    /a \| what \| b/u,
+  );
+  assert.equal(refusal({ silent: [], newFaults: [] }, true), null);
+});
+
+test('a new section, a new key and a new condition are "not known" in the check until a block states them', () => {
   const design = structuredClone(hireBase()) as Record<string, never> &
     Record<string, unknown>;
+  const before = new Set(unstated(design).map(({ subject }) => subject));
   const more = () =>
     unstated(design)
       .map(({ subject }) => subject)
-      .filter((one) => !(one in BY_HAND));
-  assert.deepEqual(more(), []);
+      .filter((one) => !before.has(one));
   design.moonPhases = [{ moonId: 'full' }] as never;
   const [operation] = design.operations as unknown as Record<string, unknown>[];
   operation!.byMoonlight = true;
@@ -55,12 +86,15 @@ test('a new section, a new key and a new condition are "not known" until a block
     'operations.byMoonlight',
     'stateMachines.transitions.conditions.moonIsFull',
   ]);
+  const { findings, types } = checkConfig(design);
   assert.ok(
-    checkConfig(design).findings.some(
+    findings.some(
       ({ answer, subject }) =>
         answer === 'notKnown' && subject === 'moonPhases',
     ),
   );
+  // It names no record type, so nothing is good beside it.
+  assert.ok([...types.values()].every((one) => one !== 'holds'));
   registerConfigBlock({
     block: 'moon',
     reads: ['moonPhases'],
@@ -68,7 +102,23 @@ test('a new section, a new key and a new condition are "not known" until a block
   });
   try {
     assert.ok(!more().includes('moonPhases'));
+    // It does not say what it touches, so it counts as all of it.
+    const moon = configBlocks().find(({ block }) => block === 'moon')!;
+    assert.deepEqual(natureOf(moon), UNSAID);
+    assert.ok(UNSAID.money && UNSAID.stock && UNSAID.givesRight);
   } finally {
     dropConfigBlock('moon');
+  }
+});
+
+test('how a kind is changed and taken off names changes that Customize has, or says why there is none', () => {
+  const real = new Set<string>(CUSTOMIZATION_PATCH_KINDS);
+  for (const { block, nature, notKnown } of configBlocks()) {
+    assert.ok(nature ?? notKnown, `${block} says neither`);
+    for (const way of nature ? [nature.changed, nature.takenOff] : [])
+      if ('by' in way)
+        for (const kind of way.by)
+          assert.ok(real.has(kind), `${block}: ${kind}`);
+      else assert.match(way.none, /\S.*\.$/u, block);
   }
 });

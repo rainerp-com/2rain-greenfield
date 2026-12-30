@@ -1,5 +1,5 @@
 /**
- * CONFIG-1: small designs of a trade nobody has (lantern keepers), each about
+ * SETUP-CHECK-1: small designs of a trade nobody has (lantern keepers), each about
  * one or two kinds of block, all through the changes an owner sends. No code
  * names their types. `MADE_UP` hold; `FAULTS` are copies with one thing wrong.
  */

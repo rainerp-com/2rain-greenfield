@@ -1,5 +1,5 @@
 /**
- * CONFIG-1: a design on PostgreSQL with people who really hold its roles, and a
+ * SETUP-CHECK-1: a design on PostgreSQL with people who really hold its roles, and a
  * script that does what the check calls possible, as the person it names. The
  * script reads the check's own statements and nothing else: it knows no type,
  * field or kind of block by name. Where the check is wrong, the application
@@ -54,7 +54,7 @@ export interface ConfigWorld {
   /** Takes the role from both people who have it; what the owner reads before
    * the yes. */
   readonly take: (who: string) => Promise<string>;
-  /** CONFIG-2: Customize's own service: drafts, approves and sets live. */
+  /** Customize's own service: drafts, approves and sets live. */
   readonly publish: (change: unknown) => Promise<void>;
   /** The last published change is taken back, as the page does it. */
   readonly back: () => Promise<void>;

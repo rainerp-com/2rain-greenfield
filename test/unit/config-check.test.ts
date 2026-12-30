@@ -1,5 +1,5 @@
 /**
- * CONFIG-1 (proof): the check over whole configurations. Every type here is
+ * SETUP-CHECK-1: the check over whole configurations. Every type here is
  * made up; no code names one.
  */
 import assert from 'node:assert/strict';

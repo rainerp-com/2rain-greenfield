@@ -346,10 +346,11 @@ export interface Statement {
   }[];
 }
 
-/** How a kind of block is changed, or taken off a live design: by which change
- * of Customize, or why there is none. */
+/** How a kind of block is changed, or taken off a live design: by which changes
+ * of Customize (and what those leave out), or why there is none. */
 export type Way =
-  { readonly by: readonly string[] } | { readonly none: string };
+  | { readonly by: readonly string[]; readonly but?: string }
+  | { readonly none: string };
 /** What the kind itself says of itself, beside what it asks. */
 export interface Nature {
   readonly money: boolean;
@@ -377,6 +378,8 @@ export interface ConfigBlock {
   /** It cannot state yet what it asks, and why. Every design that has it is
    * “not known”; this is the honest line a new kind may begin with. */
   readonly notKnown?: string;
+  /** Why nothing it holds is ever asked of anybody. */
+  readonly asksNothing?: string;
   readonly states: (design: unknown) => Statement;
 }
 const blocks = new Map<string, ConfigBlock>();
@@ -391,6 +394,20 @@ export function registerConfigBlock(one: ConfigBlock): ConfigBlock {
 }
 export const configBlocks = (): readonly ConfigBlock[] => [...blocks.values()];
 export const natureOf = (one: ConfigBlock): Nature => one.nature ?? UNSAID;
+/** A kind that shows, names or arranges, and asks nobody for anything: said by
+ * somebody's decision, with the reason. */
+export const asksNothing = (
+  place: string,
+  because: string,
+  nature: Nature,
+): ConfigBlock =>
+  registerConfigBlock({
+    block: place,
+    reads: [place],
+    asksNothing: because,
+    nature,
+    states: () => ({}),
+  });
 /** A new kind that nobody stated yet passes with this one line beside it. */
 export const notKnownYet = (
   place: string,

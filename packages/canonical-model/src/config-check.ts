@@ -24,7 +24,7 @@ import {
   type BehaviorChoice,
 } from './act-behavior.js';
 import type { StatedAnswer } from './code-ring.js';
-import { alsoOf, ASKS_NOTHING, waitsFound } from './config-blocks.js';
+import { alsoOf, NO_BLOCK, waitsFound } from './config-blocks.js';
 import {
   casesOfValues,
   conditionsCan,
@@ -322,7 +322,15 @@ function insideOf(
   return { needs, values };
 }
 
-export function together(design: unknown, company?: Company): Whole {
+/** What every block says of this design, asked once for all companies. */
+const statementsOf = (design: unknown): readonly Statement[] =>
+  configBlocks().map((block) => block.states(design));
+
+export function together(
+  design: unknown,
+  company?: Company,
+  statements = statementsOf(design),
+): Whole {
   const acts = new Map<string, Act>();
   const stages = new Map<string, Stages>();
   const keeps = new Map<string, boolean>();
@@ -334,8 +342,7 @@ export function together(design: unknown, company?: Company): Whole {
   const runs: Runs[] = [];
   const open: NonNullable<Statement['open']>[number][] = [];
   const more = new Map<string, Need[]>();
-  for (const block of configBlocks()) {
-    const said = block.states(design);
+  for (const said of statements) {
     for (const act of said.acts ?? []) acts.set(act.actId, act);
     for (const one of said.stages ?? []) stages.set(one.entityId, one);
     for (const one of said.values ?? []) values.set(one.id, one);
@@ -397,13 +404,16 @@ export function together(design: unknown, company?: Company): Whole {
     });
   }
   // A record that is made without its form meets what its form would ask.
+  const makers = new Map(
+    [...acts.values()]
+      .filter(({ makes }) => makes)
+      .map((one) => [one.entityId, one] as const),
+  );
   for (const [actId, act] of acts) {
     const asked = (act.alsoMakes ?? []).flatMap((made) => {
       const { copies, entityId, gives = [] } = made;
       if (!copies) return [];
-      const maker = [...acts.values()].find(
-        (one) => one.makes && one.entityId === entityId,
-      );
+      const maker = makers.get(entityId);
       return (maker?.needs ?? []).flatMap((need): Need[] => {
         const { want } = need;
         if (
@@ -572,7 +582,7 @@ export function unstated(design: unknown): NonNullable<Statement['open']> {
   );
   const known = new Set([
     ...blocks.flatMap(({ reads }) => reads),
-    ...Object.keys(ASKS_NOTHING),
+    ...Object.keys(NO_BLOCK),
   ]);
   const places = new Map<string, unknown[]>();
   const put = (place: string, what: unknown) => {
@@ -767,6 +777,8 @@ const NOBODYS: Act = {
 class Walk {
   /** For each record type, the stages a record of it comes to stand in. */
   readonly reached = new Map<string, Set<string>>();
+  /** Values that a step of another record's action writes. */
+  readonly #written: ReadonlySet<string>;
   /** For each act, the stages it can be done in; `null`: it makes the record. */
   readonly possible = new Map<string, Set<string | null>>();
   /** The first act that led to a stage, for the story. */
@@ -788,6 +800,11 @@ class Walk {
     readonly company?: Company,
   ) {
     this.#left = most;
+    this.#written = new Set(
+      [...whole.acts.values()].flatMap((one) =>
+        (one.also ?? []).flatMap(({ sets }) => (sets ? [sets] : [])),
+      ),
+    );
     this.#relations = new Map(
       rows(design, 'relations')
         .filter(active)
@@ -1899,11 +1916,7 @@ class Walk {
     );
     if (!needs.length) return null;
     const acts = this.whole.of.get(act.entityId) ?? [];
-    const written = new Set(
-      [...this.whole.acts.values()].flatMap((one) =>
-        (one.also ?? []).flatMap(({ sets }) => (sets ? [sets] : [])),
-      ),
-    );
+    const written = this.#written;
     const machine = this.#machines.get(act.entityId);
     const state = machine && stateFieldIdOf(machine);
     const changes = (value: string, at: string) =>
@@ -2486,10 +2499,9 @@ export function checkConfig(
       ),
     ].map((name) => ({ name }));
   // An answer that names its company is another answer in each.
-  const each = configBlocks().some((block) =>
-    block
-      .states(design)
-      .acts?.some((act) => act.inside?.answers.some((one) => one.company)),
+  const statements = statementsOf(design);
+  const each = statements.some(({ acts }) =>
+    acts?.some((act) => act.inside?.answers.some((one) => one.company)),
   );
   const alike = new Map<string, (Company | undefined)[]>();
   for (const company of named.length ? named : [undefined]) {
@@ -2499,7 +2511,7 @@ export function checkConfig(
   try {
     const found = [...alike.values()].map((some) => ({
       names: some.flatMap((one) => (one ? [one.name] : [])),
-      report: walked(design, people, takes, most, some[0]),
+      report: walked(design, statements, people, takes, most, some[0]),
     }));
     return found.length === 1 ? found[0]!.report : ofAll(found, named.length);
   } catch (error) {
@@ -2593,12 +2605,13 @@ function ofAll(
 
 function walked(
   design: unknown,
+  statements: readonly Statement[],
   people: readonly Person[] | undefined,
   takes: readonly string[],
   most: number,
   company: Company | undefined,
 ): ConfigReport {
-  const whole = together(design, company);
+  const whole = together(design, company, statements);
   const rights = new Rights(design, people, company?.name, whole.rights);
   const walk = (free: boolean) =>
     new Walk(design, whole, rights, free, most, company).run();
@@ -3045,6 +3058,9 @@ function verdictsOf(
       if (id !== undefined && said.has(id))
         said.set(id, worst([said.get(id)!, one.answer]));
   const of = owners(design);
+  const relations = new Map(
+    rows(design, 'relations').map((one) => [String(one.relationId), one]),
+  );
   const touches = new Map<string, Set<string>>();
   for (const act of whole.acts.values()) {
     if (act.unasked || act.by.kind === 'step') continue;
@@ -3057,9 +3073,7 @@ function verdictsOf(
     for (const { entityId } of act.alsoMakes ?? []) mine.add(entityId);
     for (const { want, where } of act.needs) {
       if (where.at !== 'own') {
-        const relation = rows(design, 'relations').find(
-          (one) => one.relationId === where.relationId.split(' ')[0],
-        );
+        const relation = relations.get(where.relationId.split(' ')[0]!);
         if (relation)
           mine.add(
             target(
