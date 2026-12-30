@@ -170,29 +170,6 @@ test(
         },
       );
 
-      await t.test('no books yet is not the same as no right', async () => {
-        const dry = randomUUID();
-        await g.done('legal_entity_create', {
-          recordId: dry,
-          relations: {},
-          values: {
-            [`${NS}:field.legal_entity_code`]: 'DRY',
-            [`${NS}:field.legal_entity_name`]: 'Dry Dock',
-            [`${NS}:field.legal_entity_is_default`]: false,
-            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
-          },
-        });
-        const form = await at('startReconciliation').send({
-          'ask:company': dry,
-        });
-        assert.match(
-          form.text,
-          /The books of this company have not started\. Set their first day first\./u,
-        );
-        assert.doesNotMatch(form.text, /You may not see the list/u);
-        assert.doesNotMatch(form.html, /1010 Bank/u);
-      });
-
       await t.test('a bank month, from the statement to its end', async () => {
         const start = await open('startReconciliation');
         assert.equal(boxOf(start.html, 'periodStart'), first);
@@ -442,6 +419,29 @@ test(
           wordsOf(gone.html, 'assetNumber')[0]!,
           /1 Skiff, 590\.00 CAD, in service/u,
         );
+      });
+
+      await t.test('no books yet is not the same as no right', async () => {
+        const dry = randomUUID();
+        await g.done('legal_entity_create', {
+          recordId: dry,
+          relations: {},
+          values: {
+            [`${NS}:field.legal_entity_code`]: 'DRY',
+            [`${NS}:field.legal_entity_name`]: 'Dry Dock',
+            [`${NS}:field.legal_entity_is_default`]: false,
+            [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+          },
+        });
+        const form = await at('startReconciliation').send({
+          'ask:company': dry,
+        });
+        assert.match(
+          form.text,
+          /The books of this company have not started\. Set their first day first\./u,
+        );
+        assert.doesNotMatch(form.text, /You may not see the list/u);
+        assert.doesNotMatch(form.html, /1010 Bank/u);
       });
 
       await t.test(
